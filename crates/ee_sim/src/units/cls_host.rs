@@ -532,7 +532,7 @@ pub fn ee_units_cls_next_flight_state(owner: &dyn crate::world::game_hooks::Game
     air::next_flight_state(&mut ClsGame::new(owner), unit)
 }
 
-use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, MapCheck, Member, WaypointCheck};
+use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Member, WaypointCheck};
 use crate::units::uai_cond;
 
 impl CondHost for ClsGame<'_> {
@@ -646,28 +646,17 @@ impl CondHost for ClsGame<'_> {
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
     }
-    fn response_range(&mut self, unit: u64) -> f32 {
-        uai_cond::response_range(self, unit)
-    }
-    fn owner(&mut self, unit: u64) -> cond::Owner {
-        uai_cond::owner(self, unit)
-    }
-    fn map_test(&mut self, unit: u64, test: MapCheck) -> bool {
-        uai_cond::map_test(self, unit, test)
-    }
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self.owner, unit)
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
-        let search =
-            UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| request.plan(world, source));
-        uai_cond::attack_nearby(self, unit, request.goal, search)
-    }
-    fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
-        uai_cond::UaiHost::ground_point(self, point)
-    }
-    fn has_build_target(&mut self, unit: u64) -> bool {
-        uai_cond::UaiHost::has_queued_build(self, unit)
+        // The timer and target profile refer to the same unit generation.
+        // Only a search that ran resets the timer, even if it found no one.
+        let search = UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| {
+            request.plan(world, source).map(|plan| plan.prepare(world, unit))
+        });
+        let result = search.map(|(kind, search)| (kind, search.map_or(0, |plan| plan.run(self.owner, unit))));
+        uai_cond::attack_nearby(self, unit, request.goal, result)
     }
     fn start_next_build(&mut self, unit: u64) -> bool {
         uai_cond::start_next_build(self, unit)

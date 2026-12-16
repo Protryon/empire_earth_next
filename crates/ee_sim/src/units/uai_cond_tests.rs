@@ -23,15 +23,6 @@ enum Step {
     NoticeForeign,
     RestartSearch,
     FindDrop,
-    HasComputer,
-    CpResponseRange,
-    DefaultResponseRange,
-    HasHuman,
-    ValidTile,
-    SpaceTile,
-    Stray,
-    GroundPoint,
-    CitizenQueueSize,
     PopBuildTarget,
     NewBuildRepair,
     StartAction,
@@ -47,7 +38,6 @@ struct Mock {
     log: Vec<(Step, u64, i64, i64)>,
     answers: BTreeMap<(Step, u64), i64>,
     floats: BTreeMap<(Step, u64), f32>,
-    location: [f32; 3],
     point: [f32; 3],
     radius: Option<f32>,
     conversion: (bool, Option<bool>),
@@ -120,6 +110,9 @@ impl Mock {
     }
 }
 impl TargetInput for Mock {
+    fn allocate_attack(&mut self, unit: u64, target: u64) -> u64 {
+        self.new_attack(unit, target)
+    }
     fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         assert_eq!(unit, 7);
         self.log.push((Step::GoalState, 0, 0, 0));
@@ -152,14 +145,17 @@ impl TargetInput for Mock {
 fn attack_nearby(host: &mut Mock, unit: u64, goal: u64) -> bool {
     assert_eq!(unit, 7);
     let search = Search { host, goal }.plan();
+    let search = search.map(|search| {
+        let target = if let Some([x, y]) = search.contact_tile() {
+            host.find_target_near(unit, x, y, 1.)
+        } else {
+            host.find_nearby_target(unit)
+        };
+        (search.kind, target)
+    });
     super::attack_nearby(host, unit, goal, search)
 }
-impl UaiHost for Mock {
-    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
-        assert_eq!((priest, target), (7, 56));
-        self.conversion
-    }
-
+impl Mock {
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         assert_eq!(unit, 7);
         self.log.push((Step::FindTargetNear, 0, i64::from(x), i64::from(y)));
@@ -170,6 +166,12 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::FindNearbyTarget, 0, 0, 0));
         self.answers.get(&(Step::FindNearbyTarget, 0)).copied().unwrap_or(0) as u64
+    }
+}
+impl UaiHost for Mock {
+    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
+        assert_eq!((priest, target), (7, 56));
+        self.conversion
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision {
         self.decide(unit, target)
@@ -183,12 +185,11 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::SetGoal, goal, i64::from(keep), 0));
     }
-    fn notice_foreign(&mut self, unit: u64, target: u64) {
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
         assert_eq!(unit, 7);
-        self.log.push((Step::NoticeForeign, target, 0, 0));
-    }
-    fn restart_search(&mut self, unit: u64) {
-        assert_eq!(unit, 7);
+        if let Some(target) = attacked {
+            self.log.push((Step::NoticeForeign, target, 0, 0));
+        }
         self.log.push((Step::RestartSearch, 0, 0, 0));
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
@@ -197,47 +198,6 @@ impl UaiHost for Mock {
         self.point_input = Some(*point);
         *point = self.point;
         self.answers.get(&(Step::FindDrop, 0)).copied().unwrap_or(0) as u64
-    }
-    fn owner_state(&mut self, unit: u64, response: bool) -> OwnerState {
-        assert_eq!(unit, 7);
-        self.log.push((Step::HasComputer, 0, 0, 0));
-        self.log.push((Step::HasHuman, 0, 0, 0));
-        let flags = Owner {
-            computer: self.answers.get(&(Step::HasComputer, 0)).copied().unwrap_or(0) != 0,
-            human: self.answers.get(&(Step::HasHuman, 0)).copied().unwrap_or(0) != 0,
-        };
-        let range = if response && !flags.computer {
-            self.log.push((Step::DefaultResponseRange, 0, 0, 0));
-            Step::DefaultResponseRange
-        } else {
-            Step::CpResponseRange
-        };
-        OwnerState { flags, range: self.floats.get(&(range, 0)).copied().unwrap_or_default() }
-    }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        self.log.push((Step::ValidTile, 0, i64::from(x), i64::from(y)));
-        self.answers.get(&(Step::ValidTile, 0)).copied().unwrap_or(0) != 0
-    }
-    fn in_space(&mut self, unit: u64) -> bool {
-        let [x, y, _] = self.uai_location(unit);
-        let (x, y) = (floor_unsigned(x), floor_unsigned(y));
-        self.log.push((Step::SpaceTile, 0, i64::from(x), i64::from(y)));
-        self.answers.get(&(Step::SpaceTile, 0)).copied().unwrap_or(0) != 0
-    }
-    fn stray(&mut self, unit: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::Stray, 0, 0, 0));
-        self.answers.get(&(Step::Stray, 0)).copied().unwrap_or(0) != 0
-    }
-    fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        self.log.push((Step::GroundPoint, 0, 0, 0));
-        self.point_input = Some(point);
-        self.floats.get(&(Step::GroundPoint, 0)).copied().unwrap_or_default()
-    }
-    fn has_queued_build(&mut self, unit: u64) -> bool {
-        assert_eq!(unit, 7);
-        self.log.push((Step::CitizenQueueSize, 0, 0, 0));
-        self.answers.get(&(Step::CitizenQueueSize, 0)).copied().unwrap_or(0) > 0
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 7);
@@ -277,9 +237,6 @@ impl UaiHost for Mock {
         assert_eq!(unit, 7);
         self.log.push((Step::PasserNear, class, 0, 0));
         self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0) != 0
-    }
-    fn uai_location(&mut self, _unit: u64) -> [f32; 3] {
-        self.location
     }
 }
 
@@ -428,60 +385,41 @@ fn owner_range_resolves_the_attached_computer_and_missing_brain() {
     let mut item = Box::new(crate::world::Unit::new(true));
     item.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(item, true);
-    assert_eq!(OwnerState::read(&world, unit).flags, Owner::default());
+    assert_eq!(OwnerState::read(&world, world.units().get_by_handle(unit)).flags, Owner::default());
     let mut cp = Box::new(crate::world::Player::new_computer());
     cp.rts.mPlayerID = 3;
     cp.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
     cp.computer_mut().unwrap().fields.mMaxAttackResponseRange = 27.5;
     world.set_player(id, cp);
-    let state = OwnerState::read(&world, unit);
+    let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer && !state.flags.human);
     assert_eq!(state.range, 27.5);
     let mut pending = Box::new(crate::world::Player::new());
     pending.rts.mPlayerID = 3;
     pending.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
     world.set_player(id, pending);
-    let state = OwnerState::read(&world, unit);
+    let state = OwnerState::read(&world, world.units().get_by_handle(unit));
     assert!(state.flags.computer);
     assert_eq!(state.range, 0.);
 }
 
 #[test]
 fn owner_and_ranges() {
-    let mut h = Mock::default().answer(Step::HasHuman, 0, 1);
-    assert_eq!(owner(&mut h, 7), Owner { computer: false, human: true });
-    let mut h = Mock::default().float(Step::DefaultResponseRange, 0, 12.0);
-    assert_eq!(response_range(&mut h, 7), 12.0);
-    let mut h = Mock::default().answer(Step::HasComputer, 0, 1).float(Step::DefaultResponseRange, 0, 12.0);
-    assert_eq!(response_range(&mut h, 7), 0.);
-    assert!(h.asked(Step::DefaultResponseRange).is_none());
+    let human = OwnerState { flags: Owner { human: true, computer: false }, range: 0. };
+    assert_eq!(human.response(|| 12.), 12.);
+    let computer = OwnerState { flags: Owner { human: false, computer: true }, range: 0. };
+    assert_eq!(computer.response(|| panic!("computer without a brain uses zero")), 0.);
     let mut h = Mock::default().answer(Step::EnemiesNear, 4, 1);
     assert!(member(&mut h, 7, 4, Member::EnemiesNear));
 }
 
 #[test]
-fn off_map_tests_floor_the_location() {
-    let mut h = Mock { location: [2.6, 5.2, 0.0], ..Default::default() };
-    assert!(map_test(&mut h, 7, MapCheck::OffMap));
-    let t = *h.asked(Step::ValidTile).unwrap();
-    assert_eq!((t.2, t.3), (2, 5));
-    let mut h = Mock::default().answer(Step::Stray, 0, 1);
-    assert!(map_test(&mut h, 7, MapCheck::Stray));
-}
-
-#[test]
-fn drop_location_starts_clear_but_ground_height_uses_the_input_position() {
-    let mut h = Mock { point: [1.0, 2.0, 3.0], ..Default::default() }.answer(Step::FindDrop, 0, 44).float(
-        Step::GroundPoint,
-        0,
-        -1.5,
-    );
+fn drop_location_starts_clear() {
+    let mut h = Mock { point: [1., 2., 3.], ..Default::default() }.answer(Step::FindDrop, 0, 44);
     let (target, point) = drop_location(&mut h, 7);
     assert_eq!(h.point_input, Some([0.0; 3]));
     assert_eq!((target, point), (44, [1.0, 2.0, 3.0]));
-    assert_eq!(h.ground_point(point), -1.5);
-    assert_eq!(h.point_input, Some(point));
-    assert_eq!(h.ops(), vec![Step::FindDrop, Step::GroundPoint]);
+    assert_eq!(h.ops(), vec![Step::FindDrop]);
 }
 
 #[test]
@@ -491,8 +429,6 @@ fn the_build_queue_starts_the_next_site() {
     let set = *h.asked(Step::SetGoal).unwrap();
     assert_eq!((set.1, set.2), (32, 0));
     assert_eq!(h.asked(Step::StartAction).unwrap().2, 8017);
-    let mut h = Mock::default().answer(Step::CitizenQueueSize, 0, 3);
-    assert!(h.has_queued_build(7));
 }
 
 #[test]
@@ -624,6 +560,29 @@ fn moving_builders_wait_through_the_long_threshold() {
 }
 
 #[test]
+fn a_priest_defers_goal_allocation_until_after_conversion() {
+    use crate::units::goal_obj::GoalMutation;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(2);
+    let mut priest = crate::world::UnitClass::new();
+    priest.fields.mCategory = CATEGORY_BUILDING_PRIEST;
+    world.unit_classes_mut().insert(class, priest);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(class);
+    let (id, unit) = world.units_mut().insert(actor, true);
+    let mut candidate = Box::new(crate::world::Unit::new(true));
+    candidate.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (_, target) = world.units_mut().insert(candidate, true);
+    world.goals_mut().set_counter(17);
+    assert!(matches!(NearbyTarget{unit,target}.prepare_in(&mut world),TargetDecision::Convert(other) if other==target));
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    let TargetDecision::Attack(goal) = (NearbyTarget { unit, target }).prepare_in(&mut world) else {
+        panic!("attack goal")
+    };
+    assert_eq!(world.goals().kind_id(goal), (GOAL_ATTACK_UNIT, 18));
+}
+
+#[test]
 fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -640,12 +599,12 @@ fn notice_foreign_uses_the_current_owners_and_keeps_active_combat_state() {
     let (other, (key, target)) = add(2);
     world.player_mut(observer).unwrap().saved.mCombatState = 0;
     world.units_mut().get_mut(key).unwrap().rts.mPlayer = None;
-    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
     assert_eq!(world.player(observer).unwrap().saved.mCombatState, 0);
     world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(other);
-    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
     assert_eq!(world.player(observer).unwrap().saved.mCombatState, 1);
     world.player_mut(observer).unwrap().saved.mCombatState = 2;
-    UnitStep::for_tick(&mut world, actor).notice_foreign(target);
+    UnitStep::for_tick(&mut world, actor).finish_search(Some(target));
     assert_eq!(world.player(observer).unwrap().saved.mCombatState, 2);
 }

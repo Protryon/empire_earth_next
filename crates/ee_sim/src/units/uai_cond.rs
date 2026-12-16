@@ -1,19 +1,16 @@
-//! The trigger host's compound answers over their C++ statements (the units' lane, round 8; were EEUnitAI.cpp
-//! `ee_units_cls_cond_host`'s multi-statement cases and `EEUnitClass::AttackNearby`): the behaviour flags, the drop
-//! location, the response range, the owner, the off-map tests, the obstacle wait, the herd, `AttackNearby`, the ground
-//! height, the build queue, the attack goal's flags, the class members and the launch. The host processes
-//! the queries in the original order.
+//! Unit AI conditions for target searches, owner state, obstacle waits, build queues and launches.
+//! Read candidate data after the target search and resolve the observer again after the goal callback.
 //!
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::units::cls_condition::{MapCheck, Member, Owner};
-use ee_base::math::um::{floor, floor_unsigned, lrintf};
+use crate::units::cls_condition::{Member, Owner};
+use ee_base::math::um::{floor, lrintf};
 
 impl super::step::UnitStep<'_> {
     /// NoticeForeignUnit is one ownership check followed by the observer's combat-state change.
     /// Re-resolve both unit owners after the search and leave existing combat states alone.
-    pub(super) fn notice_foreign(self, target: u64) {
+    pub(super) fn notice_foreign(&mut self, target: u64) {
         let player_for = |handle| {
             super::rec::player_handle_in(
                 self.world,
@@ -29,6 +26,15 @@ impl super::step::UnitStep<'_> {
                 }
             });
         }
+    }
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_search(mut self, attacked: Option<u64>) {
+        if let Some(target) = attacked {
+            self.notice_foreign(target);
+        }
+        self.change(super::cu_records::Change::RestartSearch);
     }
 }
 
@@ -99,8 +105,8 @@ pub struct OwnerState {
 }
 
 impl OwnerState {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
-        let Some(id) = crate::units::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer) else {
+    pub(super) fn read(world: &crate::World, source: Option<&crate::world::Unit>) -> Self {
+        let Some(id) = source.and_then(|u| u.rts.mPlayer) else {
             return Self::default();
         };
         let Some(player) = world.player_by_handle(world.player_handle(id)) else { return Self::default() };
@@ -110,22 +116,12 @@ impl OwnerState {
         };
         Self { flags, range: player.computer().map_or(0., |c| c.fields.mMaxAttackResponseRange) }
     }
-}
-
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) struct ReadOwner {
-    pub response: bool,
-}
-#[cfg(not(test))]
-impl crate::units::cu_records::RecordQuery for ReadOwner {
-    type Value = OwnerState;
-    fn resolve(self, world: &crate::World, unit: u64) -> OwnerState {
-        let mut owner = OwnerState::read(world, unit);
-        if self.response && !owner.flags.computer {
-            owner.range = world.data.cp_behavior(48).mFloatValue;
+    pub(super) fn response(self, default: impl FnOnce() -> f32) -> f32 {
+        if self.flags.computer {
+            self.range
+        } else {
+            default()
         }
-        owner
     }
 }
 
@@ -135,6 +131,24 @@ impl crate::units::cu_records::RecordQuery for ReadOwner {
 pub struct NearbySearch {
     kind: u8,
     contact: Option<[f32; 3]>,
+}
+
+impl NearbySearch {
+    fn contact_tile(&self) -> Option<[i32; 2]> {
+        self.contact.map(|[x, y, _]| [floor(x), floor(y)])
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn prepare(
+        self,
+        world: &crate::World,
+        unit: u64,
+    ) -> (u8, Option<super::uu_search::game::PreparedSearch>) {
+        use super::cu_records::RecordQuery;
+        use super::uu_body::game::Search;
+        let search = self.contact_tile().map_or(Search::Nearby, |tile| Search::Near(tile, 1.));
+        (self.kind, search.resolve(world, unit))
+    }
 }
 
 trait SearchInput {
@@ -204,7 +218,7 @@ impl super::cls_condition::NearbyRequest {
 /// Re-read both actors after the search, before conversion can call back.
 pub enum TargetDecision {
     Ignore,
-    Attack,
+    Attack(u64),
     Convert(u64),
 }
 
@@ -216,6 +230,7 @@ trait TargetInput {
     fn category(&mut self, unit: u64) -> u32;
     fn as_complex(&mut self, target: u64) -> u64;
 
+    fn allocate_attack(&mut self, unit: u64, target: u64) -> u64;
     fn decide(&mut self, unit: u64, target: u64) -> TargetDecision {
         if self.current_goal(unit) == Some((GOAL_ATTACK_UNIT, false))
             && self.is_land_building(target)
@@ -229,12 +244,16 @@ trait TargetInput {
                 return TargetDecision::Convert(other);
             }
         }
-        TargetDecision::Attack
+        TargetDecision::Attack(self.allocate_attack(unit, target))
     }
 }
 
-#[cfg(not(test))]
-impl TargetInput for &crate::World {
+impl TargetInput for crate::World {
+    fn allocate_attack(&mut self, _unit: u64, _target: u64) -> u64 {
+        super::goal_obj::GoalSeed::Bare(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT)
+            .insert_in(self, false)
+            .expect("attack goals accept a missing target")
+    }
     fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;
         let goal = self.goals().get_raw(id.to_raw())?;
@@ -253,7 +272,9 @@ impl TargetInput for &crate::World {
         crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mCategory)
     }
     fn as_complex(&mut self, target: u64) -> u64 {
-        if crate::units::cu_fwd_view::is_complex_in(self, target) {
+        if super::rec::unit_in(self, target)
+            .is_some_and(|u| u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
+        {
             target
         } else {
             0
@@ -261,14 +282,34 @@ impl TargetInput for &crate::World {
     }
 }
 
+pub(super) struct NearbyTarget {
+    pub unit: u64,
+    pub target: u64,
+}
+impl super::goal_obj::GoalMutation for NearbyTarget {
+    type Pending = TargetDecision;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        world.decide(self.unit, self.target)
+    }
+}
+
 #[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) struct NearbyTarget(pub u64);
-#[cfg(not(test))]
-impl crate::units::cu_records::RecordQuery for NearbyTarget {
-    type Value = TargetDecision;
-    fn resolve(self, mut world: &crate::World, unit: u64) -> TargetDecision {
-        world.decide(unit, self.0)
+impl NearbyTarget {
+    pub(super) fn prepare(self, owner: &dyn crate::world::game_hooks::GameWorld) -> TargetDecision {
+        use super::goal_obj::GoalMutation;
+        let targets = (self.unit, self.target);
+        let decision = self.commit_for(owner);
+        if let TargetDecision::Attack(goal) = decision {
+            super::goal_obj::initialize_for_owner(
+                owner,
+                goal,
+                crate::combat::goal_dispatch::GOAL_ATTACK_UNIT,
+                super::rust_goal::GoalAction::NewAttack { convert: false },
+                targets,
+                &mut Default::default(),
+            );
+        }
+        decision
     }
 }
 
@@ -276,21 +317,11 @@ impl crate::units::cu_records::RecordQuery for NearbyTarget {
 pub trait UaiHost {
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
-    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
-    fn find_nearby_target(&mut self, unit: u64) -> u64;
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision;
     fn new_attack(&mut self, unit: u64, target: u64) -> u64;
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool);
-    fn notice_foreign(&mut self, unit: u64, target: u64);
-    fn restart_search(&mut self, unit: u64);
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>);
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
-    fn owner_state(&mut self, unit: u64, response: bool) -> OwnerState;
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool;
-    fn in_space(&mut self, unit: u64) -> bool;
-    fn stray(&mut self, unit: u64) -> bool;
-
-    fn ground_point(&mut self, point: [f32; 3]) -> f32;
-    fn has_queued_build(&mut self, unit: u64) -> bool;
     fn pop_build_target(&mut self, unit: u64) -> u64;
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64;
     fn start_action(&mut self, unit: u64, action: i32);
@@ -299,44 +330,31 @@ pub trait UaiHost {
     fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
     fn enemies_near(&mut self, unit: u64, class: u64) -> bool;
     fn passer_near(&mut self, unit: u64, class: u64) -> bool;
-    /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
-    fn uai_location(&mut self, unit: u64) -> [f32; 3];
 }
 
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
 /// the initial contact or seen, an attack goal on it (ahead of a move, patrol or explore goal); the search timer
 /// restarted. Returns whether it gave the goal.
-pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
-    h: &mut H,
-    unit: u64,
-    goal: u64,
-    search: Option<NearbySearch>,
-) -> bool {
+pub(super) fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64, search: Option<(u8, u64)>) -> bool {
     let mut result = false;
-    if let Some(NearbySearch { kind, contact }) = search {
-        let target = if let Some([x, y, _]) = contact {
-            h.find_target_near(unit, floor(x), floor(y), 1.0)
-        } else {
-            h.find_nearby_target(unit)
-        };
+    if let Some((kind, target)) = search {
         if target != 0 {
             let attack = match h.target_decision(unit, target) {
-                TargetDecision::Ignore => false,
-                TargetDecision::Attack => true,
+                TargetDecision::Ignore => None,
+                TargetDecision::Attack(goal) => Some(goal),
                 TargetDecision::Convert(other) => {
+                    // Conversion may reenter. Allocate only after it succeeds.
                     let (allowed, shielded) = h.conversion(unit, other);
-                    allowed && shielded != Some(true)
+                    (allowed && shielded != Some(true)).then(|| h.new_attack(unit, target))
                 }
             };
-            if attack {
-                let new_goal = h.new_attack(unit, target);
+            if let Some(new_goal) = attack {
                 let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
                 h.set_goal(unit, new_goal, keep);
                 result = true;
-                h.notice_foreign(unit, target);
             }
         }
-        h.restart_search(unit);
+        h.finish_search(unit, result.then_some(target));
     }
     result
 }
@@ -448,25 +466,6 @@ pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, 
     let mut point = [0.0; 3];
     let target = h.find_drop(unit, &mut point);
     (target, point)
-}
-
-pub(super) fn response_range<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
-    h.owner_state(unit, true).range
-}
-
-pub(super) fn owner<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Owner {
-    h.owner_state(unit, false).flags
-}
-
-pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck) -> bool {
-    match test {
-        MapCheck::Stray => h.stray(unit),
-        MapCheck::Space => h.in_space(unit),
-        MapCheck::OffMap => {
-            let [x, y, _] = h.uai_location(unit);
-            !h.valid_tile(floor_unsigned(x), floor_unsigned(y))
-        }
-    }
 }
 
 pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {

@@ -2,7 +2,6 @@
 
 use crate::units::atc;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::Query;
 use crate::units::cu_records::RecordQuery;
 
 use crate::units::goals;
@@ -45,17 +44,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::ucp_people::game::conversion(self.owner, priest, target)
     }
 
-    fn uai_location(&mut self, unit: u64) -> [f32; 3] {
-        crate::units::cls_condition::CondHost::location(self, unit)
-    }
-    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::game::Search::Near([x, y], radius).run(self.owner, unit)
-    }
-    fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::game::Search::Nearby.run(self.owner, unit)
-    }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
-        crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
+        crate::units::uai_cond::NearbyTarget { unit, target }.prepare(self.owner)
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
@@ -63,47 +53,11 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool) {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
-    fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
-    }
-    fn restart_search(&mut self, unit: u64) {
-        crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
-            step.change(crate::units::cu_records::Change::RestartSearch)
-        });
+    fn finish_search(&mut self, unit: u64, attacked: Option<u64>) {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.finish_search(attacked));
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
-    }
-    fn owner_state(&mut self, unit: u64, response: bool) -> crate::units::uai_cond::OwnerState {
-        crate::units::uai_cond::ReadOwner { response }.live_in(self.owner, unit)
-    }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        rec::MapSource::terrain(0).read(self.owner, |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
-    }
-    fn in_space(&mut self, unit: u64) -> bool {
-        Query::InSpace.live_in(self.owner, unit) != 0
-    }
-    fn stray(&mut self, unit: u64) -> bool {
-        rec::with_world_unit_in(self.owner, unit, |world, _, u| {
-            let point = ee_base::math::types::Ge3DPoint {
-                x: u.rts.mTileX as f32 + 0.5,
-                y: u.rts.mTileY as f32 + 0.5,
-                z: u.complex.mHeight,
-            };
-            u.physical_model.location.distance_to_point(point) > crate::units::host_fwd::tile_stray_distance(world)
-        })
-        .unwrap_or(false)
-    }
-    fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        rec::MapSource::Published
-            .read(self.owner, |_, map| {
-                let [x, y, z] = point;
-                crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
-            })
-            .expect("terrain map")
-    }
-    fn has_queued_build(&mut self, unit: u64) -> bool {
-        rec::with_unit_in(self.owner, unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
         crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit)
