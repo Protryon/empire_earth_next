@@ -2259,9 +2259,8 @@ pub mod game {
         }
 
         fn line_blocked(&mut self, unit: u64, x: i64, y: i64) -> bool {
-            let (tx, ty) = crate::units::rec::with_unit_in(self.world_owner(), unit, |u| (u.rts.mTileX, u.rts.mTileY))
-                .unwrap_or((0, 0));
-            crate::units::uu_adapt::line_blocked_in(self.world_owner(), [tx, ty], [x as i32, y as i32])
+            use crate::units::uu_adapt::{line_blocked_in, LineOrigin};
+            line_blocked_in(self.world_owner(), LineOrigin::Unit(unit), [x as i32, y as i32])
         }
 
         fn unload_cargo_at(&mut self, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> u64 {
