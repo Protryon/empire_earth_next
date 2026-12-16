@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::conductorobj::{result_code, ConductorError, ConductorId};
-use ee_audio::sound::managerobj;
+use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::ustring::UString;
 use ee_data::db_tables::media;
@@ -333,11 +333,6 @@ pub(crate) fn print(file: P, line: &[u8]) {
     crate::gamecpp::fwrite_bytes(stream as P, text);
 }
 
-/// `UIsNone32`: the sound manager's "none".
-fn is_none32(value: i64) -> bool {
-    value as u32 == 0xffff_ffff
-}
-
 /// Sound handles are opaque keys. A playback operation holds a reference while the
 /// table is unlocked, including across callbacks into the sound manager.
 pub(crate) struct Sound {
@@ -456,21 +451,24 @@ pub(crate) fn sound_fields(handle: P) -> EeDataSoundFields {
 
 /// `gSoundManager` (the game's; the tests run none).
 #[cfg(not(test))]
-fn sound_manager() -> usize {
-    crate::gamecpp::globals::get!(gSoundManager) as usize
+fn sound_manager() -> Option<SoundManagerId> {
+    crate::gamecpp::globals::sound_manager()
 }
 
 #[cfg(test)]
-fn sound_manager() -> usize {
+fn sound_manager() -> Option<SoundManagerId> {
     panic!("no sound manager in the tests")
 }
 
+/// The sample id (none: `u32::MAX`, as the row keeps it).
 fn load_sample(name: &[u8], fields: EeDataSoundFields) -> u32 {
-    managerobj::ee_sound_manager_load(sound_manager(), name, fields.mCategory as u32, fields.mMaxInstances as u32)
+    sound_manager().and_then(|m| m.load(name, fields.mCategory as u32, fields.mMaxInstances as u32)).unwrap_or(u32::MAX)
 }
 
 fn unload_sample(id: u32) {
-    managerobj::ee_sound_manager_unload(sound_manager(), id);
+    if let Some(m) = sound_manager() {
+        let _ = m.unload(id);
+    }
 }
 
 /// Safe re-entrant mutex for the sounds' and songs' use-count lock (replaces `sDatabaseLock`).
@@ -606,12 +604,14 @@ pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
 impl Sound {
     fn play_once(&self, [volume, pan, pitch]: [f32; 3]) -> i32 {
         let Some(sample) = self.load_sample(load_sample) else { return 9 };
-        let handle = managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false);
-        if is_none32(i64::from(handle)) {
-            managerobj::ee_sound_manager_unload(sound_manager(), sample);
+        let m = sound_manager();
+        let Some(handle) = m.and_then(|m| m.play(sample, volume, pan, pitch, false)) else {
+            unload_sample(sample);
             return 9;
+        };
+        if let Some(m) = m {
+            m.register_one_shot(sample, handle);
         }
-        managerobj::ee_sound_manager_register_one_shot(sound_manager(), sample, handle);
         0
     }
 }
@@ -625,11 +625,13 @@ pub(crate) fn play_default(sound: usize) {
 
 impl Sound {
     fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
-        managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, looping);
+        if let Some(m) = sound_manager() {
+            m.play(sample, volume, pan, pitch, looping);
+        }
     }
     fn referenced(&self, [volume, pan, pitch]: [f32; 3], looping: bool) -> Option<Arc<Playing>> {
-        let node = managerobj::ee_sound_manager_play_node(sound_manager(), self.sample(), volume, pan, pitch, looping);
-        std::num::NonZeroUsize::new(node).map(|node| Arc::new(Playing(node)))
+        let node = sound_manager()?.play_node(self.sample(), volume, pan, pitch, looping)?;
+        std::num::NonZeroUsize::new(node.0).map(|node| Arc::new(Playing(node)))
     }
 }
 
@@ -637,17 +639,24 @@ impl Sound {
 struct Playing(std::num::NonZeroUsize);
 
 impl Playing {
+    fn node(&self) -> Node {
+        Node(self.0.get())
+    }
     fn active(&self) -> bool {
-        managerobj::ee_sound_manager_node_instance_id(sound_manager(), self.0.get()) != u32::MAX
+        sound_manager().and_then(|m| m.node_instance_id(self.node())).is_some()
     }
     fn looping(&self) -> bool {
-        managerobj::ee_sound_manager_node_is_looping(sound_manager(), self.0.get())
+        sound_manager().and_then(|m| m.node_is_looping(self.node())).unwrap_or(false)
     }
     fn stop(&self, immediate: bool) {
-        managerobj::ee_sound_manager_stop_node(sound_manager(), self.0.get(), immediate);
+        if let Some(m) = sound_manager() {
+            m.stop_node(self.node(), immediate);
+        }
     }
     fn parameters(&self, [volume, pan, pitch]: [f32; 3]) {
-        managerobj::ee_sound_manager_node_set_parameters(sound_manager(), self.0.get(), volume, pan, pitch);
+        if let Some(m) = sound_manager() {
+            let _ = m.node_set_parameters(self.node(), volume, pan, pitch);
+        }
     }
 }
 
@@ -1324,14 +1333,6 @@ mod tests {
     fn the_dump_lines_are_the_printf_texts() {
         assert_eq!(media_count_line(b"a.cem", b" (filename)", 3), b"\ta.cem (filename) has a media count of 3\n");
         assert_eq!(media_count_line(b"boom", b"", -1), b"\tboom has a media count of -1\n");
-    }
-
-    #[test]
-    fn none_is_all_ones_in_32_bits() {
-        assert!(is_none32(0xffff_ffff));
-        assert!(is_none32(-1));
-        assert!(!is_none32(0));
-        assert!(!is_none32(0x1_0000_0000));
     }
 
     #[test]

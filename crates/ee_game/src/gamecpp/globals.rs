@@ -270,6 +270,11 @@ macro_rules! swap {
 #[allow(unused_imports)]
 pub(crate) use swap;
 
+/// `gSoundManager` as its handle (`None`: no sound manager).
+pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+    ee_audio::sound::managerobj::SoundManagerId::from_raw(get!(gSoundManager) as usize)
+}
+
 #[cfg(test)]
 static TEST_POINTER: PtrSlot = AtomicPtr::new(core::ptr::null_mut());
 
