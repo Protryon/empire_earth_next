@@ -403,6 +403,20 @@ pub(super) struct LoadDestination<'a> {
     pub session: &'a Arc<SharedWorld>,
 }
 
+/// Finish the SMSV record after releasing the borrow used by the reader.
+pub(crate) fn load_scenario_manager(
+    owner: &crate::sim_world::WorldCell,
+    manager: ee_sim::ids::ScenarioManagerId,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+    source: ee_sim::save_versions::LoadSource,
+) -> i32 {
+    let load = owner.update(std::panic::Location::caller(), |world| {
+        ee_sim::scenario::entry::manager_load_for(world, manager, file, version, source)
+    });
+    load.finish(owner)
+}
+
 /// `Load` (`save` false) or `Save` by kind: the persistent's own body over a file; 0 for none or an unknown tag.
 fn persistent_io(
     p: *mut c_void,
@@ -416,7 +430,7 @@ fn persistent_io(
     use super::map_more::{ee_gamecpp_mx_load, ee_gamecpp_mx_save};
     use super::persist_parts::*;
     use super::persist_world::{ee_gamecpp_pwh_load, ee_gamecpp_pwh_save};
-    use ee_sim::scenario::entry::{manager_load_for, manager_save_for};
+    use ee_sim::scenario::entry::manager_save_for;
     if p.is_null() {
         return 0;
     }
@@ -446,7 +460,7 @@ fn persistent_io(
             // SAFETY: the scenario chunk owns this open file until the transfer returns.
             let file = unsafe { ee_base::fs::CppFile::from_raw(file) };
             if let Some(destination) = destination {
-                manager_load_for(destination.owner, mid, file, (major, minor), destination.source)
+                load_scenario_manager(destination.owner, mid, file, (major, minor), destination.source)
             } else {
                 chunk
                     .world_owner

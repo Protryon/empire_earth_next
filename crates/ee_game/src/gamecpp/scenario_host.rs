@@ -170,14 +170,60 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
         camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
     }
-    fn unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32, unit_class: i32) {
-        let pl = g_player(player as usize);
+}
+
+/// Preserve the original manager through media callbacks. Resource unloading
+/// uses the live game player, including when retiring a detached manager.
+pub(crate) fn release_media(
+    owner: &crate::sim_world::WorldCell,
+    mut release: ee_sim::scenario::manager_compose::MediaRelease,
+) {
+    while let Some(media) = owner.update(std::panic::Location::caller(), |world| release.resume(world.scenario_mut())) {
         crate::gamecpp::player_class_media(
             owner,
-            pl,
-            unit_class,
+            g_player(media.mPlayer as u32 as usize),
+            media.mUnitClass,
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
         );
+    }
+}
+
+pub(crate) fn prepare_and_apply_pending(
+    view: ee_sim::world::WorldView<'_>,
+    owner: &crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    prepare: bool,
+) {
+    use ee_sim::scenario::{
+        entry::Startup,
+        lists::MediaCursor,
+        manager_compose::{MediaRelease, PendingReplay},
+    };
+    let mut startup = Startup::new(view, owner, shared);
+    if prepare {
+        let manager = startup.manager();
+        release_media(owner, MediaRelease::prepare(manager));
+        let mut cursor = MediaCursor::default();
+        let mut loaded = None;
+        while let Some(candidate) = owner
+            .update(std::panic::Location::caller(), |world| cursor.resume(world.scenario_mut(), manager, loaded.take()))
+        {
+            let Some(media) = startup.resolve_media::<Game>(candidate) else { continue };
+            let player = view.player(media.mPlayer as u32 as usize);
+            ee_sim::units::host_fwd::player_class_media(
+                owner,
+                player.map_or(0, |p| p.handle()),
+                media.mUnitClass,
+                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+            );
+            loaded = Some(media);
+        }
+    }
+    // The media callbacks may have published a different manager.
+    let mut pending = PendingReplay::new(startup.manager());
+    while let Some(effect) = owner.update(std::panic::Location::caller(), |world| pending.resume(world.scenario_mut()))
+    {
+        startup.replay::<Game>(effect);
     }
 }
 
