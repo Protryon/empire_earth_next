@@ -5,7 +5,6 @@
 use crate::astar::continent_grid::EePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
-use crate::astar::world_view::read_world;
 use crate::world::{MapView, TileView};
 
 const AREA_FOREST: i32 = 3;
@@ -20,39 +19,8 @@ pub(crate) fn contains_in(world: &crate::World, h: u64, p: EePoint) -> bool {
     super::area_ops::area_contains_in(world, h, p)
 }
 
-/// `EEAIArea::Contains(tile)`: the hull (its HULL record), then the tile set.
-pub fn contains(h: u64, x: i32, y: i32) -> bool {
-    read_world(|world| contains_in(world, h, EePoint { x, y }))
-}
-
 pub fn area_create_in(world: &mut crate::World, h: u64, points: &[EePoint]) {
     objects::rebuild_hull_in(world, h, Some(points));
-}
-
-pub fn update_hull_in(world: &mut crate::World, h: u64) {
-    objects::rebuild_hull_in(world, h, None);
-}
-
-/// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
-pub fn area_create_safe(h: u64, points: &[EePoint]) {
-    crate::astar::world_view::write_world(|world| area_create_in(world, h, points));
-}
-
-/// `EEAIArea::AreaCreate(tiles)`: the tile set made of them, the hull and bounds rebuilt (`UpdateHull`).
-pub fn area_create(h: u64, points: &[EePoint]) {
-    area_create_safe(h, points);
-}
-
-/// `EEAIArea::UpdateHull()`: the hull from the tiles' extreme edge points, the bounds in the world's influence
-/// table's regions (HULL 1).
-pub fn update_hull(h: u64) {
-    crate::astar::world_view::write_world(|world| update_hull_in(world, h));
-}
-
-/// `EEAIArea::AreaCreate(tiles)` for the C++ (`EEAIArea::Create` of every kind but a herd).
-pub fn ee_astar_area_create_of(h: u64, points: &[EeHullPoint]) {
-    let points: Vec<EePoint> = points.iter().map(|q| EePoint { x: q.x as i32, y: q.y as i32 }).collect();
-    area_create_safe(h, &points);
 }
 
 pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: EeHullPoint) -> bool {
@@ -66,11 +34,6 @@ pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: EeHullPoint) -
         }
     }
     true
-}
-
-/// `EEAIArea::RemoveTile(tile)` of the kind (a forest's count of the tile's wood kind drops).
-pub fn remove_tile(h: u64, x: i32, y: i32) -> bool {
-    crate::astar::world_view::write_world(|world| remove_tile_in(world, h, EeHullPoint::new(x, y)))
 }
 
 /// `EEAIGetTileKind(tile)` in `world` against `r`.
@@ -88,22 +51,9 @@ pub(crate) fn tile_kind_in(world: &crate::World, r: &crate::astar::cm::EeAStarCm
     )
 }
 
-/// `EEAIGetTileKind(tile)`.
-pub fn tile_kind(x: i32, y: i32) -> i32 {
-    crate::astar::world_view::with_manager(|world, manager| {
-        let r = manager.record().expect("the continent manager");
-        tile_kind_in(world, r, EePoint { x, y })
-    })
-}
-
 pub(crate) fn wall_id_in(world: &crate::World, p: EePoint) -> i32 {
     tile(world, p.x, p.y)
         .map_or(-1, |tl| crate::astar::tile_kind::tile_wall_id(&crate::astar::cm_passes::tile_units_in(world, &tl)))
-}
-
-/// The tile's wall ID, or -1 off the map.
-pub fn wall_id(x: i32, y: i32) -> i32 {
-    read_world(|world| wall_id_in(world, EePoint { x, y }))
 }
 
 /// Collect the active map's terrain and (land pass only) wood weights.
