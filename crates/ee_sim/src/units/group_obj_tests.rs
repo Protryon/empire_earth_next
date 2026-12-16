@@ -289,12 +289,6 @@ impl GroupHost for World {
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
     }
-    fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64) {
-        let l = self.lists.entry((player, list)).or_default();
-        if let Some(i) = l.iter().position(|&g| g == group) {
-            l.remove(i);
-        }
-    }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
@@ -920,16 +914,10 @@ fn active_groups_save_load_and_restore() {
 fn the_players_groups_finish_release_and_validate() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0);
-    let empty = new(&mut w, GroupKind::Active, PLAYER, 0);
     let busy = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, busy, a, false);
-        w.lists.insert((PLAYER, GroupList::Running), vec![empty as u64, busy as u64]);
-        // the empty running group finishes (referenced by the finished list), then is released twice and dropped
-        removals_done(&mut w, PLAYER);
-        assert_eq!(w.lists[&(PLAYER, GroupList::Running)], vec![busy as u64]);
-        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
-        assert_eq!(w.inspect(|world, _| references(world, busy)), 2);
+        w.lists.insert((PLAYER, GroupList::Running), vec![busy as u64]);
         // validation: a dead unit leaves the running group, which finishes
         w.selections =
             [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
@@ -2067,4 +2055,31 @@ fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
         assert_eq!(kind_flags_of(world, raw_of(g)), 4);
     });
     assert_eq!((w.refs(old), w.refs(added)), (0, 1));
+}
+
+#[test]
+fn group_removal_resumes_the_live_roster_after_goal_deletion() {
+    let mut w = World::default();
+    let member = w.unit(0x10, 1, 7, 0);
+    let player = w.update_world(|world| world.register_unplaced_player(Box::new(crate::world::Player::new())));
+    w.u(member).player = player;
+    let first = new(&mut w, GroupKind::Active, player, 0);
+    let second = new(&mut w, GroupKind::Active, player, 0);
+    set_goal_raw(&w, first as u64, 0x77);
+    w.append_on_delete = Some((second, member));
+    let mut cleanup = w.update_world(|world| {
+        world.player_by_handle_mut(player).unwrap().group_lists =
+            Some(EeUnitsPlayerGroups { running: vec![first as u64, second as u64], ..Default::default() });
+        GroupRemovals::begin(world, player).unwrap()
+    });
+    while w.update_world(|world| cleanup.advance(world, player)) {
+        cleanup.deliver(&mut w);
+    }
+    w.inspect(|world, _| {
+        assert!(world.groups().get_raw(first as u64).is_none());
+        assert_eq!(world.player_groups(player, GroupList::Running), &[second as u64]);
+        assert!(world.player_groups(player, GroupList::Finished).is_empty());
+        assert_eq!(units(world, second), vec![member]);
+        assert_eq!(references(world, second), 2);
+    });
 }

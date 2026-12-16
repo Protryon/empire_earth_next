@@ -31,7 +31,7 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
+    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::group_obj::{PathWaits, SavedPaths};
     #[cfg(not(test))]
@@ -85,10 +85,6 @@ mod live {
             u.ae_scale = f.mAreaEffectScale;
         }
         u
-    }
-
-    fn lists_mut(world: &mut crate::World, player: u64) -> &mut EeUnitsPlayerGroups {
-        world.player_by_handle_mut(player).and_then(|p| p.group_lists.as_mut()).expect("live player for group lists")
     }
 
     impl go::GroupRecords for crate::World {
@@ -299,9 +295,6 @@ mod live {
         }
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
-        }
-        fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-            self.update_world(|w| lists_mut(w, player).erase_first(list, group))
         }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))

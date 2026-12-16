@@ -1946,12 +1946,10 @@ impl BuildHost for OpHost<'_> {
     fn nearest_site(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            let player = super::cu_fwd_view::owner_in(self.owner, unit);
-            super::player_body::nearest_construction_site(
-                &mut super::group_host::GameGroups::for_owner(self.owner),
-                player,
-                unit,
-            )
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, record| {
+                let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
+                super::player_body::nearest_construction_site(world, player, unit)
+            })
         }
         #[cfg(test)]
         {

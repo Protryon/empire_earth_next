@@ -9,7 +9,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use crate::gamecpp::pobj;
 use ee_sim::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
@@ -557,18 +556,19 @@ pub fn ee_gamecpp_fx_set_area_effects(ask: &EeGfxEffectAsk, count: i32) {
 
 /// The unit's type is in its player's active group; a town centre or capitol also with 0x23 or 0x29 there.
 pub fn ee_gamecpp_fx_icons_selected(ask: &EeGfxEffectAsk) -> bool {
-    let owner = ask.owner;
-    let cx = crate::gamecpp::records::complex_of_in(owner, head(ask.effect).unit as P);
-    let kind = class_fields(unit_class_in(owner, cx)).mUnitType;
-    let group = pobj(unit_player_in(ask.owner, cx)).mActiveGroup.raw();
-    if group == 0 {
-        return false;
-    }
-    use ee_sim::units::group_obj::GroupHost;
-    ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|w, _| {
-        let has = |ty| ee_sim::units::group_obj::has_unit_type(w, group as *mut _, ty);
-        has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29)))
+    use super::records::{read_unit_in, UnitKey};
+    let key = UnitKey::Handle(head(ask.effect).unit as P);
+    read_unit_in(ask.owner, key, |world, unit| {
+        let complex = world.units().get(unit.unit.mComplexUnit?)?;
+        let kind = world.class(complex.unit.mUnitClass?)?.fields.mUnitType;
+        let group = world.player(complex.rts.mPlayer?)?.objects.mActiveGroup.raw();
+        if group == 0 {
+            return None;
+        }
+        let has = |ty| ee_sim::units::group_obj::has_unit_type(world, group as *mut _, ty);
+        Some(has(kind as i64) || ((kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL) && (has(0x23) || has(0x29))))
     })
+    .unwrap_or(false)
 }
 
 /// The ground point under `at` when its tile is on the map.
