@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 108, 2026-12-16. Code checkpoint `b7a08aa9d7`. Fetch `origin/rust`
+Round 109, 2026-12-16. Code checkpoint `6616c881fb`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -110,6 +110,7 @@ removed from the count before measuring round 65.
 | 106 (`6035de36c7`) | 0 | 0 | 0 | 0 | 0 |
 | 107 (`a63723814a`) | 0 | 0 | 0 | 0 | 0 |
 | 108 (`b7a08aa9d7`) | 0 | 0 | 0 | 0 | 0 |
+| 109 (`6616c881fb`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -520,6 +521,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 106 | 87 | 84 | 171 | 1,242 |
 | 107 | 67 | 68 | 135 | 1,209 |
 | 108 | 48 | 52 | 100 | 1,201 |
+| 109 | 34 | 46 | 80 | 1,175 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -791,6 +793,10 @@ The medic prepares healing in the timer borrow, and citizen work checks producti
 
 Resolve each roster recipient when the slot walk starts, keep the selected handle through callbacks, then resolve the next slot anew. Swaps preserve the original ordered pairs. Player construction, retirement, contact transfer, sight, placement and utility queries combine work across callback-free intervals. Result announcements precede commitment. GameGroups still acquires the World on behalf of some group operations.
 
+## Round 109
+
+Removed Lists::Session. Placement now detaches the actual reference queue in its last edit, including entries appended by callbacks during processing. Graph planners use values and bounded tile plans register at machine attachment. Message selection, herd, patrol, group admission and sight use staged borrows. World save operations transfer snapshots, and gathering and attack restore their own links independently.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -851,6 +857,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 109 evidence.** The focused suite passed 4,232 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records. Calamity seed 2 matched 111 golden digests with four unbaselined.
 
 **Round 108 evidence.** The focused suite passed 4,215 tests. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
