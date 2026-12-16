@@ -11,8 +11,7 @@ use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
-#[cfg(test)]
-use crate::astar::world_view::read_world;
+use crate::astar::world_view::RegisteredManager;
 use crate::world::UnitView;
 
 /// `kMovementSea`
@@ -144,18 +143,17 @@ impl TileWorld for PathServices<'_> {
         reference(self.owner, unit, add)
     }
     fn goal_unit(&self, unit: u64) -> (u16, bool) {
-        let Some(((x, y), allowed)) = self.owner.inspect(|w| {
-            let u = UnitView::from_world_handle(w, unit)?;
+        self.owner.inspect(|w| {
+            let Some(u) = UnitView::from_world_handle(w, unit) else { return (0, false) };
             let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
             let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
-            Some((u.tile_xy(), !computer || transport))
-        }) else {
-            return (0, false);
-        };
-        let continent = session_cm(self.owner)
-            .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
-            .map_or(0, |r| r.continent_id_at(x as i32, y as i32));
-        (continent, allowed)
+            let (x, y) = u.tile_xy();
+            let continent = RegisteredManager::in_world(w)
+                .record()
+                .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
+                .map_or(0, |r| r.continent_id_at_in(w, EePoint { x: x as i32, y: y as i32 }));
+            (continent, !computer || transport)
+        })
     }
     fn unit_tiles(&self, unit: u64) -> Vec<EePoint> {
         let sea = self.owner.inspect(|w| {
@@ -219,21 +217,9 @@ fn can_move_on_terrain(world: &crate::World, u: &UnitView<'_>, terrain: i32) -> 
     crate::units::cls_answers::can_move_on_terrain(&c.unit_class().fields, stats, terrain)
 }
 
-/// The manager's `GetContinentAt(x, y)`: the continent object, 0 for none.
-fn continent_at(r: &EeAStarCmRecord, x: i64, y: i64) -> u64 {
-    match r.continent_id_at(x as i32, y as i32) {
-        0 => 0,
-        id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
-    }
-}
-
-/// The manager's `GetPathSubSectorAt(x, y)`: 0 for none.
-pub(crate) fn sub_sector_at(record: Option<&EeAStarCmRecord>, x: i64, y: i64) -> u64 {
-    let Some(r) = record else { return 0 };
-    match r.sub_sector_id_at(x as i32, y as i32) {
-        0 => 0,
-        id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
-    }
+/// Resolve the grid or sparse sector list against the same world as the manager.
+pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
+    RegisteredManager::in_world(world).record().map_or(0, |r| r.sub_sector_at_in(world, EePoint { x, y }))
 }
 
 /// `EEGraphObjectOf` / `EESubSectorOf`: sub sector `id`, 0 for none.
@@ -296,21 +282,13 @@ fn neighbors(world: &crate::World, obj: Obj) -> &[u64] {
     world.areas().sub(obj as u64).map_or(&[], |s| &s.lists.neighbors)
 }
 
-/// Release the map before the two sub-sector lookups. With no lookup
-/// grid the continent manager searches the world's sector lists instead.
-fn graph_ends(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    tiles: [(i32, i32); 2],
-    lookup: impl Fn(i64, i64) -> u64,
-) -> [GraphEnd; 2] {
-    let tiles = owner.inspect(|w| tiles.map(|xy| w.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy))));
-    let handles = tiles.map(|(x, y)| lookup(x.into(), y.into()) as Obj);
-    owner.inspect(|world| {
-        std::array::from_fn(|i| {
-            let handle = handles[i];
-            let sub = sector(world, handle);
-            GraphEnd { tile: tiles[i], handle, id: sub.id, center: EePoint { x: sub.center.0, y: sub.center.1 } }
-        })
+/// Both sector lookups, including the no-grid fallback, share the map read.
+fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
+    tiles.map(|xy| {
+        let tile = world.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
+        let handle = sub_sector_at(world, tile) as Obj;
+        let sub = sector(world, handle);
+        GraphEnd { tile, handle, id: sub.id, center: EePoint { x: sub.center.0, y: sub.center.1 } }
     })
 }
 
@@ -349,13 +327,12 @@ impl GraphWorld for PathServices<'_> {
         }
     }
     fn endpoints(&self, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
-        let record = session_cm(self.owner);
-        graph_ends(self.owner, tiles, |x, y| sub_sector_at(record, x, y))
+        self.owner.inspect(|world| graph_ends(world, tiles))
     }
     fn graph_cost(&self, unit: u64, [from, to]: [(i32, i32); 2]) -> (i64, usize, u32) {
-        let s = sub_sector_at(session_cm(self.owner), to.0.into(), to.1.into());
         let distance = tile_distance((from.0.into(), from.1.into()), (to.0.into(), to.1.into()));
         self.owner.inspect(|w| {
+            let s = sub_sector_at(w, to);
             let kind = w.areas().sub(s).map_or(0, |sr| sr.kind as usize);
             let citizen = UnitView::from_world_handle(w, unit)
                 .filter(|u| u.player_in(w).is_some_and(|p| p.has_computer_player()) && u.complex_fields().mIsCitizen)
@@ -478,9 +455,11 @@ impl PathUnits for PathServices<'_> {
     fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32 {
         let from = (i64::from(from.0), i64::from(from.1));
         let to = (i64::from(to.0), i64::from(to.1));
-        let same =
-            session_cm(self.owner).is_none_or(|r| continent_at(r, from.0, from.1) == continent_at(r, to.0, to.1));
         self.owner.inspect(|w| {
+            let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
+                let continent = |(x, y): (i64, i64)| r.continent_at_in(w, EePoint { x: x as i32, y: y as i32 });
+                continent(from) == continent(to)
+            });
             let Some(u) = UnitView::from_world_handle(w, unit) else {
                 // With no unit, the original request's coordinates were left unchanged.
                 return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
@@ -606,11 +585,32 @@ mod tests {
     }
 
     #[test]
-    fn graph_end_lookup_can_reenter_the_world_without_a_lookup_grid() {
-        let ends =
-            graph_ends(&crate::astar::cm_passes::Fixture, [(2, 3), (4, 5)], |x, y| read_world(|_| (10 * x + y) as u64));
-        assert_eq!(ends.map(|e| e.handle), [23, 45]);
+    fn graph_ends_use_the_given_world_when_the_lookup_grid_is_absent() {
+        let mut world = crate::World::new();
+        let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
+        let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
+        world.areas_mut().sector_mut(sector).unwrap().insert_sub(1, sub);
+        let entry = world.areas_mut().sub_mut(sub).unwrap();
+        entry.rec.id = 1;
+        entry.rec.sector = sector;
+        entry.tiles.set.create(&[EePoint { x: 2, y: 3 }]);
+        crate::astar::world_view::install_manager(&mut world, |mut r| {
+            r.width = 8;
+            r.height = 8;
+            r.sector_size = 8;
+            r.sectors_x = 1;
+            r.tables_mut().tables[EeAStarCmTable::PathSectors as usize] = vec![0, sector];
+            r.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![0, sub];
+            Box::into_raw(Box::new(r))
+        });
+        let tiles = [(2, 3), (4, 5)];
+        let ends = graph_ends(&world, tiles);
+        assert_eq!(ends.map(|e| e.tile), tiles);
+        assert_eq!(ends.map(|e| e.handle), [sub as Obj, 0]);
+        assert_eq!(ends.map(|e| e.id), [1, 0]);
+        assert_eq!(graph_ends(&crate::World::new(), tiles).map(|e| e.handle), [0, 0]);
     }
+
     #[test]
     fn graph_queries_borrow_only_the_given_world() {
         let mut world = crate::World::new();

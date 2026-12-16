@@ -120,6 +120,14 @@ struct Terrain {
 }
 
 impl Pass<'_> {
+    /// Never reacquire the world on a grid hit. A pass without a grid
+    /// resolves sparse sector membership through the same session.
+    fn continent_id(&self, manager: &EeAStarCmRecord, x: i32, y: i32) -> u16 {
+        manager
+            .grid_continent_id(x, y)
+            .unwrap_or_else(|| self.session.inspect(|world| manager.continent_id_at_in(world, EePoint { x, y })))
+    }
+
     fn tile_in<'w>(&self, world: &'w crate::World, x: i32, y: i32) -> Option<TileView<'w>> {
         let map = world.map_by_handle(self.published)?;
         map.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)
@@ -412,7 +420,7 @@ impl Cm {
         for x in (0..p.size).rev() {
             p.row(x, &mut row);
             for y in (0..p.size).rev() {
-                let id = self.rec().continent_id_at(x as i32, y as i32);
+                let id = p.continent_id(self.rec(), x, y);
                 if self.rec().continent_of_id(id) == 0 {
                     continue;
                 }
@@ -636,7 +644,8 @@ impl Cm {
         pf.fill.corners(true);
         for x in (0..p.size).rev() {
             for y in (0..p.size).rev() {
-                if self.rec().continent_at(x as i32, y as i32) == 0 || pf.fill.id(x, y) != 0 {
+                let id = p.continent_id(self.rec(), x, y);
+                if self.rec().continent_of_id(id) == 0 || pf.fill.id(x, y) != 0 {
                     continue;
                 }
                 pf.fill.run(x, y, p.size, p.size);
@@ -1141,7 +1150,7 @@ impl Cm {
                 obj.rec.index = number as i32;
                 let bounds = create_area(&mut obj.base, AREA_CHOKE_POINT, &tiles, p);
                 let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
-                let continent_id = tiles.first().map(|t| self.rec().continent_id_at(t.x as i32, t.y as i32));
+                let continent_id = tiles.first().map(|t| p.continent_id(self.rec(), t.x, t.y));
                 let c = &mut obj.rec;
                 c.add_area_serials(&serials, false);
                 if let Some(cid) = continent_id {
@@ -1307,11 +1316,15 @@ impl EeAStarCmRecord {
             }
         }
     }
+}
 
-    /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
-    pub fn add_sector_tiles(&mut self, tiles: &[EeHullPoint]) {
-        crate::astar::world_view::read_world(|world| self.add_sector_tiles_in(world.areas(), tiles));
-    }
+/// Resolve the wall footprint before borrowing the manager. Queue its
+/// sectors in that session, then release the read before notifying paths.
+#[cfg(not(test))]
+pub(super) fn queue_wall_tiles(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[EeHullPoint]) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.inspect(|world| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles));
 }
 
 fn pass(session: RegionOwner<'_>, map: u64) -> Option<Pass<'_>> {

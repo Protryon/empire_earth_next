@@ -33,6 +33,14 @@ pub fn unit_tile(unit: u64) -> EeHullPoint {
     EeHullPoint::new(x, y)
 }
 
+/// Resolve the manager and its forest from the same world as the tile.
+pub fn forest_at_in(world: &crate::World, pt: EePoint) -> u64 {
+    super::world_view::RegisteredManager::in_world(world)
+        .record()
+        .expect("the continent manager's record is registered")
+        .area_at_in(world, CmArea::Forest, pt)
+}
+
 /// Which area a tile or unit lookup asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmArea {

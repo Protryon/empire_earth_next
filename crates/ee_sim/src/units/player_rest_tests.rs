@@ -291,13 +291,7 @@ impl MediaCheck for World {
         self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
     }
 }
-impl RestHost for World {
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
-        out.add(b"RTSPlayer", 1);
-    }
-    fn tech_checksum(&mut self, _: u64) -> u32 {
-        2
-    }
+impl TownSearch for World {
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
@@ -313,6 +307,15 @@ impl RestHost for World {
             self.calls.push((TownClosest, town, x as i64, y as i64));
             Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
         })
+    }
+}
+
+impl RestHost for World {
+    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+        out.add(b"RTSPlayer", 1);
+    }
+    fn tech_checksum(&mut self, _: u64) -> u32 {
+        2
     }
     fn goal_queues(&mut self, unit: u64) -> u32 {
         self.observe(GoalQueues, unit, 0, 0);

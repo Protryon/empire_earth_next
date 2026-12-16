@@ -119,11 +119,14 @@ pub trait MediaCheck {
     /// Append a warning to the player's media list.
     fn media_warning(&mut self, p: u64, text: Vec<u8>);
 }
+pub trait TownSearch {
+    fn continent_id(&mut self, x: i32, y: i32) -> u16;
+    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
+}
+
 pub trait RestHost {
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
-    fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
     fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
@@ -154,7 +157,7 @@ pub trait RestHost {
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
 /// walked from the end), 0 for none.
-pub fn nearest_area<H: RestHost + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
+pub fn nearest_area<H: TownSearch + ?Sized>(h: &mut H, p: u64, x: i32, y: i32, same: bool) -> u64 {
     let continent = h.continent_id(x, y);
     h.nearest_town(p, (x, y), same.then_some(continent))
 }
@@ -1239,6 +1242,20 @@ pub mod game {
             }
         }
     }
+    pub(crate) struct Towns<'a>(pub(crate) &'a crate::World);
+    impl TownSearch for Towns<'_> {
+        fn continent_id(&mut self, x: i32, y: i32) -> u16 {
+            crate::astar::world_view::RegisteredManager::in_world(self.0)
+                .record()
+                .expect("the continent manager's record is registered")
+                .continent_id_at_in(self.0, ee_base::sparse::EePoint { x, y })
+        }
+        fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
+            use crate::units::player::PlayerQuery;
+            NearestTown { point, continent }.query_in(self.0, player)
+        }
+    }
+
     impl RestHost for Game {
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
@@ -1248,13 +1265,6 @@ pub mod game {
         fn tech_checksum(&mut self, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
             PlayerTechChecksum.query(player).verified()
-        }
-        fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-            crate::astar::world_view::registered().continent_id_at(x, y)
-        }
-        fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64 {
-            use crate::units::player::PlayerQuery;
-            NearestTown { point, continent }.query(player)
         }
         fn goal_queues(&mut self, unit: u64) -> u32 {
             crate::units::goals::unit_queues(unit).len() as u32

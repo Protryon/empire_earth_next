@@ -71,8 +71,8 @@ impl EeAStarCmRecord {
     }
 
     /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
-    pub fn sub_sector_at(&self, x: i32, y: i32) -> u64 {
-        self.sub_sector_of_id(self.sub_sector_id_at(x, y))
+    pub(crate) fn sub_sector_at_in(&self, world: &crate::World, p: EePoint) -> u64 {
+        self.sub_sector_of_id(self.sub_sector_id_at_in(world, p))
     }
 
     pub(crate) fn continent_id_at_in(&self, world: &crate::World, p: EePoint) -> u16 {
@@ -438,8 +438,10 @@ mod tests {
         assert_eq!(r.continent_id_at(3, 4), 0);
         assert_eq!(r.continent_at(-1, 4), 0);
         assert_eq!(r.sector_at(0, 0), 0);
-        assert_eq!(r.sub_sector_id_at(0, 0), 0);
-        assert_eq!(r.sub_sector_at(0, 0), 0);
+        let world = crate::World::new();
+        let point = EePoint { x: 0, y: 0 };
+        assert_eq!(r.sub_sector_id_at_in(&world, point), 0);
+        assert_eq!(r.sub_sector_at_in(&world, point), 0);
     }
 
     #[test]

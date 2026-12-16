@@ -600,13 +600,15 @@ impl WorldHost for PwCtx<'_> {
         self.owner().inspect(std::panic::Location::caller(), cm_io::saved_timers)
     }
     fn forest_at(&self, x: i32, y: i32) -> u64 {
-        ee_sim::astar::world_view::registered().area_at(ee_sim::astar::cm_queries::CmArea::Forest, x, y)
+        self.owner().inspect(std::panic::Location::caller(), |world| {
+            ee_sim::astar::cm_queries::forest_at_in(world, ee_sim::astar::continent_grid::EePoint { x, y })
+        })
     }
     fn set_renewal(&mut self, forest: u64, time: u32) {
-        cm_io::set_forest_next_renewal(forest, time);
+        self.owner().update(std::panic::Location::caller(), |w| cm_io::set_forest_next_renewal_in(w, forest, time));
     }
     fn forest_size(&self, forest: u64) -> usize {
-        cm_io::area_tile_count(forest) as usize
+        self.owner().inspect(std::panic::Location::caller(), |w| cm_io::area_tile_count_in(w, forest)) as usize
     }
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved, self.fixups());

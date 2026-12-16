@@ -50,19 +50,9 @@ pub fn forest_resource_kind_in(world: &crate::World, h: u64) -> i32 {
     crate::astar::objects::inspect_forest_in(world, h, |f| f.resource_kind as i32).unwrap_or(0)
 }
 
-/// The forest `h`'s `GetResourceKind()` (game core 24: was the ambient host's `EaForestKind` case).
-pub fn forest_resource_kind(h: u64) -> i32 {
-    super::world_view::read_world(|world| forest_resource_kind_in(world, h))
-}
-
 /// `SetNextRenewal` in `world`.
 pub fn set_forest_next_renewal_in(world: &mut crate::World, h: u64, time: u32) {
     crate::astar::objects::with_forest_in(world, h, |f| f.next_renewal = time);
-}
-
-/// `SetNextRenewal`.
-pub fn set_forest_next_renewal(h: u64, time: u32) {
-    super::world_view::write_world(|world| set_forest_next_renewal_in(world, h, time));
 }
 
 /// The empty-set result is the input point, also used for a retired town.
@@ -84,11 +74,6 @@ pub fn area_tile_count_in(world: &crate::World, h: u64) -> i32 {
     crate::astar::objects::inspect_area_in(world, h, |_, t| t.set.size() as i32).unwrap_or(0)
 }
 
-/// The area `h`'s tile count (`GetNumTiles`).
-pub fn area_tile_count(h: u64) -> i32 {
-    super::world_view::read_world(|world| area_tile_count_in(world, h))
-}
-
 /// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`) in `world`.
 pub fn area_tile_points_in(world: &crate::World, h: u64) -> Vec<EePoint> {
     let mut list = Vec::new();
@@ -96,11 +81,6 @@ pub fn area_tile_points_in(world: &crate::World, h: u64) -> Vec<EePoint> {
         t.set.points(crate::astar::sparse::PointList::All(1), &mut list);
     });
     list
-}
-
-/// The area `h`'s tiles (`GetTileSet().BuildPointList(list, 1)`).
-pub fn area_tile_points(h: u64) -> Vec<EePoint> {
-    super::world_view::read_world(|world| area_tile_points_in(world, h))
 }
 
 /// Preserve table order, including repeated entries. Stale and dormant
@@ -154,11 +134,6 @@ impl EeAStarCmRecord {
             .unwrap_or_default()
     }
 
-    pub fn find_continent(&self, x: i32, y: i32) -> u64 {
-        let Some(sector) = self.listed_sector(x, y) else { return 0 };
-        super::world_view::read_world(|world| Self::sector_continent(world, sector, EePoint { x, y }))
-    }
-
     fn listed_continent_id(world: &crate::World, sector: u64, point: EePoint) -> u16 {
         let h = Self::sector_continent(world, sector, point);
         match world.areas().payload(h) {
@@ -205,29 +180,6 @@ impl EeAStarCmRecord {
                 .unwrap_or(0)
         })
         .unwrap_or(0)
-    }
-
-    /// `FindPathSubSector`: the first of the tile's sector's sub sectors (in id order) whose tiles hold it, 0 if none.
-    pub fn find_sub_sector(&self, x: i32, y: i32) -> u64 {
-        if self.listed_sector(x, y).is_none() {
-            return 0;
-        }
-        super::world_view::read_world(|world| self.find_sub_sector_in(world, EePoint { x: x as i32, y: y as i32 }))
-    }
-
-    /// The inline `GetPathSubSectorID(x, y)`: the grid's id, or `FindPathSubSectorID` without it; 0 off the map.
-    pub fn sub_sector_id_at(&self, x: i32, y: i32) -> u16 {
-        if !((x as u32) < self.width && (y as u32) < self.height) {
-            return 0;
-        }
-        if let Some(g) = self.sub_sector_ids.as_ref() {
-            let at = self.width.wrapping_mul(x as u32).wrapping_add(y as u32) as usize;
-            return g.get(at).copied().unwrap_or(0);
-        }
-        if self.listed_sector(x, y).is_none() {
-            return 0;
-        }
-        super::world_view::read_world(|world| self.sub_sector_id_at_in(world, EePoint { x, y }))
     }
 }
 
@@ -425,11 +377,6 @@ fn write_serials(o: &mut Out, r: &EeAStarCmRecord, world: &crate::World) {
 
 const REGIONS_MAGIC: u32 = 0x4752_4d43; // "CMRG"
 const REGIONS_FORMAT: u32 = 1;
-
-/// `WriteRegions`: the save block.
-pub fn write_regions(r: &EeAStarCmRecord) -> Vec<u8> {
-    crate::astar::world_view::read_world(|world| write_regions_in(world, r))
-}
 
 /// All grids, area records, links and serials belong to one read. File I/O
 /// happens after the complete block has been returned to the caller.
@@ -687,9 +634,9 @@ fn write_fields(o: &mut Out, payload: &AreaPayload) {
 }
 
 /// `EEContinentRegionsDigest`: the block's FNV-1a in an `unsigned long` (32 bits on Windows, 64 on LP64).
-pub fn regions_digest(r: &EeAStarCmRecord) -> u32 {
+pub fn regions_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u32 {
     let mut hash: u32 = 2_166_136_261;
-    for b in write_regions(r) {
+    for b in write_regions_in(world, r) {
         hash = (hash ^ b as u32).wrapping_mul(16_777_619);
     }
     hash
@@ -942,11 +889,6 @@ pub fn capture_fill_in(world: &crate::World, r: &EeAStarCmRecord) -> Vec<u8> {
     o.bytes
 }
 
-/// `EEAIContinentFill`: the CNTR record's bytes.
-pub fn capture_fill(r: &EeAStarCmRecord) -> Vec<u8> {
-    super::world_view::read_world(|world| capture_fill_in(world, r))
-}
-
 /// `EEAIContinentDigest` in `world`: the FNV-1a 64 of the CNTR bytes; 0 before the regions exist.
 pub fn capture_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u64 {
     if r.table(EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
@@ -957,14 +899,6 @@ pub fn capture_digest_in(world: &crate::World, r: &EeAStarCmRecord) -> u64 {
         hash = (hash ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
     }
     hash
-}
-
-/// `EEAIContinentDigest`: the FNV-1a 64 of the CNTR bytes; 0 before the regions exist (no sectors to divide by).
-pub fn capture_digest(r: &EeAStarCmRecord) -> u64 {
-    if r.table(EeAStarCmTable::PathSectors).is_empty() || r.sector_size == 0 {
-        return 0;
-    }
-    super::world_view::read_world(|world| capture_digest_in(world, r))
 }
 
 // ---- the reader
@@ -1531,13 +1465,6 @@ impl EeAStarCmRecord {
         let bytes = session.inspect(|world| capture_fill_in(world, self));
         recording.commit(tag, &bytes);
     }
-
-    pub fn capture(&self, tag: u32, recording: &crate::app::capture::Recording) {
-        if !recording.active() {
-            return;
-        }
-        recording.commit(tag, &capture_fill(self));
-    }
 }
 
 /// `EEWriteAreaBytes`: one area (`h` an `EEAIArea*`) as the save writes it.
@@ -1554,11 +1481,6 @@ pub fn read_area_bytes_in(world: &mut crate::World, h: u64, block: &[u8]) -> boo
     let mut i = In { bytes: block, at: 0 };
     crate::astar::objects::with_area_in(world, h, |a, tiles| read_area(&mut i, a, tiles)).flatten().is_some()
         && i.at == block.len()
-}
-
-/// `EEReadAreaBytes`: an area from those bytes; false unless they were exactly one area.
-pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
-    super::world_view::write_world(|world| read_area_bytes_in(world, h, block))
 }
 
 #[cfg(test)]
