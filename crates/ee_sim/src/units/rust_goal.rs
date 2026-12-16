@@ -1013,7 +1013,11 @@ impl ExploreHost for OpHost<'_> {
         read_unit_for(self.owner, unit, |w, u| search.rings_in(w, u))
     }
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
-        read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u))
+        use super::explore::Fallback;
+        match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
+            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| choice.draw(self.owner))),
+            Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
+        }
     }
     fn ring_tiles(
         &mut self,
@@ -1079,9 +1083,6 @@ impl ExploreHost for OpHost<'_> {
             let _ = unit;
             super::uu_cases::read_records_in(self.owner, |view| super::explore::same_area(view.0, from, to))
         }
-    }
-    fn continent_point(&mut self, unit: u64) -> Option<(i32, i32)> {
-        crate::astar::cm_inline::explore_continent_point_in(self.owner, unit)
     }
     fn random(&mut self, low: i32, high: i32, random: &ee_base::random::RandomStream) -> i32 {
         random.generate_int(low, high)
@@ -2776,7 +2777,10 @@ mod work_site_tests {
         assert_eq!(host.find_unit(9, false), handle);
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.tile_screen(handle, (3, 4), false));
-        assert_eq!(host.continent_point(handle), None);
+        assert!(matches!(
+            host.fallback(handle, &mut Default::default()),
+            super::super::explore::Fallback::OffMap { .. }
+        ));
     }
 
     #[test]

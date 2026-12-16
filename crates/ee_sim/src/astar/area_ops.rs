@@ -65,17 +65,32 @@ pub(crate) fn hull_contains_with_capture(
     p: EeHullPoint,
     capture: GeometryCapture,
 ) -> bool {
+    let (inside, record) = hull_test(recording, r, p, capture);
+    if let Some(record) = record {
+        record.commit();
+    }
+    inside
+}
+
+/// A sampler can finish its containment test while the area is live and
+/// deliver HULL after releasing the map, before drawing another point.
+pub(super) fn hull_test(
+    recording: &Arc<Recording>,
+    r: &EeAStarAreaRecord,
+    p: EeHullPoint,
+    capture: GeometryCapture,
+) -> (bool, Option<Record>) {
     if !r.hull_bounds.contains(p) {
-        return false;
+        return (false, None);
     }
     let result = hull::contains(r.hull_points(), p);
-    if let Some(mut record) = capture.begin(recording, Geometry::HullContains) {
+    let record = capture.begin(recording, Geometry::HullContains).map(|mut record| {
         points(&mut record, r.hull_points(), false);
         point(&mut record, p);
         record.i32(result as i32);
-        record.commit();
-    }
-    result
+        record
+    });
+    (result, record)
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).
