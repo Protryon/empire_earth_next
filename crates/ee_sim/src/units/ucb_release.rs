@@ -89,7 +89,7 @@ pub trait UcbRust {
     fn clear_orders(&mut self, cargo: u64, refresh: bool);
     fn queue_length(&self, unit: u64, queue: usize) -> usize;
     fn queued(&self, unit: u64, queue: usize, index: usize) -> u64;
-    fn rally(&self, goal: u64) -> Rally;
+    fn rally(&mut self, goal: u64) -> Rally;
     fn alive(&self, target: u64) -> bool;
     fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
     fn exit(&self, unit: u64) -> Exit;
@@ -172,7 +172,7 @@ pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, u
     false
 }
 
-fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
+fn rally_goal(h: &mut (impl UcbRust + ?Sized), unit: u64) -> bool {
     let goal = h.queued(unit, 1, 0);
     goal != 0 && h.rally(goal) != Rally::Other
 }
@@ -729,11 +729,9 @@ pub(crate) mod game {
         fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
             goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or_default()).unwrap_or_default()
         }
-        fn rally(&self, goal: u64) -> Rally {
+        fn rally(&mut self, goal: u64) -> Rally {
             use crate::unit_ids::EEUnitGoalKind as K;
-            use crate::world::game_hooks::GameWorld;
-            let owner: &dyn GameWorld = self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
-            let k = owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
+            let k = self.records.records(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
             if k == K::kGoalAttackUnit as u8 {
                 Rally::Attack
             } else if k == K::kGoalExplore as u8 {

@@ -58,7 +58,7 @@ impl UcbRust for Mock {
     fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
         self.building.queues.get(&(unit, queue)).and_then(|v| v.get(index)).copied().unwrap_or(0)
     }
-    fn rally(&self, _: u64) -> Rally {
+    fn rally(&mut self, _: u64) -> Rally {
         self.building.kind
     }
     fn alive(&self, _: u64) -> bool {
