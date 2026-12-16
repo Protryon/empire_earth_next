@@ -336,13 +336,13 @@ fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
     let owner = world.register_unplaced_player(player);
     assert!(world.take_outputs().is_some());
     let add = DeferredAdd { tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
-    let mut batch = Batch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..Batch::default() };
+    let mut batch = EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() };
     for alert in [
         PlayerAlert::StopPing,
         PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
         PlayerAlert::Ping { x: 1, y: 2 },
     ] {
-        assert!(matches!(batch.advance(&mut world), Some(Boundary::Alert)));
+        assert!(matches!(batch.advance(&mut world), Some(EventBoundary(None))));
         assert_eq!(world.take_outputs().unwrap(), [Output::PlayerAlert(alert)]);
         assert!(world.player_by_handle(owner).unwrap().events.deferred.is_some());
     }
@@ -513,9 +513,15 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     };
     player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
     assert_eq!(counts(), (2, 0));
-    tick(&store, ally, 4999.0);
+    let tick = |elapsed| {
+        let mut batch = EventBatch::tick(ally, elapsed);
+        while let Some(boundary) = store.update(|w| batch.advance(w)) {
+            boundary.deliver(&store);
+        }
+    };
+    tick(4999.0);
     assert_eq!(counts(), (2, 0));
-    tick(&store, ally, 2.0);
+    tick(2.0);
     assert_eq!(counts(), (1, 0));
     clear(&store, ally, true).unwrap();
     assert_eq!(counts(), (1, 0));
@@ -551,4 +557,27 @@ fn flare_keeps_ally_order_across_callbacks_and_reserves_live_lists() {
     }
     assert!(matches!(flare.reserve(&mut world), (None, None)));
     assert_eq!(world.player_by_handle(first).unwrap().events.deferred.as_ref().unwrap().len(), 2);
+}
+
+#[test]
+fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let mut builder = Box::new(crate::world::Player::new());
+    builder.events.deferred = Some(Vec::new());
+    let owner = builder.as_handle();
+    world.set_player(slot, builder);
+    let mut site = Box::new(crate::world::Unit::new(true));
+    site.rts.mPlayer = crate::ids::PlayerId::new(2);
+    site.rts.mTileX = 8;
+    site.rts.mTileY = 11;
+    let (_, handle) = world.units_mut().insert(site, false);
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    post_build(&session, owner, handle, false);
+    post_build(&session, owner, 0, true);
+    let world = session.0.try_lock().unwrap();
+    let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!((messages[0].player, messages[0].tile, messages[0].text), (owner, (8, 11), 0x273a));
+    assert_eq!((messages[1].tile, messages[1].text), ((0, 0), 0x7c42));
 }

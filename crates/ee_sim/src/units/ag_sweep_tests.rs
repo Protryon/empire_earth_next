@@ -95,3 +95,54 @@ fn a_move_carries_its_yaw_and_together_flag() {
 fn the_tag_is_agpl() {
     assert_eq!(TAG, (b'A' as u32) | (b'G' as u32) << 8 | (b'P' as u32) << 16 | (b'L' as u32) << 24);
 }
+
+#[test]
+fn spread_skips_pending_and_attack_publishes_before_plan() {
+    use crate::units::group_host::GameGroups;
+    let mut world = crate::World::new();
+    let id = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    player.group_lists = Some(Default::default());
+    world.set_player(id, player);
+    let owner = world.player_handle(id);
+    let group = go::new_active_group(&mut world, owner);
+    let pending = |w: &crate::World| w.player_by_handle(owner).unwrap().group_lists.as_ref().unwrap().pending.clone();
+    publish::<GameGroups>(&mut world, GroupOrder { group, goal: Some(0), queued: Some(false), ..Default::default() });
+    assert!(pending(&world).is_empty());
+    publish::<GameGroups>(
+        &mut world,
+        GroupOrder {
+            group,
+            goal: Some(0),
+            queued: Some(true),
+            action: Some(ACTION_ATTACK_LOCATION as i32),
+            special_attack: true,
+            ..Default::default()
+        },
+    );
+    let fields = go::active_group_fields(&world, group);
+    assert!(fields.mIsQueued && fields.mIsSpecialAttack && !fields.mMovesTogether);
+    assert_eq!(fields.mAction, ACTION_ATTACK_LOCATION as i32);
+    assert_eq!(pending(&world), [group]);
+}
+
+#[test]
+fn reserves_all_members_in_id_order_but_probes_the_first_five_in_roster_order() {
+    let mut world = crate::World::new();
+    let group = go::new_active_group(&mut world, 0);
+    let mut members = Vec::new();
+    for id in (1..=6).rev() {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = id;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.physical_model.location.m[0][3] = id as f32;
+        members.push(world.units_mut().insert(unit, false).1);
+    }
+    let probes = reserve_positions(&mut world, group, &members);
+    assert_eq!(probes.iter().map(|p| p[0]).collect::<Vec<_>>(), [6., 5., 4., 3., 2.]);
+    let destinations = go::destinations(&world, group as go::G);
+    assert_eq!(destinations.len(), 6);
+    assert_eq!(destinations[0].0, 1);
+    assert_eq!(destinations[0].1[0], 1.);
+}

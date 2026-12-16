@@ -2,7 +2,7 @@
 //! Physics Thread/EEPhysicsModel.cpp's `PMProjectileStep0`, `PMProjectileStep2`, `PMMissileAccelerate`,
 //! `PMMissileHome`, `PMMissileStep0` and `EEComplexUnit::GetMaxAngularVelocity` .. `GetInverseAngularAcceleration`).
 //!
-//! The steps gather the flight's inputs from the unit (through [`FlightHost`], each read where the C++ read it), run
+//! The steps gather inputs from the borrowed unit, resume via [`FlightHost`] after capture or target callbacks, run
 //! ee_combat's arithmetic (combat::arc, flight.rs) and write the combat lane's capture records (CBPA, CBPJ, CBPS,
 //! CBMA, CBMH: the input's and the output's bytes, `EECombatCapture`) at the C++'s points, before the tile update.
 
@@ -26,16 +26,9 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 
 /// The unit's reads and writes the steps make (the game's: pm_host.rs).
 pub trait FlightHost {
-    /// Copy the current position to the initial contact and return the flight time.
-    fn begin_flight(&mut self, obj: u64) -> i32;
-    /// Save the contact position before reading the launch parameters.
-    fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn;
     fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32);
-    fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn;
     /// Commit the missile velocity before publishing its flight record.
     fn move_missile(&mut self, obj: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut);
-    /// `gWorld.mMap->GetGroundPoint(p, ground)`'s z
-    fn ground_z(&mut self, p: [f32; 3]) -> f32;
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
     fn drop_target(&mut self, obj: u64) -> [f32; 3];
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
@@ -81,11 +74,6 @@ fn combat_arc<H: FlightHost + ?Sized>(h: &mut H, input: &EeCombatArcIn) -> EeCom
 
 /// `EEPMProjectile::Step0`: the launched projectile on its ballistic arc from the launch point for its flight time so
 /// far, nose along the arc (a meteor straight at its top speed, without gravity).
-pub fn projectile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let input = h.launch_arc(obj);
-    launch_projectile(h, obj, input);
-}
-
 pub(super) fn launch_projectile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatArcIn) {
     let arc = combat_arc(h, &input);
     let (start, yaw) = h.launch_origin(obj);
@@ -96,14 +84,17 @@ pub(super) fn launch_projectile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, inp
     h.update_tile(obj, &out.matrix);
 }
 
-/// `EEPMProjectile::Step2`: a tick along the heading, the nose pulled down by the class's gravity; only at or below
-/// height 0 and above the ground point (read only at or below height 0).
-pub fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let mut input = h.projectile_motion(obj);
+/// The original negated comparison samples the ground for NaN, too.
+fn with_ground(mut input: EeCombatFlightIn, ground: impl FnOnce([f32; 3]) -> f32) -> EeCombatFlightIn {
     if !(input.location[11] > 0.0f32) {
         input.ground_read = 1;
-        input.ground_z = h.ground_z(position(&input.location));
+        input.ground_z = ground(position(&input.location));
     }
+    input
+}
+
+/// Publish CBPS before the tile callback, even when the projectile did not move.
+pub(super) fn projectile_step2<H: FlightHost + ?Sized>(h: &mut H, obj: u64, input: EeCombatFlightIn) {
     let out: EeCombatFlightOut = projectile_step(&input);
     capture(h, TAG_PROJECTILE_STEP, &input, &out);
     if out.moved == 0 {
@@ -125,6 +116,25 @@ fn advance(mut input: EeCombatFlightIn, target: Option<[f32; 3]>) -> (EeCombatFl
 }
 
 impl crate::units::step::UnitStep<'_> {
+    /// Resolve position, acceleration and the conditional terrain sample in
+    /// the same world as the physics action. This step leaves contact alone.
+    pub(super) fn projectile_motion(self) -> EeCombatFlightIn {
+        let world = &*self.world;
+        let mut input = EeCombatFlightIn {
+            step: crate::units::pm::EeUnitsPmTick::from_world(world).tick_seconds,
+            ..Default::default()
+        };
+        if let Some(u) = self.key.and_then(|id| world.units().get(id)) {
+            input.location = std::array::from_fn(|i| u.physical_model.location.m[i / 4][i % 4]);
+            input.speed = u.complex.mVelocity;
+            input.gravity = u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mAcceleration);
+        }
+        with_ground(input, |[x, y, z]| {
+            let map = crate::units::rec::MapSource::terrain(0).select(world).expect("terrain map");
+            crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
+        })
+    }
+
     pub(super) fn begin_flight(&mut self) -> i32 {
         let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else { return 0 };
         let m = &u.physical_model.location.m;
@@ -184,11 +194,6 @@ impl crate::units::step::UnitStep<'_> {
 
 /// `EEPMMissile::Step0`: boost straight ahead while the flight timer is
 /// positive, then turn toward the drop point before each tile update.
-pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
-    let time = h.begin_flight(obj);
-    launch_missile(h, obj, time);
-}
-
 pub(super) fn launch_missile<H: FlightHost + ?Sized>(h: &mut H, obj: u64, time: i32) {
     let (tag, target) = if time > 0 { (TAG_ACCELERATE, None) } else { (TAG_HOME, Some(h.drop_target(obj))) };
     let (input, out) = h.move_missile(obj, target);
@@ -316,7 +321,7 @@ mod tests {
         tile: Option<[f32; 16]>,
     }
 
-    impl FlightHost for Unit {
+    impl Unit {
         fn begin_flight(&mut self, _: u64) -> i32 {
             self.contact = Some(position(&self.location));
             self.flight_time
@@ -344,9 +349,6 @@ mod tests {
             });
             input
         }
-        fn launch_origin(&mut self, _: u64) -> ([f32; 3], f32) {
-            (self.start, self.orientation[0])
-        }
         fn projectile_motion(&mut self, _: u64) -> EeCombatFlightIn {
             EeCombatFlightIn {
                 location: self.location,
@@ -355,6 +357,12 @@ mod tests {
                 speed: self.velocity,
                 ..Default::default()
             }
+        }
+    }
+
+    impl FlightHost for Unit {
+        fn launch_origin(&mut self, _: u64) -> ([f32; 3], f32) {
+            (self.start, self.orientation[0])
         }
         fn move_missile(&mut self, _: u64, target: Option<[f32; 3]>) -> (EeCombatFlightIn, EeCombatFlightOut) {
             let [max_speed, accel, max_angular] = self.stats;
@@ -373,10 +381,6 @@ mod tests {
             self.log.push(format!("velocity {}", out.speed));
             self.velocity = out.speed;
             (input, out)
-        }
-        fn ground_z(&mut self, _: [f32; 3]) -> f32 {
-            self.log.push("ground".into());
-            self.ground
         }
         fn drop_target(&mut self, _: u64) -> [f32; 3] {
             self.log.push("drop".into());
@@ -408,7 +412,8 @@ mod tests {
             start: [10.0, 20.0, 5.0],
             ..Default::default()
         };
-        projectile_step0(&mut u, 1);
+        let input = u.launch_arc(1);
+        launch_projectile(&mut u, 1, input);
         assert_eq!(u.contact, Some([1.0, 2.0, 3.0]));
         // the launcher's speed is too small: the projectile's own is read
         assert_eq!(u.log, ["launch true", "launch false", "CBPA", "CBPJ", "tile"]);
@@ -464,14 +469,19 @@ mod tests {
     #[test]
     fn a_meteor_reads_its_top_speed_and_no_launch_speed() {
         let mut u = Unit { meteor: true, max_velocity: 30.0, ..Default::default() };
-        projectile_step0(&mut u, 1);
+        let input = u.launch_arc(1);
+        launch_projectile(&mut u, 1, input);
         assert_eq!(u.log, ["max_velocity", "CBPA", "CBPJ", "tile"]);
     }
 
     #[test]
     fn projectile_step2_reads_the_ground_only_at_or_below_height_0() {
         let mut u = Unit { location: identity_at(5.0, 5.0, 2.0), ..Default::default() };
-        projectile_step2(&mut u, 1);
+        let input = with_ground(u.projectile_motion(1), |_| {
+            u.log.push("ground".into());
+            u.ground
+        });
+        projectile_step2(&mut u, 1, input);
         // above height 0: no ground read, no move
         assert_eq!(u.log, ["CBPS"]);
         let mut u = Unit {
@@ -481,7 +491,11 @@ mod tests {
             tick: 0.1,
             ..Default::default()
         };
-        projectile_step2(&mut u, 1);
+        let input = with_ground(u.projectile_motion(1), |_| {
+            u.log.push("ground".into());
+            u.ground
+        });
+        projectile_step2(&mut u, 1, input);
         assert_eq!(u.log, ["ground", "CBPS", "tile"]);
     }
 
@@ -495,7 +509,8 @@ mod tests {
             stats: [50.0, 20.0, 1.0],
             ..Default::default()
         };
-        missile_step0(&mut u, 1);
+        let time = u.begin_flight(1);
+        launch_missile(&mut u, 1, time);
         assert_eq!(u.contact, Some([0.0, 0.0, 10.0]));
         assert_eq!(u.log, ["velocity 3", "CBMA", "tile"]);
         let mut u = Unit {
@@ -506,7 +521,8 @@ mod tests {
             stats: [50.0, 20.0, 1.0],
             ..Default::default()
         };
-        missile_step0(&mut u, 1);
+        let time = u.begin_flight(1);
+        launch_missile(&mut u, 1, time);
         assert_eq!(u.log[0], "drop");
         assert_eq!(&u.log[2..], ["CBMH", "tile"]);
     }

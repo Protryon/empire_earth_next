@@ -86,6 +86,11 @@ impl<'a> PwCtx<'a> {
         Self { file, major, minor, areas: Some(source.areas), owner: Some(source.owner), fixups: None }
     }
 
+    fn unit_id(&self, unit: u64) -> u32 {
+        self.owner().inspect(std::panic::Location::caller(), |world| {
+            world.units().get_by_handle(unit).expect("saved unit").rts.mUnitID
+        })
+    }
     fn owner(&self) -> &'static crate::sim_world::WorldCell {
         self.owner.expect("a live world block needs its source or destination")
     }
@@ -505,50 +510,19 @@ impl WorldHost for PwCtx<'_> {
     fn debug(&mut self, text: &str) {
         ee_base::error::debug_out(text.as_bytes());
     }
-    fn unit_id(&self, unit: u64) -> u32 {
+    fn chain_ids(&self) -> Vec<u32> {
+        self.owner().inspect(std::panic::Location::caller(), chain_ids)
+    }
+    fn restore_chain(&mut self, saved: &[u32]) -> bool {
+        self.owner().update(std::panic::Location::caller(), |world| restore_chain(world, saved))
+    }
+    fn step_ids(&self, list: StepList) -> Vec<u32> {
         self.owner().inspect(std::panic::Location::caller(), |world| {
-            world.units().get_by_handle(unit).expect("saved unit").rts.mUnitID
+            active_ffi::active_handles_in(world, list)
+                .into_iter()
+                .map(|handle| world.units().get_by_handle(handle).expect("saved unit").rts.mUnitID)
+                .collect()
         })
-    }
-    fn chain(&self) -> Vec<u64> {
-        self.owner()
-            .inspect(std::panic::Location::caller(), |world| {
-                let first = world.units().first_placed()?;
-                let mut chain = vec![first.as_handle()];
-                let mut next = first.tile_node.map_or(0, |link| link.next);
-                while next != 0 {
-                    chain.push(next as u64);
-                    next = world
-                        .units()
-                        .get_by_handle(next as u64)
-                        .and_then(|unit| unit.tile_node)
-                        .map_or(0, |link| link.next);
-                }
-                Some(chain)
-            })
-            .unwrap_or_default()
-    }
-    fn unit(&self, id: u32) -> u64 {
-        world_unit(id) as u64
-    }
-    fn in_chain(&self, unit: u64) -> bool {
-        let u = unit as P;
-        self.owner()
-            .inspect(std::panic::Location::caller(), |world| {
-                let unit = world.units().get_by_handle(u as u64)?;
-                Some(
-                    unit.tile_node?.prev != 0
-                        || world.units().first_placed().is_some_and(|head| head.as_handle() == u as u64),
-                )
-            })
-            .unwrap_or(false)
-    }
-    fn tile_x(&self, unit: u64) -> i32 {
-        rts(unit as P).mTileX as i32
-    }
-    fn link(&mut self, unit: u64, previous: u64) {
-        let to = if previous != 0 { previous as P } else { ee_sim::units::placement::HEAD };
-        self.owner().update(std::panic::Location::caller(), |w| ee_sim::units::placement::link_in(w, unit, to));
     }
     fn complex(&self, id: u32) -> u64 {
         let u = world_unit(id);
@@ -607,11 +581,13 @@ impl WorldHost for PwCtx<'_> {
     fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
         schedule::queue_restore(saved, self.fixups());
     }
-    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
-        TileLists::capture(self.owner(), map() as u64, saved)
+    fn tile_order(&self) -> Vec<(u32, Vec<u32>)> {
+        let map = map() as u64;
+        self.owner().inspect(std::panic::Location::caller(), |world| TileLists::save(world, map))
     }
-    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
-        TileLists::apply(self.owner(), map() as u64, changes);
+    fn restore_tiles(&mut self, saved: &[(u32, Vec<u32>)]) -> u32 {
+        let map = map() as u64;
+        self.owner().update(std::panic::Location::caller(), |world| TileLists::restore(world, map, saved))
     }
     fn region_order(&self) -> Vec<u32> {
         let m = map();
@@ -785,7 +761,7 @@ fn save_tech_allowed(file: Pf) -> i64 {
 pub(crate) fn restore_record(owner: &'static crate::sim_world::WorldCell, record: RestoreRecord) {
     match record {
         RestoreRecord::World(pending) => restore(&mut PwCtx { owner: Some(owner), ..Default::default() }, &pending),
-        RestoreRecord::Terrain(types) => restore_terrain(owner, map() as u64, &types),
+        RestoreRecord::Terrain(types) => apply_tile_types(owner, &types),
         #[cfg(test)]
         RestoreRecord::Areas(_) => unreachable!("test builds skip the area save chunk"),
         #[cfg(not(test))]
@@ -823,7 +799,8 @@ fn load_tech_allowed(file: Pf, fixups: &LoadQueue) -> i64 {
 
 /// Take the map snapshot before any writes to the file.
 fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
-    let (size, runs) = terrain_runs(owner, map() as u64);
+    let map = map() as u64;
+    let (size, runs) = owner.inspect(std::panic::Location::caller(), |world| terrain_runs(world, map));
     let mut r = file.write_long(size);
     for (count, kind) in runs {
         if r != PF_OK {
@@ -835,6 +812,11 @@ fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
         }
     }
     r
+}
+
+fn apply_tile_types(owner: &crate::sim_world::WorldCell, types: &[i32]) {
+    let map = map() as u64;
+    owner.update(std::panic::Location::caller(), |world| restore_terrain(world, map, types));
 }
 
 fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf, fixups: &LoadQueue) -> i64 {
@@ -865,7 +847,7 @@ fn load_tile_types(owner: &crate::sim_world::WorldCell, file: Pf, fixups: &LoadQ
     if r != PF_OK {
         return r;
     }
-    restore_terrain(owner, map() as u64, &types);
+    apply_tile_types(owner, &types);
     fixups.restore(RestoreRecord::Terrain(types));
     PF_OK
 }
@@ -897,7 +879,8 @@ mod tests {
         assert!(other.fixups.tasks().next().is_none());
         let mut tasks = destination.fixups.tasks();
         let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
-        assert!(store.update(|world| edit.apply(world)).is_none());
+        let warning = store.update(|world| edit.apply(world)).expect("empty roster has no player zero");
+        assert!(warning.run(&store).is_none());
         assert!(tasks.next().is_none());
         assert!(destination.fixups.tasks().next().is_none());
     }

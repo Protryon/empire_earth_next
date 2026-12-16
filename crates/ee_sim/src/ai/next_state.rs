@@ -196,10 +196,60 @@ pub fn isqrt(v: i64) -> i32 {
     root as i32
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ScriptPlan {
+    Missing,
+    Failed,
+    Ready,
+    Open(Vec<u8>),
+}
+
 impl NextState {
-    pub(crate) fn bind_manifest(&mut self, entries: &[crate::ai::manifest::Entry]) {
+    pub(super) fn assign_ai(&mut self, ai: &[u8]) {
+        if self.ai != ai {
+            self.capabilities = None;
+            self.ai = ai.to_vec();
+        }
+    }
+
+    /// Preparation and the first strategy step choose the same script. A
+    /// restored script wins over an override, which wins over the manifest.
+    pub(super) fn plan_script(
+        &mut self,
+        session: &super::Session,
+        id: u32,
+        entries: &[crate::ai::manifest::Entry],
+    ) -> ScriptPlan {
+        if self.script.is_empty() {
+            self.script = session.inputs().script_override(id);
+            if self.script.is_empty() {
+                if self.ai.is_empty() {
+                    self.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
+                }
+                let end = self.ai.iter().position(|&c| c == 0).unwrap_or(self.ai.len());
+                if let Some(index) = crate::ai::manifest::find_id(entries, &self.ai[..end]) {
+                    self.script.clone_from(&entries[index].script);
+                }
+            }
+            if self.script.is_empty() {
+                return ScriptPlan::Missing;
+            }
+        }
+        if self.failed {
+            ScriptPlan::Failed
+        } else if self.lua.is_some() {
+            ScriptPlan::Ready
+        } else {
+            ScriptPlan::Open(self.bind_script(entries))
+        }
+    }
+
+    /// Capture the exact script bytes together with the permissions for this AI.
+    /// Opening the VM must not keep a player record or require another lookup.
+    fn bind_script(&mut self, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
         self.capabilities = crate::ai::manifest::find_id(entries, &self.ai)
             .map(|i| Capabilities { sees_all: entries[i].sees_all, fills_garrison: entries[i].fills_garrison });
+        self.script.clone()
     }
 
     /// `EECPNextIncome`'s body: a resource index 0..4 got `amount`
@@ -603,6 +653,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn script_start_respects_saved_names_and_seat_overrides() {
+        use crate::ai::{manifest::Entry, Inputs, Session};
+        let session = Session::default();
+        session.configure(Inputs { scripts: vec!["override".into(), String::new()], ..Default::default() });
+        let entries = [Entry {
+            id: b"default".to_vec(),
+            classic: true,
+            script: b"normal".to_vec(),
+            sees_all: true,
+            ..Default::default()
+        }];
+        let mut s = NextState::default();
+        assert_eq!(s.plan_script(&session, 2, &entries), ScriptPlan::Open(b"normal".to_vec()));
+        assert_eq!(s.ai, b"default");
+        assert!(s.capabilities.unwrap().sees_all);
+        s.assign_ai(b"default");
+        assert!(s.capabilities.unwrap().sees_all);
+        s.assign_ai(b"other");
+        assert!(s.capabilities.is_none());
+        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Open(b"normal".to_vec()));
+        s.script.clear();
+        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Open(b"override".to_vec()));
+        s.failed = true;
+        assert_eq!(s.plan_script(&session, 1, &entries), ScriptPlan::Failed);
+        s.script.clear();
+        assert_eq!(s.plan_script(&session, 2, &entries), ScriptPlan::Missing);
+    }
+
+    #[test]
     fn restore_resolves_permissions_by_ai_id_before_lua_load() {
         use crate::ai::manifest::Entry;
         let mut state = NextState { ai: b"scout".to_vec(), script: b"override".to_vec(), ..Default::default() };
@@ -611,14 +690,16 @@ mod tests {
             Entry { id: b"override".to_vec(), fills_garrison: true, ..Default::default() },
             Entry { id: b"scout".to_vec(), sees_all: true, ..Default::default() },
         ];
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         let expected = Some(Capabilities { sees_all: true, fills_garrison: false });
         assert_eq!(state.capabilities, expected);
         state.from_save(saved);
         assert_eq!(state.capabilities, None);
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         assert_eq!(state.capabilities, expected);
-        state.bind_manifest(&entries[..1]);
+        let module = state.bind_script(&entries[..1]);
+        state.script.clear();
+        assert_eq!(module, b"override");
         assert_eq!(state.capabilities, None);
     }
 

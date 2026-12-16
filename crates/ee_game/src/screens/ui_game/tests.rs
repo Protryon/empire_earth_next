@@ -102,6 +102,8 @@ fn invalid_save_is_reported_and_deleted() {
 }
 
 const GOLDEN: &str = include_str!("../golden_ui_game.txt");
+/// The recorded op that posted to the retired pointer thread.
+const RETIRED_POINTER_POST: i64 = 44;
 
 /// One golden call's recorded host ops: `(op, a, b, result, c or the received message)`.
 struct Replay {
@@ -149,7 +151,14 @@ fn golden_ui_game() {
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
-        let ops = rest.split('|').skip(1).map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
+        // `Run`'s two posts to the pointer thread (op 44: its surface, then show) are gone with the thread
+        // (the renderer draws the pointer: docs/progress/renderer-simplification-plan.md R4)
+        let ops = rest
+            .split('|')
+            .skip(1)
+            .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
+            .filter(|op| op[0] != RETIRED_POINTER_POST)
+            .collect();
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
             "T" => test_scenario(&mut h),

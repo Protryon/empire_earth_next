@@ -58,10 +58,6 @@ impl Repair<'_> {
     fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
         rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
     }
-    fn player(&self) -> u64 {
-        crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }
-            .inspect_target_for(self.owner, |t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)))
-    }
     fn has_class(&self) -> bool {
         self.read(|u| u.unit.mUnitClass.is_some())
     }
@@ -116,39 +112,44 @@ impl Repair<'_> {
         if research != TECH_NONE {
             host_fwd::UnitMedia::LoadTechnology(research).post(self.owner, self.unit);
         }
-        let loading = rec::with_unit_and_class_in(self.owner, self.unit, |world, unit, class| {
-            let tech = class.map_or(0, |c| c.fields.mTechnology);
-            let kind = unit
-                .rts
-                .mPlayer
-                .and_then(|id| world.player(id))
-                .and_then(|p| p.objects.mTechnologies)
-                .and_then(|tree| world.tech().tree_get(tree, tech))
-                .and_then(|node| world.tech().node_data(node))
-                .map(|n| n.fields.mKind);
-            wonder_timer(self.version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)
-        })
-        .flatten();
-        if let Some(loading) = loading {
-            let refs = crate::units::player::refs_of(self.owner, self.player()).expect("a player host");
-            crate::units::player::with_ref(&refs, |p| p.add_wonder(self.owner, self.unit, loading));
+        use crate::units::player_units::wonders::Pending;
+        let mut pending: Option<Pending> = None;
+        loop {
+            let pause = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+                let world = step.world;
+                let power = match pending.take() {
+                    Some(power) => power,
+                    None => {
+                        let (unit, class) = rec::unit_and_class_in(world, step.handle)?;
+                        let tech = class.map_or(0, |c| c.fields.mTechnology);
+                        let kind = unit
+                            .rts
+                            .mPlayer
+                            .and_then(|id| world.player(id))
+                            .and_then(|p| p.objects.mTechnologies)
+                            .and_then(|tree| world.tech().tree_get(tree, tech))
+                            .and_then(|node| world.tech().node_data(node))
+                            .map(|n| n.fields.mKind);
+                        let loading = wonder_timer(self.version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
+                        let player = rec::player_handle_in(world, unit.rts.mPlayer);
+                        assert_ne!(player, 0, "a player host");
+                        Pending::added(player, step.handle, loading)
+                    }
+                };
+                power.advance(world)
+            });
+            let Some(call) = pause else { break };
+            pending = Some(call.resume(self.owner));
         }
     }
-    fn held_and_holder(&self, stranded: bool) {
-        links::Held.commit_in(self.owner, self.unit);
-        if stranded {
-            player_lists::player_op_in(
-                self.owner,
-                self.player(),
-                player_lists::PlayerList::Stranded,
-                player_lists::ListOp::Add(self.unit),
-            );
-        }
-    }
-
-    fn behavior_and_resources(&self) {
+    fn restore_links_and_behavior(&self, stranded: bool) {
         crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
             let world = step.world;
+            links::Held.apply(world, step.handle);
+            if stranded {
+                let player = crate::units::player_units::Roster::OwnerOf(step.handle).resolve(world);
+                player_lists::append_stranded(world, player, vec![step.handle]);
+            }
             let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
                 return;
             };
@@ -268,8 +269,7 @@ pub(crate) fn repair_pointers(
     repair.research();
     let missing_owner = repair.gathered_and_owner();
     repair.model_and_wonder();
-    repair.held_and_holder(missing_transport || missing_owner);
-    repair.behavior_and_resources();
+    repair.restore_links_and_behavior(missing_transport || missing_owner);
     repair.effects_and_goals(auto);
     result.into()
 }

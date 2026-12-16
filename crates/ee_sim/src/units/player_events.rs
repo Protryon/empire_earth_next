@@ -625,11 +625,6 @@ impl Flare {
     }
 }
 
-/// Show the sender's flare, then show and notify allies in the original list order.
-pub fn send_flare(session: &dyn GameWorld, sender: u64, tile: (i32, i32)) {
-    Delivery::Flare(Flare { sender, tile, allies: None, notify: None }).run(session);
-}
-
 #[derive(Clone, Copy)]
 struct Sight {
     tile: [i32; 2],
@@ -664,17 +659,7 @@ impl Sight {
     }
 
     fn finish(self, world: &mut crate::World) {
-        use super::rec::{MapSource, MapWrite};
-        MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| {
-                let [x, y] = self.tile.map(|v| v as u32);
-                if self.show {
-                    map.terrain.reference_tile(x, y);
-                } else {
-                    map.terrain.dereference_tile(x, y);
-                }
-            })
-            .expect("sight terrain");
+        super::tile_sight_host::terrain_sight(world, super::rec::MapSource::Published, self.tile, self.show);
     }
 }
 
@@ -788,6 +773,11 @@ enum Delivery {
     #[cfg(not(test))]
     Unit(PostAlert),
     Flare(Flare),
+    Build {
+        player: u64,
+        target: u64,
+        repair: bool,
+    },
     Player(u64, Edit),
     Detached(ListAccess, u64),
 }
@@ -795,6 +785,13 @@ enum Delivery {
 impl Delivery {
     fn reserve(self, world: &mut crate::World, next: &mut Option<Self>) -> Option<(ListAccess, Edit)> {
         let event = match self {
+            Self::Build { player, target, repair } => {
+                let tile = world.units().get_by_handle(target).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+                let text = if repair { 0x7c42 } else { 0x273a };
+                let add = DeferredAdd { tile, from: (-10000, -10000), kind: 2, player, text, force: false };
+                let access = super::player::with_player_mut_in(world, player, |pl| ListAccess::take(pl, Some(add)))??;
+                Some((access, add))
+            }
             Self::Player(owner, edit) => {
                 let add = match &edit {
                     Edit::Add(add) => Some(*add),
@@ -816,11 +813,9 @@ impl Delivery {
     }
 
     fn run(self, session: &dyn GameWorld) -> Option<()> {
-        let mut batch = Batch { next: Some(self), ..Batch::default() };
+        let mut batch = EventBatch { next: Some(self), ..EventBatch::default() };
         while let Some(call) = session.update(|world| batch.advance(world)) {
-            if let Boundary::Sight(call) = call {
-                call.deliver(session);
-            }
+            call.deliver(session);
         }
         batch.accepted
     }
@@ -839,14 +834,21 @@ enum Effect {
     Announce,
 }
 
-enum Boundary {
-    Sight(SightCall),
-    // Connected owners deliver the output when the update returns.
-    Alert,
+/// An alert has already been published by the edit. Sight changes also
+/// require a live callback before resuming terrain and event processing.
+#[must_use]
+pub struct EventBoundary(Option<SightCall>);
+
+impl EventBoundary {
+    pub fn deliver(self, session: &dyn GameWorld) {
+        if let Some(call) = self.0 {
+            call.deliver(session);
+        }
+    }
 }
 
 #[derive(Default)]
-struct Batch {
+pub struct EventBatch {
     next: Option<Delivery>,
     accepted: Option<()>,
     active: Option<Active>,
@@ -855,10 +857,25 @@ struct Batch {
     deferred: Vec<(u64, DeferredAdd)>,
 }
 
-impl Batch {
+impl EventBatch {
+    /// Show the sender's flare, then show and notify allies in list order.
+    pub fn flare(sender: u64, tile: (i32, i32)) -> Self {
+        let flare = Flare { sender, tile, allies: None, notify: None };
+        Self { next: Some(Delivery::Flare(flare)), ..Self::default() }
+    }
+
+    pub fn message(player: u64, tile: (i32, i32), text: i32) -> Self {
+        let add = DeferredAdd { tile, from: (-10000, -10000), kind: 2, player, text, force: false };
+        Self { next: Some(Delivery::Player(player, Edit::Add(add))), ..Self::default() }
+    }
+
+    pub(super) fn tick(player: u64, elapsed: f32) -> Self {
+        Self { next: Some(Delivery::Player(player, Edit::Tick(elapsed))), ..Self::default() }
+    }
+
     // Advance until a callback needs to run. A reentrant add sees the
     // placeholder and is delivered before the next ally, in insertion order.
-    fn advance(&mut self, world: &mut crate::World) -> Option<Boundary> {
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<EventBoundary> {
         // Sight and minimap work precede terrain, which the next capture reads.
         if let Some(previous) = self.terrain.take() {
             previous.finish(world);
@@ -872,11 +889,11 @@ impl Batch {
                         Effect::Sight(change) => {
                             let call = change.prepare(world, *player);
                             self.terrain = call.display.is_some().then_some(change);
-                            return Some(Boundary::Sight(call));
+                            return Some(EventBoundary(Some(call)));
                         }
                         Effect::Alert(alert) => {
                             world.player_alert(alert);
-                            return Some(Boundary::Alert);
+                            return Some(EventBoundary(None));
                         }
                         Effect::StartAnnouncement => {
                             EeUnitsPlayerEvents::stop_ping(&mut host);
@@ -960,8 +977,10 @@ pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
     Delivery::Player(p, Edit::Repair).run(owner);
 }
 
-pub(crate) fn tick(owner: &dyn GameWorld, p: u64, elapsed: f32) {
-    Delivery::Player(p, Edit::Tick(elapsed)).run(owner);
+/// A construction or repair event belongs to the builder's player even
+/// when the target is owned by an ally. Resolve its tile when reserving the list.
+pub(super) fn post_build(session: &dyn GameWorld, player: u64, target: u64, repair: bool) {
+    Delivery::Build { player, target, repair }.run(session);
 }
 
 /// Add an event to the player's list, with no source location.

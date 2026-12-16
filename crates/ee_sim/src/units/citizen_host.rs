@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::units::citizen::{self, CitizenRecords, CzHost, CzTile, EeUnitsCzUnit, StorageRecords};
+use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
 use crate::units::{unit_geom, uu_direct};
@@ -13,8 +13,6 @@ fn tile_of(world: &crate::World, u: u64) -> (i32, i32) {
     let (x, y) = unit_geom::geometry_in(world, u, |_, v| Some(v.tile_xy())).expect("a live unit");
     (x as i32, y as i32)
 }
-
-struct Game<'a>(&'a dyn crate::world::game_hooks::GameWorld);
 
 pub(super) struct Arena<W>(pub(super) W);
 impl<W: Deref<Target = crate::World>> Arena<W> {
@@ -113,38 +111,6 @@ impl StorageRecords for Arena<&mut crate::World> {
         }
     }
 }
-impl CzHost for Game<'_> {
-    type Records<'w> = Arena<&'w crate::World>;
-    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        self.0.inspect(|w| f(&mut Arena(w)))
-    }
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
-        uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
-    }
-    fn can_reach(&mut self, u: u64, [x, y]: CzTile) -> bool {
-        crate::astar::cm_unit::can_get_to_unit(self.0, u, x, y)
-    }
-}
-
-// ---- the entry points (the `EEUnitClass` members; units and goals as their addresses)
-
-/// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the units of `ioUnits`.
-#[allow(clippy::too_many_arguments)] // the member's arguments
-pub fn find_resource_of_kind_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    category: u32,
-    unit: u64,
-    center: u64,
-    wanted: u64,
-    range: i32,
-    kind: u32,
-    taken: &[u64],
-    farms: bool,
-) -> u64 {
-    let mut host = Game(owner);
-    citizen::find_resource_of_kind(&mut host, category, unit, center, wanted, range, kind, taken, farms)
-}
-
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
 /// complex unit's (`mComplexUnit`) and its class's.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)

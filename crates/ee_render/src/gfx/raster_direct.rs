@@ -12,9 +12,10 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::beam::{self, EeGfxBeamVertex};
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
 use crate::model_cache::cache;
 use crate::openformats::model_info::ModelInfo;
@@ -491,14 +492,11 @@ pub(crate) fn texture_wrap(t: EeGfxTexture) {
 }
 
 /// `SetGroupColor(color, part)` of a graphic object (`EEGraphicObject*`): its tag store's colour groups (tags.rs).
-pub(crate) fn group_color(object: EeGfxObject, c: EeGfxColor, part: u32) {
-    if object.is_null() {
-        return;
-    }
+pub(crate) fn group_color(object: Gobj, c: EeGfxColor, part: u32) {
     // SAFETY: a live graphic object's `mTags` (the registered layout's)
     unsafe {
         let tags = std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<*const EeGfxGraphicTags>(
-            object as usize + crate::gfx::effect_reads::layout().gobj_tags as usize,
+            object.0 + crate::gfx::effect_reads::layout().gobj_tags as usize,
         ));
         if let Some(tags) = tags.as_ref() {
             tags.set_color(&CacheModels(cache()), part as usize, [c.red, c.green, c.blue]);

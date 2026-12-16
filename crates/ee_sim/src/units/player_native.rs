@@ -60,14 +60,11 @@ pub struct OwnedPlayerAreas<'a> {
     pub player: u64,
 }
 
-pub struct Roster<'w> {
-    world: &'w mut crate::World,
-    player: u64,
-}
+use super::player::PlayerEdit;
 
 type Draw = std::sync::Arc<ee_base::random::RandomStream>;
 
-impl AreaRoster for Roster<'_> {
+impl AreaRoster for PlayerEdit<'_> {
     type Draw = Draw;
     fn append(&mut self, kind: AreaKind, area: u64) {
         let list = kind.list();
@@ -214,9 +211,9 @@ impl AreaRoster for Roster<'_> {
 
 impl Areas for OwnedPlayerAreas<'_> {
     type Draw = Draw;
-    type Records<'w> = Roster<'w>;
+    type Records<'w> = PlayerEdit<'w>;
     fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        self.owner.update(|world| scan(&mut Roster { world, player: self.player }))
+        PlayerEdit::run(self.owner, self.player, scan)
     }
     fn draw(&mut self, source: Draw, hi: i32) -> i32 {
         source.generate_int(0, hi)

@@ -100,8 +100,8 @@ pub trait TileWorld: SearchSession {
     }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
-    fn reference(&mut self, unit: u64, add: bool);
-    fn goal_unit(&self, unit: u64) -> (u16, bool);
+    fn release_goal_unit(&mut self, unit: u64);
+    fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool);
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint>;
     fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint>;
 }
@@ -299,15 +299,14 @@ impl PathSearch {
             return;
         }
         if old != 0 {
-            world.reference(old, false);
+            world.release_goal_unit(old);
         }
         self.goal_mut().unit = unit;
         if unit == 0 {
             return;
         }
-        world.reference(unit, true);
+        let (continent, avoid_units) = world.retain_goal_unit(unit);
         self.goal_mut().offset = [0.5, 0.5];
-        let (continent, avoid_units) = world.goal_unit(unit);
         let mut g = self.goal_mut();
         g.continent = continent;
         g.avoid_units = avoid_units;
@@ -326,12 +325,12 @@ impl PathSearch {
         self.release_base_modifier();
     }
 
-    /// `SetModifier`: referenced, pointed at the goal (the bounded goal's also as its bounded modifier).
-    fn set_modifier(&mut self, world: &crate::World, modifier: u64) {
+    /// Create the modifier and attach it in the machine's own World edit.
+    fn set_modifier(&mut self, world: &crate::World, plan: modifier_obj::TilePlan) {
         self.release_modifier();
-        self.goal_mut().modifier = modifier;
-        let Some(m) = modifier_obj::lookup_in(world, modifier) else { return };
-        self.attach_modifier(m);
+        let modifier = plan.register(world);
+        self.goal_mut().modifier = modifier_obj::handle(&modifier);
+        self.attach_modifier(modifier);
     }
 
     fn attach_modifier(&mut self, m: modifier_obj::Modifier) {
@@ -901,7 +900,7 @@ pub trait Bounded {
     fn prepare_bounded(&mut self, map: u64) -> u64;
     fn free_bounded(&mut self);
     fn bounded_kind(&mut self, kind: i64);
-    fn bounded_modifier(&mut self, modifier: u64);
+    fn bounded_modifier(&mut self, modifier: modifier_obj::TilePlan);
     fn bounded_unit(&mut self, unit: u64);
     fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32;
     fn bounded_limit(&mut self, limit: i32);
@@ -931,7 +930,7 @@ impl<T: TileWorld> Bounded for T {
     fn bounded_kind(&mut self, kind: i64) {
         configure(self.session(), None, |world, s| s.type_modifier(world, kind))
     }
-    fn bounded_modifier(&mut self, modifier: u64) {
+    fn bounded_modifier(&mut self, modifier: modifier_obj::TilePlan) {
         configure(self.session(), None, |world, s| s.set_modifier(world, modifier))
     }
     fn bounded_unit(&mut self, unit: u64) {
@@ -1119,10 +1118,11 @@ mod tests {
         fn release_view(&mut self, _: EeAStarWorldView) {
             self.views -= 1;
         }
-        fn reference(&mut self, unit: u64, add: bool) {
-            self.refs.push((add, unit));
+        fn release_goal_unit(&mut self, unit: u64) {
+            self.refs.push((false, unit));
         }
-        fn goal_unit(&self, _: u64) -> (u16, bool) {
+        fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool) {
+            self.refs.push((true, unit));
             (3, true)
         }
         fn unit_tiles(&self, _: u64) -> Vec<TilePoint> {
@@ -1132,6 +1132,27 @@ mod tests {
             self.blocked.clone()
         }
     }
+    #[test]
+    fn bounded_plan_is_registered_only_in_the_machine_world_until_release() {
+        let mut fake = Fake::default();
+        fake.prepare_bounded(17);
+        fake.bounded_modifier(modifier_obj::TilePlan::walls());
+        let handle = configure(fake.session(), None, |world, search| {
+            let handle = search.goal().modifier;
+            let modifier = modifier_obj::lookup_in(world, handle).unwrap();
+            assert_eq!(modifier.kind, modifier_obj::Kind::WallsDoNotBlock);
+            assert!(search.bounded_modifier.is_some());
+            handle
+        });
+        assert!(modifier_obj::lookup_in(&crate::World::new(), handle).is_none());
+        fake.release_bounded_modifier();
+        configure(fake.session(), None, |world, search| {
+            assert_eq!(search.goal().modifier, 0);
+            assert!(modifier_obj::lookup_in(world, handle).is_none());
+        });
+        fake.free_bounded();
+    }
+
     #[test]
     fn bounded_machine_reuses_one_map_and_releases_the_previous_map() {
         let mut fake = Fake::default();

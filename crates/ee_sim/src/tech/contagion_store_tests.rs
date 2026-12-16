@@ -258,18 +258,20 @@ fn admission_publishes_immediately_only_when_no_infection_must_run() {
     let (arena, u) = world();
     let source = InfectionSource { functor: 50, calamity: 9 };
     let pending = arena.update(|world| {
-        let (first, nothing) = Admission { origin: Origin::New(source, 0x20), target: 0 }.apply_in(world);
+        let (first, nothing) = Admission { origin: Origin::New(source, 0x20), target: 0 }.apply_in(world, None);
         assert!(nothing.is_none());
         assert!(world.contagions.helper(first).is_some());
-        let (second, pending) = Admission { origin: Origin::New(source, 0x20), target: u[0] }.apply_in(world);
+        let key = world.units().id_of_handle(u[0]);
+        let (second, pending) = Admission { origin: Origin::New(source, 0x20), target: u[0] }.apply_in(world, key);
         assert!(world.contagions.helper(second).is_none());
         assert_eq!(world.contagions.next_id, second);
         pending.unwrap()
     });
     assert_eq!(held(&arena, u[0]), (2, 0x20));
-    let id = pending.commit(&arena);
+    let id = arena.update(|world| pending.publish(&mut world.contagions));
     arena.update(|world| {
-        let (_, nothing) = Admission { origin: Origin::Existing(id), target: u[0] }.apply_in(world);
+        let key = world.units().id_of_handle(u[0]);
+        let (_, nothing) = Admission { origin: Origin::Existing(id), target: u[0] }.apply_in(world, key);
         assert!(nothing.is_none());
         assert_eq!(world.contagions.helper(id).unwrap().units, [u[0]]);
     });
@@ -611,6 +613,31 @@ fn a_missing_functor_set_rejects_candidates_before_the_draw() {
 }
 
 #[test]
+fn a_spread_observer_can_move_the_target_before_the_distance_check() {
+    use std::sync::Arc;
+    let (arena, u) = world();
+    let arena = Arc::new(arena);
+    let mut w = ContagionSession::new(arena.as_ref(), Log::default());
+    let mut helper = EeContagionHelper::new(50, 9);
+    assert!(helper.add_unit(&mut w, u[0], false));
+    helper.fields.mTimeSinceLastUpdate = 1000.;
+    w.nearby = vec![u[1]];
+    let random = ee_base::random::RandomStream::default();
+    random.set_seed(42);
+    let observer = arena.clone();
+    random.set_trace(Some(Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        observer
+            .update(|world| world.units_mut().get_by_handle_mut(u[1]).unwrap().physical_model.location.m[0][3] = 20.);
+    })));
+    let params = EeContagionParams { chance: 2., radius: 3., ..Default::default() };
+    helper.update(&mut w, &params, 1., &random);
+    assert_eq!(helper.units, [u[0]]);
+    assert_eq!(w.io.log[1], "event 3 34 3");
+    assert_eq!(held(&arena, u[1]), (1, 0));
+}
+
+#[test]
 fn admission_rechecks_health_after_candidate_draws_without_advancing_random_again() {
     let (arena, u) = world();
     let mut w = ContagionSession::new(&arena, Log::default());
@@ -620,7 +647,7 @@ fn admission_rechecks_health_after_candidate_draws_without_advancing_random_agai
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
     let params = EeContagionParams { chance: 2., radius: 10., ..Default::default() };
-    let pending = arena.update(|world| h.candidates_in(world, &mut w, &params, 1000., &random, Default::default()));
+    let pending = h.candidates(&w, &params, 1000., &random, Default::default()).units;
     assert_eq!(pending, [u[1], u[3]]);
     let seed = random.seed();
     let before = held(&arena, u[3]);

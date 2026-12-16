@@ -179,13 +179,15 @@ pub enum UnitEdit {
     LaunchYaw(f32),
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
-    StartContact([f32; 3]),
+    StartContact,
     ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
-    AngularVelocity(ee_base::math::types::GeOrientation),
-    Roll(f32),
+    DeathSpin {
+        roll: Option<f32>,
+        velocity: ee_base::math::types::GeOrientation,
+    },
     HealEffect(u32),
     Camouflaged(bool),
     SpecialAttack(bool),
@@ -300,8 +302,9 @@ impl UnitEdit {
                     *start = ee_base::math::types::Ge3DPoint { x, y, z };
                 }
             }
-            Self::StartContact([x, y, z]) => {
-                let p = ee_base::math::types::Ge3DPoint { x, y, z };
+            Self::StartContact => {
+                let m = &u.physical_model.location.m;
+                let p = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
                 if c.mInitialContactLocation != p {
                     c.mInitialContactLocation = p;
                 }
@@ -318,11 +321,11 @@ impl UnitEdit {
             }
             Self::Opacity(v) => c.mOpacity = v,
             Self::Orientation(v) => c.mOrientation = v,
-            Self::AngularVelocity(v) => c.mAngularVelocity = v,
-            Self::Roll(v) => {
-                if c.mF220 != v {
+            Self::DeathSpin { roll, velocity } => {
+                if let Some(v) = roll.filter(|&v| c.mF220 != v) {
                     c.mF220 = v;
                 }
+                c.mAngularVelocity = velocity;
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
@@ -590,6 +593,29 @@ impl GarrisonScan {
     }
 }
 
+/// A published map has to match the installed one. Before publication,
+/// use the active map, as the original tile lookup did.
+pub(super) fn placement_tile(
+    world: &crate::World,
+    [x, y]: [i32; 2],
+) -> Option<(&crate::world::Map, &crate::world::Tile)> {
+    use super::rec::MapSource;
+    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let map = MapSource::Active(handle).select(world)?;
+    Some((map, map.tile(x.into(), y.into())?))
+}
+
+/// Check the computed launch tile before consulting the published terrain.
+/// A valid tile from the installed map works even before publication.
+fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+    if placement_tile(world, tile).is_some() {
+        return tile;
+    }
+    let map = super::rec::MapSource::Published.select(world).expect("terrain map");
+    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+    [x, y]
+}
+
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
@@ -821,21 +847,8 @@ pub trait UcHost {
     fn initialize_loadout(&mut self, class: u64, unit: u64) {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
-    fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
-        #[cfg(not(test))]
-        {
-            let (_, x, y) = self.map_records(|world| {
-                crate::terrain::ground::closest_tile_in(
-                    crate::units::rec::MapSource::Published.select(world).expect("terrain map"),
-                    point,
-                )
-            });
-            [x, y]
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected closest_launch_tile {point:?}")
-        }
+    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
+        self.map_records(|world| launch_tile_in(world, tile, point))
     }
     #[cfg(not(test))]
     fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
@@ -1000,11 +1013,9 @@ pub trait UcHost {
         crate::units::cls_dispatch::class_is_land_building(class)
     }
 
+    #[cfg(test)]
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
-        #[cfg(test)]
-        panic!("unexpected map projection {map} {point:?}");
-        #[cfg(not(test))]
-        self.map_records(|world| crate::terrain::ground::project_in(world, map, point))
+        panic!("unexpected map projection {map} {point:?}")
     }
 
     /// The forced move used to redirect produced and released units.
@@ -1034,18 +1045,8 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
-    fn ground_type(&mut self, tile: u64) -> i32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| t.terrain_type()))
-    }
-    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.map().is_some_and(|map| crate::terrain::ground::is_edge_tile(&map.rts, x, y))
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected edge read at {x},{y}")
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        self.map_records(|world| super::uc_rest::tile_free_in_world(world, xy))
     }
     #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64 {
@@ -1072,26 +1073,16 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
     }
-    fn ground_height(&mut self, tile: u64) -> f32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0.0, |t| t.height()))
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        self.map_records(|world| placement_tile(world, xy).map_or(0., |(_, tile)| tile.height()))
     }
+    #[cfg(test)]
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
-        self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
+        panic!("unexpected ground height query for {unit}")
     }
+    #[cfg(test)]
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                use crate::units::rec::MapSource;
-                let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                MapSource::Active(handle)
-                    .select(world)
-                    .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
-                    .map_or(0, |t| t.as_handle())
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected tile read at {xy:?}");
+        panic!("unexpected tile query at {xy:?}")
     }
 
     /// Set the complex unit's transformation, updating tile membership.
@@ -1133,11 +1124,18 @@ pub trait UcHost {
         );
     }
 
-    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+    /// Point placement projects onto the supplied mesh first. Naval
+    /// placement starts from the caller's position and applies only the class rule.
+    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3]) {
         #[cfg(not(test))]
-        self.map_records(|world| crate::units::uck_dispatch::game::ground_location(world, class, at));
+        self.map_records(|world| {
+            if let Some(map) = map {
+                *at = crate::terrain::ground::project_in(world, map, *at);
+            }
+            crate::units::uck_dispatch::game::ground_location(world, class, at);
+        });
         #[cfg(test)]
-        panic!("unexpected ground projection on {class}: {at:?}");
+        panic!("unexpected ground projection on {class} map {map:?}: {at:?}");
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
@@ -1464,7 +1462,7 @@ pub trait UcHost {
 
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit);
 
-    /// Owned unit list for building and gate queries.
+    #[cfg(test)]
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
     }
@@ -1523,13 +1521,6 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        #[cfg(not(test))]
-        return crate::combat::goal_heal::heal_target_for(self.action_owner(), goal);
-        #[cfg(test)]
-        panic!("unexpected heal target query for {goal}")
-    }
-
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
@@ -1585,13 +1576,13 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::heal_in_range_for(self.action_owner(), unit, target)
+            crate::combat::goal_heal::patient_in_range(self.action_owner(), unit, goal)
         }
         #[cfg(test)]
-        panic!("unexpected range query on {unit} for {target}");
+        panic!("unexpected range query on {unit} for goal {goal}");
     }
 }
 
@@ -1604,7 +1595,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
     h.drop_unit_path(unit);
-    if !healing || !h.can_reach_patient(unit, h.heal_target(goal)) {
+    if !healing || !h.can_reach_patient(unit, goal) {
         return;
     }
     h.play_animation(unit, 3);
@@ -1665,7 +1656,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64;
-    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld;
+    fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld;
     fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32);
     /// Return the dispatch class from before movement can trigger callbacks.
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64;
@@ -1921,7 +1912,7 @@ pub(crate) mod game {
                 ),
             }
         }
-        fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
+        fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
             self.records.records(|world| {
                 let placement =
@@ -1933,6 +1924,9 @@ pub(crate) mod game {
                         placement.profile.unit_type as i32,
                         true,
                     );
+                }
+                if let Some(center) = tile_center.filter(|_| placement.profile.needs_transform()) {
+                    *center = crate::terrain::ground::project_in(world, placement.map, *center);
                 }
                 placement
             })
@@ -2147,13 +2141,6 @@ pub(crate) mod game {
         }
         fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).remember_frame(class))
-        }
-
-        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            self.map_records(|world| {
-                crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
-            })
-            .unwrap_or_default()
         }
     }
 }

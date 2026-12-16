@@ -14,6 +14,7 @@
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
 
+use super::world_save::SavedTarget;
 use crate::units::build::BuildHost;
 use crate::units::goal_obj::{detach_for, GoalOrder};
 use crate::units::load::um_floor;
@@ -324,8 +325,30 @@ pub trait GatherHost: BuildHost {
     fn storage_reach(&mut self, storage: u64, point: [f32; 3]) -> bool;
     /// the goal's `mIsActive`
     fn set_active(&mut self, goal: u64, active: bool);
-    /// Find a live unit of the requested kind or restore its loaded ghost.
-    fn restore_target(&mut self, id: u32, complex: bool) -> u64;
+    /// Resolve and install the link before its reference callback.
+    fn restore_target(&mut self, goal: u64, target: SavedTarget) -> u64 {
+        use super::goal_obj::GoalMutation;
+        use super::world_save::{RestoreTarget, TargetRestore};
+        let link = RestoreTarget { goal, target };
+        let owner = self.world_owner();
+        match link.commit_for(owner) {
+            TargetRestore::Installed(handle) => handle,
+            TargetRestore::Create(init) => {
+                #[cfg(not(test))]
+                {
+                    use super::dop_records::RecordUpdate;
+                    let unit = init.create(owner);
+                    (link, init.record).commit_in(owner, unit)
+                }
+                #[cfg(test)]
+                {
+                    let _ = init;
+                    target.link(0).apply_owner(owner, goal);
+                    0
+                }
+            }
+        }
+    }
     /// `IsAtResource` (the gatherer faces it), `IsAtStorage`
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool;
     fn at_storage(&mut self, unit: u64, storage: u64) -> bool;
@@ -376,10 +399,10 @@ pub fn create(goal: u64, resource: u64, storage: u64, host: &mut dyn GatherHost)
 /// Both links are retained independently, even if they name the same
 /// unit. Neither retain can re-enter, so initialize the waiting area
 /// before releasing the arena.
-struct NewGather {
-    goal: u64,
-    resource: u64,
-    storage: u64,
+pub(super) struct NewGather {
+    pub(super) goal: u64,
+    pub(super) resource: u64,
+    pub(super) storage: u64,
 }
 impl super::goal_obj::GoalMutation for NewGather {
     type Pending = ();
@@ -919,8 +942,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
     let mut result = 0;
     let id = g.resource.saved_id();
     if id != u32::MAX {
-        let r = host.restore_target(id, false);
-        Edit::Resource(Held::of(r)).apply_for(host, goal);
+        let r = host.restore_target(goal, SavedTarget::Resource(id));
         if r != 0 {
             host.reference(r);
         } else {
@@ -931,8 +953,7 @@ pub fn repair(goal: u64, host: &mut dyn GatherHost) -> i32 {
     }
     let id = g.storage.saved_id();
     if result == 0 && id != u32::MAX {
-        let s = host.restore_target(id, true);
-        Edit::Storage(Held::of(s)).apply_for(host, goal);
+        let s = host.restore_target(goal, SavedTarget::Storage(id));
         if s != 0 {
             host.reference(s);
         } else {
@@ -1218,15 +1239,18 @@ mod tests {
         fn set_active(&mut self, _g: u64, a: bool) {
             self.log.push(format!("active {a}"));
         }
-        fn restore_target(&mut self, id: u32, c: bool) -> u64 {
+        fn restore_target(&mut self, goal: u64, target: SavedTarget) -> u64 {
+            let (id, c) = target.request();
             let live = self.find_unit(id, c);
-            if live != 0 {
+            let handle = if live != 0 {
                 live
             } else if id == 0x0100_0004 && !c {
                 R2
             } else {
                 0
-            }
+            };
+            target.link(handle).apply_for(self, goal);
+            handle
         }
         fn at_resource(&mut self, _u: u64, _r: u64) -> bool {
             true

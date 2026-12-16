@@ -40,8 +40,11 @@ impl BuildingSight {
         Self { source: Some((player, wonder)), pending: Default::default(), radius: None }
     }
 
-    pub(super) fn needs_records(&self, current: u64) -> bool {
-        self.source.is_some() || self.pending.as_slice().first() == Some(&current)
+    /// Only the initial owner or the local viewer can require live records.
+    pub(super) fn records_for(&self, current: u64) -> Option<u64> {
+        self.source
+            .map(|(owner, _)| owner)
+            .or_else(|| (current != 0 && self.pending.as_slice().first() == Some(&current)).then_some(current))
     }
 
     pub fn advance(
@@ -192,7 +195,7 @@ mod tests {
             self.current
         }
         fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
-            if !building.needs_records(self.current) {
+            if building.records_for(self.current).is_none() {
                 return building.next_remote();
             }
             building.advance(self.current, |_, wonder| (self.sharers.clone(), wonder.then_some(8.)), |_| self.shared)

@@ -176,7 +176,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::player_units::player_unit(owner, c.h, i[0] as u32) as i64
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
+                        .map_or(0, |record| record.as_handle() as i64)
+                })
             }
         }
         #[cfg(test)]

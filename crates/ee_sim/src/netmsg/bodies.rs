@@ -332,14 +332,7 @@ pub trait MsgHost {
     /// Borrow only while updating the slot bookkeeping, never over a network command.
     fn with_replies<R>(&mut self, server: Self::Server, edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R>;
 
-    #[cfg(test)]
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
-
-    fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
-    #[cfg(not(test))]
-    fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
-        self.simulation_owner().inspect(|world| read(&mut View(world)))
-    }
     fn executing_selection(&mut self) -> bool;
     fn is_server(&mut self) -> bool;
     fn is_playback(&mut self) -> bool;
@@ -369,15 +362,6 @@ pub trait MsgHost {
     fn player_command(&mut self, player: u64, command: PlayerCommand);
     fn world_command(&mut self, message: u64, command: WorldCommand);
     fn option(&mut self, message: u64, key: i64, value: i64);
-    fn lock_selection(&mut self, lock: bool);
-    fn mark_local_selection(&mut self, local: bool);
-    fn selection_id(&mut self) -> u8;
-    fn last_selection_id(&mut self, player: u64) -> u8;
-    fn set_last_selection_id(&mut self, player: u64, id: u8);
-    fn copy_selection(&mut self, player: u64);
-    fn reset_selection(&mut self, player: u64);
-    fn disable_jit(&mut self, player: u64);
-
     fn can_place(&mut self, player: u64, kind: i64, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
 }
@@ -543,82 +527,23 @@ fn is_aircraft(category: u32) -> bool {
     category == CATEGORY_AIRPLANE || category == CATEGORY_PLANET_SPACESHIP
 }
 
-/// `EEMessage::ExecuteSelectionMessage` (0x4b8cf7, `selection`) and `ExecuteMessage` (0x4b8e86): the physics' two
-/// ways to run a message. A selection runs under the fast-selection lock, marked local on a client for the local
-/// sender, records its selection id for the sender and copies into the local selected group when its id is current;
-/// the sender's JIT flag is cleared. A command runs when its selection id is the sender's last one (Game Restarting
-/// always; on a client Migration Slot Info too), else the sender's selection is undone. Each decision recorded.
-#[allow(clippy::too_many_arguments)]
-pub fn execute_framed<H: MsgHost + ?Sized>(
-    h: &mut H,
+/// Run callbacks on the caller's private copy of the record and list.
+/// A final simulation-only edit must complete before leaving the message frame.
+#[must_use = "commit the pending player edit before leaving the message frame"]
+pub fn execute<'r>(
+    h: &mut impl MsgHost,
     message: u64,
     message_type: u8,
     slot: u8,
-    fast_id: u8,
-    record: &mut [u8],
-    list: &[u8],
-    selection: bool,
-) {
+    record: &'r mut [u8],
+    list: &'r [u8],
+) -> Option<PlayerEdit<'r>> {
     let mut b = Body { h, message, slot, m: Record::new(message_type, record), list };
-    let p = b.sender();
-    if p == 0 {
-        return;
+    if selection(&mut b, message_type) || orders(&mut b, message_type) || units_bodies(&mut b, message_type) {
+        return None;
     }
-    let server = b.h.is_server() as u8;
-    if selection {
-        let current = b.current();
-        let local = b.h.inspect(|v| v.player_id(p) == v.player_id(current)) as u8;
-        b.h.lock_selection(true);
-        let marks = decide::ee_netmsg_selection_marks_local(server, local);
-        b.decision(DecisionKind::SelectionMarksLocal, &[server as i64, local as i64, marks as i64]);
-        if marks != 0 {
-            b.h.mark_local_selection(true);
-        }
-        let Body { h, m, list, .. } = &mut b;
-        execute(*h, message, message_type, slot, m.bytes, list);
-        if marks != 0 {
-            b.h.mark_local_selection(false);
-        }
-        let current_id = b.h.selection_id();
-        let copies = decide::ee_netmsg_selection_copies(local, fast_id, current_id);
-        b.decision(DecisionKind::SelectionCopies, &[local as i64, fast_id as i64, current_id as i64, copies as i64]);
-        if copies != 0 {
-            b.h.copy_selection(p);
-        }
-        b.h.set_last_selection_id(p, fast_id);
-        b.h.lock_selection(false);
-        b.h.disable_jit(p);
-    } else {
-        b.h.lock_selection(true);
-        let last = b.h.last_selection_id(p);
-        let runs = decide::ee_netmsg_command_runs(server, message_type, fast_id, last);
-        b.decision(
-            DecisionKind::CommandRuns,
-            &[server as i64, message_type as i64, fast_id as i64, last as i64, runs as i64],
-        );
-        if runs == 0 {
-            b.h.reset_selection(p);
-        } else {
-            let Body { h, m, list, .. } = &mut b;
-            execute(*h, message, message_type, slot, m.bytes, list);
-        }
-        b.h.lock_selection(false);
-    }
-}
-
-/// Runs the type's body (a type with none does nothing): `EEMRecord::Execute`.
-pub fn execute<H: MsgHost + ?Sized>(
-    h: &mut H,
-    message: u64,
-    message_type: u8,
-    slot: u8,
-    record: &mut [u8],
-    list: &[u8],
-) {
-    let mut b = Body { h, message, slot, m: Record::new(message_type, record), list };
-    if !selection(&mut b, message_type) && !orders(&mut b, message_type) && !units_bodies(&mut b, message_type) {
-        players(&mut b, message_type);
-    }
+    let order = players(&mut b, message_type)?;
+    Some(PlayerEdit { order, record: b.m, message })
 }
 
 /// The selection's messages.
@@ -1499,7 +1424,7 @@ impl PlayerOrder {
 }
 
 /// The players', the lobby's and the world's bodies.
-fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
+fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -> Option<PlayerOrder> {
     let order = match message_type {
         t::ADD_REMOVE_RESOURCES => PlayerOrder::Stock { player: b.player(b.m.i32(2) as i64) },
         t::EXCHANGE_RESOURCES => PlayerOrder::Exchange { sender: b.sender() },
@@ -1510,24 +1435,54 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             let to = b.player(b.m.u8(6) as i64);
             let m = &b.m;
             let amounts = [0, 0, m.u32(1), m.u32(5), m.u32(4), m.u32(2), m.u32(3)];
-            let order = tribute_order(b, &amounts, false);
+            let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { from, to, amounts, order }
         }
         _ => {
-            let Some(edit) = SelectionEdit::decode(&b.m) else { return lobby_and_world(b, message_type) };
+            let Some(edit) = SelectionEdit::decode(&b.m) else {
+                lobby_and_world(b, message_type);
+                return None;
+            };
             let (_, group) = b.selection();
             PlayerOrder::Selection { group, edit }
         }
     };
-    b.h.simulation_owner().update(|world| order.apply_in(world, &b.m));
-    if let PlayerOrder::Tribute { from, to, amounts, .. } = order {
-        let local = b.current();
+    Some(order)
+}
+
+pub struct PlayerEdit<'r> {
+    order: PlayerOrder,
+    record: Record<'r>,
+    message: u64,
+}
+
+pub struct TributeNotice {
+    message: u64,
+    from: u64,
+    to: u64,
+    amounts: [u32; 7],
+}
+
+impl PlayerEdit<'_> {
+    #[must_use = "deliver tribute text after releasing the world"]
+    pub fn apply_in(self, world: &mut crate::World) -> Option<TributeNotice> {
+        self.order.apply_in(world, &self.record);
+        let PlayerOrder::Tribute { from, to, amounts, .. } = self.order else { return None };
+        Some(TributeNotice { message: self.message, from, to, amounts })
+    }
+}
+
+impl TributeNotice {
+    /// Resolve the local chat recipient after the transfer and its notifications.
+    pub fn deliver(self, h: &mut impl MsgHost) {
+        let Self { message, from, to, amounts } = self;
+        let local = h.current();
         let viewer = decide::ee_netmsg_tribute_viewer((local == from) as u8, (local == to) as u8);
-        b.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
+        h.decision(DecisionKind::TributeViewer, &[(local == from) as i64, (local == to) as i64, viewer as i64]);
         if viewer == 1 || viewer == 2 {
-            let order = tribute_order(b, &amounts, true);
-            b.h.world_command(
-                b.message,
+            let order = tribute_order(h, &amounts, true);
+            h.world_command(
+                message,
                 WorldCommand::TributeText { from, to_player: to, viewer: viewer as i64, order, amounts },
             );
         }
@@ -1811,14 +1766,14 @@ fn lobby_and_world<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u
 }
 
 /// `EEMPayTribute`'s order of the resources (the decision), recorded.
-fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7], text: bool) -> Vec<u8> {
+fn tribute_order<H: MsgHost + ?Sized>(h: &mut H, amounts: &[u32; 7], text: bool) -> Vec<u8> {
     let order = crate::netmsg::execute::tribute_order(amounts, text);
     let n = order.len();
     let mut v = vec![amounts[2] as i64, amounts[3] as i64, amounts[4] as i64, amounts[5] as i64, amounts[6] as i64];
     v.push(text as i64);
     v.push(n as i64);
     v.extend((0..5).map(|i| if i < n { order[i] as i64 } else { 0 }));
-    b.decision(DecisionKind::TributeOrder, &v);
+    h.decision(DecisionKind::TributeOrder, &v);
     order
 }
 
@@ -1880,7 +1835,7 @@ pub trait Simulation {
     fn current_index(&mut self) -> i32;
 }
 
-pub(super) struct View<'a>(pub(super) &'a crate::World);
+pub struct View<'a>(pub &'a crate::World);
 impl Simulation for View<'_> {
     fn improvement(&mut self, record: &Record<'_>) -> Option<Improvement> {
         let handle = self.unit_by_id(record.u32(1));
@@ -2069,25 +2024,6 @@ impl Simulation for View<'_> {
     }
 }
 
-/// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
-/// body over the caller's private copy of the record and list. The host commits changes after callbacks return.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_netmsg_execute(
-    h: &mut impl MsgHost,
-    message: u64,
-    message_type: u8,
-    slot: u8,
-    fast_id: u8,
-    record: &mut [u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES],
-    list: &[u8],
-    framing: u8,
-) {
-    match framing {
-        0 => execute(h, message, message_type, slot, record, list),
-        f => execute_framed(h, message, message_type, slot, fast_id, record, list, f == 1),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2139,24 +2075,12 @@ mod tests {
         LoadResponses,
         Humans,
     }
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum FastSelection {
-        Lock { lock: bool },
-        MarkLocal { local: bool },
-        CurrentId,
-        LastId,
-        SetLastId { id: u8 },
-        Copy,
-        Reset,
-        JitOff,
-    }
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     enum Question {
         Unit(UnitField),
         Player(PlayerField),
         Class(ClassField),
         Network(NetworkField),
-        Selection(FastSelection),
         Sender,
         Current,
         ByIndex,
@@ -2179,7 +2103,6 @@ mod tests {
         answers: Vec<(Question, i64)>,
         reads: Vec<Question>,
         world: Vec<WorldCommand>,
-        selection: Vec<FastSelection>,
         selected: Vec<(u64, SelectionList, Vec<i32>)>,
         single: Vec<SingleSelection>,
         orders: Vec<(u64, u64, Order)>,
@@ -2319,10 +2242,12 @@ mod tests {
             0
         }
     }
-    impl MsgHost for Script {
+    impl Script {
         fn simulation_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.owner.as_ref()
         }
+    }
+    impl MsgHost for Script {
         type Server = ();
         fn loading_server(&mut self) {}
         fn with_replies<R>(&mut self, _: (), edit: impl FnOnce(&mut LoadingReplies) -> R) -> Option<R> {
@@ -2408,47 +2333,6 @@ mod tests {
         fn option(&mut self, _message: u64, key: i64, value: i64) {
             self.options.push((key, value));
         }
-        fn lock_selection(&mut self, lock: bool) {
-            let command = FastSelection::Lock { lock };
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-        fn mark_local_selection(&mut self, local: bool) {
-            let command = FastSelection::MarkLocal { local };
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-        fn selection_id(&mut self) -> u8 {
-            let command = FastSelection::CurrentId;
-            self.selection.push(command);
-            self.answer(Question::Selection(command)) as u8
-        }
-        fn last_selection_id(&mut self, _player: u64) -> u8 {
-            let command = FastSelection::LastId;
-            self.selection.push(command);
-            self.answer(Question::Selection(command)) as u8
-        }
-        fn set_last_selection_id(&mut self, _player: u64, id: u8) {
-            let command = FastSelection::SetLastId { id };
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-        fn copy_selection(&mut self, _player: u64) {
-            let command = FastSelection::Copy;
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-        fn reset_selection(&mut self, _player: u64) {
-            let command = FastSelection::Reset;
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-        fn disable_jit(&mut self, _player: u64) {
-            let command = FastSelection::JitOff;
-            self.selection.push(command);
-            self.answer(Question::Selection(command));
-        }
-
         fn can_place(&mut self, _player: u64, _kind: i64, _at: [i64; 2], tile: [i64; 2]) -> bool {
             self.tiles.push((tile[0], tile[1]));
             self.answer(Question::CanPlace) != 0
@@ -2473,7 +2357,11 @@ mod tests {
     }
 
     fn run(h: &mut Script, message_type: u8, r: &mut [u8; EE_NETMSG_RECORD_BYTES], list: &[u8]) {
-        execute(h, 0x1000, message_type, 3, r, list);
+        if let Some(edit) = execute(h, 0x1000, message_type, 3, r, list) {
+            if let Some(notice) = h.simulation_owner().update(|world| edit.apply_in(world)) {
+                notice.deliver(h);
+            }
+        }
     }
 
     #[test]
@@ -2622,7 +2510,11 @@ mod tests {
                 (6, &[2]),
             ],
         );
-        run(&mut h, t::PAY_TRIBUTE, &mut r, &[]);
+        let edit = execute(&mut h, 0x1000, t::PAY_TRIBUTE, 3, &mut r, &[]).unwrap();
+        let notice = h.simulation_owner().update(|world| edit.apply_in(world)).unwrap();
+        assert!(!h.reads.contains(&Question::Current));
+        assert!(h.world.is_empty());
+        notice.deliver(&mut h);
         let amounts = [0, 0, 21, 35, 44, 52, 63];
         h.simulation_owner().inspect(|world| {
             let sender = &world.player_by_handle(from).unwrap().saved;
@@ -2975,7 +2867,7 @@ mod tests {
         let n = units::compress(&[0x0102_0304, 0x0102_0305], 9, &mut buffer);
         let mut h = Script::default().on(Question::Sender, 0x50);
         let mut r = record(t::SELECT_UNITS, &[(1, &[n])]);
-        execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, &buffer[..n as usize]);
+        assert!(execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, &buffer[..n as usize]).is_none());
         assert_eq!(h.selected[0], (0x50, SelectionList::Replace, vec![0x0902_0304, 0x0902_0305]));
         assert_eq!(box_ids(&buffer[..n as usize]), [0x0902_0304, 0x0902_0305]);
         // an empty list reads nothing past its end
@@ -3145,65 +3037,5 @@ mod tests {
         assert!(started(&h));
         assert_eq!(h.replies.main_count, 0);
         assert_eq!(replacement.replies.main_count, 1);
-    }
-
-    #[test]
-    fn a_command_runs_on_its_selection_id_else_undoes_the_selection() {
-        let script = |last: i64| {
-            Script::default()
-                .on(Question::Sender, 0x50)
-                .on(Question::Selection(FastSelection::LastId), last)
-                .on(Question::FindUnit, 0x80)
-        };
-
-        let mut r = record(t::SELECT_UNIT, &[(1, &7u32.to_le_bytes())]);
-        let mut h = script(4);
-        execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
-        assert_eq!(
-            h.selection,
-            [FastSelection::Lock { lock: true }, FastSelection::LastId, FastSelection::Lock { lock: false }]
-        );
-        assert_eq!(h.single.len(), 1);
-        assert_eq!(h.decisions[0], (DecisionKind::CommandRuns, vec![0, 0x48, 4, 4, 1]));
-        let mut h = script(5);
-        execute_framed(&mut h, 1, t::SELECT_UNIT, 0, 4, &mut r, &[], false);
-        assert_eq!(
-            h.selection,
-            [
-                FastSelection::Lock { lock: true },
-                FastSelection::LastId,
-                FastSelection::Reset,
-                FastSelection::Lock { lock: false }
-            ]
-        );
-        assert!(h.single.is_empty());
-    }
-
-    #[test]
-    fn a_local_selection_on_a_client_is_marked_and_copied() {
-        let mut h = Script::default()
-            .on(Question::Sender, 0x50)
-            .on(Question::Current, 0x50)
-            .on(Question::Selection(FastSelection::CurrentId), 9);
-        let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
-        execute_framed(&mut h, 1, t::UNSELECT_ALL_UNITS, 0, 9, &mut r, &[], true);
-        assert_eq!(
-            h.selection,
-            [
-                FastSelection::Lock { lock: true },
-                FastSelection::MarkLocal { local: true },
-                FastSelection::MarkLocal { local: false },
-                FastSelection::CurrentId,
-                FastSelection::Copy,
-                FastSelection::SetLastId { id: 9 },
-                FastSelection::Lock { lock: false },
-                FastSelection::JitOff
-            ]
-        );
-        assert_eq!(h.single[0], SingleSelection::Clear);
-        // no sender: nothing
-        let mut h = Script::default();
-        execute_framed(&mut h, 1, t::UNSELECT_ALL_UNITS, 0, 9, &mut r, &[], true);
-        assert_eq!(h.reads, [Question::Sender]);
     }
 }

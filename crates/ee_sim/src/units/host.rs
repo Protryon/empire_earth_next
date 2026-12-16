@@ -466,15 +466,6 @@ pub mod game {
         }
     }
 
-    fn order_unit(world: &crate::World, id: u32) -> Option<crate::world::UnitView<'_>> {
-        if id == u32::MAX {
-            return None;
-        }
-        let key = crate::units::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
-        let (unit, _) = key.resolve(world)?;
-        crate::world::UnitView::from_world_id(world, unit)
-    }
-
     use crate::units::uh_body::{self as uh, game::UhGame};
 
     /// Freeze IDs before an order can change membership, preserving holes.
@@ -621,14 +612,7 @@ pub mod game {
             uh::town_patrol_point(&mut UhGame(self.owner), unit, town)
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-            let (route, (x, y), sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                (
-                    order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle()),
-                    order_unit(order.world, target).map_or((0, 0), |u| u.tile_xy()),
-                    order.sender_id(player.0 as u64),
-                )
-            });
-            pg::game_add_point(self.owner, route, x as f32, y as f32, sender)
+            pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
@@ -669,9 +653,7 @@ pub mod game {
             uh::unit_order_repair(&mut UhGame(self.owner), unit, target)
         }
         fn group_add_member(&mut self, group: HostRef, unit: u32) {
-            // `UnitOf(unit)->mComplexUnit->mComplexUnit`
-            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world)).unwrap_or(0);
-            go::add_member(&mut GameGroups::for_owner(self.owner), grp(group), complex, true)
+            go::CommandMember::Linked(unit).join(self.owner, grp(group))
         }
         fn group_keep_non_citizens(&mut self, group: HostRef) {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 0)
@@ -681,7 +663,7 @@ pub mod game {
         }
         fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
             let (object, route, sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                let route = order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle());
+                let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
                 (order.handle, route, order.sender_id(player.0 as u64))
             });
             pg::game_insert_at(self.owner, route, x, y, sender, object)
@@ -690,7 +672,8 @@ pub mod game {
             href(UhGame(self.owner).unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.sender(player).0)
+            pg::PatrolAppend::Tile { group: route.0 as u64, at: [x as i32, y as i32] }
+                .issue(self.owner, player.0 as u64)
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
@@ -847,13 +830,7 @@ pub mod game {
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            crate::units::goals::unit_set_goal_in(
-                self.owner,
-                object,
-                crate::units::goals::QueueEntry { index: 0, goal: goal.as_ptr() as usize as u64 },
-                false,
-            );
+            crate::units::goals::set_order_goal(self.owner, unit, goal.as_ptr() as usize as u64);
         }
         fn group_finish(&mut self, group: HostRef) {
             go::finish(&mut GameGroups::for_owner(self.owner), grp(group))
@@ -932,7 +909,7 @@ pub mod game {
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             UhGame(self.owner).inspect_order(unit, |order| {
-                let Some(target) = order_unit(order.world, target).and_then(|u| u.class_in(order.world)) else {
+                let Some(target) = order.world.command_member(target).and_then(|u| u.class_in(order.world)) else {
                     return false;
                 };
                 crate::world::UnitView::from_world_handle(order.world, order.handle).is_some_and(|actor| {
@@ -1072,21 +1049,14 @@ pub mod game {
             goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            crate::units::goals::unit_set_goal_in(
-                self.owner,
-                object,
-                crate::units::goals::QueueEntry { index: 0, goal: goal.0 as usize as u64 },
-                false,
-            );
+            crate::units::goals::set_order_goal(self.owner, unit, goal.0 as usize as u64);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
             use crate::units::host_fwd::{add_event, NO_SOURCE};
             add_event(self.owner, player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            let complex = UhGame(self.owner).inspect_order(unit, |order| order.handle);
-            go::add_member(&mut GameGroups::for_owner(self.owner), grp(group), complex, true)
+            go::CommandMember::Live(unit).join(self.owner, grp(group))
         }
         fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
             // the kept ids in place, the rejected as the first `gone` of a zeroed buffer as long as the units

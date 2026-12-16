@@ -320,12 +320,15 @@ pub(crate) fn native(
             0
         }
         // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`
-        SEU_UNIT => crate::rts::world::g_world_unit(q as u32) as isize,
-        EE_SCREENS_SEAX_UNIT_BY_ID => crate::rts::world::g_world_unit(i(0) as u32 as u32) as isize,
-        SEU_PLAYER_UNIT => {
-            let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
-            ee_sim::units::player_units::player_unit(cell, player as u64, q as u32) as isize
+        SEU_UNIT | EE_SCREENS_SEAX_UNIT_BY_ID => {
+            let id = if op == SEU_UNIT { q as u32 } else { i(0) as u32 };
+            crate::rts::world::unit(cell, g_rts(), id) as isize
         }
+        SEU_PLAYER_UNIT => cell.inspect(std::panic::Location::caller(), |world| {
+            let player = crate::gamecpp::records::g_player(p as i32 as u32 as usize);
+            ee_sim::units::player_units::player_unit_in(world, player as u64, q as u32)
+                .map_or(0, |record| record.as_handle() as isize)
+        }),
         // `gWorld.mMap->PrepareSave()`
         PREPARE_SAVE => {
             crate::gamecpp::map::prepare_save();

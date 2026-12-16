@@ -80,9 +80,25 @@ pub fn take_completed(world: &mut crate::World, handle: u64) -> Option<Vec<[i32;
 
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
+#[cfg(test)]
 pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
+    new_graph(owner, id, player, from, to, flags).0
+}
+
+/// Bind the new request to the current generation of the sub-sector table.
+pub(super) fn new_graph(
+    owner: &dyn GameWorld,
+    id: i32,
+    player: i32,
+    from: [i32; 2],
+    to: [i32; 2],
+    flags: &[bool; 17],
+) -> (u64, i32) {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    from_record(owner, &RequestRecord { r, path: Vec::new() })
+    release_then(owner, [], |world| {
+        let handle = from_record_in(world, &RequestRecord { r, path: Vec::new() });
+        (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
+    })
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
@@ -278,7 +294,7 @@ pub fn request_path(
     flags: &EePathAsgFlags,
     kind: i64,
     revs: i64,
-    modifier: u64,
+    modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
 ) -> u64 {
     crate::astar::pm::call(
@@ -333,7 +349,7 @@ pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: 
                     flags,
                     kind: 1,
                     revs: 10,
-                    modifier: 0,
+                    modifier: None,
                     unlimited: true,
                 },
                 flags,

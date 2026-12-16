@@ -982,3 +982,64 @@ fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
     world.units_mut().remove_by_handle(unit);
     assert_eq!(TileReach::read(&actor.resolve(&world), [3, 4]), TileReach::Ranged { range: 0., distance_squared: 25. });
 }
+
+#[test]
+fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
+    use crate::units::cu_records::RecordQuery;
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    let player = world.player_handle(slot);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
+    let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+    crate::units::player_civ::grant_for_test(&mut world, player, power);
+    let queues = SquadronQueues.resolve(&world, handle);
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
+    assert_eq!(queues, 1..=4);
+    assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
+}
+
+#[test]
+fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
+    use crate::unit_ids::EEUnitGoalKind as K;
+    use crate::units::cu_records::{LastAttack, RecordQuery, Threat};
+    use crate::world::{GoalKind, Unit, UnitClassUpgrade};
+
+    let mut world = crate::World::new();
+    let ground = world.goals_mut().alloc(K::kGoalAttackGround as u8, true, 0);
+    world.goals_mut().set_kind_state(
+        ground.to_raw(),
+        GoalKind::AttackGround(crate::combat::goal_objects::GroundGoal {
+            target: [1.0_f32, 2.0, 99.0].map(f32::to_bits),
+        }),
+    );
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mAreaEffect = 5.0;
+    let mut attacker = Box::new(Unit::new(true));
+    attacker.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    attacker.complex.mGoalState = Some(ground);
+    let (key, last) = world.units_mut().insert(attacker, false);
+    let mut defender = Box::new(Unit::new(true));
+    defender.complex.mLastAttacker = Some(key);
+    defender.physical_model.location.m[0][3] = 4.0;
+    defender.physical_model.location.m[1][3] = 6.0;
+    let (id, unit) = world.units_mut().insert(defender, false);
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Ground(last));
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 6.1;
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);
+
+    world.goals_mut().remove(ground);
+    let direct = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
+    world.goals_mut().set_kind_state(
+        direct.to_raw(),
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: unit, ..Default::default() }),
+    );
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Forget);
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(direct);
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::Direct(last));
+    world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
+    assert_eq!(LastAttack.resolve(&world, unit), Threat::None);
+}

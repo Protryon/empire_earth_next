@@ -8,23 +8,29 @@
 use crate::wide_text::WideText;
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, player: usize, id: i32) -> bool {
-    power_in(owner, player as u64, id)
-}
-
-pub(super) fn power_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: impl Into<super::player::PlayerLookup>,
-    id: i32,
-) -> bool {
-    owner.inspect(|world| has_power_in(world, player, id))
+pub fn has_power(data: &ee_data::tables::SimulationData, player: &crate::world::Player, id: i32) -> bool {
+    crate::tech::civ::has_power(&data.rules, player.civilization.mPurchasedUpgrades.as_slice(), id)
 }
 
 pub(super) fn has_power_in(world: &crate::World, player: impl Into<super::player::PlayerLookup>, id: i32) -> bool {
-    super::player::with_player_in(world, player, |pl| {
-        crate::tech::civ::has_power(&world.data.rules, pl.civilization.mPurchasedUpgrades.as_slice(), id)
-    })
-    .unwrap_or(false)
+    super::player::with_player_in(world, player, |pl| has_power(world.data(), pl, id)).unwrap_or(false)
+}
+
+#[cfg(test)]
+pub(super) fn grant_for_test(world: &mut crate::World, player: u64, power: i32) {
+    use ee_data::generated::rules_gen::{CivApply, CivAttribute, K_CIV_STAT_POWER};
+    let attribute = CivAttribute {
+        level: power,
+        applies: vec![CivApply {
+            stat: K_CIV_STAT_POWER,
+            power: power - crate::tech::civ::POWER_FIRST,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    std::sync::Arc::make_mut(&mut world.data).rules.civ_builder.attributes.insert(0, attribute);
+    let upgrade = crate::tech::civ::make_upgrade(2, power as u32);
+    world.player_by_handle_mut(player).unwrap().civilization.mPurchasedUpgrades.push(upgrade);
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the

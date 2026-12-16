@@ -6,7 +6,7 @@
 //!
 //! - the costs: `CanAffordScaled`, `CanAffordSingleResource` (one resource, or iron and gold together with the
 //!   metallurgy power, and the required statistic), `CanAfford`, `CanAffordTechnology`, `CanProduce` (the
-//!   population, the teleporter and the hero limits, the cost, a researched producer), `Pay`, `PayImprovement`,
+//!   population, the teleporter and the hero limits, the cost, a listed producer), `Pay`, `PayImprovement`,
 //!   `RefundTechnology`, `RefundImprovement`;
 //! - the improvements: `GetImprovementLevel` (the upgrade's level and the queued ones), `CountQueuedImprovements`,
 //!   `CanImprove`, `CanBuy`, `IsImprovementMaxed`, `QueueImprovement`, `RemoveQueuedImprovement`,
@@ -98,14 +98,13 @@ pub trait PlayerHost {
     #[cfg(not(test))]
     fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
 
+    #[cfg(test)]
     fn node(&mut self, tech: i32) -> u64 {
         self.live().read(PlayerNode(tech)).map_or(0, crate::ids::TechNodeId::to_raw)
     }
+    #[cfg(test)]
     fn node_info(&mut self, node: u64) -> Node {
         crate::ids::TechNodeId::from_raw(node).and_then(|id| self.live().read(NodeInfo(id))).unwrap_or_default()
-    }
-    fn node_class(&mut self, node: u64, index: usize) -> i32 {
-        self.live().read(NodeClass(crate::ids::TechNodeId::from_raw(node).expect("live node"), index))
     }
     #[cfg(test)]
     fn available(&mut self, node: u64) -> bool {
@@ -155,8 +154,9 @@ pub trait PlayerHost {
     fn scale_cost(&mut self, cost: i32) -> i32 {
         panic!("missing cost scale {cost}")
     }
+    #[cfg(test)]
     fn civ_power(&mut self, power: i32) -> bool {
-        super::player_civ::has_power(self.live().owner, self.live().player as usize, power)
+        panic!("missing test civilization power {power}")
     }
     #[cfg(test)]
     fn take(&mut self, resource: i32, amount: i32) {
@@ -231,10 +231,9 @@ pub trait PlayerHost {
     }
     /// A level edit returns the old and new maximum only when hit points
     /// need a second pass through the unit callbacks.
+    #[cfg(test)]
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
-        let session = self.live();
-        let order = Order { unit_type: u32::try_from(unit_type).ok()?, index: improvement };
-        EconomyEdit::run(session.owner, session.player as u64, |edit| edit.change_level(order, delta))
+        panic!("unexpected improvement {unit_type} {improvement} {delta}")
     }
     #[cfg(test)]
     fn share_bonus(&mut self, remove: bool) {
@@ -248,9 +247,11 @@ pub trait PlayerHost {
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
         panic!("unexpected upgrade {index} {value}");
     }
+    #[cfg(test)]
     fn class(&mut self, t: i64) -> Option<Class> {
         self.live().read(super::player_upgrades::ClassAt(t as usize))
     }
+    #[cfg(test)]
     fn upgrade_values(&mut self, t: i32) -> Option<[i32; 4]> {
         self.live().read(super::player_upgrades::UpgradeStats(t as usize))
     }
@@ -310,15 +311,9 @@ pub trait PlayerHost {
     fn improvement_time(&mut self, index: u32, second: bool) -> i32 {
         panic!("unexpected improvement time {index} {second}")
     }
-    fn pay_upgrade(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
-        let class = self.class(t.into()).map_or(0, |c| c.handle);
-        #[cfg(not(test))]
-        super::player_kind::pay_improvement(owner, self.live().player as u64, class, index);
-        #[cfg(test)]
-        {
-            let _ = owner;
-            panic!("unexpected payment {class} {index}");
-        }
+    #[cfg(test)]
+    fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
+        panic!("unexpected payment {t} {index}");
     }
     fn produce(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
         let source = super::unit_queries::UnitQueries { unit: source, class: 0 };
@@ -395,8 +390,6 @@ pub trait PlayerHost {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit)))
     }
-    #[cfg(not(test))]
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)>;
     #[cfg(test)]
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         let mut units = Vec::new();
@@ -430,8 +423,7 @@ pub struct Node {
     required_statistic: i32,
     required_value: i32,
     pub(crate) kind: i32,
-    unit_classes: i64,
-    researched: bool,
+    has_producer: bool,
 }
 #[cfg(test)]
 impl Node {
@@ -497,7 +489,22 @@ impl Metals {
 
 #[path = "player_improvement.rs"]
 mod improvement;
-use improvement::{EconomyEdit, Offer, Order};
+use improvement::{Offer, Order};
+
+/// A live player and the world it belongs to, borrowed until the next callback.
+pub struct PlayerEdit<'w> {
+    pub(super) world: &'w mut crate::World,
+    pub(super) player: u64,
+}
+impl PlayerEdit<'_> {
+    pub(super) fn run<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        edit: impl FnOnce(&mut PlayerEdit<'_>) -> R,
+    ) -> R {
+        owner.update(|world| edit(&mut PlayerEdit { world, player }))
+    }
+}
 
 #[path = "player_payment.rs"]
 mod payment;
@@ -551,19 +558,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R) -> R {
         match &self.backing {
-            PlayerBacking::World(player) => EconomyEdit::run(self.h.live().owner, *player, |edit| f(edit.queue())),
+            PlayerBacking::World(player) => PlayerEdit::run(self.h.live().owner, *player, |edit| f(edit.queue())),
             #[cfg(test)]
             PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut().mQueued),
             #[cfg(not(test))]
             PlayerBacking::_Marker(_) => unreachable!(),
         }
     }
-    fn tech_of(&mut self, unit_type: i64) -> (Option<Class>, i32) {
-        let class = self.h.class(unit_type);
-        let tech = class.map_or(crate::tech::tree::TECH_NONE, |c| c.tech);
-        (class, tech)
-    }
-
     fn check_price(&mut self, price: Price, count: i32, check: Afford) -> bool {
         if price.node == 0 {
             return false;
@@ -603,7 +604,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::CanProduce`: an available node; a unit within the population limit (the computer player's extra),
     /// one teleporter, the hero limit by `wonder_mode`; the cost when `check_cost` (the virtual `CanAfford`); a
-    /// researched unit class to make it.
+    /// nonempty producer list.
     pub fn can_produce(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -675,18 +676,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
             }
         }
-        if allowed {
-            allowed = n.unit_classes > 0;
-            let mut i = n.unit_classes - 1;
-            while i >= 0 && !allowed {
-                let unit_type = self.h.node_class(node, i as usize);
-                let (_, tech) = self.tech_of(i64::from(unit_type));
-                let producer = self.h.node(tech);
-                allowed = producer != 0 && self.h.node_info(producer).researched;
-                i -= 1;
-            }
-        }
-        allowed
+        // A positive count already satisfied the original loop guard,
+        // and an empty list had no producer to inspect.
+        allowed && n.has_producer
     }
 
     fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
@@ -696,7 +688,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     Some(owner) => owner,
                     None => self.h.live().owner,
                 };
-                EconomyEdit::run(owner, *player, |edit| edit.settle(price, payment))
+                PlayerEdit::run(owner, *player, |edit| edit.settle(price, payment))
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => payment.apply(&mut TestAccount { player: self, price }),
@@ -743,13 +735,13 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     pub(super) fn pay_class_improvement(&mut self, class: u64, index: i32) -> u32 {
         let session = self.h.live();
-        EconomyEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index))
+        PlayerEdit::run(session.owner, session.player as u64, |edit| edit.pay_class(class, index))
     }
 
     pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32) {
         if let PlayerBacking::World(player) = self.backing {
             let order = Order { unit_type, index: improvement };
-            return EconomyEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order));
+            return PlayerEdit::run(self.h.live().owner, player, |edit| edit.pay_order(order));
         }
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
         self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
@@ -792,7 +784,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(test)]
         if matches!(&self.backing, PlayerBacking::Test { .. }) {
             let Order { unit_type, index } = order;
-            let tech = self.h.class(i64::from(unit_type))?.tech;
+            let class = self.h.class(i64::from(unit_type))?;
+            let tech = class.tech;
             if tech == crate::tech::tree::TECH_NONE {
                 return None;
             }
@@ -802,7 +795,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             let points = queue
                 .into_iter()
                 .fold(improvement.total, |total, item| total.wrapping_add(self.h.queued_cost(unit_type, item as i32)));
-            return Some(Offer { tech, improvement, level, points });
+            return Some(Offer { class: class.handle, tech, improvement, level, points });
         }
         self.h.live().read(order)
     }
@@ -812,12 +805,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: &mut Option<Rejection>) -> bool {
-        let order = Order { unit_type, index: improvement };
+        self.purchase_class(Order { unit_type, index: improvement }, reason).is_some()
+    }
+
+    fn purchase_class(&mut self, order: Order, reason: &mut Option<Rejection>) -> Option<u64> {
         let result = match &self.backing {
             PlayerBacking::World(_) => self.h.live().read(improvement::CheckBuy(order)),
             #[cfg(test)]
             PlayerBacking::Test { .. } => {
-                let Some(offer) = self.offer(order) else { return false };
+                let offer = self.offer(order)?;
                 offer.can_buy(|tech, scale| {
                     let node = self.h.node(tech);
                     self.can_afford_scaled(node, 0, scale, 1)
@@ -828,7 +824,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         result.unwrap_or_else(|why| {
             *reason = Some(why);
-            false
+            None
         })
     }
 
@@ -844,20 +840,23 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         front: bool,
         charge: Option<&dyn crate::world::game_hooks::GameWorld>,
     ) {
-        if !self.can_buy(unit_type, improvement as i32, &mut None) {
-            return;
+        let order = Order { unit_type, index: improvement as i32 };
+        if let (PlayerBacking::World(player), None) = (&self.backing, charge) {
+            return PlayerEdit::run(self.h.live().owner, *player, |edit| edit.enqueue_if_available(order, front));
         }
+        // The quote resolves the payment class. Dispatch payment outside the
+        // borrow, then look up the queue again in case that callback changed it.
+        let Some(class) = self.purchase_class(order, &mut None) else { return };
         if let Some(owner) = charge {
-            self.h.pay_upgrade(owner, unit_type, improvement as i32);
-        }
-        self.queued_mut(|q| {
-            let list = &mut q.entry(unit_type).1;
-            if front {
-                list.insert(0, improvement);
-            } else {
-                list.push(improvement);
+            #[cfg(not(test))]
+            super::player_kind::pay_improvement(owner, self.h.live().player as u64, class, order.index);
+            #[cfg(test)]
+            {
+                let _ = class;
+                self.h.pay_upgrade(owner, unit_type, order.index);
             }
-        });
+        }
+        self.queued_mut(|q| order.enqueue(q, front));
     }
 
     /// `RemoveQueuedImprovement`: the first queued `improvement` (past the running one with `not_running`) dropped and
@@ -874,7 +873,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             // A caller may explicitly direct the refund to another session.
             // Keep that split path in its original order.
             if std::ptr::addr_eq(self.h.live().owner, owner) {
-                return EconomyEdit::run(owner, player, |edit| edit.cancel(order, not_running));
+                return PlayerEdit::run(owner, player, |edit| edit.cancel(order, not_running));
             }
         }
         let Some(at) = self.queued_mut(|queue| order.remove(queue, not_running)) else { return };
@@ -887,7 +886,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub fn advance(&mut self, unit_type: u32) -> bool {
         match &self.backing {
             PlayerBacking::World(player) => {
-                match EconomyEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type)) {
+                match PlayerEdit::run(self.h.live().owner, *player, |edit| edit.advance(unit_type)) {
                     improvement::Advance::Missing => false,
                     improvement::Advance::Empty => true,
                     improvement::Advance::Started(ui) => {
@@ -927,7 +926,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `RepairPointers`' requeue: each entry's improvements queued again (already paid), an entry left empty erased.
     pub fn requeue(&mut self) {
         if let PlayerBacking::World(player) = self.backing {
-            return EconomyEdit::run(self.h.live().owner, player, |edit| edit.requeue());
+            return PlayerEdit::run(self.h.live().owner, player, |edit| edit.requeue());
         }
         let keys: Vec<u32> = self.queued_mut(|q| q.map.keys().copied().collect());
         for key in keys {
@@ -1015,7 +1014,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         }
         use super::player_units::POWER_SLAVERY;
         match &self.backing {
-            PlayerBacking::World(p) => EconomyEdit::run(self.h.live().owner, *p, |edit| {
+            PlayerBacking::World(p) => PlayerEdit::run(self.h.live().owner, *p, |edit| {
                 super::player_civ::has_power_in(edit.world, *p, POWER_SLAVERY)
                     && tick(&mut edit.world.player_by_handle_mut(*p).expect("free unit owner").saved)
             }),
@@ -1033,7 +1032,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         match &self.backing {
             PlayerBacking::World(p) => {
                 let owner = self.h.live().owner;
-                let sounds = EconomyEdit::run(owner, *p, |edit| {
+                let sounds = PlayerEdit::run(owner, *p, |edit| {
                     edit.world.player_by_handle_mut(*p).expect("free unit owner").saved.mFreeUnitCounter = 0;
                     if CurrentPlayer.read(edit.world, *p) == Some(*p) {
                         Some(PlayerSounds.read(edit.world, *p))
@@ -1045,7 +1044,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 if let Some(sounds) = sounds {
                     let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
                     sounds.play(owner, sound, super::audio::Playback::Once([1., 0., 1.]));
-                    EconomyEdit::run(owner, *p, |edit| {
+                    PlayerEdit::run(owner, *p, |edit| {
                         extend(&mut edit.world.player_by_handle_mut(*p).expect("free unit owner").saved)
                     });
                 }
@@ -1327,10 +1326,8 @@ impl UnitGrant {
     }
 }
 
-#[cfg(not(test))]
 pub(super) struct CompletedWonder(pub u64);
 
-#[cfg(not(test))]
 impl PlayerQuery for CompletedWonder {
     type Output = u64;
     fn read(self, w: &crate::World, p: u64) -> u64 {
@@ -1410,17 +1407,8 @@ impl PlayerQuery for NodeInfo {
             required_statistic: d.mRequiredStatistic as i32,
             required_value: d.mRequiredStatisticValue as i32,
             kind: d.mKind as i32,
-            unit_classes: data.unit_classes().len() as i64,
-            researched: store.fields(self.0).mIsResearched,
+            has_producer: !data.unit_classes().is_empty(),
         })
-    }
-}
-
-struct NodeClass(crate::ids::TechNodeId, usize);
-impl PlayerQuery for NodeClass {
-    type Output = i32;
-    fn read(self, w: &crate::World, _: u64) -> i32 {
-        w.tech().node_data(self.0).map_or(0, |d| d.unit_class(self.1))
     }
 }
 
@@ -1523,9 +1511,6 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
     #[cfg(test)]
     fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
         crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping(self.owner)
-    }
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
-        self.read(super::player_units::ImprovedUnits(unit_type))
     }
 }
 

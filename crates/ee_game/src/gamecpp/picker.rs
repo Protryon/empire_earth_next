@@ -3,12 +3,9 @@
 //! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
-use std::ffi::c_void;
-
-use ee_base::math::types::{Ge2DPoint, Ge3DPlane, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
-use ee_render::geval::viewport_ffi::{ee_ge_viewport_default, ee_ge_viewport_frustum_planes};
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_render::model_cache::set_placed_model;
@@ -262,11 +259,7 @@ impl PickHost for Walk<'_> {
             let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
             let outer = units.get(oid).expect("live outer unit");
             let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-            let player = u
-                .rts
-                .mPlayer
-                .and_then(|pid| w.player(pid))
-                .map_or(std::ptr::null(), |p| std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize));
+            let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
             Some(EeGfxPickBoxUnit {
                 complex: u.unit.mComplexUnit.is_some(),
                 pickable: ee_sim::units::cls_dispatch::pickable(
@@ -322,8 +315,7 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
     static PICKER: OnceLock<Mutex<PickerFields>> = OnceLock::new();
     PICKER
         .get_or_init(|| {
-            let mut vp = GeViewport::default();
-            ee_ge_viewport_default(&mut vp);
+            let vp = GeViewport::default();
             let empty = EeGfxPickEntry {
                 location: GeTransformation::IDENTITY,
                 model: None,
@@ -348,16 +340,15 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
 }
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units inside a screen
-/// rectangle's frustum (`all`: every pickable unit, else `player`'s of a type).
-pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: *mut c_void, kind: i32) -> Vec<u32> {
+/// rectangle's frustum (`all`: every pickable unit, else `player`'s, a player handle or None for any, of a type).
+pub fn pick_ids(rectangle: &GeRectangle, all: bool, player: Option<u64>, kind: i32) -> Vec<u32> {
     let _world = super::WorldReadGuard::acquire();
     let _guard = PickGuard::acquire();
     let mut picker = unit_picker();
     let Some(models) = picker.models.upgrade() else { return Vec::new() };
     let (mut host, entries) = picker.walk(crate::sim_world::cell());
     if !entries.is_empty() {
-        let mut planes = [Ge3DPlane::default(); 6];
-        ee_ge_viewport_frustum_planes(&host.viewport, rectangle, super::orthographic(), &mut planes);
+        let planes = host.viewport.frustum_world_planes(rectangle, super::orthographic());
         let sides = &[planes[2], planes[3], planes[4], planes[5]];
         if all {
             pick_walk::pick_units_in_rectangle(&mut host, &models, entries, Some(sides), kind as u32);

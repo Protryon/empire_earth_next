@@ -125,12 +125,6 @@ pub(crate) fn group_contains(owner: &dyn ee_sim::world::game_hooks::GameWorld, g
     with_members(owner, g, |members| members.contains(&(unit as u64)))
 }
 
-/// A unit's `mUnitID` (`u` a live unit), read from the `Units` arena (the game actions' host's).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id(u: P) -> u32 {
-    crate::gamecpp::records::try_with_unit_in(crate::sim_world::cell(), u, |v| v.rts.mUnitID as u32).unwrap_or(0)
-}
-
 /// Validate both identities and the cargo link in one arena read. Copy just the
 /// two handles needed by the unload action, which can re-enter the simulation.
 fn unload_pair(units: &ee_sim::world::unit::Units, transport: P, cargo: P) -> Option<(P, P)> {
@@ -433,7 +427,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
 
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
-fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn immediate_cargo_unload(owner: &crate::sim_world::WorldCell, m: P) {
     let Some(transport) = UnitKey::message(get_i32(m, 1) as u32) else { return };
     let Some(cargo) = UnitKey::message(get_i32(m, 2) as u32) else { return };
     let Some((transport, (carrier, passenger))) = super::records::read_unit_in(owner, transport, |world, unit| {
@@ -454,7 +448,8 @@ fn immediate_cargo_unload(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
         }
         let (x, y) = (rts(transport).mTileX, rts(transport).mTileY);
         let player = crate::gamecpp::gameops_direct::un_player(transport, &[], &[]) as usize;
-        add_event(owner, player, (x as i64, y as i64), 2, player, text as i64, false);
+        let batch = ee_sim::units::player_events::EventBatch::message(player as u64, (x, y), text);
+        super::player_hosts::deliver_events(owner, batch);
     }
 }
 
@@ -602,28 +597,6 @@ fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
     f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
 
-/// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
-fn add_event(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    pl: P,
-    (x, y): (i64, i64),
-    kind: i32,
-    from: P,
-    text: i64,
-    force: bool,
-) {
-    // SAFETY: live players, on the simulation thread
-    ee_sim::units::player_events::player_add(
-        owner,
-        pl as u64,
-        (x as i32, y as i32),
-        kind,
-        from as u64,
-        text as i32,
-        force,
-    );
-}
-
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
 fn saved_group_select(
@@ -672,9 +645,10 @@ fn saved_group_select(
 }
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
-fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+fn send_flare(owner: &crate::sim_world::WorldCell, m: P) {
     let pl = sender(m);
-    ee_sim::units::player_events::send_flare(owner, pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    let batch = ee_sim::units::player_events::EventBatch::flare(pl as u64, (get_i32(m, 1), get_i32(m, 2)));
+    super::player_hosts::deliver_events(owner, batch);
 }
 
 /// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or
@@ -747,7 +721,7 @@ pub(crate) fn improvement_feedback(bytes: &[u8]) {
 
 /// The record type's body the C++ kept, by GameMessage (ee_sim netmsg bodies.rs).
 pub fn msg_body(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     index: GameMessage,
     m: P,
     shared: &ee_sim::world::game_hooks::SharedWorld,
@@ -1229,11 +1203,7 @@ pub fn msg_player_act(
         PlayerCommand::ChatType { kind } => psaved(pl).mChatType = kind as u32,
         PlayerCommand::SendChat { target, enabled } => psaved(pl).mSendChatMessage[target as usize] = enabled,
         PlayerCommand::Report { first, second } => {
-            // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
-            {
-                ee_sim::units::player_stats::series(pl as u64, 0x14).set(owner, first as i32);
-                ee_sim::units::player_stats::series(pl as u64, 0x15).set(owner, second as i32);
-            }
+            owner.update(|world| ee_sim::units::player_stats::report(world, pl as u64, first as i32, second as i32));
         }
         PlayerCommand::ClearSaved { index } => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)

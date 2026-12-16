@@ -19,6 +19,7 @@ fn reach_world() -> crate::World {
     let rec = &mut world.areas_mut().path_area_mut(id).unwrap().rec;
     rec.id = 1;
     rec.surface_region = 3;
+    rec.land_mass = 8;
     rec.water_body = 4;
     rec.space_region = 5;
     let (_, sub) = world.areas_mut().alloc(Table::PathSubSectors);
@@ -51,6 +52,16 @@ fn land() -> ReachInput {
         planet: 0,
         space_map: false,
     }
+}
+
+#[test]
+fn escape_candidates_use_the_borrowed_region_grid() {
+    use crate::units::landing::AheadTile;
+    let w = reach_world();
+    assert_eq!(AheadTile::Origin(0, 1).read(&w), Some(8));
+    assert_eq!(AheadTile::Candidate(0, 1).read(&w), Some(8));
+    assert_eq!(AheadTile::Candidate(2, 0).read(&w), None);
+    assert_eq!(AheadTile::Candidate(-1, 1).read(&w), None);
 }
 
 #[test]
@@ -117,6 +128,7 @@ fn ships_and_spaceships_by_their_footprints_region() {
 fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatch() {
     let mut world = reach_world();
     let tiles = [[1, 1], [0, 0]];
+    assert_eq!(footprint_region_in(&world, &tiles, super::super::cm_query::PATH_WATER_BODY), 4);
     assert!(footprint_matches(&world, &tiles, (0, 1), super::super::cm_query::PATH_WATER_BODY));
     assert!(!footprint_matches(&world, &tiles, (1, 0), super::super::cm_query::PATH_SPACE_REGION));
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -126,7 +138,10 @@ fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatc
 
 #[test]
 fn the_footprints_first_region() {
-    assert_eq!(first_region([0, 0, 3, 4]), 3);
+    let mut visited = Vec::new();
+    let first = first_region([0, 0, 3, 4].into_iter().inspect(|&id| visited.push(id)));
+    assert_eq!(first, 3);
+    assert_eq!(visited, [0, 0, 3, 4]);
     assert_eq!(first_region([0, 0]), 0);
     assert_eq!(first_region([]), 0);
 }

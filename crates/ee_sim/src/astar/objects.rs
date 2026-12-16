@@ -580,12 +580,14 @@ const _: fn() = || {
     assert_send::<EeAStarSubSectorObj>();
 };
 
-/// Publish the completed fill together with its parent link. Geometry,
-/// captures and sorting use the owned payload before the store is borrowed.
+/// Region fixtures need a standalone edit. Production fills publish
+/// directly in the scan's existing world borrow.
+#[cfg(test)]
 pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
     session.update(|world| publish_in(world, payload))
 }
 
+/// Publish the completed fill together with its parent link.
 pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 {
     let parent = match &payload {
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
@@ -969,7 +971,7 @@ impl AreaRuntime {
 
 /// Player ticks and archives already own the roster read. Keep that generation through
 /// the callback and merge only the fields that the update itself changed.
-pub(crate) struct HerdSnapshot {
+pub struct HerdSnapshot {
     id: Option<AreaId>,
     handle: u64,
     before: EeHerdFields,
@@ -1016,17 +1018,45 @@ impl HerdSnapshot {
         })
     }
 
+    fn edit<R>(
+        self,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+    ) -> (R, AreaWrite<EeHerdFields>) {
+        let mut fields = self.before.clone();
+        let result = body(self.handle, &mut fields, self.runtime, self.shared);
+        let write =
+            AreaWrite { handle: self.handle, original: self.id.map(|id| (id, self.before)), fields, deleting: false };
+        (result, write)
+    }
+
+    /// The next player sweep owns the roster borrow. Publish there, before
+    /// checking the current occupant of the slot for terminal members.
+    pub(crate) fn tick(
+        self,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    ) -> Option<Box<HerdWrite>> {
+        let ((), write) = self.edit(body);
+        write.changed().then(|| Box::new(HerdWrite(write)))
+    }
+
+    /// Archives have no guaranteed next roster read, even on error. Publish
+    /// any partially loaded fields before returning the stream result.
     pub(crate) fn run<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
     ) -> R {
-        let mut after = self.before.clone();
-        let result = body(self.handle, &mut after, self.runtime, self.shared);
-        if let Some(id) = self.id.filter(|_| after != self.before) {
-            owner.update(|world| EeHerdFields::merge(world, id, &self.before, after));
-        }
+        let (result, write) = self.edit(body);
+        write.finish(super::cm_passes::RegionOwner(owner));
         result
+    }
+}
+
+pub(crate) struct HerdWrite(AreaWrite<EeHerdFields>);
+
+impl HerdWrite {
+    pub(crate) fn publish(self, world: &mut crate::World) {
+        drop(self.0.publish(world));
     }
 }
 
@@ -1050,6 +1080,12 @@ struct AreaWrite<F: PlayerArea> {
 impl<F: PlayerArea> AreaWrite<F> {
     fn changed(&self) -> bool {
         self.original.as_ref().is_some_and(|(_, before)| self.deleting || *before != self.fields)
+    }
+
+    fn finish(self, session: super::cm_passes::RegionOwner<'_>) {
+        if self.changed() {
+            drop(session.update(|world| self.publish(world)));
+        }
     }
 
     fn publish(self, world: &mut crate::World) -> Option<Box<F::Object>> {
@@ -1123,9 +1159,7 @@ impl<F: PlayerArea> AreaEdit<F> {
             }
             Continue((mut write, work)) => {
                 let result = resume(&mut write.fields, work);
-                if write.changed() {
-                    drop(session.update(|world| write.publish(world)));
-                }
+                write.finish(session);
                 result
             }
         }

@@ -394,11 +394,21 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn part_sight_on(&mut self, _unit: u64, part: u64) {
         sight(self.world_owner(), part, None, true);
     }
-    fn add_dead_statistic(&mut self, unit: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), unit)
-    }
-    fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), cargo)
+    fn record_death(&mut self, unit: u64, count: super::cu_body::DeathCount) {
+        use super::player_stats::series;
+        use super::player_units::Roster;
+        let dead = count.target(unit);
+        super::step::UnitStep::for_owner(self.world_owner(), dead, |step| {
+            if let Some(index) = count.loss(|q| q.get(step.world, dead)) {
+                series(Roster::OwnerOf(dead), index).raise_in(step.world, 1);
+            }
+            let index = super::player_rest::death_series(step.world, dead);
+            if index != 0 {
+                // Garrison losses are attributed to the building even if the cargo had another owner.
+                let credited = if matches!(count, super::cu_body::DeathCount::Cargo { .. }) { dead } else { unit };
+                series(Roster::OwnerOf(credited), index).lower_in(step.world, 1);
+            }
+        })
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         release_unit_ref_in(self.world_owner(), other);

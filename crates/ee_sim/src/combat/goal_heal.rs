@@ -43,6 +43,11 @@ pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, g
     heal_of_for(owner, goal).target
 }
 
+#[cfg(not(test))]
+pub(crate) fn patient_in_range(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, goal: u64) -> bool {
+    super::goal_objects::read_goal(owner, goal, |r| super::reads::heal_in_range(r.world, unit, r.heal().target))
+}
+
 pub fn heal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatHealGoal {
     super::goal_objects::read_goal(owner, goal, |r| r.heal())
 }

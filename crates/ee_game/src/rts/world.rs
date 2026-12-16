@@ -36,7 +36,6 @@ ee_base::seam! {
 ee_base::seam! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
-    fn player_unit(player: usize, id: u32) -> usize = rust::player_unit;
     fn map_delete(map: usize) = rust::map_delete;
     fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
@@ -81,10 +80,6 @@ mod rust {
         for (label, value) in pending.verified() {
             output.target().add(label, value);
         }
-    }
-    /// `EEPlayer::GetUnit` (`RTSPlayer::GetUnit`)
-    pub fn player_unit(player: usize, id: u32) -> usize {
-        ee_sim::units::player_units::player_unit(crate::sim_world::cell(), player as u64, id) as usize
     }
 }
 
@@ -243,13 +238,15 @@ pub fn player_index<C: WorldCpp>(c: &mut C, world: usize, wanted: usize) -> i32 
 }
 
 /// `RTSWorld::GetUnit`: the unit of an id through its player (the id's top byte), NULL past the counted players.
-pub fn unit<C: WorldCpp>(c: &mut C, world: usize, id: u32) -> usize {
+pub(crate) fn unit(owner: &crate::sim_world::WorldCell, roster: &EeRtsWorldFields, id: u32) -> usize {
     let index = (id >> 24) as usize;
-    if (index as u32) < count(c, world) {
-        let p = player(c, world, index);
-        return c.player_unit(p, id);
+    if index >= roster.mNumPlayers as usize {
+        return 0;
     }
-    0
+    let player = roster.mPlayers[index].addr() as u64;
+    owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::player_units::player_unit_in(world, player, id).map_or(0, |record| record.as_handle() as usize)
+    })
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
@@ -287,8 +284,7 @@ pub fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: u32) {
 pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
-        let world = crate::gamecpp::records::g_world();
-        unit(&mut ee_base::seam::Live, world, id)
+        unit(crate::sim_world::cell(), crate::gamecpp::records::g_rts(), id)
     }
     #[cfg(test)]
     {
@@ -352,9 +348,6 @@ pub(crate) mod ffi {
     impl WorldCpp for WorldHost<'_> {
         fn fields(&mut self, world: usize) -> *mut EeRtsWorldFields {
             Ffi.fields(world)
-        }
-        fn player_unit(&mut self, player: usize, id: u32) -> usize {
-            ee_sim::units::player_units::player_unit(self.0, player as u64, id) as usize
         }
         fn map_delete(&mut self, map: usize) {
             if map != 0 {
@@ -436,15 +429,33 @@ mod tests {
     }
 
     #[test]
+    fn unit_lookup_uses_the_counted_player_and_its_own_bucket() {
+        let simulation = crate::sim_world::WorldCell::isolated();
+        let mut roster = world();
+        let mut player = Box::new(ee_sim::world::Player::new());
+        let id = 0x0300_0005;
+        let handle = simulation.update(std::panic::Location::caller(), |world| {
+            let mut record = Box::new(ee_sim::world::Unit::new(true));
+            record.rts.mUnitID = id;
+            let (_, handle) = world.units_mut().insert(record, false);
+            player.buckets[5].first = handle as usize;
+            player.buckets[5].count = 1;
+            roster.mPlayers[3] = std::ptr::from_mut(player.as_mut()).cast();
+            world.register_unplaced_player(player);
+            handle
+        });
+        assert_eq!(unit(&simulation, &roster, id), handle as usize);
+        assert_eq!(unit(&simulation, &roster, id + 128), 0);
+        roster.mNumPlayers = 3;
+        assert_eq!(unit(&simulation, &roster, id), 0);
+    }
+
+    #[test]
     fn lookups_checksum_and_slots() {
         let mut w = world();
         let mut c = fake(&mut w);
         assert_eq!(player_index(&mut c, 1, 13), 3);
         assert_eq!(player_index(&mut c, 1, 99), -1);
-        c.answer("player_unit", &[0x500]);
-        assert_eq!(unit(&mut c, 1, 0x0300_0005), 0x500);
-        assert!(c.calls().contains("player_unit(13, 50331653)"));
-        assert_eq!(unit(&mut c, 1, 0x0700_0005), 0);
         let mut c = fake(&mut w);
         checksum(&mut c, 1, 9);
         let names: Vec<&str> =

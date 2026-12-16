@@ -24,9 +24,6 @@ mod stubs {
     pub(crate) fn light_set_intensity(_: f32) {}
     pub(crate) fn light_set_direction(_: [f32; 3]) {}
     pub(crate) fn rast_light(_: bool) {}
-    pub(crate) fn draw_screen_line(_: f32, _: f32, _: f32, _: f32, _: f32, _: f32) -> i32 {
-        0
-    }
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
@@ -72,7 +69,7 @@ mod stubs {
     }
     pub(crate) fn draw_unit_lists(
         _: &ee_render::gfx::raster::EeGfxRaster,
-        _: &ee_render::gfx::rfil::EeGfxRfilFrame,
+        _: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         _: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         _: bool,
     ) {
@@ -89,17 +86,13 @@ mod imp {
     use super::super::records as rec;
     use super::super::{rast, P};
     use crate::rts::ge_direct as ge;
+    use ee_base::math::types::Ge3DPoint;
     use ee_base::math::types::GeRectangle;
-    use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
-    use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::ge::cppobj::plain;
-    use ee_render::ge::game_hosts::ee_ge_game_prim_new;
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
     };
-    use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_set_opacities, ee_ge_prim_set_xy, EeGePrimKind};
     use ee_render::ge::smallobj::ee_ge_win_size;
-    use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use ee_render::gfx::effect_reads::Gobj;
     use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
@@ -192,7 +185,7 @@ mod imp {
 
     pub(crate) fn set_viewport_ortho_rect(camera: &ee_sim::world::camera_targets::CameraTargets, rect: &GeRectangle) {
         let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
-        ee_ge_viewport_set_orthographic_rectangle(vp, rect);
+        vp.set_orthographic_rectangle(rect);
         rast::publish_projection(camera, vp);
     }
 
@@ -206,86 +199,20 @@ mod imp {
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
     pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
-        let file = ge::find_in_manager(texture_manager(), name).0?;
+        let file = ge::find_in_manager(texture_manager(), name)?;
         Ok(ge::surf_load_png(surface, &file))
     }
 
-    /// Unified GE/DX7 call bridge for the graphics thread's live render objects.
-    enum GfxCmd<'a> {
-        ScreenLine(f32, f32, f32, f32, f32, f32),
-        WindowSize(bool),
-        GobjFrameCount(P, usize),
-        DrawUnitLists(
-            &'a ee_render::gfx::raster::EeGfxRaster,
-            &'a ee_render::gfx::rfil::EeGfxRfilFrame,
-            Box<ee_render::gfx::ro_units::EeGfxUnitsScene<'a>>,
-            bool,
-        ),
-        WeaponTagChain(ee_sim::geom::model_handle::ModelHandle, usize, u32, &'a mut [f32; 3], &'a mut Vec<[f32; 16]>),
-    }
-
-    fn exec(cmd: GfxCmd<'_>) -> i64 {
-        // SAFETY: live graphics-thread GE/DX7 objects owned by the game/scene globals
+    pub(crate) fn window_size(height: bool) -> u32 {
+        // SAFETY: the game window is a live GE window object or null (checked)
         unsafe {
-            match cmd {
-                GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1) => {
-                    let mut prim = ee_ge_game_prim_new(std::ptr::null_mut(), EeGePrimKind::Line);
-                    ee_ge_prim_set_xy(prim, 0, &Ge2DPoint { x: x0, y: y0 });
-                    ee_ge_prim_set_xy(prim, 1, &Ge2DPoint { x: x1, y: y1 });
-                    ee_ge_prim_set_opacities(prim, 2, op0, op1, 0.0, 0.0);
-                    let r = ee_dx7r_draw_lines(
-                        rast::rasterizer_objects().1,
-                        screen_index(),
-                        core::ptr::addr_of_mut!(prim).cast(),
-                        1,
-                    );
-                    ee_ge_prim_destroy(prim);
-                    r as i64
-                }
-                GfxCmd::WindowSize(height) => {
-                    let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
-                    if window.is_null() {
-                        0
-                    } else {
-                        i64::from(ee_ge_win_size(window, height))
-                    }
-                }
-                GfxCmd::GobjFrameCount(gobj, idx) => {
-                    ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count() as i64
-                }
-                GfxCmd::DrawUnitLists(raster, frame, scene, labels) => {
-                    ee_render::gfx::units_lists::draw_lists(raster, frame, *scene, labels);
-                    0
-                }
-                GfxCmd::WeaponTagChain(pt_model, frame, idx, pt_out, chain) => {
-                    // the tag point's model's record: the point at the frame, then the internal transforms at the
-                    // frame up its parents
-                    let info = ee_render::gfx::effect_reads::model_info(Some(pt_model));
-                    let local = info.tag_point(idx as usize, frame).unwrap_or_default();
-                    *pt_out = [local.x, local.y, local.z];
-                    for step in info.chain_at(frame) {
-                        let mut mat = [0.0f32; 16];
-                        for r in 0..4 {
-                            for c in 0..4 {
-                                mat[r * 4 + c] = step.m[r][c];
-                            }
-                        }
-                        chain.push(mat);
-                    }
-                    0
-                }
+            let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
+            if window.is_null() {
+                0
+            } else {
+                ee_ge_win_size(window, height)
             }
         }
-    }
-
-    /// A screen line of the effects' scene (a draw list's `ScreenLine`: the marching order lines), drawn by the old
-    /// UI's 2D lines in the 3D scene's render states.
-    pub(crate) fn draw_screen_line(x0: f32, y0: f32, x1: f32, y1: f32, op0: f32, op1: f32) -> i32 {
-        crate::gamecpp::rast::rast().set_scene_states();
-        exec(GfxCmd::ScreenLine(x0, y0, x1, y1, op0, op1)) as i32
-    }
-    pub(crate) fn window_size(height: bool) -> u32 {
-        exec(GfxCmd::WindowSize(height)) as u32
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         ge::surface_lock(p, lock);
@@ -306,7 +233,7 @@ mod imp {
         world.owner.expect("effect terrain owner").terrain_views.read(world.map).visible_rows().len() as u32
     }
     pub(crate) fn gobj_frame_count(gobj: P, idx: usize) -> u32 {
-        exec(GfxCmd::GobjFrameCount(gobj, idx)) as u32
+        ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count()
     }
     pub(crate) fn dx7_screen_info(
         rasterizer: rast::Rast,
@@ -321,11 +248,11 @@ mod imp {
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,
-        frame: &ee_render::gfx::rfil::EeGfxRfilFrame,
+        frame: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         scene: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         labels: bool,
     ) {
-        exec(GfxCmd::DrawUnitLists(raster, frame, Box::new(scene), labels));
+        ee_render::gfx::units_lists::draw_lists(raster, frame, scene, labels);
     }
 
     pub(crate) fn weapon_point(
@@ -363,7 +290,12 @@ mod imp {
                 input.kind = EE_COMBAT_WEAPON_KIND_POINT;
             }
             let frame = physical_frame(owner, cx) as usize;
-            exec(GfxCmd::WeaponTagChain(model, frame, index, &mut input.point, &mut chain));
+            // the tag point's model's record: the point at the frame, then the internal transforms at the frame up
+            // its parents
+            let info = ee_render::gfx::effect_reads::model_info(Some(model));
+            let local = info.tag_point(index as usize, frame).unwrap_or_default();
+            input.point = [local.x, local.y, local.z];
+            chain.extend(info.chain_at(frame).into_iter().map(|step| std::array::from_fn(|k| step.m[k / 4][k % 4])));
             input.chain = chain.len() as i32;
         }
         let mut start = [0.0f32; 3];

@@ -73,30 +73,45 @@ impl PreparedSight {
         sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
     }
 }
+
+struct NextSharer<'a> {
+    building: &'a mut BuildingSight,
+    current: u64,
+}
+
+impl super::player::PlayerQuery for NextSharer<'_> {
+    type Output = Option<(u64, bool)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use ee_data::world_constants::EEWorldConstant;
+        let source = PlayerView::from_world_handle(world, player);
+        self.building.advance(
+            self.current,
+            |_, wonder| {
+                let sharers = source
+                    .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
+                    .unwrap_or_default();
+                let radius =
+                    wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                (sharers, radius)
+            },
+            |viewer| {
+                let local = if viewer == player { source } else { PlayerView::from_world_handle(world, viewer) };
+                local.is_some_and(|p| p.shared_los())
+            },
+        )
+    }
+}
+
 impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
     fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
-        use ee_data::world_constants::EEWorldConstant;
         let current = self.current_player();
-        if !building.needs_records(current) {
+        let Some(player) = building.records_for(current).and_then(|p| super::player::refs_of(self.owner, p)) else {
             return building.next_remote();
-        }
-        self.owner.inspect(|world| {
-            building.advance(
-                current,
-                |player, wonder| {
-                    let sharers = PlayerView::from_world_handle(world, player)
-                        .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
-                        .unwrap_or_default();
-                    let radius =
-                        wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
-                    (sharers, radius)
-                },
-                |player| PlayerView::from_world_handle(world, player).is_some_and(|p| p.shared_los()),
-            )
-        })
+        };
+        player.read(NextSharer { building, current })
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's

@@ -399,6 +399,8 @@ pub trait PlacementReader {
     fn tile_handle(&mut self, map: u64, at: Tile) -> u64;
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass>;
     fn occupants(&mut self, map: u64, at: Tile) -> Vec<u64>;
+    /// Editor placement keeps the original tile even if a callback switches the active map.
+    fn tile_occupants(&mut self, tile: u64) -> Vec<u64>;
     fn placed(&mut self, obj: u64, overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool);
     fn reservation(&mut self, group: u64, point: [f32; 3]) -> bool;
     fn gate_points(&mut self, gate: u64) -> [[f32; 3]; 2];
@@ -524,6 +526,9 @@ impl PlacementReader for super::uu_cases::View<'_> {
         let class = crate::units::rec::ClassRef::at(slot)?.resolve(self.0)?;
         Some(class_record(&ClassView::from_class(class)))
     }
+    fn tile_occupants(&mut self, tile: u64) -> Vec<u64> {
+        super::rec::TileSource::Handle(tile).unit_handles_in(self.0).unwrap_or_default()
+    }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
         // A published map can differ from the active editor map. Match
         // the original GetTile handle check before walking the tile.
@@ -631,6 +636,9 @@ impl<H: UuHost> PlacementReader for H {
     fn class_at(&mut self, slot: usize) -> Option<EeUnitsUuClass> {
         Some(self.class_of_type(slot as i32))
     }
+    fn tile_occupants(&mut self, tile: u64) -> Vec<u64> {
+        units_of(self, tile)
+    }
     fn occupants(&mut self, map: u64, [x, y]: Tile) -> Vec<u64> {
         let tile = self.map_tile(map, x, y);
         if tile == 0 {
@@ -700,9 +708,12 @@ pub trait UuHost {
     /// `RTSMap::GetTile(x, y)` of `map` (its `unsigned long` bounds test; 0: off the map)
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64;
     /// the tile's `mTerrainType`, `GetHeight()`
+    #[cfg(test)]
     fn tile_terrain(&mut self, tile: u64) -> i32;
+    #[cfg(test)]
     fn tile_height(&mut self, tile: u64) -> f32;
     /// the tile's unit list in node order (`mUnits`, `mNext`): each node's unit (0 for a NULL one)
+    #[cfg(test)]
     fn tile_units(&mut self, tile: u64, out: &mut Vec<u64>);
     /// `RTSMap::IsEdgeTile(x, y)`
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
@@ -780,6 +791,7 @@ pub trait UuHost {
     fn set_animation(&mut self, complex: u64, animation: i32);
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation);
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
+    #[cfg(test)]
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;
     #[cfg(test)]
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool;
@@ -817,6 +829,7 @@ pub trait UuHost {
     fn gate_ends(&mut self, gate: u64) -> [[f32; 3]; 2];
 }
 
+#[cfg(test)]
 fn units_of(h: &mut (impl UuHost + ?Sized), tile: u64) -> Vec<u64> {
     let mut units = Vec::new();
     h.tile_units(tile, &mut units);
@@ -944,17 +957,15 @@ pub fn remove_edge_tiles<H: UuHost + ?Sized>(h: &mut H, tiles: &mut Vec<Tile>) {
 }
 
 /// The sides then the open corners of ring `ring` around the `size` square at (`x`, `y`).
-fn ring_sides_and_corners<H: UuHost + ?Sized>(
-    h: &mut H,
-    x: i32,
-    y: i32,
-    size: i32,
+fn ring_sides_and_corners(
+    reader: &mut dyn PlacementReader,
+    [x, y, size]: [i32; 3],
     ring: i32,
     corners: i32,
 ) -> Vec<Tile> {
     let side = size + ring * 2 - 2;
     let mut tiles = square_ring(x - ring + 1, y - ring + 1, side, side);
-    tiles.extend(ring_corners(h, corners, x - ring + 1, y - ring + 1, side, side));
+    ring_corner_tiles(reader, corners, [x - ring + 1, y - ring + 1], [side; 2], &mut tiles);
     tiles
 }
 
@@ -964,7 +975,7 @@ fn ring_sides_and_corners<H: UuHost + ?Sized>(
 pub fn ring_tiles<H: UuHost + ?Sized>(h: &mut H, x: i32, y: i32, size: i32, ring: i32, corners: i32) -> Vec<Tile> {
     let mut out = Vec::new();
     if ring > 0 {
-        let mut tiles = ring_sides_and_corners(h, x, y, size, ring, corners);
+        let mut tiles = h.read_placement(|r| ring_sides_and_corners(r, [x, y, size], ring, corners));
         if tiles.len() == 12 {
             out.extend(RING_ORDER_12.iter().map(|&i| tiles[i]));
         } else if tiles.len() == 8 {
@@ -995,7 +1006,20 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     if range <= 0 {
         return vec![[x, y]];
     }
-    let mut out = ring_sides_and_corners(h, x, y, size, range, corners);
+    h.read_placement(|r| sorted_ring_tiles_in(r, from, [x, y, size], range, corners))
+}
+
+pub(super) fn sorted_ring_tiles_in(
+    reader: &mut dyn PlacementReader,
+    from: [f32; 3],
+    square: [i32; 3],
+    range: i32,
+    corners: i32,
+) -> Vec<Tile> {
+    if range <= 0 {
+        return vec![[square[0], square[1]]];
+    }
+    let mut out = ring_sides_and_corners(reader, square, range, corners);
     let center = [crate::units::uu_tiles::trunc_long(from[0]), crate::units::uu_tiles::trunc_long(from[1])];
     let distance = |t: &Tile| {
         let dy = center[1].wrapping_sub(t[1]);
@@ -1004,6 +1028,14 @@ pub fn sorted_ring_tiles<H: UuHost + ?Sized>(
     };
     crate::units::msvc_sort::sort_by(&mut out, |a, b| distance(a) < distance(b));
     out
+}
+
+pub(super) fn combine_rings(origin: [f32; 3], inner: Vec<Tile>, mut outer: Vec<Tile>) -> Vec<Tile> {
+    // Equal distances depend on the original outer-before-inner input order.
+    outer.extend(inner);
+    let distance = |tile: &Tile| distance_squared_to_tile(origin, *tile);
+    crate::units::msvc_sort::sort_by(&mut outer, |a, b| distance(a) < distance(b));
+    outer
 }
 
 // ---- the units on tiles ----
@@ -1763,9 +1795,11 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     standing: i32,
     out: &mut Vec<u64>,
 ) -> bool {
-    let occupants = if tile == 0 { Vec::new() } else { units_of(h, tile) };
     let check = StandingCheck { player, unit_type, ignore_owner };
-    h.read_placement(|reader| collect_standing(reader, &check, &occupants, standing, out))
+    h.read_placement(|reader| {
+        let occupants = if tile == 0 { Vec::new() } else { reader.tile_occupants(tile) };
+        collect_standing(reader, &check, &occupants, standing, out)
+    })
 }
 
 /// Preserve node order and skip null entries while checking one tile.

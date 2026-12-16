@@ -1,13 +1,6 @@
-//! The path goals' modifiers whole (AI Thread cluster, round 4): the C++ classes `EEAIPathGoalModifierBase` and its
-//! tile modifiers (the path manager's sea and space modifiers, the bounded goal's `EEAIBPGModifierSea` / `Space`,
-//! `EnemyIsAttackableByUnit`, `WallsDoNotBlock`, the computer player's wall pather, the storm's shaper) and
-//! `EEAIGraphPathGoalModifierBase` with its route planners (`EEAIGPModifierEnemyAvoidance`, the computer player's
-//! wall planner, the storms' rain and snow planners), as one Rust object, `EeAStarModifier`: the goal records it
-//! was attached to (the searches' `EeAStarPathGoalRec` / `EeAStarGraphGoalRec`) and its kind with its members. It
-//! is counted ([`Modifier`], an `Arc`): the makers (`new_*`) give the caller one reference, dropped with it; a goal
-//! record holds its own through the modifier's address, its handle ([`handle`], [`reference`], [`release`]); the
-//! searches call it directly.
-//!
+//! Graph planners carry their influence weights directly into a search and
+//! its save record. A tile search registers its plan only when attaching it
+//! to a goal. The active goal owns the registered modifier and its live links.
 //! The slots' bodies are `modifiers.rs` (the tile tests and costs, over a quiet world view) and the route planners'
 //! below, over the sub sectors' records: their gates (`IsPassable`, `IsGateOpen`, the tiles' units through the world
 //! views), their links, and for the enemy avoidance the influence table (`ee_sim::cp::influence`).
@@ -35,7 +28,7 @@ use crate::world::game_hooks::GameWorld;
 /// `EECPASGWeights` and the player and enemy of an influence-cost route planner
 /// (`EEAIGPGModiferUseInfluenceCostsBase`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Influence {
+pub struct Influence {
     pub weights: [f32; 15],
     pub player: u32,
     pub enemy: u32,
@@ -72,6 +65,11 @@ pub(crate) enum Kind {
     WallPather,
     /// `EEAIBPGModifierStormShaper`
     Storm(StormShaper),
+}
+
+/// An immutable graph planning policy. No live goal or registry entry is needed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphPlanner {
     /// `EEAIGPModifierEnemyAvoidance`, `EEAIGPGModifierComputerPlayerWallPlanner`
     EnemyAvoidance(Influence),
     WallPlanner(Influence),
@@ -139,10 +137,6 @@ const TILE_LAND: i32 = 1;
 const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
-pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    owner.inspect(|world| register(world, kind))
-}
-
 fn register(world: &crate::World, kind: Kind) -> Modifier {
     let registry = &world.path_modifiers.0;
     let m = Arc::new(EeAStarModifier {
@@ -160,11 +154,6 @@ pub fn handle(m: &Modifier) -> u64 {
     Arc::as_ptr(m) as u64
 }
 
-/// [`handle`] of an optional modifier, 0 for none.
-pub fn handle_of(m: Option<&Modifier>) -> u64 {
-    m.map_or(0, handle)
-}
-
 /// Clone a counted modifier by its handle. Null and stale handles have no owner.
 #[cfg(test)]
 fn lookup(owner: &dyn GameWorld, handle: u64) -> Option<Modifier> {
@@ -176,12 +165,6 @@ pub(super) fn lookup_in(world: &crate::World, handle: u64) -> Option<Modifier> {
         return None;
     }
     world.path_modifiers.0.lock().unwrap().get(&handle).and_then(Weak::upgrade)
-}
-
-/// Route planners depend only on their immutable kind and influence weights.
-/// The search owns these values independently of the tile modifier's goal links.
-pub(super) fn graph_planner(world: &crate::World, handle: u64) -> Option<Kind> {
-    lookup_in(world, handle).map(|m| m.kind)
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)
@@ -297,13 +280,11 @@ impl TileModifier<'_> {
                 let st = storm_state(&s, &self.modifier.bounded_goal);
                 self.with_view(|v| modifiers::storm_cost(v, &st, x, y))
             }
-            // (a route planner is no tile modifier: the base's cost)
-            _ => 1,
         }
     }
 
     /// The tile modifier's `CanEnter` (slot +0x08; `tile` the search map's tile, 0 off it).
-    pub(crate) fn can_enter(&self, tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
+    pub(crate) fn can_enter(&self, _tile: u64, x: i32, y: i32, _at_goal: bool) -> bool {
         match self.modifier.kind {
             Kind::PlainSea | Kind::PlainSpace => {
                 let w = goal_unit(&self.modifier.goal);
@@ -326,7 +307,6 @@ impl TileModifier<'_> {
                 let st = storm_state(&s, &self.modifier.bounded_goal);
                 self.with_view(|v| modifiers::storm_can_enter(v, &st, x, y))
             }
-            _ => tile != 0,
         }
     }
 }
@@ -454,7 +434,7 @@ fn planner_can_enter(
         || has_passable_link(areas, &goal.path_flags, &dest.rec, from))
 }
 
-impl Kind {
+impl GraphPlanner {
     /// The route planner's `CanEnter(sector, from)` (slot +0x08).
     pub(crate) fn graph_can_enter(
         &self,
@@ -464,7 +444,7 @@ impl Kind {
         from: u64,
     ) -> bool {
         match *self {
-            Kind::EnemyAvoidance(i) => planner_can_enter(
+            GraphPlanner::EnemyAvoidance(i) => planner_can_enter(
                 world,
                 goal,
                 sector,
@@ -472,7 +452,7 @@ impl Kind {
                 GateCheck::Path,
                 crate::ids::PlayerId::from_index(i.player as usize),
             ),
-            Kind::WallPlanner(i) => planner_can_enter(
+            GraphPlanner::WallPlanner(i) => planner_can_enter(
                 world,
                 goal,
                 sector,
@@ -480,8 +460,7 @@ impl Kind {
                 GateCheck::Wall,
                 crate::ids::PlayerId::from_index(i.player as usize),
             ),
-            Kind::StormRain | Kind::StormSnow => true,
-            _ => sector != 0,
+            GraphPlanner::StormRain | GraphPlanner::StormSnow => true,
         }
     }
 
@@ -489,7 +468,7 @@ impl Kind {
     pub(crate) fn graph_cost(&self, world: &crate::World, from: u64, to: u64) -> i32 {
         let step = || SectorStep::read(world.areas(), from, to);
         match *self {
-            Kind::EnemyAvoidance(i) => {
+            GraphPlanner::EnemyAvoidance(i) => {
                 // The influence table and diplomacy records are plain layout
                 // reads. Evaluate them against the step's own sector snapshot.
                 let route = step();
@@ -497,9 +476,9 @@ impl Kind {
                 let Some((table, size)) = view.influence_table() else { return route.cost() };
                 route.avoidance_cost(&view, table, size, i.player)
             }
-            Kind::WallPlanner(_) => step().cost(),
-            Kind::StormRain | Kind::StormSnow => {
-                let snow = *self == Kind::StormSnow;
+            GraphPlanner::WallPlanner(_) => step().cost(),
+            GraphPlanner::StormRain | GraphPlanner::StormSnow => {
+                let snow = *self == GraphPlanner::StormSnow;
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && (kind == TILE_LAND || kind == TILE_WALL || kind == TILE_GATE)
@@ -511,35 +490,32 @@ impl Kind {
                 };
                 cost as i32
             }
-            _ => 1,
         }
     }
 
-    /// The route planner's kind in a saved game, with an influence planner's members into `out`; none for a kind
-    /// a saved game cannot hold.
-    pub(crate) fn save(&self, out: &mut EePathSavedGraph) -> Option<i64> {
+    /// Save the planner kind and any influence weights.
+    pub(crate) fn save(&self, out: &mut EePathSavedGraph) -> i64 {
         let (kind, i) = match *self {
-            Kind::EnemyAvoidance(i) => (SAVED_ENEMY_AVOIDANCE, i),
-            Kind::WallPlanner(i) => (SAVED_WALL_PLANNER, i),
-            Kind::StormRain => return Some(SAVED_STORM_RAIN),
-            Kind::StormSnow => return Some(SAVED_STORM_SNOW),
-            _ => return None,
+            GraphPlanner::EnemyAvoidance(i) => (SAVED_ENEMY_AVOIDANCE, i),
+            GraphPlanner::WallPlanner(i) => (SAVED_WALL_PLANNER, i),
+            GraphPlanner::StormRain => return SAVED_STORM_RAIN,
+            GraphPlanner::StormSnow => return SAVED_STORM_SNOW,
         };
         out.weights = i.weights;
         out.modifier_player = i.player;
         out.modifier_enemy = i.enemy;
-        Some(kind)
+        kind
     }
 }
 
 /// A saved route planner back, none for a kind that cannot be made.
-pub(crate) fn from_saved(owner: &dyn GameWorld, s: &EePathSavedGraph) -> Option<Modifier> {
+pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<GraphPlanner> {
     let i = Influence { weights: s.weights, player: s.modifier_player, enemy: s.modifier_enemy };
     match i64::from(s.modifier) {
-        SAVED_ENEMY_AVOIDANCE => Some(new(owner, Kind::EnemyAvoidance(i))),
-        SAVED_WALL_PLANNER => Some(new(owner, Kind::WallPlanner(i))),
-        SAVED_STORM_RAIN => Some(new(owner, Kind::StormRain)),
-        SAVED_STORM_SNOW => Some(new(owner, Kind::StormSnow)),
+        SAVED_ENEMY_AVOIDANCE => Some(GraphPlanner::EnemyAvoidance(i)),
+        SAVED_WALL_PLANNER => Some(GraphPlanner::WallPlanner(i)),
+        SAVED_STORM_RAIN => Some(GraphPlanner::StormRain),
+        SAVED_STORM_SNOW => Some(GraphPlanner::StormSnow),
         _ => None,
     }
 }
@@ -559,12 +535,17 @@ pub(crate) fn sub_sector_links_blocked(
     areas.sub(other).is_none_or(|dest| has_passable_link(areas, flags, dest, this))
 }
 
-// ---- the makers (one reference, the caller's)
+// ---- search inputs
 
 /// The bounded search resets its modifier before returning. Hold the walker
 /// and target for that entire call, then release them through the same owner.
 /// The registry stores no borrowed owner and never needs a global on drop.
-pub(crate) fn with_attackable<R>(owner: &dyn GameWorld, unit: u64, target: u64, search: impl FnOnce(u64) -> R) -> R {
+pub(crate) fn with_attackable<R>(
+    owner: &dyn GameWorld,
+    unit: u64,
+    target: u64,
+    search: impl FnOnce(TilePlan) -> R,
+) -> R {
     use crate::units::group_host::{GameGroups, OwnedGroups};
     use crate::units::group_obj::GroupHost;
 
@@ -577,9 +558,9 @@ pub(crate) fn with_attackable<R>(owner: &dyn GameWorld, unit: u64, target: u64, 
         }
     }
 
-    // Acquire both references before publishing the modifier. Neither
+    // Acquire both references before preparing the plan. Neither
     // increment can call out, even if the walker and target are identical.
-    let registered = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
+    let plan = crate::units::step::UnitStep::for_owner(owner, unit, |mut step| {
         step.retain();
         if let Some(key) = step.world.units().id_of_handle(target) {
             step.world.units_mut().add_holder(key);
@@ -590,48 +571,50 @@ pub(crate) fn with_attackable<R>(owner: &dyn GameWorld, unit: u64, target: u64, 
             .get_by_handle(unit)
             .and_then(|u| step.world.upgrade(u.unit.mStats?.raw_u64()))
             .map_or(0.0, |s| s.fields.mRange);
-        register(step.world, Kind::Attackable { unit, range_squared: range * range })
+        TilePlan(Kind::Attackable { unit, range_squared: range * range })
     });
     let _held = HeldUnits(GameGroups::for_owner(owner), [unit, target]);
-    let modifier = registered;
-    search(handle(&modifier))
+    search(plan)
 }
 
-/// `new EEAIBPGModifierWallsDoNotBlock`.
-pub fn new_walls(owner: &dyn GameWorld) -> Modifier {
-    new(owner, Kind::WallsDoNotBlock)
+/// Inputs to a bounded search, before the machine attaches a live goal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TilePlan(Kind);
+
+impl TilePlan {
+    pub fn walls() -> Self {
+        Self(Kind::WallsDoNotBlock)
+    }
+
+    pub fn wall_pather() -> Self {
+        Self(Kind::WallPather)
+    }
+
+    pub fn storm(inner: AStarRect, outer: AStarRect, max_steps: i32, rain: bool, snow: bool) -> Self {
+        Self(Kind::Storm(StormShaper { inner, outer, distance_squared: 0x40, steps: 0, max_steps, snow, rain }))
+    }
+
+    pub(super) fn register(self, world: &crate::World) -> Modifier {
+        register(world, self.0)
+    }
 }
 
-/// `new EEAIGPGModifierComputerPlayerWallPather`.
-pub fn new_wall_pather(owner: &dyn GameWorld) -> Modifier {
-    new(owner, Kind::WallPather)
-}
+impl GraphPlanner {
+    pub fn enemy_avoidance(player: u32) -> Self {
+        Self::EnemyAvoidance(Influence { player, ..Default::default() })
+    }
 
-/// `new EEAIBPGModifierStormShaper` with its rectangles, step limit and kind (no steps, a near radius of 8).
-pub fn new_storm_shaper(
-    owner: &dyn GameWorld,
-    inner: AStarRect,
-    outer: AStarRect,
-    max_steps: i32,
-    rain: bool,
-    snow: bool,
-) -> Modifier {
-    new(owner, Kind::Storm(StormShaper { inner, outer, distance_squared: 0x40, steps: 0, max_steps, snow, rain }))
-}
+    pub fn wall(player: u32, enemy: u32) -> Self {
+        Self::WallPlanner(Influence { player, enemy, ..Default::default() })
+    }
 
-/// `new EEAIGPModifierEnemyAvoidance(player)` (no weights, no enemy).
-pub fn new_enemy_avoidance(owner: &dyn GameWorld, player: u32) -> Modifier {
-    new(owner, Kind::EnemyAvoidance(Influence { player, ..Default::default() }))
-}
-
-/// `new EEAIGPGModifierComputerPlayerWallPlanner(player, enemy)` (no weights).
-pub fn new_wall_planner(owner: &dyn GameWorld, player: u32, enemy: u32) -> Modifier {
-    new(owner, Kind::WallPlanner(Influence { player, enemy, ..Default::default() }))
-}
-
-/// `new EEAIGPGModifierStormRoutePlannerRain` (`rain`) or `Snow`.
-pub fn new_storm_planner(owner: &dyn GameWorld, rain: bool) -> Modifier {
-    new(owner, if rain { Kind::StormRain } else { Kind::StormSnow })
+    pub fn storm(rain: bool) -> Self {
+        if rain {
+            Self::StormRain
+        } else {
+            Self::StormSnow
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,97 +1,32 @@
-//! `find.rs`'s tests: the lookups over a recording host (a path of in-memory files, faults per file) in the original's
-//! order: what is looked up, opened, read, closed and deleted, and what stops the game.
+//! `find.rs`'s tests: the lookups over a recording host (a path of in-memory files) in the original's order, and the
+//! retail glTF differential collision tests.
 
 use super::*;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-struct World {
-    files: BTreeMap<String, Vec<u8>>,
-    /// a file's fault: 1 the open fails, 2 the length fails, 3 a short read
-    faults: BTreeMap<String, u8>,
-    open: Vec<String>,
-    log: Vec<String>,
-}
-
 struct TestHost {
-    world: RefCell<World>,
+    files: BTreeMap<String, Vec<u8>>,
+    log: RefCell<Vec<String>>,
 }
 
 impl TestHost {
     fn new(files: &[(&str, &[u8])]) -> Self {
-        let mut world = World::default();
-        for (n, d) in files {
-            world.files.insert((*n).to_string(), d.to_vec());
-        }
-        Self { world: RefCell::new(world) }
+        Self { files: files.iter().map(|(n, d)| ((*n).to_string(), d.to_vec())).collect(), ..Self::default() }
     }
 
     fn take_log(&self) -> Vec<String> {
-        std::mem::take(&mut self.world.borrow_mut().log)
-    }
-
-    fn set_fault(&self, name: &str, fault: u8) {
-        self.world.borrow_mut().faults.insert(name.into(), fault);
-    }
-
-    fn is_open_empty(&self) -> bool {
-        self.world.borrow().open.is_empty()
+        std::mem::take(&mut self.log.borrow_mut())
     }
 }
 
 impl OpenFormatHost for TestHost {
-    type File = String;
-
-    fn find_file(&self, name: &[u8]) -> Option<String> {
-        let wanted = std::str::from_utf8(name).unwrap().to_string();
-        let mut w = self.world.borrow_mut();
-        let found = w.files.contains_key(&wanted);
-        w.log.push(format!("find {wanted} {found}"));
-        found.then_some(wanted)
-    }
-
-    fn open(&self, file: &mut String, access: u32) -> i32 {
-        assert_eq!(access, K_FILE_ACCESS_READ);
-        let mut w = self.world.borrow_mut();
-        w.log.push(format!("open {file}"));
-        if w.faults.get(file) == Some(&1) {
-            return 5;
-        }
-        w.open.push(file.clone());
-        0
-    }
-
-    fn length(&self, file: &String, out: &mut u32) -> i32 {
-        let w = self.world.borrow();
-        if w.faults.get(file) == Some(&2) {
-            return 4;
-        }
-        *out = w.files[file].len() as u32;
-        0
-    }
-
-    fn read(&self, file: &mut String, out: &mut [u8]) -> Option<u32> {
-        let w = self.world.borrow();
-        let data = &w.files[file];
-        let count = if w.faults.get(file) == Some(&3) { data.len() / 2 } else { data.len() };
-        let n = out.len().min(count);
-        out[..n].copy_from_slice(&data[..n]);
-        Some(count as u32)
-    }
-
-    fn close(&self, file: &mut String) -> i32 {
-        let mut w = self.world.borrow_mut();
-        w.open.retain(|o| o != file);
-        w.log.push(format!("close {file}"));
-        0
-    }
-
-    fn delete(&self, _file: String) {}
-
-    fn verify(&self, message: &[u8]) {
-        let message = std::str::from_utf8(message).unwrap().to_string();
-        self.world.borrow_mut().log.push(format!("verify {message}"));
+    fn read(&self, name: &[u8]) -> Option<Vec<u8>> {
+        let name = std::str::from_utf8(name).unwrap();
+        let found = self.files.get(name).cloned();
+        self.log.borrow_mut().push(format!("read {name} {}", found.is_some()));
+        found
     }
 }
 
@@ -123,80 +58,45 @@ fn png(rgb: [u8; 3]) -> Vec<u8> {
 fn a_texture_is_its_png_and_the_further_frames_up_to_the_first_missing_one() {
     let (a, b) = (png([1, 2, 3]), png([4, 5, 6]));
     let host = TestHost::new(&[("t\\x.png", &a), ("t\\x@1.png", &b), ("t\\x@3.png", &a)]);
-    let (r, t) = find_texture(&host, b"t\\x");
-    assert_eq!(r, K_ERROR_OK);
-    assert_eq!(
-        host.take_log(),
-        [
-            "find t\\x.png true",
-            "open t\\x.png",
-            "close t\\x.png",
-            "find t\\x@1.png true",
-            "open t\\x@1.png",
-            "close t\\x@1.png",
-            "find t\\x@2.png false"
-        ]
-    );
-    assert_eq!(t.unwrap().frames.len(), 2);
-    assert!(host.is_open_empty());
+    let t = find_texture(&host, b"t\\x").unwrap();
+    assert_eq!(host.take_log(), ["read t\\x.png true", "read t\\x@1.png true", "read t\\x@2.png false"]);
+    assert_eq!(t.frames.len(), 2);
 
     let host = TestHost::new(&[]);
-    let (r, t) = find_texture(&host, b"t\\missing");
-    assert_eq!(r, K_ERROR_NOT_FOUND);
-    assert!(t.is_none());
+    assert_eq!(find_texture(&host, b"t\\missing").err(), Some(FindError::NotFound));
 }
 
 #[test]
-fn a_frame_that_does_not_decode_stops_the_game_with_the_first_files_name() {
+fn a_frame_that_does_not_decode_is_reported_with_the_first_files_name() {
     let a = png([1, 2, 3]);
     let host = TestHost::new(&[("t\\x.png", &a), ("t\\x@1.png", b"not a png")]);
-    let (r, t) = find_texture(&host, b"t\\x");
-    assert_eq!(r, K_ERROR_FAILED);
-    assert!(t.is_none());
-    assert_eq!(host.take_log().last().unwrap(), "verify t\\x.png: not a PNG file");
-}
-
-#[test]
-fn a_file_that_cannot_be_read_counts_as_missing_and_is_closed() {
-    let a = png([1, 2, 3]);
-    for fault in 1..=3u8 {
-        let host = TestHost::new(&[("t\\x.png", &a)]);
-        host.set_fault("t\\x.png", fault);
-        assert_eq!(find_texture(&host, b"t\\x").0, K_ERROR_NOT_FOUND);
-        let log = host.take_log();
-        // a failed open is not closed; a failed length or short read is
-        assert_eq!(log.contains(&"close t\\x.png".to_string()), fault != 1);
-        assert!(host.is_open_empty());
-    }
-    // an empty file is read without a read call and refused by the decoder
+    let error = find_texture(&host, b"t\\x").err().unwrap();
+    assert_eq!(error.message().unwrap(), b"t\\x.png: not a PNG file");
+    assert_eq!((error.status(), FindError::NotFound.status(), FindError::NotFound.message()), (9, 3, None));
+    // an empty file is refused by the decoder
     let host = TestHost::new(&[("t\\e.png", b"")]);
-    assert_eq!(find_texture(&host, b"t\\e").0, K_ERROR_FAILED);
+    assert!(matches!(find_texture(&host, b"t\\e"), Err(FindError::Invalid { .. })));
 }
 
 #[test]
 fn a_model_is_glb_first_then_gltf_with_its_buffers_beside_it() {
     let doc = br#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":3,"uri":"sub/a.bin"}]}"#;
     let host = TestHost::new(&[("models\\m.gltf", doc), ("models\\sub\\a.bin", &[1, 2, 3])]);
-    let (r, m) = find_model(&host, b"models\\m", &[(1, -1)]);
     // no node with a mesh: the lookup's order and the buffer's name are under test
-    assert_eq!(r, K_ERROR_FAILED);
-    assert!(m.is_none());
+    let error = find_model(&host, b"models\\m", &[(1, -1)]).err().unwrap();
+    assert_eq!(error.message().unwrap(), b"models\\m.gltf: no node with a mesh");
     let log = host.take_log();
-    assert_eq!(log[0], "find models\\m.glb false");
-    assert_eq!(log[1], "find models\\m.gltf true");
-    assert!(log.contains(&"find models\\sub\\a.bin true".to_string()));
-    assert_eq!(log.last().unwrap(), "verify models\\m.gltf: no node with a mesh");
+    assert_eq!(log[0], "read models\\m.glb false");
+    assert_eq!(log[1], "read models\\m.gltf true");
+    assert!(log.contains(&"read models\\sub\\a.bin true".to_string()));
 
     let host = TestHost::new(&[("models\\m.glb", b"glTF bad")]);
-    let (r, _) = find_model(&host, b"models\\m", &[]);
-    assert_eq!(r, K_ERROR_FAILED);
+    assert!(matches!(find_model(&host, b"models\\m", &[]), Err(FindError::Invalid { .. })));
     assert!(!host.take_log().iter().any(|l| l.contains(".gltf")));
 
     let host = TestHost::new(&[]);
-    let (r, m) = find_model(&host, b"models\\none", &[]);
-    assert_eq!(r, K_ERROR_NOT_FOUND);
-    assert!(m.is_none());
-    assert_eq!(host.take_log(), ["find models\\none.glb false", "find models\\none.gltf false"]);
+    assert_eq!(find_model(&host, b"models\\none", &[]).err(), Some(FindError::NotFound));
+    assert_eq!(host.take_log(), ["read models\\none.glb false", "read models\\none.gltf false"]);
 }
 
 #[test]

@@ -15,6 +15,8 @@ const TYPE_WALL_SPACE: i32 = 0x2fe;
 /// Read-only unit data for one uninterrupted part of an operation.
 /// Calls that may change the world are unavailable until this borrow ends.
 pub trait Records {
+    type Model;
+    fn model(&mut self, unit: u64) -> Self::Model;
     fn utility_stream(&self) -> Option<super::notes::NoteStream<128>>;
     fn unit_id(&mut self, unit: u64) -> i32;
     fn class_type(&mut self, unit: u64) -> i32;
@@ -49,7 +51,8 @@ pub trait Records {
 
 /// Simulation operations used by the live world and the order-checking tests.
 pub trait UuOps {
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R;
+    type Model;
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = Self::Model>) -> R) -> R;
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn clear_goals(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
@@ -64,8 +67,8 @@ pub trait UuOps {
     fn add_construction_site(&mut self, unit: u64);
     fn space_energy_wall(&mut self, unit: u64);
     fn ensure_paid(&mut self, unit: u64);
-    fn top_point(&mut self, unit: u64) -> Option<[f32; 3]>;
-    fn box_top(&mut self, unit: u64) -> [f32; 3];
+    fn top_point(&mut self, model: Self::Model) -> Option<[f32; 3]>;
+    fn box_top(&mut self, model: Self::Model) -> [f32; 3];
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
         super::uu_note::event(stream, words);
@@ -91,7 +94,7 @@ pub fn restart_idle<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// The resource check is last and only runs on removable ambient units.
-pub(super) fn ambient_resource(r: &mut dyn Records, unit: u64) -> Option<bool> {
+pub(super) fn ambient_resource(r: &mut (impl Records + ?Sized), unit: u64) -> Option<bool> {
     if !r.is_ambient(unit) || r.class_type(unit) == TYPE_PATH_POINT || !r.deletable(unit) {
         return None;
     }
@@ -171,7 +174,7 @@ pub fn make_wall_piece<H: UuOps + ?Sized>(
 }
 
 /// Keep the original operand order for partially built walls.
-fn scaled_rise(r: &mut dyn Records, wall: u64, z: f32) -> f32 {
+fn scaled_rise(r: &mut (impl Records + ?Sized), wall: u64, z: f32) -> f32 {
     let rise = z * r.stats_scale(wall);
     if r.complex_built(wall) {
         return rise;
@@ -181,13 +184,24 @@ fn scaled_rise(r: &mut dyn Records, wall: u64, z: f32) -> f32 {
     (hp / max) * rise
 }
 
+enum Projection<T, M> {
+    Ready(T),
+    Model(M),
+}
+
 /// A gate uses a fixed height. Other pieces consume the frame bounds before
 /// resolving the current location, scale and construction progress together.
 pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
-    if let Some(rise) = h.read(|r| (r.category(wall) == CATEGORY_GATE).then(|| scaled_rise(r, wall, GATE_RISE_Z))) {
-        return rise;
-    }
-    let top = h.box_top(wall);
+    let top = match h.read(|r| {
+        if r.category(wall) == CATEGORY_GATE {
+            Projection::Ready(scaled_rise(r, wall, GATE_RISE_Z))
+        } else {
+            Projection::Model(r.model(wall))
+        }
+    }) {
+        Projection::Ready(rise) => return rise,
+        Projection::Model(model) => h.box_top(model),
+    };
     h.read(|r| {
         let z = r.apply(wall, top)[2];
         scaled_rise(r, wall, z)
@@ -196,13 +210,18 @@ pub fn wall_rise<H: UuOps + ?Sized>(h: &mut H, wall: u64) -> f32 {
 
 /// Transform a dead unit's model top when available, otherwise return its position.
 pub fn drop_point<H: UuOps + ?Sized>(h: &mut H, target: u64) -> [f32; 3] {
-    if let Some(position) = h.read(|r| (r.hit_points(target) > 0 || !r.has_complex(target)).then(|| r.position(target)))
-    {
-        return position;
-    }
-    // Model projection may change the unit. Resolve the transform or the
+    // The model lookup can change the unit. Re-read its transform or
     // fallback position only after the graphic query has returned.
-    let top = h.top_point(target);
+    let top = match h.read(|r| {
+        if r.hit_points(target) > 0 || !r.has_complex(target) {
+            Projection::Ready(r.position(target))
+        } else {
+            Projection::Model(r.model(target))
+        }
+    }) {
+        Projection::Ready(position) => return position,
+        Projection::Model(model) => h.top_point(model),
+    };
     h.read(|r| {
         let Some(mut top) = top else { return r.position(target) };
         top[0] *= r.scale(target);

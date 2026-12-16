@@ -242,14 +242,16 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 spec.with(|file| {
-                    ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    crate::gamecpp::scenario_text::transfer_text(
                         scope.owner.expect("live text session"),
                         scope.view(),
                         None,
                         file.spec_mut(),
-                        export,
-                        if export { 0 } else { a[0] as u32 },
-                        !export && a[1] != 0,
+                        if export {
+                            ee_sim::scenario::text_file::Action::Export
+                        } else {
+                            ee_sim::scenario::text_file::Action::Import { kind: a[0] as u32, validate: a[1] != 0 }
+                        },
                     )
                 })
             }) as i64);

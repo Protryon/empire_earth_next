@@ -94,6 +94,14 @@ pub enum CitizenTarget {
     Unit(u64),
 }
 
+/// A land site requires a reachable continent before checking threats.
+/// Docks have already checked their perimeter and anti-air ignores continents.
+#[derive(Clone, Copy)]
+pub struct LandAccess {
+    pub from: Tile,
+    pub continent: u16,
+}
+
 /// Without a town continent, retry on the next placement search.
 /// A disconnected shore completes the search without changing stored sites.
 #[derive(Debug, PartialEq, Eq)]
@@ -248,6 +256,32 @@ pub enum SiteSafety {
     OpenMap,
 }
 
+/// One observation of the town and rules for a placement phase. A player
+/// may have an epoch before its placement object is installed.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    pub epoch: i32,
+    pub drop_off_distance: i32,
+    pub tower_spacing: f32,
+    pub center: Option<Tile>,
+    pub map_flags: Option<u32>,
+    pub class_count: u32,
+}
+
+impl Layout {
+    pub fn town(self) -> Tile {
+        self.center.expect("ee_sim::cp: placement town tile")
+    }
+}
+
+/// A missing class has no footprint. A valid zero-sized class is distinct.
+#[derive(Clone, Copy, Debug)]
+pub struct Building {
+    pub size: Option<i32>,
+    pub range: f32,
+    pub kind: Option<i32>,
+}
+
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
 /// handles (the C++ objects' addresses; 0: none).
 pub trait PlaceHost {
@@ -256,19 +290,10 @@ pub trait PlaceHost {
     fn player_id(&mut self) -> u32;
     /// the player's `EEPlayer*`
     fn player_handle(&mut self) -> u64;
-    /// `mTechnologies->mCurrentEpoch`
-    fn epoch(&mut self) -> i32;
-    /// `mDropOffDistance`, `mTowerSpacing`
-    fn drop_off_distance(&mut self) -> i32;
-    fn tower_spacing(&mut self) -> f32;
-    /// the placement's `mTownCenterTile`
-    fn town(&mut self) -> Tile;
-    /// `mUnitClassUpgrades[class]->mRange`
-    fn range(&mut self, class: i32) -> f32;
+    fn layout(&mut self) -> Layout;
+    fn building(&mut self, class: i32) -> Building;
     /// Own wonders, in player-list order.
     fn wonders(&mut self) -> Vec<u64>;
-    /// `gCivPowersManager.HasPower(player, kCivPowerPathfinding)`
-    fn has_pathfinding(&mut self) -> bool;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
     fn claim_range_on(&mut self) -> bool;
     fn claim_range(&mut self) -> i32;
@@ -298,12 +323,10 @@ pub trait PlaceHost {
     /// `gWorld.mPlayers[0]`'s units from its `mFirstUnit` (None: no player 0)
     fn nature_units(&mut self) -> Option<Vec<u64>>;
     fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
-        if !self.class_exists(class) {
-            return None;
-        }
+        let size = self.building(class).size?;
         let nature = self.nature_units()?;
         let docks = existing_docks(class, self.owned_placements());
-        Some(DockInputs { nature, docks, size: self.class_tile_size(class) })
+        Some(DockInputs { nature, docks, size })
     }
     fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
@@ -344,27 +367,15 @@ pub trait PlaceHost {
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
-    /// `EEUnitClassCount()`, `gUnitClassTable[class] != NULL`, its `GetTileSize()`, `mTerrainTypes[terrain]`
-    fn class_count(&mut self) -> u32;
-    fn class_exists(&mut self, class: i32) -> bool;
-    fn class_tile_size(&mut self, class: i32) -> i32;
     fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
-    /// Footprint size and the owning player's technology kind for the class.
-    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)>;
 
     // ---- the map
-    /// `gWorld.mMap != NULL`, its `mMapCharacteristics`
-    fn has_map(&mut self) -> bool {
-        self.map_flags().is_some()
-    }
-    fn map_flags(&mut self) -> Option<u32>;
     /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
     fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
     fn tile_free(&mut self, t: Tile) -> Option<bool>;
-    fn is_edge(&mut self, t: Tile) -> bool;
 
     // ---- the continent manager
     fn site_shore(&mut self, center: Tile, kind: i32) -> SiteShore;
@@ -378,9 +389,8 @@ pub trait PlaceHost {
     fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
         tiles.iter().any(|&tile| self.tile_continent(tile) == continent)
     }
-    /// `GetPathAreaAt(tile)`, `GetPathAreaAt(unit)`
-    fn path_area_at(&mut self, t: Tile) -> u64;
-    fn unit_path_area(&mut self, unit: u64) -> u64;
+    /// Check the player's living citizens against a site's path area and shores.
+    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool;
     /// Nearby choke handles in search order. Building checks can re-enter
     /// gameplay, so resolve the matching tiles again on each iteration.
     fn tower_chokes(&mut self, town: Tile) -> Vec<u64>;
@@ -392,7 +402,7 @@ pub trait PlaceHost {
     /// `EEGetFacingQuarter(x, y)`
     fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
     /// Threats always block a site. Strict checks also consider terrain.
-    fn site_safety(&mut self, t: Tile, strict: bool) -> SiteSafety;
+    fn site_safety(&mut self, t: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety;
     /// `EEGetTileUnitOfType(tile, type) != NULL`
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool;
     /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is
