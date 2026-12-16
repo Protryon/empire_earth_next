@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+#[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
@@ -100,12 +101,7 @@ pub enum Placement {
 pub enum CreationEvent {
     SimpleCreated(u64),
     ComplexCreated(u64),
-    Pending {
-        player: u64,
-        unit: u64,
-        /// Some(0) queues placement from the head. None only registers the pending unit.
-        place_after: Option<u64>,
-    },
+    Publish(Publication),
     ClassMedia {
         player: u64,
         buttons: bool,
@@ -114,33 +110,67 @@ pub enum CreationEvent {
         unit: u64,
         foundation: bool,
     },
-    Runways {
-        unit: u64,
-        player: u64,
-        foundation: bool,
-    },
     #[cfg(test)]
     Attach {
         unit: u64,
         effect: u64,
         keep: bool,
     },
-    Count {
-        unlisted: Option<u64>,
-    },
     Release(u64),
 }
 
-/// Publish the unlisted record before releasing the temporary creation reference.
-fn count_unit(records: &mut impl UnitRecords, class: u64, unlisted: Option<u64>) {
-    records.records(|world| {
+/// A pending-only creation is counted immediately. Placed units are counted
+/// later, after any runway callbacks and the attached effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Publication {
+    Pending { player: u64, unit: u64 },
+    Place { player: u64, unit: u64, creator: u64, complex: u64, foundation: bool, keep: bool },
+    Count { unlisted: Option<u64> },
+}
+
+struct Airport {
+    plan: crate::units::cls_level::RunwayPlan,
+    player: i32,
+    foundation: bool,
+    unit: u64,
+    keep: bool,
+}
+
+impl Publication {
+    fn publish(self, world: &mut crate::World, class: u64) -> Option<Airport> {
+        let unlisted = match self {
+            Self::Pending { player, unit } => {
+                add_pending(world, player, unit, None);
+                None
+            }
+            Self::Count { unlisted } => unlisted,
+            Self::Place { player, unit, creator, complex, foundation, keep } => {
+                add_pending(world, player, unit, Some(creator));
+                let record = world.unit_classes().by_handle(class)?;
+                if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
+                    let player = world.player_by_handle(player)?.raw_id() as i32;
+                    let plan = crate::units::cls_level::prepare_runways(world, class, complex);
+                    return Some(Airport { plan, player, foundation, unit, keep });
+                }
+                let effect = record.links.mAttachedEffect.raw() as u64;
+                if effect != 0 {
+                    use crate::world::effects::{EffectPlace, EffectRequest};
+                    world.emit_effect(EffectRequest {
+                        graphic_effect: effect,
+                        place: EffectPlace::Unit { unit, keeps_unit: keep, tag_point: 0, goal_index: 0 },
+                    });
+                }
+                return None;
+            }
+        };
         if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
             c.fields.mNumUnits += 1;
         }
         if let Some(unit) = unlisted {
             crate::units::us_fill::insert(world, unit, None);
         }
-    });
+        None
+    }
 }
 
 /// Each queue owns its own holder. Publish both before any class callback.
@@ -171,8 +201,18 @@ impl CreationEvent {
             Self::ComplexCreated(unit) => {
                 unit_created(host, class, unit);
             }
-            Self::Pending { player, unit, place_after } => {
-                records.records(|w| add_pending(w, player, unit, place_after))
+            Self::Publish(publication) => {
+                let Some(Airport { plan, player, foundation, unit, keep }) =
+                    records.records(|world| publication.publish(world, class))
+                else {
+                    return;
+                };
+                plan.create(&mut crate::units::cls_host::ClsGame::new(records.owner), i64::from(player), foundation);
+                // Creating runways can change the airport's class effects.
+                let effect = host.class_profile(class).attached_effect;
+                if effect != 0 {
+                    host.attach_effect(unit, effect, keep);
+                }
             }
             Self::ClassMedia { player, buttons } => {
                 records.records(|world| {
@@ -186,20 +226,6 @@ impl CreationEvent {
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
             }
-            Self::Runways { unit, player, foundation } => {
-                let plan = records.records(|world| {
-                    let player = world.player_by_handle(player)?.raw_id() as i32;
-                    Some((crate::units::cls_level::prepare_runways(world, class, unit), player))
-                });
-                if let Some((plan, player)) = plan {
-                    plan.create(
-                        &mut crate::units::cls_host::ClsGame::new(records.owner),
-                        i64::from(player),
-                        foundation,
-                    );
-                }
-            }
-            Self::Count { unlisted } => count_unit(records, class, unlisted),
             Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit),
         }
     }
@@ -369,8 +395,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
             h.created(class, CreationEvent::ComplexCreated(complex));
         }
     }
-    h.created(class, CreationEvent::Pending { player, unit, place_after: None });
-    h.created(class, CreationEvent::Count { unlisted: None });
+    h.created(class, CreationEvent::Publish(Publication::Pending { player, unit }));
     unit
 }
 
@@ -412,15 +437,7 @@ fn add_created<H: PlacementHost + ?Sized>(
         h.created(class, CreationEvent::ClassMedia { player, buttons: false });
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation });
-    h.created(class, CreationEvent::Pending { player, unit, place_after: Some(creator) });
-    let mut profile = h.class_profile(class);
-    if profile.unit_type == UNIT_TYPE_AIRPORT {
-        h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
-        profile = h.class_profile(class);
-    }
-    if profile.attached_effect != 0 {
-        h.attach_effect(unit, profile.attached_effect, keep);
-    }
+    h.created(class, CreationEvent::Publish(Publication::Place { player, unit, creator, complex, foundation, keep }));
 }
 
 /// `BaseCreateUnitAt(transformation, player, foundation, creator)`: a unit of the class at a transformation for a
@@ -460,7 +477,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
         }
     }
     add_created(h, class, player, unit, complex, foundation, creator, true);
-    h.created(class, CreationEvent::Count { unlisted: None });
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }));
     h.created(class, CreationEvent::Release(unit));
     unit
 }
@@ -511,7 +528,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(h, class, player, unit, complex, foundation, creator, false);
-    h.created(class, CreationEvent::Count { unlisted: Some(unit) });
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }));
     h.created(class, CreationEvent::Release(unit));
     unit
 }
