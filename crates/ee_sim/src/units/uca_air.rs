@@ -601,7 +601,8 @@ pub(crate) mod game {
     impl Carrier for crate::units::uc_body::game::SessionGame<'_> {
         fn owner(&self, carrier: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }
-                .inspect_target(|target| target.owner().map_or(0, crate::world::Player::raw_id)) as i32
+                .inspect_target_for(self.records.owner, |target| target.owner().map_or(0, crate::world::Player::raw_id))
+                as i32
         }
         fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
             crate::units::tech_cases::carrier_fighter(player, priority)

@@ -15,7 +15,7 @@ mod sys {
     pub(crate) use crate::gamecpp::session_objs::{boot, reconnect_wait_timed_out};
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
-    pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
+    pub(crate) use ee_sim::units::uu_ffi::targetable_in;
 }
 
 use super::hud_views::{dispatch, ScreenWorld};
@@ -725,7 +725,7 @@ fn direct_case(
             }) as i64,
             (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => {
                 let cls = crate::gamecpp::records::unit_class(p) as u64;
-                sys::ee_units_uu_targetable(0, cls, 0) as i64
+                i64::from(screen.owner.is_some_and(|owner| sys::targetable_in(owner, 0, cls)))
             }
             (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_VALID_TILE) => {
                 terrain().is_valid_tile(i[1] as i32 as u32, i[2] as i32 as u32) as i64

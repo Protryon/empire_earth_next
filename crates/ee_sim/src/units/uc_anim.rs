@@ -425,10 +425,10 @@ impl RippleStep {
     }
 
     #[cfg(not(test))]
-    pub(super) fn read(class: u64, unit: u64) -> Option<Self> {
+    pub(super) fn read(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Option<Self> {
         use crate::units::uc_view::ClassEffect;
         let queries = crate::units::unit_queries::UnitQueries { class, unit };
-        let (timer, rate, tick, effect) = queries.inspect_target(|target| {
+        let (timer, rate, tick, effect) = queries.inspect_target_for(owner, |target| {
             let world = target.world;
             let unit = target.unit()?;
             let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();

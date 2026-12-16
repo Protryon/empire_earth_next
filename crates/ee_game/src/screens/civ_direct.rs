@@ -416,7 +416,10 @@ pub(crate) fn civh_node_set_allowed(node: usize, value: bool) {
 
 /// `gUnitSetManager.Contains(t->GetUnitClass()->GetUnitType(), set)`.
 pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
-    ee_sim::units::UnitMembership { unit: t as u64, index: set as u32 as usize }.read()
+    with_screen_owner(|owner| {
+        Some(ee_sim::units::UnitMembership { unit: t as u64, index: set as u32 as usize }.read_for(owner))
+    })
+    .unwrap_or(false)
 }
 
 // ---- the communications, the sound manager, a unit set's types and a node's kind

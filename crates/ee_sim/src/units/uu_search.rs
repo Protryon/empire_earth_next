@@ -637,7 +637,7 @@ pub mod game {
             cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
         }
         fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
-            host_fwd::pursuing(t, unit, include_gather)
+            host_fwd::pursuing(self.owner, t, unit, include_gather)
         }
         fn retarget(&mut self, unit: u64, goal: u64, t: u64) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner, ()), unit, goal, t)

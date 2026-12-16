@@ -1239,21 +1239,11 @@ pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) 
     units
 }
 
-/// `EEUUGetIsUnitClassTargetable` (`can_target` 0) and `EECanTargetClass` (1): `attacker` may be 0, a null class is
-/// never targetable.
-pub fn ee_units_uu_targetable(attacker: u64, class: u64, can_target: u8) -> u8 {
-    let input = crate::units::uu_host::class_read(class, |c| {
-        Some(if attacker == 0 {
-            crate::units::uh_body::target_class(c)
-        } else {
-            crate::units::unit_queries::UnitQueries { unit: attacker, class }
-                .inspect_target(|target| crate::units::uh_body::targetable_input(target.world, attacker, c))
-        })
-    });
-    let Some(input) = input else { return 0 };
-    u8::from(if can_target != 0 {
-        crate::combat::leaves::can_target_class(&input)
-    } else {
+/// Is this class targetable by the given attacker? Zero asks only about the class.
+pub fn targetable_in(owner: &dyn GameWorld, attacker: u64, class: u64) -> bool {
+    owner.inspect(|world| {
+        let Some(class) = crate::world::ClassView::from_world_handle(world, class) else { return false };
+        let input = crate::units::uh_body::targetable_input(world, attacker, class);
         crate::combat::leaves::targetable(&input)
     })
 }

@@ -327,7 +327,7 @@ impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     }
     fn build_time_scale(&mut self, unit: u64, kind: i64) -> f32 {
         super::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_target(|target| {
+            .inspect_target_for(crate::units::cu_body::CuHost::world_owner(self), |target| {
                 let owner = target.owner()?;
                 let upgrade = *owner.objects.upgrades.get(kind as i32 as usize)?;
                 Some(target.world.upgrade(upgrade)?.fields.mBuildTimeScale)
