@@ -170,7 +170,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::units::uc_body::UcHost::tile_at(self, xy)
     }
     fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
-        crate::terrain::ground::closest_tile(at).0
+        crate::terrain::ground::closest_tile(self.records.owner, at).0
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
         WorldUnits(self.records.owner).tile_height(tile)
@@ -363,7 +363,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::units::waypoints::ee_units_waypoints_drop(unit);
     }
     fn ground_under(&mut self, unit: u64) -> f32 {
-        rec::TileSource::Unit(unit).read(|tile| tile.height()).unwrap_or_default()
+        rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()
     }
     fn physics_model(&self, class: u64) -> Option<i32> {
         let model = crate::units::uc_host_fwd::class_links(class)?.mPhysicsModel;

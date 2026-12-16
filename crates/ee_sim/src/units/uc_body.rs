@@ -594,6 +594,12 @@ impl GarrisonScan {
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     #[cfg(not(test))]
+    fn map_records<R>(&mut self, read: impl FnOnce(&crate::World) -> R) -> R;
+    #[cfg(test)]
+    fn map_records<R>(&mut self, _read: impl FnOnce(&crate::World) -> R) -> R {
+        panic!("unexpected map query")
+    }
+    #[cfg(not(test))]
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
     #[cfg(test)]
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
@@ -802,7 +808,12 @@ pub trait UcHost {
     fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
         #[cfg(not(test))]
         {
-            let (_, x, y) = crate::terrain::ground::closest_tile(point);
+            let (_, x, y) = self.map_records(|world| {
+                crate::terrain::ground::closest_tile_in(
+                    crate::units::rec::MapSource::Published.select(world).expect("terrain map"),
+                    point,
+                )
+            });
             [x, y]
         }
         #[cfg(test)]
@@ -990,7 +1001,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected map projection {map} {point:?}");
         #[cfg(not(test))]
-        crate::terrain::ground::project(map, point)
+        self.map_records(|world| crate::terrain::ground::project_in(world, map, point))
     }
 
     /// The forced move used to redirect produced and released units.
@@ -1013,28 +1024,20 @@ pub trait UcHost {
     }
 
     fn ground_type(&mut self, tile: u64) -> i32 {
-        crate::units::rec::with_tile(tile, |t| t.terrain_type() as i32).unwrap_or_default()
+        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| t.terrain_type()))
     }
     fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
         #[cfg(not(test))]
         {
-            crate::units::host_fwd::is_edge_tile(x, y)
+            self.map_records(|world| {
+                world.map().is_some_and(|map| crate::terrain::ground::is_edge_tile(&map.rts, x, y))
+            })
         }
         #[cfg(test)]
         panic!("unexpected edge read at {x},{y}")
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        if let Some(owner) = self.session_owner() {
-            return owner.inspect(|world| {
-                world
-                    .units()
-                    .get_by_handle(unit)
-                    .and_then(|u| world.map()?.tile_at_pos(u.rts.mTile?))
-                    .map_or(0, |t| t.as_handle())
-            });
-        }
-        crate::units::rec::TileSource::Unit(unit).handle()
+        self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0, |t| t.as_handle()))
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         #[cfg(not(test))]
@@ -1059,11 +1062,11 @@ pub trait UcHost {
     fn passenger_count(&self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
     }
-    fn ground_height(&self, tile: u64) -> f32 {
-        crate::units::rec::with_tile(tile, |t| t.height()).unwrap_or_default()
+    fn ground_height(&mut self, tile: u64) -> f32 {
+        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0.0, |t| t.height()))
     }
-    fn unit_ground_height(&self, unit: u64) -> f32 {
-        crate::units::unit_geom::with_unit(unit, |u| u.tile().map_or(0., |t| t.height())).unwrap_or_default()
+    fn unit_ground_height(&mut self, unit: u64) -> f32 {
+        self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
     }
     fn set_land_planet(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1076,19 +1079,14 @@ pub trait UcHost {
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         #[cfg(not(test))]
         {
-            use crate::units::{uu::UuHost, uu_host::Game};
-            if let Some(owner) = self.session_owner() {
-                return owner.inspect(|world| {
-                    use crate::units::rec::MapSource;
-                    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                    MapSource::Active(handle)
-                        .select(world)
-                        .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
-                        .map_or(0, |t| t.as_handle())
-                });
-            }
-            let map = Game.map();
-            Game.map_tile(map, xy[0], xy[1])
+            self.map_records(|world| {
+                use crate::units::rec::MapSource;
+                let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+                MapSource::Active(handle)
+                    .select(world)
+                    .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
+                    .map_or(0, |t| t.as_handle())
+            })
         }
         #[cfg(test)]
         panic!("unexpected tile read at {xy:?}");
@@ -1136,7 +1134,7 @@ pub trait UcHost {
 
     fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
         #[cfg(not(test))]
-        crate::units::uck_dispatch::game::ground_location(class, at);
+        self.map_records(|world| crate::units::uck_dispatch::game::ground_location(world, class, at));
         #[cfg(test)]
         panic!("unexpected ground projection on {class}: {at:?}");
     }
@@ -1506,7 +1504,10 @@ pub trait UcHost {
         location: &ee_base::math::types::GeTransformation,
         axis: crate::terrain::ground::SlopeAxis,
     ) -> f32 {
-        crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Installed(map), location, axis)
+        let (result, recording) = self.map_records(|world| {
+            crate::terrain::ground::sample_tilt(world, crate::units::rec::MapSource::Installed(map), location, axis)
+        });
+        crate::terrain::ground::record_tilt(recording, result, location, axis)
     }
 
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit);
@@ -1930,6 +1931,13 @@ pub(crate) mod game {
     }
 
     impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
+        fn map_records<T>(&mut self, read: impl FnOnce(&crate::World) -> T) -> T {
+            if let Some(owner) = self.records.session_owner() {
+                owner.inspect(read)
+            } else {
+                self.records.records(|world| read(world))
+            }
+        }
         fn class_by_type(&mut self, unit_type: u32) -> (u64, crate::units::uc_create::ClassProfile) {
             let profile = self
                 .records
@@ -2059,12 +2067,9 @@ pub(crate) mod game {
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            match self.session_owner() {
-                Some(owner) => owner.inspect(|world| {
-                    crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
-                }),
-                None => crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot),
-            }
+            self.map_records(|world| {
+                crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
+            })
             .unwrap_or_default()
         }
     }

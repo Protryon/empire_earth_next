@@ -624,18 +624,18 @@ mod game {
     }
 
     /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
-    pub fn at_tile(unit: u64, x: i64, y: i64) -> Option<usize> {
-        let points = with_list(unit, |l| l.locations())?;
+    pub fn at_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i64, y: i64) -> Option<usize> {
+        let points = rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(|l| l.locations()))??;
         let mut i = 0;
         while i < points.len() {
             if crate::units::rec::MapSource::Active(0)
-                .read(|_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
+                .read(owner, |_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
                 .unwrap_or(false)
             {
                 return Some(i);
             }
             let point = *points.get(i)?;
-            let (_, qx, qy) = crate::terrain::ground::closest_tile(point);
+            let (_, qx, qy) = crate::terrain::ground::closest_tile(owner, point);
             if (i64::from(qx), i64::from(qy)) == (x, y) {
                 return Some(i);
             }
@@ -835,9 +835,14 @@ pub fn ee_units_waypoints_drop(unit: u64) {
 
 /// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
 #[cfg(not(test))]
-pub fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
-    let i = at_tile(unit, x as i64, y as i64)?;
-    with_list(unit, |l| l.get(i).copied()).flatten()
+pub fn waypoint_at_tile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    x: i32,
+    y: i32,
+) -> Option<EeUnitsWaypoint> {
+    let i = at_tile(owner, unit, x as i64, y as i64)?;
+    crate::units::rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref()?.get(i).copied()).flatten()
 }
 
 /// Safe read-only lookup of a complex unit's waypoint at tile `(x, y)` inside an already-held `&World`.

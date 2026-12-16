@@ -504,9 +504,13 @@ impl TileLists {
         tiles
     }
 
-    pub fn capture(map: u64, saved: Option<&[(u32, Vec<u32>)]>) -> Self {
+    pub fn capture(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        map: u64,
+        saved: Option<&[(u32, Vec<u32>)]>,
+    ) -> Self {
         super::rec::MapSource::Installed(map)
-            .read(|_, map| {
+            .read(owner, |_, map| {
                 Self::snapshot((map.size() * map.size()) as u32, saved, |index| {
                     map.tile_by_grid_index(index as usize).map_or(&[], |tile| tile.units())
                 })
@@ -514,8 +518,8 @@ impl TileLists {
             .unwrap_or_default()
     }
 
-    pub fn apply(map: u64, changes: &[(u32, Vec<u64>)]) {
-        super::rec::MapSource::Installed(map).edit(|map| {
+    pub fn apply(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, changes: &[(u32, Vec<u64>)]) {
+        super::rec::MapSource::Installed(map).edit(owner, |map| {
             for (index, units) in changes {
                 if let Some(tile) = map.tile_by_grid_index_mut(*index as usize) {
                     for (slot, &unit) in units.iter().enumerate() {
@@ -529,9 +533,9 @@ impl TileLists {
 
 /// Version 0.283 saves the entire grid, including holes, in row-major runs.
 /// The published map can be different from the most recently installed one.
-pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
+pub fn terrain_runs(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> (i32, Vec<(u32, i32)>) {
     super::rec::MapSource::Installed(map)
-        .read(|_, map| {
+        .read(owner, |_, map| {
             let size = map.size() as i32;
             let mut runs = Vec::new();
             for i in 0..size * size {
@@ -546,8 +550,8 @@ pub fn terrain_runs(map: u64) -> (i32, Vec<(u32, i32)>) {
         .unwrap_or_default()
 }
 
-pub fn restore_terrain(map: u64, types: &[i32]) {
-    super::rec::MapSource::Installed(map).edit(|map| {
+pub fn restore_terrain(owner: &dyn crate::world::game_hooks::GameWorld, map: u64, types: &[i32]) {
+    super::rec::MapSource::Installed(map).edit(owner, |map| {
         let size = map.size() as i32;
         if types.len() as i32 != size.wrapping_mul(size) {
             return;

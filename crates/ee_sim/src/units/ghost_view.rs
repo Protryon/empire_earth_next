@@ -150,7 +150,7 @@ mod live {
             crate::units::uu_host::ee_units_uu_host_mesh_z(self.owner, 0, x, y)
         }
         fn mesh_height(&self, x: f32, y: f32) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
+            crate::terrain::ground::mesh_z(self.owner, x, y)
         }
         fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool {
             let p = self.placement(g);
@@ -178,7 +178,7 @@ mod live {
             crate::units::uu_ffi::is_tile_unblocked_in(self.owner, (p.player, tile), p.class.kind as i32)
         }
         fn edge(&self, x: i32, y: i32) -> bool {
-            host_fwd::is_edge_tile(x, y)
+            host_fwd::is_edge_tile(self.owner, x, y)
         }
         fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool {
             ghosts::inspect(self.owner, GhostKey::Handle(g), |list| list.volcano_blocked(tile))

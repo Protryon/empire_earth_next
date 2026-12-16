@@ -205,12 +205,23 @@ pub mod game {
             GeTransformation { m: unit_transform(unit) }
         }
         fn ground_point(&mut self, unit: u64, point: [f32; 3]) -> [f32; 3] {
-            let mut pt = crate::terrain::ground::project(0, point);
-            crate::units::uck_dispatch::game::ground_location(crate::units::rec::unit_class_handle(unit), &mut pt);
-            pt
+            self.world_owner().inspect(|world| {
+                let mut pt = crate::terrain::ground::project_in(world, 0, point);
+                crate::units::uck_dispatch::game::ground_location(
+                    world,
+                    crate::units::rec::unit_class_handle_in(world, unit),
+                    &mut pt,
+                );
+                pt
+            })
         }
         fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-            crate::terrain::ground::terrain_tilt(crate::units::rec::MapSource::Active(0), transform, axis)
+            crate::terrain::ground::terrain_tilt(
+                self.world_owner(),
+                crate::units::rec::MapSource::Active(0),
+                transform,
+                axis,
+            )
         }
         fn target_point(&mut self, target: u64) -> TargetPoint {
             use crate::units::{uu_host::Ops, uu_world_ops::UuOps};

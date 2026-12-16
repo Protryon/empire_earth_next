@@ -370,7 +370,7 @@ impl PmHost for Game<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
-        crate::units::rec::TileSource::Unit(obj).handle()
+        crate::units::rec::TileSource::Unit(obj).handle(self.owner)
     }
     fn goal_kind(&mut self, unit: u64) -> u8 {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| t.current_goal().record.map_or(0, |g| g.kind))
@@ -649,11 +649,12 @@ impl PmHost for Game<'_> {
     }
     fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
         crate::units::rec::MapSource::terrain(0)
-            .read(|_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
+            .read(self.owner, |_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
             .expect("terrain map")
     }
     fn terrain_pitch(&mut self, t: &GeTransformation) -> f32 {
         crate::terrain::ground::terrain_tilt(
+            self.owner,
             crate::units::rec::MapSource::terrain(0),
             t,
             crate::terrain::ground::SlopeAxis::Pitch,
@@ -661,6 +662,7 @@ impl PmHost for Game<'_> {
     }
     fn terrain_roll(&mut self, t: &GeTransformation) -> f32 {
         crate::terrain::ground::terrain_tilt(
+            self.owner,
             crate::units::rec::MapSource::terrain(0),
             t,
             crate::terrain::ground::SlopeAxis::Roll,
@@ -669,7 +671,7 @@ impl PmHost for Game<'_> {
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
         crate::units::rec::MapSource::terrain(0)
-            .read(|_, m| {
+            .read(self.owner, |_, m| {
                 let [front, back, left, right] = *m.terrain.planes();
                 [left, right, front, back]
             })

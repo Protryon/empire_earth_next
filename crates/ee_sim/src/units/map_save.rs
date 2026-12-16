@@ -46,13 +46,22 @@ pub trait MapRecords {
     fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R;
 }
 
-impl MapRecords for MapSource {
+struct SavedMap<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    source: MapSource,
+}
+
+impl MapRecords for SavedMap<'_> {
     fn read<R>(&self, f: impl FnOnce(&EeUnitsRtsMapFields, &EeUnitsMapFields) -> R) -> R {
-        MapSource::read(*self, |_, map| f(&map.rts, &map.fields)).expect("map_save: map handle not registered in World")
+        self.source
+            .read(self.owner, |_, map| f(&map.rts, &map.fields))
+            .expect("map_save: map handle not registered in World")
     }
 
     fn update<R>(&self, f: impl FnOnce(&mut EeUnitsRtsMapFields, &mut EeUnitsMapFields) -> R) -> R {
-        self.edit(|map| f(&mut map.rts, &mut map.fields)).expect("map_save: map handle not registered in World")
+        self.source
+            .edit(self.owner, |map| f(&mut map.rts, &mut map.fields))
+            .expect("map_save: map handle not registered in World")
     }
 }
 
@@ -219,11 +228,21 @@ fn save(h: &mut impl MapIo, r: &impl MapRecords) -> i32 {
     result
 }
 
-pub fn ee_units_map_load(host: &mut impl MapIo, map_handle: u64, major: u32, minor: u32) -> i32 {
-    load(host, &MapSource::Installed(map_handle), major, minor)
+pub fn ee_units_map_load(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    host: &mut impl MapIo,
+    map_handle: u64,
+    major: u32,
+    minor: u32,
+) -> i32 {
+    load(host, &SavedMap { owner, source: MapSource::Installed(map_handle) }, major, minor)
 }
-pub fn ee_units_map_save(host: &mut impl MapIo, map_handle: u64) -> i32 {
-    save(host, &MapSource::Installed(map_handle))
+pub fn ee_units_map_save(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    host: &mut impl MapIo,
+    map_handle: u64,
+) -> i32 {
+    save(host, &SavedMap { owner, source: MapSource::Installed(map_handle) })
 }
 #[cfg(test)]
 mod tests {

@@ -25,16 +25,19 @@ pub(super) struct TileSample {
     pub height: f32,
 }
 
-pub(super) fn tile(map: usize, x: i64, y: i64) -> Option<TileSample> {
-    MapSource::Installed(map as u64).read(|_, m| {
-        let tile = m.tile(x, y)?;
-        Some(TileSample { terrain_type: tile.terrain_type(), height: tile.height() })
-    })?
+pub(super) fn tile(world: &crate::World, map: usize, x: i64, y: i64) -> Option<TileSample> {
+    let tile = MapSource::Installed(map as u64).select(world)?.tile(x, y)?;
+    Some(TileSample { terrain_type: tile.terrain_type(), height: tile.height() })
 }
 
 /// A specific player's tile centre, or the map centre for player zero.
 /// The centre is rounded differently when looking up its elevation.
-pub(super) fn start_location(map: usize, position: Option<[f32; 2]>, characteristics: Option<u32>) -> [f32; 3] {
+pub(super) fn start_location(
+    world: &mut crate::World,
+    map: usize,
+    position: Option<[f32; 2]>,
+    characteristics: Option<u32>,
+) -> [f32; 3] {
     let point = |size: i32| match position {
         Some([x, y]) => {
             let (x, y) = (x + 0.5, y + 0.5);
@@ -52,7 +55,7 @@ pub(super) fn start_location(map: usize, position: Option<[f32; 2]>, characteris
     // Publish only a completed attempt. In the editor the active map
     // receiving the flags may differ from the map used for elevation.
     if let Some(flags) = characteristics {
-        let active = MapSource::Active(0).edit(|m| {
+        let active = world.map_mut().map(|m| {
             m.fields.mMapCharacteristics = flags;
             (m.as_handle() == map as u64).then(|| locate(m))
         });
@@ -60,7 +63,7 @@ pub(super) fn start_location(map: usize, position: Option<[f32; 2]>, characteris
             return location;
         }
     }
-    MapSource::Installed(map as u64).read(|_, m| locate(m)).unwrap_or_else(|| {
+    MapSource::Installed(map as u64).select(world).map(locate).unwrap_or_else(|| {
         let (x, y, _, _) = point(0);
         [x, y, 0.0]
     })
@@ -149,27 +152,23 @@ mod tests {
     fn the_map_tiles_classes_units_and_players_from_the_views() {
         let f = fixture();
         let map = f.map_addr;
-        let dims = MapSource::Installed(map as u64).read(|_, m| dimensions(m)).unwrap();
-        assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
-        assert_eq!(tile(map, 1, 0), None);
-        assert_eq!(tile(map, -1, 0), None);
-        assert_eq!(tile(map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
-        assert_eq!(tile(map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0 }));
-        assert_eq!(start_location(map, None, None), [1.5, 1.5, 1.0]);
-        assert_eq!(start_location(map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
-        assert_eq!(start_location(map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
-        assert_eq!(tile(usize::MAX, 0, 0), None);
-        assert!(MapSource::Installed(u64::MAX).read(|_, m| dimensions(m)).is_none());
         let mut names = Vec::new();
-        let slots =
-            MapSource::Installed(map as u64).read(|arena, _| classes(arena.unit_classes(), &mut names)).unwrap();
-        let c = slots[0].unwrap();
-        assert_eq!((c.placement.is_wall, c.placement.tile_size), (1, 0));
-        assert_eq!(
-            crate::units::uc_create::ClassProfile::read(rec::ClassRef::at(0).unwrap()).unwrap().handle,
-            f.class_addr as u64
-        );
-        crate::world::game_hooks::with_world(|world| {
+        let slots = crate::world::game_hooks::with_world_mut(|world| {
+            let dims = MapSource::Installed(map as u64).select(world).map(dimensions).unwrap();
+            assert_eq!((dims.l195610, dims.l195614, dims.size), (7, 8, 2));
+            assert_eq!(tile(world, map, 1, 0), None);
+            assert_eq!(tile(world, map, -1, 0), None);
+            assert_eq!(tile(world, map, 0, 0), Some(TileSample { terrain_type: 1, height: 0.0 }));
+            assert_eq!(tile(world, map, 1, 1), Some(TileSample { terrain_type: 3, height: 1.0 }));
+            assert_eq!(start_location(world, map, None, None), [1.5, 1.5, 1.0]);
+            assert_eq!(start_location(world, map, Some([0.6, 0.6]), Some(3)), [1.1, 1.1, 1.0]);
+            assert_eq!(start_location(world, map, Some([1.0, 0.0]), None), [1.5, 0.5, 0.0]);
+            assert_eq!(tile(world, usize::MAX, 0, 0), None);
+            assert!(MapSource::Installed(u64::MAX).select(world).map(dimensions).is_none());
+            assert_eq!(
+                crate::units::uc_create::ClassProfile::in_world(world, rec::ClassRef::at(0).unwrap()).unwrap().handle,
+                f.class_addr as u64
+            );
             let (_, tree_site) = wall_site(world, map, 0, 0).unwrap();
             assert!(tree_site.is_some());
             assert_eq!(wall_site(world, map, 1, 1), Some((3, None)));
@@ -179,7 +178,10 @@ mod tests {
             assert_eq!(rec::player_handle_in(world, soldier.rts.mPlayer) as usize, f.player_addr);
             let tree = Placement::read(units, units.get_by_handle(f.tree_addr as u64).unwrap());
             assert_eq!((tree.complex, tree.resource_type, tree.resource_amount), (0, 2, 300));
+            classes(world.unit_classes(), &mut names)
         });
+        let c = slots[0].unwrap();
+        assert_eq!((c.placement.is_wall, c.placement.tile_size), (1, 0));
         assert!(names.is_empty()); // disabled class
         assert!(slots.get(1).is_none());
         assert!(slots.get(u32::MAX as usize).is_none());

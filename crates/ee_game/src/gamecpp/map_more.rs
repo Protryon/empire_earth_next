@@ -383,7 +383,7 @@ pub fn ee_gamecpp_mx_load(
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file as P, major, minor);
-    ee_units_map_load(&mut c, m as u64, major as u32, minor as u32) as i32
+    ee_units_map_load(owner, &mut c, m as u64, major as u32, minor as u32) as i32
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -396,7 +396,7 @@ pub fn ee_gamecpp_mx_save(
 ) -> i32 {
     let m = map as P;
     let mut c = context(owner, m, file as P, major, minor);
-    ee_units_map_save(&mut c, m as u64) as i32
+    ee_units_map_save(owner, &mut c, m as u64) as i32
 }
 
 impl ee_sim::units::save_prim::SaveIo for MapTransfer {

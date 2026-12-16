@@ -539,7 +539,11 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
 
 #[test]
 fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
-    use crate::world::{game_hooks::with_world_mut, Map};
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        Map,
+    };
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
     map.reserve_tiles(4);
@@ -551,19 +555,19 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     let tile = map.tile_by_grid_index_mut(1).unwrap();
     tile.add_unit_raw(12);
     tile.add_unit_raw(11);
-    let (saved, other) = with_world_mut(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
-    restore_terrain(saved, &[3, 3, 7, 4]);
-    assert_eq!(terrain_runs(saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
-    restore_terrain(saved, &[-1, 9, 2, -1]);
-    restore_terrain(saved, &[1, 1]);
-    assert_eq!(terrain_runs(saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
-    assert_eq!(TileLists::capture(saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
-    TileLists::apply(saved, &[(1, vec![12, 11])]);
+    let (saved, other) = owner.update(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
+    restore_terrain(owner, saved, &[3, 3, 7, 4]);
+    assert_eq!(terrain_runs(owner, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
+    restore_terrain(owner, saved, &[-1, 9, 2, -1]);
+    restore_terrain(owner, saved, &[1, 1]);
+    assert_eq!(terrain_runs(owner, saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
+    assert_eq!(TileLists::capture(owner, saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
+    TileLists::apply(owner, saved, &[(1, vec![12, 11])]);
     let request = vec![(1, vec![]), (2, vec![]), (4, vec![]), (0, vec![])];
-    assert_eq!(TileLists::capture(saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
-    with_world_mut(|w| {
+    assert_eq!(TileLists::capture(owner, saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
+    owner.update(|w| {
         w.remove_map(other);
         w.remove_map(saved);
     });
-    assert_eq!(terrain_runs(saved), (0, Vec::new()));
+    assert_eq!(terrain_runs(owner, saved), (0, Vec::new()));
 }
