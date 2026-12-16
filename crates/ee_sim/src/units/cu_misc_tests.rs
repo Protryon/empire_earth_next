@@ -167,6 +167,9 @@ fn the_camouflage_clock() {
     };
     let mut h = base();
     update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    assert_eq!(h.count(Trace::CamouflageSet), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert!(h.log.contains(&(Trace::SetCamouflageTimer, 0, 77)), "going idle starts the clock");
     let mut h = base().answer(Trace::CommandType, 0, 5000).answer(Trace::ScriptAction, 0x77, 2001).answer(
         Trace::CamouflageTiming2,
@@ -176,9 +179,13 @@ fn the_camouflage_clock() {
     update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77));
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert!(h.log.contains(&(Trace::SetU32C, 0, 42)));
     let mut h = base();
     update_camouflage(&mut h, 1, CamouflageCommand::Current);
+    assert_eq!(h.count(Trace::CamouflageTiming), 0);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
     update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));

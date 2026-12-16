@@ -705,14 +705,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             y as i32,
         )
     }
-    fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
-        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("live continent manager")
-                .region_id_in(w, crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 }, PATH_NON_SPACE)
-        })
-    }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         use super::uu_ffi::ResourceSearch;
         let owner = self.world_owner();
@@ -729,14 +721,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             unit,
             crate::units::goals::QueueEntry { index: queue as u32 as usize, goal },
         );
-    }
-    fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
-        point[..3].fill(0.0);
-        if let Some((start, _)) =
-            self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit)?.path_start())
-        {
-            point[..3].copy_from_slice(&start);
-        }
     }
     fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64)) {
         let (keep, queue) = options;
@@ -891,11 +875,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
-    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let class = owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-        let height =
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
+    fn follow_waypoint(&mut self, unit: u64, old_tile: u64) {
+        use super::cu_records::Query;
+        let owner = self.world_owner();
+        // Contacts can move the unit or replace its route. Resolve both
+        // after contact callbacks and before height calculation re-enters.
+        let Some((class, point)) = owner.inspect(|world| {
+            let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
+            if tile == old_tile {
+                return None;
+            }
+            let (point, _) = super::waypoints::list_in(world, unit)?.path_start()?;
+            super::cu_world::follows_height(|field| Query::Class(field).get(world, unit))
+                .then(|| (super::rec::unit_class_handle_in(world, unit), point))
+        }) else {
+            return;
+        };
+        let height = super::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
         owner.update(|world| {
             UnitEdit::Height(height).apply_in(world, unit);
         });
@@ -967,12 +963,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn has_paratroopers(&mut self, unit: u64) -> bool {
         has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
     }
-    fn camouflage_timing2(&mut self, _unit: u64) -> u32 {
-        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue2)
-    }
-    fn camouflage_timing(&mut self, _unit: u64) -> u32 {
-        self.world_owner().inspect(|world| world.data.entry(W::kWorldCamouflageTiming as u32).mLongValue as u32)
-    }
     fn reset_statistics(&mut self, unit: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(unit), series as i32)
             .raise(crate::units::cu_body::CuHost::world_owner(self), 1);
@@ -1010,12 +1000,23 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             0,
         );
     }
-    fn continent_non_space(&mut self, unit: u64) -> u16 {
-        crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {
-            crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("live continent manager")
-                .unit_region_id_in(w, unit, PATH_NON_SPACE)
+    fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool {
+        use super::cu_world::PlanetDestination;
+        self.world_owner().inspect(|w| {
+            let manager =
+                crate::astar::world_view::RegisteredManager::in_world(w).record().expect("live continent manager");
+            let current = manager.unit_region_id_in(w, unit, PATH_NON_SPACE);
+            match destination {
+                PlanetDestination::Tile([x, y]) => {
+                    current
+                        != manager.region_id_in(
+                            w,
+                            crate::astar::continent_grid::EePoint { x: x as i32, y: y as i32 },
+                            PATH_NON_SPACE,
+                        )
+                }
+                PlanetDestination::Planet(id) => i64::from(current) != id,
+            }
         })
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
@@ -1030,9 +1031,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
-    fn waypoint_count(&mut self, unit: u64) -> usize {
-        self.world_owner().inspect(|w| crate::units::waypoints::list_in(w, unit).map_or(0, |l| l.len()))
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
