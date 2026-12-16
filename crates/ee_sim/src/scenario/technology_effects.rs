@@ -97,7 +97,7 @@ impl ComputerEdit {
     }
 }
 
-/// The clock setter can re-enter the world. Never acquire a fields borrow for it.
+/// Scheduling an attack also reads the world clock, game options and AI random stream.
 fn variable_edit(write: EeScenarioAiWrite) -> Option<ComputerEdit> {
     if write.kind == EE_SCENARIO_AI_KIND_CALL && write.field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
         None
@@ -241,7 +241,6 @@ fn change_technology(
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::cp::player_game::{set_active_in, set_next_attack_time_in};
     use crate::scenario::{entry, host::EeScenarioHost};
 
     impl<G: entry::ScenarioGame> TechnologyEffects for EeScenarioHost<'_, G> {
@@ -284,7 +283,8 @@ mod live {
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {
-                set_active_in(self.scene.owner(), self.scene.player(player as usize).unwrap_or_default(), on);
+                let handle = self.scene.player(player as usize).unwrap_or_default();
+                self.scene.edit(|edit| edit.activate_computer(handle, on));
             } else {
                 ComputerEdit::Toggle(toggle, on).store(self.scene, player);
             }
@@ -296,12 +296,7 @@ mod live {
             if let Some(edit) = variable_edit(write) {
                 edit.store(self.scene, player);
             } else {
-                let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
-                set_next_attack_time_in(
-                    self.scene.owner(),
-                    self.scene.player(player as usize).unwrap_or_default(),
-                    time,
-                );
+                self.scene.edit(|edit| edit.schedule_attack(player as usize));
             }
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
