@@ -112,7 +112,7 @@ pub trait PatrolHost: GoalHost {
         NewPatrol(goal).commit_for(self.world_owner());
     }
     fn copy_route(&mut self, patrol: Patrol, arg: bool) -> u64 {
-        CopyRoute { patrol, arg }.commit_for(self.world_owner())
+        GoalSeed::CopyPatrol(patrol).allocate_for(self.world_owner(), arg).expect("a patrol clone")
     }
     fn repair_route(&mut self, goal: u64) -> i32 {
         RepairRoute(goal).commit_for(self.world_owner())
@@ -201,26 +201,11 @@ impl GoalMutation for InstallRoute {
     }
 }
 
-/// A clone starts one point behind the original. Neither reference
-/// acquisition can release an object, so the complete copy is local.
-struct CopyRoute {
-    patrol: Patrol,
-    arg: bool,
-}
-impl GoalMutation for CopyRoute {
-    type Pending = u64;
-    fn prepare_in(self, world: &mut crate::World) -> u64 {
-        let group = self.patrol.group.object();
-        let target = world
-            .patrol_groups()
-            .get_raw(group)
-            .map_or(0, |route| route.adjacent_to(world.units(), self.patrol.target.object(), false));
-        let goal =
-            GoalSeed::Bare(super::rust_goal::GOAL_PATROL).insert_in(world, self.arg).expect("a bare patrol goal");
-        let patrol = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
-        InstallRoute { goal, patrol, retain_point: true }.prepare_in(world);
-        goal
-    }
+/// Reference acquisition cannot run a callback. Allocate and initialize
+/// the patrol before returning the newly created goal to the caller.
+pub(super) fn install_in(world: &mut crate::World, goal: u64, group: u64, target: u64) {
+    let patrol = Patrol { group: Held::of(group), target: Held::of(target), forward: true };
+    InstallRoute { goal, patrol, retain_point: true }.prepare_in(world);
 }
 
 struct NewPatrol(u64);
@@ -729,6 +714,31 @@ mod tests {
     }
 
     #[test]
+    fn town_patrol_and_its_clone_retain_the_last_and_previous_points_in_the_same_world() {
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (b, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let group = world
+            .patrol_groups_mut()
+            .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![first, last]))
+            .to_raw();
+        let before = (world.units().holders(a).unwrap(), world.units().holders(b).unwrap());
+        let original = GoalSeed::TownPatrol(group).insert_in(&mut world, true).unwrap();
+        assert_eq!(order_point(&world, original), last);
+        assert_eq!(world.units().holders(b), Some(before.1 + 1));
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let copy = crate::units::goal_obj::clone_goal_in(&owner, original);
+        let world = owner.0.lock().unwrap();
+        assert_ne!(copy, original);
+        assert_eq!(group_in(&world, copy), group);
+        assert_eq!(order_point(&world, copy), first);
+        assert!(world.goals().get_raw(copy).unwrap().b1c);
+        assert_eq!(world.units().holders(a), Some(before.0 + 1));
+        assert_eq!(world.units().holders(b), Some(before.1 + 1));
+    }
+
+    #[test]
     fn a_patrol_reads_its_points_and_turns_back_in_the_goal_world() {
         let command = Box::new(crate::units::script::Action::new(ACTION_GET_NEXT_PATROL_POINT as u32));
         let mut world = crate::World::new();
@@ -762,7 +772,8 @@ mod tests {
             } else {
                 assert_eq!(step, Some((Patrol { forward: false, ..p }, first)));
                 let before = world.units().get_by_handle(first).unwrap().reference_count;
-                let copy = CopyRoute { patrol: p, arg: true }.prepare_in(&mut world);
+                world.goals_mut().enable_fixture_orders();
+                let copy = GoalSeed::CopyPatrol(p).insert_in(&mut world, true).unwrap();
                 assert_eq!(group_in(&world, copy), group.to_raw());
                 assert_eq!(order_point(&world, copy), first);
                 assert!(world.goals().get_raw(copy).unwrap().b1c);
