@@ -748,7 +748,7 @@ impl CondHost for ClsGame<'_> {
         crate::units::uai_fwd_view::distance_3d(unit, point)
     }
     fn move_freely(&mut self, unit: u64) -> bool {
-        crate::combat::cg_context::moves_freely(unit).unwrap_or(false)
+        crate::combat::cg_context::moves_freely_for(self.owner, unit).unwrap_or(false)
     }
     fn conversion_cost(&mut self, unit: u64) -> i32 {
         crate::units::uc_host_fwd::conversion_cost_and_trace(Some(self.owner), unit).0
@@ -761,10 +761,10 @@ impl CondHost for ClsGame<'_> {
         })
     }
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(Some(self.owner), unit, target, (-10000.0, -10000.0))
+        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0))
     }
     fn enemy_in_range(&mut self, unit: u64) -> bool {
-        crate::combat::cg_query::enemy_within_range_for(Some(self.owner), unit)
+        crate::combat::cg_query::enemy_within_range_for(self.owner, unit)
     }
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         crate::units::ucp_people::game::conversion(Some(self.owner), unit, target).0
@@ -838,9 +838,9 @@ pub fn ee_units_cls_condition(
         Answer::Combat(CombatKind::Missile) => CombatGoal::Missile,
         Answer::Combat(CombatKind::Projectile) => CombatGoal::Projectile,
     };
-    let target = crate::combat::cg_query::shot_target_for(Some(owner), unit);
+    let target = crate::combat::cg_query::shot_target_for(owner, unit);
     crate::combat::cg_goal::game::condition_for_owner(
-        Some(owner),
+        owner,
         crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, target, goal: 0, class },
     )
 }

@@ -227,7 +227,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         });
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
-        crate::combat::cg_query::find_drop_location_for(Some(self.owner), unit, 0, point)
+        crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point)
     }
     fn owner_state(&mut self, unit: u64) -> crate::units::uai_cond::OwnerState {
         crate::units::uai_cond::ReadOwner.live_in(self.owner, unit)
@@ -656,7 +656,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_query::cgq_in_reach(self.owner, unit, target)
+        crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
         crate::units::uu_reads::cloaked_enemy(unit)

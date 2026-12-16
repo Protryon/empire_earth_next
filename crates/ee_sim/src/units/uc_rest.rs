@@ -703,7 +703,7 @@ pub mod game {
         }
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
-            crate::combat::cg_query::find_drop_location_for(Some(self.records.owner), unit, 0, &mut at);
+            crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, &mut at);
             at
         }
         fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3] {
@@ -846,7 +846,15 @@ pub mod game {
             )
         }
         fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-            crate::units::ucn_noted::faces_point(self.session_owner(), self.capture, class, unit, x, y, tolerance)
+            crate::units::ucn_noted::faces_point(
+                self.session_owner().expect("facing queries require a session"),
+                self.capture,
+                class,
+                unit,
+                x,
+                y,
+                tolerance,
+            )
         }
 
         fn missing_volcano(&mut self) {

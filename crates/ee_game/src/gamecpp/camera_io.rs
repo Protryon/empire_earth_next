@@ -517,7 +517,7 @@ impl CameraHost for CameraIoHost<'_> {
             return false;
         };
         let current = super::map::local_player() as u64;
-        current != 0 && owner != current && !ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(unit, current, true)
+        current != 0 && owner != current && !ee_sim::combat::cg_query::is_seen_by_for(self.owner, unit, current, true)
     }
     fn key_count(&mut self) -> usize {
         keys().len()

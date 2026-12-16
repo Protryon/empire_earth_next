@@ -693,19 +693,25 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         );
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-            crate::combat::world::ignore_target(h, unit, target)
-        });
+        crate::combat::cg_context::with_stored_query_for(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            0,
+            |h| crate::combat::world::ignore_target(h, unit, target),
+        );
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-            crate::combat::world::is_target_ignored(h, unit, target, check_location)
-        })
+        crate::combat::cg_context::with_stored_query_for(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            0,
+            |h| crate::combat::world::is_target_ignored(h, unit, target, check_location),
+        )
     }
     fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
         use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
         cgq_capture_ignored(
-            self.owner,
+            crate::units::cu_body::CuHost::world_owner(self),
             EE_COMBAT_XR_IS_IGNORED,
             unit,
             target,
@@ -886,14 +892,20 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-            crate::combat::world::can_reach_unit(h, unit, target)
-        })
+        crate::combat::cg_context::with_stored_query_for(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            0,
+            |h| crate::combat::world::can_reach_unit(h, unit, target),
+        )
     }
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-            crate::combat::world::on_tile_bordering(h, unit, target)
-        })
+        crate::combat::cg_context::with_stored_query_for(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            0,
+            |h| crate::combat::world::on_tile_bordering(h, unit, target),
+        )
     }
 
     fn has_camouflage(&mut self, unit: u64) -> bool {
@@ -951,7 +963,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn capture_ignore(&mut self, unit: u64, target: u64) {
         crate::combat::cg_query::cgq_capture_ignored(
-            self.owner,
+            crate::units::cu_body::CuHost::world_owner(self),
             crate::combat::cg_query::EE_COMBAT_XR_IGNORE,
             unit,
             target,

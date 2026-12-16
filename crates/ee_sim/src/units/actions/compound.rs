@@ -123,7 +123,15 @@ impl ActionReads<'_> {
     fn sound_parameters(&self, sound: u64) -> [f32; 3] {
         let mut params = [0.; 3];
         let [x, y, z] = &mut params;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(p(self.host.class), p(self.host.unit), p(sound), x, y, z);
+        crate::units::uck_dispatch::game::ee_units_uck_sound(
+            self.owner,
+            p(self.host.class),
+            p(self.host.unit),
+            p(sound),
+            x,
+            y,
+            z,
+        );
         params
     }
 }

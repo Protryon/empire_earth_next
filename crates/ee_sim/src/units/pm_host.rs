@@ -803,7 +803,7 @@ impl FlightHost for Game<'_> {
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
         // SAFETY: live unit on the simulation thread
-        crate::combat::cg_query::find_drop_location_for(Some(self.owner), obj, 0, &mut p);
+        crate::combat::cg_query::find_drop_location_for(self.owner, obj, 0, &mut p);
         p
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {

@@ -502,12 +502,12 @@ fn attack_pair(
 /// player kinds and difficulty together, then consult rules and emit CBAF after release.
 #[cfg(not(test))]
 pub(crate) fn attack_factor_for(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     source: u64,
     target: u64,
     ammo: Option<i32>,
 ) -> f32 {
-    let Some((mut input, difficulty, trace)) = crate::combat::world_views::inspect_or_global(owner, |w| {
+    let Some((mut input, difficulty, trace)) = owner.inspect(|w| {
         let (kind, class, players) = attack_pair(w, source, target, ammo)?;
         let mut difficulty = 0;
         let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };

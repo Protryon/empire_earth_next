@@ -806,7 +806,7 @@ impl PlayerHost for Game<'_> {
         super::player_world::obsolete(self.owner, unit)
     }
     fn seen_by(&mut self, unit: u64, player: u64) -> bool {
-        crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, player, true)
+        crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
     }
     fn kill(&mut self, unit: u64) {
         crate::units::unit_calls::game::kill_for(Some(self.owner), unit, true, false, false);

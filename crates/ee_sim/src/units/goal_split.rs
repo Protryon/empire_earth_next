@@ -607,6 +607,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         let mut params = [0.; 3];
         let [volume, pan, pitch] = &mut params;
         super::uck_dispatch::game::sound_params(
+            self.owner,
             [class, unit, sound],
             &mut super::uc_rest::SoundOuts { volume, pan, pitch },
         );

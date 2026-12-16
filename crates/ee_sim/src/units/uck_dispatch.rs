@@ -296,7 +296,7 @@ pub mod game {
 
     pub(crate) fn part_left_out(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         if kinds_in(owner, class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
-            || crate::combat::cg_context::side_part_for(Some(owner), unit) == Some(true)
+            || crate::combat::cg_context::side_part_for(owner, unit) == Some(true)
         {
             return false;
         }
@@ -533,10 +533,14 @@ pub mod game {
         }
     }
 
-    pub(crate) fn sound_params([class, unit, sound]: [u64; 3], outs: &mut SoundOuts<'_>) {
-        let h = &mut crate::units::uc_body::game::Game::default();
-        match sound_kind(kinds(class)) {
-            SoundKind::Air => crate::units::uc_host_fwd::air_sound(class, unit, sound, outs),
+    pub(crate) fn sound_params(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        [class, unit, sound]: [u64; 3],
+        outs: &mut SoundOuts<'_>,
+    ) {
+        let h = &mut crate::units::uc_body::game::Game::for_owner(owner);
+        match sound_kind(kinds_in(owner, class)) {
+            SoundKind::Air => crate::units::uc_host_fwd::air_sound(owner, class, unit, sound, outs),
             SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
             SoundKind::Moving => uc_rest::moving_sound(h, class, unit, sound, outs),
             SoundKind::LandPriest => uc_rest::land_priest_sound(h, class, unit, sound, outs),
@@ -546,6 +550,7 @@ pub mod game {
 
     /// `GetSoundParameters(unit, sound, outs)` of `class`.
     pub fn ee_units_uck_sound(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: *mut c_void,
         unit: *mut c_void,
         sound: *mut c_void,
@@ -554,7 +559,7 @@ pub mod game {
         pitch: &mut f32,
     ) {
         let mut outs = SoundOuts { volume, pan, pitch };
-        sound_params([class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
+        sound_params(owner, [class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
     }
 }
 

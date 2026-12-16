@@ -224,10 +224,6 @@ mod stubs {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
-    pub(crate) fn combat_find_drop(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CombatFindDrop: no C++ in the tests")
-    }
-
     pub(crate) fn new_attack_ground(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackGround: no C++ in the tests")
     }
@@ -470,7 +466,6 @@ mod imp {
     use super::super::{map, rast, P};
 
     use ee_base::fs::{CppFile, FsFile};
-    use ee_sim::combat::cg_query::ee_units_cgq_find_drop_location;
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
@@ -1158,13 +1153,6 @@ mod imp {
         kind: i32,
     ) {
         ee_screens_ael_remove(owner, records, p, kind);
-    }
-
-    /// `CombatFindDrop`.
-    #[allow(unused_variables)]
-    pub(crate) fn combat_find_drop(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_units_cgq_find_drop_location(p as u64, a[0] as u64, &mut *at::<[f32; 3]>(a[1])) as i64
     }
 
     /// `NewAttackGround`.

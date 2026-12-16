@@ -245,6 +245,7 @@ impl Shot<'_> {
         let mut at = [0.; 3];
         let [volume, pan, pitch] = &mut at;
         crate::units::uck_dispatch::game::sound_params(
+            self.owner,
             [self.class, self.unit, sound],
             &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
         );

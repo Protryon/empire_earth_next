@@ -236,7 +236,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             .world_owner()
             .inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mWeaponTagPoint as u64 as u32));
         capture_read_for(
-            self.owner,
+            self.world_owner(),
             ReadCapture {
                 which: 0,
                 func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
@@ -249,7 +249,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
-            self.owner,
+            self.world_owner(),
             ReadCapture {
                 which: 1,
                 func: crate::combat::cg_query::EE_COMBAT_XR_CAN_REACH_UNIT,
@@ -262,7 +262,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
-            self.owner,
+            self.world_owner(),
             ReadCapture {
                 which: 1,
                 func: crate::combat::cg_query::EE_COMBAT_XR_BORDERING,
@@ -356,6 +356,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let [v, pa, pi, ..] = parameters;
         crate::units::uck_dispatch::game::ee_units_uck_sound(
+            self.world_owner(),
             p(class_for(self.world_owner(), unit)),
             p(unit),
             p(sound),
@@ -728,6 +729,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         if link != 0 {
             let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
             crate::units::uck_dispatch::game::ee_units_uck_sound(
+                self.owner,
                 p(class_for(self.owner, unit)),
                 p(unit),
                 p(link),

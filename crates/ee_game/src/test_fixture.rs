@@ -22,7 +22,6 @@ const K_MODIFIER_SHIFT: i64 = 1;
 /// cbindgen:ignore
 mod sys {
 
-    pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
     pub(crate) use ee_sim::combat::goal_objects::ee_combat_ground_target_point;
     pub(crate) use ee_sim::units::goal_calls::ee_units_location_goal_point;
     pub(crate) use ee_sim::units::group_host::ee_units_group_len;
@@ -187,12 +186,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,
-        Op::SeenBy => {
-            if c.h == 0 || c.h2 == 0 {
-                return Some(0);
-            }
-            i64::from(sys::ee_units_cgq_is_seen_by(c.h, c.h2, true))
-        }
         Op::LastQueued => {
             if c.h == 0 {
                 return Some(0);
@@ -763,7 +756,6 @@ mod tests {
             EeFixtureOp::FxGroupUnit,
             EeFixtureOp::FxNearestTown,
             EeFixtureOp::FxGoalAttackTarget,
-            EeFixtureOp::SeenBy,
             EeFixtureOp::LastQueued,
             EeFixtureOp::Window,
             EeFixtureOp::FxGoalKind,

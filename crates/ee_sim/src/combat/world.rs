@@ -88,7 +88,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::cu_world::is_on_other_continent_than(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
             )
@@ -139,7 +139,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let mut point = [0.; 3];
-            let target = crate::combat::cg_query::find_drop_location_for(self.world_owner(), unit, 0, &mut point);
+            let target = crate::combat::cg_query::find_drop_location_for(self.action_session(), unit, 0, &mut point);
             (target, point)
         }
         #[cfg(test)]
@@ -201,7 +201,11 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             const ACTION_IDLE: i64 = 5000;
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, ACTION_IDLE);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
+                unit,
+                ACTION_IDLE,
+            );
         }
         #[cfg(test)]
         {
@@ -388,7 +392,7 @@ pub trait WorldHost: QueryHost {
     fn goal_location(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::goal_location(self.world_owner(), unit)
+            crate::combat::cg_context::goal_location(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -450,7 +454,7 @@ pub trait WorldHost: QueryHost {
     fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::retaliate(self.world_owner(), unit, target, location)
+            crate::combat::cg_context::retaliate(self.action_session(), unit, target, location)
         }
         #[cfg(test)]
         {
@@ -474,7 +478,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
                 true,
@@ -490,7 +494,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let [x, y] = tile;
-            crate::combat::cg_query::is_attack_reachable_for(self.world_owner(), unit, target, (x, y))
+            crate::combat::cg_query::is_attack_reachable_for(self.action_session(), unit, target, (x, y))
         }
         #[cfg(test)]
         {
@@ -501,7 +505,7 @@ pub trait WorldHost: QueryHost {
     fn assist(&mut self, helper: u64, goal: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::assist(self.world_owner(), helper, goal)
+            crate::combat::cg_context::assist(self.action_session(), helper, goal)
         }
         #[cfg(test)]
         {
@@ -512,7 +516,11 @@ pub trait WorldHost: QueryHost {
     fn ignore_attacker(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+            crate::units::cu_small::ignore_target(
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
+                unit,
+                target,
+            );
         }
         #[cfg(test)]
         {
@@ -541,7 +549,7 @@ pub trait WorldHost: QueryHost {
     ) {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::damage_inputs(self.world_owner(), unit, target, factors, i)
+            crate::combat::cg_context::damage_inputs(self.action_session(), unit, target, factors, i)
         }
         #[cfg(test)]
         {
@@ -553,7 +561,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
                 self.combat_class(),
                 unit,
                 target,
@@ -1294,7 +1302,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
-        let owner = self.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        let owner = self.query.owner;
         let map = owner.inspect(|w| w.map().map_or(0, |m| m.as_handle()));
         crate::astar::modifier_obj::with_attackable(owner, unit, target, |modifier| {
             crate::astar::pm_entry::find_path_visited(

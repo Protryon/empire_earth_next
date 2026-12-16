@@ -518,7 +518,7 @@ pub mod game {
         fn seen_by(&self, unit: u64, player: u64) -> bool {
             #[cfg(not(test))]
             {
-                crate::combat::cg_query::is_seen_by_for(Some(self.owner), unit, player, true)
+                crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
             }
             #[cfg(test)]
             {
