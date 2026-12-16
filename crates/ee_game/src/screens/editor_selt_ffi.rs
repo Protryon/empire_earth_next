@@ -110,14 +110,6 @@ fn statement(
             0
         }
         EE_SCREENS_SELTX_TEXT_VERSION => EE_SCREENS_SELT_TEXT_VERSION,
-        // player p1's mTechnologies->Get(a0)->LoadMedia(p1) / UnloadMedia(p1) (the tree is Rust's: tech_tree objects.rs)
-        EE_SCREENS_SELTX_TECH_LOAD_MEDIA | EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA => {
-            use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
-            let _world = WorldWriteIfUnlocked::acquire();
-            let node = get(player_tree(p[1]), a[0] as u32 as i32).expect("the tree's tech node");
-            ee_gamecpp_tech_obj_media(node, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
-            0
-        }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
         EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
             use crate::screens::editor_world::current_manager;
@@ -218,19 +210,6 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
             let _world = WorldWriteIfUnlocked::acquire();
             crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), false);
         }
-        EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlLoadButtons, p[1] as _, &[a[0] as i32 as i64]);
-        }
-        EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlUnloadClassMedia, p[1] as _, &[a[0] as i32 as i64]);
-        }
-        EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlUnloadClassButtons, p[1] as _, &[a[0] as i32 as i64]);
-        }
-
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
             ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), player as u64);
@@ -301,7 +280,30 @@ pub(crate) fn run_worker(
 ) {
     main(
         &mut |op, p, a, transfer| {
-            if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
+            if matches!(
+                op,
+                EE_SCREENS_SELTX_SET_CLASS_MEDIA
+                    | EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS
+                    | EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA
+                    | EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS
+            ) {
+                use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
+                let _world = WorldWriteIfUnlocked::acquire();
+                let request = match op {
+                    EE_SCREENS_SELTX_SET_CLASS_MEDIA => EE_UNITS_UPGRADE_MEDIA_LOAD,
+                    EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS => Request::LoadButtons,
+                    EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA => Request::Unload,
+                    _ => Request::UnloadButtons,
+                };
+                crate::gamecpp::player_class_media(owner, p[1], a[0] as i32, request);
+                0
+            } else if matches!(op, EE_SCREENS_SELTX_TECH_LOAD_MEDIA | EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA) {
+                use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
+                let _world = WorldWriteIfUnlocked::acquire();
+                let node = get(player_tree(p[1]), a[0] as u32 as i32).expect("the tree's tech node");
+                ee_gamecpp_tech_obj_media(owner, node, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
+                0
+            } else if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
                 let _world = WorldWriteIfUnlocked::acquire();
                 ee_sim::units::placement::flush_in(owner);
                 0

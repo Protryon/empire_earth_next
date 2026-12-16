@@ -41,20 +41,30 @@ type P = usize;
 
 /// `player->SetUnitClassMedia(unit_type, 0x7f)` (every media kind; the pre-loader's own case, which the tech tree's
 /// and the calamities' media loads share).
-pub fn set_unit_class_media(player: P, unit_type: i64) {
-    player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+pub fn set_unit_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, unit_type: i64) {
+    player_media(owner, player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
 }
 
 #[cfg(not(test))]
-fn player_media(player: P, unit_type: i64, media_op: ee_sim::units::upgrade_media::Request) {
+fn player_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    unit_type: i64,
+    media_op: ee_sim::units::upgrade_media::Request,
+) {
     // SAFETY: `player` is a live `EEPlayer*`
     {
-        crate::gamecpp::player_class_media(player, unit_type as i32, media_op);
+        crate::gamecpp::player_class_media(owner, player, unit_type as i32, media_op);
     }
 }
 
 #[cfg(test)]
-fn player_media(_player: P, _unit_type: i64, _media_op: ee_sim::units::upgrade_media::Request) {
+fn player_media(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    _player: P,
+    _unit_type: i64,
+    _media_op: ee_sim::units::upgrade_media::Request,
+) {
     panic!("no C++ in the tests (player_media)")
 }
 
@@ -107,15 +117,27 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                     })
                 {
                     if message == MESSAGE_LOAD_CLASS {
-                        player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
                         player_media(
+                            dispatch.owner,
+                            player,
+                            unit_type,
+                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        );
+                        player_media(
+                            dispatch.owner,
                             player,
                             unit_type,
                             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
                         );
                     } else {
-                        player_media(player, unit_type, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
                         player_media(
+                            dispatch.owner,
+                            player,
+                            unit_type,
+                            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                        );
+                        player_media(
+                            dispatch.owner,
                             player,
                             unit_type,
                             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
@@ -134,6 +156,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                 );
                 if let Some(node) = node {
                     crate::tech_tree::objects::ee_gamecpp_tech_obj_media(
+                        dispatch.owner,
                         node,
                         player as *mut std::ffi::c_void,
                         message == MESSAGE_LOAD_TECHNOLOGY,

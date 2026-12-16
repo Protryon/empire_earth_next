@@ -227,15 +227,15 @@ fn progress(step: usize) {
     crate::screens::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);
 }
 
-fn load_foundations(pl: P) {
+fn load_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     for t in FOUNDATION_MEDIA {
-        super::pl_upgrade_media(pl, t as usize, true, 0x7f);
+        super::pl_upgrade_media(owner, pl, t as usize, true, 0x7f);
     }
 }
 
-fn unload_foundations(pl: P) {
+fn unload_foundations(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     for t in FOUNDATION_MEDIA {
-        super::pl_upgrade_media(pl, t as usize, false, 0);
+        super::pl_upgrade_media(owner, pl, t as usize, false, 0);
     }
 }
 
@@ -264,9 +264,10 @@ fn load_unit_media(owner: &crate::sim_world::WorldCell, pl: P, button_player_of_
                 };
                 Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType as i32))
             });
-            if let Some((owner, kind)) = buttons {
+            if let Some((player, kind)) = buttons {
                 super::player_class_media(
                     owner,
+                    player,
                     kind,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
                 );
@@ -365,7 +366,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     {
         super::startup::ee_gamecpp_startup_data_paths();
     }
-    world_unload_media(w);
+    world_unload_media(owner, w);
     {
         let _guard = session.ghost_units.section.lock();
         clear_ghosts(owner);
@@ -399,9 +400,15 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
             let pj = player(w, j);
             if pj != 0 {
                 let hack = pfields(player(w, i)).mHackUnitClass as i64;
-                super::player_class_media(pj, hack as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+                super::player_class_media(
+                    owner,
+                    pj,
+                    hack as i32,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
                 let hack = pfields(player(w, i)).mHackUnitClass as i64;
                 super::player_class_media(
+                    owner,
                     pj,
                     hack as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
@@ -524,7 +531,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         }
     }
     if !media_loaded(w) && prts(old).mPlayerID > 0 {
-        unload_foundations(old);
+        unload_foundations(owner, old);
     }
     let tech = set_player(owner, w, index as i32, new, pb::TreeBinding::Bind);
     let mut pending = ee_sim::units::player_units::PendingPlacements::new(new as u64);
@@ -532,7 +539,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     rts_release_pending(owner, new);
     super::app_direct_ops::tech_apply_saved(tech);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
-        load_foundations(new);
+        load_foundations(owner, new);
     }
     load_unit_media(owner, new, true);
     repair_loaded_player(owner, new as u64, (major, minor), None);
@@ -693,7 +700,7 @@ fn world_add_computers(owner: &crate::sim_world::WorldCell, w: P, _st: P) {
             i += 1;
             continue;
         }
-        load_foundations(pl);
+        load_foundations(owner, pl);
         i += 1;
     }
     super::str_free(name);
@@ -1106,7 +1113,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             start = next.index + 1;
         }
         if !media_loaded(w) && i != 0 {
-            load_foundations(pl);
+            load_foundations(owner, pl);
         }
         load_unit_media(owner, pl, false);
         i += 1;
@@ -1164,14 +1171,14 @@ fn world_load_media(w: P) {
 }
 
 /// EEWorld::UnloadMedia: the per-player foundation media, the shared effects and the button sounds.
-fn world_unload_media(w: P) {
+fn world_unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
     if media_loaded(w) != true {
         return;
     }
     for i in 1..=16 {
         let pl = player(w, i);
         if pl != 0 {
-            unload_foundations(pl);
+            unload_foundations(owner, pl);
         }
     }
     crate::preload_media::effect_batch(UNLOAD_EFFECTS, false);

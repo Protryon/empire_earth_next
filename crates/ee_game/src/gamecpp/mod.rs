@@ -234,10 +234,6 @@ pub enum EeGameCpp {
     MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
-
-    PlLoadButtons,
-    PlUnloadClassButtons,
-    PlUnloadClassMedia,
 }
 
 pub use EeGameCpp as O;
@@ -568,19 +564,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             0
         }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
-
-        O::PlLoadButtons => {
-            player_class_media(p, a0 as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
-            0
-        }
-        O::PlUnloadClassMedia => {
-            player_class_media(p, a0 as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
-            0
-        }
-        O::PlUnloadClassButtons => {
-            player_class_media(p, a0 as i32, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
-            0
-        }
     }
 }
 
@@ -700,8 +683,13 @@ pub(crate) fn str_free(p: P) {
 }
 
 /// Loads or unloads a player's class media/buttons.
-pub(crate) fn player_class_media(pl: P, class_id: i32, op: ee_sim::units::upgrade_media::Request) {
-    ee_sim::units::upgrade_media::game::player_slot(pl as u64, class_id as u32 as usize, op);
+pub(crate) fn player_class_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    class_id: i32,
+    op: ee_sim::units::upgrade_media::Request,
+) {
+    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, class_id as u32 as usize, op);
 }
 
 /// Sets `gMouse`'s position and clamps to its bounds.
@@ -873,10 +861,16 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
 }
 
 /// Loads or unloads a player's unit-class upgrade media.
-pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
+pub(crate) fn pl_upgrade_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    idx: usize,
+    load: bool,
+    on_demand: i32,
+) {
     use ee_sim::units::upgrade_media::Request;
     let request = if load { Request::Load(on_demand) } else { Request::Unload };
-    ee_sim::units::upgrade_media::game::player_slot(pl as u64, idx, request);
+    ee_sim::units::upgrade_media::game::player_slot(owner, pl as u64, idx, request);
 }
 
 /// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.

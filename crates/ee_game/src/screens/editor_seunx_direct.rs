@@ -7,7 +7,6 @@
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
 
 use crate::gamecpp::records::{g_player, try_with_unit_in};
-use crate::gamecpp::{h, O};
 
 /// cbindgen:ignore
 mod sys {
@@ -80,14 +79,19 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUN_OP_UNLOAD_GATE => {
             let g = unit_gate(p[2]).snapshot();
             let unit_type = crate::tech_tree::objects::class_type(g.unit_class);
-            h(O::PlUnloadClassMedia, p[1] as _, &[unit_type as i32 as i64]);
+            crate::gamecpp::player_class_media(
+                owner,
+                p[1],
+                unit_type as i32,
+                ee_sim::units::upgrade_media::Request::Unload,
+            );
         }
         EE_SCREENS_SEUN_OP_UNLOAD_WALL => {
             use crate::tech_tree::objects::{get, player_tree};
             let w = unit_wall(p[2]).snapshot();
             let node = get(player_tree(p[1] as _), w.technology as i32).expect("the tree's tech node");
             let class = crate::tech_tree::objects::nd(node).mUnitClass;
-            h(O::PlUnloadClassMedia, p[1] as _, &[class as i64]);
+            crate::gamecpp::player_class_media(owner, p[1], class, ee_sim::units::upgrade_media::Request::Unload);
         }
         // ---- the statements
         EE_SCREENS_SEUNX_ACTION_CLICK => slot(UnitAction::Selection(EE_SCREENS_GA_EDITOR_CLICK).register()),

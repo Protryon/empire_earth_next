@@ -141,7 +141,7 @@ pub mod game {
         fn center_mouse();
         fn post_dialog(owner: &dyn crate::world::game_hooks::GameWorld, msg: &elements::EESMDialogMessage);
         fn message_move(unit: u64, scroll_speed: i32, facing: bool);
-        fn unload_media(player: u32, unit_class: i32);
+        fn unload_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u32, unit_class: i32);
     }
 
     impl<'w> v::ScenarioContext<'w> {
@@ -518,7 +518,7 @@ pub mod game {
                 .owner()
                 .inspect(|w| w.scenario().manager(self.manager).map(|m| m.data.mUnitClassMedia.as_slice()[index]))
                 .expect("live manager");
-            G::unload_media(entry.mPlayer as u32, entry.mUnitClass as i32);
+            G::unload_media(self.scene.owner(), entry.mPlayer as u32, entry.mUnitClass as i32);
         }
         fn media_clear(&mut self) {
             let manager = self.manager;
