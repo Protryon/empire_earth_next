@@ -336,13 +336,13 @@ fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
     let owner = world.register_unplaced_player(player);
     assert!(world.take_outputs().is_some());
     let add = DeferredAdd { tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
-    let mut batch = Batch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..Batch::default() };
+    let mut batch = EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() };
     for alert in [
         PlayerAlert::StopPing,
         PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
         PlayerAlert::Ping { x: 1, y: 2 },
     ] {
-        assert!(matches!(batch.advance(&mut world), Some(Boundary::Alert)));
+        assert!(matches!(batch.advance(&mut world), Some(EventBoundary(None))));
         assert_eq!(world.take_outputs().unwrap(), [Output::PlayerAlert(alert)]);
         assert!(world.player_by_handle(owner).unwrap().events.deferred.is_some());
     }
@@ -513,9 +513,15 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     };
     player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
     assert_eq!(counts(), (2, 0));
-    tick(&store, ally, 4999.0);
+    let tick = |elapsed| {
+        let mut batch = EventBatch::tick(ally, elapsed);
+        while let Some(boundary) = store.update(|w| batch.advance(w)) {
+            boundary.deliver(&store);
+        }
+    };
+    tick(4999.0);
     assert_eq!(counts(), (2, 0));
-    tick(&store, ally, 2.0);
+    tick(2.0);
     assert_eq!(counts(), (1, 0));
     clear(&store, ally, true).unwrap();
     assert_eq!(counts(), (1, 0));
