@@ -539,8 +539,8 @@ impl UuWorld for Session<'_> {
         crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
     }
     fn statistic(&mut self, container: u64, series: i32, amount: i32) {
-        crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series)
-            .raise(amount);
+        let stats = crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series);
+        self.0.update(|world| stats.raise_in(world, amount));
     }
     fn clear_resource_amount(&mut self, unit: u64) {
         self.0.update(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
