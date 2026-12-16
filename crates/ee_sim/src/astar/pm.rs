@@ -2201,3 +2201,7 @@ impl PathManager {
         (s, missing)
     }
 }
+
+#[cfg(test)]
+#[path = "pm_tests.rs"]
+pub(super) mod tests;
