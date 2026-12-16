@@ -278,8 +278,7 @@ pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 #[cfg(not(test))]
 impl UnitLoader for LoadUnits<'_> {
     fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-        use crate::units::player::PlayerHost;
-        crate::units::player::refs_of(self.0, player).map_or(0, |mut p| p.next_unit(previous))
+        super::player_units::next(self.0, player, previous)
     }
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
@@ -370,12 +369,39 @@ pub(super) fn town_needing_refresh(world: &mut crate::World, player: u64, index:
     None
 }
 
-/// `RefreshTownGroups`: each town without a patrol group gets one, the last first.
-pub fn refresh_town_groups<H: super::player_body::PlayerBodyHost>(h: &mut H, p: u64) {
-    let n = h.list_len(p, PlayerList::Towns);
-    for i in (0..n).rev() {
-        if let Some(town) = h.town_needing_refresh(p, i, false) {
-            h.town_refresh(town);
+/// Normal refresh skips computer players, but save repair must visit their
+/// towns too. Both use the initial length and reread each slot after callbacks.
+#[derive(Clone, Copy)]
+pub(super) enum TownRefresh {
+    Normal,
+    Repair { adopt: bool },
+}
+
+impl TownRefresh {
+    fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
+        if remaining.is_none() {
+            let pl = world.player_by_handle(player)?;
+            if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
+                return None;
+            }
+            *remaining = Some(pl.lists.as_deref().expect("live player for mLists")[PlayerList::Towns].len());
+        }
+        let adopt = matches!(self, Self::Repair { adopt: true });
+        let cursor = remaining.as_mut()?;
+        while *cursor != 0 {
+            *cursor -= 1;
+            if let Some(town) = town_needing_refresh(world, player, *cursor, adopt) {
+                return Some(town);
+            }
+        }
+        None
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+        let mut remaining = None;
+        while let Some(town) = owner.update(|world| self.next(world, player, &mut remaining)) {
+            super::player_native::refresh_town_in(owner, town);
         }
     }
 }

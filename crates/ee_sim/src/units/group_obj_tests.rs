@@ -1181,8 +1181,21 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn restore_town_techs(&mut self, _player: u64) {
         self.log.push("body restore_town_techs".to_owned());
     }
-    fn town_refresh(&mut self, town: u64) {
-        self.log.push(format!("body town_refresh {:#x} 0 0", town));
+    fn repair_town_patrols(&mut self, player: u64, adopt: bool) {
+        for index in (0..self.list_len(player, PlayerList::Towns)).rev() {
+            let town = self.list_at(player, PlayerList::Towns, index);
+            if town == 0 {
+                continue;
+            }
+            self.log.push(format!("body town_patrol {:#x} 0 0", town));
+            if self.answer("town_patrol") != 0 {
+                continue;
+            }
+            if adopt {
+                self.log.push(format!("adopt {town:#x}"));
+            }
+            self.log.push(format!("body town_refresh {:#x} 0 0", town));
+        }
     }
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media))
@@ -1227,20 +1240,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
-    }
-    fn town_needing_refresh(&mut self, player: u64, index: usize, adopt: bool) -> Option<u64> {
-        let town = self.list_at(player, PlayerList::Towns, index);
-        if town == 0 {
-            return None;
-        }
-        self.log.push(format!("body town_patrol {:#x} 0 0", town));
-        if self.answer("town_patrol") != 0 {
-            return None;
-        }
-        if adopt {
-            self.log.push(format!("adopt {town:#x}"));
-        }
-        Some(town)
     }
     fn pulse_unit(&mut self, unit: u64, sight: f32) {
         self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
