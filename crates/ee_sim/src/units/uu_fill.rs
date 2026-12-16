@@ -89,23 +89,43 @@ pub(super) fn ballistic_input(
     from: [f32; 3],
     to: [f32; 3],
 ) -> EeCombatBallisticIn {
-    let u = unit_in(w, unit);
-    let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
-    let upgrade = w.upgrade(stats);
-    let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.mProjectileClass?));
-    let high = class.is_some_and(|c| c.fields.mShootsHigh)
-        || (upgrade.is_some_and(|s| s.fields.mCanFireOverWalls)
-            && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8));
-    EeCombatBallisticIn {
-        from_x: from[0],
-        from_y: from[1],
-        from_z: from[2],
-        to_x: to[0],
-        to_y: to[1],
-        to_z: to[2],
-        speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
-        acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
-        high: i32::from(high),
+    ArcParameters::read(w, unit, stats).input(from, to)
+}
+
+/// Flight parameters and wall clearance come from the same shooter and upgrade.
+pub(super) struct ArcParameters {
+    speed: f32,
+    acceleration: f32,
+    high: bool,
+    pub(super) clears_walls: bool,
+}
+impl ArcParameters {
+    pub(super) fn read(w: &crate::World, unit: u64, stats: u64) -> Self {
+        let u = unit_in(w, unit);
+        let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
+        let upgrade = w.upgrade(stats);
+        let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.mProjectileClass?));
+        let high = class.is_some_and(|c| c.fields.mShootsHigh);
+        let over = upgrade.is_some_and(|s| s.fields.mCanFireOverWalls);
+        Self {
+            speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
+            acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
+            high: high || (over && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8)),
+            clears_walls: high || over,
+        }
+    }
+    pub(super) fn input(&self, from: [f32; 3], to: [f32; 3]) -> EeCombatBallisticIn {
+        EeCombatBallisticIn {
+            from_x: from[0],
+            from_y: from[1],
+            from_z: from[2],
+            to_x: to[0],
+            to_y: to[1],
+            to_z: to[2],
+            speed: self.speed,
+            acceleration: self.acceleration,
+            high: i32::from(self.high),
+        }
     }
 }
 
