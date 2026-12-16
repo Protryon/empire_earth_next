@@ -700,7 +700,7 @@ impl UcHost for Mock {
         false
     }
 
-    fn attach_effect(&mut self, unit: u64, _: crate::world::effects::Provider, effect: u64, keep: bool) {
+    fn attach_effect(&mut self, unit: u64, effect: u64, keep: bool) {
         self.notices.push(CreationEvent::Attach { unit, effect, keep });
     }
 

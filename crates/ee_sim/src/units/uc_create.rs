@@ -401,9 +401,9 @@ fn add_created<H: PlacementHost + ?Sized>(
     if h.class_profile(class).unit_type == UNIT_TYPE_AIRPORT {
         h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
     }
-    let (provider, profile) = h.attachment_profile(class);
+    let profile = h.class_profile(class);
     if profile.attached_effect != 0 {
-        h.attach_effect(unit, provider, profile.attached_effect, keep);
+        h.attach_effect(unit, profile.attached_effect, keep);
     }
 }
 
@@ -676,9 +676,9 @@ fn arm_shot<H: UcHost + ?Sized>(
     target: u64,
     location: [f32; 3],
 ) {
-    let (provider, profile) = h.attachment_profile(class);
+    let profile = h.class_profile(class);
     if profile.creation_effect != 0 {
-        h.attach_effect(shot, provider, profile.creation_effect, false);
+        h.attach_effect(shot, profile.creation_effect, false);
     }
     let complex = h.complex_handle(shot);
     h.edit_unit(complex, UnitEdit::Launcher(class));
@@ -885,9 +885,9 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
 pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.place_death_class(class, unit);
     if h.unit_type_id(unit) != UNIT_TYPE_CP_ICBM {
-        let (provider, profile) = h.attachment_profile(class);
+        let profile = h.class_profile(class);
         if profile.death_effect != 0 {
-            h.attach_effect(unit, provider, profile.death_effect, false);
+            h.attach_effect(unit, profile.death_effect, false);
         }
         let cue = h.death_sound(unit);
         let sound = cue.handle;
