@@ -89,6 +89,9 @@ impl PathLayout for TestLayout {
 }
 
 impl GroupRecords for World {
+    fn player_id(&self, player: u64) -> u32 {
+        (player >> 8) as u32
+    }
     fn fill_members(&self, _player: u64, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers {
         let members = (0..ids.len() as u32).filter(|&i| slot == 0 || ids[i as usize] % 2 == 1).collect();
         crate::units::ffi::SelectedMembers::unrecorded(members)
@@ -242,9 +245,6 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, _: &crate::world::game_hooks::SharedWorld, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn player_id(&mut self, player: u64) -> u32 {
-        (player >> 8) as u32
-    }
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
     }
@@ -263,7 +263,7 @@ impl GroupHost for World {
     fn delete_goal(&mut self, goal: u64) {
         self.log.push(format!("delete goal {goal:#x}"));
     }
-    fn goal_moves_together(&mut self, goal: u64) -> bool {
+    fn goal_moves_together(_: &crate::World, goal: u64) -> bool {
         goal == 0xaa
     }
     fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
@@ -286,6 +286,25 @@ impl PathWaits for World {
     fn await_path(&mut self, request_id: i64, group: G, key: i64) {
         self.log.push(format!("await {request_id} {group:p} {key}"));
     }
+}
+
+#[test]
+fn split_group_takes_the_parent_player_from_the_borrowed_world() {
+    let first = World::default();
+    let second = World::default();
+    let parent = |world: &mut crate::World, player| {
+        world.groups_mut().alloc(crate::world::group::Group { player, ..Default::default() }).to_raw()
+    };
+    let a = first.update_world(|w| parent(w, PLAYER));
+    let b = second.update_world(|w| parent(w, OTHER_PLAYER));
+    assert_eq!(a, b);
+    let split = first.update_world(|world| {
+        let split = new_split_group(world, a);
+        assert_eq!(player_of_in(world, split), PLAYER);
+        assert_ne!(split, a);
+        split
+    });
+    assert_eq!(second.inspect(|other, _| player_of_in(other, split)), 0);
 }
 
 #[test]
