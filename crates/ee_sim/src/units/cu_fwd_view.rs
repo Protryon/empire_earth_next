@@ -550,10 +550,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
             dm_body::get_doppelganger(world, tile, unit, id)?;
-            Some((u.rts.mTileX, u.rts.mTileY, owner.map_or(0, |p| p.handle())))
+            let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            dm_body::ShownTile::prepare(world, tile, owner.map_or(0, |p| p.handle()), origin)
         });
-        if let Some((x, y, owner)) = reveal {
-            dm_body::tile_shown(&mut manager, tile, i64::from(x), i64::from(y), owner);
+        if let Some(shown) = reveal {
+            shown.apply(&mut manager);
         }
         true
     }

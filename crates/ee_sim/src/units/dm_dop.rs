@@ -67,17 +67,28 @@ pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player:
     image.complex.is_some()
 }
 
-/// Preserve the target kind across reference callbacks.
-pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) -> bool {
-    let target = h.update(d, Links { player: Some(player), ..Default::default() });
-    let unit = h.read(|v| v.image(other).unit);
-    h.reference(unit);
-    let source = h.read(|v| v.image(other));
-    let image = h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
+/// Bind the viewer before retaining the source. Only the target's original
+/// kind survives that callback; both source links must be resolved again.
+pub(super) struct BeginCopy {
+    pub other: u64,
+    pub player: u64,
+}
+
+impl super::dop_records::RecordUpdate for BeginCopy {
+    type Output = (bool, u64);
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
+        (linked.complex.is_some(), world.image(self.other).unit)
     }
-    target.complex.is_some()
+}
+
+pub(super) struct CopyLinks(pub u64);
+impl super::dop_records::RecordUpdate for CopyLinks {
+    type Output = LinkedImage;
+    fn apply(self, world: &mut crate::World, target: u64) -> LinkedImage {
+        let source = world.image(self.0);
+        Links { unit: Some(source.unit), tile: Some(source.tile), player: None }.apply(world, target)
+    }
 }
 
 /// The saved unit ID is transferred even on a short read. Only the

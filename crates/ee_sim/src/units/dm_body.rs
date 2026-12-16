@@ -64,6 +64,7 @@ pub trait Records {
     fn player_at(&self, index: i64) -> u64;
     fn slot(&self, tile: u64, index: usize) -> Option<u64>;
     fn visibility(&self, tile: u64, player: i64) -> i64;
+    fn seen_by(&self, unit: u64, player: u64) -> bool;
     fn map_size(&self) -> i64;
     fn snapshot_units(&self, tile: u64) -> Vec<u64>;
     fn tile_at(&self, x: i32, y: i32) -> u64;
@@ -83,7 +84,7 @@ pub trait ImageManager: DmHost {
     fn create_image(&mut self, source: ImageSource) -> u64;
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool);
     fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool);
-    fn seen_by(&self, unit: u64, player: u64) -> bool;
+    fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool;
 }
 pub struct ImageSource {
     pub unit: u64,
@@ -156,8 +157,8 @@ fn lookup(view: &impl Records, tile: u64, unit: u64, player: Option<i64>) -> Opt
     None
 }
 
-pub fn has_doppelganger_of<H: DmHost + ?Sized>(h: &mut H, tile: u64, unit: u64, player: i64) -> bool {
-    tile != 0 && h.read(|v| get_doppelganger(v, tile, unit, player).is_some())
+pub fn has_doppelganger_of(view: &impl Records, tile: u64, unit: u64, player: i64) -> bool {
+    tile != 0 && get_doppelganger(view, tile, unit, player).is_some()
 }
 
 pub fn has_doppelganger(view: &impl Records, tile: u64, unit: u64) -> bool {
@@ -294,7 +295,7 @@ pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runway
 
 /// The tile's roster is fixed when visibility drops. Part links, scaling
 /// and existing images must be checked again after each image callback.
-pub(super) struct HiddenTile {
+pub struct HiddenTile {
     player: u64,
     viewer: Viewer,
     units: std::vec::IntoIter<u64>,
@@ -350,11 +351,21 @@ impl HiddenTile {
 
     pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
         loop {
-            add_doppelganger(h, self.part, self.player, self.viewer.current, self.airport);
-            if !h.read(|v| self.advance(v)) {
+            let image = create_marked(h, self.part, self.player, self.viewer.current, self.airport);
+            if !h.link_hidden(image, &mut self) {
                 break;
             }
         }
+    }
+}
+
+// The marker callback has finished. Link the footprint before looking
+// for the next part so a duplicate entry can see the new image.
+impl super::dop_records::RecordUpdate for &mut HiddenTile {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, image: u64) -> bool {
+        Footprint { origin: Origin::Unit(self.part), runways: self.airport, add: true }.apply(world, image);
+        self.advance(world)
     }
 }
 
@@ -394,12 +405,12 @@ fn next(v: &impl Records, unit: u64) -> u64 {
     }
 }
 
-fn add_doppelganger<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) {
+fn create_marked<H: ImageManager + ?Sized>(h: &mut H, unit: u64, player: u64, current: bool, wall: bool) -> u64 {
     let d = h.create_image(ImageSource { unit, player });
     if current {
         h.add_marker(d, unit, wall);
     }
-    h.change_tiles(d, Footprint { origin: Origin::Unit(unit), runways: wall, add: true });
+    d
 }
 
 /// No callbacks occur during the scan. Return the first part so that
@@ -429,46 +440,32 @@ fn hidden_carrier(v: &impl Records, unit: u64, player: u64) -> Option<u64> {
 }
 
 pub fn add_for_unseen_unit<H: ImageManager + ?Sized>(h: &mut H, unit: u64) {
-    let Some(source) = h.read(|v| {
-        let source = v.source(unit);
-        (source.tile != 0 && v.viewer(source.player).saves).then_some(source)
-    }) else {
-        return;
-    };
-    let player = source.player;
-    if h.seen_by(unit, player) {
-        return;
-    }
-    enum Unseen {
-        Remove(ShownTile),
-        Add { airport: bool, current: bool },
-    }
-    let Some(work) = h.read(|v| {
+    let Some((player, shown, airport, current)) = h.read(|v| {
         let info = v.source(unit);
-        if !((info.natural()
-            || v.land_building(unit)
-                && info.alive
-                && !info.cloakable
-                && (!v.foundation(info.complex) || info.player == player))
-            && info.scaled)
-        {
+        let player = info.player;
+        if info.tile == 0 {
             return None;
         }
-        Some(match ShownTile::prepare(v, source.tile, info.player, info.at) {
-            Some(shown) => Unseen::Remove(shown),
-            None => Unseen::Add { airport: info.kind == UNIT_TYPE_AIRPORT, current: v.viewer(player).current },
-        })
+        let viewer = v.viewer(player);
+        if !viewer.saves || v.seen_by(unit, player) {
+            return None;
+        }
+        // The viewer is the source owner, so its own foundations qualify.
+        if !info.scaled || !(info.natural() || v.land_building(unit) && info.alive && !info.cloakable) {
+            return None;
+        }
+        let shown = ShownTile::prepare(v, info.tile, player, info.at);
+        Some((player, shown, info.kind == UNIT_TYPE_AIRPORT, viewer.current))
     }) else {
         return;
     };
-    let (airport, current) = match work {
-        Unseen::Remove(shown) => {
-            shown.apply(h);
-            h.read(|v| (v.source(unit).kind == UNIT_TYPE_AIRPORT, v.viewer(player).current))
-        }
-        Unseen::Add { airport, current } => (airport, current),
+    let (airport, current) = if let Some(shown) = shown {
+        shown.remove(h, Some(ImageSource { unit, player })).expect("replacement after final removal")
+    } else {
+        (airport, current)
     };
-    add_doppelganger(h, unit, player, current, airport);
+    let image = create_marked(h, unit, player, current, airport);
+    h.change_tiles(image, Footprint { origin: Origin::Unit(unit), runways: airport, add: true });
 }
 
 /// The minimap removal of a doppelganger at (x, y).
@@ -513,7 +510,13 @@ impl ShownTile {
         false
     }
 
-    pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
+    pub(super) fn apply<H: ImageManager + ?Sized>(self, h: &mut H) {
+        let _ = self.remove(h, None);
+    }
+
+    // A disposal can change both the local player and the source class.
+    // Read them when the final slot check finds nothing left to remove.
+    fn remove<H: ImageManager + ?Sized>(mut self, h: &mut H, replacement: Option<ImageSource>) -> Option<(bool, bool)> {
         loop {
             let (tx, ty) = self.at;
             if self.current {
@@ -521,13 +524,23 @@ impl ShownTile {
             }
             tiles(h, self.image, tx, ty, self.wall, false);
             free(h, self.image);
-            if !h.read(|v| self.advance(v)) {
-                break;
+            let mut result = None;
+            if !h.read(|v| {
+                if self.advance(v) {
+                    return true;
+                }
+                result = replacement
+                    .as_ref()
+                    .map(|source| (v.source(source.unit).kind == UNIT_TYPE_AIRPORT, v.viewer(source.player).current));
+                false
+            }) {
+                return result;
             }
         }
     }
 }
 
+#[cfg(test)]
 pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
     if let Some(shown) = h.read(|v| ShownTile::prepare(v, tile, player, (x, y))) {
         shown.apply(h);
@@ -639,19 +652,8 @@ pub mod game {
             let _ = (image, at, wall);
         }
 
-        fn seen_by(&self, unit: u64, player: u64) -> bool {
-            #[cfg(not(test))]
-            {
-                crate::combat::cg_query::is_seen_by_for(self.owner, unit, player, true)
-            }
-            #[cfg(test)]
-            {
-                self.read(|w| {
-                    let source = w.source(unit);
-                    let viewer = w.viewer(player);
-                    source.tile != 0 && w.visibility(source.tile, viewer.id) > OUT_OF_SIGHT
-                })
-            }
+        fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool {
+            hidden.commit_in(self.owner, image)
         }
     }
 
