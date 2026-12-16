@@ -81,7 +81,8 @@ pub trait BuildingActions: UcbRust + TickHost {
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
     fn return_to_base(&mut self, unit: u64, cargo: u64);
     fn regenerate_power(&mut self, class: u64, unit: u64);
-    fn update_healing(&mut self, class: u64, unit: u64);
+    /// Returns whether regeneration should run after any healing work.
+    fn update_healing(&mut self, class: u64, unit: u64) -> bool;
 }
 
 pub trait UcbRust {
@@ -115,7 +116,6 @@ pub trait UcbRust {
     fn disabled(&mut self, unit: u64) -> bool;
     fn moving(&mut self, unit: u64) -> bool;
     fn turn_turrets(&mut self, unit: u64);
-    fn regenerates(&mut self, unit: u64) -> bool;
     fn converting(&mut self, unit: u64) -> bool;
     fn end_conversion(&mut self, class: u64, unit: u64);
 
@@ -649,8 +649,7 @@ pub fn priest_update<H: BuildingActions + ?Sized>(h: &mut H, class: u64, unit: u
     h.advance_camouflage(class, unit);
     let attack = crate::units::uc_anim::animate(h, class, unit);
     crate::units::uc_body::refresh_sound(h, class, unit);
-    h.update_healing(class, unit);
-    if h.regenerates(unit) {
+    if h.update_healing(class, unit) {
         crate::units::uc_anim::regenerate(h, class, unit);
     }
     h.regenerate_power(class, unit);
@@ -904,19 +903,31 @@ pub(crate) mod game {
         fn regenerate_power(&mut self, class: u64, unit: u64) {
             crate::units::cls_status_host::ee_units_st_power_in(self.records.owner, class, unit);
         }
-        fn update_healing(&mut self, class: u64, unit: u64) {
-            let call = self.records.owner.update(|world| {
-                let medic = crate::world::ClassView::from_world_handle(world, class)?.unit_class().fields.mIsMedic;
-                if !medic {
-                    return None;
+        fn update_healing(&mut self, class: u64, unit: u64) -> bool {
+            use crate::units::eu_more::UnitRecords;
+            use std::ops::ControlFlow;
+            let query = crate::units::unit_queries::UnitQueries { class, unit };
+            let regenerates =
+                |world: &crate::World| query.resolve(world).stats().is_some_and(|stats| stats.mRegeneration > 0);
+            let work = self.records.records(|world| {
+                if crate::world::ClassView::from_world_handle(world, class)
+                    .is_some_and(|c| c.unit_class().fields.mIsMedic)
+                {
+                    ucp_people::game::heal_search(world, unit);
+                    let goal = query.resolve(world).current_goal();
+                    if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit) {
+                        return ControlFlow::Continue(goal.prepare(crate::units::rust_goal::GoalAction::Work));
+                    }
                 }
-                ucp_people::game::heal_search(world, unit);
-                let goal = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world).current_goal();
-                goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalHealUnit)
-                    .then(|| goal.prepare(crate::units::rust_goal::GoalAction::Work))
+                ControlFlow::Break(regenerates(world))
             });
-            if let Some(call) = call {
-                call.invoke_in(self.records.owner, (unit, 0));
+            match work {
+                ControlFlow::Continue(call) => {
+                    call.invoke_in(self.records.owner, (unit, 0));
+                    // Work can replace the priest's stats.
+                    self.map_records(regenerates)
+                }
+                ControlFlow::Break(ready) => ready,
             }
         }
     }
@@ -993,13 +1004,6 @@ pub(crate) mod game {
         }
         fn turn_turrets(&mut self, unit: u64) {
             self.update_turrets(unit);
-        }
-
-        fn regenerates(&mut self, unit: u64) -> bool {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |target| {
-                    target.stats().is_some_and(|stats| stats.mRegeneration > 0)
-                })
         }
 
         fn converting(&mut self, unit: u64) -> bool {
