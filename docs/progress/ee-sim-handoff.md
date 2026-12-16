@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 86, 2026-12-16. Code checkpoint `e18f140c76`. Fetch `origin/rust`
+Round 87, 2026-12-16. Code checkpoint `d86d3dc4f3`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -88,6 +88,7 @@ removed from the count before measuring round 65.
 | 84 (`4bf8017762`) | 0 | 0 | 0 | 0 | 0 |
 | 85 (`671c5c3629`) | 0 | 0 | 0 | 0 | 0 |
 | 86 (`e18f140c76`) | 0 | 0 | 0 | 0 | 0 |
+| 87 (`d86d3dc4f3`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -476,6 +477,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 84 | 954 | 423 | 1,377 | 1,612 |
 | 85 | 876 | 417 | 1,293 | 1,610 |
 | 86 | 799 | 404 | 1,203 | 1,603 |
+| 87 | 719 | 386 | 1,105 | 1,592 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -591,6 +593,22 @@ a single map view, and contact and cargo decisions resolve the participants
 together. Player capacity updates visit the matching roster in one edit.
 Attack and healing decisions borrow goal state before delivering effects.
 
+## Round 87
+
+The compiler found 98 fewer direct sites on `53449c3cd4`. The last
+change set the object kind in a citizen test fixture. Keep these phase
+boundaries when moving their callers.
+
+* Retire each goal generation before relinking its queue. Recheck the
+  current slot after any destructor. Airport controllers retain their
+  own generation while releasing aircraft and re-read the roster on
+  advance.
+* Group orders resolve the selected unit, player and current group
+  together. Unit updates refresh after depletion and credit callbacks.
+* Scenario placement, research, computer player construction and AI
+  hunting resolve actors in the issuing World. Contagion commits
+  membership changes after effects, preserving capture and draw order.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -651,6 +669,15 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 87 evidence.** Linux release, full Rust gate (8,796 passed,
+seven ignored), 25 isolation and replay tests, Windows x64 cross-target
+Clippy, unsafe ratchet, globals scan and WON coverage passed. Live tour,
+two-AI and LAN passed. The 9,358-line editor comparison, all 28 scenarios
+and the 686-tick reload matched. Units, scenario, effects, oracle and
+groups on seed 2 matched 221 golden digests and all 106 additional round
+80 digests. The final test fixture correction passed the full gate. It
+did not change the release binary.
 
 **Round 86 evidence.** The Linux release, 3,891 simulation and isolation
 tests (one ignored), Linux simulation Clippy, Windows x64 cross-target
