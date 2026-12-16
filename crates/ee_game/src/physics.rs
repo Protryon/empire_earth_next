@@ -238,10 +238,12 @@ mod answers {
             // gCommunications->ProcessLocalUserInput(message, slot)
             O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
             // SERVER->LogResponse(message)
-            O::LogResponse => i64::from(ee_net::net::ffi_server::sv_log_response(gc::net::global().server, p)),
+            O::LogResponse => i64::from(gc::net::global().server.map_or(0, |s| s.log_response(p))),
             // SERVER->PauseGame()
             O::PauseGame => {
-                ee_net::net::ffi_server::sv_pause_game(gc::net::global().server, true);
+                if let Some(s) = gc::net::global().server {
+                    s.pause_game(true);
+                }
                 0
             }
             // unit->mTileNode->mNext
@@ -427,7 +429,9 @@ fn send_auto_save(name: &[u8]) {
         V::string(name),
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-    ee_net::net::ffi_server::sv_send_to_all_and_wait(net.server, record, 15000, 12);
+    if let Some(s) = net.server {
+        s.send_to_all_and_wait(record, 15000, 12);
+    }
 }
 
 /// `gGamePreferences.mSettings`' plain members.
@@ -1285,12 +1289,9 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    ee_net::net::ffi_server::sv_log_checksum_response(
-                        gc::net::global().server,
-                        tick as u32,
-                        checksum as u32,
-                        frame.current_slot(),
-                    );
+                    if let Some(s) = gc::net::global().server {
+                        s.log_checksum_response(tick as u32, checksum as u32, frame.current_slot());
+                    }
                     crate::lle::nemsg::release(response);
                 }
             }
@@ -1440,7 +1441,7 @@ fn update_timing(p: P) {
 
 /// Only the host knows the server role, current player and message queue.
 fn update_civ_timer(step: &PhysicsTick<'_>, view: WorldView<'_>) {
-    let server = gc::net::present() && gc::net::global().server != 0;
+    let server = gc::net::present() && gc::net::global().is_server();
     let can_buy = can_buy_civilization();
     let needs_choice = can_buy
         && view.current_player().is_some_and(|player| !player.player().saved.mCivilizationChosen && !player.observer());

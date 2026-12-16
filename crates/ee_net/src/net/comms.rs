@@ -1,8 +1,8 @@
 //! NESynchronousCommunications' state (the base class of the lock-step server and client): the last tick received,
 //! the player number, the communications ticks the physics processed, the physics' two averages, the human players,
-//! the paused and multiplayer flags. The C++ base class holds one (`EeNetComms`, created by its constructor) and
-//! forwards its accessors; the Rust server and client share it and read and write the fields directly (round 4 and
-//! before, they asked the C++ through their hosts).
+//! the paused and multiplayer flags. The game's communications object holds one (a `CommsId`, created by its
+//! constructor) and forwards its accessors; the Rust server and client share it and read and write the fields
+//! directly (round 4 and before, they asked the C++ through their hosts).
 //!
 //! Every field is an atomic: the original's were plain fields read and written by the game's threads, the server's
 //! and client's threads and the physics (mNumberOfCTsProcessedInPhysics was `volatile`, its increment load, add,

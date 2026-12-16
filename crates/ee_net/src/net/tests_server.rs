@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::net::ffi::EeNetMmOp;
+use crate::net::msgmgr::{File, BLOCK};
 use crate::net::qhost::*;
 use crate::net::server::*;
 
@@ -227,6 +227,107 @@ fn mtok(m: Msg) -> String {
     format!("m{m}")
 }
 
+/// The message manager's calls out as the record numbers them (the old host op codes)
+mod mm_op {
+    pub const MSG_REFERENCE: u32 = 0;
+    pub const MSG_DEREFERENCE: u32 = 1;
+    pub const MSG_TYPE: u32 = 2;
+    pub const MSG_IS_RESPONSE: u32 = 3;
+    pub const MSG_SLOT: u32 = 4;
+    pub const MSG_SEND_TO: u32 = 5;
+    pub const MSG_TICK: u32 = 6;
+    pub const NEW_RESPONSE: u32 = 7;
+    pub const PROCESS_SYSTEM_MESSAGE: u32 = 12;
+    pub const RESET_CLIENT_CONNECTION: u32 = 17;
+    pub const XFER_STATUS: u32 = 18;
+    pub const XFER_SEND: u32 = 19;
+    pub const FILE_CLONE: u32 = 20;
+    pub const FILE_FREE: u32 = 21;
+    pub const FILE_IS_OPEN: u32 = 22;
+    pub const FILE_OPEN: u32 = 23;
+    pub const FILE_CLOSE: u32 = 24;
+    pub const FILE_LENGTH: u32 = 25;
+    pub const FILE_READ: u32 = 26;
+    pub const FILE_NAME: u32 = 27;
+}
+
+impl Replay {
+    fn mm_msg(&self, o: u32, m: Msg) -> i64 {
+        self.num(format!("x{o} {}", mtok(m)))
+    }
+    fn mm_file(&self, o: u32, f: File) -> i64 {
+        self.num(format!("x{o} f{f}"))
+    }
+}
+
+impl ManagerHost for Replay {
+    fn msg_reference(&self, m: Msg) {
+        self.mm_msg(mm_op::MSG_REFERENCE, m);
+    }
+    fn msg_dereference(&self, m: Msg) {
+        self.mm_msg(mm_op::MSG_DEREFERENCE, m);
+    }
+    fn msg_type(&self, m: Msg) -> u8 {
+        self.mm_msg(mm_op::MSG_TYPE, m) as u8
+    }
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+        self.num(format!("x{} {} {}", mm_op::MSG_IS_RESPONSE, mtok(sent), mtok(resp))) != 0
+    }
+    fn msg_slot(&self, m: Msg) -> u8 {
+        self.mm_msg(mm_op::MSG_SLOT, m) as u8
+    }
+    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+        self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))) as u32
+    }
+    fn msg_tick(&self, m: Msg) -> u32 {
+        self.mm_msg(mm_op::MSG_TICK, m) as u32
+    }
+    fn new_response(&self, kind: u8, m: Msg) -> Msg {
+        id(&self.op(format!("x{} {kind} {}", mm_op::NEW_RESPONSE, mtok(m))))
+    }
+    fn process_system_message(&self, m: Msg) {
+        self.mm_msg(mm_op::PROCESS_SYSTEM_MESSAGE, m);
+    }
+    fn reset_client_connection(&self, slot: u8) {
+        self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
+    }
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
+        self.num(format!("x{} {slot} {percent} {id} {status}", mm_op::XFER_STATUS));
+    }
+    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        self.num(format!("x{} {slot} {status} {}", mm_op::XFER_SEND, hex(data))) != 0
+    }
+    fn file_clone(&self, spec: usize) -> File {
+        id(&self.op(format!("x{} f{spec}", mm_op::FILE_CLONE)))
+    }
+    fn file_free(&self, f: File) {
+        self.mm_file(mm_op::FILE_FREE, f);
+    }
+    fn file_is_open(&self, f: File) -> bool {
+        self.mm_file(mm_op::FILE_IS_OPEN, f) != 0
+    }
+    fn file_open(&self, f: File) -> bool {
+        self.mm_file(mm_op::FILE_OPEN, f) != 0
+    }
+    fn file_close(&self, f: File) {
+        self.mm_file(mm_op::FILE_CLOSE, f);
+    }
+    fn file_length(&self, f: File) -> u32 {
+        self.mm_file(mm_op::FILE_LENGTH, f) as u32
+    }
+    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
+        let ans = self.op(format!("x{} f{f}", mm_op::FILE_READ));
+        let (r, bytes) = ans.split_once(' ').unwrap();
+        let bytes = unhex(bytes);
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        let r: i64 = r.parse().unwrap();
+        (r >= 0).then_some(r as u32)
+    }
+    fn file_name(&self, f: File) -> Vec<u8> {
+        self.op(format!("x{} f{f}", mm_op::FILE_NAME)).into_bytes()
+    }
+}
+
 impl ServerHost for Replay {
     fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
@@ -241,46 +342,8 @@ impl ServerHost for Replay {
     fn sim_mode(&self) -> bool {
         self.num("s3".into()) != 0
     }
-    fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        let o = op as u32;
-        match op {
-            EeNetMmOp::MsgReference
-            | EeNetMmOp::MsgDereference
-            | EeNetMmOp::MsgType
-            | EeNetMmOp::MsgSlot
-            | EeNetMmOp::MsgTick
-            | EeNetMmOp::ProcessSystemMessage => self.num(format!("x{o} {}", mtok(a))) as isize,
-            EeNetMmOp::MsgIsResponse => self.num(format!("x{o} {} {}", mtok(a), mtok(b))) as isize,
-            EeNetMmOp::MsgSendTo => self.num(format!("x{o} {a} {}", mtok(b))) as isize,
-            EeNetMmOp::NewResponse => id(&self.op(format!("x{o} {a} {}", mtok(b)))) as isize,
-            EeNetMmOp::LastTick | EeNetMmOp::CtsProcessed | EeNetMmOp::AvgPhysics => self.num(format!("x{o}")) as isize,
-            EeNetMmOp::SetLastTick | EeNetMmOp::ResetClientConnection => self.num(format!("x{o} {a}")) as isize,
-            EeNetMmOp::XferStatus => self.num(format!("x{o} {a} {b} {c} {d}")) as isize,
-            EeNetMmOp::FileClone => id(&self.op(format!("x{o} f{a}"))) as isize,
-            EeNetMmOp::FileFree
-            | EeNetMmOp::FileIsOpen
-            | EeNetMmOp::FileOpen
-            | EeNetMmOp::FileClose
-            | EeNetMmOp::FileLength => self.num(format!("x{o} f{a}")) as isize,
-            _ => self.fail(format!("mm op {o} is the server's own")),
-        }
-    }
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        let o = EeNetMmOp::XferSend as u32;
-        self.num(format!("x{o} {slot} {status} {}", hex(data))) != 0
-    }
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
-        let o = EeNetMmOp::FileRead as u32;
-        let ans = self.op(format!("x{o} f{f}"));
-        let (r, bytes) = ans.split_once(' ').unwrap();
-        let bytes = unhex(bytes);
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        let r: i64 = r.parse().unwrap();
-        (r >= 0).then_some(r as u32)
-    }
-    fn mm_file_name(&self, f: usize) -> Vec<u8> {
-        let o = EeNetMmOp::FileName as u32;
-        self.op(format!("x{o} f{f}")).into_bytes()
+    fn manager(&self) -> &dyn ManagerHost {
+        self
     }
     fn protocol_count(&self) -> u32 {
         self.num("s6".into()) as u32

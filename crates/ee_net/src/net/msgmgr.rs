@@ -32,7 +32,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 pub const SLOT_NONE: u8 = 0xff;
 pub const NONE32: u32 = 0xffff_ffff;
 const RING: usize = 50;
-const BLOCK: usize = 0x400;
+pub const BLOCK: usize = 0x400;
 
 pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
 pub const MSG_PAUSE_GAME: u8 = 0x33;

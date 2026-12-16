@@ -519,7 +519,9 @@ fn load_or_save_game(m: P) {
             &[super::mrecord::EeGamecppMrValue::integer(get_i32(m, 3) as i64)],
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
-        ee_net::net::ffi_server::sv_log_response(super::net::global().server, response);
+        if let Some(s) = super::net::global().server {
+            s.log_response(response);
+        }
     } else {
         crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
         res(&format, IDS_SAVING_GAME_AS);
@@ -868,10 +870,12 @@ pub fn msg_world_act(
             // slow or normal playback
             md::graphics_post_flag_5b(slow);
             md::physics_set_slow_playback(slow);
-            if super::net::global().is_client() && slow {
-                ee_net::net::ffi_client::cl_set_slow_playback(super::net::global().client);
-            } else if super::net::global().is_client() {
-                ee_net::net::ffi_client::cl_set_normal_playback(super::net::global().client);
+            if let Some(client) = super::net::global().client {
+                if slow {
+                    client.set_slow_playback();
+                } else {
+                    client.set_normal_playback();
+                }
             }
         }
         WorldCommand::OptionsLock { lock } => {
@@ -926,15 +930,18 @@ pub fn msg_world_act(
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         WorldCommand::ClearSendToSlots => {
-            ee_net::net::ffi_server::sv_clear_send_to_slot_array(super::net::global().server);
+            if let Some(s) = super::net::global().server {
+                s.clear_send_to_slot_array();
+            }
         }
         WorldCommand::LoadResponses { count } => {
             with_host_tail(|t| t.mNumLoadResponses = count);
         }
         WorldCommand::SendToSlot { player, index } => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(index as u8) as i64;
-            let server = super::net::global().server;
-            ee_net::net::ffi_server::sv_set_send_to_slot_for_player(server, player as u8, to as u8);
+            if let Some(server) = super::net::global().server {
+                server.set_send_to_slot_for_player(player as u8, to as u8);
+            }
         }
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere

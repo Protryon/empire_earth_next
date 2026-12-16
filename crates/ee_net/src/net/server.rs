@@ -18,15 +18,13 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use crate::net::ffi::EeNetMmOp;
-use crate::net::msgmgr::MsgMgr;
+use crate::net::msgmgr::{File, Host as ManagerCalls, MsgMgr, BLOCK};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use crate::net::rlock::RLock;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
 
 pub use crate::net::comms::Comms;
-pub use crate::net::ffi::{MmCall, MmVia};
 pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 pub use crate::net::ffi_server::{
     EeNetSvEvent as SvEvent, EeNetSvGet as SvGet, EeNetSvMsgFlag as MsgFlag, EeNetSvSet as SvSet,
@@ -116,9 +114,8 @@ pub trait ServerHost: QHost {
     }
     /// `gPlatSimMode` (TEST ONLY: the headless simulation's physics thread sends the ticks)
     fn sim_mode(&self) -> bool;
-    /// the message manager's calls out that reach the C++ (the messages, the protocol server, the base class, the
-    /// game, the files): NESynchronousServer::MessageManagerHost's op
-    fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+    /// The message manager's calls out that leave the server (NESynchronousServer::MessageManagerHost's)
+    fn manager(&self) -> &dyn ManagerHost;
 
     /// `NEProtocol::GetCount()`
     fn protocol_count(&self) -> u32;
@@ -160,10 +157,6 @@ pub trait ServerHost: QHost {
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8>;
     /// Optional cleanup hook after broadcasting an exported message (used by golden replay tests).
     fn bytes_free(&self) {}
-    /// `NEMessageManager` xfer send with raw block slice
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32>;
-    fn mm_file_name(&self, f: usize) -> Vec<u8>;
 
     // the C++ class's virtual members (the game's EEServer)
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
@@ -186,6 +179,44 @@ pub trait ServerHost: QHost {
     }
 }
 
+/// The message manager's calls out that leave the server (`msgmgr::Host` but the server's own fields, which
+/// [`Back`] answers): the messages, the protocol server, the game and the transfer files.
+pub trait ManagerHost {
+    fn msg_reference(&self, m: Msg);
+    fn msg_dereference(&self, m: Msg);
+    fn msg_type(&self, m: Msg) -> u8;
+    /// `sent->IsResponse(resp)`
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool;
+    /// `GetOriginatingSlot()`
+    fn msg_slot(&self, m: Msg) -> u8;
+    /// The message exported and sent to `slot` by the protocol server's `SendTo`: its result
+    fn msg_send_to(&self, slot: u8, m: Msg) -> u32;
+    /// `GetCurrentCommunicationsTick()`
+    fn msg_tick(&self, m: Msg) -> u32;
+    /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
+    fn new_response(&self, kind: u8, m: Msg) -> Msg;
+    /// `ProcessSystemMessage(m)`
+    fn process_system_message(&self, m: Msg);
+    /// `ResetClientConnection(slot)`
+    fn reset_client_connection(&self, slot: u8);
+    /// `HandleXferStatus(slot, percent, id, status)`
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
+    /// An `NEMXferMessage` sent to `slot`: whether it went
+    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
+    /// A copy of the transfer's `FSFileSpec`
+    fn file_clone(&self, spec: usize) -> File;
+    fn file_free(&self, f: File);
+    fn file_is_open(&self, f: File) -> bool;
+    /// `Open(kFileAccessRead) == kErrorOK`
+    fn file_open(&self, f: File) -> bool;
+    fn file_close(&self, f: File);
+    fn file_length(&self, f: File) -> u32;
+    /// One block read: its size, `None` when the read failed
+    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32>;
+    /// The file's name (at most 512 bytes)
+    fn file_name(&self, f: File) -> Vec<u8>;
+}
+
 /// A weak pointer back to the server for the objects it owns (it frees them first)
 pub struct Back<H: ServerHost + 'static> {
     srv: Weak<Server<H>>,
@@ -197,44 +228,98 @@ impl<H: ServerHost> Back<H> {
     }
 }
 
-/// The message manager's calls out: the server's fields here, the rest the C++ host's
-impl<H: ServerHost> MmCall for Back<H> {
-    fn mm_call(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
+/// The message manager's calls out: the server's fields here, the rest the host's [`ManagerHost`]
+impl<H: ServerHost> ManagerCalls for Back<H> {
+    fn msg_reference(&self, m: Msg) {
+        self.s().host.manager().msg_reference(m)
+    }
+    fn msg_dereference(&self, m: Msg) {
+        self.s().host.manager().msg_dereference(m)
+    }
+    fn msg_type(&self, m: Msg) -> u8 {
+        self.s().host.manager().msg_type(m)
+    }
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+        self.s().host.manager().msg_is_response(sent, resp)
+    }
+    fn msg_slot(&self, m: Msg) -> u8 {
+        self.s().host.manager().msg_slot(m)
+    }
+    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+        self.s().host.manager().msg_send_to(slot, m)
+    }
+    fn msg_tick(&self, m: Msg) -> u32 {
+        self.s().host.manager().msg_tick(m)
+    }
+    fn new_response(&self, kind: u8, m: Msg) -> Msg {
+        self.s().host.manager().new_response(kind, m)
+    }
+    // the base class's fields
+    fn last_tick(&self) -> i32 {
+        self.s().comms.last_tick_received()
+    }
+    fn set_last_tick(&self, tick: u32) {
+        self.s().comms.set(BaseField::LastTickReceived, tick);
+    }
+    fn cts_processed(&self) -> u32 {
+        self.s().comms.get(BaseField::CtsProcessed)
+    }
+    fn avg_physics(&self) -> u32 {
+        self.s().comms.get(BaseField::AveragePhysicsUpdateTime)
+    }
+    fn process_system_message(&self, m: Msg) {
+        self.s().host.manager().process_system_message(m)
+    }
+    fn force_ct(&self) {
         let s = self.s();
-        match op {
-            EeNetMmOp::ForceCt => {
-                s.host.event_set(s.ev(EV_SEND_FORCE_CT));
-                0
-            }
-            EeNetMmOp::LastCtMessageId => s.last_ct_message_id.load(SeqCst) as isize,
-            EeNetMmOp::StartSendToAllAndWait => {
-                s.s2aw_number.store(a as u32, SeqCst);
-                s.s2aw_type.store(b as u8, SeqCst);
-                s.s2aw_timeout.store(c as u32, SeqCst);
-                s.s2aw_retries.store(d as u32, SeqCst);
-                s.host.event_set(s.ev(EV_WAIT_FOR_RESPONSE));
-                0
-            }
-            EeNetMmOp::Time => s.host.real_time() as isize,
-            // the base class's fields
-            EeNetMmOp::LastTick => s.comms.last_tick_received() as isize,
-            EeNetMmOp::SetLastTick => {
-                s.comms.set(BaseField::LastTickReceived, a as u32);
-                0
-            }
-            EeNetMmOp::CtsProcessed => s.comms.get(BaseField::CtsProcessed) as isize,
-            EeNetMmOp::AvgPhysics => s.comms.get(BaseField::AveragePhysicsUpdateTime) as isize,
-            _ => s.host.mm(op, a, b, c, d),
-        }
+        s.host.event_set(s.ev(EV_SEND_FORCE_CT));
     }
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        self.s().host.mm_xfer_send(slot, status, data)
+    fn last_ct_message_id(&self) -> u32 {
+        self.s().last_ct_message_id.load(SeqCst)
     }
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
-        self.s().host.mm_file_read(f, buf)
+    fn start_send_to_all_and_wait(&self, number: u32, kind: u8, timeout: u32, retries: u32) {
+        let s = self.s();
+        s.s2aw_number.store(number, SeqCst);
+        s.s2aw_type.store(kind, SeqCst);
+        s.s2aw_timeout.store(timeout, SeqCst);
+        s.s2aw_retries.store(retries, SeqCst);
+        s.host.event_set(s.ev(EV_WAIT_FOR_RESPONSE));
     }
-    fn mm_file_name(&self, f: usize) -> Vec<u8> {
-        self.s().host.mm_file_name(f)
+    fn time(&self) -> u32 {
+        self.s().host.real_time()
+    }
+    fn reset_client_connection(&self, slot: u8) {
+        self.s().host.manager().reset_client_connection(slot)
+    }
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
+        self.s().host.manager().xfer_status(slot, percent, id, status)
+    }
+    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        self.s().host.manager().xfer_send(slot, status, data)
+    }
+    fn file_clone(&self, spec: usize) -> File {
+        self.s().host.manager().file_clone(spec)
+    }
+    fn file_free(&self, f: File) {
+        self.s().host.manager().file_free(f)
+    }
+    fn file_is_open(&self, f: File) -> bool {
+        self.s().host.manager().file_is_open(f)
+    }
+    fn file_open(&self, f: File) -> bool {
+        self.s().host.manager().file_open(f)
+    }
+    fn file_close(&self, f: File) {
+        self.s().host.manager().file_close(f)
+    }
+    fn file_length(&self, f: File) -> u32 {
+        self.s().host.manager().file_length(f)
+    }
+    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
+        self.s().host.manager().file_read(f, buf)
+    }
+    fn file_name(&self, f: File) -> Vec<u8> {
+        self.s().host.manager().file_name(f)
     }
 }
 
@@ -573,7 +658,7 @@ pub struct Server<H: ServerHost + 'static> {
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
     self_handle: AtomicUsize,
-    mm: OnceLock<MsgMgr<MmVia<Back<H>>>>,
+    mm: OnceLock<MsgMgr<Back<H>>>,
     tune: OnceLock<Tune<Back<H>>>,
     rec: OnceLock<RecPlay<Back<H>>>,
     /// mChecksumResponses and mOOSSlots under mChecksumResponsesLock
@@ -693,7 +778,7 @@ impl<H: ServerHost> Server<H> {
         s.verify(r == ERROR_OK, 140);
         s.verify((a.max_players as u32) < 0xff + 1, 149);
         let me = Arc::downgrade(&s);
-        let mm = MsgMgr::new(MmVia(Back { srv: me.clone() }));
+        let mm = MsgMgr::new(Back { srv: me.clone() });
         let _ = s.mm.set(mm);
         s.mm().register_slot(SLOT_SERVER);
         s.application_start_time.store(s.host.real_time(), SeqCst);
@@ -749,7 +834,7 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    pub fn mm(&self) -> &MsgMgr<MmVia<Back<H>>> {
+    pub fn mm(&self) -> &MsgMgr<Back<H>> {
         self.mm.get().unwrap()
     }
     pub fn tune(&self) -> &Tune<Back<H>> {
@@ -1722,7 +1807,8 @@ mod owned_message_tests {
                 RELEASES.fetch_add(1, SeqCst);
             })
         };
-        crate::net::ffi_server::enqueue_owned(0, message(), 15000, 12);
+        let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
+        closed.enqueue_owned(message(), 15000, 12);
         assert_eq!(RELEASES.load(SeqCst), 1);
         drop(QueuedMessage::Owned(message()));
         assert_eq!(RELEASES.load(SeqCst), 2);

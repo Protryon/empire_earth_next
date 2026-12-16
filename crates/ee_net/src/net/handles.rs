@@ -1,0 +1,58 @@
+//! The tables behind the communications, server and client handles ([`CommsId`](crate::net::ffi_comms::CommsId),
+//! [`ServerId`](crate::net::ffi_server::ServerId), [`ClientId`](crate::net::ffi_client::ClientId)): a handle is its
+//! entry's 1-based position and is never given out again, so a stale handle finds nothing rather than a later
+//! object.
+
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Live objects by handle; a freed entry stays `None`.
+pub(crate) struct Table<T>(Mutex<Vec<Option<Arc<T>>>>);
+
+impl<T> Table<T> {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Option<Arc<T>>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A new entry at the end: its handle.
+    pub(crate) fn insert(&self, object: Arc<T>) -> NonZeroUsize {
+        let mut entries = self.lock();
+        entries.push(Some(object));
+        NonZeroUsize::new(entries.len()).expect("a pushed entry has a 1-based position")
+    }
+
+    /// The live object of a handle.
+    pub(crate) fn get(&self, handle: NonZeroUsize) -> Option<Arc<T>> {
+        self.lock().get(handle.get() - 1).and_then(Clone::clone)
+    }
+
+    /// The object taken out; its handle finds nothing from now on.
+    pub(crate) fn take(&self, handle: NonZeroUsize) -> Option<Arc<T>> {
+        self.lock().get_mut(handle.get() - 1).and_then(Option::take)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handles_are_never_reused() {
+        let table = Table::new();
+        let first = table.insert(Arc::new(1));
+        let second = table.insert(Arc::new(2));
+        assert_eq!((first.get(), second.get()), (1, 2));
+        assert_eq!(table.take(first).as_deref(), Some(&1));
+        assert!(table.get(first).is_none());
+        assert!(table.take(first).is_none());
+        let third = table.insert(Arc::new(3));
+        assert_eq!(third.get(), 3);
+        assert!(table.get(first).is_none());
+        assert_eq!(table.get(second).as_deref(), Some(&2));
+        assert!(table.get(NonZeroUsize::new(9).unwrap()).is_none());
+    }
+}
