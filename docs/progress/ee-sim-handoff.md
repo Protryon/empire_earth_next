@@ -92,6 +92,10 @@ test separately without enabling `test-world`.
    the owner mandatory at the operation boundary, then remove the
    no-owner entry points. Check the remaining optional attack and
    path reachability calls in `combat/world.rs` and `units/rust_goal.rs`.
+   Also follow `units/pm_host.rs::trample` into `combat/cg_query.rs`.
+   The caller has `self.owner`, but `cgq_compute_damage` constructs
+   `game::Game::default()`. Such callers evade the registry count.
+   Pass the owner through and test equal unit IDs in different worlds.
 2. Follow `astar/world_view.rs` into continent queries, load and save,
    and search callbacks. Bind views to the active session for the duration
    of each operation. Keep path request order and deferred fixup order.
