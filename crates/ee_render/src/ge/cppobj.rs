@@ -194,8 +194,7 @@ impl SurfaceShell {
 
     /// `GetAllocatedSize()`.
     pub fn allocated_size(self) -> u32 {
-        // SAFETY: the live Rust surface (`from_handle`'s contract)
-        unsafe { crate::dx7::surfobj::EeDx7Surface::allocated_size(self.surface_ptr()) }
+        self.surface().size_in_bytes()
     }
 
     /// `CopyTo(target, source, destination)` without transparency, through the game's GX.
@@ -207,18 +206,10 @@ impl SurfaceShell {
         destination: ee_base::math::types::GeRectangle,
     ) -> i32 {
         use crate::dx7::gx::{RawGx, RawHost};
-        // SAFETY: both shells live (`from_handle`'s contract); the plug-in reaches the target by its shell
-        unsafe {
-            crate::dx7::surfobj::EeDx7Surface::copy_to(
-                self.surface_ptr(),
-                &mut RawGx,
-                &mut RawHost,
-                target.0.as_ptr().cast(),
-                source,
-                destination,
-                false,
-            )
-        }
+        use crate::dx7::surfobj::EeDx7Surface;
+        let from: &EeDx7Surface = self.surface();
+        let to: &EeDx7Surface = if target == self { from } else { target.surface() };
+        from.blit_to(&mut RawGx, &mut RawHost, to, source, destination, false)
     }
 
     /// `CopyWithFilter(target, source, destination)`, through the game's GX.
@@ -230,17 +221,8 @@ impl SurfaceShell {
         destination: ee_base::math::types::GeRectangle,
     ) {
         use crate::dx7::gx::{RawGx, RawHost};
-        // SAFETY: as `copy_to`
-        unsafe {
-            crate::dx7::surfobj::EeDx7Surface::copy_with_filter(
-                self.surface_ptr(),
-                &mut RawGx,
-                &mut RawHost,
-                target.0.as_ptr().cast(),
-                source,
-                destination,
-            );
-        }
+        let to = (target != self).then(|| target.surface());
+        self.surface().filter_to(&mut RawGx, &mut RawHost, to, source, destination);
     }
 }
 

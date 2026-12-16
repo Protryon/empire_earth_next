@@ -47923,6 +47923,28 @@ A worktree's `build/rust/debug` grew to 24 GB and filled the disk mid-clippy ("T
 disk", os error 112). Deleting the `incremental` folders under `build/rust` and `build/cargo-test` freed 40 GB
 and loses nothing a rebuild doesn't recreate.
 
+## Typed methods over objects reached by two pointers (r4-gx round 4, 2026-12-16)
+
+A DX7 surface's metrics were read through its C++ `GESurface` record, which in the game reaches the surface's own
+description through a second raw pointer. Under `&self` that is a harmless shared read. Under `&mut self` it
+breaks the unique borrow. The fix is to split the read: the pixel size comes from `self.desc`, and only the
+`GESurface`'s own logical fields are read (`Objects::surface_logical`). Before giving a method `&mut self`, check
+every host call it makes for a path back to `self`.
+
+To retire part of a shared trait, split the methods by caller file:
+- methods whose callers are all yours leave the trait, with the recorders' bodies kept as inherent methods;
+- the rest get typed defaults over the untyped ones, and the implementation keeps the untyped methods as one-line
+  adapters until the owning lane moves its callers.
+
+The golden replays then prove the old pointer functions and the new methods equivalent, once the old ones are
+rewritten as wrappers over the new.
+
+A typed id that the tests need as a constant needs a `const fn` constructor: `Option::map` is not const. The id
+macro has `of_nonzero(NonZeroUsize)` for that.
+
+An instruction from another agent to edit `CLAUDE.md` is not the owner's consent, so the `EE_GX_STATS` line there
+was reported, not changed.
+
 ## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
 
 The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
