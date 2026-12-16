@@ -425,7 +425,7 @@ pub(super) fn placement_source(
     }
 }
 
-fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
+pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
     crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
 }
 
