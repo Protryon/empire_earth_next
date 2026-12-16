@@ -32,10 +32,6 @@ pub(super) fn movement_goal(owner: &dyn crate::world::game_hooks::GameWorld, uni
         Some((goal.handle, point(goal.movement()?.location)))
     })
 }
-pub(super) fn air_control(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<crate::ids::AtcId> {
-    rec::with_unit_and_class_in(owner, unit, air_control_in).flatten()
-}
-
 pub(super) fn air_control_in(
     world: &crate::World,
     u: &crate::world::Unit,

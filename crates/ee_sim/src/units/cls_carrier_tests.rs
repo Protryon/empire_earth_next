@@ -18,8 +18,13 @@ impl CarrierHost for Mock {
     fn set_orientation(&mut self, _unit: u64, o: GeOrientation) {
         self.say(format!("orientation {}", o.yaw));
     }
-    fn cruise_and_command(&mut self, cls: u64, _unit: u64) -> (f32, i32) {
-        (self.classes[(cls - crate::units::cls_move::tests::CLASS) as usize].mCruiseAltitude, self.command)
+    fn flight_command(&mut self, cls: u64, unit: u64) -> FlightCommand {
+        let unit_type = self.unit(unit).class_fields.map_or(0, |c| u64::from(c.mUnitType));
+        FlightCommand {
+            cruise: self.classes[(cls - crate::units::cls_move::tests::CLASS) as usize].mCruiseAltitude,
+            command: self.command,
+            unit_type,
+        }
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         self.u(unit).location = [p.x, p.y, p.z];
@@ -34,8 +39,8 @@ impl CarrierHost for Mock {
     fn fly_to_goal(&mut self, _class: u64, p: Ge3DPoint, _unit: u64) {
         self.say(format!("fly {} {} {}", p.x, p.y, p.z));
     }
-    fn has_air_traffic(&mut self, _unit: u64) -> bool {
-        true
+    fn return_origin(&mut self, unit: u64) -> Option<(GeTransformation, f32)> {
+        (unit != 0).then(|| (self.location(unit), 0.))
     }
     fn deck_goal(&mut self, _unit: u64, deck: Ge3DPoint) {
         self.say(format!("deck goal {} {} {}", deck.x, deck.y, deck.z));
