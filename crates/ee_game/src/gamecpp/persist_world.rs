@@ -440,9 +440,9 @@ fn rust_part(ctx: &PwCtx<'_>, file: *mut c_void, load: bool, which: WorldPart) -
                 0
             }
         }
-        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file, ctx.fixups()) }) as i64,
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(ctx.owner(), file, ctx.fixups()) }) as i64,
         WorldPart::ActiveGroups => {
-            ee_units_groups_save_active(file);
+            ee_units_groups_save_active(ctx.owner(), file);
             0
         }
         _ => return None,

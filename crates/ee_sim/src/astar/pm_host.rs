@@ -365,7 +365,7 @@ impl GraphWorld for PathServices<'_> {
     }
     fn apply_path(&mut self, unit: u64, request: u64, ids: &[i32], start: Obj) {
         #[cfg(not(test))]
-        crate::astar::pm_apply::request_unit_paths(unit, request, ids, start as u64);
+        crate::astar::pm_apply::request_unit_paths(self.owner, unit, request, ids, start as u64);
         #[cfg(test)]
         let _ = (unit, request, ids, start);
     }
@@ -559,7 +559,7 @@ impl PathUnits for PathServices<'_> {
     fn count_request(&mut self, unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::astar::pm_apply::count_request(unit)
+            crate::astar::pm_apply::count_request(self.owner, unit)
         }
         #[cfg(test)]
         {
@@ -570,7 +570,7 @@ impl PathUnits for PathServices<'_> {
     fn path_done(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::astar::pm_apply::path_done(unit);
+            crate::astar::pm_apply::path_done(self.owner, unit);
         }
         #[cfg(test)]
         {

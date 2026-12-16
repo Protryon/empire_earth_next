@@ -101,6 +101,11 @@ impl Fake {
         (m.steps, m.found)
     }
 }
+impl SearchSession for Fake {
+    fn session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        &crate::astar::cm_passes::Fixture
+    }
+}
 impl PathHost for Fake {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
         Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
@@ -197,10 +202,10 @@ fn graph_requests() {
     let r =
         m.request_path(&mut host, 2, (0, 0), (9, 9), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
     assert_ne!(r, 0);
-    assert_eq!(request::record(r).r.id, 0);
+    assert_eq!(request::record(host.session(), r).r.id, 0);
     assert_eq!(m.next_request_id, 1);
     assert_eq!(m.auto_paths.len(), 1);
-    assert_eq!(request::references(r), Some(2));
+    assert_eq!(request::references(host.session(), r), Some(2));
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
     assert!(m.has_auto_path(&mut host, 0));
     assert!(!m.has_auto_path(&mut host, unit(3)));
@@ -213,12 +218,12 @@ fn graph_requests() {
     assert!(m.auto_paths.is_empty());
     assert_eq!(m.spare_graphs.len(), 2);
     // the released nodes keep their requests until reused (the pool's)
-    assert_eq!(request::references(r), Some(2));
+    assert_eq!(request::references(host.session(), r), Some(2));
     m.reset(&mut host);
     for handle in [r, r2] {
-        assert_eq!(request::references(handle), Some(1));
-        request::dereference(handle);
-        assert_eq!(request::references(handle), None);
+        assert_eq!(request::references(host.session(), handle), Some(1));
+        request::dereference(host.session(), handle);
+        assert_eq!(request::references(host.session(), handle), None);
     }
     assert_eq!(m.next_request_id, 0);
 }
@@ -505,6 +510,37 @@ fn test_services() -> PathServices<'static> {
         recording: Default::default(),
         closest_tile: |_, _| panic!("unexpected tile lookup"),
     }
+}
+
+#[test]
+fn equal_search_and_request_handles_are_isolated_by_session() {
+    use crate::astar::{
+        graph_search::{graph_search_info, GraphMachines},
+        path_search::{bounded_handle, Bounded},
+    };
+    use crate::world::game_hooks::TestOwner;
+    let a = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let b = TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut first = PathServices { owner: &a, ..test_services() };
+    let mut second = PathServices { owner: &b, ..test_services() };
+    let graph = first.new_graph(1, 6);
+    assert_eq!(graph, second.new_graph(2, 6));
+    let bounded = first.prepare_bounded(17);
+    assert_eq!(bounded_handle(second.owner), 0);
+    assert_eq!(bounded, second.prepare_bounded(23));
+    let path = request::new(first.owner, 7, 2, [0, 0], [1, 1], &[true; 17]);
+    assert_eq!(path, request::from_record(second.owner, &request::record(first.owner, path)));
+    request::set_path(second.owner, path, &[(1, 1)], 1);
+    assert!(!request::is_done(first.owner, path));
+    first.free_bounded();
+    first.delete_graph(graph);
+    request::dereference(first.owner, path);
+    assert_eq!(bounded_handle(second.owner), bounded);
+    assert_eq!(graph_search_info(second.owner, graph).machine_type, 2);
+    assert_eq!(request::path_tiles(second.owner, path), vec![[1, 1]]);
+    second.free_bounded();
+    second.delete_graph(graph);
+    request::dereference(second.owner, path);
 }
 
 #[test]
