@@ -1066,10 +1066,11 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
     if get!(r, mTicksToProcess) == 0 {
         return;
     }
-    let Some(step) = PhysicsTick::begin(frame.owner, time()) else {
+    let Some(step) = PhysicsTick::begin(&session, time()) else {
         HUD_CLOCK.store(session.clock.saved().mGameClock);
         return;
     };
+    ee_sim::app::active::update_active_units(frame.owner);
     HUD_CLOCK.store(step.clock_ms);
     advance_tick(p, frame, step);
 }
@@ -1097,7 +1098,8 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         }
     }
     update_weather(p, &step);
-    if step.advance_paths() {
+    ee_sim::astar::pm::update(frame.owner);
+    if step.area_check_due() {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
     if step.shift_check_due() {
@@ -1105,7 +1107,7 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     }
     let shared = object(p).shared.clone();
     let period = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
-    let result = frame.owner.defer_outputs(|| step.update_units(Some(view), period));
+    let result = frame.owner.defer_outputs(|| step.player_tick().update_units(frame.owner, Some(view), period));
     crate::sim_world::check_capture(&shared.recording, result);
     crate::sim_world::WorldScope::with_current(|scope| {
         ee_render::gfx::ffi_manager::ee_gfx_manager_update(
@@ -1195,7 +1197,9 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     } else if result == 0 {
         end_game(p, new_result == 1, frame);
     }
-    step.finish(time());
+    let end_ms = time();
+    ee_sim::app::active::flush_world(frame.owner);
+    step.finish(end_ms);
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {

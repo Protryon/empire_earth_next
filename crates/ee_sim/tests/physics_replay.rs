@@ -198,16 +198,18 @@ impl Driver {
             owner.update(|world| queue_unit_in(world, self.ambient[0], n == 9));
         }
         let start = n * 1000;
-        let tick = PhysicsTick::begin(owner, start).unwrap();
+        let tick = PhysicsTick::begin(&shared, start).unwrap();
+        update_active_units(owner);
         let civ = tick.civilization(true, true, true);
         let resources_due = tick.resource_timer_due(264);
         // Enable storms after one overdue step. A fixed seven-second
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        let area_due = tick.advance_paths();
+        ee_sim::astar::pm::update(owner);
+        let area_due = tick.area_check_due();
         let shift_due = tick.shift_check_due();
-        tick.update_units(None, 16).unwrap();
+        tick.player_tick().update_units(owner, None, 16).unwrap();
         let income = shared.random.generate_int(10, 20);
         player_kind::add_resource(owner, self.player, 2, income);
         if area_due {
@@ -229,6 +231,7 @@ impl Driver {
                 fire.cure(owner, unit);
             }
         }
+        ee_sim::app::active::flush_world(owner);
         tick.finish(start + 9);
         self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
         self.yaw = weather.yaw;
@@ -443,7 +446,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
             assert_eq!(actual.events, [Event::Finish(EffectHandle(6)), Event::Finish(EffectHandle(5))]);
         }
     }
-    assert!(PhysicsTick::begin(&standalone.store, 99_000).is_none());
+    assert!(PhysicsTick::begin(&standalone.store.shared(), 99_000).is_none());
 }
 
 #[test]
