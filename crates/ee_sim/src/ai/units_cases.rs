@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{CommandSlot, BORROWED_SLOT};
+use crate::ai::units_command::{CommandSlot, CommandStep, BORROWED_SLOT};
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -16,22 +16,25 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
         return false;
     }
     let owner = crate::cp::Owner::Player(g.me_ptr.0);
-    let Some((upg, costs, scale, modifier)) = g
-        .world_owner()
-        .inspect(|world| {
-            owner.read_in(world, |world, player| {
-                let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
-                let tech = world.tech();
-                let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
-                let costs = tech.node_data(node)?.fields.mCosts;
-                if !tech.is_available(node) || tech.is_obsolete(node) {
-                    return None;
-                }
-                let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
-                let handle = player.objects.upgrades.get(ty as usize).copied().unwrap_or(0);
-                let scale = world.upgrade(handle).map_or(0.0, |u| u.fields.mCostScale);
-                Some((upgrade, costs, scale, player.computer().map(|cp| cp.fields.cost_scale())))
-            })
+    let Some((max, cost_factor, costs, scale, modifier)) = owner
+        .read_for(g.world_owner(), |world, player| {
+            let class = ClassView::from_class(world.unit_classes().at(usize::try_from(ty).ok()?)?);
+            let tech = world.tech();
+            let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+            let costs = tech.node_data(node)?.fields.mCosts;
+            if !tech.is_available(node) || tech.is_obsolete(node) {
+                return None;
+            }
+            let upgrade = world.data.upgrade_by_addr(class.links().mImprovements.raw())?;
+            let handle = player.objects.upgrades.get(ty as usize).copied().unwrap_or(0);
+            let scale = world.upgrade(handle).map_or(0.0, |u| u.fields.mCostScale);
+            Some((
+                upgrade.mMaxLevel as i32,
+                upgrade.mFactors[imp as usize].mScale,
+                costs,
+                scale,
+                player.computer().map(|cp| cp.fields.cost_scale()),
+            ))
         })
         .flatten()
     else {
@@ -40,8 +43,7 @@ pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAi
     // Keep the economy capture outside the technology read.
     out.level = crate::units::player::refs_of(g.world_owner(), g.me_ptr.0)
         .map_or(0, |refs| refs.economy(|e| e.level(ty as u32, imp as i32)));
-    out.max = upg.mMaxLevel as i32;
-    let cost_factor = upg.mFactors[imp as usize].mScale;
+    out.max = max;
     let factor = cost_factor * out.level as f32;
     out.cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
@@ -76,12 +78,15 @@ pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
         return;
     }
 
-    let (restore, accepted) =
-        owner.update(|w| CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.borrow_in(w));
-    if accepted {
-        execute_local(g, m, BORROWED_SLOT);
-    }
-    if let Some(group) = owner.update(|w| restore.restore_in(w)) {
+    let slot = CommandSlot { roster: Some(g.world), player: me };
+    let clear = match owner.update(|w| slot.begin(w, m)) {
+        CommandStep::Complete(group) => group,
+        CommandStep::Dispatch(restore) => {
+            execute_local(g, m, BORROWED_SLOT);
+            owner.update(|w| restore.restore_in(w))
+        }
+    };
+    if let Some(group) = clear {
         clear_group(owner, group);
     }
 }

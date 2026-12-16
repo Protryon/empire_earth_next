@@ -193,20 +193,29 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
     }
 }
 
-/// `EECPUnitsPushCost`: the node's cost as the player pays it (for the class), then its listed cost scaled
-fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, node: crate::ids::TechNodeId, unit_type: i32) {
-    l.create_table(0, 5);
-    let price = tech_ops::Price::for_player_in(g.world_owner(), g.me_ptr, node, unit_type);
-    let costs = price.paid();
+/// Both tables use the same price snapshot. Compute only after creating the
+/// first table, as allocation can fail. Keep no recording handle across Lua calls.
+fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, node: Option<crate::ids::TechNodeId>, unit_type: i32, fields: c_int) {
+    use crate::cp::Selection as _;
+    l.create_table(0, fields);
+    let (paid, listed) = node
+        .map(|node| {
+            g.me_ptr
+                .read_for(g.world_owner(), |world, (player, _)| {
+                    tech_ops::Price::prepare(world, player, node, unit_type)
+                })
+                .expect("registered computer player")
+                .amounts()
+        })
+        .unwrap_or_default();
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(costs[i] as i64);
+        l.push_integer(paid[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"cost");
-    let costs = price.listed();
-    l.create_table(0, 5);
+    l.create_table(0, fields);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(costs[i] as i64);
+        l.push_integer(listed[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"data_cost");
@@ -331,24 +340,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_str(l, c"category", category);
     set_int(l, c"family", f.mFamily as i32);
     set_int(l, c"tech", f.mTechnology);
-    {
-        // the cost as the player pays it (0 for a class the player's tree has no node for)
-        l.create_table(0, 0);
-        let price = node.map(|id| tech_ops::Price::for_player_in(g.world_owner(), g.me_ptr, id, TYPE_TOWN_CENTER_L));
-        let costs = price.as_ref().map_or([0; 5], tech_ops::Price::paid);
-        for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            l.push_integer(costs[i] as i64);
-            l.set_field(-2, name);
-        }
-        l.set_field(-2, c"cost");
-        l.create_table(0, 0);
-        let listed = price.as_ref().map_or([0; 5], tech_ops::Price::listed);
-        for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            l.push_integer(listed[i] as i64);
-            l.set_field(-2, name);
-        }
-        l.set_field(-2, c"data_cost");
-    }
+    push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
     set_bool(l, c"building", building);
     set_int(l, c"size", f.mTileSize);
     set_int(l, c"garrison", f.mGarrisonCapacity);
@@ -421,14 +413,13 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         return 1;
     }
     // the ids in the state's scratch (a raising charge must not drop a Rust vector)
-    let mut ids = Vec::new();
-    if only >= 0 {
-        ids.push(only);
-    } else {
-        s.read(|world, _| ids.extend(world.tech().node_keys_through(tr, epoch)));
-    }
-    let n_ids = s.with_mut(|st| {
-        st.ids = ids;
+    let n_ids = s.scan(|world, st| {
+        st.ids.clear();
+        if only >= 0 {
+            st.ids.push(only);
+        } else {
+            st.ids.extend(world.tech().node_keys_through(tr, epoch));
+        }
         st.ids.len()
     });
     charge(l, s, COST_CALL + n_ids as i64 * COST_RECORD);
@@ -505,7 +496,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         l.set_field(-2, c"producers");
         set_bool(l, c"plain_producer", plain);
-        push_cost(l, &g, node, if class >= 0 { class } else { TYPE_CITIZEN });
+        push_cost(l, &g, Some(node), if class >= 0 { class } else { TYPE_CITIZEN }, 5);
         let produce = |afford| {
             crate::cp::player_game::can_produce_in(g.world_owner(), me_ptr.0, (did, first, 1), afford, 3, None)
         };
@@ -554,7 +545,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_str(l, c"name", tech_name(l, id, &mut buf));
     set_int(l, c"required_sol", e.mRequiredSOL);
     set_int(l, c"current_sol", e.mCurrentSOL);
-    push_cost(l, g, node, TYPE_TOWN_CENTER_L);
+    push_cost(l, g, Some(node), TYPE_TOWN_CENTER_L, 5);
     set_bool(l, c"available", available);
     set_bool(l, c"researched", researched);
     1

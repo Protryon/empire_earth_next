@@ -127,10 +127,9 @@ impl Tick {
         let mut scan = crate::ai::units_bind::MicroScan::default();
         let mut pending = None;
         let (player, seat) = loop {
-            let mut work = None;
-            scripts.owner.update(|world| {
-                work = NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world);
-            });
+            let work = scripts
+                .owner
+                .update(|world| NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world));
             pending = match work? {
                 Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
                 Work::Run(cp, lua) => micro_script(scripts.owner, &session, time, cp, lua),
@@ -186,7 +185,7 @@ impl<T: FnOnce() -> i64> Turn<'_, T> {
             let microseconds = elapsed_us();
             trace::ee_ai_trace_profile(
                 &session,
-                NextSlot::read(scripts.owner, player).map_or(0, |slot| slot.player_id),
+                player.read_for(scripts.owner, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0),
                 time,
                 microseconds,
             );

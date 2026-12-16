@@ -65,29 +65,7 @@ pub fn select_next_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
 }
 
 pub fn engine_kind_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> u8 {
-    NextSlot::read(owner, me).expect("registered computer player").engine
-}
-
-/// The persisted state can outlive an engine switch. Event and save code
-/// still use that state, while capabilities and the AI name require Next.
-struct NextSlot {
-    engine: u8,
-    state: Option<LiveNext>,
-    player_id: u32,
-}
-
-impl NextSlot {
-    fn read(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Self> {
-        owner.inspect(|world| {
-            let player = world.player_by_handle(me.0)?;
-            let objects = &player.computer()?.objects;
-            Some(Self {
-                engine: objects.mEngine,
-                state: LiveNext::existing(objects),
-                player_id: player.rts.mPlayerID as u32,
-            })
-        })
-    }
+    me.read_for(owner, |_, (_, objects)| objects.mEngine).expect("registered computer player")
 }
 
 /// A state already resolved for the immediate next operation. No call into
@@ -115,8 +93,7 @@ impl LiveNext {
         (!objects.mNextState.is_null()).then_some(Self(objects.mNextState))
     }
 
-    fn active_in(player: &crate::world::Player) -> Option<Self> {
-        let objects = &player.computer().expect("computer player").objects;
+    fn active_in(objects: &crate::cp::objects::EeCpObjects) -> Option<Self> {
         (objects.mEngine == ENGINE_NEXT).then(|| Self::existing(objects)).flatten()
     }
 
@@ -124,8 +101,7 @@ impl LiveNext {
         if me.is_null() {
             return None;
         }
-        let slot = NextSlot::read(owner, me).expect("registered computer player");
-        slot.state.filter(|_| slot.engine == ENGINE_NEXT)
+        me.read_for(owner, |_, (_, objects)| Self::active_in(objects)).expect("registered computer player")
     }
 
     /// Save and shadow verification both leave the player borrow before
@@ -134,15 +110,13 @@ impl LiveNext {
         owner: &dyn crate::world::game_hooks::GameWorld,
         me: CpHandle,
     ) -> Option<(Self, Arc<Session>, bool)> {
-        owner.inspect(|world| {
-            let player = world.player_by_handle(me.0)?;
-            let objects = &player.computer()?.objects;
+        me.read_for(owner, |world, (player, objects)| {
             Some((
                 Self::existing(objects)?,
                 player.ai_session().clone(),
                 objects.units_state(world).is_some_and(|s| s.used),
             ))
-        })
+        })?
     }
 
     fn apply<R>(self, f: impl FnOnce(&mut NextState) -> R) -> R {
@@ -156,7 +130,7 @@ pub fn engine_ai_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandl
 }
 
 pub(super) fn capabilities_of(player: &crate::world::Player) -> Option<Capabilities> {
-    LiveNext::active_in(player)?.apply(|s| s.capabilities)
+    LiveNext::active_in(&player.computer().expect("computer player").objects)?.apply(|s| s.capabilities)
 }
 
 /// The persisted id selects capabilities even when a script override is active.
@@ -519,7 +493,9 @@ pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: 
 
 /// `EECPNextEventAdd`.
 pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, event: ViewEvent) {
-    if let Some(state) = NextSlot::read(owner, me).expect("registered computer player").state {
+    if let Some(state) =
+        me.read_for(owner, |_, (_, objects)| LiveNext::existing(objects)).expect("registered computer player")
+    {
         state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
     }
 }
@@ -1664,16 +1640,23 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
     (foes, st, animals, own, tower, drop)
 }
 
-fn has_state_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> bool {
-    NextSlot::read(owner, me).expect("registered computer player").state.is_some()
+/// State and publication must refer to the same player. Leave the borrow before
+/// tracing, which may read records again or issue a host call.
+fn with_trace_world(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, read: impl FnOnce(&WorldRead<'_>)) {
+    let publication = me
+        .read_for(owner, |_, (player, objects)| {
+            LiveNext::existing(objects)?;
+            Some(crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(player))))
+        })
+        .expect("registered computer player");
+    if let Some(publication) = publication {
+        read(&publication.read_for(owner));
+    }
 }
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
 pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, attacker: i32, unit: u64) {
-    if !has_state_in(owner, me) {
-        return;
-    }
-    me.read_world(owner, |t| {
+    with_trace_world(owner, me, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
@@ -1732,10 +1715,7 @@ pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: 
 
 /// `EECPNextTraceDeath`: a citizen or fishing boat lost.
 pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
-    if !has_state_in(owner, me) {
-        return;
-    }
-    me.read_world(owner, |t| {
+    with_trace_world(owner, me, |t| {
         let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
