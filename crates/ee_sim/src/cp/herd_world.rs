@@ -412,14 +412,6 @@ pub mod game {
     use crate::cp::place_world::Grid;
     use crate::world::game_hooks::GameWorld;
 
-    struct AnimalTable;
-    impl Selection for AnimalTable {
-        type Matched<'w> = &'w ee_data::tables::SimulationData;
-        fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
-            Some(world.data())
-        }
-    }
-
     struct HerdArea(u64);
     impl Selection for HerdArea {
         type Matched<'w> = &'w objects::EeAStarAreaObj;
@@ -487,6 +479,7 @@ pub mod game {
 
     pub(crate) struct HerdContext {
         pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
         pub(crate) herd: u64,
         pub(crate) runtime: objects::AreaRuntime,
     }
@@ -563,9 +556,9 @@ pub mod game {
             owner: &'a dyn GameWorld,
             herd: u64,
             runtime: objects::AreaRuntime,
-            assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+            inputs: objects::HerdInputs,
         ) -> Self {
-            Self { owner, ctx: HerdContext { herd, runtime, assets } }
+            Self { owner, ctx: HerdContext { herd, runtime, assets: inputs.assets, data: inputs.data } }
         }
 
         fn with_unit<R>(&self, handle: u64, read: impl FnOnce(&crate::World, &crate::world::Unit) -> R) -> Option<R> {
@@ -689,7 +682,7 @@ pub mod game {
             self.ctx.herd
         }
         fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-            AnimalTable.read_for(self.owner, |_, data| data.animal_fields(animal)).flatten().unwrap_or_default()
+            self.ctx.data.animal_fields(animal).unwrap_or_default()
         }
         fn unit(&mut self, u: u64) -> EeHerdUnit {
             let mut r = EeHerdUnit::default();
@@ -787,10 +780,10 @@ pub mod game {
             self.ctx.assets.object_media(self.owner, media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
-            AnimalTable.read_for(self.owner, |_, data| data.animal_handle(index)).unwrap_or(0)
+            self.ctx.data.animal_handle(index)
         }
         fn animal_media(&mut self, animal: u64) -> u64 {
-            AnimalTable.read_for(self.owner, |_, data| data.animal_media(animal)).flatten().unwrap_or(0) as u64
+            self.ctx.data.animal_media(animal).unwrap_or(0) as u64
         }
         fn flee(&mut self, u: u64) {
             let class = self.with_unit(u, |w, _| crate::units::rec::unit_class_handle_in(w, u)).unwrap_or(0);
