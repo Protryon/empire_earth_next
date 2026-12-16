@@ -473,10 +473,6 @@ impl ShotHost for World {
         }
         Some(count)
     }
-    fn drop_location(&mut self, _: u64) -> (u64, [f32; 3]) {
-        self.log.push(Drop);
-        (self.drop_target, [1., 2., 3.])
-    }
     fn launch(&mut self, _: u64, _: u64, point: [f32; 3], turret: bool) {
         assert_eq!(point, [1., 2., 3.]);
         self.log.push(if turret { Turret } else { Launch });
@@ -485,15 +481,20 @@ impl ShotHost for World {
         self.log.push(Idle);
     }
 
-    fn shot_plan(&mut self, unit: u64) -> ShotPlan {
+    fn aim(&mut self, unit: u64) -> (u64, [f32; 3], ShotPlan) {
         use crate::combat::query_views::QueryReads;
-        ShotPlan {
-            class: self.shot,
-            turret: self.turret,
-            check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
-            unit_type: self.unit_type(unit),
-            special: self.special_attack(unit),
-        }
+        self.log.push(Drop);
+        (
+            self.drop_target,
+            [1., 2., 3.],
+            ShotPlan {
+                class: self.shot,
+                turret: self.turret,
+                check_line: self.range(unit) > 1. && !self.fire_over_walls(unit),
+                unit_type: self.unit_type(unit),
+                special: self.special_attack(unit),
+            },
+        )
     }
 
     fn show(&mut self, unit: u64, effect: ShotVisual) {
