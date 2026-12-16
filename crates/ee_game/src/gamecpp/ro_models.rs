@@ -584,11 +584,10 @@ mod live {
     }
 
     pub(super) fn record_effect_line(start: [f32; 2], end: [f32; 2], opacity: (f32, f32)) {
-        let r_ = rast::frame_viewport().view_rectangle;
-        let pixels = ee_render::renderer::sky::viewport_pixels([r_.left, r_.top, r_.right, r_.bottom]);
         with_renderer(|r| {
             let Some(frame) = r.frame_mut() else { return };
-            frame.world2d.viewport = Some(pixels);
+            // the effects' scene viewport (`scene_effects`, this frame's main view): the line is an effect's
+            frame.world2d.viewport = Some(frame.effects.models.viewport);
             frame.world2d.push_effect_line(start, end, opacity);
         });
         crate::rts::frame::flush_world2d();

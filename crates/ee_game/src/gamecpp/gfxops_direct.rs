@@ -205,13 +205,14 @@ mod imp {
     }
 
     pub(crate) fn window_size(height: bool) -> u32 {
-        // SAFETY: the game window is a live GE window object or null
-        let window: *mut ee_render::ge::smallobj::EeGeWin = unsafe { plain(game_window()) };
-        if window.is_null() {
-            0
-        } else {
-            // SAFETY: non-null and live (the game's window)
-            unsafe { ee_ge_win_size(window, height) }
+        // SAFETY: the game window is a live GE window object or null (checked)
+        unsafe {
+            let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
+            if window.is_null() {
+                0
+            } else {
+                ee_ge_win_size(window, height)
+            }
         }
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
