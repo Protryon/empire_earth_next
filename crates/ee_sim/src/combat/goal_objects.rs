@@ -354,6 +354,7 @@ fn bits(p: [f32; 3]) -> [u32; 3] {
 }
 
 impl GroundGoal {
+    #[cfg(test)]
     pub(super) fn read(w: &crate::World, goal: u64) -> Self {
         GoalRecord::in_world(w, goal).ground()
     }
@@ -368,12 +369,6 @@ impl GroundGoal {
         let [x, y, z] = self.target;
         z.wrapping_add(x.wrapping_add(y)) as i32
     }
-}
-
-/// Reads the goal-kind state of `goal` from `w`.
-#[cfg(not(test))]
-pub(crate) fn goal_kind_in(w: &crate::World, goal: u64) -> Option<&GoalKind> {
-    w.goals().kind_state(goal)
 }
 
 #[cfg(not(test))]
