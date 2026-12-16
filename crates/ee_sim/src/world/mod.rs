@@ -11,6 +11,7 @@ pub mod check;
 /// The C++ classes the game core's records point to (opaque).
 pub mod cxx;
 /// cbindgen:ignore
+pub mod effect_store;
 pub mod effects;
 pub mod environment;
 /// cbindgen:ignore

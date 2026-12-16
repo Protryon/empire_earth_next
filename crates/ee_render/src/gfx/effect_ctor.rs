@@ -15,12 +15,12 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj, world, EffectPtr};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
 use crate::gfx::ffi_manager::EeGfxEffectArgs;
+use ee_sim::world::effect_store::EffectEntry;
 
 const SMOKE: i32 = 0x1e;
 const PARTICLE_2D: i32 = 0x2e;
@@ -74,12 +74,12 @@ pub(crate) enum Geometry {
 
 pub(crate) fn geometry(
     world: &ee_sim::World,
-    entry: EeGfxEffectEntry,
+    entry: EffectEntry,
     graphic: &EeDataGraphicEffectFields,
     from: Option<&UnitView<'_>>,
     to: Option<&UnitView<'_>>,
 ) -> Geometry {
-    use EeGfxEffectEntry::{BetweenUnits, Unit, UnitToPoint};
+    use EffectEntry::{BetweenUnits, Unit, UnitToPoint};
     let kind = graphic.mKind as i32;
     let source = || from.expect("the entry's unit");
     let class = || &source().class_in(world).expect("the unit's class").unit_class().fields;
@@ -370,14 +370,14 @@ pub(crate) fn construct(
     let e = obj::ee_gfx_effect_new(units);
     let g = a.graphic_effect;
     match a.entry {
-        EeGfxEffectEntry::Unit => on_unit(token, e, a, fields, geometry),
-        EeGfxEffectEntry::BetweenUnits => between_units(token, e, a, fields, geometry),
-        EeGfxEffectEntry::UnitToPoint => unit_to_point(token, e, a, fields, geometry),
-        EeGfxEffectEntry::Placed => {
+        EffectEntry::Unit => on_unit(token, e, a, fields, geometry),
+        EffectEntry::BetweenUnits => between_units(token, e, a, fields, geometry),
+        EffectEntry::UnitToPoint => unit_to_point(token, e, a, fields, geometry),
+        EffectEntry::Placed => {
             attach(token, e, 0, g, kind, false);
             place_at(token, e, a.at);
         }
-        EeGfxEffectEntry::Transformation => {
+        EffectEntry::Transformation => {
             attach(token, e, 0, g, kind, false);
             if kind == DECAL {
                 place_at(token, e, position(&a.transformation));
@@ -386,7 +386,7 @@ pub(crate) fn construct(
                 call(token, e, EeGfxEffect3DOp::CreateTransformation, std::ptr::null_mut());
             }
         }
-        EeGfxEffectEntry::Line => {
+        EffectEntry::Line => {
             attach(token, e, 0, g, kind, false);
             let line: Ge3DLine = a.line;
             let d = line.direction;
@@ -409,7 +409,7 @@ pub(crate) fn construct(
             let mut arg = line;
             call(token, e, EeGfxEffect3DOp::CreateLine, &mut arg as *mut Ge3DLine as *mut c_void);
         }
-        EeGfxEffectEntry::Between => {
+        EffectEntry::Between => {
             attach(token, e, 0, g, kind, false);
             if kind == MARCHING_LINE {
                 rec(e).march.from = a.at;
@@ -420,7 +420,7 @@ pub(crate) fn construct(
                 call(token, e, EeGfxEffect3DOp::Create, std::ptr::null_mut());
             }
         }
-        EeGfxEffectEntry::Weather => {
+        EffectEntry::Weather => {
             attach(token, e, 0, g, kind, false);
             // SAFETY: the effect's live record; the entry's tiles
             unsafe {
@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn prepare_reads_the_source_flags_and_the_targets_model_before_callbacks() {
         use ee_sim::world::{unit::Unit, unit_class::UnitClass};
-        use EeGfxEffectEntry::{BetweenUnits, UnitToPoint};
+        use EffectEntry::{BetweenUnits, UnitToPoint};
         let mut w = ee_sim::World::new();
         let class_id = ee_sim::ids::ClassId::new(2);
         let mut class = UnitClass::new();

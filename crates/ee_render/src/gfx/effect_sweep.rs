@@ -20,10 +20,10 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::ffi_manager::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use ee_sim::world::effect_store::EffectEntry;
 
 const EFSW: u32 = mgr::tag(b"EFSW");
 
@@ -248,33 +248,33 @@ fn sweep_case(
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
-            args.entry = EeGfxEffectEntry::Unit;
+            args.entry = EffectEntry::Unit;
             args.unit = a;
         }
         AtPoint => {
-            args.entry = EeGfxEffectEntry::Placed;
+            args.entry = EffectEntry::Placed;
             args.at = at;
         }
         BetweenUnits => {
-            args.entry = EeGfxEffectEntry::BetweenUnits;
+            args.entry = EffectEntry::BetweenUnits;
             args.unit = a;
             args.to_unit = b;
         }
         UnitToPoint => {
-            args.entry = EeGfxEffectEntry::UnitToPoint;
+            args.entry = EffectEntry::UnitToPoint;
             args.unit = a;
             args.at = to;
         }
         Transformation => {
-            args.entry = EeGfxEffectEntry::Transformation;
+            args.entry = EffectEntry::Transformation;
             args.transformation = location;
         }
         Line => {
-            args.entry = EeGfxEffectEntry::Line;
+            args.entry = EffectEntry::Line;
             args.line = Ge3DLine { start: at, direction: GeVector { x: to.x - at.x, y: to.y - at.y, z: to.z - at.z } };
         }
         BetweenPoints => {
-            args.entry = EeGfxEffectEntry::Between;
+            args.entry = EffectEntry::Between;
             args.at = at;
             args.to = to;
         }

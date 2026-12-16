@@ -7,51 +7,51 @@
 use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
+use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
 pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
     let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
-            a.entry = EeGfxEffectEntry::Unit;
+            a.entry = EffectEntry::Unit;
             a.unit = unit;
             a.keeps_unit = keeps_unit;
             a.tag_point = tag_point;
             a.goal_index = goal_index;
         }
         EffectPlace::BetweenUnits { from, to } => {
-            a.entry = EeGfxEffectEntry::BetweenUnits;
+            a.entry = EffectEntry::BetweenUnits;
             a.unit = from;
             a.to_unit = to;
         }
         EffectPlace::UnitToPoint { unit, at, goal_index } => {
-            a.entry = EeGfxEffectEntry::UnitToPoint;
+            a.entry = EffectEntry::UnitToPoint;
             a.unit = unit;
             a.at = at;
             a.goal_index = goal_index;
         }
         EffectPlace::Placed { at } => {
-            a.entry = EeGfxEffectEntry::Placed;
+            a.entry = EffectEntry::Placed;
             a.at = at;
         }
         EffectPlace::Transformation(t) => {
-            a.entry = EeGfxEffectEntry::Transformation;
+            a.entry = EffectEntry::Transformation;
             a.transformation = t;
         }
         EffectPlace::Line(l) => {
-            a.entry = EeGfxEffectEntry::Line;
+            a.entry = EffectEntry::Line;
             a.line = l;
         }
         EffectPlace::Between { from, to } => {
-            a.entry = EeGfxEffectEntry::Between;
+            a.entry = EffectEntry::Between;
             a.at = from;
             a.to = to;
         }
         EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         EffectPlace::Weather { tiles } => {
-            a.entry = EeGfxEffectEntry::Weather;
+            a.entry = EffectEntry::Weather;
             a.tiles = tiles.as_ptr() as *const i32;
             a.tile_count = tiles.len() as u32;
         }

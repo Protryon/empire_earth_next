@@ -18,13 +18,14 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
-use crate::gfx::effect_manager::{self, EeGfxEffectEntry, ManagerHost, StoreAccess};
+use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
 use crate::gfx::effect_obj::{self as obj, EffectPtr};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
-use crate::gfx::effect_store::{self, EffectStore};
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
 use crate::gfx::goal_markers::{EeGfxGoalHost, EeGfxGoalMarkers};
+use ee_sim::world::effect_store::EffectEntry;
+use ee_sim::world::effect_store::{self, EffectStore};
 
 /// The capture's tags (ee/EESimCapture.h).
 pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
@@ -76,7 +77,7 @@ pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
 #[derive(Clone, Copy, Debug)]
 pub struct EeGfxEffectArgs {
-    pub entry: EeGfxEffectEntry,
+    pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
     pub graphic_effect: u64,
     /// the unit (`EEUnit*`) and, between units, the other one
@@ -99,7 +100,7 @@ pub struct EeGfxEffectArgs {
 impl Default for EeGfxEffectArgs {
     fn default() -> Self {
         EeGfxEffectArgs {
-            entry: EeGfxEffectEntry::Unit,
+            entry: EffectEntry::Unit,
             graphic_effect: 0,
             unit: 0,
             to_unit: 0,
@@ -147,7 +148,7 @@ impl StoreAccess for Store {
     }
 }
 
-fn ep(e: effect_store::EffectPtr) -> EffectPtr {
+fn ep(e: effect_store::EffectKey) -> EffectPtr {
     e as EffectPtr
 }
 
@@ -166,57 +167,57 @@ impl<'a> Objects<'a> {
     }
 }
 
-fn record<'a>(e: effect_store::EffectPtr) -> &'a mut effect_state::EeGfxEffectRecord {
+fn record<'a>(e: effect_store::EffectKey) -> &'a mut effect_state::EeGfxEffectRecord {
     // SAFETY: a live effect's record, used for one field
     unsafe { &mut *(*ep(e)).record }
 }
 
 impl ManagerHost for Objects<'_> {
-    fn kind(&mut self, e: effect_store::EffectPtr) -> i32 {
+    fn kind(&mut self, e: effect_store::EffectKey) -> i32 {
         record(e).kind
     }
-    fn handle(&mut self, e: effect_store::EffectPtr) -> u32 {
+    fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
         record(e).handle
     }
-    fn set_handle(&mut self, e: effect_store::EffectPtr, handle: u32) {
+    fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
         record(e).handle = handle
     }
-    fn saved(&mut self, e: effect_store::EffectPtr) -> bool {
+    fn saved(&mut self, e: effect_store::EffectKey) -> bool {
         record(e).saved
     }
-    fn set_saved(&mut self, e: effect_store::EffectPtr, saved: bool) {
+    fn set_saved(&mut self, e: effect_store::EffectKey, saved: bool) {
         record(e).saved = saved
     }
-    fn reference(&mut self, e: effect_store::EffectPtr) {
+    fn reference(&mut self, e: effect_store::EffectKey) {
         obj::ee_gfx_effect_reference(ep(e))
     }
-    fn release(&mut self, e: effect_store::EffectPtr) {
+    fn release(&mut self, e: effect_store::EffectKey) {
         // SAFETY: a live effect; the store's reference
         unsafe { obj::ee_gfx_effect_release(ep(e)) }
     }
-    fn set_up(&mut self, e: effect_store::EffectPtr) -> i32 {
+    fn set_up(&mut self, e: effect_store::EffectKey) -> i32 {
         obj::ee_gfx_effect_set_up(self.token, ep(e))
     }
-    fn step(&mut self, e: effect_store::EffectPtr) -> i32 {
+    fn step(&mut self, e: effect_store::EffectKey) -> i32 {
         step(self.token, ep(e))
     }
-    fn repair(&mut self, e: effect_store::EffectPtr) -> i32 {
+    fn repair(&mut self, e: effect_store::EffectKey) -> i32 {
         obj::ee_gfx_effect_repair(self.token, ep(e))
     }
-    fn above_detail(&mut self, e: effect_store::EffectPtr) -> bool {
+    fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
         // SAFETY: a live effect
         let g = self.token.graphic(unsafe { (*ep(e)).graphic_effect } as usize);
         // (unsigned long)mDetailLevel > gEffectDetail
         g.fields().mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
-    fn new_loaded(&mut self, kind: u32) -> effect_store::EffectPtr {
-        ee_gfx_effect_new_loaded(manager_units(self.m), kind) as effect_store::EffectPtr
+    fn new_loaded(&mut self, kind: u32) -> effect_store::EffectKey {
+        ee_gfx_effect_new_loaded(manager_units(self.m), kind) as effect_store::EffectKey
     }
-    fn load<F: EffectFile>(&mut self, e: effect_store::EffectPtr, _file: &mut F) -> i32 {
+    fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // SAFETY: the manager's own file (the one `file` wraps)
         unsafe { obj::ee_gfx_effect_load(self.token, ep(e), self.file, self.major, self.minor) }
     }
-    fn save<F: EffectFile>(&mut self, e: effect_store::EffectPtr, _file: &mut F) -> i32 {
+    fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F) -> i32 {
         // SAFETY: as `load`
         unsafe { obj::ee_gfx_effect_save(self.token, ep(e), self.file, self.major, self.minor) }
     }
@@ -257,7 +258,7 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
         // SAFETY: the live controller
         let (unit, g) = unsafe { ((*e).unit, self.token.graphic((*e).graphic_effect as usize)) };
         let args = EeGfxEffectArgs {
-            entry: EeGfxEffectEntry::Unit,
+            entry: EffectEntry::Unit,
             graphic_effect: g.linked(if secondary { 1 } else { 0 }),
             unit,
             tag_point: index as i32,
@@ -306,7 +307,7 @@ pub(super) fn goal_create(token: EffectScope<'_>, kind: u32, player: u32) -> u32
     let mut handle = 0u32;
     if kind < 7 {
         let g = token.session.graphic_effects.get(GOAL_EFFECTS[kind as usize]) as u64;
-        let entry = if kind == 0 { EeGfxEffectEntry::Between } else { EeGfxEffectEntry::Placed };
+        let entry = if kind == 0 { EffectEntry::Between } else { EffectEntry::Placed };
         let args = EeGfxEffectArgs { entry, graphic_effect: g, ..EeGfxEffectArgs::default() };
         create(token, current(), &args, &mut handle);
     }
@@ -394,17 +395,15 @@ pub(crate) fn create(
     use crate::gfx::effect_ctor::{self, Geometry};
     use ee_sim::world::UnitView;
     let (plan, geometry) = if !detail_ok
-        || !matches!(
-            args.entry,
-            EeGfxEffectEntry::Unit | EeGfxEffectEntry::UnitToPoint | EeGfxEffectEntry::BetweenUnits
-        ) {
-        (effect_manager::plan(args.entry, kind, detail_ok, false, false), Geometry::Direct)
+        || !matches!(args.entry, EffectEntry::Unit | EffectEntry::UnitToPoint | EffectEntry::BetweenUnits)
+    {
+        (effect_store::plan(args.entry, kind, detail_ok, false, false), Geometry::Direct)
     } else {
         EffectUnit { token, handle: args.unit, id: None }.with_views(|views| {
             let world = views.world;
             let from = views.source();
             let to = UnitView::from_world_handle(world, args.to_unit);
-            let plan = effect_manager::plan(
+            let plan = effect_store::plan(
                 args.entry,
                 kind,
                 detail_ok,
@@ -424,7 +423,7 @@ pub(crate) fn create(
     }
     let e = effect_ctor::construct(manager_units(m), token, args, &g, geometry);
     let (result, handle) =
-        effect_manager::create(&mut Store(m), &mut Objects::of(token, m), e as effect_store::EffectPtr, plan.saved);
+        effect_manager::create(&mut Store(m), &mut Objects::of(token, m), e as effect_store::EffectKey, plan.saved);
     if let Some(handle) = handle {
         if !out_handle.is_null() {
             // SAFETY: the caller's handle
@@ -511,7 +510,7 @@ pub fn ee_gfx_manager_first(m: *const EeGfxEffectManager) -> EffectPtr {
 
 /// The effect after `e` in the list (null: none).
 pub fn ee_gfx_manager_next(m: *const EeGfxEffectManager, e: EffectPtr) -> EffectPtr {
-    ep(inspect(m, |m| m.store.next(e as effect_store::EffectPtr)))
+    ep(inspect(m, |m| m.store.next(e as effect_store::EffectKey)))
 }
 
 /// The index's size, or the destruction queue's.
@@ -699,7 +698,7 @@ pub fn target_marker(world: &WorldRead, unit: u64, at: Ge3DPoint, index: u32, ha
     let resources = session(m);
     let token = EffectScope { world, session: &resources };
     let args = EeGfxEffectArgs {
-        entry: EeGfxEffectEntry::UnitToPoint,
+        entry: EffectEntry::UnitToPoint,
         graphic_effect: resources.graphic_effects.get(index) as u64,
         unit,
         at,

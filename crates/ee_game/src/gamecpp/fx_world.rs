@@ -13,7 +13,6 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use ee_render::gfx::effect_manager::EeGfxEffectEntry;
 use ee_render::gfx::effect_obj::{
     ee_gfx_effect_world_set, EeGfxEffectAnswers2D, EeGfxEffectAnswers3D, EeGfxEffectAsk, EeGfxEffectRegions,
     EeGfxEffectTick, EeGfxEffectWorld,
@@ -28,6 +27,7 @@ use ee_render::gfx::ffi_manager::{
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
 use ee_render::gfx::raster::EeGfxModel;
+use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick, ee_gamecpp_fx_doppelganger,
@@ -453,7 +453,7 @@ pub fn ee_gamecpp_fw_save(m: *mut EeGfxEffectManager, file_: *mut c_void, major:
 // ---- the manager's entry points (EEEffectManager's Create methods: the entry's arguments)
 
 /// An entry's arguments: the graphic effect, everything else zero (the C++'s `= {}`).
-fn args(entry: EeGfxEffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
+fn args(entry: EffectEntry, effect: *mut c_void) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         entry,
         graphic_effect: effect as usize as u64,
@@ -496,7 +496,7 @@ pub fn ee_gamecpp_fw_unit_effect(
         keeps_unit,
         tag_point: tag_point as i32,
         goal_index: goal_index as u32,
-        ..args(EeGfxEffectEntry::Unit, effect)
+        ..args(EffectEntry::Unit, effect)
     };
     create(m, &a, handle)
 }
@@ -512,7 +512,7 @@ pub fn ee_gamecpp_fw_between_units(
     let a = EeGfxEffectArgs {
         unit: from as usize as u64,
         to_unit: to as usize as u64,
-        ..args(EeGfxEffectEntry::BetweenUnits, effect)
+        ..args(EffectEntry::BetweenUnits, effect)
     };
     create(m, &a, handle)
 }
@@ -530,7 +530,7 @@ pub fn ee_gamecpp_fw_unit_to_point(
         unit: unit as usize as u64,
         at: point(at),
         goal_index: goal_index as u32,
-        ..args(EeGfxEffectEntry::UnitToPoint, effect)
+        ..args(EffectEntry::UnitToPoint, effect)
     };
     create(m, &a, handle)
 }
@@ -542,7 +542,7 @@ pub fn ee_gamecpp_fw_placed(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    let a = EeGfxEffectArgs { at: point(at), ..args(EeGfxEffectEntry::Placed, effect) };
+    let a = EeGfxEffectArgs { at: point(at), ..args(EffectEntry::Placed, effect) };
     create(m, &a, handle)
 }
 
@@ -554,7 +554,7 @@ pub fn ee_gamecpp_fw_between(
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EeGfxEffectEntry::Between, effect) };
+    let a = EeGfxEffectArgs { at: point(from), to: point(to), ..args(EffectEntry::Between, effect) };
     create(m, &a, handle)
 }
 
@@ -572,7 +572,7 @@ fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
     EeGfxEffectArgs {
         tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
         tile_count: tiles.len() as u32,
-        ..args(EeGfxEffectEntry::Weather, effect)
+        ..args(EffectEntry::Weather, effect)
     }
 }
 

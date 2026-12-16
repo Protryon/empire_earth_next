@@ -1411,7 +1411,7 @@ fn linked(token: EffectScope<'_>, e: EffectPtr, i: usize) -> u64 {
 pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) -> i32 {
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
-        entry: crate::gfx::effect_manager::EeGfxEffectEntry::Placed,
+        entry: ee_sim::world::effect_store::EffectEntry::Placed,
         graphic_effect,
         at,
         ..EeGfxEffectArgs::default()
@@ -1422,7 +1422,7 @@ pub(super) fn place(token: EffectScope<'_>, graphic_effect: u64, at: Ge3DPoint) 
 fn line_effect(token: EffectScope<'_>, graphic_effect: u64, start: Ge3DPoint, direction: GeVector) -> i32 {
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
-        entry: crate::gfx::effect_manager::EeGfxEffectEntry::Line,
+        entry: ee_sim::world::effect_store::EffectEntry::Line,
         graphic_effect,
         line: Ge3DLine { start, direction },
         ..EeGfxEffectArgs::default()
@@ -1466,23 +1466,23 @@ pub(super) fn a_emitter_line(
 /// the multi-effect's linked effect `index` (1..3) through its constructor's entry point (on its unit, at its
 /// point, along its line: the ask's argument)
 pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> i32 {
-    use crate::gfx::effect_manager::EeGfxEffectEntry;
     use crate::gfx::ffi_manager::{create_current, EeGfxEffectArgs};
+    use ee_sim::world::effect_store::EffectEntry;
     let g = linked(token, ask.effect, index as usize - 1);
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     // SAFETY: the constructor's argument, alive for its call
     unsafe {
         match ask.op {
             EeGfxEffect3DOp::CreateLine => {
-                args.entry = EeGfxEffectEntry::Line;
+                args.entry = EffectEntry::Line;
                 args.line = *(ask.arg as *const Ge3DLine);
             }
             EeGfxEffect3DOp::CreateAt => {
-                args.entry = EeGfxEffectEntry::Placed;
+                args.entry = EffectEntry::Placed;
                 args.at = *(ask.arg as *const Ge3DPoint);
             }
             _ => {
-                args.entry = EeGfxEffectEntry::Unit;
+                args.entry = EffectEntry::Unit;
                 args.unit = ask.arg as u64;
             }
         }

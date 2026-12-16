@@ -60,7 +60,6 @@ pub mod effect_shot;
 pub mod effect_smoke;
 pub mod effect_sprite;
 pub mod effect_state;
-pub mod effect_store;
 pub mod effect_storm;
 pub mod effect_sweep;
 pub mod effect_tracer;
