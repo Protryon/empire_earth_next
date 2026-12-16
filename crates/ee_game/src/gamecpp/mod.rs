@@ -262,12 +262,6 @@ pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     records::cp_fields_mut(cp)
 }
 
-/// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.
-pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
-    // SAFETY: as `cpf`
-    records::at_head_mut(ee_sim::cp::objects::objects_of(cp as u64) as P, 0)
-}
-
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(u: P) {
     ee_sim::units::cu_fwd_view::unit_reference(u as u64);

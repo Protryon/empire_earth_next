@@ -1118,7 +1118,7 @@ pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let sender = g.me.id() as i32;
     let Some(receiver) = g.world.player(other as usize) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let cp = receiver.computer_player_handle();
-    if cp == 0 || !crate::cp::objects::with_objects(cp, |o| !o.mNextState.is_null()) {
+    if cp == 0 || receiver.player().computer().is_none_or(|player| player.objects.mNextState.is_null()) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     crate::ai::next_game::next_event_add_in(
