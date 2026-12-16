@@ -20,13 +20,8 @@ fn scenario_object(owner: &crate::sim_world::WorldCell, entry: u32) -> Option<ee
 
 impl ObjectHost for Host {
     fn store_units(&mut self, entry: u32, ids: &[u32]) {
-        use ee_sim::world::unit_arrays::VecMember;
         if let Some(id) = scenario_object(self.0, entry) {
-            self.0.update(std::panic::Location::caller(), |world| {
-                if let Some(o) = world.scenario_mut().element_mut(id).and_then(|element| element.as_object_mut()) {
-                    o.mUnits.assign(ids);
-                }
-            });
+            super::editor_records::Edit::Units(ids).commit(self.0, id);
         }
     }
 
