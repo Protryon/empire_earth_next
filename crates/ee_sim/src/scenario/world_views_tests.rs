@@ -438,22 +438,48 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);
         assert!(records.geography().tile(-1, -1).is_none());
     });
-    let pick = |index| read(ScenarioRead::ObjectFirstUnitType(index));
+    use crate::scenario::store::{ScenarioLists, ScenarioStore};
+    let mut current = ScenarioStore::default();
+    let installed = current.new_manager();
+    for (class, parent) in [(9, 1), (17, 0), (23, 2)] {
+        let child = current.new_element(Objects);
+        let filter = &mut current.element_mut(child).unwrap().as_object_mut().unwrap().mFields;
+        filter.mClass = class;
+        filter.mParent = parent;
+        current.manager_mut(installed).unwrap().lists.list_mut(Objects).push(child);
+    }
+    let lists = ScenarioLists::new(&current, Some(installed));
+    let pick = |index| fixture_scene(Some(view)).records(|records| records.class_pick(&lists, index)).choose(None);
+    assert_eq!(pick(0), 9); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
     write_world(|world| {
-        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields;
+        let store = world.scenario_mut();
+        let second = store.new_element(Objects);
+        let third = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).extend([second, third]);
+        store.element_mut(second).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
+        store.element_mut(third).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
+        let fields = &mut store.element_mut(id).unwrap().as_object_mut().unwrap().mFields;
         fields.mIsSelectOnMap = true;
         fields.mSelectedByCheck = 3;
     });
-    assert_eq!(read(ScenarioRead::ObjectSelectOnMap(0)), Some(1));
+    assert_eq!(pick(0), 17); // parent filter comes from installed manager
+    assert_eq!(pick(2), -1); // cycle in the installed list
     assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
-    assert_eq!(pick(0), Some(-1));
-    assert_eq!(pick(1), Some(-1));
-    write_world(|world| {
-        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mUnits.items.push(SOLDIER as u32)
+    let parent = write_world(|world| {
+        let store = world.scenario_mut();
+        let parent = store.manager(manager).unwrap().lists.list(Objects)[1];
+        store.element_mut(parent).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = true;
+        parent
     });
-    assert_eq!(pick(0), Some(0x2e7));
+    assert_eq!(pick(0), -1);
+    write_world(|world| {
+        for target in [id, parent] {
+            world.scenario_mut().element_mut(target).unwrap().as_object_mut().unwrap().mUnits.items.push(SOLDIER as u32)
+        }
+    });
+    assert_eq!(pick(0), 0x2e7);
     let context = |op| read_from(fixture_scene(Some(view)), op, Some(id));
     assert_eq!(context(ScenarioRead::ContextUnitCount), Some(1));
     assert_eq!(context(ScenarioRead::ContextUnitAt(0)), Some(SOLDIER as i64));
@@ -469,7 +495,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(pick(0), Some(-1));
+    assert_eq!(pick(0), 9);
 }
 
 #[test]
