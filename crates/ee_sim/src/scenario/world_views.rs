@@ -126,8 +126,8 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         self,
         state: &mut super::run_state::EeScenarioRunState,
         task: super::group_orders::GroupTask,
-    ) {
-        task.install(self.world, state);
+    ) -> Option<crate::units::goal_spec::PendingGoal> {
+        task.install(self.world, state)
     }
 
     pub(super) fn group_member(
