@@ -254,9 +254,7 @@ pub trait PlayerHost {
         panic!("unexpected share bonus {remove}");
     }
     fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
-        let factor = self.live().read(WonderFactor(unit_type as u32));
-        let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
-        (factor, ee_data::tables::ee_data_world_entry(row as u32).mFloatValue)
+        self.live().read(WonderFactors(unit_type as u32))
     }
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
         let (up, kind) = self.live().read(super::player_upgrades::UpgradeLink(index));
@@ -334,11 +332,11 @@ pub trait PlayerHost {
     }
     fn improvement_time(&mut self, index: u32, second: bool) -> i32 {
         let row = ee_data::world_constants::EEWorldConstant::kWorldImprovementTimeAreaEffect as u32;
-        let entry = ee_data::tables::ee_data_world_entry(row.wrapping_add(index));
+        let entry = self.live().owner.inspect(|world| world.data.entry(row.wrapping_add(index)));
         if second {
             entry.mLongValue2 as i32
         } else {
-            entry.mLongValue as i32
+            entry.mLongValue
         }
     }
     fn pay_upgrade(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, t: u32, index: i32) {
@@ -1151,11 +1149,13 @@ impl PlayerQuery for PlayerSounds {
     }
 }
 
-struct WonderFactor(u32);
-impl PlayerQuery for WonderFactor {
-    type Output = f32;
-    fn read(self, world: &crate::World, _: u64) -> f32 {
-        super::player_civ::variant_factor(world, self.0)
+struct WonderFactors(u32);
+impl PlayerQuery for WonderFactors {
+    type Output = (f32, f32);
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        let factor = super::player_civ::variant_factor(world, self.0);
+        let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
+        (factor, world.data.entry(row as u32).mFloatValue)
     }
 }
 

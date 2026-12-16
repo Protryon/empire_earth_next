@@ -55,7 +55,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn reset_controls(&mut self, player: u64);
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
-    fn world_long(&mut self, row: u32) -> i32;
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
     fn media_load(&mut self, assets: &Self::MediaOwner, media: u64);
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
@@ -1189,6 +1188,7 @@ pub mod game {
             if set == 0 {
                 return;
             }
+            let timer = self.on.then(|| world.data.entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
             // Only flags and timers change. Neither the owner list nor the
             // part links can be changed by a callback during this walk.
             let mut unit = 0;
@@ -1199,9 +1199,6 @@ pub mod game {
                 unit = next;
                 let member = CamouflageMember { unit, set, on: self.on };
                 if let Some(target) = member.read(world, self.player) {
-                    let timer = self
-                        .on
-                        .then(|| ee_data::tables::ee_data_world_entry(WORLD_CAMOUFLAGE_TIMING).mLongValue as u32);
                     player_rest::camouflage_timer(world.units_mut(), target, timer);
                 }
             }
@@ -1365,9 +1362,6 @@ pub mod game {
                         .inspect(|w| with_player_in(w, player, |p| p.objects.mAirTraffic[index]))
                         .flatten()
                         .map_or(0, |id| crate::units::atc::host_repair_pointers(self.world_owner(), id))
-                }
-                fn world_long(&mut self, row: u32) -> i32 {
-                    ee_data::tables::ee_data_world_entry(row).mLongValue
                 }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64

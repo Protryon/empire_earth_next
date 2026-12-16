@@ -56,9 +56,8 @@ impl PlayerMutation for PlayerEdit {
             Self::ResetRecord { player } => super::players::reset_record(world, player),
             Self::ResetControls { player } => {
                 super::atc::initialize_player(world, player);
-                let starting =
-                    ee_data::tables::ee_data_world_entry(super::player_body::WORLD_STARTING_CITIZENS).mLongValue;
-                let limit = ee_data::tables::ee_data_world_entry(super::player_body::WORLD_GATHERERS_MAX).mLongValue;
+                let starting = world.data.entry(super::player_body::WORLD_STARTING_CITIZENS).mLongValue;
+                let limit = world.data.entry(super::player_body::WORLD_GATHERERS_MAX).mLongValue;
                 let pl = world.player_by_handle_mut(player)?;
                 super::player::reset_fields(&mut pl.fields, starting, limit);
                 pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
@@ -101,9 +100,8 @@ impl PlayerMutation for PlayerEdit {
                     return Some(());
                 }
                 let limit = view.player_population_limit() as i32;
-                let bonus = ee_data::tables::ee_data_world_entry(
-                    ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32,
-                );
+                let bonus =
+                    world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
                 crate::units::player_units::apply_share_bonus(
                     world,
                     players,
