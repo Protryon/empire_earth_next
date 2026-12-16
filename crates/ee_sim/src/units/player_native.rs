@@ -375,7 +375,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         self.query(LastPoint(group))
     }
     fn remove_point(&mut self, group: u64, point: u64) {
-        patrol_group::game_remove(group, point);
+        patrol_group::game_remove(self.owner, group, point);
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::default(), point, 0);

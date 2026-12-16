@@ -45,40 +45,13 @@ pub struct PatrolCandidate {
     pub group: u64,
 }
 
-pub trait RestHost {
+/// Player lists and their linked town, route and unit records.
+pub trait ListHost {
     fn register_area(&mut self, area: u64);
-
-    fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
-    fn tech_checksum(&mut self, player: u64) -> u32;
-    fn continent_id(&mut self, x: i32, y: i32) -> u16;
-    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
-    fn goal_queues(&mut self, unit: u64) -> u32;
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
-    fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
-    fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
-    fn load_media(&mut self, player: u64, media: LoadedClass);
     fn unload_media(&mut self, index: usize);
-    /// Reattach to the AI and return the group to leave when there is no pending work.
-    fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
-    fn group_remove(&mut self, group: u64, unit: u64);
     fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
-    fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn wonder_start(&mut self, wonder: u64) -> u32;
-    fn is_local(&mut self, player: u64) -> bool;
-    fn is_human(&mut self, player: u64) -> bool;
-    fn no_human_defeat(&mut self) -> bool;
-    fn note_prevented_defeat(&mut self);
-
-    fn has_waypoints(&mut self, unit: u64) -> bool;
-    fn advance_waypoint(&mut self, unit: u64) -> bool;
-    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]>;
-    /// No result for an occupied or impassable tile. A valid mesh supplies the height.
-    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
-    fn drop_path(&mut self, unit: u64);
-    fn start_idle(&mut self, unit: u64);
-    fn action_changed(&mut self, unit: u64);
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
     /// the player's list `list`'s entries
@@ -95,14 +68,6 @@ pub trait RestHost {
     fn allies(&mut self, p: u64) -> Vec<u64> {
         self.list_all(p, PlayerList::Allies)
     }
-    /// Append a warning to the player's media list.
-    fn media_warning(&mut self, p: u64, text: Vec<u8>);
-    /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
-    fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
-    /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
-    /// `mInfluence`
-    fn is_complex(&mut self, u: u64) -> bool;
-    fn tile(&mut self, u: u64) -> (i32, i32);
     /// the player's list `list`: length, entry, push, cleared
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
@@ -119,6 +84,47 @@ pub trait RestHost {
     /// patrol group `g` (patrol_group.rs): referenced, dereferenced, a town's patrol, its points
     fn pg_reference(&mut self, g: u64);
     fn pg_dereference(&mut self, g: u64);
+    /// unit `u`'s `mPlayer`
+    fn unit_player(&mut self, u: u64) -> u64;
+}
+pub trait MediaCheck {
+    fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>>;
+    /// Append a warning to the player's media list.
+    fn media_warning(&mut self, p: u64, text: Vec<u8>);
+}
+pub trait RestHost {
+    fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
+    fn tech_checksum(&mut self, player: u64) -> u32;
+    fn continent_id(&mut self, x: i32, y: i32) -> u16;
+    fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
+    fn goal_queues(&mut self, unit: u64) -> u32;
+    fn clear_goal_queue(&mut self, unit: u64, queue: u32);
+    fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
+    fn load_media(&mut self, player: u64, media: LoadedClass);
+    /// Reattach to the AI and return the group to leave when there is no pending work.
+    fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
+    fn group_remove(&mut self, group: u64, unit: u64);
+    fn change_wonders(&mut self, player: u64, change: WonderChange);
+    fn is_local(&mut self, player: u64) -> bool;
+    fn is_human(&mut self, player: u64) -> bool;
+    fn no_human_defeat(&mut self) -> bool;
+    fn note_prevented_defeat(&mut self);
+
+    fn has_waypoints(&mut self, unit: u64) -> bool;
+    fn advance_waypoint(&mut self, unit: u64) -> bool;
+    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]>;
+    /// No result for an occupied or impassable tile. A valid mesh supplies the height.
+    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
+    fn drop_path(&mut self, unit: u64);
+    fn start_idle(&mut self, unit: u64);
+    fn action_changed(&mut self, unit: u64);
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool);
+    /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
+    fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
+    /// unit `u` is an `EEComplexUnit` (`EEUnitCast<EEComplexUnit>`), its `mTileNode` is set, its tile, its class's
+    /// `mInfluence`
+    fn is_complex(&mut self, u: u64) -> bool;
+    fn tile(&mut self, u: u64) -> (i32, i32);
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: u64) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
@@ -137,8 +143,6 @@ pub trait RestHost {
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
     /// the player's `mPlayerID`; the C string at `text`
     fn player_id(&mut self, p: u64) -> u32;
-    /// unit `u`'s `mPlayer`
-    fn unit_player(&mut self, u: u64) -> u64;
     type Chat;
     fn chat_result(&mut self, chat: Self::Chat, title: &[u8], line: &[u8]);
     /// the player's `mName` and its civilization's `mName` (`EEPlayer::mCivilization`)
@@ -213,7 +217,7 @@ pub fn checksum<H: RestHost + ?Sized>(h: &mut H, p: u64, io: &mut impl ChecksumT
 }
 
 /// `RegisterTowns` (kind 0) and `RegisterHerds` (1): each area, the last first, under a new serial.
-pub fn register<H: RestHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
+pub fn register<H: ListHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
     let areas = if kind == 0 { h.towns(p) } else { h.herds(p) };
     for &area in areas.iter().rev() {
         if area == 0 {
@@ -236,12 +240,12 @@ pub fn unit_removed<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `RemoveAlly(player)`: its first entry out of `mAllies`.
-pub fn remove_ally<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
+pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
     h.list_op(p, PlayerList::Allies, ListOp::Remove(other));
 }
 
 /// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
-pub fn remove_patrol_group<H: RestHost + ?Sized>(h: &mut H, p: u64, group: u64) {
+pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
     let n = h.list_len(p, PlayerList::Patrols);
     if let Some(i) = (0..n).find(|&i| h.list_at(p, PlayerList::Patrols, i) == group) {
         h.list_op(p, PlayerList::Patrols, ListOp::EraseAt(i));
@@ -287,7 +291,7 @@ pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 }
 
 /// `UnloadAllClassMedia`: the recorded classes' class media unloaded, the record emptied.
-pub fn unload_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
+pub fn unload_all_class_media<H: ListHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
     while i < h.list_len(p, PlayerList::SoundClasses) {
         let unit_type = h.list_at(p, PlayerList::SoundClasses, i);
@@ -482,7 +486,7 @@ pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
 
 /// `AdoptTownPatrol(town)`: a town patrol no other town holds, with a point on one of the town's hull vertices,
 /// becomes the town's (referenced); whether one was found.
-pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> bool {
+pub fn adopt_town_patrol<H: ListHost + ?Sized>(h: &mut H, p: u64, town: u64) -> bool {
     let groups = h.list_len(p, PlayerList::Patrols);
     for g in 0..groups {
         let group = h.list_at(p, PlayerList::Patrols, g);
@@ -621,7 +625,7 @@ impl TechTreeReload {
 
 /// `CheckButtonsPreloaded(class)` (`buttons`) and `LoadUnitClassMedia(class)` (which loads nothing): a warning for
 /// the media dump when the class's buttons (media) were not preloaded for the player.
-pub fn media_check<H: RestHost + ?Sized>(h: &mut H, p: u64, class: i32, buttons: bool) {
+pub fn media_check<H: MediaCheck + ?Sized>(h: &mut H, p: u64, class: i32, buttons: bool) {
     if let Some(text) = h.missing_media(p, class, buttons) {
         h.media_warning(p, text);
     }
@@ -848,7 +852,7 @@ impl MediaReport {
 }
 
 /// `AddUnitToRepatrol(unit)`: one of the player's own units into the repatrol list once (referenced).
-pub fn add_to_repatrol<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
+pub fn add_to_repatrol<H: ListHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
     if unit == 0 || h.unit_player(unit) != p {
         return;
     }
@@ -898,7 +902,7 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
     }
 }
 
-pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32 {
+pub fn wonder_time<H: ListHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32 {
     let wonder = h.list_at(p, PlayerList::Wonders, index);
     h.wonder_start(wonder as u64) as i32
 }
@@ -1064,10 +1068,62 @@ pub mod game {
         }
     }
 
-    impl RestHost for Game {
+    pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    impl ListHost for Lists<'_> {
         fn register_area(&mut self, area: u64) {
             crate::astar::cm_passes::register_player_area(area);
         }
+        fn unload_media(&mut self, index: usize) {
+            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Slot(index), false);
+        }
+        fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
+            use crate::units::player::PlayerQuery;
+            self.0.inspect(|world| candidate.query_in(world, player))
+        }
+        fn set_town_patrol(&mut self, town: u64, group: u64) {
+            self.0.update(|w| {
+                crate::astar::objects::with_town_fields_mut_in(w, town, |t| {
+                    t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
+                });
+            });
+        }
+        fn wonder_start(&mut self, wonder: u64) -> u32 {
+            self.0.inspect(|w| rec::unit_in(w, wonder).map_or(0, |u| u.complex.mCloaked as u32))
+        }
+        fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
+            crate::units::player_lists::player_op_in(self.0, p, list, op)
+        }
+        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
+            self.0
+                .inspect(|world| crate::units::player_lists::with_player_lists_in(world, p, |l| l[list].clone()))
+                .expect("live player for mLists")
+        }
+        fn pg_reference(&mut self, group: u64) {
+            reference(group)
+        }
+        fn pg_dereference(&mut self, group: u64) {
+            game_dereference(group)
+        }
+        fn unit_player(&mut self, u: u64) -> u64 {
+            self.0.inspect(|w| rec::unit_in(w, u).map_or(0, |unit| rec::player_handle_in(w, unit.rts.mPlayer)))
+        }
+    }
+    impl MediaCheck for crate::World {
+        fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+            use crate::units::player::PlayerQuery;
+            crate::units::player_upgrades::MissingMedia { class, buttons }.query_in(self, player)
+        }
+        fn media_warning(&mut self, p: u64, text: Vec<u8>) {
+            {
+                let l = self
+                    .player_by_handle_mut(p)
+                    .and_then(|pl| pl.lists.as_deref_mut())
+                    .expect("live player for mLists");
+                l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
+            }
+        }
+    }
+    impl RestHost for Game {
         fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
             crate::units::player::with_player(crate::units::player::PlayerLookup::SlotOf(player), |p| {
                 crate::units::player_units::checksum(p, out)
@@ -1098,17 +1154,10 @@ pub mod game {
             use crate::units::player::PlayerQuery;
             crate::units::player_upgrades::LoadedMedia(start).query(player)
         }
-        fn missing_media(&mut self, player: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
-            use crate::units::player::PlayerQuery;
-            crate::units::player_upgrades::MissingMedia { class, buttons }.query(player)
-        }
         fn load_media(&mut self, player: u64, media: LoadedClass) {
             use crate::units::player_native::PlayerMutation;
             crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Handle(media.class), true);
             crate::units::player_upgrades::RecordLoadedClass { player, media }.apply();
-        }
-        fn unload_media(&mut self, index: usize) {
-            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Slot(index), false);
         }
         fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish {
             FinishGoal { player, unit }.apply()
@@ -1120,22 +1169,8 @@ pub mod game {
                 unit,
             );
         }
-        fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
-            use crate::units::player::PlayerQuery;
-            candidate.query(player)
-        }
-        fn set_town_patrol(&mut self, town: u64, group: u64) {
-            (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).update(|w| {
-                crate::astar::objects::with_town_fields_mut_in(w, town, |t| {
-                    t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
-                });
-            });
-        }
         fn change_wonders(&mut self, player: u64, change: WonderChange) {
             crate::units::player_native::PlayerEdit::WonderTimers { player, change }.apply();
-        }
-        fn wonder_start(&mut self, wonder: u64) -> u32 {
-            rec::with_unit(wonder, |u| u.complex.mCloaked as u32).unwrap_or_default()
         }
         fn is_local(&mut self, player: u64) -> bool {
             crate::units::player::local_player(player) == Some(player)
@@ -1196,17 +1231,6 @@ pub mod game {
             use crate::units::unit_calls as vc;
             vc::game::kill(unit, killed, false, false);
         }
-        fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
-            crate::units::player_lists::player_op(p, list, op)
-        }
-        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-            crate::units::player_lists::with_player_lists(p, |l| l[list].clone()).expect("live player for mLists")
-        }
-        fn media_warning(&mut self, p: u64, text: Vec<u8>) {
-            crate::units::player_lists::with_lists_mut(p, |l| {
-                l.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap_or_default());
-            });
-        }
         fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
             crate::units::player::with_player_mut(p, |pl| f(&mut pl.saved));
         }
@@ -1216,12 +1240,6 @@ pub mod game {
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
-        }
-        fn pg_reference(&mut self, group: u64) {
-            reference(group)
-        }
-        fn pg_dereference(&mut self, group: u64) {
-            game_dereference(group)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
             rec::with_unit_and_class(building, |world, unit, class| {
@@ -1280,11 +1298,6 @@ pub mod game {
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size, .. } = *footprint;
             crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
-        }
-        fn unit_player(&mut self, u: u64) -> u64 {
-            crate::units::player_units::UnitQuery::Unit(u)
-                .read(|w, h| rec::unit_in(w, h).map_or(0, |unit| rec::player_handle_in(w, unit.rts.mPlayer)))
-                .unwrap_or(0)
         }
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(p)

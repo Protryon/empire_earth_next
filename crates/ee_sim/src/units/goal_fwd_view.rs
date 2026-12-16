@@ -257,24 +257,16 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::CheckButtons => {
-                crate::units::player_rest::media_check(
-                    &mut crate::units::player_rest::game::Game,
-                    a as u64,
-                    io.i[0] as i32,
-                    true,
-                );
+                world_owner
+                    .update(|world| crate::units::player_rest::media_check(world, a as u64, io.i[0] as i32, true));
                 0
             }
             GoalOp::LoadClassMedia => {
                 let kind =
                     rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mUnitType as u64))
                         .unwrap_or(0);
-                crate::units::player_rest::media_check(
-                    &mut crate::units::player_rest::game::Game,
-                    cu_fwd_view::owner(a),
-                    kind as i32,
-                    false,
-                );
+                let player = cu_fwd_view::owner(a);
+                world_owner.update(|world| crate::units::player_rest::media_check(world, player, kind as i32, false));
                 0
             }
             GoalOp::LoadMedia => {

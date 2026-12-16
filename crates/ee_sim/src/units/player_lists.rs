@@ -596,14 +596,6 @@ pub(crate) fn with_lists_mut_in<R>(
         .expect("live player for mLists")
 }
 
-#[cfg(not(test))]
-pub(crate) fn with_lists_mut<R>(
-    p: impl Into<super::player::PlayerLookup>,
-    f: impl FnOnce(&mut EeUnitsPlayerLists) -> R,
-) -> R {
-    with_lists_mut_in(&crate::astar::world_view::RegisteredWorld, p, f)
-}
-
 /// Runs an off-map operation on player `p`'s lists in `owner`, deferring reference/dereference calls outside the `World` borrow.
 #[cfg(not(test))]
 pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, op: OffMapOp) {

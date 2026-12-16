@@ -172,10 +172,69 @@ impl UnitRemoval for World {
     }
 }
 
-impl RestHost for World {
+impl ListHost for World {
     fn register_area(&mut self, area: u64) {
         self.registered.push(area);
     }
+    fn unload_media(&mut self, index: usize) {
+        self.observe(ClassUnloadMedia, 0, index as i64, 0);
+    }
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
+        let group = candidate.group;
+        let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
+            self.observe(TownPatrol, town, 0, 0);
+            self.town_patrols.contains(&(town, group))
+        });
+        !owned
+            && self.points.clone().into_iter().any(|u| {
+                let tile = self.tile(u);
+                self.hull.contains(&tile)
+            })
+    }
+    fn set_town_patrol(&mut self, town: u64, group: u64) {
+        self.observe(TownSetPatrol, town, group as i64, 0);
+    }
+    fn wonder_start(&mut self, wonder: u64) -> u32 {
+        self.observe(Cloaked, wonder, 0, 0);
+        self.wonder_start
+    }
+    fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
+        let l = match list {
+            PlayerList::Towns => &mut self.towns,
+            PlayerList::Herds => &mut self.herds,
+            PlayerList::Allies => &mut self.allies,
+            PlayerList::Patrols => &mut self.patrols,
+            PlayerList::Wonders => &mut self.wonders,
+            _ => &mut self.list,
+        };
+        apply_vec(l, list, op)
+    }
+    fn pg_reference(&mut self, g: u64) {
+        self.refs.push(('+', g));
+    }
+    fn pg_dereference(&mut self, g: u64) {
+        self.refs.push(('-', g));
+    }
+    fn unit_player(&mut self, u: u64) -> u64 {
+        u & 0xff
+    }
+}
+impl MediaCheck for World {
+    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+        self.observe(ClassStats, 0, class as i64, 0);
+        let stats = *self.stats.get(class as u32 as usize)?;
+        if stats == 0 {
+            return None;
+        }
+        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
+        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
+            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
+    }
+    fn media_warning(&mut self, _: u64, text: Vec<u8>) {
+        self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
+    }
+}
+impl RestHost for World {
     fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
         out.add(b"RTSPlayer", 1);
     }
@@ -220,24 +279,11 @@ impl RestHost for World {
         self.observe(ClassCount, 0, 0, 0);
         None
     }
-    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
-        self.observe(ClassStats, 0, class as i64, 0);
-        let stats = *self.stats.get(class as u32 as usize)?;
-        if stats == 0 {
-            return None;
-        }
-        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
-        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
-            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
-    }
     fn load_media(&mut self, player: u64, media: LoadedClass) {
         self.observe(StatsLoadMedia, media.class, 0, 0);
         self.observe(StatsType, media.stats, 0, 0);
         let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
         self.list_add(player, PlayerList::SoundClasses, kind);
-    }
-    fn unload_media(&mut self, index: usize) {
-        self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
     fn finish_goal(&mut self, _: u64, unit: u64) -> GoalFinish {
         self.observe(Detached, unit, 0, 0);
@@ -259,21 +305,6 @@ impl RestHost for World {
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
     }
-    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
-        let group = candidate.group;
-        let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
-            self.observe(TownPatrol, town, 0, 0);
-            self.town_patrols.contains(&(town, group))
-        });
-        !owned
-            && self.points.clone().into_iter().any(|u| {
-                let tile = self.tile(u);
-                self.hull.contains(&tile)
-            })
-    }
-    fn set_town_patrol(&mut self, town: u64, group: u64) {
-        self.observe(TownSetPatrol, town, group as i64, 0);
-    }
     fn change_wonders(&mut self, player: u64, change: WonderChange) {
         for wonder in self.list_all(player, PlayerList::Wonders) {
             let time = match change {
@@ -285,10 +316,6 @@ impl RestHost for World {
             };
             self.observe(SetCloaked, wonder, time as i64, 0);
         }
-    }
-    fn wonder_start(&mut self, wonder: u64) -> u32 {
-        self.observe(Cloaked, wonder, 0, 0);
-        self.wonder_start
     }
     fn is_local(&mut self, _: u64) -> bool {
         self.observe(IsLocal, 0, 0, 0);
@@ -337,20 +364,6 @@ impl RestHost for World {
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
-    fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
-        let l = match list {
-            PlayerList::Towns => &mut self.towns,
-            PlayerList::Herds => &mut self.herds,
-            PlayerList::Allies => &mut self.allies,
-            PlayerList::Patrols => &mut self.patrols,
-            PlayerList::Wonders => &mut self.wonders,
-            _ => &mut self.list,
-        };
-        apply_vec(l, list, op)
-    }
-    fn media_warning(&mut self, _: u64, text: Vec<u8>) {
-        self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
-    }
     fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
         let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
         f(s);
@@ -360,12 +373,6 @@ impl RestHost for World {
     }
     fn tile(&mut self, _: u64) -> (i32, i32) {
         (3, 4)
-    }
-    fn pg_reference(&mut self, g: u64) {
-        self.refs.push(('+', g));
-    }
-    fn pg_dereference(&mut self, g: u64) {
-        self.refs.push(('-', g));
     }
     fn footprint(&mut self, building: u64) -> Option<Footprint> {
         let (x, y) = self.tile(building);
@@ -394,9 +401,6 @@ impl RestHost for World {
     }
     fn player_id(&mut self, _: u64) -> u32 {
         3
-    }
-    fn unit_player(&mut self, u: u64) -> u64 {
-        u & 0xff
     }
     type Chat = u64;
     fn chat_result(&mut self, player: u64, title: &[u8], line: &[u8]) {

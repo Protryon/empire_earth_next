@@ -114,7 +114,7 @@ impl PatrolGroupHost for Mock {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         self.log.push(format!("kill {unit:x} {kill}"));
     }
-    fn remove_from_player(&mut self, unit: u64, group: u64) {
+    fn remove_from_player(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, group: u64) {
         self.log.push(format!("remove {unit:x} {group:x}"));
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
@@ -222,9 +222,9 @@ fn insert_goes_after_the_given_point() {
 fn remove_releases_the_empty_group() {
     let mut m = Mock::new();
     let p = m.with_points(&[(0, 0), (5, 0)]);
-    remove_unit(G, p[0], &mut m);
+    remove_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), G, p[0], &mut m);
     assert!(m.log.is_empty());
-    remove_unit(G, p[1], &mut m);
+    remove_unit(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), G, p[1], &mut m);
     assert_eq!(m.log, vec![format!("remove {:x} {G:x}", p[1])]);
 }
 
@@ -410,7 +410,7 @@ impl PatrolGroupHost for ObjectHost {
     fn take_points(&mut self, group: u64) -> Vec<u64> {
         TakePoints(group).apply()
     }
-    fn remove_point(&mut self, group: u64, unit: u64) -> bool {
+    fn remove_point(&mut self, _: &dyn crate::world::game_hooks::GameWorld, group: u64, unit: u64) -> bool {
         RemovePoint { group, unit }.apply()
     }
     fn close_route(&mut self, group: u64, points: &[u64]) {
@@ -452,8 +452,8 @@ impl PatrolGroupHost for ObjectHost {
     fn kill_unit(&mut self, unit: u64, kill: bool) {
         self.0.kill_unit(unit, kill)
     }
-    fn remove_from_player(&mut self, unit: u64, group: u64) {
-        self.0.remove_from_player(unit, group)
+    fn remove_from_player(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, group: u64) {
+        self.0.remove_from_player(owner, unit, group)
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         self.0.try_select(player, unit, flag)

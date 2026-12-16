@@ -288,10 +288,6 @@ mod stubs {
         unreachable!("PlDeselect: no C++ in the tests")
     }
 
-    pub(crate) fn pl_load_class_media(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlLoadClassMedia: no C++ in the tests")
-    }
-
     pub(crate) fn world_addr(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("WorldAddr: no C++ in the tests")
     }
@@ -1365,24 +1361,6 @@ mod imp {
             a[0] as u64,
         );
         0
-    }
-
-    /// `PlLoadClassMedia`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_load_class_media(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::player_rest::media_check(
-                    &mut ee_sim::units::player_rest::game::Game,
-                    p as u64,
-                    l(a[0]),
-                    false,
-                );
-                0
-            }
-        }
     }
 
     /// `WorldAddr`.

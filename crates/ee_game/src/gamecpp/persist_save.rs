@@ -873,7 +873,7 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
                 super::persistent::chunk_unown(c);
             }
             PS_TAG_PLAYERS => {
-                restore_players(st, c);
+                restore_players(owner, st, c);
             }
             PS_TAG_WORLD => super::persist_world::ee_gamecpp_pwh_restore(c as *mut c_void, st as *mut c_void),
             PS_TAG_SCENARIO => {
@@ -927,7 +927,7 @@ pub fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
 /// become closed loaded players) and, when hosting, the server slot given to the local player; the helper's error.
-fn restore_players(st: P, helper: P) -> i64 {
+fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64 {
     let mut local: i32 = 0;
     let max = super::persist_parts::fields(helper).mMaxPlayers;
     let mut players: Vec<P> = Vec::new();
@@ -950,7 +950,7 @@ fn restore_players(st: P, helper: P) -> i64 {
                     for j in 0..super::state::players_len() {
                         // SAFETY: two live players (EEPlayer::RemoveAlly)
                         ee_sim::units::player_rest::remove_ally(
-                            &mut ee_sim::units::player_rest::game::Game,
+                            &mut ee_sim::units::player_rest::game::Lists(owner),
                             super::state::player(j) as u64,
                             pl as u64,
                         );
