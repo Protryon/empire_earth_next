@@ -45,6 +45,53 @@ impl TickTimers {
     }
 }
 
+/// Resume a seat after each callback. Retain only the index: killing a
+/// unit can change both the list's contents and the live ID mapping.
+#[derive(Default)]
+pub(super) enum TurnCursor {
+    #[default]
+    Start,
+    AfterUpdate,
+    AfterKill(usize),
+    AfterRelease(usize),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum TurnAction {
+    Update,
+    Kill(u64),
+    Release(u64),
+}
+
+impl TurnCursor {
+    pub fn next_in(&mut self, world: &crate::World, player: u64) -> Option<TurnAction> {
+        if matches!(self, Self::AfterRelease(0)) {
+            return None;
+        }
+        let p = world.player_by_handle(player).expect("registered player");
+        if matches!(self, Self::Start)
+            && !p.rts.mObserverMode
+            && crate::world::PlayerView::from_player(p).first_unit_in(world).is_some()
+        {
+            *self = Self::AfterUpdate;
+            return Some(TurnAction::Update);
+        }
+        let kills = &p.computer().expect("computer player").fields.lists().kill;
+        let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
+        let remaining = match *self {
+            Self::Start | Self::AfterUpdate => kills.len(),
+            Self::AfterKill(i) => {
+                *self = Self::AfterRelease(i);
+                return Some(TurnAction::Release(resolve(i)));
+            }
+            Self::AfterRelease(i) => i,
+        };
+        let i = remaining.checked_sub(1)?;
+        *self = Self::AfterKill(i);
+        Some(TurnAction::Kill(resolve(i)))
+    }
+}
+
 /// Commit the completed seat and release its deferred kill list together.
 /// Inactive seats, and profiled seats whose lists were already cleared
 /// before diagnostic output, advance only the cursor.
@@ -383,6 +430,30 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_reads_kills_after_update_and_resolves_each_release_again() {
+        let mut w = crate::World::new();
+        let mut p = Box::new(crate::world::Player::new_computer());
+        p.computer_mut().unwrap().fields.mLists = Some(Box::default());
+        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+        let player = w.register_unplaced_player(p);
+        let mut cursor = TurnCursor::default();
+        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Update));
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
+        w.unit_ids.register(1, 101);
+        w.unit_ids.register(2, 202);
+        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Kill(202)));
+        w.unit_ids.unregister(2, 202);
+        w.unit_ids.register(2, 222);
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
+        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Release(222)));
+        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Kill(101)));
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill[0] = 2;
+        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Release(222)));
+        assert_eq!(cursor.next_in(&w, player), None);
+    }
 
     #[test]
     fn combat_decay_is_strict_across_clock_wrap_and_population_is_inclusive() {

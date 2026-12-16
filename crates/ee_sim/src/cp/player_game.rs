@@ -411,20 +411,15 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 }
 
 pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let (ignore_others, pop_cap, active) = owner
-        .inspect(|world| {
-            crate::units::player::with_player_in(world, player, |p| {
-                let f = &p.computer().expect("ee_sim::cp: player is not a computer player").fields;
-                (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
-            })
-        })
-        .expect("ee_sim::cp: null player handle");
+    let (cp, (ignore_others, pop_cap, active)) = Cp::with_inputs(owner, player, |_, p| {
+        let f = &p.computer().expect("computer player").fields;
+        (f.mIgnoreOthers, f.mPopulationCap, f.mActive)
+    });
     if ignore_others {
         let Some(refs) = crate::units::player::refs_of(owner, player) else { return 0 };
         return refs.base_population_limit(owner);
     }
     if pop_cap == 0 && !active {
-        let cp = Cp::in_world(owner, player);
         work_out_population(&cp);
         return cp.read_fields(|f| f.mPopulationCap) as i32;
     }
@@ -432,18 +427,16 @@ pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, play
 }
 
 pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let cp = Cp::in_world(owner, player);
+    let (cp, r) = Cp::with_inputs(owner, player, super::events::pending_epoch);
     let s = cp.scope(cpev::PENDING_EPOCH);
-    let r = pg::pending_epoch_in(owner, &cp.ctx) as i32;
     s.i(r as i64);
     r
 }
 
 pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> bool {
-    let cp = Cp::in_world(owner, player);
+    let (cp, r) = Cp::with_inputs(owner, player, |world, _| super::events::avoids_enemies(world, unit));
     let s = cp.scope(cpev::AVOIDS_ENEMIES);
     s.u(unit);
-    let r = pg::avoids_enemies_in(owner, &cp.ctx, unit);
     s.i(r as i64);
     r
 }
@@ -1261,29 +1254,21 @@ impl Update {
                 p.computer_mut().expect("computer player").fields.mIsStarted = true;
             });
         }
-        let can_update = scripts.owner.inspect(|w| {
-            w.player_by_handle(player).is_some_and(|owner| {
-                !owner.rts.mObserverMode && PlayerView::from_player(owner).first_unit_in(w).is_some()
-            })
-        });
-        if can_update {
-            let outer = trace_manager(&cp, "next");
-            next_update(&cp, time, scripts);
-            trace_manager(&cp, outer);
-        }
-        // the list read again at every step: the host's kill reaches the player
-        let kills = scripts.owner.inspect(|world| kill_list(world, player).len());
-        let resolve = |i: usize| {
-            scripts.owner.inspect(|world| {
-                let id = kill_list(world, player)[i];
-                crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64
-            })
-        };
-        for i in (0..kills).rev() {
-            let unit = resolve(i);
-            crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
-            let unit = resolve(i);
-            crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
+        let mut cursor = ops::TurnCursor::default();
+        while let Some(action) = scripts.owner.inspect(|world| cursor.next_in(world, player)) {
+            match action {
+                ops::TurnAction::Update => {
+                    let outer = trace_manager(&cp, "next");
+                    next_update(&cp, time, scripts);
+                    trace_manager(&cp, outer);
+                }
+                ops::TurnAction::Kill(unit) => {
+                    crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
+                }
+                ops::TurnAction::Release(unit) => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
+                }
+            }
         }
         scripts.owner.update(|world| {
             if profiled {
@@ -1303,10 +1288,6 @@ impl Update {
         });
         trace_manager(&cp, saved);
     }
-}
-
-fn kill_list(world: &crate::World, player: u64) -> &[u32] {
-    &world.player_by_handle(player).expect("registered player").computer().expect("computer player").fields.lists().kill
 }
 
 pub fn clear_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
