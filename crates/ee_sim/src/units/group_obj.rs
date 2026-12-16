@@ -2595,7 +2595,7 @@ impl PlayerMutation for Reservation {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn reserve_destination(self, location: [f32; 3]) {
+    pub(crate) fn reserve_destination(self, location: [f32; 3]) {
         let Some(group) = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mActiveGroup)
         else {
             return;

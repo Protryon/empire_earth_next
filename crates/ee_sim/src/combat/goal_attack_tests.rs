@@ -41,16 +41,6 @@ impl GoalHost for World {
     fn attack_part(&mut self, _: u64, _: u64) -> u64 {
         self.actors[3]
     }
-    fn verify_target(&mut self, _: u64, _: u64) {}
-    fn reference(&mut self, u: u64) {
-        self.session().update(|world| retain(world, u));
-    }
-    fn dereference(&mut self, u: u64) {
-        self.session().update(|world| {
-            let key = world.units().id_of_handle(u).unwrap();
-            assert_ne!(world.units_mut().release_holder(key), Some(0));
-        });
-    }
     fn restore_target(&mut self, id: u32) -> u64 {
         self.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
     }
@@ -161,7 +151,10 @@ fn set_target_replace_and_gate() {
     assert_eq!(attack_of_for(&w.session, goal).tile, [-10000, -10000]);
     assert_eq!(w.holders(target), 1);
     set_target(&mut w, goal, target);
+    let last = attack_of_for(&w.session, goal).tile;
+    w.session().update(|world| world.units_mut().get_by_handle_mut(complex).unwrap().rts.mTileX = 987);
     replace_unit(&mut w, goal, complex, complex);
+    assert_eq!(attack_of_for(&w.session, goal).tile, last);
     assert_eq!(attack_of_for(&w.session, goal).target, complex);
     assert_eq!((w.holders(target), w.holders(complex)), (1, 2));
     replace_unit(&mut w, goal, attacker, part);

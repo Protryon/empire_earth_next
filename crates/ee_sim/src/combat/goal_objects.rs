@@ -204,30 +204,6 @@ pub trait GoalHost {
     fn unit_host(&self) -> OpHost<'_> {
         panic!("expected a live unit host")
     }
-    fn verify_target(&mut self, attacker: u64, target: u64) {
-        #[cfg(not(test))]
-        {
-            let (valid, weapon) = rec::with_unit_and_class_in(self.session(), target, |world, _, class| {
-                let Some(class) = class else { return (false, -1) };
-                let input = crate::units::uh_body::targetable_input(
-                    world,
-                    attacker,
-                    crate::world::ClassView::from_class(class),
-                );
-                (crate::combat::leaves::targetable(&input), class.fields.mWeapon)
-            })
-            .unwrap_or((false, -1));
-            if !valid {
-                ee_base::error::verify("EEUnitAI.cpp", 729, "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0");
-            }
-            const WEAPON_TOTAL: i32 = 6;
-            if !(0..WEAPON_TOTAL).contains(&weapon) {
-                ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected target check {attacker} {target}")
-    }
     fn reference(&mut self, unit: u64) {
         self.unit_host().reference(unit);
     }
