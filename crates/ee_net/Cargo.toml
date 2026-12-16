@@ -11,5 +11,15 @@ crate-type = ["rlib"]
 [dependencies]
 ee_base = { path = "../ee_base" }
 ee_net_tcp = { path = "../ee_net_tcp" }
+# relay_host: the lockstep's sockets over the lobby relay (docs/progress/lobby-protocol-plan.md P5)
+ee_lobby_api = { path = "../ee_lobby_api" }
+ee_lobby_client = { path = "../ee_lobby_client" }
 reqwest = { workspace = true }
 tokio = { workspace = true }
+
+[dev-dependencies]
+# tests/relay_host.rs: an in-process lobby server's relay (no database: a lazy pool never connected)
+ee_lobby_server = { path = "../ee_lobby_server" }
+axum = "0.8.9"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres"] }
+url = "2.5.9"

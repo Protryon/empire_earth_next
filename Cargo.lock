@@ -1329,10 +1329,16 @@ dependencies = [
 name = "ee_net"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "ee_base",
+ "ee_lobby_api",
+ "ee_lobby_client",
+ "ee_lobby_server",
  "ee_net_tcp",
  "reqwest",
+ "sqlx",
  "tokio",
+ "url",
 ]
 
 [[package]]

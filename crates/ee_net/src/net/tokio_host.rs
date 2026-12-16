@@ -1000,7 +1000,13 @@ impl Host for TokioHost {
 
 // ---- Process-level handle tables & entry points (matching tcp_host.rs) ----
 
-static TCP: Mutex<Option<Arc<Tcp<TokioHost>>>> = Mutex::new(None);
+/// The plug-in over a socket layer chosen at run time.
+type Plugin = Tcp<Box<dyn Host>>;
+/// The plug-in of the current network session, over the socket layer chosen for it (a `TokioHost` unless
+/// [`select_next_host`] chose another).
+static TCP: Mutex<Option<Arc<Plugin>>> = Mutex::new(None);
+/// The socket layer of the next session, taken by the next [`set_runtime`] (the protocol's construction).
+static NEXT_HOST: Mutex<Option<Box<dyn Host>>> = Mutex::new(None);
 static REGISTERED_HANDLE: OnceLock<NetHandle> = OnceLock::new();
 static FALLBACK_RUNTIME: OnceLock<NetRuntime> = OnceLock::new();
 static CONNS: Mutex<Vec<Option<Box<Connection>>>> = Mutex::new(Vec::new());
@@ -1012,8 +1018,24 @@ static SERVERS: Mutex<Vec<Option<Box<Server>>>> = Mutex::new(Vec::new());
 /// path or isolated tests), [`tcp()`] lazily creates a fallback [`NetRuntime`].
 pub fn set_runtime(handle: NetHandle) {
     let _ = REGISTERED_HANDLE.set(handle.clone());
+    let instance = new_tcp(handle);
     let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = Some(Arc::new(Tcp::new(TokioHost::new(handle))));
+    *slot = Some(instance);
+}
+
+/// Chooses the socket layer of the next network session: the plug-in created by the next [`set_runtime`] (the
+/// game's `NEProtocol` construction, `ffi_protocol::pr_new_inner`) runs over `host` instead of a `TokioHost`. Once
+/// only; the session after is a LAN one again. The lobby's Internet games pass a
+/// [`RelayHost`](crate::net::relay_host::RelayHost) here ([`crate::net::relay_host::install`]) when the launch
+/// arrives, before the game creates its lockstep server or client.
+pub fn select_next_host(host: Box<dyn Host>) {
+    *NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+}
+
+/// The plug-in over the chosen host, else over a `TokioHost` on `handle`.
+fn new_tcp(handle: NetHandle) -> Arc<Plugin> {
+    let chosen = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
+    Arc::new(Tcp::new(chosen.unwrap_or_else(|| Box::new(TokioHost::new(handle)))))
 }
 
 /// Returns the game's registered [`NetHandle`] if `set_runtime` has been called.
@@ -1021,13 +1043,13 @@ pub fn runtime_handle() -> Option<NetHandle> {
     REGISTERED_HANDLE.get().cloned()
 }
 
-fn tcp() -> Arc<Tcp<TokioHost>> {
+fn tcp() -> Arc<Plugin> {
     let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = slot.as_ref() {
         return Arc::clone(existing);
     }
     let rt = FALLBACK_RUNTIME.get_or_init(|| NetRuntime::new().expect("fallback NetRuntime::new"));
-    let instance = Arc::new(Tcp::new(TokioHost::new(rt.net_handle())));
+    let instance = new_tcp(rt.net_handle());
     *slot = Some(Arc::clone(&instance));
     instance
 }
