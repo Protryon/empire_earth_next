@@ -567,7 +567,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
                     && slot_fields(l.other.0).mTeam == slot_fields(l.slot.0).mTeam
                     && player_at(st, player_id) != player_at(st, other_id)
                 {
-                    super::app_direct::set_stance(player_at(st, player_id), player_at(st, other_id), 0, false);
+                    super::app_direct::set_stance(owner, player_at(st, player_id), player_at(st, other_id), 0, false);
                 }
                 other_id += 1;
             }

@@ -31,7 +31,7 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsRtsPlayerFields};
 use crate::app::game_options::EeAppOptionsFields;
 
 use ee_sim::units::player_body as pb;
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
+use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::P;
 
@@ -98,8 +98,8 @@ fn num_players(w: P) -> u32 {
 }
 
 /// One operation on player `pl`'s allies (`mAllies`: ee_sim player_lists.rs).
-fn allies(pl: P, op: ListOp) -> u64 {
-    player_op(pl as u64, PlayerList::Allies, op)
+fn allies(owner: &crate::sim_world::WorldCell, pl: P, op: ListOp) -> u64 {
+    player_op_in(owner, pl as u64, PlayerList::Allies, op)
 }
 
 fn player(w: P, i: u32) -> P {
@@ -485,8 +485,8 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     for i in 0..num_players(w) {
         if old != player(w, i) {
             let mut j = 0;
-            while j < allies(player(w, i), ListOp::Len) {
-                if allies(player(w, i), ListOp::At(j as usize)) as P != old {
+            while j < allies(owner, player(w, i), ListOp::Len) {
+                if allies(owner, player(w, i), ListOp::At(j as usize)) as P != old {
                     j += 1;
                     continue;
                 }
@@ -495,14 +495,14 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
                     player(w, i) as u64,
                     old as u64,
                 );
-                allies(player(w, i), ListOp::Add(new as u64));
+                allies(owner, player(w, i), ListOp::Add(new as u64));
                 j += 1;
             }
         } else {
             let mut j = 0;
-            while j < allies(player(w, i), ListOp::Len) {
-                let ally = allies(old, ListOp::At(j as usize));
-                allies(new, ListOp::Add(ally));
+            while j < allies(owner, player(w, i), ListOp::Len) {
+                let ally = allies(owner, old, ListOp::At(j as usize));
+                allies(owner, new, ListOp::Add(ally));
                 j += 1;
             }
         }
@@ -554,8 +554,13 @@ pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
 
 /// EEWorld::SetDiplomaticStance: the stance; the teams joined when the alliance becomes mutual, split when a mutual
 /// alliance ends.
-pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: i32) {
-    let w = w as P;
+pub fn ee_gamecpp_world_set_stance(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: P,
+    id: u32,
+    other: i32,
+    stance: i32,
+) {
     let pl = player(w, id);
     let ot = player(w, other as u32);
     ee_sim::units::player_diplomacy::WorldStance {
@@ -564,19 +569,18 @@ pub fn ee_gamecpp_world_set_stance(w: *mut c_void, id: u32, other: i32, stance: 
         stance: stance as u32,
         map: map(w) != 0,
     }
-    .apply(super::minimap::redraw_if_installed);
+    .apply(owner, super::minimap::redraw_if_installed);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
-pub fn ee_gamecpp_world_gaia_stances(w: *mut c_void) {
-    let w = w as P;
+pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) {
     let gaia = player(w, 0);
     for k in 1..num_players(w) {
-        super::app_direct::set_stance(gaia, player(w, k), 1, map(w) != 0);
+        super::app_direct::set_stance(owner, gaia, player(w, k), 1, map(w) != 0);
     }
     for m in 1..num_players(w) {
         if player(w, m) != 0 {
-            super::app_direct::set_stance(player(w, m), player(w, 0), 1, map(w) != 0);
+            super::app_direct::set_stance(owner, player(w, m), player(w, 0), 1, map(w) != 0);
         }
     }
 }
@@ -722,7 +726,7 @@ fn start_teams(owner: &crate::sim_world::WorldCell, w: P) {
     } else {
         let players = num_players(w);
         owner.update(std::panic::Location::caller(), |world| ee_sim::app::teams_ffi::rebuild_in(world, players));
-        ee_gamecpp_world_gaia_stances(w as *mut c_void);
+        ee_gamecpp_world_gaia_stances(owner, w);
     }
 }
 

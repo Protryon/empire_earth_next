@@ -153,10 +153,10 @@ impl Departure {
 pub trait Diplomacy {
     fn view(&self, player: u64, toward: usize) -> View;
     fn reconcile(&self, other: u64, change: TeamChange) -> bool;
-    fn ally(&mut self, player: u64, other: u64, add: bool);
+    fn ally(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, other: u64, add: bool);
     fn events(&mut self, player: u64, show: bool);
     fn sight(&mut self, player: u64, on: bool, land_only: bool);
-    fn set_sharer(&mut self, other: u64, add: bool);
+    fn set_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool);
     fn reset_wonders(&mut self, other: u64);
     fn store_stance(&mut self, target: usize, stance: u32);
     fn viewing(&self, other: u64) -> bool;
@@ -242,20 +242,20 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
     fn events(&mut self, player: u64, show: bool) {
         super::player_events::show(self.resolve(player), show);
     }
-    fn ally(&mut self, player: u64, other: u64, add: bool) {
-        use super::player_lists::{player_op, ListOp, PlayerList};
+    fn ally(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, other: u64, add: bool) {
+        use super::player_lists::{player_op_in, ListOp, PlayerList};
         let a = self.resolve(player);
         let b = self.resolve(other);
-        player_op(a, PlayerList::Allies, if add { ListOp::Add(b) } else { ListOp::Remove(b) });
+        player_op_in(owner, a, PlayerList::Allies, if add { ListOp::Add(b) } else { ListOp::Remove(b) });
     }
-    fn set_sharer(&mut self, other: u64, add: bool) {
-        use super::player_lists::{player_op, ListOp, PlayerList};
+    fn set_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
+        use super::player_lists::{player_op_in, ListOp, PlayerList};
         let me = self.resolve(0);
         let other = self.resolve(other);
         if add {
-            player_op(me, PlayerList::SightSharers, ListOp::Add(other));
-        } else if player_op(me, PlayerList::SightSharers, ListOp::Has(other)) != 0 {
-            player_op(me, PlayerList::SightSharers, ListOp::Remove(other));
+            player_op_in(owner, me, PlayerList::SightSharers, ListOp::Add(other));
+        } else if player_op_in(owner, me, PlayerList::SightSharers, ListOp::Has(other)) != 0 {
+            player_op_in(owner, me, PlayerList::SightSharers, ListOp::Remove(other));
         }
     }
     fn reset_wonders(&mut self, other: u64) {
@@ -306,6 +306,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// Recheck the reciprocal stance after sight and selection notifications.
     fn change_stance(
         &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         ids: [u32; 2],
         other: u64,
         stance: u32,
@@ -314,7 +315,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     ) -> Option<TeamChange> {
         let [a, b] = ids;
         let allied = self.stance(b as usize) == 0;
-        self.set_diplomatic_stance(other, stance, map, redraw);
+        self.set_diplomatic_stance(owner, other, stance, map, redraw);
         if allied == (stance == 0) {
             return None;
         }
@@ -323,7 +324,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::SetDiplomaticStance(other, stance, map)`.
-    fn set_diplomatic_stance(&mut self, other: u64, stance: u32, map: bool, redraw: impl FnOnce(&mut H)) {
+    fn set_diplomatic_stance(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        other: u64,
+        stance: u32,
+        map: bool,
+        redraw: impl FnOnce(&mut H),
+    ) {
         let me = self.h.diplomacy().view(0, 0);
         let o = self.h.diplomacy().view(other, me.id);
         if self.stance(o.id) == stance {
@@ -333,7 +341,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if stance == 0 {
                 if map {
                     for _ in 0..self.enemy_sight_powers() {
-                        self.h.request_sharing(other, false);
+                        self.h.request_sharing(owner, other, false);
                     }
                     if self.h.diplomacy().view(other, me.id).stance == 0 {
                         self.h.diplomacy().reset_wonders(other);
@@ -341,8 +349,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         self.h.diplomacy().events(0, false);
                         self.h.diplomacy().sight(other, false, false);
                         self.h.diplomacy().events(other, false);
-                        self.h.diplomacy().ally(0, other, true);
-                        self.h.diplomacy().ally(other, 0, true);
+                        self.h.diplomacy().ally(owner, 0, other, true);
+                        self.h.diplomacy().ally(owner, other, 0, true);
                         self.set_stance(o.id, 0);
                         self.h.diplomacy().sight(0, true, false);
                         self.h.diplomacy().events(0, true);
@@ -350,17 +358,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                         self.h.diplomacy().events(other, true);
                     }
                 } else {
-                    self.h.diplomacy().ally(0, other, true);
+                    self.h.diplomacy().ally(owner, 0, other, true);
                 }
             } else if self.stance(o.id) == 0 {
                 for _ in 0..self.enemy_sight_powers() {
-                    self.h.request_sharing(other, true);
+                    self.h.request_sharing(owner, other, true);
                 }
                 if self.h.diplomacy().view(other, me.id).stance == 0 {
                     self.h.diplomacy().sight(0, false, false);
                     self.h.diplomacy().sight(other, false, false);
-                    self.h.diplomacy().ally(0, other, false);
-                    self.h.diplomacy().ally(other, 0, false);
+                    self.h.diplomacy().ally(owner, 0, other, false);
+                    self.h.diplomacy().ally(owner, other, 0, false);
                     self.set_stance(o.id, stance);
                     self.h.diplomacy().sight(0, true, false);
                     self.h.diplomacy().sight(other, true, false);
@@ -379,9 +387,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
     /// buildings' sight off before and on after.
-    pub fn sight_sharer(&mut self, other: u64, add: bool) {
+    pub fn sight_sharer(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.h.diplomacy().sight(0, false, true);
-        self.h.diplomacy().set_sharer(other, add);
+        self.h.diplomacy().set_sharer(owner, other, add);
         self.h.diplomacy().sight(0, true, true);
     }
 
@@ -408,17 +416,24 @@ pub struct WorldStance {
 }
 
 impl WorldStance {
-    pub fn apply(self, redraw: impl FnOnce()) {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, redraw: impl FnOnce()) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(players[0]).expect("live player");
         with_ref(&refs, |player| {
-            player.change_stance(ids, players[1], stance, map, |_| redraw());
+            player.change_stance(owner, ids, players[1], stance, map, |_| redraw());
         });
     }
 }
 
-pub fn set_stance(refs: &EeUnitsPlayerRefs, other: u64, stance: u32, map: bool, redraw: impl FnOnce()) {
-    with_ref(refs, |p| p.set_diplomatic_stance(other, stance, map, |_| redraw()))
+pub fn set_stance(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    refs: &EeUnitsPlayerRefs,
+    other: u64,
+    stance: u32,
+    map: bool,
+    redraw: impl FnOnce(),
+) {
+    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_| redraw()))
 }
 
 pub fn set_shared_los(refs: &EeUnitsPlayerRefs, enabled: bool) {

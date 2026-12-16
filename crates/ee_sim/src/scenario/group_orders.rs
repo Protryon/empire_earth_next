@@ -250,7 +250,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_patrol_to(&mut self, player: u32, x: f32, y: f32, require_on_map: bool) {
         use crate::units::{
             patrol_group::game_add_point,
-            player_lists::{player_op, ListOp, PlayerList},
+            player_lists::{player_op_in, ListOp, PlayerList},
         };
         let state = self.ctx.run_state_mut().expect("effect run");
         state.mGroupGoal = goals::empty_patrol(true);
@@ -265,7 +265,8 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             game_add_point(patrol(), tx as f32, ty as f32, player);
             game_add_point(patrol(), x, y, player);
             let group = patrol();
-            player_op(
+            player_op_in(
+                self.scene.owner(),
                 crate::units::player_units::Roster::OwnerOf(
                     self.scene.owner().inspect(|w| group_obj::unit_at(w, state.mGroup, 0)),
                 ),

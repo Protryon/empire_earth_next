@@ -152,11 +152,15 @@ pub(crate) fn civh_recompute_area_effects(player: i32) {
 
 /// Record the sound among this player's loaded media.
 pub(crate) fn civh_add_sound(player: i32, sound: usize) {
-    player_lists::player_op(
-        player_handle(player as i64) as u64,
-        player_lists::PlayerList::Media,
-        player_lists::ListOp::Add(sound as u64),
-    );
+    dispatch(|screen| {
+        let handle = screen.live.and_then(|w| w.player(player as usize)).map_or(0, |p| p.handle());
+        player_lists::player_op_in(
+            screen.owner.expect("player media session"),
+            handle,
+            player_lists::PlayerList::Media,
+            player_lists::ListOp::Add(sound as u64),
+        );
+    });
 }
 
 /// `unit->mNext`.

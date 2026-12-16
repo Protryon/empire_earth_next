@@ -185,10 +185,10 @@ pub trait PlayerHost {
     }
     #[cfg(not(test))]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy;
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         let h = self.live();
         if let Some(refs) = refs_of(h.resolve(other)) {
-            with_ref(&refs, |p| p.sight_sharer(h.player as u64, add));
+            with_ref(&refs, |p| p.sight_sharer(owner, h.player as u64, add));
         }
     }
     fn complex_sight(&mut self, unit: u64, on: bool) {

@@ -359,6 +359,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             let refs = ee_sim::units::player::ee_units_player_refs(cptr(p));
             {
                 ee_sim::units::player_diplomacy::set_stance(
+                    crate::sim_world::cell(),
                     &refs,
                     a[0] as u64,
                     0,

@@ -149,7 +149,20 @@ impl SeplHost for Host {
         } else {
             op
         };
-        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
+        crate::screens::editor_world::host(op, i, f, |i, f| {
+            if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_SET_STANCE {
+                crate::gamecpp::world::ee_gamecpp_world_set_stance(
+                    self.0,
+                    crate::gamecpp::records::g_world(),
+                    i[0] as u32,
+                    i[1],
+                    i[2],
+                );
+                0
+            } else {
+                crate::screens::editor_direct::sepl(op, p, i, f)
+            }
+        })
     }
 }
 

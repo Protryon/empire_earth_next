@@ -75,13 +75,13 @@ impl UnitChanges for World {
     fn camouflage(&mut self, on: bool) {
         self.log.push(format!("camouflage {on}"));
     }
-    fn register_wonder(&mut self, unit: u64) {
+    fn register_wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("register_wonder {unit}"));
     }
     fn clear_footprint(&mut self, unit: u64) {
         self.log.push(format!("clear_footprint {unit}"));
     }
-    fn wonder(&mut self, unit: u64, add: bool) {
+    fn wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool) {
         self.log.push(format!("wonder {unit} {add}"));
     }
     fn heal_set(&mut self, index: Option<u32>) {
@@ -169,7 +169,7 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         true
     }
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
     fn complex_sight(&mut self, u: u64, on: bool) {
@@ -479,6 +479,7 @@ fn recounts_walk_the_living_units() {
 
 #[test]
 fn wonders_count_per_type_and_grant_their_power_once() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { players: 4, me: 1, ..Default::default() };
     let mut sight = complex(1, unit(0x80));
     sight.wonder_bonus = 5;
@@ -488,16 +489,16 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     r.saved.mEnemies[2] = 1;
     r.saved.mEnemies[3] = 0;
     r.run(&mut w, |p| {
-        p.add_wonder(1, false);
-        p.add_wonder(2, true);
+        p.add_wonder(owner, 1, false);
+        p.add_wonder(owner, 2, true);
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
-        p.remove_wonder(1);
-        p.remove_wonder(2);
+        p.remove_wonder(owner, 1);
+        p.remove_wonder(owner, 2);
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
@@ -506,6 +507,7 @@ fn wonders_count_per_type_and_grant_their_power_once() {
 
 #[test]
 fn wonder_powers_set_their_members() {
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = World { upgrades: vec![5, -1, 6, 7], set: vec![5, 7], ..Default::default() };
     let mut u = complex(1, unit(0x81));
     w.units = vec![u];
@@ -513,7 +515,7 @@ fn wonder_powers_set_their_members() {
     for bonus in 1..=6 {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.add_wonder_power(1));
+        r.run(&mut w, |p| p.add_wonder_power(owner, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
@@ -523,7 +525,7 @@ fn wonder_powers_set_their_members() {
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.remove_wonder_power(1));
+        r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
@@ -531,7 +533,7 @@ fn wonder_powers_set_their_members() {
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
-    r.run(&mut w, |p| p.remove_wonder_power(1));
+    r.run(&mut w, |p| p.remove_wonder_power(owner, 1));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }

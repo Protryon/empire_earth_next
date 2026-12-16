@@ -280,10 +280,6 @@ mod stubs {
         unreachable!("UcLastLinked: no C++ in the tests")
     }
 
-    pub(crate) fn pl_add_wonder(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("PlAddWonder: no C++ in the tests")
-    }
-
     pub(crate) fn pl_deselect(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlDeselect: no C++ in the tests")
     }
@@ -580,11 +576,6 @@ mod imp {
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
         rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
-    }
-
-    /// `EEPlayerRefs(player)` (the player's records and the registered host).
-    fn refs(pl: P) -> ee_sim::units::player::EeUnitsPlayerRefs {
-        ee_sim::units::player::refs_of(pl as u64).expect("a player host")
     }
 
     fn effect_record<'a>(e: P) -> &'a mut EeGfxEffectRecord {
@@ -1340,15 +1331,6 @@ mod imp {
     pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64
-    }
-
-    /// `PlAddWonder`.
-    #[allow(unused_variables)]
-    pub(crate) fn pl_add_wonder(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, _f) = pad(a, f);
-        let r = refs(p);
-        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(a[0] as u64, b(a[1])));
-        0
     }
 
     /// `PlDeselect`.

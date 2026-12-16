@@ -28,15 +28,9 @@ pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
 }
 
 /// Direct world updates from the Players page.
-pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
+pub(crate) fn sepl(op: u32, _i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
     match op {
-        EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
-            crate::gamecpp::records::g_world() as *mut c_void,
-            i[0] as u32,
-            i[1] as i32,
-            i[2] as i32,
-        ),
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(),
         _ => return None,
     }
