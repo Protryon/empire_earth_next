@@ -763,9 +763,12 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         #[cfg(windows)]
         Op::SierraLaunch => {
             let file = ee_base::fs::FileHandle::from_raw(a as usize);
-            let s = file.as_file().as_spec();
-            let directory = [s.volume.bytes(), s.directory.bytes()].concat();
-            shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize
+            let (path, directory) = file.with(|file| {
+                let s = file.spec();
+                let directory = [s.volume.bytes(), s.directory.bytes()].concat();
+                ([directory.as_slice(), s.file.bytes()].concat(), directory)
+            });
+            shell_open(&path, &directory) as isize
         }
         #[cfg(not(windows))]
         Op::SierraOpen | Op::SierraClose | Op::SierraLaunch => 0,

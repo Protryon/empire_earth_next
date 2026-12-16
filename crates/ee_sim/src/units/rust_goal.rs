@@ -2806,6 +2806,7 @@ mod work_site_tests {
         worker.complex.mAnimation = 11;
         let (_, worker) = world.units_mut().insert(worker, false);
         let mut animal = Box::new(crate::world::Unit::new(false));
+        animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         animal.unit.mHitPoints = 4;
         animal.unit.mResourceType = 2;
         let (key, animal) = world.units_mut().insert(animal, false);

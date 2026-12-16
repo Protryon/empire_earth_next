@@ -1072,6 +1072,7 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     let class_id = ClassId::new(2);
     world.unit_classes_mut().insert(class_id, class);
     let mut unit = Box::new(Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.rts.mPlayer = Some(owner);
     unit.unit.mUnitClass = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, true);
