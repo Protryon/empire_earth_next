@@ -521,6 +521,15 @@ impl<'a> ScenarioLists<'a> {
         self.manager.map_or(&[], |m| m.lists.list(kind).as_slice())
     }
 
+    /// A capture observes elements by handle even before they are linked into the active lists.
+    pub(super) fn by_id(&self, id: ScenarioElementId) -> Option<&'a ScenarioElement> {
+        self.store.element(id)
+    }
+
+    pub(super) fn index_of(&self, kind: ScenarioElementKind, id: ScenarioElementId) -> Option<usize> {
+        self.list(kind).iter().position(|&entry| entry == id)
+    }
+
     pub fn element(&self, kind: ScenarioElementKind, index: usize) -> Option<&'a ScenarioElement> {
         self.store.element(*self.list(kind).get(index)?)
     }
