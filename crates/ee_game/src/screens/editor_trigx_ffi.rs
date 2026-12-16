@@ -49,9 +49,9 @@ pub(crate) fn scenario_names(
     owner: &crate::sim_world::WorldCell,
     kind: ee_sim::scenario::lists::NameList,
 ) -> Vec<Vec<u8>> {
-    use ee_sim::scenario::lists::names;
+    use ee_sim::scenario::lists::names_in;
     let manager = current_manager().expect("live manager");
-    names(owner, manager, kind)
+    owner.update(std::panic::Location::caller(), |world| names_in(world.scenario_mut(), manager, kind))
 }
 
 pub(crate) fn display_names(
@@ -133,7 +133,10 @@ fn scenario(
             f(s);
         });
     };
-    let lists = || LiveLists::for_owner(owner, current_manager().expect("live manager"));
+    fn edit_lists<R>(owner: &crate::sim_world::WorldCell, edit: impl FnOnce(&mut LiveLists<'_>) -> R) -> R {
+        let manager = current_manager().expect("live manager");
+        owner.update(std::panic::Location::caller(), |world| edit(&mut LiveLists::in_world(world, manager)))
+    }
     Some(match op {
         // ee_screenscpp_seetx: the elements and their texts
         EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(owner, ScenarioElementKind::Objects, index(i[0]))),
@@ -174,37 +177,40 @@ fn scenario(
         }
         // the manager's lists
         EE_SCREENS_SEETX_SM_SORT => {
-            ee_sim::scenario::lists::sort(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32));
+            edit_lists(owner, |lists| sort(lists, ScenarioElementKind::from_slot(i[0] as u32)));
             0
         }
         EE_SCREENS_SEETX_SM_MOVE => {
-            ee_sim::scenario::lists::move_entry(
-                &mut lists(),
-                ScenarioElementKind::from_slot(i[0] as u32),
-                index(i[1]),
-                i[2] != 0,
-            );
+            edit_lists(owner, |lists| {
+                move_entry(lists, ScenarioElementKind::from_slot(i[0] as u32), index(i[1]), i[2] != 0)
+            });
             0
         }
         EE_SCREENS_SEETX_SM_DELETE => {
-            ee_sim::scenario::lists::delete(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
+            edit_lists(owner, |lists| {
+                delete(lists, ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
+            });
             0
         }
         EE_SCREENS_SEETX_SM_DUPLICATE => {
-            ee_sim::scenario::lists::duplicate(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
+            edit_lists(owner, |lists| {
+                duplicate(lists, ScenarioElementKind::from_slot(i[0] as u32), index(i[1]));
+            });
             0
         }
         EE_SCREENS_SEETX_SM_NEW => {
-            ee_sim::scenario::lists::new(&mut lists(), ScenarioElementKind::from_slot(i[0] as u32));
+            edit_lists(owner, |lists| {
+                new(lists, ScenarioElementKind::from_slot(i[0] as u32));
+            });
             0
         }
         // ee_screenscpp_seobx: the object
         EE_SCREENS_SEOBX_SET_PARENT => {
-            ee_scenario_en_object_set_parent(owner, e, i[1] as i32);
+            owner.update(std::panic::Location::caller(), |world| object_set_parent_for(world, eid(), i[1]));
             0
         }
         EE_SCREENS_SEOBX_SET_NAME => {
-            ee_scenario_en_object_set_name(owner, e, input);
+            owner.update(std::panic::Location::caller(), |world| object_set_name_for(world, eid(), input));
             0
         }
         // ee_screenscpp_setrx: the trigger and its entries

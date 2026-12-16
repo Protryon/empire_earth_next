@@ -379,6 +379,46 @@ impl ScenarioStore {
         self.elements.get_mut(id)
     }
 
+    /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
+    pub(super) fn copy_element(
+        &mut self,
+        kind: ScenarioElementKind,
+        (to_id, from_id): (ScenarioElementId, ScenarioElementId),
+    ) {
+        use crate::world::unit_arrays::VecMember;
+        if matches!(kind, ScenarioElementKind::Triggers) {
+            self.copy_trigger(to_id, from_id);
+            return;
+        }
+        let Some((dst, src)) = self.get2_mut(to_id, from_id) else { return };
+        match kind {
+            ScenarioElementKind::Areas => {
+                let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
+                super::elements::assign_wide(&mut to.mName, &src.mName);
+                super::elements::assign_wide(&mut to.mText, &src.mText);
+                to.mFields.copy_from(&src.mFields);
+            }
+            ScenarioElementKind::Objects => {
+                let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
+                super::elements::assign_wide(&mut to.mName, &src.mName);
+                to.mFields = src.mFields;
+                if src.mFields.mIsSelectOnMap {
+                    to.mUnits.assign(src.mUnits.as_slice());
+                }
+            }
+            ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
+                dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
+            }
+            _ => {
+                let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
+                super::elements::assign_wide(&mut to.mName, &src.mName);
+                super::elements::assign_wide(&mut to.mText, &src.mText);
+                super::elements::assign_wide(&mut to.mChatText, &src.mChatText);
+                to.mFields = src.mFields;
+            }
+        }
+    }
+
     pub fn get2_mut(
         &mut self,
         a: ScenarioElementId,
@@ -600,7 +640,8 @@ pub fn during_load_for<R>(
     load()
 }
 
-pub fn new_manager(owner: &dyn crate::world::game_hooks::GameWorld) -> ScenarioManagerId {
+#[cfg(test)]
+pub(super) fn new_manager(owner: &dyn crate::world::game_hooks::GameWorld) -> ScenarioManagerId {
     owner.update(|world| world.scenario_mut().new_manager())
 }
 
@@ -733,7 +774,8 @@ pub fn with_effect_mut<R>(
 }
 
 /// Runs `f` on two distinct live elements `to` and `from` (no-op if equal or missing).
-pub fn with_two_elements(
+#[cfg(test)]
+pub(super) fn with_two_elements(
     owner: &dyn crate::world::game_hooks::GameWorld,
     to: ScenarioElementId,
     from: ScenarioElementId,
@@ -755,22 +797,14 @@ pub fn element_id(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioE
 }
 
 /// Sets an element's id (`mID` / `mL64`).
-pub fn set_element_id(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId, value: u32) {
+#[cfg(test)]
+pub(super) fn set_element_id(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId, value: u32) {
     with_element_mut(owner, id, |e| *e.id_mut() = value);
 }
 
 /// Copies an element's name bytes (`mName`).
 pub fn element_name_bytes(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) -> Vec<u8> {
     with_element(owner, id, |e| e.name().bytes_vec()).unwrap_or_default()
-}
-
-/// Sets an element's name from bytes (`mName`).
-pub fn set_element_name_bytes(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId, bytes: &[u8]) {
-    with_element_mut(owner, id, |e| {
-        let mut s = WideText::from_bytes(bytes);
-        e.name_mut().assign(&s);
-        crate::scenario::elements::free_wide(&mut s);
-    });
 }
 
 pub fn clone_message(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> ScenarioMessageId {
