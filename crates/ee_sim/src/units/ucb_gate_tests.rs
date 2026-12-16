@@ -40,7 +40,7 @@ impl GateConstruction for Mock {
         self.filter = kind;
         units.extend_from_slice(&self.units);
     }
-    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
+    fn player_walls(&mut self, _: i32, _: u64) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
     }
 
@@ -84,11 +84,9 @@ impl GateHost for Mock {
     fn wall_type(&mut self, _: u64) -> Option<u32> {
         Some(0x30)
     }
-    fn condition(&mut self, _: u64) -> f32 {
-        self.ratios.pop_front().unwrap()
-    }
-    fn player_id(&mut self, _: u64) -> u32 {
-        u32::MAX
+    fn wall_replacement(&mut self, _: u64, plan: GatePlan) -> (f32, u32) {
+        assert_eq!(plan.player, 5);
+        (self.ratios.pop_front().unwrap(), u32::MAX)
     }
     fn rotate(&mut self, p: u64, d: i32, i: i32) {
         self.turns.push((p, d, i))
@@ -105,15 +103,13 @@ impl GateHost for Mock {
     fn complex(&mut self, u: u64) -> u64 {
         u
     }
-    fn part(&mut self, _: u64, _: u64, i: i32) -> u64 {
+    fn child(&mut self, gate: crate::units::unit_queries::UnitQueries, _: u64, i: i32) -> Option<(u64, u32)> {
         self.queried.push(i);
-        self.parts[i as usize]
+        let old = self.parts[i as usize];
+        (old != 0 && old != gate.unit).then_some((old, 1))
     }
-    fn owner(&mut self, _: u64) -> u32 {
-        1
-    }
-    fn command(&mut self, _: u64) -> u32 {
-        15002
+    fn start_door(&mut self, piece: u64, _: u64) {
+        self.start(piece, 15002)
     }
     fn all_built_alive(&mut self, units: &[u64]) -> bool {
         units.iter().all(|&u| {

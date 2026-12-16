@@ -52,7 +52,7 @@ impl WallFacing {
 
 pub trait GateConstruction: GateHost {
     fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
-    fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
+    fn player_walls(&mut self, kind: i32, player: u64) -> Vec<u64>;
     fn created(&mut self, class: u64, unit: u64);
     fn close_head(&mut self, class: u64, unit: u64);
     fn complete_space(&mut self, unit: u64);
@@ -66,22 +66,35 @@ pub trait GateConstruction: GateHost {
 pub trait GateHost {
     fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan;
     fn wall_type(&mut self, unit: u64) -> Option<u32>;
-    fn condition(&mut self, unit: u64) -> f32;
-    fn player_id(&mut self, player: u64) -> u32;
+    fn wall_replacement(&mut self, unit: u64, plan: GatePlan) -> (f32, u32);
     fn rotate(&mut self, piece: u64, direction: i32, index: i32);
     fn link_parts(&mut self, a: u64, b: u64);
     fn start(&mut self, piece: u64, action: u32);
     fn replacement(&mut self, unit: u64) -> (u64, i32);
+    #[cfg(test)]
     fn complex(&mut self, unit: u64) -> u64;
-    fn part(&mut self, class: u64, gate: u64, index: i32) -> u64;
-    fn owner(&mut self, unit: u64) -> u32;
-    fn command(&mut self, unit: u64) -> u32;
+    fn child(
+        &mut self,
+        gate: crate::units::unit_queries::UnitQueries,
+        replacement: u64,
+        index: i32,
+    ) -> Option<(u64, u32)>;
+    fn start_door(&mut self, piece: u64, gate: u64);
     fn all_built_alive(&mut self, units: &[u64]) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
     fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
+    #[cfg(not(test))]
+    fn is_head(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
+    fn is_head(&mut self, unit: u64) -> bool {
+        self.previous(unit) == 0 && self.next(unit) != 0
+    }
+    #[cfg(test)]
     fn previous(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn next(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
     #[cfg(test)]
     fn sinking(&mut self, unit: u64) -> bool;
@@ -125,11 +138,10 @@ fn build_gate<H: GateConstruction + ?Sized>(
     }
     let mut gate = Vec::new();
     for (j, &(wall, _)) in walls.iter().take(5).enumerate() {
-        let ratio = h.condition(wall);
+        let (ratio, id) = h.wall_replacement(wall, plan);
         if health >= ratio {
             health = ratio;
         }
-        let id = h.player_id(plan.player);
         let piece =
             replace(h, crate::units::uu_body::Replacement { unit: wall, player: i64::from(id), class: plan.class });
         h.rotate(piece, direction, j as i32);
@@ -176,13 +188,13 @@ fn gate_replaced<H: GateHost + ?Sized>(
         if i == 2 {
             continue;
         }
-        let complex = h.complex(gate);
-        let old = h.part(class, complex, i);
-        if old == 0 || old == complex || taken.contains(&old) {
+        let Some((old, id)) = h.child(crate::units::unit_queries::UnitQueries { unit: gate, class }, unit, i) else {
+            continue;
+        };
+        if taken.contains(&old) {
             continue;
         }
         taken.push(old);
-        let id = h.owner(unit);
         let piece =
             replace_child(h, crate::units::uu_body::Replacement { unit: old, player: i64::from(id), class: new_class });
         h.rotate(piece, direction, i);
@@ -196,13 +208,10 @@ fn gate_replaced<H: GateHost + ?Sized>(
     };
     start(h, pieces[4], ACTION_IDLE);
     start(h, pieces[0], ACTION_IDLE);
-    if pieces[3] != 0 {
-        let command = h.command(pieces[2]);
-        start(h, pieces[3], command);
-    }
-    if pieces[1] != 0 {
-        let command = h.command(pieces[2]);
-        start(h, pieces[1], command);
+    for door in [pieces[3], pieces[1]] {
+        if door != 0 {
+            h.start_door(door, pieces[2]);
+        }
     }
 }
 
@@ -229,8 +238,7 @@ pub fn wall_gate_fit<H: GateConstruction + ?Sized>(
 /// `EEClearGateHighlights(player, unit type)`: the normal colour back on the player's walls of a type, their gate
 /// direction cleared.
 pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(h: &mut H, player: u64, kind: i64) {
-    let id = h.player_id(player);
-    for u in h.player_walls(kind as i32, id as i32) {
+    for u in h.player_walls(kind as i32, player) {
         h.face(u, WallFacing::Clear);
     }
 }
@@ -239,8 +247,7 @@ pub fn clear_gate_highlights<H: GateConstruction + ?Sized>(h: &mut H, player: u6
 /// type highlighted when one or three of the four directions fit (the first fitting direction's).
 pub fn highlight_gate_walls<H: GateConstruction + ?Sized>(h: &mut H, player: u64, kind: i64) {
     clear_gate_highlights(&mut *h, player, kind);
-    let id = h.player_id(player);
-    for u in h.player_walls(kind as i32, id as i32) {
+    for u in h.player_walls(kind as i32, player) {
         let mut sides: [Vec<u64>; 4] = Default::default();
         let fits: [bool; 4] = std::array::from_fn(|d| {
             let tile = h.tile(u);
@@ -282,6 +289,7 @@ fn targetable_building(world: &crate::World, unit: u64) -> bool {
 
 /// `GateGetSurroundingTiles(unit, out, corners, append)`: the footprint tiles of every gate piece not left out,
 /// sorted and unique.
+#[cfg(test)]
 pub fn gate_surrounding<H: GateHost + ?Sized>(
     h: &mut H,
     class: u64,
@@ -305,6 +313,10 @@ pub fn gate_surrounding<H: GateHost + ?Sized>(
         h.append_part(class, piece, corners as i32, out);
         piece = h.next(piece);
     }
+    sort_surrounding(out);
+}
+
+fn sort_surrounding(out: &mut Vec<[i32; 2]>) {
     crate::units::msvc_sort::sort_by(out, |p, q| p[1] < q[1] || (p[1] == q[1] && p[0] > q[0]));
     out.dedup();
 }
@@ -312,7 +324,7 @@ pub fn gate_surrounding<H: GateHost + ?Sized>(
 /// `GateUnitCreated(unit)`: a building's set-up; the chain's first piece starts closed.
 pub fn gate_unit_created<H: GateConstruction + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.created(class, unit);
-    if h.previous(unit) == 0 && h.next(unit) != 0 {
+    if h.is_head(unit) {
         h.close_head(class, unit);
     }
 }
@@ -357,13 +369,22 @@ pub mod game {
     }
 
     pub(crate) fn collect_surrounding(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        objects: (u64, u64),
-        corners: i64,
+        world: &crate::World,
+        (class, unit): (u64, u64),
+        corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        gate_surrounding(&mut OwnedGate(owner), objects.0, objects.1, tiles, corners, append);
+        if !append {
+            tiles.clear();
+        }
+        for piece in uc_rest::linked_parts(world, unit) {
+            let part = piece.as_handle();
+            if !uck_dispatch::game::part_left_out_in(world, class, part) {
+                uc_rest::game::base_ring(world, (class, part), corners, true, tiles);
+            }
+        }
+        sort_surrounding(tiles);
     }
 
     /// Replace the five wall pieces in order, synchronously issuing any inputs
@@ -439,9 +460,9 @@ pub mod game {
                 crate::units::uu_ffi::units_on_in(self.0, tiles, units);
             }
         }
-        fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64> {
+        fn player_walls(&mut self, kind: i32, player: u64) -> Vec<u64> {
             let mut out = Vec::new();
-            crate::units::uu_ffi::player_units_of_type_in(self.0, kind, player, &mut out);
+            uu_ffi::units_of_player(self.0, kind, uu_ffi::PlayerSource::WallOwner(player), &mut out);
             out
         }
         fn created(&mut self, class: u64, unit: u64) {
@@ -462,7 +483,7 @@ pub mod game {
             })
         }
         fn place_post(&mut self, piece: u64, point: [f32; 3]) {
-            let complex = self.complex(piece);
+            let complex = self.inspect_world(|w| rec::complex_handle_in(w, piece));
             u12a_small::game::cu_set_location(self.0, complex, point[0], point[1], point[2], true);
         }
         fn set_health(&mut self, piece: u64, health: f32) {
@@ -490,15 +511,13 @@ pub mod game {
             })
             .flatten()
         }
-        fn condition(&mut self, unit: u64) -> f32 {
-            self.inspect_unit(unit, |_, u| {
-                Some(u.hit_points() as i32 as f32 / u.stats()?.max_hit_points() as i32 as f32)
+        fn wall_replacement(&mut self, unit: u64, plan: GatePlan) -> (f32, u32) {
+            self.inspect_world(|world| {
+                let ratio = crate::world::UnitView::from_world_handle(world, unit)
+                    .and_then(|u| Some(u.hit_points() as i32 as f32 / u.stats()?.max_hit_points() as i32 as f32))
+                    .unwrap_or(0.);
+                (ratio, world.player_by_handle(plan.player).map_or(0, crate::world::Player::raw_id))
             })
-            .flatten()
-            .unwrap_or(0.)
-        }
-        fn player_id(&mut self, player: u64) -> u32 {
-            self.0.inspect(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
         fn rotate(&mut self, piece: u64, direction: i32, index: i32) {
             let (t, action) = self.inspect_world(|world| {
@@ -523,7 +542,7 @@ pub mod game {
             cu_misc::link_part(&mut Game::for_owner(self.0), piece, previous);
         }
         fn start(&mut self, piece: u64, action: u32) {
-            let complex = self.complex(piece);
+            let complex = self.inspect_world(|w| rec::complex_handle_in(w, piece));
             cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32));
         }
         fn replacement(&mut self, unit: u64) -> (u64, i32) {
@@ -535,22 +554,34 @@ pub mod game {
             })
             .unwrap_or_default()
         }
-        fn complex(&mut self, unit: u64) -> u64 {
-            self.0.inspect(|w| rec::complex_handle_in(w, unit))
-        }
-        fn part(&mut self, class: u64, gate: u64, index: i32) -> u64 {
-            self.inspect_world(|world| ucn_noted::ee_units_ucn_gate_part(world, class, gate, index))
-        }
-        fn owner(&mut self, unit: u64) -> u32 {
-            self.inspect_world(|w| {
-                crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                    .resolve(w)
+        fn child(
+            &mut self,
+            gate: crate::units::unit_queries::UnitQueries,
+            replacement: u64,
+            index: i32,
+        ) -> Option<(u64, u32)> {
+            self.inspect_world(|world| {
+                let complex = rec::complex_handle_in(world, gate.unit);
+                let old = ucn_noted::ee_units_ucn_gate_part(world, gate.class, complex, index);
+                if old == 0 || old == complex {
+                    return None;
+                }
+                let id = crate::units::unit_queries::UnitQueries { unit: replacement, class: 0 }
+                    .resolve(world)
                     .owner()
-                    .map_or(0, crate::world::Player::raw_id)
+                    .map_or(0, crate::world::Player::raw_id);
+                Some((old, id))
             })
         }
-        fn command(&mut self, unit: u64) -> u32 {
-            self.inspect_unit(unit, |w, u| u.complex_unit_in(w).map_or(0, |c| c.command_type())).unwrap_or_default()
+        fn start_door(&mut self, piece: u64, gate: u64) {
+            // Starting one door may change the gate's command before the next.
+            let (complex, action) = self.inspect_world(|world| {
+                let action = crate::world::UnitView::from_world_handle(world, gate)
+                    .and_then(|u| u.complex_unit_in(world))
+                    .map_or(0, |c| c.command_type());
+                (rec::complex_handle_in(world, piece), action)
+            });
+            cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32));
         }
         fn all_built_alive(&mut self, units: &[u64]) -> bool {
             units.is_empty()
@@ -587,16 +618,8 @@ pub mod game {
                 })
             })
         }
-        fn previous(&mut self, unit: u64) -> u64 {
-            self.inspect_unit(unit, |_, u| u.previous_part_handle()).unwrap_or_default()
-        }
-        fn next(&mut self, unit: u64) -> u64 {
-            self.inspect_unit(unit, |_, u| u.next_part_handle()).unwrap_or_default()
-        }
-        fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>) {
-            if !uck_dispatch::game::part_left_out(self.0, class, unit) {
-                uc_rest::game::collect_surrounding(self.0, (class, unit), corners.into(), true, out);
-            }
+        fn is_head(&mut self, unit: u64) -> bool {
+            self.inspect_unit(unit, |_, u| u.previous_part_handle() == 0 && u.next_part_handle() != 0).unwrap_or(false)
         }
         fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut out = Vec::new();

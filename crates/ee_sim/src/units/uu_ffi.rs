@@ -159,7 +159,22 @@ pub fn block_ring(
     append: bool,
     square: bool,
 ) {
-    let n = note_in(owner, if square { 22 } else { 21 });
+    super::uu_cases::read_records_in(owner, |reader| {
+        block_ring_in(reader.0, corners, [x, y, width, height], tiles, append, square);
+    });
+}
+
+/// Record and evaluate the complete ring, including wall occlusion, in the
+/// same map as the class and the footprint that requested it.
+pub(super) fn block_ring_in(
+    world: &crate::World,
+    corners: i32,
+    [x, y, width, height]: [i32; 4],
+    tiles: &mut Vec<Tile>,
+    append: bool,
+    square: bool,
+) {
+    let n = Note::for_session(if square { 22 } else { 21 }, Some(Session::borrowed(&world.shared.recording)));
     n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
     if !square {
         n.i(height.into());
@@ -168,7 +183,7 @@ pub fn block_ring(
     if !append {
         tiles.clear();
     }
-    uu::block_ring(&mut Scoped(owner), corners, x, y, width, height, tiles, append);
+    uu::block_ring_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height], tiles, append);
     n.t(tiles);
 }
 
@@ -182,14 +197,16 @@ pub(crate) fn ring_corners(
     height: i32,
     square: bool,
 ) -> Vec<Tile> {
-    let n = note_in(owner, if square { 25 } else { 24 });
-    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
-    if !square {
-        n.i(height.into());
-    }
-    let tiles = uu::ring_corners(&mut Scoped(owner), corners, x, y, width, height);
-    n.t(&tiles);
-    tiles
+    super::uu_cases::read_records_in(owner, |reader| {
+        let n = Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(&reader.0.shared.recording)));
+        n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
+        if !square {
+            n.i(height.into());
+        }
+        let tiles = uu::ring_corners_in(reader, corners, [x, y], [width, height]);
+        n.t(&tiles);
+        tiles
+    })
 }
 
 /// `EEGetSortedRingTiles` (6), noted: the tiles.
@@ -308,6 +325,8 @@ pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32
 pub(super) enum PlayerSource {
     Slot(i32),
     Handle(u64),
+    /// Gate highlighting defaults to player zero for a missing owner.
+    WallOwner(u64),
 }
 
 /// A production search starts with a player handle. Resolve its slot with
@@ -323,6 +342,7 @@ pub(super) fn units_of_player(
         let world = reader.0;
         let index = match source {
             PlayerSource::Slot(index) => index,
+            PlayerSource::WallOwner(player) => world.player_by_handle(player).map_or(0, |p| p.raw_id() as i32),
             PlayerSource::Handle(player) => {
                 crate::units::player::with_player_in(world, player, |pl| pl.raw_id() as i32)?
             }

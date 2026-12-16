@@ -198,6 +198,7 @@ pub trait UcRestRust {
     /// `ee_units_uu_units_near(center, radius, units)`: the units
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
+    #[cfg(test)]
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
@@ -445,6 +446,18 @@ pub fn set_gate_lock(world: &mut crate::World, gate: u64, locked: bool) {
     }
 }
 
+/// Follow live previous links to the first reachable piece, then visit
+/// each piece in link order. A stale link terminates that direction.
+pub(super) fn linked_parts(world: &crate::World, unit: u64) -> impl Iterator<Item = &crate::world::Unit> {
+    let units = world.units();
+    let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
+    while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
+        head = Some(previous);
+    }
+    std::iter::successors(head, move |p| p.complex.mNextPart.and_then(|id| units.get(id)))
+}
+
+#[cfg(test)]
 /// `EEGetFirstPart(unit)`: the first of the unit's parts.
 pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     loop {
@@ -557,6 +570,7 @@ pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
 
 /// `BaseGetSurroundingTiles(unit, tiles, corners, append)`: the ring around the class's footprint at the unit's
 /// tile (the list emptied first unless appending).
+#[cfg(test)]
 pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
@@ -700,16 +714,23 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
-    /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    fn square_footprint(world: &crate::World, objects: (u64, u64)) -> [i32; 4] {
+        let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.mTileSize);
+        [x, y, size, size]
+    }
+
+    pub(in crate::units) fn base_ring(
+        world: &crate::World,
         objects: (u64, u64),
-        corners: i64,
+        corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
     ) {
-        let mut host = Game::for_owner(owner);
-        base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
+        if !append {
+            tiles.clear();
+        }
+        crate::units::uu_ffi::block_ring_in(world, corners, square_footprint(world, objects), tiles, append, true);
     }
 
     #[derive(Clone, Copy)]
@@ -907,19 +928,6 @@ pub mod game {
 
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near_in(self.records.owner, center, radius)
-        }
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(
-                self.records.owner,
-                corners,
-                ring[0],
-                ring[1],
-                ring[2],
-                ring[3],
-                tiles,
-                append,
-                true,
-            );
         }
     }
 

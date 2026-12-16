@@ -15,6 +15,7 @@ pub(crate) struct CargoLaunch {
     cargo: u64,
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Footprint {
     pub origin: [i32; 2],
@@ -68,7 +69,9 @@ pub(crate) trait ShotHost: PlacementHost {
     fn first_cargo(&mut self, unit: u64) -> u64;
     fn unload(&mut self, unit: u64, cargo: u64);
     fn launch_cargo(&mut self, launch: CargoLaunch);
+    #[cfg(test)]
     fn tile(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn footprint(&mut self, unit: u64) -> Footprint;
 }
 
@@ -240,6 +243,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
 
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a
 /// multi-part target, its whole footprint).
+#[cfg(test)]
 pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
     let s = UnitContext { h, class: 0, unit: 0 };
     let mut part = s.h.complex_handle(target);
@@ -345,20 +349,6 @@ mod game {
         fn launch_cargo(&mut self, launch: CargoLaunch) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;
             launch_shot(self, class, unit, target, at, cargo);
-        }
-        fn tile(&mut self, unit: u64) -> u64 {
-            rec::TileSource::Unit(unit).handle(self.records.owner)
-        }
-        fn footprint(&mut self, unit: u64) -> Footprint {
-            rec::with_unit_and_class_in(self.records.owner, unit, |world, u, c| {
-                let size = c.map_or(0, |c| c.fields.mTileSize);
-                Footprint {
-                    origin: [u.rts.mTileX, u.rts.mTileY],
-                    size,
-                    single_tile: if size == 1 { rec::tile_handle_in(world, u.rts.mTile) } else { 0 },
-                }
-            })
-            .unwrap_or_default()
         }
     }
 }
