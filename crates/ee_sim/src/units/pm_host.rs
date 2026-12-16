@@ -123,10 +123,6 @@ fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
     with_unit_class(owner, obj, |_, class| class.as_handle()).unwrap_or(0)
 }
 
-fn point(p: [f32; 3]) -> Ge3DPoint {
-    Ge3DPoint { x: p[0], y: p[1], z: p[2] }
-}
-
 /// The game's host: the C++ functions.
 pub struct Game<'a> {
     pub(super) owner: &'a dyn GameWorld,
@@ -313,30 +309,8 @@ impl PmHost for Game<'_> {
         with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter))
             .unwrap_or_default()
     }
-    // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
-    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        read_unit(self.owner, obj, |u| {
-            let next = u.waypoints.as_deref()?.front()?;
-            Some((u.physical_model.location, point(next.location)))
-        })
-        .flatten()
-    }
-    fn waypoint_count(&mut self, obj: u64) -> i32 {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
-    }
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref()?.front().map(|wp| point(wp.location))).flatten()
-    }
-    fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))
-            .unwrap_or(0.0)
-    }
-    fn path_length(&mut self, obj: u64, io: &mut f32) {
-        if let Some((_, l)) =
-            read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten()
-        {
-            *io = l;
-        }
+    fn waypoint_leg(&mut self, obj: u64) -> Option<super::pm::RouteLeg> {
+        read_unit(self.owner, obj, super::pm::RouteLeg::read).flatten()
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())

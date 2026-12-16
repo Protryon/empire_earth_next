@@ -234,21 +234,15 @@ impl PmHost for World {
             slope_penalty: u.class.slope_penalty,
         }
     }
-    fn waypoint_count(&mut self, obj: u64) -> i32 {
-        self.u(obj).waypoints.len() as i32
-    }
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        self.u(obj).waypoints.first().copied()
-    }
-    fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        self.u(obj).waypoints.first().map(|p| p.z).unwrap_or(0.0)
-    }
-    fn path_length(&mut self, obj: u64, io: &mut f32) {
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg> {
         let u = self.u(obj);
         let l = Ge3DPoint { x: u.location.x(), y: u.location.y(), z: 0.0 };
-        if let Some(p) = u.waypoints.last() {
-            *io = l.distance_to(*p);
-        }
+        Some(RouteLeg {
+            location: u.location,
+            target: *u.waypoints.first()?,
+            count: u.waypoints.len() as i32,
+            remaining: l.distance_to(*u.waypoints.last()?),
+        })
     }
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
@@ -320,7 +314,7 @@ impl PmHost for World {
     fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
         PushInputs {
             motion: self.collision_motion(obj),
-            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.u(obj).waypoints[0]),
+            final_waypoint: self.waypoint_leg(obj).filter(|l| l.count == 1).map(|l| l.target),
             friendly: self.u(obj).player == self.u(other).player,
         }
     }
@@ -1285,4 +1279,19 @@ fn after_motion_rechecks_the_unit_after_roll_delivery_without_repeating_the_roll
     cx.mIsCollidable = 0;
     assert_eq!(UnitStep::new(&mut world, handle, false).after_motion(None), AfterMotion::Done);
     assert_eq!(world.units().get(id).unwrap().complex.mCollisionResolutionCount, 0.);
+}
+
+#[test]
+fn waypoint_leg_keeps_the_height_and_length_from_the_same_route() {
+    let mut unit = crate::world::Unit::new(true);
+    assert!(RouteLeg::read(&unit).is_none());
+    unit.waypoints = Some(Box::default());
+    assert!(RouteLeg::read(&unit).is_none());
+    let route = unit.waypoints.as_mut().unwrap();
+    route.add([3., 4., 0.], [0.; 3]);
+    route.add([3., 4., 2.], [0.; 3]);
+    let leg = RouteLeg::read(&unit).unwrap();
+    unit.waypoints = None;
+    assert_eq!((leg.count, leg.target.z, leg.remaining), (2, 0., 7.));
+    assert!(RouteLeg::read(&unit).is_none());
 }

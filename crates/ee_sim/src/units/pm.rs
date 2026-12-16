@@ -248,6 +248,28 @@ impl StepTile {
     }
 }
 
+/// A motion decision uses one generation of the pose and waypoint list.
+#[derive(Clone, Copy)]
+pub struct RouteLeg {
+    pub location: GeTransformation,
+    pub target: Ge3DPoint,
+    pub count: i32,
+    pub remaining: f32,
+}
+
+impl RouteLeg {
+    pub(super) fn read(unit: &crate::world::Unit) -> Option<Self> {
+        let path = unit.waypoints.as_deref()?;
+        let ([x, y, z], remaining) = path.path_start()?;
+        Some(Self {
+            location: unit.physical_model.location,
+            target: Ge3DPoint::new(x, y, z),
+            count: path.len() as i32,
+            remaining,
+        })
+    }
+}
+
 /// A carrier's animated deck and the start of the taxi path in world space.
 pub struct CarrierDeck {
     pub deck: Ge3DPoint,
@@ -588,6 +610,7 @@ pub trait PmHost {
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
         let motion = self.motion(obj);
+        let leg = self.waypoint_leg(obj);
         let mut i = EeUnitsSpeedIn {
             speed: motion.speed,
             max_speed: motion.linear.max,
@@ -595,26 +618,15 @@ pub trait PmHost {
             inverse_accel: motion.linear.inverse_accel,
             yaw_rate: self.angular_velocity(obj).yaw,
             slope_penalty: if helicopter { 0. } else { motion.slope_penalty },
-            waypoints: self.waypoint_count(obj),
+            waypoints: leg.map_or(0, |l| l.count),
             ..Default::default()
         };
-        if i.waypoints >= 2 {
-            self.path_length(obj, &mut i.path_length);
+        if let Some(leg) = leg.filter(|l| l.count >= 2) {
+            i.path_length = leg.remaining;
         }
         i
     }
-    /// The beginning and destination of a single movement leg.
-    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        let t = self.location(obj);
-        self.next_waypoint(obj).map(|target| (t, target))
-    }
-    /// `mWaypoints.size()`
-    fn waypoint_count(&mut self, obj: u64) -> i32;
-    fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint>;
-    /// `mWaypoints.begin()->mLocation.GetZ()`
-    fn first_waypoint_z(&mut self, obj: u64) -> f32;
-    /// `GetPathLength(io)`
-    fn path_length(&mut self, obj: u64, io: &mut f32);
+    fn waypoint_leg(&mut self, obj: u64) -> Option<RouteLeg>;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// Recheck the selected graphic after a shuffle callback before advancing collision time.
@@ -1435,7 +1447,7 @@ pub(crate) fn accelerate_with(
         speed,
         max_speed,
         accel,
-        waypoints: c.h.waypoint_count(u.obj),
+        waypoints: c.h.waypoint_leg(u.obj).map_or(0, |l| l.count),
         ..Default::default()
     };
     let result = physics::accelerate(&i, distance, mode);
@@ -1807,8 +1819,6 @@ fn push_moving_base(
     let mut ot = 0.0f32;
     let mut sign = 1.0f32;
     let mut other_sign = 1.0f32;
-    let mut other_left = 0.0f32;
-    let mut left = 0.0f32;
     let location = own.location;
     let mut direction = forward(&location);
     let other_location = other.location;
@@ -1865,12 +1875,8 @@ fn push_moving_base(
     if near || (crossing && t < 0.75 && ot < 0.75) {
         if other_speed <= speed && !near && other.max_velocity > 0.0 {
             if own.velocity > 0.0 && other.velocity > 0.0 && other_speed == speed {
-                if c.h.waypoint_count(o.obj) > 0 {
-                    c.h.path_length(o.obj, &mut other_left);
-                }
-                if c.h.waypoint_count(u.obj) > 0 {
-                    c.h.path_length(u.obj, &mut left);
-                }
+                let other_left = c.h.waypoint_leg(o.obj).map_or(0., |l| l.remaining);
+                let left = c.h.waypoint_leg(u.obj).map_or(0., |l| l.remaining);
                 if left > other_left || (other_left == left && unit_id(c, o) < unit_id(c, u)) {
                     let v = own.velocity * 0.25;
                     set_velocity(c, u, v);
