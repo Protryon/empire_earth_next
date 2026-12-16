@@ -253,7 +253,15 @@ pub fn ee_gamecpp_play_animation_sound(
         crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
     }
     let anim = animation as usize;
-    let sm = super::globals::get!(gSoundManager) as usize;
+    // the manager and the node (`None` without either: the C++ answered the defaults)
+    let playing = super::globals::sound_manager().zip(ee_audio::sound::managerobj::Node::from_raw(node));
+    let node_sample = || playing.and_then(|(m, n)| m.node_sample_id(n)).unwrap_or(u32::MAX) as i64;
+    let node_looping = || playing.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
+    let set_parameters = |[v, pan, pitch]: [f32; 3]| {
+        if let Some((m, n)) = playing {
+            let _ = m.node_set_parameters(n, v, pan, pitch);
+        }
+    };
     let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
         Some([
             (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
@@ -273,12 +281,10 @@ pub fn ee_gamecpp_play_animation_sound(
         if sound == 0 {
             return result as *mut c_void;
         }
-        if super::app_direct::sound_sample(sound)
-            == ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, node) as i64
-        {
+        if super::app_direct::sound_sample(sound) == node_sample() {
             let [v, pan, pitch] = parameters(sound, loc);
-            if ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, node) {
-                ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, node, v, pan, pitch);
+            if node_looping() {
+                set_parameters([v, pan, pitch]);
                 return result as *mut c_void;
             }
             if node != 0 {
@@ -286,8 +292,10 @@ pub fn ee_gamecpp_play_animation_sound(
             }
             result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         } else {
-            let finish = !ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, node);
-            ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, node, finish);
+            let finish = !node_looping();
+            if let Some((m, n)) = playing {
+                m.stop_node(n, finish);
+            }
             // the reference taken above dropped, as the same-sample branch does
             if node != 0 {
                 crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
@@ -296,7 +304,7 @@ pub fn ee_gamecpp_play_animation_sound(
             result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
         }
     } else if node != 0 {
-        let sample = ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, node) as i64;
+        let sample = node_sample();
         let mut sound = first;
         if sound == 0 || sample != super::app_direct::sound_sample(sound) {
             sound = second;
@@ -305,8 +313,7 @@ pub fn ee_gamecpp_play_animation_sound(
             }
         }
         if sound != 0 {
-            let [v, pan, pitch] = parameters(sound, loc);
-            ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, node, v, pan, pitch);
+            set_parameters(parameters(sound, loc));
         }
     }
     result as *mut c_void

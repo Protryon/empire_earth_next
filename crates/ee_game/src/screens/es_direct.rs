@@ -723,14 +723,16 @@ pub fn gv_rasterizer_count() -> u32 {
 
 /// `gSoundManager->SetLatency(milliseconds)`.
 pub fn sound_set_latency(milliseconds: u32) {
-    let manager = get!(gSoundManager) as usize;
-    ee_audio::sound::managerobj::ee_sound_manager_set_latency(manager, milliseconds);
+    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+        let _ = manager.set_latency(milliseconds);
+    }
 }
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    let manager = get!(gSoundManager) as usize;
-    ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, id);
+    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+        manager.register_one_shot(sample, id);
+    }
 }
 
 // ---- the settings' and the world table's values, the world's game options and lists

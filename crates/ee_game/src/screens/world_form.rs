@@ -226,7 +226,9 @@ impl WorldForm {
 
     pub(crate) fn activate(&self) {
         #[cfg(not(test))]
-        ee_audio::sound::menu_music::select(super::uit_globals::sound_manager(), &self.activation_music());
+        if let Some(m) = crate::gamecpp::globals::sound_manager() {
+            ee_audio::sound::menu_music::select(m, &self.activation_music());
+        }
     }
 }
 

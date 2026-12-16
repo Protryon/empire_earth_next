@@ -4,7 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_audio::sound::conductorobj::{result_code, ConductorId};
-use ee_audio::sound::managerobj;
+use ee_audio::sound::managerobj::{self, SoundManagerId};
 
 use crate::screens::game_view::{EeScreensGameView, Sound, ViewHost, EE_SCREENS_VIEW_PLAYER, EE_SCREENS_VIEW_WORLD};
 use crate::screens::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
@@ -43,14 +43,18 @@ impl ViewHost for Form {
             _ => 0,
         }
     }
-    fn sound(&mut self, m: usize, op: Sound, value: u32) -> u32 {
+    fn sound(&mut self, m: SoundManagerId, op: Sound, value: u32) -> u32 {
         match op {
-            Sound::SetMasterVolume => managerobj::ee_sound_manager_set_master_volume(m, f32::from_bits(value)) as u32,
-            Sound::MasterVolume => managerobj::ee_sound_manager_master_volume(m).to_bits(),
-            Sound::MaxChannels => managerobj::ee_sound_manager_mixer_value(m, 1),
-            Sound::SetMaxChannels => managerobj::ee_sound_manager_set_max_channels(m, value) as u32,
-            Sound::Stop => managerobj::ee_sound_manager_stop(m, value, false) as u32,
-            Sound::SetLatency => managerobj::ee_sound_manager_set_latency(m, value) as u32,
+            // the engine's codes, as the C++ answered them (a destroyed manager: `kErrorFailed`)
+            Sound::SetMasterVolume => managerobj::result_code(m.set_master_volume(f32::from_bits(value))) as u32,
+            Sound::MasterVolume => m.master_volume().unwrap_or(0.0).to_bits(),
+            Sound::MaxChannels => m.max_channels().unwrap_or(0),
+            Sound::SetMaxChannels => managerobj::result_code(m.set_max_channels(value)) as u32,
+            Sound::Stop => {
+                m.stop(value, false);
+                0
+            }
+            Sound::SetLatency => managerobj::result_code(m.set_latency(value)) as u32,
             _ => 0,
         }
     }
