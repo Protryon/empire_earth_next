@@ -115,7 +115,6 @@ pub mod game {
 
     use super::*;
     use crate::app::capture_record::Record;
-    use crate::ids::ScenarioElementId;
     use crate::scenario::area;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
