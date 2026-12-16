@@ -37,7 +37,9 @@ Internet screens wait for). Draft, 2026-12-07. The API is specified in [../lobby
     `Slot.index` is 0..15 like the slot path parameter; emails have `maxLength: 254`; `flags` has `propertyNames`;
     `joinRoom`'s optional body is `JoinRoom` or null.
   - Every schema has a description; the relay's description gives the payload limit and the control messages.
-- Next: the owner's review of the spec, then P1.
+- **P1 in progress (2026-12-16, branch `won-next`).** `crates/ee_lobby_server` (core: config, problem-detail
+  errors, access tokens, the event hub, a test harness) and `crates/ee_lobby_client` (the client and the relay
+  connection, kept free of game crates: `ee_net` wraps it for the UI). Areas: accounts, social, games, relay.
 
 ## Goal
 
@@ -147,7 +149,9 @@ nothing that identifies the player beyond the account.
 
 ### The server (`crates/ee_lobby_server`, one binary)
 
-- Rust, `axum` on tokio, the same `ee_lobby_api` types. Storage: SQLite by default (one file), PostgreSQL optional.
+- Rust, `axum` on tokio, the same `ee_lobby_api` types. Storage: PostgreSQL (sqlx; the owner's decision,
+  2026-12-16: no SQLite). Tests run on a database per test (`tools/lobby_test_db.sh start` runs one in Docker,
+  `EE_LOBBY_TEST_DATABASE_URL`; without it the database tests are skipped, `EE_LOBBY_REQUIRE_DB=1` fails them).
 - In-memory state for rooms, presence, staging and the relay; durable state for accounts, bans, files' metadata.
 - Rate limits per account and per address; size limits on every body; problem codes for every refusal.
 - Ops: a health endpoint, structured logs (`tracing`), metrics (Prometheus text), a container image, a sample
