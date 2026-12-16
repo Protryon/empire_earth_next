@@ -149,15 +149,6 @@ mod stubs {
         unreachable!("CxSetIsDeletable: no C++ in the tests")
     }
 
-    pub(crate) fn cx_area_effects_add(
-        _: &crate::sim_world::WorldCell,
-        _: &ee_sim::tech::area_records::AreaRecords,
-        _: P,
-        _: ee_sim::ids::AreaEffectHandle,
-    ) {
-        unreachable!("CxAreaEffectsAdd: no C++ in the tests")
-    }
-
     pub(crate) fn cx_area_effects_remove(
         _: &crate::sim_world::WorldCell,
         _: &ee_sim::tech::area_records::AreaRecords,
@@ -373,7 +364,7 @@ mod imp {
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
-    use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
+    use crate::screens::area_effect_ffi::ee_screens_ae_radius;
     use crate::screens::civ_whole_ffi::ee_screens_ael_remove;
 
     use super::super::records as rec;
@@ -826,16 +817,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `CxAreaEffectsAdd`.
-    pub(crate) fn cx_area_effects_add(
-        owner: &crate::sim_world::WorldCell,
-        records: &ee_sim::tech::area_records::AreaRecords,
-        p: P,
-        effect: ee_sim::ids::AreaEffectHandle,
-    ) {
-        ee_screens_ael_add(owner, records, p, effect)
     }
 
     /// `CxAreaEffectsRemove`.

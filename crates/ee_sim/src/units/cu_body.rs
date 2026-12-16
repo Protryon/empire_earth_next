@@ -72,6 +72,20 @@ impl AreaTemplate {
 }
 
 pub trait UnitProperties {
+    #[cfg(test)]
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64;
+    #[cfg(test)]
+    fn current_node(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn unload_research_media(&mut self, unit: u64);
+    #[cfg(test)]
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64;
+    #[cfg(test)]
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool);
+    #[cfg(test)]
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
+    #[cfg(test)]
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<AreaTemplate>;
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
     #[cfg(test)]
@@ -112,6 +126,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
+    #[cfg(test)]
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
     #[cfg(test)]
     fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32));
@@ -138,6 +153,7 @@ pub trait UnitProperties {
     fn release_cargo(&mut self, unit: u64, cargo: u64);
     fn take_off_map(&mut self, unit: u64, other: u64);
     fn set_animation_state(&mut self, unit: u64, animation: i64);
+    #[cfg(test)]
     fn update_water_state_off(&mut self, unit: u64);
     fn set_hit_points(&mut self, unit: u64, hit_points: i64);
     fn clear_gathered_resource(&mut self, unit: u64);
@@ -331,6 +347,7 @@ pub trait UnitActions {
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
     /// Set the expiry and return the hit point cost from the same world entry.
     fn start_fanaticism(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -368,6 +385,7 @@ pub trait UnitActions {
     fn abandon_goal(&mut self, unit: u64, index: usize);
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
@@ -405,7 +423,7 @@ impl crate::units::dop_records::RecordUpdate for ProductionEdit {
     }
 }
 
-pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
+pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 

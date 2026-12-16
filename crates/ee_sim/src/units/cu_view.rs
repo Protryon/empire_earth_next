@@ -226,10 +226,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (x, y) = tile;
         crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
     }
-    fn move_to_tile(&mut self, unit: u64, tile: (i32, i32)) {
-        let (x, y) = tile;
-        crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), false);
-    }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
@@ -295,9 +291,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn set_animation_state(&mut self, unit: u64, animation: i64) {
         crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
-    }
-    fn update_water_state_off(&mut self, unit: u64) {
-        crate::units::cu_misc::update_water_state(self, unit, false);
     }
     fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
         crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, hit_points as i32 as i64);

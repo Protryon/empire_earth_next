@@ -1129,12 +1129,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
             (cx, AreaVariant::capture(world, ee_sim::world::view::game_variant_id(world)))
         });
-        let area_effect = r
-            .areas
-            .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
-            .expect("live area effect");
-        crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
-        r.areas.release(r.owner, area_effect);
+        let area_effect = r.areas.install_generated(r.owner, 0x2e, cx as u64, variant).expect("live unit");
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);

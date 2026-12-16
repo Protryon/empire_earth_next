@@ -168,16 +168,21 @@ pub fn update_water_state<H: CuHost + ?Sized>(h: &mut H, unit: u64, on_tile: boo
             }
         }
         set(h, 0);
-    } else if h.read_record(unit, Query::Class(ClassField::Domains)) & MOVEMENT_SEA_OR_SPACE != 0 {
-        if h.read_record(unit, Query::Class(ClassField::WaterKind)) == 1 {
-            set(h, 2);
-        } else if h.read_record(unit, Query::Class(ClassField::WaterKind)) == 2 {
-            set(h, 3);
-        } else {
-            set(h, 0);
-        }
     } else {
-        set(h, 0);
+        let domains = h.read_record(unit, Query::Class(ClassField::Domains));
+        let state = initial_water_state(domains, || h.read_record(unit, Query::Class(ClassField::WaterKind)));
+        set(h, i64::from(state));
+    }
+}
+
+pub(super) fn initial_water_state(domains: i64, kind: impl FnOnce() -> i64) -> i32 {
+    if domains & MOVEMENT_SEA_OR_SPACE == 0 {
+        return 0;
+    }
+    match kind() {
+        1 => 2,
+        2 => 3,
+        _ => 0,
     }
 }
 
