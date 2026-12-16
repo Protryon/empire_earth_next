@@ -224,9 +224,7 @@ impl PickHost for Walk<'_> {
 
     fn group_nonempty(&mut self) -> bool {
         let player = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-        // SAFETY: the current player's objects
-        let group = super::pobj(player).mSelectedGroup;
-        crate::gamecpp::sim_calls::group_len(group.raw()) != 0
+        super::message::with_selected_members(self.owner, player, |members| !members.is_empty())
     }
 
     fn pixel_size(&mut self, entry: &EeGfxPickEntry) -> f32 {

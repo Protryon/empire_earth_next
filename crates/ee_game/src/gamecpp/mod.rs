@@ -1019,11 +1019,6 @@ pub(crate) fn unit_class_of<'a>(unit: P) -> &'a ee_sim::world::unit_class_fields
     records::uc(records::unit_class(unit))
 }
 
-/// `group->GetUnit(i)`.
-pub(crate) fn group_unit(g: P, i: i32) -> P {
-    message::group_unit(g, i)
-}
-
 /// `cx->mGoalQueues[index].mGoals`.
 pub(crate) fn with_goal_queue<R>(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,

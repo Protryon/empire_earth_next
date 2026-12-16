@@ -962,19 +962,22 @@ use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCall
 
 fn can_attack_class(ctx: &CursorRead, index: u32, cargo: Option<u32>) -> bool {
     let Some(owner) = ctx.owner else { return false };
-    let selected = crate::gamecpp::message::group_unit(ctx.group as usize, index as i32);
-    r::read_unit_in(owner, r::UnitKey::Handle(selected), |world, unit| {
-        let units = world.units();
-        let mut attacker = units.get(unit.unit.mComplexUnit?)?;
-        if let Some(index) = cargo {
-            attacker = units.get(attacker.complex.mCargo.get(index as usize).copied().flatten()?)?;
-        }
-        let target = units.get_by_handle(ctx.target as usize as u64)?;
-        let class = world.class(target.unit.mUnitClass?)?;
-        let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
-        Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
-    })
-    .unwrap_or(false)
+    owner
+        .inspect(std::panic::Location::caller(), |world| {
+            let group = crate::gamecpp::message::group(ctx.group as usize);
+            let selected = *ee_sim::units::group_obj::members(world, group).get(index as usize)?;
+            let units = world.units();
+            let unit = units.get_by_handle(selected)?;
+            let mut attacker = units.get(unit.unit.mComplexUnit?)?;
+            if let Some(index) = cargo {
+                attacker = units.get(attacker.complex.mCargo.get(index as usize).copied().flatten()?)?;
+            }
+            let target = units.get_by_handle(ctx.target as usize as u64)?;
+            let class = world.class(target.unit.mUnitClass?)?;
+            let view = ee_sim::world::UnitView::from_world_handle(world, attacker.as_handle())?;
+            Some(ee_sim::units::ag_host::can_attack_class_in(world, view, class))
+        })
+        .unwrap_or(false)
 }
 
 /// Copy the two cursor properties while the target's graphic object is live.
@@ -1029,9 +1032,10 @@ pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
 pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
     let grp = ctx.group as usize;
     let target_cx = r::complex_ptr(ctx.target as usize);
-    let u = crate::gamecpp::message::group_unit(grp, index as i32) as *mut c_void;
+    let owner = ctx.owner.unwrap_or_else(|| r::user_interface().owner);
+    let u = crate::gamecpp::message::group_unit(owner, grp, index as i32) as *mut c_void;
     let mut shielded = super::obj_direct::cur_shielded();
-    let result = sys::ee_units_ucp_can_convert(crate::sim_world::cell(), u, target_cx, &mut shielded);
+    let result = sys::ee_units_ucp_can_convert(owner, u, target_cx, &mut shielded);
     super::obj_direct::cur_set_shielded(shielded);
     result
 }
@@ -1067,7 +1071,10 @@ pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
 
 pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
     let mut first = core::ptr::null_mut();
-    let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(&mut first);
+    let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(
+        call.owner.or(call.scope.owner).unwrap_or_else(|| r::user_interface().owner),
+        &mut first,
+    );
     if found {
         call.o.mFirst = r::arena_unit_id(first as u64);
     }
@@ -1345,13 +1352,13 @@ pub(crate) fn md_tile_seen(call: &FormCallHead) -> bool {
 
 pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
     let pl = es_direct::current_player();
-    let sg =
-        crate::gamecpp::message::selected_group(call.owner.or(call.scope.owner).expect("live conversion owner"), pl);
-    let grp = sg;
-    let u = crate::gamecpp::message::group_unit(grp, unit as u32 as i32) as *mut c_void;
+    let owner = call.owner.or(call.scope.owner).expect("live conversion owner");
+    let u = crate::gamecpp::message::with_selected_members(owner, pl, |members| {
+        members.get(unit as u32 as usize).copied().unwrap_or(0) as usize as *mut c_void
+    });
     let picked_cx = r::complex_ptr(r::unit_handle_opt(call.o.mPicked));
     let mut in_range = super::obj_direct::md_in_range();
-    let result = sys::ee_units_ucp_can_convert(crate::sim_world::cell(), u, picked_cx, &mut in_range);
+    let result = sys::ee_units_ucp_can_convert(owner, u, picked_cx, &mut in_range);
     super::obj_direct::md_in_range_set(in_range);
     result
 }
