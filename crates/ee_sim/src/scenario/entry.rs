@@ -81,6 +81,31 @@ pub fn captured<R: Copy>(
     r
 }
 
+/// Read the manager alongside its store without re-entering global World access.
+pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
+    let view = crate::world::view::WorldView::from_world(world)?;
+    crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+}
+
+/// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
+/// for each area, [`crate::scenario::area_fields::region_input`]), with their ids; empty without a manager.
+pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
+    use crate::scenario::{area_fields, lists};
+    let store = world.scenario();
+    let Some(manager) = current_manager_in(world).and_then(|id| store.manager(id)) else {
+        return Default::default();
+    };
+    manager
+        .lists
+        .list(lists::ScenarioElementKind::Areas)
+        .iter()
+        .map(|&area| {
+            let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
+            area_fields::region_input(fields)
+        })
+        .unzip()
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -93,7 +118,7 @@ pub mod game {
     use crate::app::capture_record::Record;
     use crate::ids::ScenarioElementId;
     use crate::scenario::area;
-    use crate::scenario::area_fields::{self, EeScenarioAreaRect};
+    use crate::scenario::area_fields::EeScenarioAreaRect;
     use crate::scenario::elements::EESMArea;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
@@ -140,11 +165,6 @@ pub mod game {
     ) -> EeScenarioRoundHost<'w, G> {
         let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
         scene.round()
-    }
-    /// Read the manager alongside its store without re-entering global World access.
-    pub(crate) fn current_manager_in(world: &crate::World) -> Option<crate::ids::ScenarioManagerId> {
-        let view = crate::world::view::WorldView::from_world(world)?;
-        crate::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
     }
     /// Resolve the active manager in the same borrow as its queued changes.
     /// Finish all game callbacks before entering this scope.
@@ -951,24 +971,6 @@ pub mod game {
             (tiles_xy, result)
         })
         .unwrap_or_default()
-    }
-
-    /// The scenario manager's areas as the continent manager's `BuildRegions` reads them (`EEAIContinentManager`:
-    /// for each area, [`area_fields::region_input`]), with their ids; empty without a manager.
-    pub fn region_inputs(world: &crate::World) -> (Vec<crate::astar::manager::EeScenarioArea>, Vec<i32>) {
-        let store = world.scenario();
-        let Some(manager) = current_manager_in(world).and_then(|id| store.manager(id)) else {
-            return Default::default();
-        };
-        manager
-            .lists
-            .list(lists::ScenarioElementKind::Areas)
-            .iter()
-            .map(|&area| {
-                let fields = store.element(area).and_then(|element| element.as_area()).map(|a| &a.mFields);
-                area_fields::region_input(fields)
-            })
-            .unzip()
     }
 }
 

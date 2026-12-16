@@ -249,11 +249,9 @@ impl Areas for OwnedPlayerAreas<'_> {
                 .expect("live player for mLists");
         });
     }
-    fn unregister(&mut self, area: u64) {
-        crate::astar::cm_passes::unregister_player_area_in(self.owner, area);
-    }
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
         self.owner.update(|w| {
+            crate::astar::cm_passes::unregister_player_area(w, area);
             let player = w.player_by_handle_mut(self.player).expect("area owner");
             let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
             let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
