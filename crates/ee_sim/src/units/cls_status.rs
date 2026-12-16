@@ -41,16 +41,25 @@ pub struct Clock {
     pub game_time: i64,
 }
 
-/// A unit's metadata read by status ticks.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct UnitMeta {
-    pub id: u32,
-    pub hit_points: i32,
-    pub unit_type: u64,
-    pub is_projectile: bool,
+/// Preserve the source player and position across the cloak and graphic callbacks.
+#[derive(Clone, Copy)]
+pub struct CloakSource {
+    pub unit: u64,
     pub player: u64,
-    pub player_id: i32,
+    pub position: [f32; 3],
     pub concealed: bool,
+}
+
+impl CloakSource {
+    pub(super) fn detector(&self, world: &crate::World, other: u64) -> Option<i32> {
+        let (u, cls) = super::rec::unit_and_class_in(world, other)?;
+        if other == self.unit || u.unit.mHitPoints <= 0 || cls.is_some_and(|c| c.fields.mIsProjectile) {
+            return None;
+        }
+        let player = world.player(u.rts.mPlayer?)?;
+        let id = player.raw_id() as i32;
+        (id != 0 && player.as_handle() != self.player).then_some(id)
+    }
 }
 
 /// Only the scalar fields needed after callbacks. Cloning the whole complex
@@ -101,8 +110,7 @@ pub trait StatusHost {
     /// a unit's complex fields snapshot, in-place editor, metadata, and class fields
     fn status(&mut self, obj: u64) -> StatusFields;
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
-    fn unit_meta(&mut self, obj: u64) -> UnitMeta;
-    fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
+    fn cloak_source(&mut self, unit: u64) -> Option<CloakSource>;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     /// Snapshot the unit again after cloak detection has run its callbacks.
     fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock);
@@ -122,13 +130,10 @@ pub trait StatusHost {
     }
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
-    fn area_cloak_radius(&mut self, unit: u64) -> Option<i64>;
+    fn cloak_radii(&mut self, class: u64, unit: u64) -> (i64, Option<i64>);
     /// Timing and range for an active personal camouflage effect.
     fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)>;
-    /// `obj->GetPosition(out)`; `EEGetUnitsNear(point, radius, out)`; the player's `mEnemies[id] != 0`
-    fn position(&mut self, obj: u64) -> [f32; 3];
-    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
-    fn enemy(&mut self, player: u64, id: i32) -> bool;
+    fn detected(&mut self, source: CloakSource, radius: f32) -> bool;
 }
 
 /// `CamouflageNote`'s 48 words at most.
@@ -285,40 +290,23 @@ impl UnitStep<'_> {
 /// radius (an area effect's, the camouflage's share of its range, else its class's); the mini map moves it when the
 /// local player's view of it changes.
 pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let meta = h.unit_meta(unit);
-    let player = meta.player;
-    let old_concealed = meta.concealed;
-    let mut concealed = true;
-    if !(meta.hit_points > 0) {
+    let Some(source) = h.cloak_source(unit) else {
         return;
-    }
-    let position = h.position(unit);
+    };
+    let old_concealed = source.concealed;
     let old_visible = h.cloaked_enemy(unit);
     h.set_cloaked_chain(unit, true);
-    let cloak_radius = h.class_fields(class).mCloakRadius as i64;
-    let radius = if let Some(r) = h.area_cloak_radius(unit) {
+    let (cloak_radius, area) = h.cloak_radii(class, unit);
+    let radius = if let Some(r) = area {
         r.max(cloak_radius)
     } else if let Some((timing, range)) = h.camouflage_range(unit) {
         i64::from(ee_base::math::um::lrintf(timing * range))
     } else {
         cloak_radius
     };
-    if radius as f32 > 0.0 {
-        for other in h.units_near(position, radius as f32 + 0.5) {
-            let o = h.unit_meta(other);
-            if other == unit
-                || !(o.hit_points > 0)
-                || o.player_id == 0
-                || o.is_projectile
-                || o.player == player
-                || !h.enemy(player, o.player_id)
-            {
-                continue;
-            }
-            h.set_cloaked_chain(unit, false);
-            concealed = false;
-            break;
-        }
+    let concealed = !(radius > 0 && h.detected(source, radius as f32 + 0.5));
+    if !concealed {
+        h.set_cloaked_chain(unit, false);
     }
     let visible = h.cloaked_enemy(unit);
     if old_concealed == concealed {
@@ -380,7 +368,7 @@ mod tests {
         events: Vec<CamouflageEvent>,
         detection: Option<(bool, f32)>,
         enemy: bool,
-        near: Vec<u64>,
+        detector_near: bool,
         log: Vec<String>,
         notes: Vec<(u32, Vec<u32>)>,
     }
@@ -394,35 +382,23 @@ mod tests {
         fn edit_cx(&mut self, _obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields)) {
             f(&mut self.cx);
         }
-        fn unit_meta(&mut self, _obj: u64) -> UnitMeta {
-            UnitMeta {
-                id: self.rts.mUnitID as u32,
-                hit_points: self.unit.mHitPoints,
-                unit_type: self.class.mUnitType as u64,
-                is_projectile: self.class.mIsProjectile,
+        fn cloak_source(&mut self, unit: u64) -> Option<CloakSource> {
+            (self.unit.mHitPoints > 0).then_some(CloakSource {
+                unit,
                 player: 0,
-                player_id: 0,
+                position: [1., 1., 0.],
                 concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
-            }
+            })
         }
-        fn class_fields(&mut self, _class: u64) -> EeUnitsUnitClassFields {
-            *self.class
-        }
-        fn area_cloak_radius(&mut self, _unit: u64) -> Option<i64> {
-            None
+        fn cloak_radii(&mut self, _class: u64, _unit: u64) -> (i64, Option<i64>) {
+            (self.class.mCloakRadius as i64, None)
         }
         fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
             (self.status(unit).second != 0).then_some((0.5, self.stats.mRange))
         }
-        fn position(&mut self, _obj: u64) -> [f32; 3] {
-            [1.0, 1.0, 0.0]
-        }
-        fn units_near(&mut self, _point: [f32; 3], radius: f32) -> Vec<u64> {
+        fn detected(&mut self, _source: CloakSource, radius: f32) -> bool {
             self.log.push(format!("near {radius}"));
-            self.near.clone()
-        }
-        fn enemy(&mut self, _player: u64, _id: i32) -> bool {
-            true
+            self.detector_near
         }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
@@ -535,16 +511,38 @@ mod tests {
     }
 
     #[test]
+    fn cloak_scan_skips_dead_and_friendly_records() {
+        let mut world = crate::World::new();
+        let pid = crate::ids::PlayerId::new(2).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 2;
+        let handle = player.as_handle();
+        world.set_player(pid, player);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mHitPoints = 1;
+        unit.rts.mPlayer = Some(pid);
+        let (id, other) = world.units_mut().insert(unit, true);
+        let mut source = CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true };
+        assert_eq!(source.detector(&world, other), None);
+        source.player = 0;
+        assert_eq!(source.detector(&world, other), Some(2));
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        assert_eq!(source.detector(&world, other), None);
+    }
+
+    #[test]
     fn an_enemy_near_uncloaks() {
         let mut m = Mock::default();
         m.unit.mHitPoints = 5;
         m.class.mCloakRadius = 3;
         m.cx.mIsCloakable = true;
         m.cx.mIsCloaked = true;
-        // the other unit is the mock's same records: a living enemy (player id 0 in the mock: skipped)
-        m.near = vec![1, 2];
         update_cloak_detection(&mut m, 0, 1);
         assert_eq!(m.log, ["cloaked true", "near 3.5"]);
+        m.detector_near = true;
+        m.log.clear();
+        update_cloak_detection(&mut m, 0, 1);
+        assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false"]);
         m.class.mCloakRadius = 0;
         m.log.clear();
         update_cloak_detection(&mut m, 0, 1);

@@ -19,7 +19,7 @@ impl CarrierHost for Mock {
         self.say(format!("orientation {}", o.yaw));
     }
     fn cruise_and_command(&mut self, cls: u64, _unit: u64) -> (f32, i32) {
-        (class(self, cls).mCruiseAltitude, self.command)
+        (self.classes[(cls - crate::units::cls_move::tests::CLASS) as usize].mCruiseAltitude, self.command)
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         self.u(unit).location = [p.x, p.y, p.z];
@@ -189,4 +189,26 @@ fn holding_pattern_over_the_home_airport() {
     assert_eq!(um_ceil(2.0), 2);
     assert_eq!(um_ceil(2.1), 3);
     assert_eq!(um_ceil(-0.5), 0);
+}
+
+#[test]
+fn deck_update_never_moves_a_reused_goal_slot() {
+    use crate::units::{location::EeUnitsLocationGoal, step::UnitStep};
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let kind = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
+    let id = world.goals_mut().alloc(kind, false, 0);
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = Some(id);
+    world.goals_mut().set_kind_state(id.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    let deck = Ge3DPoint { x: 3., y: 4., z: 5. };
+    assert!(UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
+    assert_eq!(crate::units::location::movement_in(&world, id.to_raw()).location, [3., 4., 5.]);
+    world.goals_mut().remove(id);
+    let other = world.goals_mut().alloc(kind, false, 0);
+    world.goals_mut().set_kind_state(other.to_raw(), crate::world::GoalKind::Location(EeUnitsLocationGoal::default()));
+    assert!(!UnitStep::new(&mut world, unit, false).move_deck_goal(deck));
+    assert_eq!(
+        crate::units::location::movement_in(&world, other.to_raw()).location,
+        EeUnitsLocationGoal::default().location
+    );
 }
