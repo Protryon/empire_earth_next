@@ -1,10 +1,7 @@
 # Taking over the ee_sim World migration
 
-Round 60, 2026-12-15. The verified code checkpoint is `afba55544` on
-`origin/rust`. The preceding checkpoint was `2a5696491` (round 59; round 58
-was `77477c92c`, round 57 was `3af16b73a`). Fetch before working.
-If the tip has moved, measure it again. This handoff records a checkpoint on
-`rust`. The main merge belongs to the coordinator.
+Round 64, 2026-12-16. Code checkpoint `d3b23415dc`. Fetch `origin/rust`
+and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
 
@@ -46,40 +43,35 @@ python3 -I tools/port/sim_globals.py --list
 rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
 ```
 
-| Production source measure at round 60 | ee_sim | ee_game |
-| --- | ---: | ---: |
-| Direct World hooks | 11 | 2 |
-| World tokens | 0 | 0 |
-| Calls to detected World wrappers | 2 | 0 |
-| **World total** | **13** | **2** |
-| Separate shared-session count | — | 18 direct + 40 wrapped |
-| Explicitly spelled ambient UnitLookup calls above | 0 | 0 |
+Use the round 61 or newer scanner for both revisions in a comparison.
+The earlier scanner reported 13 direct and wrapped sites at round 60.
+It missed 363 references to the registry adapter and 210 calls to free
+functions that bridge to it. The expanded count tracks these separately.
 
-Across rounds 57–60, the simulation total fell from 38 to 35 to 29 to 21 to 13,
-and the game total fell from 10 to 8 to 4 to 3 to 2 (`shared_direct` 35 to 18,
-`shared_wrapped` 52 to 40). The 13 simulation sites split into units 10,
-scenario 2 and world 1 (`cp/`, `ai/`, `tech/` and `astar/` all reached zero
-static World sites, and `ee_game` now holds only `sim_world.rs`'s two
-`GameHooks` registration lines). Round 60 deleted `cp::Selection::read` and
-`cp::read_unit` (`cp/mod.rs`), gated `tech::store::{with, with_mut}` to tests
-after threading `tech::store::{with_in, with_mut_in}` across `tech/` and
-`world/tech_view.rs`, deleted `astar::objects::{with_area_object, with_area,
-with_continent, with_path_area, with_forest, with_sub, with_sub_in,
-with_town_fields_mut}` after migrating callers to `inspect_*_in` and
-`with_*_in`, threaded `GameWorld` through `UnitQueries::{inspect_target_for,
-inspect_link_for}`, `RecordQuery::live_in`, `eu_more::Game::for_owner`, and
-`UnitStep::{for_owner, for_optional_owner}`, and deleted
-`gamecpp::records::{read_unit, try_with_unit, with_unit}` in `ee_game`.
-Unmigrated `UnitStep::live`, `RecordQuery::live`, `UnitQueries::inspect_target`,
-`eu_more::Game`, `GameGroups`, `EeUnitsPlayerRefs`, `RecordUpdate::commit`,
-`uu_cases::read_records`, and `GoalOrder` / `GoalMutation` `None`-owner
-fallbacks still reach `scenario/world_views.rs` via
-`astar/world_view.rs::RegisteredWorld`, while `rec::with_world_unit`
-(`with_unit`, `with_unit_and_class`), `rec::{MapSource::read, MapWrite::edit}`,
-`player::{with_player, with_player_mut, PlayerQuery::query,
-PlayerMutation::apply}`, `player_units::UnitQuery::read`, and
-`world::view::RecordRead::inspect` retain their direct `with_world*` hooks until
-their remaining callers migrate.
+| ee_sim revision | Direct | Wrapped | RegisteredWorld | Bridge calls | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before round 57 (`9ed54c9cc`) | 35 | 3 | 0 | 268 | 306 |
+| 57 (`3af16b73a`) | 32 | 3 | 0 | 188 | 223 |
+| 58 (`77477c92c`) | 27 | 2 | 6 | 190 | 225 |
+| 59 (`2a5696491`) | 19 | 2 | 218 | 190 | 429 |
+| 60 (`0e1f1a126`) | 11 | 2 | 363 | 210 | 586 |
+| 61 (`761f71f6c`) | 11 | 2 | 210 | 208 | 431 |
+| 62 (`f56686418d`) | 11 | 2 | 137 | 203 | 353 |
+| 63 (`4736aafccf`) | 11 | 2 | 87 | 203 | 303 |
+| 64 (`d3b23415dc`) | 11 | 2 | 66 | 160 | 239 |
+
+World token counts were zero throughout this comparison. At round 64
+`ee_game` has two World registration sites and a separate shared-session
+count of 18 direct and 40 wrapped. These source counts exclude tests.
+They do not measure runtime calls or every indirect path to a global.
+For example, a single fallback can serve many callers.
+
+Round 64 supplies the session to path manager operations and graph load
+fixups. The test `loaded_owner_can_enqueue_while_the_graph_queue_resolves`
+checks queue isolation when a callback adds a request during restoration.
+Keep the standalone isolation tests for tech pricing, units, classes,
+groups, areas and doppelgangers when replacing the remaining adapters.
+
 The census follows one level of short,
 unambiguous free-function wrappers. Methods, aliases, macros and deeper
 call chains can escape it. Trace callers before declaring an access gone.
@@ -94,25 +86,19 @@ game side in [sim_world.rs](../../crates/ee_game/src/sim_world.rs). The
 test-only thread-local World can mask missing dependencies. Run the standalone
 test separately without enabling `test-world`.
 
-## Start round 61
+## Next work after round 64
 
-Round 60 eliminated all static World hooks in `cp/`, `ai/`, `tech/`, `astar/`,
-and non-registration `ee_game`, and added `GameWorld`-scoped entry points on
-`tech::store`, `astar::objects`, `UnitQueries`, `RecordQuery`, `eu_more::Game`,
-`UnitStep`, and `gamecpp::records`. Some callers still reach fallbacks. Inspect
-the actual changes with `git diff 2a5696491 afba55544 -- crates/ee_sim crates/ee_game`.
-
-Start with the first row. The other rows are independent starting points for
-parallel work. Paths are relative to `crates/ee_sim/src` unless indicated.
-
-| Area | Next change and behavior to preserve |
-| --- | --- |
-| Players and `UnitQuery` | Add `player::{with_player_for, with_player_mut_for}`, `PlayerQuery::query_for`, `PlayerMutation::apply_for`, and `UnitQuery::read_for` (`units/player.rs`, `units/player_units.rs`), and migrate `player*.rs` callers. |
-| Map sources and `pm_host` | Add `MapSource::{read_in, read_for, edit_for}`, `MapWrite::edit_for`, and `with_tile*_for` in `units/rec.rs`, and migrate `pm_host.rs`, `rmap/`, `terrain/`, and `cls_*_host.rs`. |
-| `uc*` unit record callers | Migrate all remaining `rec::{with_unit, with_unit_and_class, with_unit_class, unit_class_handle, complex_handle}` and `player::with_player*` callers across `units/uc*.rs` so `rec::with_world_unit` can be deleted. |
-| `cu*`, `eu_hit`, sight and repair | Migrate all remaining `rec::with_unit*` and `player::with_player*` callers across `units/{cu_*, eu_hit, sight_host, dop_repair, host_fwd, ucb_release, ucp_people, uu_gather_tree, waypoints}.rs`. |
-| Combat, CP, app and `RecordRead` | Migrate remaining `rec::with_unit*` and `player::with_player*` callers in `app/`, `combat/`, `cp/`, `tech/tree_objects.rs`, and `world/player_fields.rs`, and add `RecordRead::inspect_for` in `world/view.rs`. |
-| Game player lookups and shared session | In `ee_game/src`, migrate all `ee_sim::units::player::{with_player, with_player_mut}` and `ee_sim::units::rec::*` callers to explicit `&WorldCell` owners (allowing central deletion of `player::{with_player, with_player_mut}` and `rec::{with_world_unit, with_unit, with_unit_and_class}`) and cut `shared_direct` / `shared_wrapped` further. |
+1. Trace `units/uu_ffi.rs` back through goal orders and mutations. Make
+   the owner mandatory at the operation boundary, then remove the
+   no-owner entry points. Check the remaining optional attack and
+   path reachability calls in `combat/world.rs` and `units/rust_goal.rs`.
+2. Follow `astar/world_view.rs` into continent queries, load and save,
+   and search callbacks. Bind views to the active session for the duration
+   of each operation. Keep path request order and deferred fixup order.
+3. Thread the scenario owner through `scenario/store.rs`, `entry.rs`,
+   stream operations and effects. Exercise scenario loads at tick zero.
+4. Trace direct hooks and their callers after each pass. Delete the
+   registration in both crates when no production paths depend on it.
 
 Prefer a borrowed World or the fields needed by a leaf. Where a callback can
 re-enter, use the supplied owner for a short read, release the borrow, make
