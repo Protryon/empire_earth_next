@@ -670,7 +670,6 @@ pub trait UbHost {
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
 
-    fn pay_placed_site(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>);
@@ -1065,7 +1064,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     x: i64,
     y: i64,
     pay: impl FnOnce(&mut H, u64, u64),
-    place_pending: impl FnOnce(&mut H, u64),
+    place_pending: impl FnOnce(&mut H, u64, Option<u64>),
 ) -> u64 {
     let request = h.read_site(|r| Creation {
         class: r.class_at(unit_type).handle,
@@ -1076,11 +1075,11 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     let class = request.class;
     let unit = h.create(request);
     let t = initialize_site(h, unit, player, unit_type == UNIT_TYPE_AIRPORT);
-    if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
+    let paid_site = (t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM).then(|| {
         pay(h, player, class);
-        h.pay_placed_site(unit);
-    }
-    place_pending(h, player);
+        unit
+    });
+    place_pending(h, player, paid_site);
     h.edit_site(|r| {
         if matches!(r.unit_class(unit).kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
             r.replant(unit);
@@ -1238,8 +1237,11 @@ impl TileUpdate {
     fn capture_result(&self, world: &crate::World, unit: u64) {
         if self.note.on() {
             let matrix = super::rec::unit_in(world, unit).map(|u| u.physical_model.location.m).unwrap_or_default();
-            self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(&matrix);
+            self.record_pose(&matrix);
         }
+    }
+    fn record_pose(&self, matrix: &[[f32; 4]; 4]) {
+        self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(matrix);
     }
 }
 
@@ -1563,8 +1565,9 @@ pub mod game {
             x.into(),
             y.into(),
             |_, player, class| crate::units::host_fwd::pay_class(owner, player, class),
-            |_, player| {
-                crate::units::player_units::add_pending_units(owner, player, false, true);
+            |_, player, paid_site| {
+                let cursor = crate::units::player_units::PendingCursor::construction(paid_site);
+                crate::units::player_roster::pending_units(owner, player, cursor);
                 crate::units::placement::flush_in(owner);
             },
         )
@@ -1600,14 +1603,14 @@ pub mod game {
         let (update, movement) = UnitStep::for_owner(owner, unit, |step| TileUpdate::prepare(step, matrix));
         match movement {
             TileMove::Transform => {
-                crate::units::u12a_small::set_transformation(
+                let final_pose = crate::units::u12a_small::place_transform(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
                     unit,
                     matrix,
                     true,
                 );
                 if update.note.on() {
-                    crate::units::uu_cases::read_records_in(owner, |reader| update.capture_result(reader.0, unit));
+                    update.record_pose(&final_pose);
                 }
             }
             TileMove::Snap(origin) => {
@@ -1729,14 +1732,6 @@ pub mod game {
                 });
             }
         }
-    }
-
-    /// Transfer only the garrison above the receiving class's initial count,
-    /// then empty the source after the receiver has applied its capacity limit.
-    pub(crate) fn take_over_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) {
-        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-            crate::units::cu_cargo::take_over_load(step, other)
-        });
     }
 
     fn board(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, conversion: bool) {
@@ -1861,10 +1856,6 @@ pub mod game {
         fn add_unseen(&mut self, unit: u64) {
             use crate::units::dm_body;
             dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_owner(self.owner), unit);
-        }
-
-        fn pay_placed_site(&mut self, unit: u64) {
-            UnitStep::for_owner(self.owner, unit, |step| step.pay_placed_site());
         }
 
         fn start_action(&mut self, unit: u64, action: i64) {

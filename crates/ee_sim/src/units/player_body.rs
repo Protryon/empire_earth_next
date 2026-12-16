@@ -630,6 +630,7 @@ impl Routes {
 /// All methods operate on an already borrowed roster. Only the actions
 /// returned by advance_links are allowed to call back into the simulation.
 pub(super) trait RepairRecords: GroupRecords {
+    type Patrol;
     fn next_repair(
         &mut self,
         player: u64,
@@ -643,11 +644,17 @@ pub(super) trait RepairRecords: GroupRecords {
     fn next_player_unit(&mut self, player: u64, previous: u64) -> u64;
     fn has_civ_points(&mut self, player: u64) -> bool;
     fn restore_town_techs(&mut self, player: u64);
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64>;
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol>;
     fn finish_unit_repair(&mut self, player: u64, legacy: bool);
 }
 
 impl RepairRecords for crate::World {
+    type Patrol = crate::cp::town_world::PatrolPoints;
     fn next_repair(
         &mut self,
         player: u64,
@@ -686,8 +693,13 @@ impl RepairRecords for crate::World {
     fn restore_town_techs(&mut self, player: u64) {
         restore_town_techs(self, player)
     }
-    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64> {
-        super::player_rest::TownRefresh::Repair { adopt }.next(self, player, remaining)
+    fn next_refresh(
+        &mut self,
+        player: u64,
+        adopt: bool,
+        scan: &mut super::player_rest::PatrolScan,
+    ) -> Option<Self::Patrol> {
+        scan.advance(self, player, super::player_rest::TownRefresh::Repair { adopt })
     }
     fn finish_unit_repair(&mut self, player: u64, legacy: bool) {
         finish_unit_repair(self, player, legacy)
@@ -701,18 +713,18 @@ enum LinkPhase {
     Blink,
     Placements,
     Technologies,
-    Patrols(Option<usize>),
+    Patrols(super::player_rest::PatrolScan),
     Done,
 }
 
-pub enum RepairCallback {
+pub enum RepairCallback<T = crate::cp::town_world::PatrolPoints> {
     Unit(super::dop_repair::PendingRepair),
     Blink,
     Groups,
     Relink { unit: u64, group: u64 },
     AddBuilding(u64),
     Diagnostic(String),
-    Refresh(u64),
+    Refresh(T),
     Done,
 }
 
@@ -739,7 +751,7 @@ impl PlayerRepair {
         self.advance_links(world)
     }
 
-    pub(super) fn advance_links(&mut self, records: &mut impl RepairRecords) -> RepairCallback {
+    pub(super) fn advance_links<R: RepairRecords>(&mut self, records: &mut R) -> RepairCallback<R::Patrol> {
         let p = self.player;
         let (major, minor) = self.version;
         let live = crate::save_versions::EESaveHasLiveState(major, minor);
@@ -798,14 +810,14 @@ impl PlayerRepair {
                 LinkPhase::Technologies => {
                     records.restore_town_techs(p);
                     let (_, diagnostic) = records.saved_towns(p, true);
-                    self.phase = LinkPhase::Patrols(None);
+                    self.phase = LinkPhase::Patrols(Default::default());
                     if let Some(text) = diagnostic {
                         return RepairCallback::Diagnostic(text);
                     }
                 }
-                LinkPhase::Patrols(remaining) => {
-                    if let Some(town) = records.next_refresh(p, live, remaining) {
-                        return RepairCallback::Refresh(town);
+                LinkPhase::Patrols(scan) => {
+                    if let Some(route) = records.next_refresh(p, live, scan) {
+                        return RepairCallback::Refresh(route);
                     }
                     records.finish_unit_repair(p, major == 0 && minor < 0xd7);
                     self.phase = LinkPhase::Done;
@@ -925,7 +937,11 @@ impl PulseTargets {
         let mut units = Vec::new();
         let radius = match self {
             Self::Exploration { player, unit } => {
-                if !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION) {
+                use super::player_units::{TYPE_CAPITOL, TYPE_TOWN_CENTER};
+                let kind = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c).map(|c| c.fields.mUnitType);
+                if !matches!(kind, Some(TYPE_TOWN_CENTER | TYPE_CAPITOL))
+                    || !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION)
+                {
                     return Pulses { units: units.into_iter(), radius: 0., current: None };
                 }
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
@@ -1122,26 +1138,20 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 }
 
 /// `GetNearestConstructionSite(unit)`: the first nearest site within a squared distance below 100 (0 none).
-pub fn nearest_construction_site<H: GroupHost>(h: &mut H, p: u64, unit: u64) -> u64 {
-    h.inspect(|world, _| {
-        let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-        let center = tile(unit);
-        let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
-        lists[PlayerList::Sites]
-            .iter()
-            .copied()
-            .map(|site| (site, distance_squared(center, tile(site))))
-            .filter(|&(_, distance)| distance < 100)
-            .min_by_key(|&(_, distance)| distance)
-            .map_or(0, |(site, _)| site)
-    })
+pub(super) fn nearest_construction_site(world: &crate::World, p: u64, unit: u64) -> u64 {
+    let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+    let center = tile(unit);
+    let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
+    lists[PlayerList::Sites]
+        .iter()
+        .copied()
+        .map(|site| (site, distance_squared(center, tile(site))))
+        .filter(|&(_, distance)| distance < 100)
+        .min_by_key(|&(_, distance)| distance)
+        .map_or(0, |(site, _)| site)
 }
 
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
-pub fn citizen_passability<H: GroupHost>(h: &mut H, p: u64) -> i32 {
-    h.inspect(|world, _| citizen_passability_in(world, p))
-}
-
 pub(crate) fn citizen_passability_in(world: &crate::World, p: u64) -> i32 {
     use super::player::PlayerQuery;
     let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
@@ -1166,11 +1176,9 @@ fn passability(flags: u32) -> i32 {
 }
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
-pub fn team_index<H: GroupHost>(h: &mut H, p: u64) -> usize {
-    h.inspect(|world, _| {
-        let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
-        world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
-    })
+pub(crate) fn team_index(world: &crate::World, p: u64) -> usize {
+    let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
+    world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
 /// Only a human player with a loaded class button participates in a swap.
@@ -1816,7 +1824,8 @@ pub mod game {
                 }
                 fn unregister_doppelgangers(&mut self, player: u64) {
                     use crate::units::dm_body;
-                    dm_body::unregister_player(&mut dm_body::game::Game::for_owner(self.world_owner()), player);
+                    let sweep = self.inspect(|world,_| dm_body::ImageSweep::prepare(world,player));
+                    sweep.apply(&mut dm_body::game::Game::for_owner(self.world_owner()));
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     let mut batch = player_events::EventBatch::clear(player,owned);
@@ -2547,13 +2556,9 @@ mod borrowed_player_tests {
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites]
             .extend([far, first, second]);
-        let store = WorldStore::new(world);
-        let mut h = OwnedGroups::for_owner(&store);
-        assert_eq!(nearest_construction_site(&mut h, player, center), first);
-        store.update(|world| {
-            world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites].truncate(1)
-        });
-        assert_eq!(nearest_construction_site(&mut h, player, center), 0);
+        assert_eq!(nearest_construction_site(&world, player, center), first);
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites].truncate(1);
+        assert_eq!(nearest_construction_site(&world, player, center), 0);
     }
 
     #[test]
@@ -2569,11 +2574,9 @@ mod borrowed_player_tests {
         pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade);
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
-        let store = WorldStore::new(world);
-        let mut h = OwnedGroups::for_owner(&store);
-        assert_eq!(team_index(&mut h, player), 1);
-        assert_eq!(citizen_passability(&mut h, player), 14);
-        assert_eq!(citizen_passability(&mut h, 0), 0);
+        assert_eq!(team_index(&world, player), 1);
+        assert_eq!(citizen_passability_in(&world, player), 14);
+        assert_eq!(citizen_passability_in(&world, 0), 0);
     }
 
     #[test]
@@ -2660,6 +2663,12 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
     let targets = PulseTargets::Exploration { player: handle, unit: source };
     assert!(targets.collect(&world).advance(&mut world).is_none());
     super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
+    assert!(targets.collect(&world).advance(&mut world).is_none());
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = super::player_units::TYPE_TOWN_CENTER;
+    let class_id = crate::ids::ClassId::new(4);
+    world.unit_classes_mut().insert(class_id, class);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class_id);
     let mut pulse = targets.collect(&world);
     assert!(!pulse.advance(&mut world).unwrap().on);
     world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;

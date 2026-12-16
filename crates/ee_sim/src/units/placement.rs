@@ -431,15 +431,13 @@ pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, place
     use super::step::UnitStep;
     let drain = UnitStep::for_owner(owner, unit, |step| step.place_and_refresh(anchor, x));
     if drain.is_some() {
-        super::cu_world::release_contacts(&mut super::cu_body::game::Game::for_owner(owner), unit, drain);
-        // A final release can remove the actor or move another unit onto its tile.
-        UnitStep::for_owner(owner, unit, |step| super::cu_body::find_contacts_in(step.world, step.handle));
+        super::cu_world::ContactChange::Place.run(owner, unit, drain);
     }
 }
 
 #[cfg(not(test))]
 pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
-    crate::app::active::flush_placements(owner, false);
+    crate::app::active::flush_placements(owner);
 }
 
 /// Detach all held references, including placements queued during callbacks.

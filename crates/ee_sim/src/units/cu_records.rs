@@ -1294,7 +1294,6 @@ mod recording {
         KillUnit,
         UnitKill,
         UnitRemove,
-        UnitLoadMedia,
         RemoveCloakEffect,
         RandomPointAhead,
         PartSetAway,

@@ -202,6 +202,31 @@ pub fn player_value<H: Host>(host: &mut H, player: i32, kind: u32) -> u32 {
     }
 }
 
+/// Technology reads can share one world borrow after player choice and
+/// its capture have returned. Empty selections always fail, and only a
+/// group choice may stop at its first match.
+pub(super) trait ConditionHost: Host + super::object_effects::ObjectEffects {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool;
+}
+
+pub(super) fn technology_matches(results: impl Iterator<Item = bool>, any: bool) -> bool {
+    let mut matched = false;
+    for (index, available) in results.enumerate() {
+        if any && available {
+            return true;
+        }
+        matched = (matched || index == 0) && available;
+    }
+    matched
+}
+
+#[cfg(not(test))]
+impl<G: super::entry::ScenarioGame> ConditionHost for EeScenarioHost<'_, G> {
+    fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+        self.scene.records(|records| records.matches_technology(players, technology, any))
+    }
+}
+
 /// Read the condition and any related manager fields in one generation.
 /// Recursive evaluation and player draws resume after releasing that generation.
 pub(super) enum Evaluation {
@@ -247,7 +272,7 @@ impl Evaluation {
         }
     }
 
-    pub(super) fn resolve(self, host: &mut (impl Host + super::object_effects::ObjectEffects)) -> bool {
+    pub(super) fn resolve(self, host: &mut impl ConditionHost) -> bool {
         match self {
             Self::Ready(result) => result,
             Self::Object(index) => host.evaluate_object(index).unwrap_or(false),
@@ -278,9 +303,12 @@ fn game_matches(c: &EeScenarioCondition, time_ms: f32, day: f32, difficulty: i32
 }
 
 /// The player conditions (attribute, technology, diplomacy) for any or all of the chosen players.
-fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
+fn evaluate_players<H: ConditionHost>(host: &mut H, c: &EeScenarioCondition) -> bool {
     let (chosen, players) = choose_player_recorded(host, c.player as i32, false, true);
     let any = chosen == -1;
+    if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY {
+        return !players.is_empty() && host.matches_technology(&players, c.technology, any);
+    }
     let mut result = false;
     for (i, &p) in players.iter().enumerate() {
         let mut player_result = false;
@@ -326,8 +354,6 @@ fn evaluate_players<H: Host>(host: &mut H, c: &EeScenarioCondition) -> bool {
             } else {
                 player_result = compare(value, c.op, c.amount);
             }
-        } else if c.kind == EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY && host.read(ScenarioRead::PlayerExists(p)) != 0 {
-            player_result = host.technology_available(p, c.technology);
         }
         if any {
             result = player_result;
@@ -359,11 +385,20 @@ mod tests {
         log: Vec<ScenarioRead>,
     }
 
-    impl Host for World {
-        fn technology_available(&mut self, player: i32, technology: i32) -> bool {
-            assert_eq!(player, 1);
-            technology == 4 || (technology == 100 && self.available)
+    impl ConditionHost for World {
+        fn matches_technology(&mut self, players: &[i32], technology: i32, any: bool) -> bool {
+            technology_matches(
+                players.iter().map(|&player| {
+                    self.exists[player as usize]
+                        && player == 1
+                        && (technology == 4 || (technology == 100 && self.available))
+                }),
+                any,
+            )
         }
+    }
+
+    impl Host for World {
         fn read(&mut self, op: ScenarioRead) -> i64 {
             self.log.push(op);
             match op {
@@ -537,6 +572,27 @@ mod tests {
         assert!(!Evaluation::Players(c).resolve(&mut w));
         w.available = true;
         assert!(Evaluation::Players(c).resolve(&mut w));
+    }
+
+    #[test]
+    fn technology_groups_short_circuit_and_random_choices_visit_every_slot() {
+        let mut w = world();
+        let mut c = condition(EE_SCENARIO_CONDITION_PLAYER_TECHNOLOGY);
+        c.technology = 4;
+        c.player = 3;
+        w.human[2] = true;
+        assert!(Evaluation::Players(c).resolve(&mut w));
+        c.player = 6;
+        w.draws = vec![1];
+        assert!(!Evaluation::Players(c).resolve(&mut w));
+        assert!(w.draws.is_empty());
+        for (any, expected) in [(true, 1), (false, 3)] {
+            let mut checked = 0;
+            let outcomes = [true, false, true].into_iter().inspect(|_| checked += 1);
+            assert_eq!(technology_matches(outcomes, any), any);
+            assert_eq!(checked, expected);
+        }
+        assert!(!technology_matches(std::iter::empty(), false));
     }
 
     #[test]

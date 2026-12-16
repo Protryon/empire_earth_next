@@ -199,8 +199,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
 const AI_KIND_HERO: u32 = 0x1b;
 /// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
 const TYPE_TELEPORTER: u32 = 0x313;
-const TYPE_TOWN_CENTER: u32 = 0x23;
-const TYPE_CAPITOL: u32 = 0x29;
+pub(super) const TYPE_TOWN_CENTER: u32 = 0x23;
+pub(super) const TYPE_CAPITOL: u32 = 0x29;
 const TYPE_HOUSE: u32 = 0x25;
 /// `kUnitCategoryGate`, `kUnitCategoryFortress`
 const CATEGORY_GATE: u32 = 0x19;
@@ -253,16 +253,11 @@ pub fn find_bucket_unit(units: &crate::world::unit::Units, bucket: EeRtsUnitBuck
 /// Resolve the requested link and any bookkeeping fields in one borrowed arena.
 /// No reference to a player or unit survives the next virtual call.
 pub(crate) enum UnitQuery {
-    Unit(u64),
     /// A saved ID may have no live bucket entry. Let the caller check
     /// alternate owners (such as the ghost list) in the same World.
     WorldId(u32),
     /// Require the bucket entry itself to be complex without following its mComplexUnit link.
     WorldComplex(u32),
-    Next {
-        player: u64,
-        previous: u64,
-    },
     Pending {
         player: u64,
         index: usize,
@@ -278,14 +273,12 @@ impl UnitQuery {
     pub(crate) fn resolve(&self, world: &crate::World) -> Option<u64> {
         let units = world.units();
         match *self {
-            Self::Unit(handle) => Some(handle),
             Self::WorldId(id) => Some(super::uu_cases::world_unit_in(world, id)),
             Self::WorldComplex(id) => {
                 let handle = super::uu_cases::world_unit_in(world, id);
                 let kind = units.get_by_handle(handle)?.rts.mObjectKind.mValue;
                 (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
             }
-            Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
             Self::ById { player, id } => {
@@ -297,21 +290,6 @@ impl UnitQuery {
 
     pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         self.resolve(world).map(|handle| project(world, handle))
-    }
-
-    pub(crate) fn read_for<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        project: impl FnOnce(&crate::World, u64) -> R,
-    ) -> Option<R> {
-        owner.inspect(|world| self.read_in(world, project))
-    }
-
-    pub(super) fn bookkeeping(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-    ) -> Option<(u64, EeUnitsPlayerUnit)> {
-        self.read_for(owner, unit_record).flatten()
     }
 }
 
@@ -336,7 +314,8 @@ pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
         .is_some_and(|complex| crate::app::active::swap_kind(world, complex.handle()) != 3)
 }
 
-fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
+#[cfg(test)]
+pub(super) fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
     (unit != 0).then(|| (unit, crate::units::player_views::unit_info(world, unit)))
 }
 
@@ -492,12 +471,21 @@ pub(super) struct PendingCursor {
     pass: PendingPass,
     index: usize,
     pub(super) keep_id: bool,
+    paid_site: Option<u64>,
 }
 impl PendingCursor {
     pub(super) fn new(pass: PendingPass, keep_id: bool) -> Self {
-        Self { pass, index: 0, keep_id }
+        Self { pass, index: 0, keep_id, paid_site: None }
+    }
+    pub(super) fn construction(paid_site: Option<u64>) -> Self {
+        Self { paid_site, ..Self::new(PendingPass::Add { release: true }, false) }
     }
     pub(super) fn next(&mut self, world: &mut crate::World, player: u64) -> Option<(PendingPass, u64)> {
+        // Payment may move or replace the complex unit. Resolve it after
+        // payment, once, before any registration or sight callback.
+        if let Some(unit) = self.paid_site.take() {
+            super::step::UnitStep::for_tick(world, unit).pay_placed_site();
+        }
         let pl = world.player_by_handle_mut(player)?;
         loop {
             if self.index == 0 {
@@ -1142,16 +1130,27 @@ impl WonderEffect {
     }
 }
 
-struct NeedsWall(u64);
-impl super::player::PlayerQuery for NeedsWall {
-    type Output = bool;
-    fn read(self, world: &crate::World, _: u64) -> bool {
-        let Some(view) = crate::world::UnitView::from_world_handle(world, self.0) else { return false };
-        if view.complex_unit_in(world).is_some_and(|part| part.complex_fields().mIsFoundation) {
-            return false;
+/// Placement skips a foundation. Completion updates gates immediately.
+/// Decide before opening a CNTQ record, on the same view as the footprint.
+pub(crate) enum WallUpdate {
+    Placed,
+    Completed,
+    Explicit(bool),
+}
+impl WallUpdate {
+    pub(crate) fn timing(self, world: &crate::World, unit: u64) -> Option<bool> {
+        if let Self::Explicit(now) = self {
+            return Some(now);
         }
-        let u = super::player_views::unit_info_from(world, view);
-        u.blocks_tile || u.category == CATEGORY_GATE
+        let view = crate::world::UnitView::from_world_handle(world, unit)?;
+        if matches!(self, Self::Placed)
+            && view.complex_unit_in(world).is_some_and(|part| part.complex_fields().mIsFoundation)
+        {
+            return None;
+        }
+        let class = view.class_in(world)?;
+        let gate = class.category() as u32 == CATEGORY_GATE;
+        (class.blocks_tile() || gate).then_some(matches!(self, Self::Completed) && gate)
     }
 }
 
@@ -1245,6 +1244,7 @@ impl RosterEdit {
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `unit`'s record now
+    #[cfg(test)]
     fn unit(&mut self, unit: u64) -> EeUnitsPlayerUnit {
         self.h.unit_info(unit)
     }
@@ -1413,23 +1413,22 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 self.h.changes().join_town(owner, complex);
             }
             self.h.changes().join_herd(owner, complex);
-            let unit_type = self.unit(x).unit_type;
-            self.exploration_pulse(x, unit_type);
-        }
-        let wall = match &self.backing {
-            PlayerBacking::World(_) => self.h.live().read(NeedsWall(x)),
-            #[cfg(test)]
-            PlayerBacking::Test { .. } => {
-                !self.h.foundation(x) && {
-                    let u = self.unit(x);
-                    u.blocks_tile || u.category == CATEGORY_GATE
-                }
-            }
             #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        if wall {
-            self.h.changes().wall(owner, x, false);
+            self.h.changes().pulse(x);
+            #[cfg(test)]
+            {
+                let unit_type = self.unit(x).unit_type;
+                self.exploration_pulse(x, unit_type);
+            }
+        }
+        #[cfg(not(test))]
+        crate::astar::cm_unit::update_wall(owner, x, WallUpdate::Placed);
+        #[cfg(test)]
+        if !self.h.foundation(x) {
+            let u = self.unit(x);
+            if u.blocks_tile || u.category == CATEGORY_GATE {
+                self.h.changes().wall(owner, x, false);
+            }
         }
     }
 
@@ -1526,7 +1525,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         use super::player::PlayerBacking;
-        let (mut unit_type, first) = match &self.backing {
+        let (unit_type, first) = match &self.backing {
             PlayerBacking::World(player) => {
                 use std::ops::ControlFlow::{Break, Continue};
                 let mut pending: Option<wonders::Pending> = None;
@@ -1565,9 +1564,17 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         if first {
             self.h.changes().camouflage(true);
-            unit_type = self.unit(c).unit_type;
+            // Camouflage can change the class before the pulse.
+            #[cfg(not(test))]
+            self.h.changes().pulse(c);
+            #[cfg(test)]
+            {
+                let current = self.unit(c).unit_type;
+                self.exploration_pulse(c, current);
+            }
+        } else {
+            self.exploration_pulse(c, unit_type);
         }
-        self.exploration_pulse(c, unit_type);
         #[cfg(test)]
         let wall = {
             self.h.changes().clear_footprint(owner, c);
@@ -1615,9 +1622,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             return;
         }
         self.h.changes().join_town(owner, c);
-        let u = self.unit(c);
-        if u.blocks_tile || u.category == CATEGORY_GATE {
-            self.h.changes().wall(owner, c, u.category == CATEGORY_GATE);
+        #[cfg(not(test))]
+        crate::astar::cm_unit::update_wall(owner, c, WallUpdate::Completed);
+        #[cfg(test)]
+        {
+            let u = self.unit(c);
+            if u.blocks_tile || u.category == CATEGORY_GATE {
+                self.h.changes().wall(owner, c, u.category == CATEGORY_GATE);
+            }
         }
     }
 

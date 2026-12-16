@@ -639,6 +639,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let class = crate::ids::ClassId::new(0);
         let mut kind = crate::world::UnitClass::new();
         kind.fields.mUnitType = 0;
+        kind.fields.mIsScenarioSelectable = true;
         world.unit_classes_mut().insert(class, kind);
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
@@ -667,6 +668,11 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         (effect, object, id, upgrade)
     });
     let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
+    owner.inspect(|world| {
+        use super::media_effects::FlareTarget;
+        assert_eq!(FlareTarget::Tile(3, 7).resolve(world), Some((3, 7)));
+        assert_eq!(FlareTarget::Object(0).resolve(world), None);
+    });
     let rename = |target| scene.edit(|edit| edit.rename(effect, target));
     let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::Complete);
@@ -674,6 +680,19 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 12);
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::Complete);
     assert_eq!(name(), b"Scout");
+    scene.records(|records| {
+        use super::objeval::MemberCheck;
+        let checked = records.object_selection(object, Some(MemberCheck { index: 1, include_dead: false }));
+        assert_eq!(checked.count, 3);
+        let member = checked.candidate.expect("living saved unit");
+        assert!(member.passed);
+        assert_eq!(member.id as u32, saved);
+    });
+    owner.inspect(|world| {
+        let obj = world.scenario().element(object).unwrap().as_object().unwrap();
+        assert_eq!(super::world_views::matching_parent_units(world, scene.view, obj, &[0]), [saved, saved]);
+        assert!(super::world_views::matching_parent_units(world, scene.view, obj, &[1]).is_empty());
+    });
     use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
     let mut index = 0;
     let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::Marching };
@@ -717,4 +736,18 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::EmptySelection);
     rename(RenameTarget::Class { slot: 1, class: 0 });
     assert_eq!(name(), b"Scout class");
+
+    use super::create::{Creation, Step};
+    owner.update(|world| {
+        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
+    });
+    let (target, step) = scene.records(|records| Creation::new(effect).advance(&records)).unwrap();
+    assert_eq!(target, object);
+    match step {
+        Step::Create { index, fields } => {
+            assert_eq!(index, 0);
+            assert!(!fields.mIsSelectOnMap);
+        }
+        Step::Copy(copy) => panic!("unexpected copy {copy:?}"),
+    }
 }

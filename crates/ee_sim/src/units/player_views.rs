@@ -54,7 +54,7 @@ pub(super) fn unit_info_from(world: &crate::World, u: UnitView<'_>) -> EeUnitsPl
 
 /// During reload the saved count and unit list belong to the supplied
 /// allocation. Pending units are resolved from the published slot.
-pub(super) struct TotalPopulation {
+pub(crate) struct TotalPopulation {
     pub pending: bool,
     pub garrisoned: bool,
 }

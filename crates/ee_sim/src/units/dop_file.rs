@@ -182,9 +182,9 @@ pub(crate) mod game {
         let mut game = Game::for_owner(owner);
         let (complex, unit) = (dm_dop::BeginCopy { other, player }).commit_in(owner, dop);
         game.reference(unit);
-        let linked = dm_dop::CopyLinks(other).commit_in(owner, dop);
-        if linked.complex.is_none() {
-            game.media(linked.unit, true);
+        let (linked_complex, media) = dm_dop::CopyLinks(other).commit_in(owner, dop);
+        if !linked_complex {
+            game.media(media, true);
         }
         if complex {
             RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);

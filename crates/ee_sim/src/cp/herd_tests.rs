@@ -151,9 +151,6 @@ impl HerdHost for World {
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn continent_of(&mut self, _: u64) -> u16 {
-        1
-    }
     fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
         let u = self.units[&unit];
         let area = if self.graze_checks.is_some() { 77 } else { 0 };
@@ -162,7 +159,8 @@ impl HerdHost for World {
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
         None
     }
-    fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
+    fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
+        let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
@@ -181,9 +179,6 @@ impl HerdHost for World {
             return Vec::new();
         }
         self.prey.iter().map(|&id| self.lookup(id)).collect()
-    }
-    fn tiles(&mut self) -> Vec<EeHerdPoint> {
-        self.hull.iter().map(|&(x, y)| EeHerdPoint { mX: x as i32, mY: y as i32 }).collect()
     }
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
@@ -256,15 +251,6 @@ impl HerdHost for World {
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
         self.goals.push(Goal::Move(u, at.x));
         true
-    }
-    fn player(&mut self, _: u32) -> u64 {
-        0
-    }
-    fn player_id(&mut self, _: u64) -> u32 {
-        4
-    }
-    fn restored_handle(&mut self, _: u32) -> u32 {
-        NO_UNIT
     }
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields {
         if animal == ANIMAL + 1 {
@@ -462,7 +448,23 @@ fn save_and_load_keep_the_record() {
     f.mCenter = EeHerdPoint { mX: 3, mY: 4 };
     f.mFB8 = 1.5;
     let mut bytes = test_file::Bytes::default();
-    assert_eq!(Herd::new(&mut w, &mut f).save(0, 300, &mut test_file::file(&mut bytes)), 0);
+    let mut world = crate::World::new();
+    let mut data = ee_data::tables::SimulationData::default();
+    data.animals.push((*w.animal, 0));
+    world.install_data(std::sync::Arc::new(data));
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 4;
+    f.mPlayer = world.register_unplaced_player(player);
+    f.mAnimal = 1;
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 11;
+    let (key, member) = world.units_mut().insert(unit, false);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
+    let (_, herd) = world.areas_mut().alloc_herd(9);
+    *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
+    let record_to_write = SavedHerd::read(&world, herd);
+    world.units_mut().remove(key);
+    assert_eq!(record_to_write.write(0, 300, &mut test_file::file(&mut bytes)), 0);
     let mut g = record();
     bytes.at = 0;
     assert_eq!(Herd::new(&mut w, &mut g).load(0, 300, &mut test_file::file(&mut bytes)), 0);

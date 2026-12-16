@@ -22,14 +22,6 @@ fn ulong(v: u32) -> i64 {
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
-impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    type Records<'a> = &'a crate::World;
-
-    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
-        self.0.inspect(read)
-    }
-}
-
 /// Keep the distinction between a missing viewer and an unowned unit.
 #[derive(Clone, Copy)]
 pub(super) struct Ownership {
@@ -173,16 +165,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let target = crate::units::cu_records::Query::Container.live_in(self.world_owner(), unit) as u64;
         crate::units::cu_cargo::release_cargo(self, target, unit);
     }
-    fn cargo_dereference_at(&mut self, unit: u64, index: i64) {
-        let target = crate::units::cu_records::Query::Cargo(index as usize).live_in(self.world_owner(), unit) as u64;
-        crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), target);
-    }
-    fn first_queue_len(&mut self, unit: u64) -> usize {
-        goals::queue_len(self.world_owner(), unit, 0).unwrap_or(0)
-    }
-    fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64 {
-        goals::queued_goal_in(self.world_owner(), unit, queue)
-    }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
@@ -217,7 +199,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
         let (container, other) = replacement;
-        crate::units::cu_cargo::replace_cargo(self, container, other, unit);
+        super::cu_cargo::CargoTransfer::Replace { old: other, new: unit }
+            .run(super::cu_body::CuHost::world_owner(self), container);
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
@@ -225,10 +208,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
         crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
-    }
-    fn move_to_tile(&mut self, unit: u64, tile: (i32, i32)) {
-        let (x, y) = tile;
-        crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), false);
     }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
@@ -295,9 +274,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn set_animation_state(&mut self, unit: u64, animation: i64) {
         crate::units::cu_body::set_animation(self, unit, animation as i32 as i64, -1, false);
-    }
-    fn update_water_state_off(&mut self, unit: u64) {
-        crate::units::cu_misc::update_water_state(self, unit, false);
     }
     fn set_hit_points(&mut self, unit: u64, hit_points: i64) {
         crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, hit_points as i32 as i64);

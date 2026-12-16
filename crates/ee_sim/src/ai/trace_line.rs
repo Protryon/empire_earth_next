@@ -61,7 +61,7 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
 /// Error diagnostics also need the player and timestamp when tracing is off.
 /// Sample them alongside the trace resources, then release the token before I/O.
 #[cfg(not(test))]
-pub(super) struct TraceSample {
+pub(crate) struct TraceSample {
     pub time: u32,
     pub id: u32,
     output: Option<TraceOutput>,
@@ -85,7 +85,7 @@ impl TraceSample {
         })
     }
 
-    pub(super) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
+    pub(crate) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
         let id = player.map_or(0, |p| p.id());
         let output = player.and_then(|p| {
             let session = p.player().ai_session();
@@ -99,7 +99,7 @@ impl TraceSample {
         Self { time, id, output }
     }
 
-    pub(super) fn write(self, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
+    pub(crate) fn write(self, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
         let Some(TraceOutput { caps, current, log }) = self.output else { return false };
         let mut l = line(self.time, self.id, manager.unwrap_or(current).as_bytes(), event, text, caps);
         // the C++'s "%s" of the line stops at a NUL (the callers' texts have none)

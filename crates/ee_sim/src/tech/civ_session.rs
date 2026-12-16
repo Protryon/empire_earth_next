@@ -279,6 +279,34 @@ impl<'a> CivilizationEdit<'a> {
     }
 }
 
+/// Resolve the player slot just once, then follow the live successor of
+/// the last match. A sight callback can change that link.
+struct SightWalk {
+    player: usize,
+    kind: u32,
+    previous: Option<u64>,
+}
+
+impl SightWalk {
+    fn next(&mut self, world: &crate::World) -> Option<u64> {
+        let mut handle = match self.previous {
+            None => crate::units::player::with_player_in(world, Roster::Slot(self.player), |p| {
+                p.objects.mFirstUnit.raw() as u64
+            })?,
+            Some(previous) => world.units().handle_of_opt(world.units().get_by_handle(previous)?.rts.mNext),
+        };
+        while let Some(row) = world.units().get_by_handle(handle) {
+            let kind = row.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mUnitType);
+            if kind == self.kind {
+                self.previous = Some(handle);
+                return Some(handle);
+            }
+            handle = world.units().handle_of_opt(row.rts.mNext);
+        }
+        None
+    }
+}
+
 impl Session<'_> {
     fn player(&self, index: i32) -> u64 {
         self.read(index, |_, p| p.as_handle())
@@ -299,29 +327,6 @@ impl Session<'_> {
 
     fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
         super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(index as usize)).change(change))
-    }
-
-    fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
-        use crate::units::player_units::UnitQuery;
-
-        let matching = |w: &crate::World, mut handle: u64| {
-            while let Some(row) = w.units().get_by_handle(handle) {
-                let kind = row.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mUnitType);
-                if kind == unit as u32 {
-                    return Some(handle);
-                }
-                handle = w.units().handle_of_opt(row.rts.mNext);
-            }
-            None
-        };
-        // Resolve the slot and scan the head together. Sight callbacks can
-        // relink the list, so follow the live successor only after each visit.
-        let (player, mut next) =
-            self.read(player, |w, p| (p.as_handle(), matching(w, p.objects.mFirstUnit.raw() as u64)));
-        while let Some(previous) = next {
-            visit(previous);
-            next = UnitQuery::Next { player, previous }.read_for(self.owner, matching).flatten();
-        }
     }
 
     #[cfg(not(test))]
@@ -356,9 +361,17 @@ impl CivHost for Session<'_> {
         self.read(player, |w, p| EeTechCivStats::hit_point_factor(w, p.as_handle().into(), unit))
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
-        self.walk_type(player, unit, |current| {
-            crate::units::unit_calls::game::sight_here_in(self.owner, current, enabled)
-        });
+        let mut walk = SightWalk { player: player as usize, kind: unit as u32, previous: None };
+        while let Some((sight, at)) = super::store::with_in(self.owner, |_, world| {
+            while let Some(current) = walk.next(world) {
+                if let Some(prepared) = crate::units::sight_host::PreparedSight::complex(world, current, None) {
+                    return Some(prepared);
+                }
+            }
+            None
+        }) {
+            sight.run(self.owner, at, enabled);
+        }
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         if let Some((tree, node)) = self.edit(player, change) {
@@ -636,7 +649,8 @@ mod tests {
         let session = Session { owner };
         let mut visited = Vec::new();
         let mut appended = 0;
-        session.walk_type(2, 7, |u| {
+        let mut walk = SightWalk { player: 2, kind: 7, previous: None };
+        while let Some(u) = owner.inspect(|world| walk.next(world)) {
             visited.push((session.player(2), u));
             if u == expected {
                 appended = owner.update(|w| {
@@ -647,7 +661,7 @@ mod tests {
                     unit
                 });
             }
-        });
+        }
         assert_eq!(visited, [(player, expected), (player, appended)]);
     }
 }

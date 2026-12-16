@@ -296,11 +296,19 @@ impl CopyPair<'_> {
             step.apply_in(dst.world, [dst.handle, self.source]);
         }
     }
+    fn parts(&self, unit: u64) -> usize {
+        let world = &*self.destination.world;
+        let model = AnimationModel::read(world, unit);
+        world.shared.graphics.turret_count(model.handle)
+    }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source]
             .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, 0).unwrap_or(0))
     }
 
+    fn take_over_load(&mut self) {
+        super::cu_cargo::take_over_load(&mut self.destination, self.source);
+    }
     /// Check both ends each time, since clearing or cloning a goal may resize the queues.
     fn shared_queue(&self, queue: usize) -> bool {
         let dst = &self.destination;
@@ -368,6 +376,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     fn copy(&mut self, step: CopyStep) {
         self.host.copy_step(self.pair, step);
     }
+    fn take_over_load(&mut self) {
+        self.host.take_over_load(self.pair[0], self.pair[1]);
+    }
     fn shared_queue(&mut self, queue: usize) -> bool {
         let [unit, source] = self.pair;
         queue < self.host.unit_goal_queue_count(unit, source) && queue < self.host.unit_goal_queue_count(unit, unit)
@@ -392,6 +403,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         handle
     }
 
+    fn parts(&mut self, unit: u64) -> usize {
+        self.host.unit_model_parts(self.pair[0], unit)
+    }
     fn upgrades(&mut self) -> [u64; 2] {
         self.pair.map(|target| self.host.unit_upgrade(self.pair[0], target))
     }
@@ -433,14 +447,10 @@ pub fn copy_from<H: CuHost + ?Sized>(
     if owner != 0 {
         s.h.set_owner(s.unit, owner);
     }
-    let angles = if s.h.read_record(s.unit, Query::SameType(other)) != 0 {
-        let src_parts = s.h.unit_model_parts(s.unit, other);
-        Some(if src_parts > 0 { src_parts.min(s.h.unit_model_parts(s.unit, unit)) } else { 0 })
-    } else {
-        None
-    };
     let playing = copy_records(s.h, pair, |records| {
-        if let Some(turrets) = angles {
+        if records.read(Query::SameType(other)) != 0 {
+            let source = records.parts(other);
+            let turrets = if source > 0 { source.min(records.parts(unit)) } else { 0 };
             records.copy(CopyStep::Angles { turrets });
         }
         records.read(Query::Sound) != 0
@@ -461,9 +471,15 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
     transfer_passengers(s.h, other, owners);
-    s.h.take_over_load(s.unit, other);
     let mut i = 0;
-    while copy_records(s.h, pair, |records| records.shared_queue(i)) {
+    while copy_records(s.h, pair, |records| {
+        // Passenger transfers may alter both units. Move any excess garrison
+        // once after those callbacks, even when neither unit has queues.
+        if i == 0 {
+            records.take_over_load();
+        }
+        records.shared_queue(i)
+    }) {
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
         while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {
@@ -715,27 +731,97 @@ pub fn init<H: CuHost + ?Sized>(
     player: u64,
     goal_queues: i64,
 ) {
-    let s = &mut S { h, unit };
-    let mut t = placement;
-    let (x, y) = (t[0][3], t[1][3]);
-    s.h.unit_init(s.unit, (class, player as i64));
-    reset(s.h, unit, goal_queues, true);
-    s.h.initialize_collision(unit, class);
-    let tx = s.h.floor_coordinate(s.unit, x);
-    let ty = s.h.floor_coordinate(s.unit, y);
-    s.h.move_to_tile(s.unit, (tx, ty));
-    s.h.update_water_state_off(s.unit);
-    if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
-        let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
-        t[0][3] += offset;
-        t[1][3] += offset;
-    }
-    s.h.pm_set_location(unit, &t);
-    s.h.write_record(unit, Change::InitializeClass(class));
-    for i in 0..4 {
-        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
-            s.h.install_area_effect(unit, template);
+    h.unit_init(unit, (class, player as i64));
+    reset(h, unit, goal_queues, true);
+    #[cfg(not(test))]
+    super::cu_world::install_effects(h, unit, Some(InitialPlacement { class, placement, player }));
+    #[cfg(test)]
+    {
+        let s = &mut S { h, unit };
+        let mut t = placement;
+        let (x, y) = (t[0][3], t[1][3]);
+        s.h.initialize_collision(unit, class);
+        let tx = s.h.floor_coordinate(s.unit, x);
+        let ty = s.h.floor_coordinate(s.unit, y);
+        s.h.move_to_tile(s.unit, (tx, ty));
+        s.h.update_water_state_off(s.unit);
+        if s.h.read_record(s.unit, Query::Class(ClassField::TileSize)) > 1 {
+            let offset = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize)) as f32 * 0.5 - 0.5;
+            t[0][3] += offset;
+            t[1][3] += offset;
         }
+        s.h.pm_set_location(unit, &t);
+        s.h.write_record(unit, Change::InitializeClass(class));
+        for i in 0..4 {
+            if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+                s.h.install_area_effect(unit, template);
+            }
+        }
+    }
+}
+
+/// The initial placement has no callbacks until the first template's media.
+/// Later slots must see the then-current class and player upgrade.
+pub(super) struct InitialPlacement {
+    class: u64,
+    placement: [[f32; 4]; 4],
+    player: u64,
+}
+
+impl InitialPlacement {
+    pub(super) fn next(
+        &self,
+        mut step: super::step::UnitStep<'_>,
+        slots: &mut std::ops::Range<usize>,
+    ) -> Option<AreaTemplate> {
+        if slots.start == 0 {
+            initialize_collision(&mut step, self.class);
+            let mut matrix = self.placement;
+            let tile =
+                (i64::from(ee_base::math::um::floor(matrix[0][3])), i64::from(ee_base::math::um::floor(matrix[1][3])));
+            super::eu_body::begin_move(step.world, step.handle, tile, false);
+            let domains = Query::Class(ClassField::Domains).get(step.world, step.handle);
+            let state = super::cu_misc::initial_water_state(domains, || {
+                Query::Class(ClassField::WaterKind).get(step.world, step.handle)
+            });
+            step.change(Change::Field(Field::WaterState(state)));
+            if Query::Class(ClassField::TileSize).get(step.world, step.handle) > 1 {
+                let offset = Query::SelectedClass(self.class, ClassField::TileSize).get(step.world, step.handle) as f32
+                    * 0.5
+                    - 0.5;
+                matrix[0][3] += offset;
+                matrix[1][3] += offset;
+            }
+            super::uc_body::UnitEdit::Transform(matrix).apply_in(step.world, step.handle);
+            step.change(Change::InitializeClass(self.class));
+        }
+        let (_, class) = super::rec::unit_and_class_in(step.world, step.handle)?;
+        let ty = class?.fields.mUnitType as i32 as usize;
+        let upgrade = *step.world.player_by_handle(self.player)?.objects.upgrades.get(ty)?;
+        slots.find_map(|slot| AreaTemplate::read(step.world, upgrade, slot))
+    }
+}
+
+fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: u64) {
+    use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
+
+    let Some(id) = step.key else { return };
+    let class = if class == 0 {
+        step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
+    } else {
+        step.world.unit_classes().by_handle(class)
+    };
+    let Some(k) = class.map(|c| &c.fields) else { return };
+    let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
+    let collidable = k.mIsCollidable
+        && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
+        && !k.mIsProjectile
+        && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
+    let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
+        || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
+    if let Some(unit) = step.world.units_mut().get_mut(id) {
+        unit.complex.mIsCollidable = i32::from(collidable);
+        unit.complex.mCanBeHidden = hideable;
     }
 }
 
@@ -831,6 +917,18 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
+#[cfg(not(test))]
+pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
+    clear_actor_goals(h, super::step::StepUnit::Handle(unit), index as u32 as usize);
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
+    let unit = super::cu_misc::release_resource(h, source);
+    super::goals::QueuePass::cancel(h.world_owner(), unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let s = &mut S { h, unit };
     s.h.clear_gathered_resource(s.unit);
@@ -1276,7 +1374,7 @@ impl QueueCleanup {
                         }
                     });
                 }
-                Self::Held(held) => return held.run_in(owner, unit, true),
+                Self::Held(held) => return super::cu_world::HeldRelease::drain(owner, unit, Some(held)),
             }
         }
     }

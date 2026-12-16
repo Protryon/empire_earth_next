@@ -42,6 +42,15 @@ fn favorite_units_require_movement_and_air_and_sea_require_attack() {
     fields.mIsProjectile = false;
     fields.mMaxVelocity = f32::NAN;
     assert!(!favorite_eligible(Sea, &fields));
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mMaxVelocity = 1.;
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let edit = ScenarioEdit::new(&mut world, None);
+    assert_eq!(edit.favorite(Air, 1), None);
+    assert_eq!(edit.favorite(Land, 1), Some(1));
+    assert_eq!(edit.favorite(Sea, -1), None);
 }
 
 fn effect_target(f: &Fixture, handle: usize) -> EffectUnit {
@@ -230,16 +239,21 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World, None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1), None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers, None), None);
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0), None), None);
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1), None), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0), None), None);
-    let rd = |op| read_from(fixture_scene(world), op, None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1)), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers), None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ObjectExists(0)), None);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::ClassTileSize(1)), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0)), None);
+    let rd = |op| read_from(fixture_scene(world), op);
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
+    let class = |id| {
+        fixture_scene(world).records(|records| {
+            records.retained_unit(id).and_then(|unit| unit.class_in(records.world)).map_or(0, |class| class.unit_type())
+        })
+    };
+    assert_eq!(class(u32::MAX), 0);
+    assert_eq!(class(SOLDIER as u32 + 128), 0);
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
@@ -249,12 +263,19 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
     assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
+    write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().saved.mPopulationCount = 13);
+    assert_eq!(rd(ScenarioRead::Population(1)), Some(13));
+    assert_eq!(rd(ScenarioRead::Population(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
     assert_eq!(rd(ScenarioRead::Statistic(0, 5)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
     assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
+    fixture_scene(world).records(|records| {
+        assert!(!records.matches_technology(&[-1, 12], 0, true));
+        assert!(!records.matches_technology(&[], 0, false));
+    });
     assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
@@ -269,7 +290,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier as u64)), (1, 1));
-    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
+    assert_eq!(class(SOLDIER as u32), 0x2e7);
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, w, SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
@@ -429,7 +450,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
     let view = WorldView::fixture(&fixture.world);
-    let read = |op| read_from(fixture_scene(Some(view)), op, None);
+    let read = |op| read_from(fixture_scene(Some(view)), op);
     fixture_scene(Some(view)).records(|records| {
         assert!(records.current_lists().manager().is_none());
         assert!(records.lists().manager().is_some());
@@ -480,18 +501,18 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         }
     });
     assert_eq!(pick(0), 0x2e7);
-    let context = |op| read_from(fixture_scene(Some(view)), op, Some(id));
-    assert_eq!(context(ScenarioRead::ContextUnitCount), Some(1));
-    assert_eq!(context(ScenarioRead::ContextUnitAt(0)), Some(SOLDIER as i64));
-    assert_eq!(context(ScenarioRead::UnitAttribute(-1, 0, 0)), Some(0));
-    assert_eq!(context(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
-    assert_eq!(context(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    assert!(!fixture_scene(Some(view)).records(|records| records.saved(u32::MAX).selected_by(0)));
+    assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     fixture_scene(Some(view)).records(|records| {
-        use crate::scenario::{effect_types::Favorite, placement::PlacementSource};
+        use crate::scenario::placement::PlacementSource;
         assert_eq!(records.live_lists().object(0).unwrap().mUnits.items, [SOLDIER as u32]);
+        let selection =
+            records.object_selection(id, Some(crate::scenario::objeval::MemberCheck { index: 0, include_dead: true }));
+        assert_eq!(selection.count, 1);
+        assert!(selection.candidate.is_none()); // no installed player bucket
+        assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
         assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
         assert_eq!(records.attribute(u32::MAX, 0, false), 0);
-        assert!(!records.catalog().can_favor(Favorite::Air, -1));
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
@@ -506,14 +527,14 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     let id = owner.update(|world| world.scenario_mut().new_element(Objects));
     assert!(scene.edit(|edit| edit.current().is_none()));
     assert!(scene.edit(|mut edit| edit.player(-1).is_none()));
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3])));
     owner.update(|world| {
         let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
         assert_eq!(object.mUnits.items, [1, 2, 3]);
         object.mFields.mIsDynamic = false;
         object.mFields.mMaxCount = 1;
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild, Some(vec![3, 1, 2])));
+    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild(vec![3, 1, 2])));
     let replacement = owner.update(|world| {
         let store = world.scenario_mut();
         let object = store.element(id).unwrap().as_object().unwrap();
@@ -522,18 +543,14 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
         store.remove_element(id);
         store.new_element(Objects)
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9])));
     owner.inspect(|world| {
         assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
     });
 }
 
-#[test]
-fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
-    use crate::scenario::{
-        lists::ScenarioElementKind,
-        player::{Plan, SetAttribute},
-    };
+fn player_effect_fixture(
+) -> (crate::world::view_tests::FakeWorld, crate::World, crate::ids::PlayerId, crate::ids::ScenarioManagerId) {
     let mut header = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(2).unwrap();
@@ -545,6 +562,37 @@ fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
     header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+    (header, world, slot, manager)
+}
+
+#[test]
+fn deferred_computer_choice_uses_player_id_and_filters_human_and_missing_slots() {
+    use crate::scenario::lists::ScenarioElementKind;
+    use crate::units::player_kind::EeUnitsPlayerKindTag;
+    let (header, mut world, slot, manager) = player_effect_fixture();
+    let view = WorldView::fixture(&header);
+    crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
+    let player = world.player_mut(slot).unwrap();
+    player.rts.mPlayerID = 3;
+    player.kind.mKind = EeUnitsPlayerKindTag::Human;
+    let mut edit = ScenarioEdit::new(&mut world, Some(view));
+    assert_eq!(edit.computer_target(2), None);
+    assert_eq!(edit.computer_target(-1), None);
+    edit.player(2).unwrap().kind.mKind = EeUnitsPlayerKindTag::Plain;
+    assert!(edit.computer_target(2).is_some());
+    edit.defer_computer_effect(2, None);
+    let pending = world.scenario().manager(manager).unwrap().lists.list(ScenarioElementKind::Pending);
+    assert_eq!(pending.len(), 1);
+    assert_eq!(world.scenario().element(pending[0]).unwrap().as_effect().unwrap().mFields.mPlayer, 9);
+}
+
+#[test]
+fn population_effect_updates_the_live_bonus_and_queues_the_absolute_limit() {
+    use crate::scenario::{
+        lists::ScenarioElementKind,
+        player::{Plan, SetAttribute},
+    };
+    let (header, mut world, slot, manager) = player_effect_fixture();
     let view = WorldView::fixture(&header);
     crate::world::game_hooks::GameSession::publish(&mut world, view.fixture_records());
     let request = SetAttribute { attribute: 8, mode: 1, amount: 5 };

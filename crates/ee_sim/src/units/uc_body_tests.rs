@@ -297,8 +297,8 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        self.playing.map(|_| (self.clock.number, self.number, self.unit_audio(unit)))
+    fn sound_schedule(&self, unit: u64) -> Option<crate::units::uc_body::SoundSchedule> {
+        self.playing.map(|_| SoundSchedule { tick: self.clock.number, id: self.number, audio: self.unit_audio(unit) })
     }
     fn instant_build(&self, _unit: u64) -> bool {
         self.instant
@@ -668,11 +668,18 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Advance { time: 23, tick: 0, instant: true });
-    u.complex.mIsDisabled = true;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
-    u.unit.mHitPoints = 0;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+    let (key, unit) = w.units_mut().insert(Box::new(u), true);
+    let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, unit) else { panic!("instant order") };
+    assert_eq!(plan.player, w.player_handle(pid));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
+    w.player_mut(pid).unwrap().fields.mInstantBuild = false;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
+    w.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Disabled));
+    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
 }
 
 #[test]

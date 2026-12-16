@@ -89,9 +89,6 @@ impl SavedUnit<'_> {
     pub(super) fn line_of_sight(&self) -> f32 {
         views::line_of_sight(self.world, self.handle)
     }
-    pub(super) fn flare_tile(&self) -> Option<(i32, i32)> {
-        views::flare_tile(self.world, self.handle)
-    }
     pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
         views::object_unit(self.world, self.handle)
     }
@@ -196,7 +193,7 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        assert_eq!(query(ContextUnitCount), None);
+        assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);

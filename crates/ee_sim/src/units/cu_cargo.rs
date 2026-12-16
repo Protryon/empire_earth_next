@@ -789,25 +789,70 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
     0
 }
 
-/// Creation returns the base object. Resolve the aircraft before applying
-/// the same capacity and hit point checks as LoadCargo(ignore_room=true).
-fn admit_fighter(mut step: UnitStep<'_>, created: u64) -> Option<u64> {
-    let cargo = super::rec::complex_handle_in(step.world, created);
-    (Admission::Load { cargo, ignore_room: true }).update(&mut step).then_some(cargo)
+#[derive(Debug, PartialEq, Eq)]
+enum AdmissionResult {
+    Loaded(u64),
+    Garrison,
+}
+
+enum AdmissionRequest {
+    Ready(Admission),
+    /// Resolve the new base object’s aircraft link during the capacity check.
+    Fighter(u64),
+}
+
+impl AdmissionRequest {
+    fn begin(self, mut step: UnitStep<'_>) -> Option<AdmissionResult> {
+        let admission = match self {
+            Self::Ready(request) => request,
+            Self::Fighter(created) => {
+                Admission::Load { cargo: super::rec::complex_handle_in(step.world, created), ignore_room: true }
+            }
+        };
+        let cargo = match admission {
+            Admission::Load { cargo, .. } => Some(cargo),
+            _ => None,
+        };
+        if !admission.update(&mut step) {
+            return None;
+        }
+        if let Some(cargo) = cargo {
+            retain_passenger(&mut step, cargo);
+            Some(AdmissionResult::Loaded(cargo))
+        } else {
+            Some(AdmissionResult::Garrison)
+        }
+    }
+
+    #[cfg(not(test))]
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<AdmissionResult> {
+        UnitStep::for_owner(owner, unit, |step| self.begin(step))
+    }
+}
+
+fn retain_passenger(step: &mut UnitStep<'_>, cargo: u64) {
+    UnitStep::for_tick(step.world, cargo).retain();
+    if Query::Container.get(step.world, cargo) as u64 != step.handle {
+        Change::Link(Link::Container, step.handle).apply(step.world, cargo);
+        step.retain();
+    }
 }
 
 #[cfg(not(test))]
 pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64) {
-    if let Some(cargo) = UnitStep::for_owner(h.world_owner(), unit, |step| admit_fighter(step, created)) {
+    if let Some(AdmissionResult::Loaded(cargo)) = AdmissionRequest::Fighter(created).apply(h.world_owner(), unit) {
         finish_load(h, unit, cargo, false);
     }
 }
 
 fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool) {
-    h.reference_other(unit, cargo);
-    if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
-        h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
-        h.reference_unit(unit);
+    #[cfg(test)]
+    {
+        h.reference_other(unit, cargo);
+        if h.read_peer(unit, cargo, Query::Container) as u64 != unit {
+            h.write_peer(unit, cargo, Change::Link(Link::Container, unit));
+            h.reference_unit(unit);
+        }
     }
     h.take_off_map(unit, cargo);
     Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo);
@@ -838,7 +883,7 @@ pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, popul
 
 /// A replacement starts with its class garrison. Admit only the excess
 /// and clear the source even if the replacement lacks room for it.
-pub(super) fn take_over_load(mut step: UnitStep<'_>, other: u64) {
+pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: u64) {
     use super::rec;
     let (amount, population) = rec::unit_and_class_in(step.world, step.handle)
         .map(|(_, class)| {
@@ -847,12 +892,12 @@ pub(super) fn take_over_load(mut step: UnitStep<'_>, other: u64) {
             (count - class.map_or(0, |c| c.fields.mInitialGarrisonCount), pop)
         })
         .unwrap_or_default();
-    Admission::Adjust { amount, population }.update(&mut step);
+    Admission::Adjust { amount, population }.update(step);
     UnitStep::for_tick(step.world, other).change(Change::Field(Field::ClearGarrison));
 }
 
 /// The capacity decision and its stores are atomic with respect to host
-/// callbacks. Unit references, map removal and death handling follow it.
+/// callbacks. Map removal and death handling follow it.
 enum Admission {
     Load { cargo: u64, ignore_room: bool },
     Garrison(u64),
@@ -863,7 +908,7 @@ impl Admission {
     fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64) -> bool {
         #[cfg(not(test))]
         {
-            super::step::UnitStep::for_owner(_h.world_owner(), unit, |mut step| self.update(&mut step))
+            AdmissionRequest::Ready(self).apply(_h.world_owner(), unit).is_some()
         }
         #[cfg(test)]
         {
@@ -1063,17 +1108,156 @@ fn prepare_unload(step: UnitStep<'_>, index: usize) -> (u64, bool) {
     (cargo, alive)
 }
 
+/// Each phase completes under the transport borrow until a destructor
+/// needs to run. It sees the old link and room before the replacement.
+pub(super) enum CargoTransfer {
+    Release(u64),
+    Detach(u64),
+    Replace { old: u64, new: u64 },
+    Relink { old: u64, new: u64 },
+}
+
+enum TransferStep {
+    Begin(CargoTransfer),
+    ReleaseReplaced { old: u64, index: usize, new: u64 },
+    ReleasePassenger { cargo: u64, swap: Option<Swap> },
+    ReleaseContainer { cargo: u64, swap: Option<Swap> },
+    Detach { cargo: u64, swap: Option<Swap> },
+    Relink { index: usize, new: u64 },
+    Attach(u64),
+    Done,
+}
+
+struct Swap {
+    index: usize,
+    room: i32,
+    new: u64,
+}
+
+impl CargoTransfer {
+    #[cfg(not(test))]
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        let previous = match self {
+            Self::Relink { old, .. } => Some(old),
+            _ => None,
+        };
+        let mut phase = TransferStep::Begin(self);
+        loop {
+            match UnitStep::for_owner(owner, unit, |step| phase.advance(step, previous)) {
+                std::ops::ControlFlow::Break(relink) => return relink,
+                std::ops::ControlFlow::Continue((next, last)) => {
+                    last.finish(owner);
+                    phase = next;
+                }
+            }
+        }
+    }
+    fn prepare(self, step: &mut UnitStep<'_>) -> TransferStep {
+        use super::cu_records::RecordQuery;
+        match self {
+            Self::Release(cargo) => TransferStep::ReleasePassenger { cargo, swap: None },
+            Self::Detach(cargo) => TransferStep::ReleaseContainer { cargo, swap: None },
+            Self::Replace { old, new } => {
+                let Some(index) = CargoIndex::First(old).resolve(step.world, step.handle) else {
+                    return TransferStep::Done;
+                };
+                let weight = Query::Class(ClassField::Weight);
+                let cost = long(weight.get(step.world, new));
+                let room =
+                    long(Query::CargoRoom.get(step.world, step.handle)).wrapping_add(long(weight.get(step.world, old)));
+                step.change(Change::Field(Field::CargoRoom(room)));
+                TransferStep::ReleasePassenger {
+                    cargo: old,
+                    swap: Some(Swap { index, room: room.wrapping_sub(cost).max(0), new }),
+                }
+            }
+            Self::Relink { old, new } => {
+                let Some(index) = CargoIndex::Last(old).resolve(step.world, step.handle) else {
+                    return TransferStep::Done;
+                };
+                TransferStep::ReleaseReplaced { old, index, new }
+            }
+        }
+    }
+}
+
+impl TransferStep {
+    fn advance(
+        mut self,
+        mut step: UnitStep<'_>,
+        previous: Option<u64>,
+    ) -> std::ops::ControlFlow<bool, (Self, super::cu_records::FinalRelease)> {
+        use super::cu_records::FinalRelease;
+        use std::ops::ControlFlow;
+        loop {
+            let (release, next) = match self {
+                Self::Begin(request) => {
+                    self = request.prepare(&mut step);
+                    continue;
+                }
+                Self::ReleasePassenger { cargo, swap } => (cargo, Self::ReleaseContainer { cargo, swap }),
+                Self::ReleaseContainer { cargo, swap } => {
+                    let carrier = Query::Container.get(step.world, cargo) as u64;
+                    (carrier, Self::Detach { cargo, swap })
+                }
+                Self::Detach { cargo, swap } => {
+                    Change::Link(Link::Container, 0).apply(step.world, cargo);
+                    if let Some(Swap { index, new, room }) = swap {
+                        step.change(Change::Link(Link::CargoAt(index), new));
+                        step.change(Change::Field(Field::CargoRoom(room)));
+                        retain_passenger(&mut step, new);
+                    }
+                    self = Self::Done;
+                    continue;
+                }
+                Self::ReleaseReplaced { old, index, new } => (old, Self::Relink { index, new }),
+                Self::Relink { index, new } => {
+                    step.change(Change::Link(Link::CargoAt(index), new));
+                    UnitStep::for_tick(step.world, new).retain();
+                    let carrier = Query::Container.get(step.world, new) as u64;
+                    if carrier == step.handle {
+                        self = Self::Done;
+                        continue;
+                    }
+                    (carrier, Self::Attach(new))
+                }
+                Self::Attach(new) => {
+                    Change::Link(Link::Container, step.handle).apply(step.world, new);
+                    step.retain();
+                    self = Self::Done;
+                    continue;
+                }
+                Self::Done => {
+                    return ControlFlow::Break(
+                        previous.is_some_and(|old| Query::PreviousPart.get(step.world, step.handle) as u64 == old),
+                    )
+                }
+            };
+            if let Some(last) = FinalRelease::take(step.world, release) {
+                return ControlFlow::Continue((next, last));
+            }
+            self = next;
+        }
+    }
+}
+
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
 pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     if Removal::Release.finish(h, unit, cargo).is_none() {
         return;
     }
-    h.dereference(unit, cargo);
-    h.unit_container_dereference(cargo);
-    h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
+    #[cfg(not(test))]
+    CargoTransfer::Release(cargo).run(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        h.dereference(unit, cargo);
+        h.unit_container_dereference(cargo);
+        h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
+    }
 }
 
 /// `ReplaceCargo(old, new)`: `new` takes `old`'s place aboard (the room adjusted, never below 0).
+#[cfg(test)]
 pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let index = h.read_record(unit, CargoIndex::First(old));
     let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight)));
@@ -1103,6 +1287,12 @@ fn citizen(category: i64) -> bool {
 }
 
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`
+#[cfg(not(test))]
+fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
+    CargoTransfer::Detach(cargo).run(h.world_owner(), unit);
+}
+
+#[cfg(test)]
 fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
     if h.read_peer(unit, cargo, Query::Container) != 0 {
         h.unit_container_dereference(cargo);
@@ -1570,13 +1760,58 @@ impl UnitStep<'_> {
     }
 }
 
+#[cfg(not(test))]
+pub(super) enum RepairOrder {
+    Direct { unit: u64, target: u64 },
+    Build { unit: u32, target: u32 },
+    Linked { part: u32, target: u32 },
+}
+
+#[cfg(not(test))]
+impl RepairOrder {
+    pub(super) fn issue<H: CuHost + ?Sized>(self, h: &mut H) {
+        use super::step::StepUnit;
+        let source = match self {
+            Self::Direct { unit, .. } => StepUnit::Handle(unit),
+            Self::Build { unit, .. } => StepUnit::Live(unit),
+            Self::Linked { part, .. } => StepUnit::Live(part),
+        };
+        let pair = UnitStep::for_owner(h.world_owner(), source, |mut step| {
+            let live = super::ffi::UnitLookup::Live;
+            let target = match self {
+                Self::Direct { target, .. } => target,
+                Self::Build { target, .. } => live.resolve_in(step.world, target) as u64,
+                Self::Linked { target, .. } => {
+                    if step.handle == 0 {
+                        return None;
+                    }
+                    let actor = super::rec::complex_handle_in(step.world, step.handle);
+                    let target = live.resolve_in(step.world, target) as u64;
+                    UnitStep::for_tick(step.world, actor).save_current();
+                    return Some((actor, target));
+                }
+            };
+            step.save_current();
+            Some((step.handle, target))
+        });
+        if let Some((unit, target)) = pair {
+            finish_repair(h, unit, target);
+        }
+    }
+}
+
 /// `OrderRepair(target)`: save the current target before interrupting its goal.
 /// The callbacks may change the queue, so resolve the target's index afterwards.
 pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     #[cfg(test)]
-    (&mut *h, unit).save_current();
+    {
+        (&mut *h, unit).save_current();
+        finish_repair(h, unit, target);
+    }
     #[cfg(not(test))]
-    UnitStep::for_owner(h.world_owner(), unit, |mut step| step.save_current());
+    RepairOrder::Direct { unit, target }.issue(h);
+}
+fn finish_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.drop_finished_goals(unit);
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);

@@ -313,7 +313,7 @@ impl Cue {
 
     /// Enqueue a resolved cue without re-entering the owner. Delivery
     /// starts only when the enclosing world edit has finished.
-    pub(super) fn queue(&self, world: &mut crate::World, playback: Playback) {
+    pub(crate) fn queue(&self, world: &mut crate::World, playback: Playback) {
         if let Some(request) = self.catalog.playback(self.handle as usize, playback) {
             world.request_audio(request);
         }
@@ -321,6 +321,13 @@ impl Cue {
 
     pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback) {
         self.catalog.play(owner, self.handle as usize, playback);
+    }
+    #[cfg(not(test))]
+    pub(super) fn queue_once(&self, world: &mut crate::World, params: [f32; 3]) {
+        let handle = self.handle as usize;
+        if self.catalog.record(handle).is_some() {
+            world.request_audio(Audio::OneShot { handle, params });
+        }
     }
     pub(crate) fn one_shot(&self, owner: &dyn GameWorld, params: [f32; 3]) {
         self.catalog.one_shot(owner, self.handle as usize, params);

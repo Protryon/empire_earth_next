@@ -38,6 +38,20 @@ pub struct AnimationModel {
     pub(super) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
 }
 
+impl AnimationModel {
+    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+        let graphic = world.units().get_by_handle(handle).map_or(0, |unit| {
+            let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
+            super::uu_body::linked_graphic(world, unit, class).raw() as u64
+        });
+        Self {
+            handle: graphic,
+            #[cfg(not(test))]
+            assets: world.shared.clone(),
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl AnimationModel {
     pub(super) fn fields(&self) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
@@ -72,6 +86,20 @@ impl AreaTemplate {
 }
 
 pub trait UnitProperties {
+    #[cfg(test)]
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64;
+    #[cfg(test)]
+    fn current_node(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
+    fn unload_research_media(&mut self, unit: u64);
+    #[cfg(test)]
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64;
+    #[cfg(test)]
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool);
+    #[cfg(test)]
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64;
+    #[cfg(test)]
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<AreaTemplate>;
     fn keep_strongest(&mut self, unit: u64);
     fn release_container(&mut self, unit: u64);
     #[cfg(test)]
@@ -84,8 +112,11 @@ pub trait UnitProperties {
     fn build_queue(&mut self, unit: u64, step: crate::units::cu_world::BuildQueueStep) -> Option<u64>;
     #[cfg(test)]
     fn citizen_front_dereference(&mut self, unit: u64, target: u64);
+    #[cfg(test)]
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
+    #[cfg(test)]
     fn first_queue_len(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
     #[cfg(test)]
@@ -112,6 +143,7 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
+    #[cfg(test)]
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
     #[cfg(test)]
     fn move_to_update(&mut self, unit: u64, update: bool, tile: (i32, i32));
@@ -138,6 +170,7 @@ pub trait UnitProperties {
     fn release_cargo(&mut self, unit: u64, cargo: u64);
     fn take_off_map(&mut self, unit: u64, other: u64);
     fn set_animation_state(&mut self, unit: u64, animation: i64);
+    #[cfg(test)]
     fn update_water_state_off(&mut self, unit: u64);
     fn set_hit_points(&mut self, unit: u64, hit_points: i64);
     fn clear_gathered_resource(&mut self, unit: u64);
@@ -229,11 +262,11 @@ pub trait UnitServices {
     fn kill_unit(&mut self, other: u64);
     fn unit_kill(&mut self, unit: u64, flags: i64);
     fn unit_remove(&mut self, unit: u64);
-    fn unit_load_media(&mut self, unit: u64, foundation: bool);
     fn remove_cloak_effect(&mut self, unit: u64);
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> bool;
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
+    #[cfg(test)]
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
@@ -275,6 +308,7 @@ pub trait UnitServices {
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
     #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
+    #[cfg(test)]
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
     fn record_death(&mut self, unit: u64, count: DeathCount);
@@ -298,6 +332,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn detach_affecting_effects(&mut self, unit: u64);
+    #[cfg(test)]
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
@@ -306,6 +341,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
+    #[cfg(test)]
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry);
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
@@ -324,22 +360,26 @@ pub trait UnitActions {
     fn model_sound1(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn model_sound2(&mut self, graphic: &AnimationModel, part: i64) -> u64;
     fn set_foundation_model(&mut self, unit: u64);
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<AnimationModel>;
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64);
     /// Set the expiry and return the hit point cost from the same world entry.
     fn start_fanaticism(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
+    #[cfg(test)]
     fn model(&mut self, unit: u64) -> AnimationModel;
     #[cfg(test)]
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
+    #[cfg(test)]
     fn post_unload_technology(&mut self, unit: u64);
+    #[cfg(test)]
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     #[cfg(test)]
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
@@ -357,18 +397,25 @@ pub trait UnitActions {
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     #[cfg(test)]
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
     fn goal_clone(&mut self, unit: u64, goal: u64) -> u64;
+    #[cfg(test)]
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool;
+    #[cfg(test)]
     fn goal_start(&mut self, unit: u64, goal: u64);
+    #[cfg(test)]
     fn abandon_goal(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn install_area_effect(&mut self, unit: u64, template: AreaTemplate);
+    #[cfg(test)]
     fn unit_model_parts(&mut self, unit: u64, other: u64) -> usize;
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel) -> usize;
 }
@@ -405,7 +452,7 @@ impl crate::units::dop_records::RecordUpdate for ProductionEdit {
     }
 }
 
-pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::tech_cases::ResearchHost {
+pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
 
@@ -661,10 +708,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         }
     }
 
-    #[cfg(not(test))]
-    fn write_peer(&mut self, _unit: u64, peer: u64, change: Change) {
-        super::step::UnitStep::for_owner(self.world_owner(), peer, |mut step| step.change(change));
-    }
     #[cfg(test)]
     fn write_peer(&mut self, unit: u64, peer: u64, change: Change) {
         let (key, a, b, c) = change.trace(Some(peer));
@@ -700,9 +743,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
 
     /// `unit->mPhysicalModel.SetLocation(*m)`.
     #[cfg(not(test))]
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]);
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool;
     #[cfg(test)]
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.record(
             crate::units::cu_records::Trace::TPmSetLocation,
             unit,
@@ -711,6 +754,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             0,
             &mut [0.0; 4],
         );
+        true
     }
 
     /// `target->SetTransformation(*m, true)`.
@@ -1600,12 +1644,91 @@ impl RecordQuery for CurrentCommand {
     }
 }
 
+fn accepts_action(current: u32, wanted: u32) -> bool {
+    !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
+}
+
+struct ActionRecipient {
+    id: u32,
+    linked: bool,
+}
+
+impl ActionRecipient {
+    fn change(&self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
+        let handle = super::ffi::UnitLookup::Live.resolve_in(world, self.id) as u64;
+        if handle == 0 {
+            return None;
+        }
+        Some(if self.linked {
+            super::uck_kinds::ActionChange::for_part(world, handle)
+        } else {
+            super::uck_kinds::ActionChange::for_unit(world, handle)
+        })
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn start_order_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    id: u32,
+    request: super::uh_body::OrderAction,
+) {
+    use super::uh_body::OrderAction;
+    enum Decision {
+        Start { unit: u64, action: i32 },
+        Notify(super::uck_kinds::ActionChange),
+        Missing,
+    }
+    let recipient = ActionRecipient { id, linked: matches!(request, OrderAction::Linked(_)) };
+    let decision = super::unit_queries::UnitQueries::order(id).inspect_target_for(owner, |target| {
+        if target.handle == 0 {
+            return Decision::Missing;
+        }
+        let unit =
+            if recipient.linked { super::rec::complex_handle_in(target.world, target.handle) } else { target.handle };
+        let action = request.resolve(|| target.stats().map_or(0., |stats| stats.mMaxVelocity)) as i32;
+        let current = CurrentCommand::ForAction.resolve(target.world, unit);
+        if accepts_action(current, action as u32) {
+            Decision::Start { unit, action }
+        } else {
+            // Dying actors refuse the command but still receive ActionChanged.
+            Decision::Notify(super::uck_kinds::ActionChange::for_unit(target.world, unit))
+        }
+    });
+    match decision {
+        Decision::Start { unit, action } => {
+            let mut h = game::Game::for_owner(owner);
+            h.update_camouflage(unit, i64::from(action));
+            commit_action(owner, unit, action, Some(recipient));
+        }
+        Decision::Notify(change) => change.deliver(owner),
+        Decision::Missing => {}
+    }
+}
+
+#[cfg(not(test))]
+fn commit_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    action: i32,
+    recipient: Option<ActionRecipient>,
+) {
+    // Camouflage can re-enter. Install on the original actor but dispatch
+    // the notification to the current live registration, as separate orders did.
+    let change = super::step::UnitStep::for_owner(owner, unit, |mut step| {
+        step.install_command(action);
+        recipient?.change(step.world)
+    });
+    if let Some(change) = change {
+        change.deliver(owner);
+    }
+}
+
 /// `StartAction(action)`: a dying unit (not a land building) refuses any non-dying action; else the camouflage
 /// and the class's action.
 pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
     let current = h.read_record(unit, CurrentCommand::ForAction);
-    let wanted = action as u32;
-    if (ACTION_DYING..=ACTION_KILL).contains(&current) && !(ACTION_DYING..=ACTION_KILL).contains(&wanted) {
+    if !accepts_action(current, action as u32) {
         return;
     }
     h.update_camouflage(unit, action);
@@ -1615,11 +1738,11 @@ pub fn start_action<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: i64) {
         h.edit_unit(unit, crate::units::uc_body::UnitEdit::Command(command));
     }
     #[cfg(not(test))]
-    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.install_command(action as i32));
+    commit_action(h.world_owner(), unit, action as i32, None);
 }
 
 impl super::step::UnitStep<'_> {
-    fn install_command(self, action: i32) {
+    fn install_command(&mut self, action: i32) {
         let Some(id) = self.key else { return };
         let command = self.world.units().get(id).and_then(|u| self.world.class(u.unit.mUnitClass?)).and_then(|class| {
             crate::ids::ActionHandle::from_u64(super::script::class_action(self.world, class, action))
@@ -1653,10 +1776,10 @@ impl super::step::UnitStep<'_> {
 /// `SetAnimation(part, frame, paused)`: the animation and frame switched (not twice the same death or idle), the
 /// sound stopped, the new frame's sound played.
 pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame: i64, paused: bool) {
-    let model = h.model(unit);
-    let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
     #[cfg(test)]
-    let foundation = {
+    let (model, frame, foundation) = {
+        let model = h.model(unit);
+        let frame = if frame == -1 { i64::from(h.model_start_frame(&model, part)) } else { frame };
         let animation = h.read_record(unit, Query::Animation);
         if matches!(part, 2 | 0xd) && part == animation {
             return;
@@ -1667,12 +1790,18 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
             h.write_record(unit, Change::Field(Field::ClearAnimationTime));
             h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
         }
-        foundation
+        (model, frame, foundation)
     };
     #[cfg(not(test))]
-    let Some(foundation) =
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.switch_part(part, paused))
-    else {
+    let Some((model, frame, foundation)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        let model = AnimationModel::read(step.world, step.handle);
+        let frame = if frame == -1 {
+            model.fields().map_or(0, |g| i64::from(g.mStartFrames[part as usize] as i32))
+        } else {
+            frame
+        };
+        Some((model, frame, step.switch_part(part, paused)?))
+    }) else {
         return;
     };
     if !foundation {
@@ -1863,18 +1992,15 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let player = {
         let owner = h.world_owner();
         let Some((player, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
-            let w = step.world;
-            before.credit(w, player);
-            super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
-                let owner = crate::units::rec::player_handle_in(
-                    world,
-                    world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
-                );
-                let current = crate::world::WorldView::from_world(world)
-                    .and_then(|w| w.current_player())
-                    .map_or(0, |p| p.handle());
-                (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
-            })?
+            let world = step.world;
+            before.credit(world, player);
+            let owner = crate::units::rec::player_handle_in(
+                world,
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+            );
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+            (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
         }) else {
             return;
         };
@@ -2021,8 +2147,8 @@ pub mod game {
             self.owner
         }
 
-        fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
-            crate::units::uc_body::EditTarget::Direct(unit).set_transform_in(self.world_owner(), *m);
+        fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
+            crate::units::uc_body::EditTarget::Direct(unit).set_transform_in(self.world_owner(), *m).is_some()
         }
 
         fn set_unit_transformation(&mut self, _unit: u64, target: u64, m: &[[f32; 4]; 4]) {

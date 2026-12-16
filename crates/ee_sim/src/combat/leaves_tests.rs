@@ -126,6 +126,70 @@ fn ranged() -> World {
 }
 
 #[test]
+fn reach_and_firing_position_use_their_own_radii_and_liveness_checks() {
+    let mut world = crate::World::new();
+    let source_id = crate::ids::ClassId::new(1);
+    let target_id = crate::ids::ClassId::new(2);
+    let mut source = crate::world::UnitClass::new();
+    source.fields.mUnitType = TYPE_ROMAN_LEGIONNAIRE;
+    source.fields.mIsMelee = true;
+    source.fields.mHealRange = 5.;
+    source.fields.mInnerCollisionSphere = 2.;
+    source.fields.mShootsHigh = true;
+    source.links.mProjectileClass = Some(target_id);
+    world.unit_classes_mut().insert(source_id, source);
+    let mut target = crate::world::UnitClass::new();
+    target.fields.mCategory = CATEGORY_PROJECTILE as u32;
+    target.fields.mIsWall = true;
+    target.fields.mIsLandBuildingClass = true;
+    target.fields.mInnerCollisionSphere = 8.;
+    world.unit_classes_mut().insert(target_id, target);
+    let make = |id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(id);
+        unit.unit.mHitPoints = 10;
+        unit
+    };
+    let mut actor = make(source_id);
+    actor.complex.mIsSpecialAttack = true;
+    actor.complex.mCollisionRadius = 3.;
+    let (actor_key, unit) = world.units_mut().insert(actor, false);
+    let (key, target) = world.units_mut().insert(make(target_id), false);
+    assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Ballistic { radius: 3., reach: 5. });
+    let firing = ReachKind::Ballistic { radius: 2., reach: 5. };
+    assert_eq!(ReachKind::read(&world, unit, target, ReachUse::FiringPosition), firing);
+    assert!(through_walls(&world, unit));
+    let input = range_input(&world, unit, target);
+    assert_eq!((input.building, input.inner_sphere), (1, 8.));
+    let contact = contact_input(&world, unit, target, 3., input.inner_sphere);
+    assert_eq!((contact.radius, contact.other_radius), (2., 1.));
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert_eq!(ReachKind::read(&world, unit, target, ReachUse::Check), ReachKind::Unavailable);
+    assert_eq!(ReachKind::read(&world, unit, target, ReachUse::FiringPosition), firing);
+    let ReachSample::Ballistic { radius, reach, positions } =
+        ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected ballistic")
+    };
+    assert_eq!((radius, reach), (2., 5.));
+    assert!(matches!(positions.1, HitAim::Melee(_)));
+    world.class_mut(source_id).unwrap().links.mProjectileClass = None;
+    let ReachSample::Direct(direct) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition) else {
+        panic!("expected direct")
+    };
+    assert_eq!(direct.input.inner_sphere, 8.);
+    assert!(matches!(direct.positions.1, HitAim::Melee(_)));
+    world.units_mut().get_mut(actor_key).unwrap().complex.mIsSpecialAttack = false;
+    let ReachSample::Contact(input, positions) = ReachSample::read(&world, unit, target, ReachUse::FiringPosition)
+    else {
+        panic!("expected contact")
+    };
+    assert_eq!(input.other_radius, 1.);
+    assert!(matches!(positions.1, HitAim::Melee(_)));
+}
+
+#[test]
 fn in_range_to_hit_tests_range_continent_and_line_in_order() {
     // in range, same continent, a clear line: true; CBRH recorded before the continent test
     let mut w = ranged();

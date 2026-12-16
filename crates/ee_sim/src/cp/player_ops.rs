@@ -40,29 +40,44 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
     }
 }
 
-/// The replay only edits placement, so the roster cannot change between
-/// units. Keep its order and publish mActive after the last PLCE record.
-pub(super) struct Activation<'a> {
-    pub player: u64,
-    pub active: bool,
-    pub recording: &'a Arc<Recording>,
+/// Resolve only through the next adoption. A centre callback may replace
+/// or reclassify a later unit in the original swap list.
+pub(super) fn next_drop_site(
+    world: &crate::World,
+    pairs: &[(u64, u64)],
+    remaining: &mut std::ops::Range<usize>,
+) -> Option<u64> {
+    remaining.find_map(|i| {
+        let new = pairs[i].1;
+        super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
+            .unwrap_or(false)
+            .then_some(new)
+    })
 }
 
-impl crate::units::player::PlayerMutation for Activation<'_> {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        let owner = world.player_by_handle(self.player).expect("registered player");
-        if self.active && !owner.computer().expect("computer player").fields.mActive {
-            let units: Vec<_> = crate::world::PlayerView::from_player(owner)
-                .units_in(world)
-                .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
-                .collect();
-            for unit in units {
-                unit_added(world, self.player, unit, self.recording);
-            }
+/// The replay only edits placement, so the roster cannot change between
+/// units. Keep its order and publish mActive after the last PLCE record.
+pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
+    let owner = world.player_by_handle(player).expect("registered player");
+    let recording = &owner.ai_session().shared.recording;
+    let mut scope = place_capture::event_in(world, recording, player, cpev::SET_ACTIVE);
+    if let Some(note) = scope.as_mut() {
+        note.word(u32::from(active));
+    }
+    if active && !owner.computer().expect("computer player").fields.mActive {
+        let recording = recording.clone();
+        let units: Vec<_> = crate::world::PlayerView::from_player(owner)
+            .units_in(world)
+            .filter_map(|u| u.complex_unit_in(world).map(|c| c.handle()))
+            .collect();
+        for unit in units {
+            unit_added(world, player, unit, &recording);
         }
-        let player = world.player_by_handle_mut(self.player).expect("registered player");
-        player.computer_mut().expect("computer player").fields.mActive = self.active;
+    }
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    p.computer_mut().expect("computer player").fields.mActive = active;
+    if let Some(scope) = scope {
+        scope.finish_event(world);
     }
 }
 
@@ -86,24 +101,6 @@ impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
             note.finish_placement(cp.objects.placement.as_deref());
         }
         cp.fields.lists_mut().zones.clear();
-    }
-}
-
-/// Keep the original epoch order across callbacks. A callback may edit
-/// the remaining node kinds, so cache only the next matching node.
-pub(super) struct EpochMedia(std::vec::IntoIter<crate::ids::TechNodeId>);
-
-impl EpochMedia {
-    pub fn new(nodes: Vec<crate::ids::TechNodeId>) -> Self {
-        Self(nodes.into_iter())
-    }
-
-    pub fn has_remaining(&self) -> bool {
-        !self.0.as_slice().is_empty()
-    }
-
-    pub fn next_in(&mut self, store: &crate::tech::store::TechStore) -> Option<crate::tech::node_media::NodeMedia> {
-        self.0.find_map(|node| crate::tech::node_media::NodeMedia::for_kind(store, node, 7))
     }
 }
 
@@ -183,6 +180,27 @@ pub(super) fn finish_population(player: &mut crate::world::Player, time: u32) {
     player.computer_mut().expect("computer player").fields.mNextPopulationTime = time.wrapping_add(60000) as i32;
 }
 
+/// The defender samples its class before applying damage. Each stage
+/// rechecks the live player after the preceding reaction has returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DamageStep {
+    Naval,
+    Citizen,
+    Danger,
+}
+
+pub(super) type DamageSteps = std::iter::Flatten<std::array::IntoIter<Option<DamageStep>, 3>>;
+pub(super) fn damage_steps(category: u32, attacker: i32) -> DamageSteps {
+    let citizen = matches!(category, CATEGORY_NAVAL_CITIZEN | CATEGORY_LAND_CITIZEN);
+    [
+        (attacker > 0).then_some(DamageStep::Naval),
+        citizen.then_some(DamageStep::Citizen),
+        (attacker > 0 && category == CATEGORY_LAND_CITIZEN).then_some(DamageStep::Danger),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// Grant the lobby bonus exactly once before the first activity check.
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
     let bonus = if extra { player.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
@@ -206,8 +224,70 @@ pub(super) enum TurnCursor {
     AfterRelease(usize),
 }
 
+/// First-turn decisions sample the map only after any initial regroup
+/// callback. Bonus eligibility remains pending through the file request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Start {
+    Islands,
+    Select,
+    Bonus,
+    Running,
+}
+
+impl Start {
+    pub fn new(starting: bool) -> Self {
+        if starting {
+            Self::Islands
+        } else {
+            Self::Running
+        }
+    }
+
+    pub fn islands(&mut self, fields: &mut super::fields::EeCpFields, time: u32) -> bool {
+        debug_assert_eq!(*self, Self::Islands);
+        *self = Self::Select;
+        fields.begin_island_expansion(time)
+    }
+
+    pub fn take_bonus(&mut self, pending_file: bool) -> bool {
+        if *self != Self::Bonus || pending_file {
+            return false;
+        }
+        *self = Self::Running;
+        true
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CivilizationMap {
+    pub epoch: i32,
+    pub waterless: bool,
+    pub space: bool,
+}
+
+impl CivilizationMap {
+    pub fn read(world: &crate::World, player: u64) -> Self {
+        let player = world.player_by_handle(player).expect("registered player");
+        let epoch = player
+            .objects
+            .mTechnologies
+            .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).mCurrentEpoch);
+        let map = crate::world::WorldView::from_world(world).and_then(|header| header.map());
+        let (waterless, space) = map
+            .map(|view| {
+                let map = view.as_map();
+                let flags = i64::from(map.fields.mMapCharacteristics);
+                (flags & MAP_WATERLESS == MAP_WATERLESS, map.terrain.is_space_map())
+            })
+            .unwrap_or_default();
+        Self { epoch, waterless, space }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
+    InitialRegroup,
+    ChooseCivilization(Option<CivilizationMap>),
     Civilization(u32),
     Regroup,
     Engine { population: bool },
@@ -346,6 +426,20 @@ impl crate::units::player::PlayerMutation for ReturnToBase {
             detach_unit(&mut unit.complex);
         }
     }
+}
+
+/// Load callbacks may change the manifest or remove units from the initial roster.
+pub(super) fn next_idle_passenger(
+    world: &crate::World,
+    roster: &mut impl Iterator<Item = crate::ids::UnitId>,
+    passengers: &[u64],
+) -> Option<u64> {
+    roster.find_map(|id| {
+        let u = crate::world::UnitView::from_world_id(world, id)?;
+        let complex = u.complex_unit_handle_in(world);
+        let ty = u.class_in(world)?.unit_type();
+        (complex != 0 && matches!(ty, 0x20 | 0x1e0) && passengers.contains(&complex)).then_some(complex)
+    })
 }
 
 /// Read the live goal, but only count cargo from the original transport
@@ -638,28 +732,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epoch_media_checks_remaining_kinds_only_after_a_matching_callback() {
-        let mut world = crate::World::new();
-        let store = world.tech_mut();
-        let mut node = |kind| {
-            let n = store.new_node(false);
-            let data = store.new_data();
-            store.fields_mut(n).mData = Some(data);
-            store.data_mut(data).unwrap().fields.mKind = kind;
-            n
-        };
-        let nodes = [node(1), node(7), node(7), node(2)];
-        let mut walk = super::EpochMedia::new(nodes.to_vec());
-        assert!(walk.next_in(store).is_some());
-        assert_eq!(walk.0.as_slice(), &nodes[2..]);
-        store.node_data_mut(nodes[2]).unwrap().fields.mKind = 1;
-        store.node_data_mut(nodes[3]).unwrap().fields.mKind = 7;
-        assert!(walk.next_in(store).is_some());
-        assert!(!walk.has_remaining());
-        assert!(walk.next_in(store).is_none());
-    }
-
-    #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
         let mut player = crate::world::Player::new_computer();
         player.computer_mut().unwrap().fields.mExtraResources = 5;
@@ -669,6 +741,32 @@ mod tests {
         assert_eq!(player.saved.mResourceCaps[RESOURCE_GOLD], i32::MIN + 4);
         assert_eq!(player.saved.mResourceCaps[RESOURCE_IRON], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
+    }
+
+    #[test]
+    fn damage_rechecks_land_danger_only_after_naval_and_citizen_steps() {
+        use DamageStep::*;
+        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen, Danger]);
+        assert_eq!(damage_steps(CATEGORY_NAVAL_CITIZEN, 1).collect::<Vec<_>>(), [Naval, Citizen]);
+        assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 0).collect::<Vec<_>>(), [Citizen]);
+        assert_eq!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 1).collect::<Vec<_>>(), [Naval]);
+        assert!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 0).next().is_none());
+    }
+
+    #[test]
+    fn first_turn_waits_for_regroup_and_file_before_sampling_one_bonus() {
+        let mut start = Start::new(true);
+        assert!(!start.take_bonus(false));
+        let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
+        assert!(start.islands(&mut fields, 30));
+        assert_eq!(start, Start::Select);
+        assert!(!start.take_bonus(false));
+        start = Start::Bonus;
+        assert!(!start.take_bonus(true));
+        assert!(start.take_bonus(false));
+        assert!(!start.take_bonus(false));
+        assert_eq!(start, Start::Running);
+        assert!(!Start::new(false).take_bonus(false));
     }
 
     #[test]
@@ -788,8 +886,56 @@ mod tests {
     }
 
     #[test]
+    fn idle_passengers_use_the_live_manifest_and_original_roster_generations() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(3);
+        let mut passenger = crate::world::UnitClass::new();
+        passenger.fields.mUnitType = 0x20;
+        w.unit_classes_mut().insert(class, passenger);
+        let insert = |world: &mut crate::World| {
+            let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let u = world.units_mut().get_mut(id).unwrap();
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.unit.mComplexUnit = Some(id);
+            u.unit.mUnitClass = Some(class);
+            (id, handle)
+        };
+        let (first, a) = insert(&mut w);
+        let (removed, _) = insert(&mut w);
+        let (miss, b) = insert(&mut w);
+        let (last, c) = insert(&mut w);
+        let mut roster = [first, removed, miss, last].into_iter();
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[a, b]), Some(a));
+        w.units_mut().remove(removed);
+        let (_, replacement) = insert(&mut w);
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[replacement, c]), Some(c));
+        assert_eq!(next_idle_passenger(&w, &mut roster, &[b]), None);
+    }
+
+    #[test]
+    fn swap_adoptions_resume_with_live_classes_and_keep_duplicate_pairs() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(2);
+        let mut site = crate::world::UnitClass::new();
+        site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
+        w.unit_classes_mut().insert(class, site);
+        let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+        let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(other).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
+        let mut remaining = 0..pairs.len();
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(a));
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+        w.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(class);
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), None);
+    }
+
+    #[test]
     fn activation_records_each_complex_once_in_roster_order_until_cleared() {
-        use crate::units::player::PlayerMutation;
         let mut world = crate::World::new();
         let insert_complex = |w: &mut crate::World| {
             let mut u = Box::new(crate::world::Unit::new(true));
@@ -817,17 +963,16 @@ mod tests {
                 Ok(())
             }
         }
-        let recording = Arc::new(Recording::default());
+        let recording = world.player_by_handle(player).unwrap().ai_session().shared.recording.clone();
         let sink = Sink::default();
         recording.attach(sink.clone(), &[]).unwrap();
         world.units_mut().get_mut(first).unwrap().rts.mUnitID = 42;
         world.units_mut().get_mut(second).unwrap().rts.mUnitID = 39;
-        let activate = |active| Activation { player, active, recording: &recording };
         assert!(!active(&world));
-        activate(true).apply_in(&mut world);
+        set_active_in(&mut world, player, true);
         assert!(active(&world));
-        activate(true).apply_in(&mut world);
-        activate(false).apply_in(&mut world);
+        set_active_in(&mut world, player, true);
+        set_active_in(&mut world, player, false);
         assert!(!active(&world));
         recording.flush().unwrap();
         let bytes = sink.0.lock().unwrap();

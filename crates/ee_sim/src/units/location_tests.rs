@@ -114,8 +114,14 @@ impl World {
 }
 
 impl LocationHost for World {
-    fn unit_category(&mut self, _u: u64) -> i64 {
-        self.category
+    fn starting_action(&mut self, u: u64, destination: EeUnitsLocationGoal) -> i64 {
+        let t = self.transformation;
+        let position = (!airborne(self.category)).then(|| [t.x(), t.y(), t.z()]);
+        let (action, reset) = destination.movement(position);
+        if reset {
+            self.log.push(format!("search timer {u:x} 0"));
+        }
+        action
     }
     fn unit_transformation(&mut self, _u: u64) -> GeTransformation {
         self.transformation
@@ -123,9 +129,6 @@ impl LocationHost for World {
     fn set_transformation(&mut self, u: u64, t: &GeTransformation) {
         self.log.push(format!("transform {u:x}"));
         self.transformation = *t;
-    }
-    fn set_target_search_timer(&mut self, u: u64, v: i64) {
-        self.log.push(format!("search timer {u:x} {v}"));
     }
     fn goal_queue_len(&mut self, _u: u64) -> i64 {
         self.log.push("queue".into());

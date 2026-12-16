@@ -821,13 +821,13 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
-pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32, mut m: GeTransformation) {
+pub fn shape_wall<H: UuHost + ?Sized>(h: &mut H, complex: u64, corner: i32, mut m: GeTransformation) -> [[f32; 4]; 4] {
     let piece = wall_piece(corner);
     if piece.turns != 0 {
         m.set_orientation(RotationOrder::Ypr, piece.yaw, 0.0, 0.0);
     }
     h.set_animation(complex, piece.frame_set);
-    h.set_transformation(complex, &m);
+    h.set_transformation(complex, &m)
 }
 
 pub(super) struct WallClass {

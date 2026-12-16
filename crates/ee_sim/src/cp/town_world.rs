@@ -128,6 +128,41 @@ pub(super) enum PatrolAction {
     Release(PatrolGroupId),
 }
 
+/// Route creation can reenter. Only the group assignment remains for
+/// the next roster borrow after the path points have been delivered.
+pub struct PatrolPoints {
+    group: PatrolGroupId,
+    player: u64,
+    points: Vec<(i64, i64)>,
+}
+
+impl PatrolPoints {
+    pub(crate) fn plan(world: &mut crate::World, town: u64) -> Option<(crate::ids::AreaId, Self)> {
+        use crate::astar::objects::PlayerArea;
+        let (id, fields) = EeTownFields::lookup(world, town)?;
+        if fields.mPatrolGroup.is_some() {
+            return None;
+        }
+        let mut fields = *fields;
+        // RefreshPatrolGroup only consults the hull and patrol membership.
+        let mut phase = TownPhase { world, town, transition: (false, false), patrol: None };
+        super::town::Town::new(&mut phase, &mut fields).refresh_patrol_group();
+        let PatrolAction::Set { group, player, points } = phase.patrol? else {
+            unreachable!("refresh cannot release a patrol")
+        };
+        Some((id, Self { group, player, points }))
+    }
+
+    pub(crate) fn group(&self) -> PatrolGroupId {
+        self.group
+    }
+
+    #[cfg(not(test))]
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        crate::units::patrol_group::game_set_points(owner, self.group.to_raw(), &self.points, self.player);
+    }
+}
+
 pub(super) struct TownPhase<'w> {
     pub world: &'w mut crate::World,
     pub transition: (bool, bool),
@@ -254,6 +289,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_next_patrol_scan_publishes_only_the_previous_surviving_generation() {
+        use crate::units::player_lists::PlayerList;
+        use crate::units::player_rest::{PatrolScan, TownRefresh};
+        let mut world = crate::World::new();
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists = Some(Box::default());
+        let towns = [(); 2].map(|_| {
+            let town = world.towns_mut().alloc_town(player.as_handle()).1;
+            let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
+            hull.push(EeHullPoint::new(4, 1));
+            hull.push(EeHullPoint::new(6, 3));
+            town
+        });
+        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+        let player = world.register_unplaced_player(player);
+        let mut scan = PatrolScan::default();
+        let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
+        assert_eq!(route.player, player);
+        assert_eq!(route.points, [(4, 1), (6, 3)]);
+        let live = &mut world.towns_mut().get_mut(towns[1]).unwrap().town;
+        assert!(live.mPatrolGroup.is_none());
+        live.mValue = 42;
+        let second = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
+        let live = &world.towns().get(towns[1]).unwrap().town;
+        assert_eq!(live.mPatrolGroup, Some(route.group));
+        assert_eq!(live.mValue, 42);
+        assert_ne!(second.group, route.group);
+        drop(world.towns_mut().remove_town(towns[0]));
+        let replacement = world.towns_mut().alloc_town(player).1;
+        assert!(scan.advance(&mut world, player, TownRefresh::Assigned).is_none());
+        assert!(world.towns().get(replacement).unwrap().town.mPatrolGroup.is_none());
+    }
+
+    #[test]
     fn town_route_releases_the_world_before_point_callbacks_and_preserves_nested_edits() {
         use super::super::town::Town;
         use crate::astar::objects::AreaEdit;
@@ -266,8 +335,9 @@ mod tests {
             player.lists = Some(Box::default());
             world.register_unplaced_player(player)
         });
-        let town = AreaEdit::<EeTownFields>::Create(player).run_phase(
+        let town = AreaEdit::<EeTownFields>::run_phase(
             owner,
+            |_| AreaEdit::Create(player),
             |world, town, f, _| {
                 let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
                 Town::new(&mut phase, f).reset();
@@ -276,8 +346,9 @@ mod tests {
             },
             |_, (): ()| panic!("no patrol to release"),
         );
-        let group = AreaEdit::<EeTownFields>::Update(town).run_phase(
+        let group = AreaEdit::<EeTownFields>::run_phase(
             owner,
+            |_| AreaEdit::Update(town),
             |world, town, f, runtime| {
                 let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
                 hull.push(EeHullPoint::new(2, 3));

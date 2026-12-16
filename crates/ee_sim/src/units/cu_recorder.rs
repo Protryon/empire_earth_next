@@ -3,6 +3,36 @@ use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
+        self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4]) as u64
+    }
+
+    fn current_node(&mut self, unit: u64) -> u64 {
+        self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn unload_research_media(&mut self, unit: u64) {
+        self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64 {
+        self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4])
+    }
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool) {
+        self.record(Trace::SetNodeAllowed, unit, node, i64::from(allowed), 0, &mut [0.0; 4]);
+    }
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64 {
+        self.record(Trace::UnitUpgrade, unit, target, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::AreaTemplate> {
+        super::AreaTemplate::recorded(self.record(
+            Trace::UpgradeAreaTemplate,
+            unit,
+            player,
+            index as i64,
+            0,
+            &mut [0.0; 4],
+        ))
+    }
     fn keep_strongest(&mut self, unit: u64) {
         self.record(Trace::KeepStrongest, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -378,9 +408,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn unit_remove(&mut self, unit: u64) {
         self.record(Trace::UnitRemove, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        self.record(Trace::UnitLoadMedia, unit, 0, i64::from(foundation), 0, &mut [0.0; 4]);
-    }
     fn remove_cloak_effect(&mut self, unit: u64) {
         self.record(Trace::RemoveCloakEffect, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -666,8 +693,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_foundation_model(&mut self, unit: u64) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        self.record(Trace::SetGraphicModel, unit, graphic, 0, 0, &mut [0.0; 4]);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<super::AnimationModel> {
+        let model = self.model(unit);
+        self.record(Trace::SetGraphicModel, unit, model.handle, 0, 0, &mut [0.; 4]);
+        Some(model)
     }
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {

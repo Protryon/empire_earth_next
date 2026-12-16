@@ -186,13 +186,28 @@ fn arrival_and_path_removal_reset_different_collision_fields() {
     let mut unit = crate::world::Unit::new(true);
     unit.complex.mCollisionState = 2;
     unit.complex.mCollisionResolutionCount = 3.;
-    assert!(!PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert!(!PathEdit::ClearCollision(CollisionReset::Arrived).apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionState, 2);
     assert!(!PathEdit::Remove(PathRemoval::Next).apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionResolutionCount, 0.);
     assert_eq!(unit.complex.mCollisionState, 2);
     unit.complex.mHasArrived = true;
-    assert!(PathEdit::ClearCollision { require_arrival: true }.apply(&mut unit, None));
+    assert!(PathEdit::ClearCollision(CollisionReset::Arrived).apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 0);
+}
+
+#[test]
+fn refreshed_path_delays_collision_reset_until_the_last_waypoint_leaves() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mCollisionState = 2;
+    let mut path = Box::<EeUnitsWaypoints>::default();
+    path.add([1., 1., 0.], [0.; 3]);
+    unit.waypoints = Some(path);
+    let check = || PathEdit::ClearCollision(CollisionReset::Empty { refreshed: true });
+    assert!(!check().apply(&mut unit, None));
+    assert_eq!(unit.complex.mCollisionState, 2);
+    assert!(take_waypoints(&mut unit, PathRemoval::Next));
+    assert!(check().apply(&mut unit, None));
     assert_eq!(unit.complex.mCollisionState, 0);
 }
 
@@ -299,7 +314,7 @@ fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
-    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_waypoint_route(&mut path, false), Adjustment::Appended);
+    UnitStep::for_tick(&mut world, handle).take_route(&mut path, false);
     let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
     assert_eq!(list.locations(), vec![path[1], path[0]]);
 }
@@ -354,7 +369,7 @@ fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
         ship.waypoints = Some(Box::default());
         let (key, unit) = world.units_mut().insert(ship, false);
         let mut path = vec![[7.5, 4.5, 0.], [4.5, 3.5, 0.], [3.5, 2.5, 0.]];
-        assert_eq!(UnitStep::for_tick(&mut world, unit).begin_waypoint_route(&mut path, smooth), Adjustment::Appended);
+        UnitStep::for_tick(&mut world, unit).take_route(&mut path, smooth);
         let list = world.units().get(key).unwrap().waypoints.as_deref().unwrap();
         assert_eq!(list.locations(), [path[1], path[0]]);
     }

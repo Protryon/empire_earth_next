@@ -101,6 +101,7 @@ pub enum Focus {
     AutoWaypoint,
     GoalClock(u64),
     Motion,
+    DeathAnimation,
     Attack,
     Contact,
     Target(u64),
@@ -127,6 +128,7 @@ pub struct TriggerState {
     pub auto_waypoint_queued: bool,
     pub elapsed: u32,
     pub max_velocity: f32,
+    pub animation_finished: bool,
     pub fighter_goal: bool,
     pub secondary_target: bool,
 }
@@ -204,6 +206,14 @@ impl TriggerState {
                 })
             };
             return TriggerState { herd, ..Default::default() };
+        }
+        if matches!(focus, Focus::DeathAnimation) {
+            let animation_finished = u.complex.mIsAnimationPaused || {
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                let handle = super::uu_body::linked_graphic(world, u, class).raw() as u64;
+                world.shared.graphics.fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+            };
+            return Self { animation_finished, ..Default::default() };
         }
         if matches!(focus, Focus::Motion) {
             let max_velocity = crate::units::pm_flight::rates_in(world, u).linear.max;
@@ -287,7 +297,13 @@ impl TriggerState {
                     );
                 }
             }
-            Focus::Unit | Focus::Motion | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
+            Focus::Unit
+            | Focus::Motion
+            | Focus::DeathAnimation
+            | Focus::Orders
+            | Focus::AutoWaypoint
+            | Focus::GoalClock(_)
+            | Focus::Herd => {}
         }
         state
     }
@@ -372,7 +388,6 @@ pub trait CondHost {
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
-    fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
@@ -1049,10 +1064,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             let point = h.trigger_state(u, Focus::Terrain).position;
             point[2] <= DIVE_DEPTH
         }
-        TRIGGER_DYING_ANIMATION_FINISHED => {
-            let r = rec(h, u);
-            r.flag(&r.cx().mIsAnimationPaused) || h.frame_count(u) == 1
-        }
+        TRIGGER_DYING_ANIMATION_FINISHED => h.trigger_state(u, Focus::DeathAnimation).animation_finished,
         TRIGGER_CAN_I_MOVE => h.trigger_state(u, Focus::Motion).max_velocity > 0.1,
         TRIGGER_MOVE_PREPARATION_COMPLETE => {
             let r = rec(h, u);

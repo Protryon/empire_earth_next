@@ -126,7 +126,17 @@ pub(super) fn capabilities_in(owner: &dyn crate::world::game_hooks::GameWorld, m
 }
 
 pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
-    let ai = engine_ai_in(owner, me);
+    display_engine(engine_ai_in(owner, me))
+}
+
+pub(crate) fn engine_name_of(player: &crate::world::Player) -> Vec<u8> {
+    let ai = LiveNext::existing(&player.computer().expect("computer player").objects)
+        .map(|state| state.apply(|s| s.ai.clone()))
+        .unwrap_or_default();
+    display_engine(ai)
+}
+
+fn display_engine(ai: Vec<u8>) -> Vec<u8> {
     if ai.is_empty() {
         b"none".to_vec()
     } else {

@@ -75,7 +75,16 @@ impl Fake {
 
     fn update_at(&mut self, manager: &mut PathManager, time: u32) {
         let mut work = Work::first(manager, time);
-        while let Some(resume) = work.and_then(|w| w.run(manager, self)) {
+        while let Some(current) = work {
+            let resume = match current.run(manager, self) {
+                std::ops::ControlFlow::Break(time) => {
+                    self.calls += 1;
+                    manager.finish_repair(time, false);
+                    return;
+                }
+                std::ops::ControlFlow::Continue(Some(resume)) => resume,
+                std::ops::ControlFlow::Continue(None) => return,
+            };
             let clock = PathClock { time: self.time as u32, ..Default::default() };
             work = self.session().inspect(|world| resume.read(world, manager, clock));
         }
@@ -338,7 +347,7 @@ fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
     let loading = PathClock { time: 50, loading: true, ..Default::default() };
     assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
     assert_eq!(manager.record.regions.len(), 1);
-    PathPhase {
+    PathSchedule {
         manager: &mut manager,
         work: &mut pending,
         scope: None,
@@ -362,6 +371,32 @@ fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
     assert!(tick.run().is_none());
     drop(tick);
     assert!(PathUpdate::begin(first.as_ref()).is_some());
+}
+
+#[test]
+fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    with_manager(owner, |m, _| {
+        m.updating_regions = true;
+        m.next_region_time = 0;
+    })
+    .unwrap();
+    let mut tick = PathUpdate::begin(owner).unwrap();
+    let Some(PathPhase::Repair(repair)) = tick.run() else { panic!("region repair due") };
+    let output = owner.update(|world| repair.advance(world));
+    with_manager(owner, |m, _| {
+        assert!(m.updating_regions);
+        m.next_region_time = 777;
+    })
+    .expect("nested manager during repair");
+    assert!(output.commit().is_none());
+    assert!(with_manager(owner, |_, _| ()).is_none());
+    assert!(!tick.running.manager.updating_regions);
+    assert_eq!(tick.running.manager.next_region_time, 777);
+    assert!(tick.run().is_none());
+    drop(tick);
+    assert_eq!(with_manager(owner, |m, _| m.next_region_time), Some(777));
 }
 
 /// The dump's lines.
@@ -1034,10 +1069,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
-    fn rebuild_regions(&mut self) -> bool {
-        self.calls += 1;
-        false
-    }
     fn current_map(&mut self) -> u64 {
         self.calls += 1;
         0x77
@@ -1195,10 +1226,12 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
         true
     }
-    fn run_graph(&mut self, h: u64, complete: bool) -> (bool, i64) {
+    fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64) {
         self.calls += 1;
-        if complete {
-            self.machines.get_mut(&h).unwrap().rev_limit = -1;
+        match run {
+            GraphRun::Start(limit) => self.machines.get_mut(&h).unwrap().max_revs = limit.into(),
+            GraphRun::Complete => self.machines.get_mut(&h).unwrap().rev_limit = -1,
+            GraphRun::Resume => {}
         }
         let running = self.run(h, Event::GraphRun);
         (running, self.progress(h).0)
@@ -1219,17 +1252,19 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.note(Event::GraphRelease);
         self.reset(h);
     }
-    fn start_graph(&mut self, h: u64, args: GraphStart) -> [Tile; 2] {
+    fn start_graph(
+        &mut self,
+        h: u64,
+        args: GraphStart,
+        requested: i64,
+    ) -> ([Tile; 2], crate::astar::graph_search::GraphBudget) {
         self.calls += 1;
         if !args.unlimited {
             self.machines.get_mut(&h).unwrap().rev_limit = 0xf;
         }
-        args.tiles
-    }
-    fn set_graph_budget(&mut self, h: u64, _: [Tile; 2], requested: i64, _: &PathRecord) {
-        self.calls += 1;
-        self.machines.get_mut(&h).unwrap().max_revs =
-            if requested > 0 { requested } else { crate::astar::path_splice::graph_revs(10, true, false).into() };
+        let limit =
+            if requested > 0 { requested as i32 } else { crate::astar::path_splice::graph_revs(10, true, false) };
+        (args.tiles, crate::astar::graph_search::GraphBudget::Fixed(limit))
     }
     fn apply_graph(&mut self, _: u64, _: GraphTarget) -> bool {
         self.calls += 1;

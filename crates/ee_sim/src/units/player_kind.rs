@@ -256,12 +256,6 @@ fn notify_taken(owner: &dyn crate::world::game_hooks::GameWorld, target: Recipie
     }
 }
 
-/// `DamageTaken(attacker, amount, unit)`.
-#[cfg(not(test))]
-pub(super) fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, hit: (u32, i32)) -> Option<u64> {
-    cp::damage_taken_in(owner, (hit.0 as i32, hit.1), unit)
-}
-
 /// A stranded unit remains retained while its saved id is on the AI kill list.
 pub(crate) struct Stranded {
     pub player: u64,
@@ -284,18 +278,6 @@ pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, uni
     let Some(recipient) = cp::recipient(owner, Recipient::Unit(unit), |_, _| ()) else { return };
     if let Some((cp, ())) = recipient.computer {
         cp::unit_stranded_in(cp, unit);
-    }
-}
-
-/// Resolve the recipient and its dispatch kind together after the previous
-/// notification. Every recipient gets the original ordered pairs.
-#[cfg(not(test))]
-pub(crate) fn notify_swaps(owner: &dyn crate::world::game_hooks::GameWorld, slot: usize, pairs: &[(u64, u64)]) {
-    let Some(recipient) = cp::recipient(owner, Recipient::Slot(slot), |_, _| ()) else { return };
-    if let Some((cp, ())) = recipient.computer {
-        cp::units_swapped_in(cp, pairs);
-    } else {
-        own_units_swapped(owner, recipient.player, pairs);
     }
 }
 

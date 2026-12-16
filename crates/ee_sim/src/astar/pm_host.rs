@@ -496,7 +496,6 @@ pub trait PathUnits {
     fn held_unit(&mut self, id: u32) -> u64;
     fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn rebuild_regions(&mut self) -> bool;
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
@@ -524,9 +523,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
-    }
-    fn rebuild_regions(&mut self) -> bool {
-        crate::astar::cm_passes::rebuild(self.owner)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0

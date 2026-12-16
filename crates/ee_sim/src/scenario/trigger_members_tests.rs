@@ -162,10 +162,6 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     }
 
     impl Host for ReentrantHost<'_> {
-        fn object_unit(&mut self, _: i32) -> Option<crate::scenario::host::ObjectUnit> {
-            Some(crate::scenario::host::ObjectUnit { alive: true, complex: true, ..Default::default() })
-        }
-
         fn read(&mut self, op: ScenarioRead) -> i64 {
             match op {
                 ScenarioRead::Condition(0) => {
@@ -178,29 +174,48 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
                     });
                     1
                 }
-                ScenarioRead::ContextUnitCount => self.units.len() as i64,
-                ScenarioRead::ContextUnitAt(i) => i64::from(self.units[i as usize]),
                 _ => 0,
             }
         }
     }
 
     impl objeval::ObjectHost for ReentrantHost<'_> {
-        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
-            self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields)
+        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
+            scan.advance(self, resume)
+        }
+        fn shuffle(&mut self, _: &mut [u32]) {
+            self.owner.update(|world| {
+                let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                obj.mFields.mMaxCount = 1;
+            });
+        }
+    }
+
+    impl objeval::Members for ReentrantHost<'_> {
+        fn units(&self) -> Vec<u32> {
+            self.units.iter().map(|&id| id as u32).collect()
+        }
+        fn selected(&self, _: i32, _: i32) -> bool {
+            unreachable!()
+        }
+        fn visible(&self, _: i32, _: i32) -> bool {
+            unreachable!()
+        }
+        fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
+            let fields =
+                self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields);
+            let candidate =
+                member.and_then(|check| self.units.get(check.index)).map(|&id| objeval::Candidate { id, passed: true });
+            objeval::Selection { fields, count: self.units.len(), candidate }
         }
         fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
             match edit {
                 objeval::ObjectEdit::Clear => self.units.clear(),
                 objeval::ObjectEdit::Rebuild(..) => {
-                    // Change the live limit during evaluation. The finalizer must observe it.
-                    self.owner.update(|world| {
-                        let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
-                        obj.mFields.mMaxCount = 1;
-                    });
                     self.units = vec![101, 202];
                 }
-                objeval::ObjectEdit::FinishRebuild => self.owner.update(|world| {
+                objeval::ObjectEdit::FinishRebuild(items) => self.owner.update(|world| {
+                    self.units = items.into_iter().map(|id| id as i32).collect();
                     let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
                     objeval::finish_rebuild(&mut obj.mFields, &mut self.units);
                 }),

@@ -31,9 +31,9 @@ mod live {
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
-    use crate::units::group_obj::{PathWaits, SavedPaths};
+    use crate::units::group_obj::SavedPaths;
+    use crate::units::group_obj::{self as go, group_lists_mut as lists_mut, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -87,10 +87,6 @@ mod live {
         u
     }
 
-    fn lists_mut(world: &mut crate::World, player: u64) -> &mut EeUnitsPlayerGroups {
-        world.player_by_handle_mut(player).and_then(|p| p.group_lists.as_mut()).expect("live player for group lists")
-    }
-
     impl go::GroupRecords for crate::World {
         fn player_id(&self, player: u64) -> u32 {
             self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
@@ -139,15 +135,6 @@ mod live {
         }
         fn snapshot(&self, unit: u64) -> GroupUnit {
             UnitView::from_world_handle(self, unit).map_or_else(GroupUnit::default, |view| unit_of(self, &view))
-        }
-
-        fn next_validation(
-            &self,
-            _: &crate::world::group::Groups,
-            pending: &[u64],
-            start: usize,
-        ) -> Option<(usize, go::Validation)> {
-            go::next_validation_in(self, pending, start)
         }
 
         fn player_group_slots(&self, player: u64) -> go::PlayerGroupSlots {
@@ -300,9 +287,6 @@ mod live {
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
         }
-        fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-            self.update_world(|w| lists_mut(w, player).erase_first(list, group))
-        }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
             self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
         }
@@ -325,37 +309,39 @@ mod live {
             })
         }
         fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
-            use crate::units::rec::{MapSource, MapWrite};
-            self.update_world(|world| {
-                let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
-                    go::Outlines::Keep => return,
-                    go::Outlines::Clear => {
-                        MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
-                        return;
-                    }
-                    go::Outlines::Draw { areas, continents } => (areas, continents),
-                };
-                let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
-                    (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
-                }) else {
-                    MapWrite::ShowOutlines(None).edit_in(world, |_| ());
-                    return;
-                };
-                crate::terrain::raise::selection_runs(
-                    &areas,
-                    &continents,
-                    space,
-                    &mut |x, y| {
-                        crate::astar::world_view::RegisteredManager::in_world(world)
-                            .record()
-                            .expect("the continent manager's record is registered")
-                            .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
-                    },
-                    &mut runs,
-                );
-                MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
-            });
+            self.update_world(|world| refresh_outlines_in(world, group, changed));
         }
+    }
+
+    pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: G, changed: Option<u64>) {
+        use crate::units::rec::{MapSource, MapWrite};
+        let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
+            go::Outlines::Keep => return,
+            go::Outlines::Clear => {
+                MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
+                return;
+            }
+            go::Outlines::Draw { areas, continents } => (areas, continents),
+        };
+        let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published)
+            .edit_in(world, |map| (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs)))
+        else {
+            MapWrite::ShowOutlines(None).edit_in(world, |_| ());
+            return;
+        };
+        crate::terrain::raise::selection_runs(
+            &areas,
+            &continents,
+            space,
+            &mut |x, y| {
+                crate::astar::world_view::RegisteredManager::in_world(world)
+                    .record()
+                    .expect("the continent manager's record is registered")
+                    .region_id_in(world, crate::astar::continent_grid::TilePoint { x, y }, 4)
+            },
+            &mut runs,
+        );
+        MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
     }
 
     #[cfg(not(test))]
@@ -480,18 +466,6 @@ mod live {
         }
     }
 
-    #[cfg(not(test))]
-    impl PathWaits for OwnedGroups<'_> {
-        fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-            // the group referenced for the wait (group_obj.rs restore_active); the attach releases it
-            request::await_request(
-                self.world_owner(),
-                request_id as i32 as i64,
-                request::Attach { group: group as usize, key },
-            );
-        }
-    }
-
     /// `kGoalLocation`
     const GOAL_LOCATION: u8 = 1;
 
@@ -592,7 +566,7 @@ mod live {
                 Err(e) => e as i32,
                 Ok(lists) => {
                     // at the first tick (the units are back), before the graph searches are resolved (EEAfterLoadLast)
-                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(lists));
+                    fixups.queue(crate::world::game_hooks::WorldFixup::Groups(go::GroupRestore::new(lists)));
                     0
                 }
             }
@@ -603,6 +577,8 @@ mod live {
     pub use entry_points::*;
 }
 
+#[cfg(test)]
+pub(super) use live::refresh_outlines_in;
 #[cfg(not(test))]
 pub use live::*;
 
@@ -661,14 +637,19 @@ mod tests {
             let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
             (parent, unit, id)
         });
-        let split = group_obj::join_split(owner, (parent as u64, 0), unit);
+        let join = |split| {
+            let (group, pending) = owner.update(|world| group_obj::join_split(world, (parent as u64, split), unit));
+            group_obj::finish_admission(&mut GameGroups::for_owner(owner), group, unit, pending);
+            group
+        };
+        let split = join(0);
         owner.update(|world| {
             assert!(world.groups().get_raw(split).unwrap().units.is_empty());
             world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
             crate::units::step::UnitStep::for_tick(world, unit)
                 .change_membership(group_obj::Membership::Join(parent as u64));
         });
-        assert_eq!(group_obj::join_split(owner, (parent as u64, split), unit), split);
+        assert_eq!(join(split), split);
         owner.inspect(|world| {
             assert_eq!(group_obj::references(world, parent), 1);
             let group = world.groups().get_raw(split).unwrap();
