@@ -65,7 +65,7 @@ mod direct {
             // SAFETY: the record just made; the rasterizer copied the name (`str_new_copy`)
             unsafe {
                 (*p).rust = rust;
-                (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);
+                (*p).dx7 = crate::ge::game_hosts::new_dx7_rasterizer(p.cast(), rust, true);
                 name.free();
             }
             p as usize
@@ -137,7 +137,7 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> i
 
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
-pub fn ee_ge_initialize(_instance: *mut c_void) -> i32 {
+pub fn initialize_game() -> i32 {
     initialize(&mut ee_base::shim::ShimFfi, &mut Lists)
 }
 

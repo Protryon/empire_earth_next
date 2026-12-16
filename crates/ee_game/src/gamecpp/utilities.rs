@@ -194,8 +194,8 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
-    use ee_render::ge::rastobj::{ee_ge_rast_active, list};
-    if !ee_ge_rast_active().is_null() {
+    use ee_render::ge::rastobj::{active, list};
+    if !active().is_null() {
         return;
     }
     display_clear();

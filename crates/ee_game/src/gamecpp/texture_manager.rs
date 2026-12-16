@@ -32,7 +32,7 @@ impl Manager {
         // SAFETY: the address is stable for the lifetime of the manager and
         // GE takes its own reference to the startup path, if present.
         let renderer =
-            ee_render::ge::game_hosts::ee_ge_game_texman_new(manager.address(), super::globals::get!(gDataPath));
+            ee_render::ge::game_hosts::new_texture_manager(manager.address(), super::globals::get!(gDataPath));
         manager.slot.store(renderer, Ordering::Release);
         manager
     }

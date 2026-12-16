@@ -565,7 +565,7 @@ impl EeGeRastScreen {
 }
 
 /// `GERasterizer::GetActiveRasterizer()`.
-pub fn ee_ge_rast_active() -> *mut c_void {
+pub fn active() -> *mut c_void {
     ACTIVE.load(Ordering::SeqCst) as *mut c_void
 }
 

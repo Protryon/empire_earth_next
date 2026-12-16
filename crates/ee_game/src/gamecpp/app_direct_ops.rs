@@ -414,10 +414,10 @@ mod imp {
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => ee_render::ge::startup::ee_ge_initialize(g::get!(gInstance)) as i64,
+                AppCmd::GeInitialize => ee_render::ge::startup::initialize_game() as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let mut win = g::get!(gGameWindow);
-                    let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
+                    let r = ee_render::ge::game_hosts::create_game_window(
                         x,
                         y,
                         w,
@@ -431,7 +431,7 @@ mod imp {
                 }
                 AppCmd::DeleteGameWindow => {
                     let win = g::swap!(gGameWindow, core::ptr::null_mut());
-                    ee_render::ge::game_hosts::ge_win_delete(win);
+                    ee_render::ge::game_hosts::delete_game_window(win);
                     0
                 }
                 AppCmd::StDeleteMap(owner, p) => {

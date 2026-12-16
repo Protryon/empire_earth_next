@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 /// `GETextureManager(path)` over the game's host.
 #[cfg(not(test))]
-pub fn ee_ge_game_texman_new(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::texobj::EeGeTextureManager {
+pub fn new_texture_manager(owner: *mut c_void, path: *mut c_void) -> *mut crate::ge::texobj::EeGeTextureManager {
     use crate::ge::texobj::{EeGeTextureManager, GameManagerHost};
     Box::into_raw(EeGeTextureManager::new(&GameManagerHost, owner as usize, path as usize))
 }
@@ -74,7 +74,7 @@ unsafe fn dx7_game_obj_host(op: crate::dx7::surfobj::EeDx7ObjOp, obj: *mut c_voi
 /// # Safety
 /// `out_window` is a valid pointer.
 #[cfg(not(test))]
-pub unsafe fn ee_dx7sc_game_create_window(
+pub unsafe fn create_game_window(
     x: f32,
     y: f32,
     width: u32,
@@ -97,12 +97,12 @@ pub unsafe fn ee_dx7sc_game_create_window(
     )
 }
 
-/// Deletes a Rust-allocated `GEWindow*` (from `ee_dx7sc_game_create_window` / `probe_new_window`).
+/// Deletes a Rust-allocated `GEWindow*` (from `create_game_window` / `probe_new_window`).
 ///
 /// # Safety
 /// `win` is NULL or a live `GEWindow*` allocated by `probe_new_window`.
 #[cfg(not(test))]
-pub unsafe fn ge_win_delete(win: *mut c_void) {
+pub unsafe fn delete_game_window(win: *mut c_void) {
     if !win.is_null() {
         drop(Box::from_raw(*Box::from_raw(win as *mut *mut crate::ge::smallobj::GameWindow)));
     }
@@ -113,7 +113,7 @@ pub unsafe fn ge_win_delete(win: *mut c_void) {
 /// # Safety
 /// `owner` and `base` are live.
 #[cfg(not(test))]
-pub unsafe fn ee_ge_game_dx7r_new(
+pub unsafe fn new_dx7_rasterizer(
     owner: *mut c_void,
     base: *mut crate::ge::rastobj::EeGeRasterizer,
     tnl: bool,

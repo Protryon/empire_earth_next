@@ -141,13 +141,13 @@ fn a_failed_activation_clears_the_active_rasterizer() {
         ee_ge_rast_set_active(0x99 as *mut c_void);
         ACTIVATION.with(|a| a.set(9));
         assert_eq!(EeGeRasterizer::activate(p), 9);
-        assert!(ee_ge_rast_active().is_null());
+        assert!(active().is_null());
         assert!(!(*p).is_activated());
         ACTIVATION.with(|a| a.set(0));
         assert_eq!(EeGeRasterizer::activate(q), 0);
-        assert_eq!(ee_ge_rast_active() as usize, 0x11);
+        assert_eq!(active() as usize, 0x11);
         (*q).deactivate();
-        assert!(ee_ge_rast_active().is_null());
+        assert!(active().is_null());
         drop(Box::from_raw(p));
         drop(Box::from_raw(q));
     }
