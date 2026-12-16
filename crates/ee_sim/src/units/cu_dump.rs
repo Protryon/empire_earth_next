@@ -4,7 +4,7 @@
 use crate::ids::{AreaEffectHandle, GoalId};
 #[cfg(test)]
 use crate::units::goals;
-use crate::units::{goal_obj, rec, rust_goal::GoalAction, script, unit_queries::UnitQueries};
+use crate::units::{goal_obj, rust_goal::GoalAction, script, unit_queries::UnitQueries};
 
 /// Snapshot the fixed fields of the dump from the same world as its two text sections.
 fn dump_fill(w: &crate::World, record: &crate::world::Unit) -> crate::units::unit_bulk::EeUnitsComplexDumpIn {
@@ -65,6 +65,7 @@ struct QueueCursor {
     queue: usize,
     index: usize,
     length: Option<usize>,
+    queues_done: bool,
 }
 
 enum GoalLine {
@@ -78,16 +79,21 @@ impl QueueCursor {
         target: super::unit_queries::Target<'_>,
         goal: Option<GoalId>,
         text: &mut String,
+        tail: &str,
     ) -> Option<GoalLine> {
-        loop {
+        while !self.queues_done {
             let length = if let Some(len) = self.length {
                 len
             } else {
                 let Some(u) = target.unit().filter(|u| self.queue < u.goal_queues().len()) else {
-                    return Some(GoalLine::Current {
-                        kind: goal_obj::goal_kind_at_in(target.world, goal?.to_raw() as usize),
-                        location: target.current_goal().prepare(GoalAction::Location),
-                    });
+                    self.queues_done = true;
+                    if let Some(goal) = goal {
+                        return Some(GoalLine::Current {
+                            kind: goal_obj::goal_kind_at_in(target.world, goal.to_raw() as usize),
+                            location: target.current_goal().prepare(GoalAction::Location),
+                        });
+                    }
+                    break;
                 };
                 let len = u.owned_goal_queue(self.queue).map_or(0, |q| q.len());
                 text.push_str(&format!(
@@ -114,6 +120,25 @@ impl QueueCursor {
             ));
             return Some(GoalLine::Queued { queue: self.queue, index, raw });
         }
+        // With no current goal we still hold the last queue read. Otherwise
+        // this runs on resumption after the location callback.
+        text.push_str(tail);
+        let path = target.unit().and_then(|u| u.waypoints.as_ref());
+        let len = path.map_or(0, |wp| wp.len());
+        text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
+        if let Some(wp) = path {
+            for i in 0..len {
+                let [x, y, z] = wp.get(i).unwrap().location;
+                text.push_str(&format!(
+                    "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
+                    i as i32,
+                    f64::from(x),
+                    f64::from(y),
+                    f64::from(z)
+                ));
+            }
+        }
+        None
     }
 }
 
@@ -191,12 +216,12 @@ impl UnitDump {
         let mut point = [0.; 3];
         let mut cursor = QueueCursor::default();
         let query = UnitQueries { unit, class: 0 };
-        while let Some(line) = owner.inspect(|world| cursor.next(query.resolve(world), self.goal, &mut text)) {
+        while let Some(line) = owner.inspect(|world| cursor.next(query.resolve(world), self.goal, &mut text, &tail)) {
             let (i, j, first) = match line {
                 GoalLine::Current { kind, location } => {
                     text.push_str(&format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32));
                     write_location(owner, &mut text, location, &mut point);
-                    break;
+                    continue;
                 }
                 GoalLine::Queued { queue, index, raw } => (queue, index, raw),
             };
@@ -222,31 +247,6 @@ impl UnitDump {
             }
             // The original writes each goal a second time after its location.
             text.push_str(&format_goal(current as usize));
-        }
-        text.push_str(&tail);
-        if owner
-            .inspect(|w| {
-                rec::unit_in(w, unit).map(|u| {
-                    let path = u.waypoints.as_ref();
-                    let len = path.map_or(0, |wp| wp.len());
-                    text.push_str(&format!("OUT OF SYNCH DUMP:  Waypoint Size:{len}\n"));
-                    if let Some(wp) = path {
-                        for i in 0..len {
-                            let [x, y, z] = wp.get(i).unwrap().location;
-                            text.push_str(&format!(
-                                "OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n",
-                                i as i32,
-                                f64::from(x),
-                                f64::from(y),
-                                f64::from(z)
-                            ));
-                        }
-                    }
-                })
-            })
-            .is_none()
-        {
-            text.push_str("OUT OF SYNCH DUMP:  Waypoint Size:0\n");
         }
         text.push_str("OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n");
         if !self.affecting.is_empty() {
@@ -373,6 +373,15 @@ mod tests {
                 owner.update(|w| {
                     w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
                 });
+            } else if calls.borrow().len() == 4 {
+                owner.update(|world| {
+                    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+                    path.push_back(crate::units::waypoints::EeUnitsWaypoint {
+                        location: [1., 2., 3.],
+                        ..Default::default()
+                    });
+                    world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(path));
+                });
             }
             "detail\n".to_owned()
         });
@@ -382,7 +391,8 @@ mod tests {
         assert!(text.contains(concat!(
             "detail\n",
             "OUT OF SYNCH DUMP:  ************** GOAL Queue(     1) Number Of Goals(     0) *************\n",
-            "second section\nOUT OF SYNCH DUMP:  Waypoint Size:0\n"
+            "second section\nOUT OF SYNCH DUMP:  Waypoint Size:1\n",
+            "OUT OF SYNCH DUMP:  Waypoint[0]: X:1.000000, Y:2.000000, Z:3.000000\n"
         )));
         assert_eq!(text.matches("Goal Location (x)").count(), 2);
         assert_eq!(text.matches("Goal Location (z)").count(), 2);
