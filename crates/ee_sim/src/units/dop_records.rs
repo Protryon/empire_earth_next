@@ -247,12 +247,13 @@ pub(super) enum RecordEdit {
     ClassDeletability,
 }
 
-/// A repair phase owns its inputs and returns only data independent of the
-/// borrowed arena. Media and goal calls belong between phases.
-pub(super) trait RecordUpdate: Sized {
+/// Ordinary edits target a handle. Sight updates use the published map
+/// view so an editor map remains distinct from the active map. Return
+/// only owned work for callbacks after releasing the arena.
+pub(super) trait RecordUpdate<Target = u64>: Sized {
     type Output;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output;
-    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
+    fn apply(self, world: &mut World, target: Target) -> Self::Output;
+    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: Target) -> Self::Output {
         owner.update(|world| self.apply(world, target))
     }
 }

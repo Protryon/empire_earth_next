@@ -282,46 +282,76 @@ pub fn tiles<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, runway
     h.change_tiles(d, Footprint { origin: Origin::At(x, y), runways, add });
 }
 
-/// `TileHidden(tile, player)`: as a tile drops out of a player's sight, he is left doppelgangers of the resources,
-/// ambients, fish and built land buildings there (foundations only his own) wholly out of sight; all parts of a
-/// complex one.
-pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) {
-    if tile == 0 {
-        return;
-    }
-    let Some((viewer, units)) = h.read(|v| {
+/// The tile's roster is fixed when visibility drops. Part links, scaling
+/// and existing images must be checked again after each image callback.
+pub(super) struct HiddenTile {
+    player: u64,
+    viewer: Viewer,
+    units: std::vec::IntoIter<u64>,
+    part: u64,
+    airport: bool,
+}
+
+impl HiddenTile {
+    pub(super) fn prepare(v: &impl Records, tile: u64, player: u64) -> Option<Self> {
+        if tile == 0 {
+            return None;
+        }
         let viewer = v.viewer(player);
         let units = v.snapshot_units(tile);
-        (!units.is_empty() && v.visibility(tile, viewer.id) <= OUT_OF_SIGHT).then_some((viewer, units))
-    }) else {
-        return;
-    };
-    for unit in units.into_iter().filter(|u| *u != 0) {
-        let Some((mut part, airport)) = h.read(|v| {
-            let source = v.source(unit);
-            if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
-                return None;
-            }
-            if !(source.natural()
-                || v.land_building(unit) && source.alive && (!v.foundation(source.complex) || source.player == player))
-            {
-                return None;
-            }
-            if source.tile != 0 && get_doppelganger(v, source.tile, unit, viewer.id).is_some() {
-                return None;
-            }
-            let part = hidden_carrier(v, unit, player)?;
-            Some((part, v.source(part).kind == UNIT_TYPE_AIRPORT))
-        }) else {
-            continue;
-        };
-        while part != 0 {
-            let info = h.read(|v| v.source(part));
-            if info.tile != 0 && info.scaled {
-                add_doppelganger(h, part, player, viewer.current, airport);
-            }
-            part = if airport { 0 } else { h.read(|v| next(v, part)) };
+        if units.is_empty() || v.visibility(tile, viewer.id) > OUT_OF_SIGHT {
+            return None;
         }
+        let mut hidden = Self { player, viewer, units: units.into_iter(), part: 0, airport: false };
+        hidden.advance(v).then_some(hidden)
+    }
+
+    fn advance(&mut self, v: &impl Records) -> bool {
+        loop {
+            if self.part != 0 {
+                self.part = if self.airport { 0 } else { next(v, self.part) };
+            }
+            if self.part == 0 {
+                let Some(unit) = self.units.find(|u| *u != 0) else { return false };
+                let source = v.source(unit);
+                if source.transient || matches!(source.kind, UNIT_TYPE_PATH_POINT | UNIT_TYPE_WAYPOINT) {
+                    continue;
+                }
+                if !(source.natural()
+                    || v.land_building(unit)
+                        && source.alive
+                        && (!v.foundation(source.complex) || source.player == self.player))
+                {
+                    continue;
+                }
+                if source.tile != 0 && get_doppelganger(v, source.tile, unit, self.viewer.id).is_some() {
+                    continue;
+                }
+                let Some(first) = hidden_carrier(v, unit, self.player) else { continue };
+                self.part = first;
+                self.airport = v.source(first).kind == UNIT_TYPE_AIRPORT;
+            }
+            let info = v.source(self.part);
+            if info.tile != 0 && info.scaled {
+                return true;
+            }
+        }
+    }
+
+    pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
+        loop {
+            add_doppelganger(h, self.part, self.player, self.viewer.current, self.airport);
+            if !h.read(|v| self.advance(v)) {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn tile_hidden<H: ImageManager + ?Sized>(h: &mut H, tile: u64, player: u64) {
+    if let Some(hidden) = h.read(|v| HiddenTile::prepare(v, tile, player)) {
+        hidden.apply(h);
     }
 }
 
@@ -421,24 +451,61 @@ fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, w
     h.remove_marker(d, [x as i32, y as i32], wall);
 }
 
-/// `TileShown(tile, x, y, player)`: as a tile comes into a player's sight, his doppelgangers on it are taken off the
-/// map and the minimap and freed.
+/// Skip images belonging to other players in the current borrow. After
+/// removal the next image slides into this same slot.
+pub(super) struct ShownTile {
+    tile: u64,
+    player: u64,
+    origin: (i64, i64),
+    current: bool,
+    index: usize,
+    image: u64,
+    at: (i64, i64),
+    wall: bool,
+}
+
+impl ShownTile {
+    pub(super) fn prepare(v: &impl Records, tile: u64, player: u64, origin: (i64, i64)) -> Option<Self> {
+        let mut shown = Self { tile, player, origin, current: false, index: 0, image: 0, at: origin, wall: false };
+        if !shown.advance(v) {
+            return None;
+        }
+        shown.current = v.viewer(player).current;
+        Some(shown)
+    }
+    fn advance(&mut self, v: &impl Records) -> bool {
+        while let Some(d) = v.slot(self.tile, self.index) {
+            let image = v.image(d);
+            if image.player != self.player {
+                self.index += 1;
+                continue;
+            }
+            self.image = d;
+            self.wall = image.kind == UNIT_TYPE_AIRPORT;
+            self.at = if image.complex { image.at } else { self.origin };
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn apply<H: ImageManager + ?Sized>(mut self, h: &mut H) {
+        loop {
+            let (tx, ty) = self.at;
+            if self.current {
+                minimap_remove(h, self.image, tx, ty, self.wall);
+            }
+            tiles(h, self.image, tx, ty, self.wall, false);
+            free(h, self.image);
+            if !h.read(|v| self.advance(v)) {
+                break;
+            }
+        }
+    }
+}
+
 pub fn tile_shown<H: ImageManager + ?Sized>(h: &mut H, tile: u64, x: i64, y: i64, player: u64) {
-    let current = h.read(|v| v.viewer(player).current);
-    let mut index = 0;
-    while let Some((d, image)) = h.read(|v| v.slot(tile, index).map(|d| (d, v.image(d)))) {
-        if image.player != player {
-            index += 1;
-            continue;
-        }
-        let wall = image.kind == UNIT_TYPE_AIRPORT;
-        let (tx, ty) = if image.complex { image.at } else { (x, y) };
-        if current {
-            minimap_remove(h, d, tx, ty, wall);
-        }
-        tiles(h, d, tx, ty, wall, false);
-        free(h, d);
-        // The next entry slid into this slot. Read it after the callbacks.
+    if let Some(shown) = h.read(|v| ShownTile::prepare(v, tile, player, (x, y))) {
+        shown.apply(h);
     }
 }
 
