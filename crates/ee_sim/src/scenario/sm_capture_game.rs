@@ -244,15 +244,15 @@ pub(crate) fn ee_scenario_cap_area<G: ScenarioGame>(
     );
 }
 
-/// SMEX and SMEW (`effect` an `EESMEffect*`; `version` the save version, major in the high 32 bits).
+/// SMEX and SMEW record the original scheduled effect after execution.
 pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    effect: *const c_void,
+    effect: crate::ids::ScenarioElementId,
     cinematic: bool,
     seed: u32,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::effect(&mut Game::<Live<G>>::new(scene), h(effect), cinematic, seed, version);
+    sm_capture::effect(&mut Game::<Live<G>>::new(scene), effect.to_raw(), cinematic, seed, version);
 }
 
 /// SMSV for a freshly loaded manager.
@@ -280,11 +280,11 @@ pub fn ee_scenario_cap_saved(
 /// SMUP (and every 120th round SMSV).
 pub(crate) fn ee_scenario_cap_update<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    manager: *const c_void,
+    manager: crate::ids::ScenarioManagerId,
     human: bool,
     version: EeScenarioCapVersion,
 ) {
-    sm_capture::update(&mut Game::<Live<G>>::new(scene), h(manager), human, version);
+    sm_capture::update(&mut Game::<Live<G>>::new(scene), manager.to_raw(), human, version);
 }
 
 /// SMPA.

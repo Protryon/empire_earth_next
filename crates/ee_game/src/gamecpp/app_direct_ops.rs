@@ -167,8 +167,6 @@ mod imp {
         RastActivateScreen(bool, u32),
         ScreenCapture,
         ScreenReleaseWindow(u32),
-        StDeleteScenario(&'a crate::sim_world::WorldCell, P),
-        WDeleteScenario(&'a crate::sim_world::WorldCell, P),
         WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap, P),
         GeInitialize,
         CreateGameWindow(f32, f32, u32, u32, u32),
@@ -391,17 +389,6 @@ mod imp {
                     });
                     0
                 }
-                AppCmd::StDeleteScenario(owner, p) | AppCmd::WDeleteScenario(owner, p) => {
-                    let target = if matches!(cmd, AppCmd::WDeleteScenario(..)) {
-                        rec::world(p).mScenarioManager as P
-                    } else {
-                        p
-                    };
-                    if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
-                        ee_sim::scenario::entry::destroy_manager_for::<crate::gamecpp::scenario_host::Game>(owner, id);
-                    }
-                    0
-                }
                 AppCmd::WCreateMiniMap(minimap, w) => {
                     let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
                     crate::rts::minimap::install(minimap);
@@ -559,10 +546,15 @@ mod imp {
         exec(AppCmd::ScreenReleaseWindow(screen));
     }
     pub(crate) fn st_delete_scenario(owner: &crate::sim_world::WorldCell, p: P) {
-        exec(AppCmd::StDeleteScenario(owner, p));
+        if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
+            crate::gamecpp::scenario_host::release_media(
+                owner,
+                ee_sim::scenario::manager_compose::MediaRelease::retire(id),
+            );
+        }
     }
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, w: P) {
-        exec(AppCmd::WDeleteScenario(owner, w));
+        st_delete_scenario(owner, rec::world(w).mScenarioManager.addr());
     }
     pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, w: P) {
         exec(AppCmd::WCreateMiniMap(minimap, w));

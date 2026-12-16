@@ -1502,9 +1502,8 @@ pub(crate) mod direct {
     pub fn prepare_and_apply_pending(shared: &ee_sim::world::game_hooks::SharedWorld) {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
-            use crate::gamecpp::scenario_host::Game;
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::prepare_and_apply_pending::<Game>(
+            crate::gamecpp::scenario_host::prepare_and_apply_pending(
                 view,
                 scope.owner.expect("live scenario owner"),
                 shared,
@@ -1521,11 +1520,11 @@ pub(crate) mod direct {
         #[cfg(not(test))]
         crate::sim_world::WorldScope::with_current(|scope| {
             let view = scope.view().expect("live scenario world");
-            ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(
+            let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(
                 scope.owner.expect("live scenario owner"),
                 view,
-                |host| ee_sim::scenario::cinematic::end_cinematic(host),
             );
+            ee_sim::scenario::cinematic::end_cinematic(&mut host);
         });
         #[cfg(test)]
         panic!("no scenario manager in the tests")

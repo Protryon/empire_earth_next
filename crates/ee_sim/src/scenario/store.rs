@@ -589,7 +589,7 @@ pub(super) fn new_manager(owner: &dyn crate::world::game_hooks::GameWorld) -> Sc
     owner.update(|world| world.scenario_mut().new_manager())
 }
 
-/// Test fixture teardown. Live managers unload media before removal in `destroy_manager_for`.
+/// Test fixture teardown. Live managers unload media before removal through `MediaRelease::retire`.
 #[cfg(test)]
 pub(super) fn remove_manager(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioManagerId) {
     owner.update(|world| world.scenario_mut().remove_manager(id));

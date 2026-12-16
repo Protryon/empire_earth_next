@@ -324,9 +324,10 @@ pub(crate) fn show_dialog(owner: &crate::sim_world::WorldCell, view: WorldView<'
     #[cfg(test)]
     let _ = (view, owner);
     #[cfg(not(test))]
-    ee_sim::scenario::entry::with_current_round::<crate::gamecpp::scenario_host::Game>(owner, view, |host| {
-        ee_sim::scenario::round::show_dialog(host)
-    });
+    {
+        let mut host = ee_sim::scenario::entry::current_round::<crate::gamecpp::scenario_host::Game>(owner, view);
+        ee_sim::scenario::round::show_dialog(&mut host)
+    }
     #[cfg(test)]
     panic!("no world in the tests");
 }

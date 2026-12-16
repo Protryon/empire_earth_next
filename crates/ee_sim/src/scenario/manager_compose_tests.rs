@@ -117,3 +117,61 @@ fn the_camera_moves_one_step_or_stops() {
     move_camera_to_start(&mut m);
     assert!(m.moved.is_none());
 }
+
+#[test]
+fn pending_replay_reads_the_next_live_slot_and_arms_the_timer_once() {
+    use crate::scenario::lists::ScenarioElementKind::Pending;
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    let [first, second, replacement] = std::array::from_fn(|_| store.new_element(Pending));
+    let manager = store.manager_mut(id).unwrap();
+    manager.fields.mB234 = true;
+    manager.lists.list_mut(Pending).extend([first, second]);
+    let mut replay = PendingReplay::new(id);
+    let detached = replay.resume(&mut store).unwrap();
+    assert_eq!(detached.id, first);
+    let manager = store.manager_mut(id).unwrap();
+    assert_eq!(manager.fields.mTriggerTimer, super::super::round::TRIGGER_INTERVAL);
+    assert!(manager.fields.mB234);
+    manager.fields.mTriggerTimer = 17.;
+    let list = manager.lists.list_mut(Pending);
+    list[1] = replacement;
+    list.push(first);
+    store.element_mut(replacement).unwrap().as_effect_mut().unwrap().mFields.mPlayer = 7;
+    let effect = replay.resume(&mut store).unwrap();
+    assert_eq!((effect.id, effect.fields.mPlayer), (replacement, 7));
+    assert!(replay.resume(&mut store).is_none());
+    let fields = store.manager(id).unwrap().fields;
+    assert_eq!((fields.mTriggerTimer, fields.mB234), (17., false));
+}
+
+#[test]
+fn release_rereads_replaced_media_before_clearing_or_retiring() {
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    for mut release in [MediaRelease::prepare(id), MediaRelease::retire(id)] {
+        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
+        assert!(entries.is_empty());
+        entries.resize(2, Default::default());
+        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 0);
+        let entries = &mut store.manager_mut(id).unwrap().data.mUnitClassMedia.items;
+        entries[1].mUnitClass = 3;
+        entries.push(Default::default());
+        assert_eq!(release.resume(&mut store).unwrap().mUnitClass, 3);
+        assert!(release.resume(&mut store).is_none());
+    }
+    assert!(store.manager(id).is_none());
+}
+
+#[test]
+fn retiring_a_stale_generation_leaves_the_replacement_intact() {
+    let mut store = ScenarioStore::new();
+    let id = store.new_manager();
+    store.manager_mut(id).unwrap().data.mUnitClassMedia.items.resize(2, Default::default());
+    let mut release = MediaRelease::retire(id);
+    assert!(release.resume(&mut store).is_some());
+    store.remove_manager(id);
+    let replacement = store.new_manager();
+    assert!(release.resume(&mut store).is_none());
+    assert!(store.manager(replacement).is_some());
+}
