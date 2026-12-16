@@ -1160,6 +1160,32 @@ impl PlayerQuery for WonderFactors {
 }
 
 #[test]
+fn improvement_times_follow_the_player_session() {
+    use crate::world::game_hooks::TestOwner;
+    use ee_data::tables::SimulationData;
+    use ee_data::world_constants::EEWorldConstant;
+
+    fn session(first: i32, second: u32) -> TestOwner {
+        let index = EEWorldConstant::kWorldImprovementTimeAreaEffect as usize + 2;
+        let mut rows = vec![ee_data::tables::EeDataWorldEntry::default(); index + 1];
+        rows[index].mLongValue = first;
+        rows[index].mLongValue2 = second;
+        let mut world = crate::World::new();
+        world.install_data(SimulationData { world_entries: rows, ..Default::default() }.into());
+        TestOwner(std::sync::Mutex::new(world))
+    }
+
+    let first = session(7, 13);
+    let second = session(21, 34);
+    let mut a = EeUnitsPlayerRefs { owner: &first, player: std::ptr::null_mut() };
+    let mut b = EeUnitsPlayerRefs { owner: &second, player: std::ptr::null_mut() };
+    assert_eq!(a.improvement_time(2, false), 7);
+    assert_eq!(b.improvement_time(2, true), 34);
+    assert_eq!(b.improvement_time(2, false), 21);
+    assert_eq!(a.improvement_time(2, true), 13);
+}
+
+#[test]
 fn player_presentations_follow_their_own_world() {
     use std::sync::Arc;
     let first = crate::World::new();
