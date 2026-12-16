@@ -25,7 +25,7 @@ use super::patrol_group;
 use super::player_areas::{
     AreaKind,
     AreaKind::{Herd, Town},
-    AreaRoster, Areas, HerdChoice,
+    AreaRoster, Areas, Membership, Reservation,
 };
 use super::player_lists::PlayerList;
 use crate::cp::{herd_game, town_game};
@@ -68,6 +68,37 @@ type Draw = std::sync::Arc<ee_base::random::RandomStream>;
 
 impl AreaRoster for Roster<'_> {
     type Draw = Draw;
+    fn append(&mut self, kind: AreaKind, area: u64) {
+        let list = kind.list();
+        let w = &mut *self.world;
+        super::player::with_player_mut_in(w, self.player, |pl| pl.lists.as_deref_mut().map(|l| l[list].push(area)))
+            .flatten()
+            .expect("live player for mLists");
+    }
+    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
+        let w = &mut *self.world;
+        crate::astar::cm_passes::unregister_player_area(w, area);
+        let player = w.player_by_handle_mut(self.player).expect("area owner");
+        let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
+        let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
+        if slot >= list.len() {
+            return false;
+        }
+        list.remove(slot);
+        true
+    }
+    fn new_town(&mut self, unit: u64) -> u64 {
+        match super::player_areas::reserve(self.world, Town, self.player, unit) {
+            Some(Reservation::Town(handle)) => handle,
+            _ => 0,
+        }
+    }
+    fn publish(&mut self, area: u64) {
+        crate::astar::cm_passes::register_player_area(self.world, area);
+    }
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
+        patrol_group::take_last_or_retain(self.world, group)
+    }
     fn unassigned(&self, kind: AreaKind) -> Vec<u64> {
         let world = &*self.world;
         let Some(player) = world.player_by_handle(self.player) else { return Vec::new() };
@@ -126,21 +157,27 @@ impl AreaRoster for Roster<'_> {
     fn herd_has(&self, herd: u64, unit: u64) -> bool {
         herd_has(self.world, herd, unit)
     }
-    fn herd_choice(&self, unit: u64) -> HerdChoice<Draw> {
+    fn herd_choice(&mut self, unit: u64) -> Membership<Draw> {
         let world = &*self.world;
-        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else { return HerdChoice::Rejected };
+        let Some(animal) = crate::cp::herd_world::placed_animal(world, unit) else { return Membership::Rejected };
         let herds = world
             .player_by_handle(self.player)
             .and_then(|p| p.lists.as_deref())
             .map_or(&[][..], |lists| &lists[PlayerList::Herds][..]);
-        super::player_areas::herd_choice(
+        if let Some(choice) = super::player_areas::herd_choice(
             herds,
             unit,
             animal.holder,
             |herd| crate::cp::herd_world::can_join(world, herd, &animal),
             |herd, member| herd_has(world, herd, member),
             || world.shared.random.clone(),
-        )
+        ) {
+            return choice;
+        }
+        match super::player_areas::reserve(self.world, Herd, self.player, unit) {
+            Some(Reservation::Herd { animal, id }) => Membership::NewHerd { animal, id },
+            _ => Membership::Rejected,
+        }
     }
     fn tiles(&self, area: u64) -> i32 {
         crate::astar::objects::area_ref_in(self.world.areas(), self.world.towns(), area)
@@ -148,6 +185,9 @@ impl AreaRoster for Roster<'_> {
     }
     fn group(&self, town: u64) -> u64 {
         self.world.towns().get(town).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
+    }
+    fn missing_patrol(&mut self, mode: super::player_rest::TownRefresh, remaining: &mut Option<usize>) -> Option<u64> {
+        mode.next(self.world, self.player, remaining)
     }
     fn next_patrol(&self, mut previous: u64) -> Option<(u64, u64)> {
         let w = &*self.world;
@@ -196,41 +236,8 @@ impl Areas for OwnedPlayerAreas<'_> {
             }
         }
     }
-    fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
-        use super::player_areas::Reservation;
-        // Construct empty towns in the reservation. Herd creation can reenter
-        // the simulation and must wait until the borrow has ended.
-        let player = self.player;
-        let reservation = self.owner.update(|w| super::player_areas::reserve(w, kind, player, unit));
-        match reservation {
-            Some(Reservation::Herd { animal, id }) => herd_game::new_herd_in(self.owner, player, (animal, id)),
-            Some(Reservation::Town(handle)) => handle,
-            None => 0,
-        }
-    }
-    fn publish(&mut self, area: u64) {
-        crate::astar::cm_passes::register_player_area_in(self.owner, area);
-    }
-    fn append(&mut self, kind: AreaKind, area: u64) {
-        let list = kind.list();
-        self.owner.update(|w| {
-            super::player::with_player_mut_in(w, self.player, |pl| pl.lists.as_deref_mut().map(|l| l[list].push(area)))
-                .flatten()
-                .expect("live player for mLists");
-        });
-    }
-    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
-        self.owner.update(|w| {
-            crate::astar::cm_passes::unregister_player_area(w, area);
-            let player = w.player_by_handle_mut(self.player).expect("area owner");
-            let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
-            let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
-            if slot >= list.len() {
-                return false;
-            }
-            list.remove(slot);
-            true
-        })
+    fn create_herd(&mut self, animal: i32, id: u16) -> u64 {
+        herd_game::new_herd_in(self.owner, self.player, (animal, id))
     }
     fn delete(&mut self, kind: AreaKind, area: u64) {
         match kind {
@@ -243,9 +250,6 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn refresh(&mut self, town: u64) {
         refresh_town_in(self.owner, town);
-    }
-    fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {
-        self.owner.update(|world| patrol_group::take_last_or_retain(world, group))
     }
     fn unpatrol(&mut self, point: u64) {
         super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0);

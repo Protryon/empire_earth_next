@@ -96,8 +96,8 @@ impl Boarding {
         }
     }
 
-    fn read(world: &crate::World, unit: u64, made: u64) -> Option<Self> {
-        let product = world.unit_classes().by_handle(made)?;
+    fn read(world: &crate::World, unit: u64, product: Option<&crate::world::UnitClass>) -> Option<Self> {
+        let product = product?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
         let base = producer.and_then(|(_, class)| class);
         let category = i64::from(product.fields.mCategory);
@@ -115,6 +115,46 @@ impl Boarding {
                 room: producer.map_or(0, |(u, _)| u.complex.mCargoRoom),
             }
         })
+    }
+}
+
+/// Decide admission after the population callbacks. Orders can change
+/// during placement, so this records only the first order for orientation.
+#[derive(Debug, PartialEq)]
+pub enum ProductionRoute {
+    Aboard,
+    Place { queue: usize, rings: i32, first: u64 },
+}
+
+impl ProductionRoute {
+    fn read(
+        world: &crate::World,
+        unit: u64,
+        made: u64,
+        (population, limit): (i32, i32),
+        free: impl FnOnce(Option<crate::ids::AtcId>) -> i32,
+    ) -> Option<Self> {
+        let product = world.unit_classes().by_handle(made);
+        let weight = product.map_or(0, |c| c.fields.mWeight);
+        if population.wrapping_add(weight) > limit {
+            return None;
+        }
+        if let Some(boarding) = Boarding::read(world, unit, product) {
+            let fits = boarding.fits(weight, free);
+            return fits.then_some(Self::Aboard);
+        }
+        let target = (super::unit_queries::UnitQueries { unit, class: 0 }).resolve(world);
+        let base = target.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+        let queue = if product.is_some_and(|c| i64::from(c.fields.mFamily) == FAMILY_HELICOPTER)
+            && base.is_none_or(|c| c.fields.mUnitType != UNIT_TYPE_NAVY_YARD)
+        {
+            2
+        } else {
+            1
+        };
+        let rings = if target.owner().is_some_and(crate::world::Player::is_human) { 1 } else { 5 };
+        let first = target.unit().and_then(|u| u.owned_goal_queue(queue)?.goal(0)).unwrap_or(0);
+        Some(Self::Place { queue, rings, first })
     }
 }
 
@@ -154,7 +194,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
-    fn can_board(&mut self, unit: u64, made: u64, product: &super::uc_create::ClassProfile) -> Option<bool>;
+    fn production_route(&mut self, unit: u64, made: u64, budget: (i32, i32)) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
@@ -169,56 +209,30 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    let mut created: u64 = 0;
-    let mut queue: usize = 1;
-    let mut loaded = false;
-    let mut success = true;
     let mut have_goal_point = false;
     // GetExtraPopulation grants one slot for every type.
     let limit = h.population_limit(unit).wrapping_add(1);
     let population = h.production_population(unit);
-    let product = h.class_profile(made);
-    let needed = population.wrapping_add(product.weight);
-    if needed > limit {
+    let Some(route) = h.production_route(unit, made, (population, limit)) else {
         return false;
-    }
-    if let Some(can_load) = h.can_board(unit, made, &product) {
-        if can_load {
-            placement[0][3] = -10000.0;
-            placement[1][3] = -10000.0;
-            created = h.create_for_producer(unit, made, placement);
-            h.load_aircraft(unit, created);
-            loaded = true;
-            if h.paratrooper_bomber(created) {
-                h.create_carrier_aircraft(created);
-            }
-        } else {
-            success = false;
-        }
-    } else {
-        queue = if product.family == FAMILY_HELICOPTER && h.unit_type_id(unit) != UNIT_TYPE_NAVY_YARD { 2 } else { 1 };
-        let rings = if !h.human_owner(unit) { 5 } else { 1 };
-        let queued = h.first_queued_goal(unit, queue);
-        if queued != 0 {
+    };
+    let created = if let ProductionRoute::Place { rings, first: goal, .. } = route {
+        if goal != 0 {
             if h.class_profile(class).unit_type != UNIT_TYPE_AIRPORT {
-                let goal = h.first_queued_goal(unit, queue);
                 h.read_goal_location(goal, &mut goal_point);
                 have_goal_point = true;
+            } else if h.goal_type(goal) != GOAL_ATTACK_UNIT {
+                // the original does not set the flag on this branch
+                h.read_goal_location(goal, &mut goal_point);
             } else {
-                let goal = h.first_queued_goal(unit, queue);
-                if h.goal_type(goal) != GOAL_ATTACK_UNIT {
-                    // the original does not set the flag on this branch
-                    h.read_goal_location(goal, &mut goal_point);
+                let target = h.attack_unit_target(goal);
+                if target == 0 {
+                    have_goal_point = false;
                 } else {
-                    let target = h.attack_unit_target(goal);
-                    if target == 0 {
-                        have_goal_point = false;
-                    } else {
-                        let complex = h.complex_handle(target);
-                        let container = if complex != 0 { h.container_of(complex) } else { 0 };
-                        goal_point = h.world_position(if container != 0 { container } else { target });
-                        have_goal_point = true;
-                    }
+                    let complex = h.complex_handle(target);
+                    let container = if complex != 0 { h.container_of(complex) } else { 0 };
+                    goal_point = h.world_position(if container != 0 { container } else { target });
+                    have_goal_point = true;
                 }
             }
         }
@@ -243,22 +257,33 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             h.find_placement(&find, &mut placement)
         };
         if !placed {
-            success = false;
-        } else {
-            created = h.create_for_producer(unit, made, placement);
-            if i64::from(h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
-                h.align_yaw(created, placement, &mut adjusted);
-            }
-            if h.flies_over(made) {
-                h.align_yaw(created, placement, &mut adjusted);
-            }
-            h.cloak_at_spawn(created);
+            return false;
         }
-    }
+        let created = h.create_for_producer(unit, made, placement);
+        if i64::from(h.class_profile(made).domains) & MOVEMENT_SEA != 0 {
+            h.align_yaw(created, placement, &mut adjusted);
+        }
+        if h.flies_over(made) {
+            h.align_yaw(created, placement, &mut adjusted);
+        }
+        h.cloak_at_spawn(created);
+        created
+    } else {
+        placement[0][3] = -10000.;
+        placement[1][3] = -10000.;
+        let created = h.create_for_producer(unit, made, placement);
+        h.load_aircraft(unit, created);
+        h.create_carrier_aircraft(created);
+        created
+    };
     if created == 0 {
         return false;
     }
-    if !loaded && h.first_queued_goal(unit, queue) != 0 {
+    let live_queue = match route {
+        ProductionRoute::Place { queue, .. } if h.first_queued_goal(unit, queue) != 0 => Some(queue),
+        _ => None,
+    };
+    if let Some(queue) = live_queue {
         h.clear_goal_queue(created);
         // Earlier callbacks can change the producer's queue. Read one order at a time.
         let mut i = 0;
@@ -335,14 +360,14 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     if arg {
         h.stop_unit_effect(unit);
     }
-    success
+    true
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::{atc, rec};
+    use crate::units::rec;
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
         fn population_limit(&mut self, unit: u64) -> i32 {
@@ -370,7 +395,7 @@ pub(crate) mod game {
         }
 
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
-            self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, id as i32))
+            crate::units::uck_dispatch::game::produce_at(self.records.owner, unit, class, m)
         }
         fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]) {
             use ee_base::math::{transform::RotationOrder, types::GeTransformation};
@@ -473,11 +498,14 @@ pub(crate) mod game {
         }
         fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
             let owner = self.records.owner;
-            let target = self.attack_unit_target(attack);
-            let tile = rec::with_unit_in(owner, target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
-            if !crate::units::eu_body::game::run_can_gather_in(owner, (created, target), tile, (false, true)) {
-                return None;
-            }
+            let target = self.map_records(|world| {
+                let crate::world::GoalKind::AttackUnit(order) = world.goals().kind_state(attack)? else { return None };
+                let target = order.target;
+                let record = rec::unit_in(world, target)?;
+                let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
+                crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;
+                Some(target)
+            })?;
             let gather = crate::units::goal_calls::gather_in(owner, true, target, 0);
             goal_obj::delete_goal_in(owner, attack);
             Some(gather)
@@ -492,12 +520,11 @@ pub(crate) mod game {
                 });
             crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
         }
-        fn can_board(&mut self, unit: u64, made: u64, product: &crate::units::uc_create::ClassProfile) -> Option<bool> {
-            self.records.owner.inspect(|world| {
-                let boarding = Boarding::read(world, unit, made)?;
-                Some(boarding.fits(product.weight, |control| {
-                    control.map_or(0, |id| atc::airport_room(world, id, crate::units::host_fwd::p(unit)))
-                }))
+        fn production_route(&mut self, unit: u64, made: u64, budget: (i32, i32)) -> Option<ProductionRoute> {
+            self.map_records(|world| {
+                ProductionRoute::read(world, unit, made, budget, |control| {
+                    control.map_or(0, |id| crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(unit)))
+                })
             })
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {
@@ -510,7 +537,13 @@ pub(crate) mod game {
             );
         }
         fn create_carrier_aircraft(&mut self, carrier: u64) {
-            crate::units::uca_air::carrier_aircraft(self, carrier, -1);
+            let plan = self.map_records(|world| {
+                let (_, class) = rec::unit_and_class_in(world, carrier)?;
+                class?.fields.mIsParatrooperBomber.then(|| crate::units::uca_air::CarrierLoad::read(world, carrier, -1))
+            });
+            if let Some(plan) = plan {
+                crate::units::uca_air::carrier_aircraft(self, carrier, plan);
+            }
         }
         fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
             let (from, capture) = crate::units::uu_cases::read_records_in(self.records.owner, |view| {

@@ -571,7 +571,6 @@ impl<'a> ScenarioLists<'a> {
 }
 
 /// Finish reading before dispatching effects or calling the game.
-#[cfg(not(test))]
 pub fn current_lists_in<R>(world: &crate::World, read: impl FnOnce(ScenarioLists<'_>) -> R) -> R {
     read(ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world)))
 }

@@ -2,18 +2,8 @@
 //! classes and upgrades, including staged players during a reload.
 
 /// `mUnitClassUpgrades[i]`, or zero for a missing slot.
-pub fn at(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, i: usize) -> u64 {
-    owner
-        .inspect(|w| {
-            crate::units::player::with_player_in(w, player, |p| p.objects.upgrades.get(i).copied().unwrap_or(0))
-        })
-        .unwrap_or(0)
-}
-
-/// The player's upgrade of unit class `class` (`GetUpgrade`; 0 past the vector or for none): EETechTree.cpp's
-/// `TkUpgrade`.
-pub fn upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: i64) -> u64 {
-    usize::try_from(class).map_or(0, |c| at(owner, player, c))
+pub fn at(world: &crate::World, player: u64, i: usize) -> u64 {
+    world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(i)).copied().unwrap_or(0)
 }
 
 /// A save can refer to a hole in the class table. Bounds alone gate the
@@ -59,24 +49,11 @@ pub struct ResearchClass {
     pub upgrade: u64,
 }
 
-struct NextResearch(usize);
-impl PlayerQuery for NextResearch {
-    type Output = Option<ResearchClass>;
-
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let table = world.unit_classes();
-        let (index, class) = (self.0..table.len()).find_map(|i| Some((i, table.handle_at(i)?)))?;
-        let upgrade = world.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().unwrap_or(0);
-        Some(ResearchClass { index, class, upgrade })
-    }
-}
-
-pub fn next_research_class(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    start: usize,
-) -> Option<ResearchClass> {
-    owner.inspect(|w| NextResearch(start).read(w, player))
+pub fn next_research_class(world: &crate::World, player: u64, start: usize) -> Option<ResearchClass> {
+    let table = world.unit_classes();
+    let (index, class) = (start..table.len()).find_map(|i| Some((i, table.handle_at(i)?)))?;
+    let upgrade = at(world, player, index);
+    Some(ResearchClass { index, class, upgrade })
 }
 
 /// Resume a player's upgrade walk after a health change. Player slots and
@@ -102,22 +79,11 @@ impl NextUpgrade {
     }
 }
 
-impl PlayerQuery for NextUpgrade {
-    type Output = Option<HealthUpgrade>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let (index, upgrade, class) = self.find(world, player)?;
-        let unit_type = class.map_or(0, |id| u32::from(id.raw()));
-        let factor = super::player_civ::variant_factor(world, unit_type);
-        Some(HealthUpgrade { index, upgrade, unit_type, factor })
-    }
-}
-
-pub fn next_upgrade(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    start: usize,
-) -> Option<HealthUpgrade> {
-    owner.inspect(|w| NextUpgrade(start).read(w, player))
+pub fn next_upgrade(world: &crate::World, player: u64, start: usize) -> Option<HealthUpgrade> {
+    let (index, upgrade, class) = NextUpgrade(start).find(world, player)?;
+    let unit_type = class.map_or(0, |id| u32::from(id.raw()));
+    let factor = super::player_civ::variant_factor(world, unit_type);
+    Some(HealthUpgrade { index, upgrade, unit_type, factor })
 }
 
 /// Keep only identifiers across a loader callback. The unit type for
@@ -290,19 +256,22 @@ impl Improvement {
     }
 }
 
-pub(crate) struct Production {
-    pub source: u64,
-    pub made: usize,
+/// The selected producer may have changed during the free-unit draw.
+/// Copy both classes and the current complex link from its live generation.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Production {
+    pub producer_class: u64,
+    pub producer: u64,
+    pub product_class: u64,
 }
-impl PlayerQuery for Production {
-    type Output = Option<(u64, u64, u64)>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        let unit = super::rec::unit_in(w, self.source)?;
-        Some((
-            w.class(unit.unit.mUnitClass?)?.as_handle(),
-            w.units().handle_of_opt(unit.unit.mComplexUnit),
-            w.unit_classes().handle_at(self.made).unwrap_or(0),
-        ))
+impl super::unit_queries::Target<'_> {
+    pub(super) fn production(&self, made: usize) -> Option<Production> {
+        let unit = self.unit()?;
+        Some(Production {
+            producer_class: self.world.class(unit.unit.mUnitClass?)?.as_handle(),
+            producer: self.world.units().handle_of_opt(unit.unit.mComplexUnit),
+            product_class: self.world.unit_classes().handle_at(made).unwrap_or(0),
+        })
     }
 }
 

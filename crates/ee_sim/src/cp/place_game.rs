@@ -32,7 +32,7 @@ impl Selection for AreaSite {
     }
 }
 
-/// What the C++ hands every call: the computer player and its placement.
+/// Player identity and capture session. The live placement belongs to the world.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
     pub(crate) publication: crate::world::view::WorldPublication,
@@ -41,8 +41,6 @@ pub struct EeCpPlaceCtx {
     pub player: u64,
     /// `mPlayerID`
     pub player_id: u32,
-    /// owned placement object (`None`: no placement)
-    pub placement: Option<std::sync::Arc<super::placement::EeCpPlacementObj>>,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
 }
@@ -84,21 +82,6 @@ impl EeCpPlaceCtx {
     pub(crate) fn center_handles_in(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u64> {
         self.read_fields_in(owner, |r| r.lists().handles().collect())
     }
-    /// Reads or writes the placement's town centre tile (`None` when the player has no placement).
-    pub(crate) fn town_tile(&self) -> Option<Tile> {
-        self.town_access(None)
-    }
-    pub(crate) fn town_access(&self, set: Option<(usize, i32)>) -> Option<Tile> {
-        let p = self.placement.as_ref()?;
-        if let Some((k, v)) = set {
-            p.town[k].store(v, std::sync::atomic::Ordering::Relaxed);
-        }
-        Some(p.town_tile())
-    }
-    pub(crate) fn set_town_tile(&self, t: Tile) {
-        self.town_access(Some((0, t[0])));
-        self.town_access(Some((1, t[1])));
-    }
 }
 
 use super::{place_world as pw, player_world as players, Owner};
@@ -139,14 +122,6 @@ impl<'a> Game<'a> {
     ) -> Option<R> {
         self.select(super::LiveUnit(key.into()), read)
     }
-    fn town_slot(&self, set: Option<Tile>) -> Tile {
-        if let Some(t) = set {
-            self.ctx().set_town_tile(t);
-            t
-        } else {
-            self.ctx().town_tile().expect("ee_sim::cp: placement town tile")
-        }
-    }
     fn capture(&self) -> bool {
         self.ctx().capture
     }
@@ -172,10 +147,9 @@ impl PlaceHost for Game<'_> {
         self.ctx().read_fields_in(self.owner, |r| r.mTowerSpacing)
     }
     fn town(&mut self) -> Tile {
-        self.town_slot(None)
-    }
-    fn set_town(&mut self, t: Tile) {
-        self.town_slot(Some(t));
+        self.select(Owner::Player(self.ctx.player), |_, p| p.computer()?.objects.placement.as_ref().map(|p| p.town))
+            .flatten()
+            .expect("ee_sim::cp: placement town tile")
     }
     fn range(&mut self, class: i32) -> f32 {
         self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| u.fields.mRange).unwrap_or_default()
@@ -720,40 +694,15 @@ fn game_in<'a>(owner: &'a dyn crate::world::game_hooks::GameWorld, ctx: &'a EeCp
     Game { owner, ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
-/// Runs `f` with the host over `ctx` and its placement state (None when absent).
-fn with_state_in<R>(
+/// Build replacement site lists without retaining a player borrow during
+/// ring capture. Install both lists together after the final callback.
+pub(super) fn restored_sites(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
-    f: impl FnOnce(&mut Game<'_>, Option<&mut EeCpPlacement>) -> R,
-) -> R {
-    let mut h = game_in(owner, ctx);
-    let mut guard = ctx.placement.as_ref().map(|p| p.rust.lock().unwrap_or_else(|e| e.into_inner()));
-    f(&mut h, guard.as_deref_mut())
-}
-
-// ---- EECPPlacement's members
-
-pub(super) fn unit_added_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, unit: u64) {
-    with_state_in(owner, ctx, |h, s| {
-        if let Some(s) = s {
-            pl::unit_added(h, s, unit);
-        }
-    });
-}
-
-pub(super) fn placement_reset_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
-    with_state_in(owner, ctx, |h, s| {
-        if let Some(s) = s {
-            pl::reset(h, s);
-        }
-    });
-}
-
-pub(super) fn placement_restore_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) -> i32 {
-    with_state_in(owner, ctx, |h, s| match s {
-        Some(s) => pl::restore(h, s),
-        None => 0,
-    })
+) -> (i32, EeCpPlacement) {
+    let mut sites = EeCpPlacement::default();
+    let result = pl::restore(&mut game_in(owner, ctx), &mut sites);
+    (result, sites)
 }
 
 pub(super) fn count_own_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
@@ -765,6 +714,7 @@ pub(super) fn count_own_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx:
 pub fn next_place_search(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
+    placement: Option<&pl::EeCpPlacementObj>,
     class: i32,
     mode: pl::PlacementMode,
     x: i32,
@@ -774,9 +724,17 @@ pub fn next_place_search(
     ids: &[i64],
     site: i32,
 ) -> EeCpPlaceResult {
-    with_state_in(owner, ctx, |h, s| {
-        pl::next_place_search(h, s.as_deref(), class, mode, [x, y], first, last, ids, site)
-    })
+    pl::next_place_search(
+        &mut game_in(owner, ctx),
+        placement.map(|p| &p.rust),
+        class,
+        mode,
+        [x, y],
+        first,
+        last,
+        ids,
+        site,
+    )
 }
 
 /// `EECPGateClass`
@@ -821,8 +779,9 @@ pub(super) fn centers_restore_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
     version: (u32, u32),
+    centers: &[u64],
 ) -> i32 {
-    lists::restore_all(&mut game_in(owner, ctx), &ctx.center_handles_in(owner), version.0, version.1)
+    lists::restore_all(&mut game_in(owner, ctx), centers, version.0, version.1)
 }
 
 pub(super) fn center_load_in(

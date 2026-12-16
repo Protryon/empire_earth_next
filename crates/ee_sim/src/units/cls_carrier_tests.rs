@@ -53,14 +53,19 @@ impl CarrierHost for Mock {
             0
         }
     }
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        self.u(unit).waypoints.first().copied()
-    }
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
         (self.unit_tile(home), self.circle_random.clone())
     }
-    fn height_at(&mut self, _class: u64, _unit: u64, p: Ge3DPoint) -> f32 {
-        p.z + 1.0
+    fn finish_holding(&mut self, _class: u64, unit: u64) {
+        let waypoint = self.u(unit).waypoints.first().copied();
+        with_cx_mut(self, unit, |cx| {
+            cx.mIsCommandable = false;
+            if let Some(p) = waypoint {
+                if cx.mHeight != p.z + 1. {
+                    cx.mHeight = p.z + 1.;
+                }
+            }
+        });
     }
     fn circling_map(&mut self, unit: u64) -> CircleInput {
         let turn_rates = self.space.then(|| {

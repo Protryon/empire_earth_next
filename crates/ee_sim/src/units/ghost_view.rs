@@ -114,7 +114,8 @@ mod live {
             self.preview.set_visible(on);
         }
         fn clear(&mut self) {
-            ghosts::clear(self.owner);
+            // Creation holds the preview section across clearing and publication.
+            ghosts::clear_locked(self.owner);
         }
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
             crate::units::ghost_more::construct(self.owner, class, player, no_media)
@@ -141,13 +142,15 @@ mod live {
         }
         fn space_yaw(&self, tile: [i32; 2]) -> f32 {
             let [x, y] = tile;
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Dock(self.owner), x, y)
+            crate::units::uu_cases::read_records_in(self.owner, |v| uu_cloak::space_dock_yaw(&mut v.0, x, y))
         }
         fn facing(&self, [x, y]: [i32; 2], airport: bool) -> usize {
-            (if airport {
-                ucn_noted::facing_quarter(self.owner, x, y)
-            } else {
-                ucn_noted::dock_facing(self.owner, x, y)
+            crate::units::uu_cases::read_records_in(self.owner, |v| {
+                if airport {
+                    ucn_noted::facing_quarter_in(v.0, x, y)
+                } else {
+                    ucn_noted::dock_facing_in(v.0, x, y)
+                }
             }) as usize
         }
         fn in_view(&self) -> bool {

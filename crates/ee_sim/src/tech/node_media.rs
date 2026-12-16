@@ -57,7 +57,7 @@ impl NodeMedia {
 
     /// Publish one callback group. The class and buttons use the same saved
     /// class ID. Each later effect is read after the prior output was delivered.
-    fn publish_next(&mut self, world: &mut crate::World, player: usize, load: bool) -> bool {
+    pub(super) fn publish_next(&mut self, world: &mut crate::World, player: usize, load: bool) -> bool {
         if let Some(class) = self.class.take() {
             world.tech_media(player, Media::Class, class, load);
             world.tech_media(player, Media::ClassButtons, class, load);
@@ -84,7 +84,7 @@ impl NodeMedia {
     }
 
     pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
-        while owner.update(|world| self.publish_next(world, player, load)) {}
+        while super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {}
         #[cfg(not(test))]
         crate::units::player_kind::epoch_media(owner, player as u64, self.id, load);
         #[cfg(test)]

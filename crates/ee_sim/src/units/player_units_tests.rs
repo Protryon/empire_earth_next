@@ -1263,13 +1263,14 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
         let w = owner.0.lock().unwrap();
         [capitol, settlement, center].map(|node| w.tech().fields(node).mIsAllowed)
     };
-    CapitolChange::Placed.account(&owner, player, unit);
+    assert_eq!(RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit), None);
     assert_eq!(flags(), [false, true, false]);
     owner.0.lock().unwrap().tech_mut().fields_mut(settlement).mIsAllowed = false;
-    CapitolChange::Placed.account(&owner, player, unit);
-    CapitolChange::Taken.account(&owner, player, unit);
+    assert_eq!(RosterEdit::Account(CapitolChange::Placed).run(&owner, player, unit), None);
+    assert_eq!(RosterEdit::Remove(Removal::Counts).run(&owner, player, unit), None);
+    assert_eq!(owner.0.lock().unwrap().player_by_handle(player).unwrap().saved.mNumCapitols, 1);
     assert_eq!(flags(), [false, false, false]);
-    CapitolChange::Taken.account(&owner, player, unit);
+    assert_eq!(RosterEdit::Account(CapitolChange::Taken).run(&owner, player, unit), None);
     assert_eq!(flags(), [true, false, false]);
 }
 

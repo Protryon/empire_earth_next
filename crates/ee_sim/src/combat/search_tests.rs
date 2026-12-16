@@ -74,6 +74,21 @@ impl World {
     }
 }
 
+impl crate::combat::pursuer::Pursuit for World {
+    fn links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2] {
+        self.list_links(unit)
+    }
+    fn head(&mut self, unit: EeCombatHandle) -> bool {
+        self.dummy_head(unit)
+    }
+    fn pursuing_tile(&mut self, unit: EeCombatHandle) -> Option<(i32, i32)> {
+        self.check("pursues", unit).then(|| self.unit(unit).footprint)
+    }
+    fn distance(&mut self, unit: EeCombatHandle, distance: i32) {
+        self.trace(unit, distance, 0);
+    }
+}
+
 impl SearchHost for World {
     fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
         (left.div_euclid(4), top.div_euclid(4), right.div_euclid(4), bottom.div_euclid(4))
@@ -140,9 +155,6 @@ impl SearchHost for World {
         let nature = enemy && self.check("nature", t);
         TargetCheck { kind_six, enemy, nature }
     }
-    fn pursues(&mut self, t: u64) -> bool {
-        self.check("pursues", t)
-    }
     fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget {
         self.unit(unit).target
     }
@@ -164,9 +176,6 @@ impl SearchHost for World {
     }
     fn ignore(&mut self, unit: EeCombatHandle) {
         self.log.push(format!("ignore {unit}"));
-    }
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
-        self.unit(unit).footprint
     }
     fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32) {
         self.traces.push((unit, code, score));

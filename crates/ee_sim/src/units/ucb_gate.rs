@@ -50,8 +50,25 @@ impl WallFacing {
     }
 }
 
-pub trait GateConstruction: GateHost {
+/// A gate survey uses one borrowed map and unit table. Construction can
+/// invoke replacement callbacks only after this read has ended.
+pub(super) trait GateSite {
+    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
     fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
+    fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
+    fn wall_type(&mut self, unit: u64) -> Option<u32>;
+    fn all_built_alive(&mut self, units: &[u64]) -> bool;
+}
+
+fn walls_on_site(h: &mut impl GateSite, tile: [i32; 2], direction: i32) -> Vec<(u64, u32)> {
+    let tiles = h.gate_tiles(tile, direction);
+    let mut candidates = Vec::new();
+    h.on_tiles(&tiles, None, &mut candidates);
+    candidates.into_iter().filter_map(|u| h.wall_type(u).map(|kind| (u, kind))).collect()
+}
+
+pub trait GateConstruction: GateHost {
+    fn walls(&mut self, tile: [i32; 2], direction: i32) -> Vec<(u64, u32)>;
     fn player_walls(&mut self, kind: i32, player: u64) -> Vec<u64>;
     fn created(&mut self, class: u64, unit: u64);
     fn close_head(&mut self, class: u64, unit: u64);
@@ -59,13 +76,11 @@ pub trait GateConstruction: GateHost {
     fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2];
     fn place_post(&mut self, piece: u64, point: [f32; 3]);
     fn set_health(&mut self, piece: u64, health: f32);
-    fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
     fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
 }
 
 pub trait GateHost {
     fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan;
-    fn wall_type(&mut self, unit: u64) -> Option<u32>;
     fn wall_replacement(&mut self, unit: u64, plan: GatePlan) -> (f32, u32);
     fn rotate(&mut self, piece: u64, direction: i32, index: i32);
     fn link_parts(&mut self, a: u64, b: u64);
@@ -80,7 +95,6 @@ pub trait GateHost {
         index: i32,
     ) -> Option<(u64, u32)>;
     fn start_door(&mut self, piece: u64, gate: u64);
-    fn all_built_alive(&mut self, units: &[u64]) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
     fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
@@ -101,7 +115,6 @@ pub trait GateHost {
     #[cfg(test)]
     fn waypoint(&mut self, unit: u64) -> [f32; 3];
 
-    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
     fn nearest_target(&mut self, unit: u64) -> u64;
 }
 
@@ -128,10 +141,7 @@ fn build_gate<H: GateConstruction + ?Sized>(
 ) -> Option<(GatePlan, u64)> {
     let plan = h.owner_class(player, technology);
     let mut health = 1.0f32;
-    let tiles = h.gate_tiles(tile, direction);
-    let mut candidates = Vec::new();
-    h.on_tiles(&tiles, None, &mut candidates);
-    let walls: Vec<_> = candidates.into_iter().filter_map(|u| h.wall_type(u).map(|kind| (u, kind))).collect();
+    let walls = h.walls(tile, direction);
     let &(_, kind) = walls.first()?;
     if !h.fits(tile, direction, kind as u32, &mut Vec::new()) {
         return None;
@@ -217,7 +227,7 @@ fn gate_replaced<H: GateHost + ?Sized>(
 
 /// `EEDoesWallGateFit(tile, direction, unit type, out)`: five built, living walls of the type on level tiles across
 /// the tile (else `out` emptied).
-pub fn wall_gate_fit<H: GateConstruction + ?Sized>(
+pub(super) fn wall_gate_fit<H: GateSite + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     direction: i32,
@@ -442,23 +452,36 @@ pub mod game {
 
     /// The nested fit body has its own tile lists. Only the selected walls
     /// cross the call boundary, including any incoming contents for tracing.
-    pub(crate) fn fit(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        tile: [i32; 2],
-        direction: i32,
-        kind: u32,
-        walls: &mut Vec<u64>,
-    ) -> bool {
-        wall_gate_fit(&mut OwnedGate(owner), tile, direction, kind as i32, walls)
-    }
-
-    impl GateConstruction for OwnedGate<'_> {
+    impl GateSite for crate::units::uu_cases::View<'_> {
+        fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+            let mut tiles = Vec::new();
+            ucn_noted::wall_gate_tiles_into(self.0, x, y, direction, &mut tiles);
+            tiles
+        }
         fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
             if let Some(kind) = kind {
-                crate::units::uu_ffi::units_of_type_on_tiles_in(self.0, tiles, kind, units);
+                uu_ffi::units_of_type_on_tiles_in(self, tiles, kind, units);
             } else {
-                crate::units::uu_ffi::units_on_in(self.0, tiles, units);
+                uu_ffi::units_on_tiles(self, tiles, units);
             }
+        }
+        fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
+            ucn_noted::tiles_level_in(self.0, tiles)
+        }
+        fn wall_type(&mut self, unit: u64) -> Option<u32> {
+            let class = crate::world::UnitView::from_world_handle(self.0, unit)?.class_in(self.0)?;
+            class.wall().then(|| class.unit_type() as u32)
+        }
+        fn all_built_alive(&mut self, units: &[u64]) -> bool {
+            units.iter().all(|&unit| {
+                crate::world::UnitView::from_world_handle(self.0, unit)
+                    .is_some_and(|u| u.complex_unit_in(self.0).is_some_and(|c| c.is_built()) && u.hit_points() > 0)
+            })
+        }
+    }
+    impl GateConstruction for OwnedGate<'_> {
+        fn walls(&mut self, tile: [i32; 2], direction: i32) -> Vec<(u64, u32)> {
+            crate::units::uu_cases::read_records_in(self.0, |reader| walls_on_site(reader, tile, direction))
         }
         fn player_walls(&mut self, kind: i32, player: u64) -> Vec<u64> {
             let mut out = Vec::new();
@@ -492,9 +515,6 @@ pub mod game {
                 eu_body::game::set_hit_points_in(self.0, piece, hp);
             }
         }
-        fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
-            crate::units::ucn_noted::tiles_level(self.0, tiles)
-        }
         fn fits(&mut self, [x, y]: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
             crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(self.0, x, y, direction, kind, units)
         }
@@ -503,13 +523,6 @@ pub mod game {
     impl GateHost for OwnedGate<'_> {
         fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan {
             tech_cases::gate_plan(self.0, index, technology)
-        }
-        fn wall_type(&mut self, unit: u64) -> Option<u32> {
-            self.inspect_unit(unit, |w, u| {
-                let class = u.class_in(w)?;
-                class.wall().then(|| class.unit_type() as u32)
-            })
-            .flatten()
         }
         fn wall_replacement(&mut self, unit: u64, plan: GatePlan) -> (f32, u32) {
             self.inspect_world(|world| {
@@ -583,16 +596,6 @@ pub mod game {
             });
             cu_body::start_action(&mut Game::for_owner(self.0), complex, i64::from(action as i32));
         }
-        fn all_built_alive(&mut self, units: &[u64]) -> bool {
-            units.is_empty()
-                || self.inspect_world(|world| {
-                    units.iter().all(|&unit| {
-                        crate::world::UnitView::from_world_handle(world, unit).is_some_and(|u| {
-                            u.complex_unit_in(world).is_some_and(|c| c.is_built()) && u.hit_points() > 0
-                        })
-                    })
-                })
-        }
         fn tile(&mut self, unit: u64) -> [i32; 2] {
             self.inspect_unit(unit, |_, u| {
                 let (x, y) = u.tile_xy();
@@ -620,11 +623,6 @@ pub mod game {
         }
         fn is_head(&mut self, unit: u64) -> bool {
             self.inspect_unit(unit, |_, u| u.previous_part_handle() == 0 && u.next_part_handle() != 0).unwrap_or(false)
-        }
-        fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
-            let mut out = Vec::new();
-            self.inspect_world(|world| crate::units::ucn_noted::wall_gate_tiles_into(world, x, y, direction, &mut out));
-            out
         }
         fn nearest_target(&mut self, unit: u64) -> u64 {
             self.inspect_world(|world| {

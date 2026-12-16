@@ -42,34 +42,111 @@ pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Opti
 
 /// A staged player can have a different unit for a saved ID than the global
 /// command registry. Resolve its bucket and the complex part in the same arena.
-#[cfg(not(test))]
 pub(super) enum ScenarioUnit {
     Handle(u64),
     PlayerBucket(u32),
 }
 
-#[cfg(not(test))]
 impl From<u64> for ScenarioUnit {
     fn from(handle: u64) -> Self {
         Self::Handle(handle)
     }
 }
 
-#[cfg(not(test))]
 impl ScenarioUnit {
     pub(super) fn complex_in(self, world: &crate::World) -> Option<(u64, crate::ids::UnitId)> {
-        let handle = match self {
+        let handle = self.handle(world);
+        complex_of_id_in(world, unit_id_in(world, handle)?)
+    }
+
+    fn handle(self, world: &crate::World) -> u64 {
+        match self {
             Self::Handle(handle) => handle,
             Self::PlayerBucket(id) => crate::units::uu_cases::world_unit_in(world, id),
-        };
-        complex_of_id_in(world, unit_id_in(world, handle)?)
+        }
     }
 }
 
-/// Resolve the published slot first, then validate its handle in this world's player arena.
-#[cfg(not(test))]
-fn published_player_in(world: &crate::World, index: i64) -> Option<u64> {
-    Some(WorldView::from_world(world)?.player(usize::try_from(index).ok()?)?.handle())
+/// A scenario mutation can update only the records for its operation.
+/// The calling phase releases this borrow before invoking game services.
+pub(super) struct ScenarioEdit<'a, 'view> {
+    world: &'a mut crate::World,
+    view: Option<WorldView<'view>>,
+}
+
+impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
+        super::event::EventMutation::new(self.world)
+    }
+
+    pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
+        Self { world, view }
+    }
+
+    /// Effects target the manager currently installed in the World. It can
+    /// differ from the manager of the round that initiated this operation.
+    pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
+        let id = super::entry::current_manager_in(self.world)?;
+        Some((self.world.scenario_mut(), id))
+    }
+
+    pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
+        let id = super::area::area_id(self.world, index)?;
+        Some(super::area::AreaCache::new(self.world, self.view, id))
+    }
+
+    pub(super) fn group_member(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        members: &super::group_orders::Members<'_>,
+        index: usize,
+    ) -> Option<u64> {
+        members.next_member(self.world, state, index)
+    }
+
+    pub(super) fn patrol(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        phase: super::group_orders::PatrolPhase,
+        destination: [f32; 2],
+    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+        phase.advance(self.world, state, destination)
+    }
+
+    pub(super) fn transition(self, manager: crate::ids::ScenarioManagerId) -> super::cinematic::Transition<'a, 'view> {
+        super::cinematic::Transition::new(self.world, manager, self.view)
+    }
+
+    pub(super) fn document<'d>(
+        &'d mut self,
+        manager: crate::ids::ScenarioManagerId,
+        file: &'d mut ee_base::fs::spec::EeFsSpec,
+        message: Option<Vec<u8>>,
+    ) -> super::text_file::Document<'d> {
+        super::text_file::Document::resume(self.world, self.view, manager, file, message)
+    }
+
+    pub(super) fn object(
+        self,
+        id: crate::ids::ScenarioElementId,
+        edit: super::objeval::ObjectEdit<'_>,
+        shuffled: Option<Vec<u32>>,
+    ) {
+        edit.apply(self.world, self.view, id, shuffled);
+    }
+
+    /// Resolve a staged player through the published slot before validating
+    /// its handle in the installed player arena.
+    fn player(self, index: i64) -> Option<&'a mut crate::world::Player> {
+        let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
+        let id = self.world.player_id_of_addr(handle as usize)?;
+        self.world.player_mut(id)
+    }
+
+    fn unit<E: UnitMutation>(self, source: ScenarioUnit, edit: E) -> E::Output {
+        let part = source.handle(self.world);
+        edit.apply(self.world, part)
+    }
 }
 
 /// Write a view's `Record` in place on the simulation thread, returning the written value.
@@ -152,7 +229,7 @@ fn player_index(w: &WorldView, player: u64) -> i32 {
     result
 }
 
-fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
+pub(super) fn effect_unit_in(world: &crate::World, view: &WorldView, handle: u64) -> Option<EffectUnit> {
     let u = UnitView::from_world_handle(world, handle)?;
     let complex = u.complex_unit_in(world);
     let class = u.class_in(world);
@@ -204,6 +281,11 @@ pub(super) fn change_state(world: &crate::World, handle: u64) -> Option<ChangeSt
     Some(ChangeState {
         complex: c.is_some(),
         complex_handle: c.map_or(0, |unit| unit.handle()),
+        animation: c.map_or_else(Animation::default, |unit| Animation {
+            complex: unit.handle(),
+            animation: i64::from(unit.complex_fields().mAnimation),
+            frame: unit.model_frame_in(world) as i64,
+        }),
         owner: crate::units::rec::player_handle_in(world, u.player_id()),
         population: c.map_or(0, |unit| unit.complex_fields().mGarrisonPopulation as i64),
         hp: u.hit_points() as i32,
@@ -370,7 +452,7 @@ pub(super) fn placement_source(
     }
 }
 
-fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
+pub(super) fn published_manager(view: Option<WorldView<'_>>) -> Option<crate::ids::ScenarioManagerId> {
     crate::ids::ScenarioManagerId::from_raw(view?.fields().get().mScenarioManager as usize as u64)
 }
 
@@ -391,6 +473,19 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), Some(manager))
     }
 
+    pub(super) fn calamities(&self, slot: u32) -> super::calamity_effects::CalamityChoices<'a> {
+        let published = self.view.and_then(|view| view.player(slot as usize)).map(|p| p.handle());
+        super::calamity_effects::CalamityChoices::new(self.world, published, slot)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn human(&self, slot: i32) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        self.view
+            .and_then(|view| view.player(slot as usize))
+            .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
+    }
+
     #[cfg(not(test))]
     pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
         let published = self.view.and_then(|view| view.player(player as usize));
@@ -409,8 +504,166 @@ impl<'a> ScenarioRecords<'a> {
         units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
     }
 
+    /// Resolve the active part and its complex unit without passing the
+    /// arena through to order handlers.
+    pub(super) fn complex(&self, source: impl Into<ScenarioUnit>) -> Option<(u64, &'a crate::world::Unit)> {
+        let (handle, id) = source.into().complex_in(self.world)?;
+        self.world.units().get(id).map(|unit| (handle, unit))
+    }
+
+    pub(super) fn complex_handle(&self, id: u32) -> u64 {
+        self.complex(ScenarioUnit::PlayerBucket(id)).map_or(0, |(handle, _)| handle)
+    }
+
+    /// Decide whether to reuse a load goal against the same generation of
+    /// the container that will receive a replacement.
+    pub(super) fn load_target(&self, source: ScenarioUnit) -> (u64, Option<(u8, crate::ids::GoalId)>) {
+        let Some((handle, unit)) = self.complex(source) else { return (0, None) };
+        let goal = unit.complex.mGoalState.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
+        (handle, goal)
+    }
+
+    pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
+        super::group_orders::GroupSlot::read(self.world, group, index)
+    }
+
+    pub(super) fn member_id(&self, handle: u64) -> u32 {
+        self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
+    }
+
+    /// Saved ids follow the currently published player's bucket, which can
+    /// differ from the retained view while players are being reloaded.
+    pub(super) fn saved(&self, id: u32) -> super::unit_views::SavedUnit<'a> {
+        super::unit_views::SavedUnit::resolve(self.world, id)
+    }
+
+    pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
+        super::area::Geography::new(self.world, self.view)
+    }
+
+    /// Group handles must still be live in the installed arena, even if a
+    /// retained publication has a staged player in the requested slot.
+    fn selection(&self, index: u32) -> Option<[crate::units::player_objects::SelectedGroupHandle; 2]> {
+        let handle = self.view?.player(index as usize)?.handle();
+        let objects = &self.world.player_by_handle(handle)?.objects;
+        Some([objects.mSelectedGroup, objects.mActiveGroup])
+    }
+
+    /// Camera and graphic callbacks receive endpoints from one player roster.
+    pub(super) fn endpoints(&self, ids: [Option<u32>; 2]) -> [u64; 2] {
+        ids.map(|id| id.map_or(0, |id| crate::units::uu_cases::world_unit_in(self.world, id)))
+    }
+
+    /// Dialogue speakers are resolved against the currently installed
+    /// player roster after the object evaluation returns.
+    pub(super) fn dialogue(
+        &self,
+        effect: crate::ids::ScenarioElementId,
+        object: crate::ids::ScenarioElementId,
+    ) -> super::media_effects::DialogueMedia {
+        super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
+    }
+
+    pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
+        super::event::EventTargets::new(self.world)
+    }
+
+    pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
+        super::placement_effects::CreationView::new(self.world)
+    }
+
     pub(super) fn catalog(&self) -> Catalog<'a> {
         Catalog(self.world)
+    }
+}
+
+impl ScenarioEdit<'_, '_> {
+    /// The retained publication selects the recipient. An earlier callback
+    /// may have replaced its tree or upgrade array, so bind on every phase.
+    fn recipient(&self, slot: i32) -> Option<PlayerView<'_>> {
+        self.view?.player(slot as usize)
+    }
+
+    pub(super) fn change_technology(
+        self,
+        slot: i32,
+        source: Option<crate::ids::ScenarioElementId>,
+        phase: super::technology_effects::TechnologyPhase,
+    ) -> Option<(u64, super::technology_effects::TechnologyAction)> {
+        let handle = self.recipient(slot).map_or(0, |p| p.handle());
+        let action = super::technology_effects::advance_technology(self.world, handle, source, phase)?;
+        Some((handle, action))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn change_class(
+        self,
+        slot: i32,
+        ty: Option<u32>,
+        change: super::effect_types::AttributeChange,
+        phase: super::class_effects::Phase,
+        record: Option<&mut super::class_effects::ClassRecord>,
+    ) -> Option<super::class_effects::SightAction> {
+        let player = self.recipient(slot).map(|p| (p.handle(), p.id() as i32));
+        let manager = super::entry::current_manager_in(self.world);
+        phase.advance(self.world, player, manager, ty, change, record)
+    }
+
+    /// A selected unit has its own upgrade. With an empty selection, rename
+    /// the class upgrade of the chosen player instead.
+    pub(super) fn rename(self, effect: crate::ids::ScenarioElementId, target: super::unit_effects::RenameTarget) {
+        use super::unit_effects::RenameTarget;
+        let stats = match target {
+            RenameTarget::LivingUnit(id) => {
+                crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world).and_then(|(_, unit)| {
+                    (unit.unit.mHitPoints > 0).then_some(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+                })
+            }
+            RenameTarget::Class { slot, class } => {
+                let Some(player) = self.recipient(slot) else {
+                    return;
+                };
+                let Ok(index) = u16::try_from(class) else {
+                    return;
+                };
+                let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
+                    return;
+                };
+                self.world
+                    .player_by_handle(player.handle())
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied())
+            }
+        };
+        let Some(stats) = stats else {
+            return;
+        };
+        let Some(name) = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
+        else {
+            return;
+        };
+        if let Some(upgrade) = self.world.upgrade_mut(stats) {
+            upgrade.name_mut().assign(&name);
+        }
+    }
+
+    pub(super) fn cast(
+        self,
+        state: &super::run_state::EeScenarioRunState,
+        kind: super::calamity_effects::CalamityIndex,
+        request: super::calamity_effects::ImmediateCast,
+    ) -> bool {
+        super::calamity_effects::try_cast_in(self.world, state, kind, request)
+    }
+
+    pub(super) fn cast_member(
+        self,
+        state: &super::run_state::EeScenarioRunState,
+        kind: super::calamity_effects::CalamityIndex,
+        object: u32,
+        index: usize,
+        mode: super::calamity_effects::MemberTarget,
+    ) -> bool {
+        super::calamity_effects::cast_member(self.world, state, kind, object, index, mode)
     }
 }
 
@@ -545,11 +798,14 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
     }
 }
 impl<'w> ScenarioContext<'w> {
+    pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R) -> R {
+        self.owner().update(|world| apply(ScenarioEdit::new(world, self.view)))
+    }
+
     #[cfg(not(test))]
     pub(super) fn update_player(self, index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-        self.owner().update(|world| {
-            let id = published_player_in(world, index).and_then(|handle| world.player_id_of_addr(handle as usize));
-            if let Some(player) = id.and_then(|id| world.player_mut(id)) {
+        self.edit(|edit| {
+            if let Some(player) = edit.player(index) {
                 update(player);
             }
         });
@@ -563,14 +819,6 @@ impl<'w> ScenarioContext<'w> {
                 f(&mut cp.fields);
             }
         });
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn effect_unit(self, id: u32) -> Option<EffectUnit> {
-        self.saved_unit(id as i32, |world, handle| {
-            let view = WorldView::from_world(world)?;
-            effect_unit_in(world, &view, handle)
-        })
     }
 
     #[cfg(not(test))]
@@ -603,48 +851,13 @@ impl<'w> ScenarioContext<'w> {
         super::store::current_lists(self.owner(), read)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn saved_unit<R>(self, id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-        self.owner().inspect(|world| {
-            let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
-            inspect(world, handle)
-        })
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn complex<R>(
-        self,
-        source: impl Into<ScenarioUnit>,
-        inspect: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R,
-    ) -> Option<R> {
-        self.owner().inspect(|world| {
-            let (handle, id) = source.into().complex_in(world)?;
-            world.units().get(id).map(|unit| inspect(world, handle, unit))
-        })
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn edit_complex(
-        self,
-        source: impl Into<ScenarioUnit>,
-        edit: impl FnOnce(&mut crate::world::unit::Unit),
-    ) {
-        self.owner().update(|world| {
-            let Some((_, id)) = source.into().complex_in(world) else { return };
-            if let Some(unit) = world.units_mut().get_mut(id) {
-                edit(unit);
-            }
-        });
+    pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
+        self.edit(|phase| phase.unit(source.into(), edit))
     }
 
     #[cfg(not(test))]
     pub(super) fn complex_unit(self, id: u32) -> u64 {
-        self.complex(ScenarioUnit::PlayerBucket(id), |_, handle, _| handle).unwrap_or_default()
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn tile<R>(self, x: i32, y: i32, inspect: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-        self.owner().inspect(|world| world.map()?.tile(x.into(), y.into()).map(inspect))
+        self.records(|records| records.complex_handle(id))
     }
 
     pub(super) fn for_object(self) -> Self {
@@ -974,12 +1187,7 @@ pub(super) fn set_in_cinematic(view: WorldView<'_>, enabled: bool) {
 }
 #[cfg(not(test))]
 pub(super) fn copy_selection(scene: ScenarioContext<'_>, index: u32) {
-    let groups = scene.owner().inspect(|world| {
-        let handle = scene.player(index as usize)?;
-        let o = &world.player_by_handle(handle)?.objects;
-        Some((o.mSelectedGroup, o.mActiveGroup))
-    });
-    if let Some((selected, active)) = groups {
+    if let Some([selected, active]) = scene.records(|records| records.selection(index)) {
         crate::units::group_obj::copy_selection(
             &mut crate::units::group_host::GameGroups::for_owner(scene.owner()),
             selected.cast(),

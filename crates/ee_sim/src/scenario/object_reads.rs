@@ -14,7 +14,7 @@ pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
-fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
+pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
     let Some(p) = world.player_by_handle(player) else {
         return false;
     };
@@ -40,12 +40,14 @@ pub(super) fn compose(scene: super::world_views::ScenarioContext<'_>, op: Scenar
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
+            i64::from(scene.records(|records| records.saved(unit as u32).selected_by(player)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
             area_result(entry::area_contains_unit(scene, index as u32, unit))
         }
-        ScenarioRead::MapTileDry(x, y) => i64::from(dry_tile(scene.tile(x, y, crate::world::Tile::terrain_type))),
+        ScenarioRead::MapTileDry(x, y) => scene.records(|records| {
+            i64::from(dry_tile(records.geography().tile(x, y).map(crate::world::Tile::terrain_type)))
+        }),
         _ => return None,
     })
 }

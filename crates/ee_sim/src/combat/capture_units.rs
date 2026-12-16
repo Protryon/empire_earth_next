@@ -95,8 +95,8 @@ pub fn action_words(func: u32, u: &UnitFacts, target: Option<&UnitFacts>, before
 
 /// Resolve the impact, current goal and owner in one post-query snapshot.
 /// The goal state (not the active goal used by CBSO) determines the target.
-fn impact_words(w: &crate::World, unit: u64, found: u64) -> [u32; 7] {
-    let source = w.units().get_by_handle(unit);
+fn impact_words(w: &crate::World, unit: Option<crate::ids::UnitId>, found: u64) -> [u32; 7] {
+    let source = unit.and_then(|id| w.units().get(id));
     let target = source
         .and_then(|u| u.complex.mGoalState)
         .and_then(|id| w.goals().get(id))
@@ -244,11 +244,8 @@ pub(crate) mod game {
         f
     }
 
-    pub(crate) fn capture_impact(world: &crate::World, unit: u64, found: u64) {
-        let recording = &world.shared.recording;
-        if recording.active() {
-            recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&impact_words(world, unit, found)));
-        }
+    pub(crate) fn capture_impact(world: &crate::World, unit: Option<crate::ids::UnitId>, found: u64) {
+        world.shared.recording.fold_combat(EE_COMBAT_FOLD_HOST_READS, &bytes(&impact_words(world, unit, found)));
     }
 
     #[derive(Clone, Copy)]
@@ -263,12 +260,11 @@ pub(crate) mod game {
         recording: &crate::app::capture::Recording,
         shot: ShotCapture,
     ) {
-        let facts = |w: &crate::World| {
-            let view = UnitView::from_world_handle(w, shot.unit)?;
-            Some(facts_in(w, &view))
-        };
-        let u = world_owner.inspect(facts);
-        if let Some(u) = u {
+        let facts = crate::units::rec::with_world_unit_in(world_owner, shot.unit, |world, id, _| {
+            let view = UnitView::from_world_id(world, id).expect("resolved shot");
+            facts_in(world, &view)
+        });
+        if let Some(u) = facts {
             recording.fold_combat(EE_COMBAT_FOLD_SHOTS, &bytes(&shot_words(shot.func, &u, shot.before)));
         }
     }
@@ -418,11 +414,11 @@ mod tests {
             u.rts.mUnitID = id;
             w.units_mut().insert(u, false)
         };
-        let (source, shot) = add(11);
+        let (source, _) = add(11);
         let (owner, _) = add(12);
         let (_, target) = add(13);
         let (_, found) = add(14);
-        assert_eq!(impact_words(&w, shot, 0), [1, 11, 0, 0, 0, u32::MAX, 0]);
+        assert_eq!(impact_words(&w, Some(source), 0), [1, 11, 0, 0, 0, u32::MAX, 0]);
         let goal = w.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         w.goals_mut().get_mut(goal).unwrap().state =
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
@@ -430,7 +426,7 @@ mod tests {
         let u = w.units_mut().get_mut(source).unwrap();
         u.complex.mOwner = Some(owner);
         u.complex.mGoalState = Some(goal);
-        assert_eq!(impact_words(&w, shot, found), [1, 11, 13, 1, 14, 1, 0]);
+        assert_eq!(impact_words(&w, Some(source), found), [1, 11, 13, 1, 14, 1, 0]);
     }
 
     #[test]

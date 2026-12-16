@@ -144,6 +144,10 @@ impl ConstructionHost for Mock {
 }
 
 impl SiteData for Mock {
+    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
+        self.cast
+    }
+
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
         if site.previous == 0 && site.next == 0 {
@@ -280,10 +284,6 @@ impl UbHost for Mock {
 
     fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
         !self.excluded.contains(&part)
-    }
-
-    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
-        self.cast
     }
 
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
@@ -829,6 +829,7 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
     h.cast = Some(Cast { target: [2., 4., 7.], origin: [2., -14., 7.], range: 10 });
     helicopter_priest_destination(&mut h, UNIT, &mut out);
     assert_eq!(out, [2., -5., 7.]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]

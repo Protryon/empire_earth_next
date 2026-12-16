@@ -4,13 +4,8 @@
 use crate::scenario::entry::{pick_object_type, EeScenarioHostContext};
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::unit_change::*;
-use crate::scenario::world_views::unit_id_in;
 use crate::units::goal_calls as gc;
 use crate::units::player_kind::resource_taken;
-
-fn complex_in(w: &crate::World, h: u64) -> u64 {
-    unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
-}
 
 /// Remaining reads after scenario composition and world queries.
 #[allow(clippy::too_many_arguments)]
@@ -38,7 +33,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             value as i32 as i64
         }
         ScenarioRead::UnitSeenBy(a, b) => {
-            let u = scene.saved_unit(a, |_, handle| handle);
+            let u = scene.records(|records| records.saved(a as u32).handle);
             let player = scene.player(b as usize).unwrap_or(0);
             crate::combat::cg_query::is_seen_by_for(scene.owner(), u, player, false) as i64
         }
@@ -58,14 +53,15 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }
-        ScenarioRead::UnitAttribute(a, b, c) => scene
-            .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),
+        ScenarioRead::UnitAttribute(a, b, c) => {
+            scene.records(|records| i64::from(records.saved(a as u32).attribute(b as u32, c != 0)))
+        }
         ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {
             i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
         }
         ScenarioRead::UnitCanReachTile(a, b, c) => {
-            let cu = scene.saved_unit(a, complex_in);
+            let cu = scene.complex_unit(a as u32);
             (cu != 0
                 && crate::units::cu_world::can_reach_tile(
                     &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
@@ -75,9 +71,9 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
                 )) as i64
         }
         ScenarioRead::UnitInReach(a, b) => {
-            let (cu, target) = scene.saved_unit(a, |w, unit| {
-                let cu = complex_in(w, unit);
-                let target = if cu == 0 { 0 } else { crate::units::uu_cases::world_unit_in(w, b as u32) };
+            let (cu, target) = scene.records(|records| {
+                let cu = records.complex_handle(a as u32);
+                let target = if cu == 0 { 0 } else { records.saved(b as u32).handle };
                 (cu, target)
             });
             (cu != 0
@@ -105,7 +101,7 @@ impl<'w> LiveChange<'w> {
 }
 impl ChangeHost for LiveChange<'_> {
     fn advance(&mut self, phase: ChangePhase) -> Option<FollowUp> {
-        self.scene.owner().update(|world| phase.advance(world, self.unit))
+        self.scene.edit_unit(self.unit, phase)
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
@@ -159,16 +155,12 @@ impl ChangeHost for LiveChange<'_> {
     fn action_changed(&mut self, notification: crate::units::uck_kinds::ActionChange) {
         notification.deliver(self.scene.owner());
     }
-    fn pause(&mut self, paused: bool) {
-        let (c, anim, frame) = self
-            .scene
-            .complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64))
-            .unwrap_or_default();
+    fn pause(&mut self, animation: Animation, paused: bool) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            c,
-            anim,
-            frame,
+            animation.complex,
+            animation.animation,
+            animation.frame,
             paused,
         );
     }

@@ -33,6 +33,7 @@ struct World {
     file: File<7>,
     log: Vec<Event>,
     can_heal: bool,
+    retarget_on_heal: Option<(u64, u64)>,
 }
 
 #[derive(Clone, Default)]
@@ -115,6 +116,9 @@ impl GoalHost for World {
     fn set_hit_points(&mut self, u: u64, hp: i32) {
         self.log.push(Event::Heal);
         self.unit(u).hp = hp;
+        if let Some((goal, target)) = self.retarget_on_heal.take() {
+            put(&self.session, goal, EeCombatHealGoal { target, ..Default::default() });
+        }
     }
     fn can_heal(&mut self, _: u64, _: u64) -> bool {
         self.log.push(Event::CanHeal);
@@ -305,10 +309,19 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     assert_eq!(heal_of_for(&w.session, goal).elapsed, 100);
     assert_eq!(w.unit(target).hp, 170);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 100 })));
+    // A health callback can switch patients. Capture the newly bound
+    // target and clock, never the record that requested the heal.
+    let replacement = target + 1;
+    w.retarget_on_heal = Some((goal, replacement));
+    put(&w.session, goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() });
+    work(&mut w, goal, healer);
+    assert_eq!(w.capture, Some((w.log.len(), healer, replacement, GoalCapture::HealWork { elapsed: 0 })));
+    put(&w.session, goal, EeCombatHealGoal { target, elapsed: 100, ..Default::default() });
     // not yet a second: the clock only
     w.unit(target).hp = 0;
     work(&mut w, goal, healer);
     assert_eq!((heal_of_for(&w.session, goal).elapsed, w.unit(target).hp), (500, 0));
+    assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));
     // in a cinematic: nothing, the capture still made
     header.fields.mInCinematic = true;
     let published = crate::world::WorldView::fixture(&header).fixture_records();

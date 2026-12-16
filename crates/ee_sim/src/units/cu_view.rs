@@ -20,7 +20,6 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
@@ -39,21 +38,6 @@ pub(super) struct Ownership {
 }
 
 #[derive(Clone, Copy)]
-struct ObstacleWait;
-impl RecordQuery for ObstacleWait {
-    type Value = Option<(u64, std::sync::Arc<ee_base::random::RandomStream>)>;
-
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let record = rec::unit_in(world, unit);
-        if record.is_some_and(|u| u.complex.mBlockingUnit.is_some()) {
-            return None;
-        }
-        let goal = record.and_then(|u| u.complex.mActiveGoal).map_or(0, GoalId::to_raw);
-        Some((goal, world.shared.random.clone()))
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct LocalOwnership;
 impl RecordQuery for LocalOwnership {
     type Value = Ownership;
@@ -62,11 +46,6 @@ impl RecordQuery for LocalOwnership {
         let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
         Ownership { viewer, owner }
     }
-}
-
-/// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
-fn goal_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queue: usize, index: usize) -> Option<u64> {
-    goals::with_queue(owner, unit, queue, |q| q.goal(index).unwrap_or(0))
 }
 
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
@@ -100,12 +79,6 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
-    }
-    fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
-        use crate::units::uai_cond::ObstacleState;
-        let Some((goal, stream)) = ObstacleWait.live_in(self.owner, unit) else { return ObstacleState::Blocked };
-        let random = stream.generate() * (1.25 - 0.75) + 0.75;
-        ObstacleState::Waiting { goal, random }
     }
     fn new_attack(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack_in(self.owner, false, unit, target, false)
@@ -144,25 +117,13 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         })
         .unwrap_or(false)
     }
-    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
-        self.owner.update(|w| {
-            let Some((u, cls)) = rec::unit_and_class_in(w, unit) else { return false };
-            let motion = crate::units::uai_cond::Motion {
-                melee: cls.is_some_and(|c| c.fields.mIsMelee),
-                category: cls.map_or(0, |c| c.fields.mCategory),
-                velocity: u.complex.mVelocity,
-                collisions: u.complex.mCollisionResolutionCount,
-            };
-            let kind = crate::units::goal_obj::goal_kind_at_in(w, goal as usize);
-            if !motion.wait_expired(kind, random) {
-                return false;
-            }
-            UnitEdit::ClearCollisionCount.apply_in(w, unit);
-            true
-        })
-    }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        crate::terrain::ground::project(self.owner, 0, point)[2]
+        rec::MapSource::Published
+            .read(self.owner, |_, map| {
+                let [x, y, z] = point;
+                crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, z)).z
+            })
+            .expect("terrain map")
     }
     fn has_queued_build(&mut self, unit: u64) -> bool {
         rec::with_unit_in(self.owner, unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
@@ -237,20 +198,18 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::queue_len(self.world_owner(), unit, 0).unwrap_or(0)
     }
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64 {
-        goal_at(self.world_owner(), unit, queue, 0).unwrap_or(0)
+        goals::queued_goal_in(self.world_owner(), unit, queue)
     }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
 
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
-        let (queue, index) = slot;
-        goal_at(self.world_owner(), unit, queue, index).unwrap_or(0)
+        goals::queue_position(self.world_owner(), unit, slot).and_then(|p| p.goal).unwrap_or(0)
     }
 
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
-        let (queue, index) = slot;
-        goals::with_queue(self.world_owner(), unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
+        goals::queue_position(self.world_owner(), unit, slot).is_some_and(|p| p.goal != Some(goal))
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)

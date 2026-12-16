@@ -207,7 +207,7 @@ pub struct TargetCheck {
     pub kind_six: bool,
 }
 impl TargetCheck {
-    pub(super) fn acceptable(self, attacked: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn acceptable(self, attacked: impl FnOnce() -> bool) -> bool {
         self.enemy && (!self.nature || attacked()) && !self.kind_six
     }
 }
@@ -230,14 +230,9 @@ pub trait TargetHost {
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
     fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate;
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
-    /// Check the observer's technology tree unless skipped, excluding disabled enemies.
-    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
-    /// `EEIsAttackedBy(unit, candidate)`.
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    /// Targetable, built and visible, including the search-specific health or continent check.
-    fn visible_target(&mut self, unit: EeCombatHandle) -> bool;
-    /// `unit->CanAttackClass(candidate's class)`.
-    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    /// Resolve diplomacy, technology, visibility and attack class before the
+    /// ignored-target check, which can remove expired entries.
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
     /// The unit has ignored targets and `IsTargetIgnored(candidate, inArg7 != 0)` (which may drop expired ones).
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
@@ -282,11 +277,7 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
 /// left out, of a class the unit attacks and not ignored. Returns its index.
 pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut dyn TargetHost) -> Option<usize> {
     for (n, &unit) in candidates.iter().enumerate() {
-        let check = host.check_target(unit, skip_kind);
-        if !check.acceptable(|| host.attacked_by(unit)) || !host.visible_target(unit) {
-            continue;
-        }
-        if !host.can_attack_class(unit) {
+        if !host.eligible(unit, skip_kind) {
             continue;
         }
         if host.ignored(unit) {

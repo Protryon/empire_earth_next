@@ -1859,10 +1859,8 @@ impl Layer {
     }
 }
 
+#[cfg(test)]
 pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(not(test))]
-    h.world_owner().update(|world| find_contacts_in(world, unit));
-    #[cfg(test)]
     h.record(crate::units::cu_records::Trace::FindContacts, unit, 0, 0, 0, &mut [0.; 4]);
 }
 

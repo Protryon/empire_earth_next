@@ -396,10 +396,8 @@ pub mod game {
 
 #[cfg(not(test))]
 pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-    let player = owner.inspect(|world| {
-        super::rec::player_handle_in(world, super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer))
-    });
-    super::player::refs_of(owner, player).map_or(0, |refs| refs.population_limit(owner))
+    use crate::cp::player_game::{population_limit_in, PopulationSeat};
+    population_limit_in(owner, PopulationSeat::Unit(unit))
 }
 
 #[cfg(test)]

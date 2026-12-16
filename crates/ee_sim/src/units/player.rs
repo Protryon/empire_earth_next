@@ -116,7 +116,8 @@ pub trait PlayerHost {
     fn unit_technology(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let player = self.live().player as u64;
         let mut phase = UnitGrant::Begin;
-        while let Some((tree, action)) = owner.inspect(|world| phase.next(world, player, unit)) {
+        let source = super::unit_queries::UnitQueries { unit, class: 0 };
+        while let Some((tree, action)) = source.inspect_target_for(owner, |target| phase.next(target, player)) {
             match action {
                 GrantAction::Enable(tech) => {
                     tree.walk_in(owner).set_node_available(tech, true);
@@ -176,12 +177,6 @@ pub trait PlayerHost {
     }
     #[cfg(not(test))]
     fn live(&self) -> &EeUnitsPlayerRefs<'_>;
-    #[cfg(test)]
-    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
-        panic!("test host does not implement diplomacy")
-    }
-    #[cfg(not(test))]
-    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy;
     fn request_sharing(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         let h = self.live();
         if let Some(refs) = refs_of(owner, h.resolve(other)) {
@@ -237,10 +232,8 @@ pub trait PlayerHost {
         let change = ChangeLevel { player: session.player as u64, unit_type, improvement, delta };
         session.owner.update(|world| change.apply_in(world))
     }
+    #[cfg(test)]
     fn share_bonus(&mut self, remove: bool) {
-        #[cfg(not(test))]
-        super::player_units::share_bonus(self.live().owner, remove);
-        #[cfg(test)]
         panic!("unexpected share bonus {remove}");
     }
     #[cfg(test)]
@@ -324,21 +317,20 @@ pub trait PlayerHost {
         }
     }
     fn produce(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, source: u64, made: usize) -> bool {
-        let Some((class, complex, unit)) = owner.inspect(|world| {
-            super::player_upgrades::Production { source, made }.query_in(world, self.live().player as u64)
-        }) else {
+        let source = super::unit_queries::UnitQueries { unit: source, class: 0 };
+        let Some(production) = source.inspect_target_for(owner, |target| target.production(made)) else {
             return false;
         };
         #[cfg(not(test))]
         return super::uc_produce::produce_unit(
             &mut super::uc_body::game::Game::for_owner(owner),
-            class,
-            complex,
-            unit,
+            production.producer_class,
+            production.producer,
+            production.product_class,
             false,
         );
         #[cfg(test)]
-        panic!("unexpected production {class} {complex} {unit}");
+        panic!("unexpected production {production:?}");
     }
     #[cfg(test)]
     fn unit_node(&mut self, unit: u64) -> u64 {
@@ -1216,19 +1208,22 @@ enum GrantAction {
 impl UnitGrant {
     /// Preserve the original technology and its availability. The unit and
     /// tree themselves may be replaced by either external operation.
-    fn next(&mut self, world: &crate::World, player: u64, unit: u64) -> Option<(BoundTree, GrantAction)> {
-        let tree = PlayerTree.read(world, player)?;
+    fn next(&mut self, source: super::unit_queries::Target<'_>, player: u64) -> Option<(BoundTree, GrantAction)> {
+        let world = source.world;
+        let id = world.player_by_handle(player)?.objects.mTechnologies?;
+        let tree = BoundTree::resolve(world, id)?;
         let action = match *self {
             Self::Begin => {
-                let tech = super::player_views::unit_info(world, unit).technology;
+                let tech =
+                    source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mTechnology);
                 let restore =
-                    PlayerNode(tech).read(world, player).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
+                    world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
                 *self = Self::Enabled { tech, restore };
                 GrantAction::Enable(tech)
             }
             Self::Enabled { tech, restore } => {
-                let u = super::player_views::unit_info(world, unit);
-                if u.complex != 0 && u.built && super::player_views::Players.read(world, player) != 0 {
+                let built = source.view().and_then(|u| u.complex_unit_in(world)).is_some_and(|u| u.is_built());
+                if built && super::player_views::Players.read(world, player) != 0 {
                     *self = if restore { Self::Restore(tech) } else { Self::Done };
                     GrantAction::Research(tech)
                 } else if restore {
@@ -1245,14 +1240,6 @@ impl UnitGrant {
             Self::Done => return None,
         };
         Some((tree, action))
-    }
-}
-
-struct PlayerTree;
-impl PlayerQuery for PlayerTree {
-    type Output = Option<BoundTree>;
-    fn read(self, w: &crate::World, p: u64) -> Self::Output {
-        BoundTree::resolve(w, w.player_by_handle(p)?.objects.mTechnologies?)
     }
 }
 
@@ -1390,10 +1377,6 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
         self
     }
 
-    #[cfg(not(test))]
-    fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy {
-        self
-    }
     fn live(&self) -> &EeUnitsPlayerRefs<'_> {
         self
     }

@@ -444,30 +444,9 @@ impl UuWorld for Session<'_> {
     fn deposit_effect(&mut self, target: Self::DepositTarget) {
         target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
-    fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-        crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
+    fn credit_deposit(&mut self, container: u64, unit: u64, credit: super::uu_world::DepositCredit) {
+        super::host_fwd::deposit_resource(self.0, container, unit, credit);
     }
-    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32) {
-        self.0.update(|world| {
-            if series != 0 {
-                let stats = super::player_stats::series(super::player_units::Roster::OwnerOf(container), series);
-                stats.raise_in(world, amount);
-            }
-            super::cu_view::UnitEdit::ResourceAmount(0).apply_in(world, unit);
-        });
-    }
-}
-
-/// Returns a fresh surrounding-tile list, including for recursive searches.
-pub(crate) fn surrounding_tiles_of(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    corners: i32,
-) -> Vec<Tile> {
-    let mut tiles = Vec::new();
-    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(owner, class, unit, &mut tiles, corners, false);
-    tiles
 }
 
 /// Return the camera position for a visible source. A spectator still needs a

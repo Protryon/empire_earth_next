@@ -70,12 +70,10 @@ pub trait CarrierHost: MoveHost {
     fn location_goal_point(&mut self, unit: u64) -> Ge3DPoint;
     /// without a home base: the first air traffic slot's airport, else the unit killed; the home base after
     fn home_first_slot(&mut self, unit: u64) -> u64;
-    /// `GetNextWaypointPoint(out)`: Some(out) when it answers 0
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint>;
     /// Keep the flight's stream with its destination through path callbacks.
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>);
-    /// the class's `GetHeightAt(unit, p)`
-    fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32;
+    /// Disable commands and take the height of the route left by path callbacks.
+    fn finish_holding(&mut self, class: u64, unit: u64);
     /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`; `gContinentManager.CanGetTo(unit, x, y)`
     fn circling_map(&mut self, unit: u64) -> CircleInput;
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
@@ -306,19 +304,7 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, h.cruise_and_command(cls, unit).0);
     path_toward(h, unit, position, target, true);
     random_side(h, unit, &random);
-    with_cx_mut(h, unit, |cx| {
-        if cx.mIsCommandable {
-            cx.mIsCommandable = false;
-        }
-    });
-    if let Some(next) = h.next_waypoint_at(unit) {
-        let height = h.height_at(cls, unit, next);
-        with_cx_mut(h, unit, |cx| {
-            if cx.mHeight != height {
-                cx.mHeight = height;
-            }
-        });
-    }
+    h.finish_holding(cls, unit);
 }
 
 impl crate::units::step::UnitStep<'_> {

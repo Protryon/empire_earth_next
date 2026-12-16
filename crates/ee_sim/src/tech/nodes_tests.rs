@@ -1258,3 +1258,40 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
         );
     });
 }
+
+#[test]
+fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the_flag() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use crate::world::outputs::Output;
+    let cell = TestOwner::default();
+    let owner: &dyn GameWorld = &cell;
+    let (tree, node) = owner.update(|world| {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mFamily = 3;
+        world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let epoch = store.prepare_epoch(tree, 0);
+        let node = store.prepare_node(epoch);
+        store.node_data_mut(node).unwrap().fields.mUnitClass = 1;
+        store.fields_mut(node).mObsoleteEpoch = 4;
+        store.fields_mut(node).mIsUnitMediaLoaded = true;
+        store.fields_mut(node).mScenEditorObsoleted = false;
+        (tree, node)
+    });
+    let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
+    let _event = store::edit_in(owner, |edit| edit.tree(tree).event(0, 1000, None));
+    assert!(walk.progress(EpochProgress::Reset { start: 5, end: 6 }));
+    assert!(!walk.unload_obsolete_media(node));
+    assert!(walk.progress(EpochProgress::Reset { start: 1, end: 6 }));
+    assert!(walk.unload_obsolete_media(node));
+    owner.update(|world| {
+        assert!(world.tech().fields(node).mIsUnitMediaLoaded);
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::TechMedia { player: 0, kind: Media::Class, id: 1, load: false }]
+        );
+        world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = false;
+    });
+    assert!(!walk.unload_obsolete_media(node));
+}

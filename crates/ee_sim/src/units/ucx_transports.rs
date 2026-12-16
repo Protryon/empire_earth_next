@@ -298,8 +298,8 @@ pub(crate) mod game {
         fn unload_now(&mut self, unit: u64, cargo: u64) {
             cu_cargo::unload_cargo_now(&mut cu_body::game::Game::for_owner(self.records.owner), unit, cargo);
         }
-        fn height_at(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn population_with_cargo(&mut self, unit: u64, cargo: u64) -> i32 {
             let (player, weight) = self.map_records(|world| {

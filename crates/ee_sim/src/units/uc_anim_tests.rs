@@ -46,7 +46,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
     let mut h = Mock { turret_angles: vec![0., 1.5, -0.25], turret_rate: 10., ..Default::default() }
         .with_life(&[true])
         .with_seconds(0.1);
-    turn_turrets(&mut h, 1, 2);
+    TurretAim::read(&crate::World::new(), None).turn(&mut h, 2);
     assert!(h.goal_queries.is_empty());
     assert_eq!(h.turret_models, [2]);
     assert_eq!(h.turret_reads, [0, 1, 2]);
@@ -59,17 +59,32 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
 #[test]
 fn a_dead_unit_does_not_turn_its_turrets_back() {
     let mut h = Mock { turret_angles: vec![1., 2.], ..Default::default() };
-    turn_turrets_back(&mut h, 1, 2);
+    TurretAim::Rest.turn(&mut h, 2);
     assert!(h.turret_models.is_empty());
     assert!(h.edits.is_empty());
 }
 
 #[test]
 fn turrets_aim_at_a_simple_target_tile() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_ATTACK_UNIT).with_target(9).with_coords(3, 0);
-    turn_turrets(&mut h, 1, 2);
-    assert!(h.coord_reads == [9]);
-    assert!(h.physical_reads.is_empty());
+    let mut world = crate::World::new();
+    let mut simple = Box::new(crate::world::Unit::new(false));
+    simple.rts.mTileX = 3;
+    simple.rts.mTileY = 7;
+    let (_, target) = world.units_mut().insert(simple, false);
+    let id = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.goals_mut().set_kind_state(
+        id.to_raw(),
+        crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target,
+            ..Default::default()
+        }),
+    );
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mGoalState = Some(id);
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Point([3., 7.]));
+    let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    unit.complex.mGoalState = Some(heal);
+    assert_eq!(TurretAim::read(&world, Some(&unit)), TurretAim::Location(heal.to_raw()));
 }
 
 #[test]

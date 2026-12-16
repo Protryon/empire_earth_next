@@ -212,9 +212,11 @@ pub(crate) mod game {
             .unwrap_or(false)
         }
         fn impact_unit(&mut self) -> bool {
-            self.impact = self.owner.update(|world| {
-                let found = crate::combat::reads::impact_in(world, self.unit);
-                crate::combat::capture_units::game::capture_impact(world, self.unit, found);
+            self.impact = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+                let found = crate::combat::reads::impact_in(step.world, step.handle);
+                if step.capture {
+                    crate::combat::capture_units::game::capture_impact(step.world, step.key, found);
+                }
                 found
             });
             self.impact != 0

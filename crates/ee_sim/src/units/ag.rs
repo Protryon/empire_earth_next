@@ -178,6 +178,7 @@ pub struct Slot {
 
 /// Read the heading from the original goal after any contained aircraft
 /// have left. For unloading it depends on the first remaining member.
+#[derive(Clone, Copy)]
 pub enum FormationFacing {
     Current,
     Location(u64),
@@ -186,6 +187,18 @@ pub enum FormationFacing {
 
 pub(super) fn unload_heading((dx, dy): (i32, i32), (x, y): (i32, i32)) -> f32 {
     um::um_arctan2(-(dx as f32 - x as f32), dy as f32 - y as f32)
+}
+
+/// A removal can change the first member and therefore the unload heading.
+/// Revisit the shifted index until only units that need slots remain.
+pub enum FormationStep {
+    Held { index: u32, unit: u64, has_goal: bool },
+    Ready(Arrangement),
+}
+
+pub(super) fn held_aircraft(records: &impl AgRecords, group: u64, start: Option<u32>) -> Option<FormationStep> {
+    let (index, unit, member) = next_member(records, group, start?, |s| s.flies() && s.container != 0)?;
+    Some(FormationStep::Held { index, unit, has_goal: member.goal_state != 0 })
 }
 
 /// The formation and its source geometry after contained aircraft have left.
@@ -271,17 +284,20 @@ pub trait AgHost {
     /// `RemoveUnit(u)` (the virtual)
     fn remove(&mut self, g: u64, u: u64);
     fn finish(&mut self, g: u64);
-    fn set_moves_together(&mut self, g: u64);
+    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]);
     fn request_all_paths(&mut self, g: u64);
     fn request_paths(&mut self, g: u64, units: &[u64]);
     /// `EESendGroupCommand(g, target, mPlayer->GetPlayerID(), command, 0)`
     fn send_command(&mut self, g: u64, target: u64, command: u32);
-    /// Update the formation and arrange its members, or skip a now empty group.
-    fn arrange(&mut self, g: u64, center: [f32; 3], facing: FormationFacing) -> Option<Arrangement>;
-    /// `new EEActiveGroup(g's mPlayer)`
-    fn new_group(&mut self, g: u64) -> u64;
-    /// `Add(u)` (the virtual)
-    fn add(&mut self, g: u64, u: u64);
+    fn arrange(
+        &mut self,
+        g: u64,
+        center: [f32; 3],
+        facing: FormationFacing,
+        scan: Option<u32>,
+    ) -> Option<FormationStep>;
+    /// Create the active subgroup on its first admission attempt.
+    fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64;
     /// `ng->SetFormation(g->mFormation)`
     fn set_formation(&mut self, ng: u64, g: u64);
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
@@ -326,7 +342,6 @@ pub trait AgHost {
     // the goals
     fn clone_goal(&mut self, goal: u64) -> u64;
     fn delete_goal(&mut self, goal: u64);
-    fn goal_location(&mut self, goal: u64) -> [f32; 3];
     fn new_location(&mut self, l: NewLocation) -> u64;
     /// `EEUGRust::NewUnloadTransport(u, x, y, true)`
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64;
@@ -522,10 +537,7 @@ pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x:
         } else {
             h.remove(g, u);
             if s.is_priest == 0 && !slow {
-                if ng == 0 {
-                    ng = h.new_group(g);
-                }
-                h.add(ng, u);
+                ng = h.join_split((g, ng), u);
             }
         }
     }
@@ -560,10 +572,7 @@ fn split_off<H: AgHost + ?Sized>(
 }
 
 fn join<H: AgHost + ?Sized>(h: &mut H, g: u64, group: &mut u64, u: u64) {
-    if *group == 0 {
-        *group = h.new_group(g);
-    }
-    h.add(*group, u);
+    *group = h.join_split((g, *group), u);
 }
 
 /// `SpreadAroundResource`: the citizens stay; the other mobile units split off to attack the resource (an animal
@@ -909,11 +918,8 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
             }
             h.send_command(g, target, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE });
         }
-        ACTION_UNLOAD_TRANSPORT => {
-            h.set_moves_together(g);
-            lay_out_formation(h, g);
-        }
-        ACTION_PREPARE_TO_MOVE => lay_out_formation(h, g),
+        ACTION_UNLOAD_TRANSPORT => lay_out_formation(h, g, true),
+        ACTION_PREPARE_TO_MOVE => lay_out_formation(h, g, false),
         ACTION_FIND_UNEXPLORED_AREA => {
             for i in 0..count {
                 let (u, s) = h.read_plan(|r| r.member(g, i));
@@ -1061,12 +1067,11 @@ fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) 
 
 /// `LayOutFormation`: arranges the formation on the goal, gives every unit a move or unload goal at its slot and
 /// requests the paths.
-pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
-    let gs = h.read_plan(|r| r.group(g));
+fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
+    let (gs, location) = h.formation_goal(g, unload);
     let queued = gs.queued != 0;
     let goal = gs.goal;
     let kind = gs.goal_kind;
-    let location = h.goal_location(goal);
     let (tile, fields) = h.read_plan(|r| {
         let tile = r.tile_at(location);
         let fields = match kind {
@@ -1076,35 +1081,37 @@ pub fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64) {
         };
         (tile, fields)
     });
-    // Aircraft held in a container get the goal directly and leave the group.
-    if let Some(fields) = fields {
-        let mut i = 0;
-        while let Some((next, u, s)) = h.read_plan(|r| next_member(r, g, i, |s| s.flies() && s.container != 0)) {
-            i = next;
-            let held = NewLocation { point: location, b1c: fields.b1c, forced: fields.forced, ..Default::default() };
-            if !(queued && s.goal_state != 0) {
-                h.clear_goal_queue(u, 0);
-                h.clear_goal_queue(u, 1);
-            }
-            for q in 0..2 {
-                let l = h.new_location(held);
-                if kind == GOAL_LOCATION {
-                    h.queue_add(u, l, q);
-                } else {
-                    h.queue_goal(u, l, q);
-                }
-            }
-            h.add_time(u);
-            h.remove(g, u);
-        }
-    }
     let facing = match kind {
         GOAL_LOCATION => FormationFacing::Location(goal),
         GOAL_UNLOAD_TRANSPORT => FormationFacing::Unload(goal),
         _ => FormationFacing::Current,
     };
-    let Some(Arrangement { mut slots, members, speed, moves_together }) = h.arrange(g, location, facing) else {
-        return;
+    let mut scan = fields.map(|_| 0);
+    let Arrangement { mut slots, members, speed, moves_together } = loop {
+        let Some(step) = h.arrange(g, location, facing, scan) else { return };
+        let (u, has_goal) = match step {
+            FormationStep::Ready(formation) => break formation,
+            FormationStep::Held { index, unit, has_goal } => {
+                scan = Some(index);
+                (unit, has_goal)
+            }
+        };
+        let fields = fields.expect("only move and unload goals scan aircraft");
+        let held = NewLocation { point: location, b1c: fields.b1c, forced: fields.forced, ..Default::default() };
+        if !(queued && has_goal) {
+            h.clear_goal_queue(u, 0);
+            h.clear_goal_queue(u, 1);
+        }
+        for q in 0..2 {
+            let l = h.new_location(held);
+            if kind == GOAL_LOCATION {
+                h.queue_add(u, l, q);
+            } else {
+                h.queue_goal(u, l, q);
+            }
+        }
+        h.add_time(u);
+        h.remove(g, u);
     };
     let num_slots = slots.len();
     let (mut slot_x, mut slot_y) = (0.0f32, 0.0f32);

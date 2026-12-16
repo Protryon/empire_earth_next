@@ -115,12 +115,19 @@ impl ArchiveTree {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueueCommit {
+    Detached,
+    Publish,
+}
+
 /// Resolve the staged or installed player anew after each callback. Only the
 /// queue is detached for the entire archive. A short read commits its prefix.
 fn record_section<R>(
     world: &mut crate::World,
     player: u64,
     queued: &mut Option<EeUnitsQueued>,
+    commit: QueueCommit,
     phase: impl FnOnce(&mut crate::World, &mut EeUnitsPlayerSaved, &mut EeUnitsQueued) -> R,
 ) -> R {
     let pl = world.player_by_handle(player);
@@ -129,6 +136,9 @@ fn record_section<R>(
     let result = phase(world, &mut saved, queue);
     if let Some(pl) = world.player_by_handle_mut(player) {
         pl.saved = saved;
+        if commit == QueueCommit::Publish {
+            pl.fields.mQueued = std::mem::take(queue);
+        }
     }
     result
 }
@@ -138,7 +148,14 @@ trait PlayerArchive: PlayerSaveHost {
     type Technology;
     type HerdSnapshot;
     type Records<'w>: PlayerRecords<Tree = Self::Technology, Herd = Self::HerdSnapshot>;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R;
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R;
+    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+        self.record_phase(QueueCommit::Detached, phase)
+    }
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
     fn load_active(&mut self) -> i32;
@@ -228,14 +245,13 @@ fn read_upgrade(real: u64, stand_in: u64, read: impl FnOnce(u64) -> i32) -> i32 
 }
 
 const TYPE_PATH_POINT: u32 = 0xdf;
-fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
+pub(super) fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
     details.is_some_and(
         |(ty, flag)| if complex { ty == TYPE_PATH_POINT || flag == 1 } else { ty != TYPE_PATH_POINT && flag == 0 },
     )
 }
 
 pub trait UnitArchive: PlayerSaveHost {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32;
     fn write_unit(&mut self, unit: u64) -> i32;
 }
 
@@ -448,7 +464,11 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             }
         }
     }
-    let status = h.records(|h, s| {
+    // Only the first era-3 format clears live wonders. Their release callbacks
+    // must see the old queue, including when the final read was truncated.
+    let clear_wonders = major == 0 && minor == 0xe1;
+    let commit = if clear_wonders { QueueCommit::Detached } else { QueueCommit::Publish };
+    let status = h.record_phase(commit, |h, s| {
         if result == OK {
             result = h.read_long(&mut rows);
             if result == OK {
@@ -561,9 +581,9 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
         result
     });
-    // Only the first era-3 format clears live wonders, even on failure.
-    if major == 0 && minor == 0xe1 {
+    if clear_wonders {
         h.clear_wonders();
+        h.record_phase(QueueCommit::Publish, |_, _| ());
     }
     status
 }
@@ -818,31 +838,6 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     })
 }
 
-/// `EEPlayer::LoadUnit`: the unit's type, from 0.223 whether it was saved (none: done), whether it is complex, then the
-/// unit: made on the player when its class fits the kind, else loaded into a stand-in whose id is kept. (The original's
-/// two bodies by era, the earlier one passing major 0, which is its major.)
-pub fn load_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut unit_type: u32 = 0;
-    let mut result = h.read_ulong(&mut unit_type);
-    if result != OK {
-        return result;
-    }
-    if !(major == 0 && minor < 0xdf) {
-        let mut saved = true;
-        result = h.read_bool(&mut saved);
-        if !saved || result != OK {
-            return result;
-        }
-    }
-    let mut complex = false;
-    result = h.read_bool(&mut complex);
-    if result != OK {
-        return result;
-    }
-
-    h.read_unit(unit_type, complex)
-}
-
 /// The unit selected during the bucket walk, including the class fields
 /// needed to emit its header before the nested unit save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -938,25 +933,12 @@ fn verify(value: u32) {
 #[cfg(not(test))]
 pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
     let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    let r = load(&mut archive, file.major, file.minor);
-    let queued = archive.queued.expect("player queue initialized");
-    owner.update(|w| {
-        if let Some(pl) = w.player_by_handle_mut(player) {
-            pl.fields.mQueued = queued
-        }
-    });
-    r
+    load(&mut archive, file.major, file.minor)
 }
 
 #[cfg(not(test))]
 pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
     save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0 }, file.major, file.minor)
-}
-
-#[cfg(not(test))]
-pub(super) fn load_player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
-    load_unit(&mut h, file.major, file.minor)
 }
 
 #[cfg(not(test))]

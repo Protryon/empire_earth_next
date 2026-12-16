@@ -492,15 +492,15 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         u.fields.mMaxHitPoints = 42;
     });
     let mut cursor = UpgradeCursor::default();
-    let (before, after) = refresh_upgrade(owner, player, &mut cursor, |handle, slot, value| {
-        // A media callback can reenter the world while resetting the upgrade.
-        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
-        media.push((handle.raw_u64(), slot as i64, value));
-    })
-    .unwrap();
-    assert_eq!(before.hit_points, 42);
+    let next = owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).unwrap();
+    assert_eq!(next.before.hit_points, 42);
+    for (slot, value) in next.media.unwrap() {
+        assert!(owner.inspect(|w| w.is_live_upgrade(next.handle.raw_u64())));
+        media.push((next.handle.raw_u64(), slot as i64, value as u64));
+    }
+    let after = owner.update(|world| next.finish(world));
     assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(refresh_upgrade(owner, player, &mut cursor, |_, _, _| panic!("no upgrades left")).is_none());
+    assert!(owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
         media,

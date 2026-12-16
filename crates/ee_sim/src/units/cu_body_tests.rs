@@ -477,9 +477,13 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
         map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(h);
     }
     world.install_map(map);
-    for _ in 0..2 {
-        find_contacts_in(&mut world, unit);
-    }
+    let u = world.units_mut().get_mut(actor).unwrap();
+    u.rts.mIsValid = true;
+    u.rts.mTileX = 1;
+    u.tile_node = Some(Default::default());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_none());
+    assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
+    find_contacts_in(&mut world, unit);
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
     assert_eq!(world.units().holders(actor), Some(3));
     for id in [first, last] {
@@ -489,6 +493,11 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     for id in [hidden, other] {
         assert_eq!(world.units().holders(id), Some(1));
     }
+    // The second placement must defer rebuilding until both old holders are released.
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_some());
+    assert!(world.units().get(actor).unwrap().contacts().is_empty());
+    assert!(world.units().get(last).unwrap().contacts().is_empty());
+    assert_eq!(world.units().get(first).unwrap().contacts(), [unit]);
 }
 
 #[test]

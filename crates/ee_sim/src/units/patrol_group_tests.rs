@@ -113,8 +113,9 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     let mut owner = Box::new(crate::world::Player::new());
     owner.rts.mPlayerID = 7;
     let player = world.register_unplaced_player(owner);
-    let (group, id) = NewLone(player).allocate(&mut world);
-    assert_eq!(id, 7);
+    let at = [3, 4];
+    let (group, action) = RouteCursor::Lone { owner: player, at }.advance(&mut world, &mut RouteEdit::Single);
+    assert_eq!(action, Some(RouteAction::Create { at, after: 0, player: 7 }));
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     Change::PatrolGroup(group).apply(&mut world, handle);
     assert_eq!(world.units().get(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(group));
@@ -402,7 +403,11 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     map.tile_mut(0, 0).unwrap().add_unit_raw(a);
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.push(a);
-    assert_eq!(RouteEdit::Single.advance(&mut world, group, Resume::Append { at: [0, 0], player: 1 }), None);
+    assert_eq!(
+        RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: 1 })
+            .advance(&mut world, &mut RouteEdit::Single),
+        (group, None)
+    );
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert!(route.is_loop());
     assert_eq!(route.points(), [a]);

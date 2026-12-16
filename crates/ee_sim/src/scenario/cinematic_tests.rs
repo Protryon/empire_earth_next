@@ -49,7 +49,10 @@ impl Cinematic for Log {
         self.log.push(Latency(ms))
     }
     fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R) -> R {
-        step(&mut Transition::new(&mut self.fixture.world, self.fixture.id, None))
+        step(
+            &mut crate::scenario::world_views::ScenarioEdit::new(&mut self.fixture.world, None)
+                .transition(self.fixture.id),
+        )
     }
     fn post_hide(&mut self) {}
     fn num_players(&mut self) -> u32 {
@@ -213,7 +216,7 @@ fn cinematic_cleanup_uses_published_wonders_and_preserves_other_messages() {
     m.messages.resize(2);
     m.messages.items[1].mFields.mIsCinematic = true;
     let view = crate::world::WorldView::fixture(&scene);
-    Transition::new(world, fixture.id, Some(view)).finish_messages(13);
+    crate::scenario::world_views::ScenarioEdit::new(world, Some(view)).transition(fixture.id).finish_messages(13);
     let m = world.scenario().manager(fixture.id).unwrap();
     assert_eq!(m.fields.mCinematicStartTime, 0.);
     assert_eq!(m.messages.items.len(), 1);

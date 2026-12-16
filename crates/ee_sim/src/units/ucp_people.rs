@@ -78,8 +78,8 @@ trait CitizenHost: UcHost {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         sound.one_shot(self.action_owner(), params);
     }
-    fn advance_work(&mut self, unit: u64) -> Option<i32>;
-    fn work_timer(&self, unit: u64) -> i32;
+    fn advance_work(&mut self, unit: u64) -> Option<DueWork>;
+    fn finish_work(&mut self, unit: u64, step: i32);
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
     fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)>;
@@ -144,23 +144,28 @@ fn advance_work_timer(timer: i32, tick: i32, store: impl FnOnce(i32)) -> Option<
     }
 }
 
+struct DueWork {
+    goal: u64,
+    step: i32,
+}
+
+fn is_work(action: u32) -> bool {
+    action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE
+}
+
+fn restarted_timer(work: i32, step: i32) -> Option<i32> {
+    (work > 0).then(|| if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 })
+}
+
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if let Some(step) = h.advance_work(unit) {
-        let action = h.unit_command(unit);
-        if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            let goal = h.current_goal(unit);
-            if goal != 0 {
-                h.work(goal, unit);
-            }
-            // Goal work may have restarted the timer.
-            let work = h.work_timer(unit);
-            if work > 0 {
-                let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
-                h.edit_unit(unit, UnitEdit::WorkTimer(value));
-            }
+    if let Some(DueWork { goal, step }) = h.advance_work(unit) {
+        if goal != 0 {
+            h.work(goal, unit);
         }
+        // Goal work may have restarted the timer.
+        h.finish_work(unit, step);
     }
     h.fanaticism(unit);
     let Some((production_time, mut frame, instant)) = h.research_step(unit) else { return };
@@ -674,17 +679,27 @@ pub mod game {
         fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
             crate::units::uu_ffi::compute_sound_in(self.records.owner, 1., at)
         }
-        fn advance_work(&mut self, unit: u64) -> Option<i32> {
+        fn advance_work(&mut self, unit: u64) -> Option<DueWork> {
             self.records.records(|world| {
                 let id = world.units().id_of_handle(unit)?;
                 let timer = world.units().get(id)?.complex.mWorkTimer;
                 let tick = if timer > 0 { world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs) } else { 0 };
                 let fields = &mut world.units_mut().get_mut(id)?.complex;
-                advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)
+                let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
+                let goal = fields.mGoalState.map_or(0, crate::ids::GoalId::to_raw);
+                let action = crate::world::UnitView::from_world_handle(world, unit)?.command_type();
+                is_work(action).then_some(DueWork { goal, step })
             })
         }
-        fn work_timer(&self, unit: u64) -> i32 {
-            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mWorkTimer).unwrap_or_default()
+        fn finish_work(&mut self, unit: u64, step: i32) {
+            self.records.records(|world| {
+                let Some(id) = world.units().id_of_handle(unit) else { return };
+                let Some(worker) = world.units_mut().get_mut(id) else { return };
+                let timer = &mut worker.complex.mWorkTimer;
+                if let Some(value) = restarted_timer(*timer, step) {
+                    *timer = value;
+                }
+            });
         }
         fn work(&mut self, goal: u64, unit: u64) {
             crate::units::goal_obj::invoke_in(

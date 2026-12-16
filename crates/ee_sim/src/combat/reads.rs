@@ -9,7 +9,7 @@
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
 #[cfg(not(test))]
-use super::world_views::{read_unit_for, write_unit_for};
+use super::world_views::write_unit_for;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -809,7 +809,8 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn complex_unit(&mut self, object: u64) -> u64 {
-        self.owner.inspect(|w| UnitView::from_world_handle(w, object).map_or(0, |u| u.complex_unit_handle_in(w)))
+        crate::units::rec::with_unit_in(self.owner, crate::units::rec::UnitKey::ComplexOf(object), |u| u.as_handle())
+            .unwrap_or_default()
     }
     #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
@@ -833,7 +834,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
-        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
+        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
@@ -841,7 +842,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn next_on_tile(&mut self, object: u64) -> u64 {
-        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
+        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn next_on_tile(&mut self, object: u64) -> u64 {
@@ -879,8 +880,8 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         #[cfg(not(test))]
         {
-            let owner = self.owner;
-            let m = owner.inspect(|w| crate::combat::cg_view::location_in(w, object));
+            let m = crate::units::rec::with_unit_in(self.owner, object, |u| u.physical_model.location.m)
+                .unwrap_or_default();
             GeTransformation { m }
         }
         #[cfg(test)]

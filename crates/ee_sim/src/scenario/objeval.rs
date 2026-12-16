@@ -24,6 +24,43 @@ pub enum ObjectEdit<'a> {
     FinishRebuild,
 }
 
+impl ObjectEdit<'_> {
+    /// Resolve the source before mutating the destination. The parent may
+    /// refer to the same object, and creation can retire its destination.
+    pub(super) fn apply(
+        self,
+        world: &mut crate::World,
+        view: Option<crate::world::WorldView<'_>>,
+        id: crate::ids::ScenarioElementId,
+        shuffled: Option<Vec<u32>>,
+    ) {
+        use crate::world::unit_arrays::VecMember;
+        let source = match self {
+            Self::CopyParent(index) => {
+                let lists = super::store::ScenarioLists::new(world.scenario(), super::entry::current_manager_in(world));
+                lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
+            }
+            Self::Rebuild(players, filter) => super::world_views::matching_player_units(world, view, players, filter),
+            _ => Vec::new(),
+        };
+        let Some(obj) = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()) else {
+            assert!(matches!(self, Self::Created(_)), "live object");
+            return;
+        };
+        match self {
+            Self::Created(items) => obj.mUnits.assign(items),
+            Self::CopyParent(_) | Self::Rebuild(..) => obj.mUnits.items = source,
+            Self::FinishRebuild => {
+                let mut items = shuffled.expect("shuffled object list");
+                finish_rebuild(&mut obj.mFields, &mut items);
+                obj.mUnits.items = items;
+            }
+            Self::Clear => obj.mUnits.clear(),
+            Self::Erase(index) => obj.mUnits.remove(index),
+        }
+    }
+}
+
 /// `kActionResourcesRotting`, `kActionUnitRotting`, `kActionDead`, `kActionResourcesDepleting`: states whose units
 /// are dead (the dead are included).
 const EE_SCENARIO_DEAD_STATES: [u32; 4] = [6001, 6002, 6003, 6004];

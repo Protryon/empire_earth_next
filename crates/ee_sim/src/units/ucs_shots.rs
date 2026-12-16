@@ -39,8 +39,35 @@ impl LaunchSnapshot {
     }
 }
 
+pub(crate) struct ProjectileLaunch {
+    transform: GeTransformation,
+    reached: bool,
+    angle: f32,
+    speed: f32,
+}
+
+/// Resolve the source and its firing arc while the projectile placement is still borrowed.
+/// The ballistic capture is committed after releasing the world.
+fn projectile_input(
+    world: &crate::World,
+    unit: u64,
+    to: [f32; 3],
+) -> (GeTransformation, Option<crate::combat::EeCombatBallisticIn>) {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
+    let transform = u.physical_model.location;
+    let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
+    let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let stats = world
+        .player_by_handle(player)
+        .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
+        .copied()
+        .unwrap_or(0);
+    let source = world.units().handle_of_opt(u.complex.mOwner);
+    (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
+}
+
 pub(crate) trait ShotHost: PlacementHost {
-    fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
+    fn projectile(&mut self, unit: u64, to: [f32; 3]) -> ProjectileLaunch;
     fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
     fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
         let mut t = GeTransformation::IDENTITY;
@@ -154,11 +181,8 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
 /// stats; whether there is one.
 pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
     let mut s = UnitContext { h, class, unit };
-    let mut t = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut t.m);
-    let (result, angle) = s.h.pitch(unit, position(&t), location);
+    let ProjectileLaunch { transform: mut t, reached: result, angle, speed } = s.h.projectile(unit, location);
     let (_, yaw) = forward(&t);
-    let speed = s.h.launcher(unit).speed.unwrap_or_default();
     launch(&mut s, &mut t, yaw, angle, um_cos(angle) * speed);
     result
 }
@@ -286,14 +310,25 @@ mod game {
     use super::*;
     use crate::units::{rec, uc_body::game::SessionGame};
     impl ShotHost for SessionGame<'_> {
-        fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32) {
-            crate::units::uc_host_fwd::ballistic(self.records.owner, unit, from, to).unwrap_or_default()
+        fn projectile(&mut self, unit: u64, to: [f32; 3]) -> ProjectileLaunch {
+            use crate::units::uu_line::LfHost;
+            let mut line = crate::units::uu_line::game::Game::for_owner(self.records.owner);
+            let (transform, shot) = self.map_records(|world| {
+                let (transform, input) = projectile_input(world, unit, to);
+                (transform, input.map(|input| (input, line.active_capture(world))))
+            });
+            let Some((input, recording)) = shot else {
+                return ProjectileLaunch { transform, reached: false, angle: 0., speed: 0. };
+            };
+            let speed = input.speed;
+            let (reached, angle) = crate::units::uu_fill::resolve_ballistic(&mut line, input, recording);
+            ProjectileLaunch { transform, reached, angle, speed }
         }
         fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
             self.launch_input(unit).1
         }
         fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-            let state = self.records.owner.inspect(|world| LaunchSnapshot::read(world, unit));
+            let state = self.map_records(|world| LaunchSnapshot::read(world, unit));
             (state.transform, state.launcher)
         }
         fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {

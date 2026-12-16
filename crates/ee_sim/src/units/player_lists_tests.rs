@@ -310,3 +310,19 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
     retain_prefix(&mut world, &mut changes);
     assert_eq!(world.units().holders(b), Some(2));
 }
+
+#[test]
+fn stranded_restore_keeps_order_and_retains_only_new_members() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    append_stranded(&mut world, owner, vec![second]);
+    append_stranded(&mut world, owner, vec![first, second, first]);
+    let lists = world.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
+    assert_eq!(lists[PlayerList::Stranded], [second, first]);
+    assert_eq!(world.units().holders(a), Some(2));
+    assert_eq!(world.units().holders(b), Some(2));
+}

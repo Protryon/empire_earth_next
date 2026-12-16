@@ -376,32 +376,28 @@ impl Victim {
 
     /// Resolve the original generation after any effect delivery. Capture
     /// the damage before calling combat with the resolved unit.
-    fn damage_in(self, world: &mut World, damage: i32) -> Option<FollowUp> {
-        let row = world.units().get(self.key)?;
-        let unit = row.as_handle();
+    fn damage_in(step: UnitStep<'_>, damage: i32) -> Option<FollowUp> {
+        step.key?;
         #[cfg(not(test))]
-        {
-            let id = row.rts.mUnitID;
-            world.contagion_event(crate::world::outputs::ContagionEvent::Damage { id, damage });
-        }
-        Some(FollowUp::Hit { unit, damage })
+        step.world.contagion_event(crate::world::outputs::ContagionEvent::Damage { id: step.id, damage });
+        Some(FollowUp::Hit { unit: step.handle, damage })
     }
 
-    /// Resume against the same generation after the graphic has been delivered.
-    /// A pending fire may have boarded a carrier while the effect was created.
-    fn finish_in(self, world: &mut World, after: AfterEffect) -> Option<FollowUp> {
-        let complex = self.complex.and_then(|id| world.units_mut().get_mut(id));
+    /// The complex unit may outlive an attached part. Apply its independent
+    /// changes even when the original damage recipient has gone away.
+    fn finish_in(self, step: UnitStep<'_>, after: AfterEffect) -> Option<FollowUp> {
+        let complex = self.complex.and_then(|id| step.world.units_mut().get_mut(id));
         match after {
             AfterEffect::Done => {}
             AfterEffect::Fire { damage, reserved } => {
                 if let (Some(cx), Some(handle)) = (complex, reserved) {
                     cx.complex.mFireEffect.mValue = handle.0;
                 }
-                if !self.carried(world) {
-                    return self.damage_in(world, damage);
+                if !self.carried(step.world) {
+                    return Self::damage_in(step, damage);
                 }
             }
-            AfterEffect::TickDamage(damage) => return self.damage_in(world, damage),
+            AfterEffect::TickDamage(damage) => return Self::damage_in(step, damage),
             AfterEffect::Plague => complex?.complex.mIsDeletable = false,
             AfterEffect::Morale => {
                 let cx = &mut complex?.complex;
@@ -419,7 +415,7 @@ pub use live::clear_orders;
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, uck_kinds};
+    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, rec, uck_kinds};
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
@@ -427,11 +423,11 @@ mod live {
         let mut game = cu_body::game::Game::for_owner(owner);
         cu_world::clear_build_targets(&mut game, unit);
         let mut i = 0;
-        while owner.inspect(|world| {
-            world.units().get_by_handle(unit).is_some_and(|u| {
-                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
-            })
-        }) {
+        while rec::with_unit_in(owner, unit, |u| {
+            u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
+        })
+        .unwrap_or(false)
+        {
             cu_misc::clear_goal_queue(&mut game, unit, i as i64);
             i += 1;
         }
@@ -444,7 +440,8 @@ mod live {
             if after == AfterEffect::Done {
                 return;
             }
-            match owner.update(|world| victim.finish_in(world, after)) {
+            let original = crate::units::step::StepUnit::Retained(victim.key);
+            match UnitStep::for_owner(owner, original, |step| victim.finish_in(step, after)) {
                 None => {}
                 Some(FollowUp::Hit { unit, damage }) => eu_hit::game::run_take_hit(
                     owner,
@@ -525,7 +522,9 @@ mod live {
             if alive {
                 clear_orders(owner, cx);
                 cu_body::start_action(&mut game, cx, 5000);
-                if let Some(class) = owner.inspect(|w| victim.class(w).map(|k| k.as_handle())) {
+                // Recheck the original generation after the action callbacks.
+                let class = rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()));
+                if let Some(Some(class)) = class {
                     uck_kinds::game::action_changed_in(owner, class, cx);
                 }
             } else {

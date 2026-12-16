@@ -681,8 +681,9 @@ pub(crate) fn sc_mg_clear_ghosts(form: usize) {
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
 pub(crate) fn cur_t_targetable(ctx: &CursorRead) -> bool {
     let target = ctx.target as usize;
-    let class = records::unit_class(target) as u64;
-    ctx.owner.is_some_and(|owner| ee_sim::units::uu_ffi::targetable_in(owner, 0, class))
+    ctx.owner
+        .and_then(|owner| records::try_with_unit_class_in(owner, target, ee_sim::units::uu_reads::targetable_class))
+        .unwrap_or(false)
 }
 
 // ---- the actions' and the chat log's Rust functions, called directly (LLE/UI round 4, fork D)

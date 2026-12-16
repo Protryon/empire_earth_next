@@ -253,6 +253,10 @@ impl UnitsOn {
     }
 }
 
+pub(super) fn units_on_tiles(reader: &mut super::uu_cases::View<'_>, tiles: &[Tile], units: &mut Vec<u64>) {
+    UnitsOn::collect(reader, tiles, units).record(tiles)
+}
+
 /// `EEGetUnitsOn` (42).
 pub fn units_on_in(owner: &dyn GameWorld, tiles: &[Tile], units: &mut Vec<u64>) {
     super::uu_cases::read_records_in(owner, |reader| UnitsOn::collect(reader, tiles, units)).record(tiles);
@@ -299,18 +303,16 @@ pub fn units_in_rectangle(
 }
 
 /// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `units`; their number.
-pub(crate) fn units_of_type_on_tiles_in(
-    owner: &dyn GameWorld,
+pub(super) fn units_of_type_on_tiles_in(
+    reader: &mut super::uu_cases::View<'_>,
     tiles: &[Tile],
     unit_type: i32,
     units: &mut Vec<u64>,
 ) -> i32 {
     let before = units.len();
-    let (count, ids, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let count = uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units);
-        let session = Session::from_world(reader.0);
-        (count, session.unit_ids(reader.0, units), session)
-    });
+    let count = uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units);
+    let recording = Session::from_world(reader.0);
+    let ids = recording.unit_ids(reader.0, units);
     let n = Note::for_session(43, Some(recording));
     n.t(tiles).i(unit_type.into()).appended(ids, before, count);
     count
@@ -384,15 +386,19 @@ pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Se
     (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
 
+/// Accumulate the utility record in the caller's existing world read.
+/// Drop the returned note after releasing the borrow, before any region query.
+pub(crate) fn footprint_note(world: &crate::World, unit: u64, tiles: &mut Vec<Tile>) -> Note<'static> {
+    let (actor, session) = recorded_actor(world, unit);
+    let note = Note::for_session(36, Some(session));
+    note.i(recorded_id(&actor)).t(tiles);
+    uu::footprint_from(&mut super::uu_cases::View(world), actor, tiles);
+    note.t(tiles);
+    note
+}
+
 pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    let n = super::uu_cases::read_records_in(owner, |reader| {
-        let (actor, session) = recorded_actor(reader.0, unit);
-        let n = Note::for_session(36, Some(session));
-        n.i(recorded_id(&actor)).t(tiles);
-        uu::footprint_from(reader, actor, tiles);
-        n
-    });
-    n.t(tiles);
+    drop(super::uu_cases::read_records_in(owner, |reader| footprint_note(reader.0, unit, tiles)));
 }
 
 struct ResourceSpots {
@@ -1092,13 +1098,18 @@ pub fn plan_wall_in(
     pieces: &mut Vec<u64>,
 ) {
     let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
-    let (wall, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (wall, player_id, prefix, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (uu_world::WallClass::read(reader, class), session.player_id(reader.0, player), session)
+        (
+            uu_world::WallClass::read(reader, class),
+            session.player_id(reader.0, player),
+            session.unit_ids(reader.0, pieces),
+            session,
+        )
     });
     let n = Note::for_session(74, Some(session));
     n.f(start_x).f(start_y).f(end_x).f(end_y).i(wall.record_type()).i(player_id).i(i64::from(foundation));
-    n.i(i64::from(skip_player_checks)).us_in(owner, pieces);
+    n.i(i64::from(skip_player_checks)).ids(prefix.into_iter());
     uu_world::plan_wall(
         &mut Scoped(owner),
         [start_x, start_y],
@@ -1109,7 +1120,15 @@ pub fn plan_wall_in(
         skip_player_checks,
         pieces,
     );
-    n.us_in(owner, pieces);
+    // Placement can replace existing handles as well as append pieces.
+    if n.on() {
+        if pieces.is_empty() {
+            n.i(0);
+        } else {
+            let ids = super::uu_cases::read_records_in(owner, |v| super::uu_note::unit_ids_in(v.0, pieces));
+            n.ids(ids.into_iter());
+        }
+    }
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
@@ -1148,14 +1167,16 @@ impl WallShape {
 
 /// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).
 pub fn tile_top_above_in(owner: &dyn GameWorld, [x, y]: Tile, height: f32, bare: bool) -> (bool, u64) {
-    let (tile, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let map = reader.map_handle();
-        (reader.tile_handle(map, [x, y]), Session::from_world(reader.0))
+    let (top, id, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let session = Session::from_world(reader.0);
+        let top = uu_world::TileTop::read(reader, [x, y]);
+        let id = session.unit_id(reader.0, top.wall);
+        (top, id, session)
     });
     let n = Note::for_session(77, Some(session));
     n.i(x.into()).i(y.into()).f(height).i(i64::from(bare));
-    let (above, found) = uu_world::top_above(&mut Scoped(owner), tile, height, bare);
-    n.u_in(owner, found).b(above);
+    let (above, found) = top.above(&mut Scoped(owner), height, bare);
+    n.i(id).b(above);
     (above, found)
 }
 
@@ -1384,13 +1405,4 @@ pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) 
         collect_units_in(owner, rect, &mut units);
     }
     units
-}
-
-/// Is this class targetable by the given attacker? Zero asks only about the class.
-pub fn targetable_in(owner: &dyn GameWorld, attacker: u64, class: u64) -> bool {
-    owner.inspect(|world| {
-        let Some(class) = crate::world::ClassView::from_world_handle(world, class) else { return false };
-        let input = crate::units::uh_body::targetable_input(world, attacker, class);
-        crate::combat::leaves::targetable(&input)
-    })
 }
