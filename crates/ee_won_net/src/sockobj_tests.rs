@@ -221,28 +221,28 @@ fn the_lock_is_recursive_and_the_destination_a_copy() {
     let m = s.mutex();
     // held twice by this thread, the socket's own steps take it again
     unsafe {
-        plat::PlatMutexLock(m);
-        plat::PlatMutexLock(m);
+        crate::platlock::mutex_lock(m);
+        crate::platlock::mutex_lock(m);
     }
     let mut a = EeWonIpAddr::default();
     a.set_host_order(0x0a00_0007, 99);
     s.set_dest_addr(&a);
     unsafe {
-        plat::PlatMutexUnlock(m);
-        plat::PlatMutexUnlock(m);
+        crate::platlock::mutex_unlock(m);
+        crate::platlock::mutex_unlock(m);
     }
     // another thread waits for it
     let order = std::sync::Arc::new(Mutex::new(Vec::new()));
-    unsafe { plat::PlatMutexLock(m) };
+    unsafe { crate::platlock::mutex_lock(m) };
     let (o2, mm) = (order.clone(), m as usize);
     let t = std::thread::spawn(move || {
-        unsafe { plat::PlatMutexLock(mm as *mut plat::PlatMutex) };
+        unsafe { crate::platlock::mutex_lock(mm as *mut crate::platlock::ReentrantMutex) };
         o2.lock().unwrap().push("thread");
-        unsafe { plat::PlatMutexUnlock(mm as *mut plat::PlatMutex) };
+        unsafe { crate::platlock::mutex_unlock(mm as *mut crate::platlock::ReentrantMutex) };
     });
     std::thread::sleep(std::time::Duration::from_millis(50));
     order.lock().unwrap().push("main");
-    unsafe { plat::PlatMutexUnlock(m) };
+    unsafe { crate::platlock::mutex_unlock(m) };
     t.join().unwrap();
     assert_eq!(*order.lock().unwrap(), ["main", "thread"]);
     // the destination is a copy: a later set leaves an earlier copy alone

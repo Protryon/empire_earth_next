@@ -15,8 +15,6 @@
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 
-use ee_base::plat_sys::thread::imp as plat;
-
 use crate::platlock::Held;
 use crate::rc::WonObj;
 use crate::server::{keep_alive_ms, no_op};
@@ -83,7 +81,7 @@ pub struct EeWonServerConn {
     conn: WonObj,
     host: &'static dyn ServerConnHost,
     /// the socket's lock
-    lock: *mut plat::PlatMutex,
+    lock: *mut crate::platlock::ReentrantMutex,
     state: UnsafeCell<State>,
 }
 
@@ -104,7 +102,11 @@ impl Drop for Ref<'_> {
 
 impl EeWonServerConn {
     /// `ServerConnection()`: no auth (`AUTH_TYPE_NONE`), a 300-second keep-alive.
-    pub fn new(conn: *mut c_void, host: &'static dyn ServerConnHost, lock: *mut plat::PlatMutex) -> Self {
+    pub fn new(
+        conn: *mut c_void,
+        host: &'static dyn ServerConnHost,
+        lock: *mut crate::platlock::ReentrantMutex,
+    ) -> Self {
         EeWonServerConn {
             conn: WonObj::of(conn),
             host,
