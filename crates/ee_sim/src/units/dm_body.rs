@@ -201,6 +201,10 @@ enum Origin {
 }
 
 impl Footprint {
+    pub(super) fn placed(x: i32, y: i32, runways: bool) -> Self {
+        Self { origin: Origin::At(x.into(), y.into()), runways, add: true }
+    }
+
     fn origin(&self, view: &impl Records) -> (i64, i64) {
         match self.origin {
             Origin::At(x, y) => (x, y),
@@ -617,6 +621,9 @@ impl Removal<'_> {
     }
 }
 
+#[path = "dm_retire.rs"]
+mod retirement;
+
 pub mod game {
     use super::*;
     use crate::world::game_hooks::GameWorld;
@@ -631,70 +638,25 @@ pub mod game {
         }
     }
 
-    struct Detach(Option<Footprint>);
-    enum Detached {
-        Cleared(Option<GraphicObjectHandle>),
-        Linked(ImageMedia, bool),
-    }
-    impl RecordUpdate for Detach {
-        type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Detached);
-        fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-            if let Some(footprint) = self.0 {
-                footprint.apply(world, target);
-            }
-            let image = world.image(target);
-            let detached = if image.unit == 0 {
-                Detached::Cleared(Links::CLEAR.apply(world, target).complex.map(|c| c.mModel))
-            } else {
-                Detached::Linked(ImageMedia::read(world, image.unit, image.complex), image.complex)
-            };
-            (world.shared.clone(), detached)
-        }
-    }
-
-    struct FinishRemoval<'a, 'b> {
-        step: RetireImage,
-        next: Option<&'a mut Removal<'b>>,
-    }
-    impl RecordUpdate for FinishRemoval<'_, '_> {
-        type Output = Option<GraphicObjectHandle>;
-        fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
-            let unload = self.step.apply(world, target);
-            if unload.is_none() {
-                if let Some(next) = self.next {
-                    next.advance(world);
-                }
-            }
-            unload
-        }
-    }
-
     impl Game<'_> {
-        fn retire(&mut self, image: u64, footprint: Option<Footprint>, mut next: Option<Removal<'_>>) {
-            let (assets, detached) = Detach(footprint).commit_in(self.owner, image);
-            let model = match detached {
-                Detached::Cleared(model) => model,
-                Detached::Linked(media, complex) => dm_dop::clear(self, image, media, complex),
-            };
-            let owner = self.owner;
-            let unload = |model: GraphicObjectHandle| {
-                #[cfg(not(test))]
-                assets.object_media(owner, model.raw(), false);
-                #[cfg(test)]
-                let _ = (&assets, model, owner);
-            };
-            if let Some(model) = model {
-                // The pool destructor clears again. Only the model unload
-                // can put a new unit link on an already cleared image.
-                let (media, complex) = crate::units::dop_more::release_model_in(self.owner, image, model, unload);
-                dm_dop::release_references(self, media, complex);
-            }
-            if image != 0 {
-                let pending =
-                    FinishRemoval { step: RetireImage::Unlink, next: next.as_mut() }.commit_in(self.owner, image);
-                if let Some(model) = pending {
-                    unload(model);
-                    FinishRemoval { step: RetireImage::AfterUnload, next: next.as_mut() }.commit_in(self.owner, image);
+        fn retire(&mut self, image: u64, footprint: Option<Footprint>, next: Option<Removal<'_>>) {
+            use retirement::{Delivery, Retirement};
+            let mut removal = Retirement::new(footprint, next);
+            while let Some(delivery) = (&mut removal).commit_in(self.owner, image) {
+                match delivery {
+                    Delivery::Media(media) => self.media(media, false),
+                    Delivery::Final(last) => {
+                        #[cfg(not(test))]
+                        last.finish(self.owner);
+                        #[cfg(test)]
+                        let _ = last;
+                    }
+                    Delivery::Model(assets, model) => {
+                        #[cfg(not(test))]
+                        assets.object_media(self.owner, model.raw(), false);
+                        #[cfg(test)]
+                        let _ = (assets, model);
+                    }
                 }
             }
         }
@@ -750,19 +712,10 @@ pub mod game {
         }
     }
     use crate::units::{
-        dm_dop::{self, ImageMedia, ImageRecord, LinkedImage, Links},
-        dop_records::{RecordUpdate, RetireImage},
+        dm_dop::{ImageMedia, ImageRecord},
+        dop_records::RecordUpdate,
     };
-    use crate::world::unit_class_fields::GraphicObjectHandle;
     impl ImageRecord for Game<'_> {
-        fn release(&mut self, unit: u64) {
-            #[cfg(not(test))]
-            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
-            #[cfg(test)]
-            self.owner.update(|world| {
-                let _ = crate::units::step::UnitStep::for_tick(world, unit).release(|_, _| ());
-            });
-        }
         fn media(&mut self, media: ImageMedia, load: bool) {
             if let Some((assets, model)) = media.model {
                 #[cfg(not(test))]
@@ -770,9 +723,6 @@ pub mod game {
                 #[cfg(test)]
                 let _ = (assets, model, load);
             }
-        }
-        fn update(&mut self, image: u64, links: Links) -> LinkedImage {
-            links.commit_in(self.owner, image)
         }
     }
 }
