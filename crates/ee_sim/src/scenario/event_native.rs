@@ -101,7 +101,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         to::set_button(self.scene.owner(), node, button);
     }
     fn button(&mut self, index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(ee_data::db_tables::buttons().at(index as usize))
+        NonZeroUsize::new(self.owner.data().button_handle(index as usize))
     }
     fn class_media(&mut self, target: ClassTarget, slot: MediaSlot, value: NonZeroUsize) {
         let active = self.scene.owner().inspect(|world| {
@@ -137,7 +137,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         }
     }
     fn model(&mut self, index: u32) -> Option<NonZeroUsize> {
-        NonZeroUsize::new(ee_data::db_tables::media().at(index as usize) as usize)
+        NonZeroUsize::new(self.owner.data().media_handle(index as usize))
     }
     fn upgrade_model(&mut self, upgrade: StatsHandle) -> u64 {
         self.scene.owner().inspect(|world| world.upgrade(upgrade.raw_u64()).map_or(0, |upgrade| upgrade.model_handle()))
