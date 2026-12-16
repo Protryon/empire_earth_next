@@ -278,6 +278,12 @@ impl Change {
         change_count(w, tile, recipient, self.on, first);
         Some((tile, recipient))
     }
+    /// A sweep resolves its tile exactly once, even if callbacks later
+    /// change the map. A missing tile has no display notification.
+    pub fn has_tile(&self) -> bool {
+        self.tile.is_some_and(|tile| tile != 0)
+    }
+
     pub fn done(&self) -> bool {
         matches!(self.next, Recipient::Done)
     }
