@@ -75,14 +75,6 @@ impl<'a> Cp<'a> {
     pub(super) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.notify(EditFields(self.me(), edit))
     }
-    /// Collect the list in owner order. Subsequent callbacks can change units,
-    /// so keep only generational keys and refresh facts as each key is visited.
-    fn own_units(&self) -> Vec<crate::ids::UnitId> {
-        self.select(super::Owner::Player(self.me()), |w, owner| {
-            PlayerView::from_player(owner).units_in(w).filter_map(|u| u.unit_id()).collect()
-        })
-        .unwrap_or_default()
-    }
     fn cheat_on(&self, cheat: i64) -> bool {
         self.session().switches().cheat_on(self.id(), self.ctx.lobby_options().mDifficulty, cheat as i32)
     }
@@ -884,110 +876,106 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 // ---------------------------------------------------------------------------------------------------------------
 // The goals
 
-/// An idle transport not a script's (the resource manager's TransportIdle): the citizens it was loading stop, and it
-/// unloads at its rendezvous; an unloading one that was detached tries its destination again.
-fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
-    let Some((g, kind, retry)) = uid.and_then(|id| {
-        cp.read_unit(id, |w, u| {
-            let kind = u.active_goal_in(w).map(|g| g.0);
-            let retry =
-                kind == Some(ops::GOAL_UNLOAD_TRANSPORT) && u.complex_fields().mIsDetachedFromAI && u.cargo_len() > 0;
-            (u.active_goal_handle(), kind, retry)
-        })
-    }) else {
-        return;
-    };
-    match kind {
-        Some(ops::GOAL_LOAD_TRANSPORT) => {
-            if crate::units::goal_obj::invoke_in(
-                cp.owner,
-                g,
-                crate::units::rust_goal::GoalAction::LoadUnitCount,
-                (0, 0),
-            ) as u32
-                == 0
-            {
-                return;
+/// Capture the action and the initial roster together with the original
+/// queue length. Clearing each passenger may change the live manifest.
+enum IdleTransport {
+    Load { goal: u64, roster: Vec<crate::ids::UnitId> },
+    RetryUnload(u64),
+}
+
+impl IdleTransport {
+    fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
+        let goal = unit.active_goal_handle();
+        match unit.active_goal_in(world)?.0 {
+            ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
+                let roster = PlayerView::from_player(owner).units_in(world).filter_map(|u| u.unit_id()).collect();
+                Some(Self::Load { goal, roster })
             }
-            let mut changed = false;
-            for cid in cp.own_units() {
-                let Some((complex, unit_type)) =
-                    cp.read_unit(cid, |w, u| (u.complex_unit_handle_in(w), u.class_in(w).map_or(0, |c| c.unit_type())))
-                else {
-                    continue;
-                };
-                if complex == 0 || (unit_type != 0x20 && unit_type != 0x1e0) {
-                    continue;
+            ops::GOAL_UNLOAD_TRANSPORT if unit.complex_fields().mIsDetachedFromAI && unit.cargo_len() > 0 => {
+                Some(Self::RetryUnload(goal))
+            }
+            _ => None,
+        }
+    }
+
+    fn issue(self, cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) {
+        match self {
+            Self::Load { goal: g, roster } => {
+                let mut changed = false;
+                for cid in roster {
+                    let Some(complex) = cp
+                        .read_unit(cid, |world, u| {
+                            let complex = u.complex_unit_handle_in(world);
+                            let ty = u.class_in(world).map_or(0, |class| class.unit_type());
+                            (complex != 0
+                                && matches!(ty, 0x20 | 0x1e0)
+                                && crate::units::load::passengers_in(world, g).contains(&complex))
+                            .then_some(complex)
+                        })
+                        .flatten()
+                    else {
+                        continue;
+                    };
+                    pw::clear_goals(cp.owner, complex);
+                    pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
+                    changed = true;
                 }
-                if crate::units::goal_obj::invoke_in(
+                if changed {
+                    // Clearing passenger goals can change the transport's cargo.
+                    if cp.read_unit(uid, |_, u| u.cargo_len()).unwrap_or(0) > 0
+                        && crate::units::goal_obj::invoke_in(
+                            cp.owner,
+                            g,
+                            crate::units::rust_goal::GoalAction::Evaluate,
+                            (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
+                        ) != 0
+                    {
+                        let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
+                        crate::units::goal_obj::invoke_io_in(
+                            cp.owner,
+                            g,
+                            crate::units::rust_goal::GoalAction::LoadFields,
+                            (0, 0),
+                            &mut data,
+                        );
+                        let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
+                        crate::units::cu_cargo::unload_cargo_at_tile(
+                            &mut crate::units::cu_body::game::Game::for_owner(cp.owner),
+                            unit,
+                            x,
+                            y,
+                            true,
+                        );
+                    }
+                    pw::clear_goals(cp.owner, unit);
+                }
+            }
+            Self::RetryUnload(g) => {
+                // GetUnloadTransport(&x, &y): the goal's own fields
+                let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
+                crate::units::goal_obj::invoke_io_in(
                     cp.owner,
                     g,
-                    crate::units::rust_goal::GoalAction::LoadHasUnit,
-                    (complex, 0),
-                ) == 0
-                {
-                    continue;
-                }
-                pw::clear_goals(cp.owner, complex);
-                pw::start_action(cp.owner, complex, ops::ACTION_IDLE);
-                changed = true;
-            }
-            if changed {
-                // Clearing passenger goals can change the transport's cargo.
-                if uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0) > 0
-                    && crate::units::goal_obj::invoke_in(
-                        cp.owner,
-                        g,
-                        crate::units::rust_goal::GoalAction::Evaluate,
-                        (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
-                    ) != 0
-                {
-                    let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                    crate::units::goal_obj::invoke_io_in(
-                        cp.owner,
-                        g,
-                        crate::units::rust_goal::GoalAction::LoadFields,
-                        (0, 0),
-                        &mut data,
-                    );
-                    let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
-                    crate::units::cu_cargo::unload_cargo_at_tile(
-                        &mut crate::units::cu_body::game::Game::for_owner(cp.owner),
-                        unit,
-                        x,
-                        y,
-                        true,
-                    );
-                }
-                pw::clear_goals(cp.owner, unit);
-            }
-        }
-        Some(ops::GOAL_UNLOAD_TRANSPORT) if retry => {
-            // GetUnloadTransport(&x, &y): the goal's own fields
-            let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
-            crate::units::goal_obj::invoke_io_in(
-                cp.owner,
-                g,
-                crate::units::rust_goal::GoalAction::UnloadFields,
-                (0, 0),
-                &mut gio,
-            );
-            let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
-            if crate::units::goal_obj::invoke_in(
-                cp.owner,
-                new,
-                crate::units::rust_goal::GoalAction::UnloadCanUnload,
-                (0, 0),
-            ) != 0
-            {
-                crate::units::goals::unit_queue_goal_in(
-                    cp.owner,
-                    unit,
-                    crate::units::goals::QueueEntry { index: 0, goal: new },
+                    crate::units::rust_goal::GoalAction::UnloadFields,
+                    (0, 0),
+                    &mut gio,
                 );
+                let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+                if crate::units::goal_obj::invoke_in(
+                    cp.owner,
+                    new,
+                    crate::units::rust_goal::GoalAction::UnloadCanUnload,
+                    (0, 0),
+                ) != 0
+                {
+                    crate::units::goals::unit_queue_goal_in(
+                        cp.owner,
+                        unit,
+                        crate::units::goals::QueueEntry { index: 0, goal: new },
+                    );
+                }
             }
         }
-        _ => {}
     }
 }
 
@@ -1065,7 +1053,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: crate::ids::UnitId) -> Opti
 }
 
 pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let (cp, (uid, transport_goals)) = Cp::with_inputs(owner, player, |world, p| {
+    let (cp, (uid, transport_goals, action)) = Cp::with_inputs(owner, player, |world, p| {
         LiveUnit(unit.into())
             .read_in(world, |w, u| {
                 let uid = u.unit_id();
@@ -1073,14 +1061,15 @@ pub fn unit_goal_done_in(owner: &dyn crate::world::game_hooks::GameWorld, player
                 let held = transport && uid.is_some_and(|id| held_in(w, p, id));
                 let goals = (transport && !held)
                     .then(|| crate::units::goals::with_queue_in(w, unit, 0, |q| q.goals.len()).unwrap_or(0));
-                (uid, goals)
+                let action = goals.and_then(|_| IdleTransport::read(w, p, &u));
+                (uid, goals, action)
             })
             .unwrap_or_default()
     });
     let s = cp.scope(cpev::UNIT_GOAL_DONE);
     s.u(unit);
-    if transport_goals.is_some() {
-        transport_idle(&cp, unit, uid);
+    if let (Some(action), Some(id)) = (action, uid) {
+        action.issue(&cp, unit, id);
     }
     let returning = uid.filter(|_| transport_goals == Some(1)).and_then(|id| send_to_nearest_base(&cp, unit, id));
     let idle = IdleUnit { player: cp.cp_handle(), unit, uid };
