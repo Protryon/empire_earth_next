@@ -1328,10 +1328,8 @@ impl UnitGrant {
     }
 }
 
-#[cfg(not(test))]
 pub(super) struct CompletedWonder(pub u64);
 
-#[cfg(not(test))]
 impl PlayerQuery for CompletedWonder {
     type Output = u64;
     fn read(self, w: &crate::World, p: u64) -> u64 {

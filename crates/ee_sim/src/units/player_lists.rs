@@ -453,8 +453,21 @@ pub(super) fn change_wonder(
     add: bool,
 ) -> Option<super::cu_records::FinalRelease> {
     let op = if add { ListOp::Add(unit) } else { ListOp::Remove(unit) };
+    unit_entry(world, player, PlayerList::Wonders, op)
+}
+
+pub(super) fn remove_site(world: &mut crate::World, player: u64, unit: u64) -> Option<super::cu_records::FinalRelease> {
+    unit_entry(world, player, PlayerList::Sites, ListOp::Remove(unit))
+}
+
+fn unit_entry(
+    world: &mut crate::World,
+    player: u64,
+    list: PlayerList,
+    op: ListOp,
+) -> Option<super::cu_records::FinalRelease> {
     let mut references = Vec::new();
-    ListEdit::Entry(player.into(), PlayerList::Wonders, op).apply(world, &mut references);
+    ListEdit::Entry(player.into(), list, op).apply(world, &mut references);
     match advance_references(world, &mut references.into_iter())? {
         ListRelease::Unit(release) => Some(release),
         ListRelease::Patrol(_) => unreachable!(),
