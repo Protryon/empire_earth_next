@@ -969,6 +969,8 @@ pub(crate) struct ScenarioContext<'w> {
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
     pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
+    #[cfg(not(test))]
+    pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
@@ -993,6 +995,7 @@ impl<'w> ScenarioContext<'w> {
     ) -> Self {
         Self {
             owner: Some(owner),
+            shared: Some(shared),
             view: Some(view),
             random: Some(&shared.random),
             recording: Some(&shared.recording),
@@ -1004,6 +1007,11 @@ impl<'w> ScenarioContext<'w> {
     /// changes the World's current publication. No record outlives this phase.
     pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R) -> R {
         self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view }))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn session(self) -> super::entry::ScenarioSession<'w> {
+        super::entry::ScenarioSession { owner: self.owner(), shared: self.shared.expect("live scenario session") }
     }
 
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
