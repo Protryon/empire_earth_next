@@ -251,7 +251,7 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     type Pending = bool;
     fn prepare_in(self, world: &mut crate::World) -> bool {
         let (id, command) = self;
-        let handle = super::uh_body::Order::new(world, id).handle;
+        let handle = super::unit_queries::UnitQueries::order(id).resolve(world).handle;
         command.apply(world, handle)
     }
 }
@@ -732,7 +732,7 @@ impl goal_obj::GoalMutation for (u32, &mut QueuePass) {
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let (id, pass) = self;
-        let unit = super::uh_body::Order::new(world, id).handle;
+        let unit = super::unit_queries::UnitQueries::order(id).resolve(world).handle;
         (unit, pass.apply(world, unit))
     }
 }

@@ -231,7 +231,7 @@ struct Member {
 
 impl Member {
     fn read(world: &crate::World, id: u32) -> Option<Self> {
-        let order = super::uh_body::Order::new(world, id);
+        let order = super::unit_queries::UnitQueries::order(id).resolve(world);
         if order.handle == 0 {
             return None;
         }

@@ -1053,20 +1053,39 @@ pub fn build_wall(owner: &dyn GameWorld, group: u64, pieces: &[u64]) {
     uu_world::build_wall(&mut Scoped(owner), group, pieces);
 }
 
+pub enum WallSource {
+    Class { class: u64, player: u64 },
+    Technology { technology: i32, player: u64 },
+}
+
+impl From<(u64, u64)> for WallSource {
+    fn from((class, player): (u64, u64)) -> Self {
+        Self::Class { class, player }
+    }
+}
+
 /// `EEPlanWall` (74) appends new pieces to the supplied plan.
 pub fn plan_wall_in(
     owner: &dyn GameWorld,
     ([start_x, start_y], [end_x, end_y]): ([f32; 2], [f32; 2]),
-    (class, player): (u64, u64),
+    source: impl Into<WallSource>,
     placement: uu_world::WallPlacement<'_>,
     skip_player_checks: bool,
     pieces: &mut Vec<u64>,
 ) {
     let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
-    let (wall, player_id, prefix, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let source = source.into();
+    let (wall, player, player_id, prefix, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let (class, player) = match source {
+            WallSource::Class { class, player } => (class, player),
+            WallSource::Technology { technology, player } => {
+                (super::tech_cases::wall_class_in(reader.0, player, i64::from(technology)), player)
+            }
+        };
         let session = Session::from_world(reader.0);
         (
             uu_world::WallClass::read(reader, class),
+            player,
             session.player_id(reader.0, player),
             session.unit_ids(reader.0, pieces),
             session,
