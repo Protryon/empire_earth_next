@@ -85,17 +85,47 @@ fn a_still_projectile_leaves_no_trail() {
 }
 
 #[test]
-fn an_sas_bomb_blinks_its_target() {
-    let mut h = Mock::default()
-        .with_goal(5)
-        .with_goal_kind(GOAL_ATTACK_UNIT)
-        .with_target(8)
-        .unit_type(i64::from(UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT));
-    h.shots.flight = 1700;
-    bomb_update(&mut h, 1, 2);
-    assert!(h.edited(8, UnitEdit::Tinted(true)));
-    assert!(h.edited(8, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 })));
-    assert_eq!(h.shots.events.last(), Some(&Event::Update));
+fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
+    use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
+    use crate::units::uck_kinds::ClassUpdate;
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0xb;
+    class.fields.mUnitType = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    world.unit_classes_mut().insert(id, class);
+
+    let mut victim = Box::new(Unit::new(true));
+    victim.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    let (key, target) = world.units_mut().insert(victim, false);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+    let mut bomb = Box::new(Unit::new(true));
+    bomb.unit.mUnitClass = Some(id);
+    bomb.complex.mGoalState = Some(goal);
+    let (actor, handle) = world.units_mut().insert(bomb, false);
+    let update = |world: &mut crate::World, time| {
+        world.units_mut().get_mut(actor).unwrap().complex.mFlightTime = time;
+        ClassUpdate::for_unit(world, handle).unwrap();
+        world.units().get(key).unwrap().complex.mIsTinted
+    };
+    assert!(update(&mut world, 1501));
+    let red = GeColor { red: 0.9, green: 0., blue: 0.2 };
+    assert_eq!(world.units().get(key).unwrap().complex.mColor, red);
+    assert!(!update(&mut world, 2500));
+    assert_eq!(world.units().get(key).unwrap().complex.mColor, red);
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    assert!(!update(&mut world, 2700));
+    world.units_mut().get_mut(key).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    world.class_mut(id).unwrap().fields.mUnitType = 0;
+    assert!(!update(&mut world, 2700));
+    world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    world.goals_mut().get_mut(goal).unwrap().kind = 0;
+    assert!(!update(&mut world, 2700));
+    world.goals_mut().remove(goal).unwrap();
+    assert!(!update(&mut world, 2700));
 }
 
 #[test]
