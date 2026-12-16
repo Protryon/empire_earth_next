@@ -131,7 +131,7 @@ pub(crate) mod game {
         if let Some(media) = edit.commit_in(owner, unit) {
             host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
             // Unloading media can re-enter. Resolve the new owner and class together.
-            host_fwd::unit_media(unit, true, true);
+            host_fwd::unit_media(owner, unit, true, true);
         }
     }
 }

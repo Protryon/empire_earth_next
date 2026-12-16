@@ -978,12 +978,18 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::Game;
 
-    impl<R> crate::units::uc_body::game::ClassGame<R> {
+    impl<R> crate::units::uc_body::game::ClassGame<R>
+    where
+        Self: UcHost,
+    {
         pub(in crate::units) fn tag_chain_at(&self, unit: u64, index: usize) -> Option<TagChain> {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
             let tag = *self.tags.get(index)?;
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("weapon mounts require a simulation session"),
+                unit,
+            );
             Some(model.assets.models.tag_chain(tag, model.frame))
         }
     }
@@ -993,13 +999,19 @@ pub mod game {
         Self: UcHost,
     {
         fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("weapon mounts require a simulation session"),
+                unit,
+            );
             let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
             self.tags = part.points;
             (part.tag_count.map(|_| self.tags.len()), FormulaTrace::for_session(&model.assets))
         }
         fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)> {
-            let model = crate::units::host_fwd::unit_model_state(unit);
+            let model = crate::units::host_fwd::unit_model_state(
+                self.session_owner().expect("weapon mounts require a simulation session"),
+                unit,
+            );
             let part = model.assets.graphics.part(
                 model.handle,
                 model.animation,

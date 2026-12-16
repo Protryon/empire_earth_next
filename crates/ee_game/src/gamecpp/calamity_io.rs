@@ -292,7 +292,7 @@ impl ContagionWorld for GameContagion<'_> {
     }
     fn immune(&mut self, unit: u64) -> bool {
         let record = self.unit(unit);
-        let Some(effect) = ee_sim::units::cu_world::immunity_graphic(record.complex) else { return false };
+        let Some(effect) = ee_sim::units::cu_world::immunity_graphic(self.0, record.complex) else { return false };
         self.capture(EE_CONTAGION_EVENT_NEW, record.id as i32, 2, 0.0, 0.0);
         if effect != 0 {
             super::gameops_direct::eff_unit(record.complex as P, &[effect as i64, 0, 0, 0, 0], &[]);

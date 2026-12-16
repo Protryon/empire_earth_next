@@ -410,3 +410,23 @@ fn only_a_due_idle_loop_draws_from_its_animation_stream() {
     assert_eq!(h.animations, [(2, index)]);
     assert_eq!(h.animation_random.seed(), expected.seed);
 }
+
+#[test]
+fn animation_samples_stay_with_the_tick_session_across_a_frame_change() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    use std::sync::{Arc, Mutex};
+
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    unit.complex.mAnimation = 8;
+    unit.physical_model.frame = 11;
+    let (id, handle) = world.units_mut().insert(Box::new(unit), false);
+    let graphics = world.shared.graphics.clone();
+    let owner: &dyn GameWorld = &TestOwner(Mutex::new(world));
+    let before = AnimationSnapshot::sample(owner, 0, handle);
+    owner.update(|w| w.units_mut().get_mut(id).unwrap().physical_model.frame = 12);
+    let after = AnimationSnapshot::sample(owner, 0, handle);
+
+    assert!(Arc::ptr_eq(&before.graphics, &graphics));
+    assert_eq!((before.input.state, before.input.frame, after.input.frame), (8, 11, 12));
+}

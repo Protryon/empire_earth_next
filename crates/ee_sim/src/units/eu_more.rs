@@ -474,7 +474,7 @@ pub mod game {
             });
         }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
-            host_fwd::unit_media(unit, load, background)
+            host_fwd::unit_media(self.owner, unit, load, background)
         }
         fn invalidate(&mut self, unit: u64) {
             crate::units::player_roster::invalidate(self.owner, unit);

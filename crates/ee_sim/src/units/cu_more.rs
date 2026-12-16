@@ -194,7 +194,7 @@ pub mod game {
     use crate::units::host_fwd::{unit_model_state, unit_transform};
     impl CuMoreHost for Game<'_> {
         fn effect_top(&mut self, unit: u64, current_frame: bool) -> f32 {
-            let model = unit_model_state(unit);
+            let model = unit_model_state(self.world_owner(), unit);
             let frame = if current_frame { model.frame } else { 0 };
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, model.animation);

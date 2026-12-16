@@ -321,7 +321,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
     }
     fn bomb_offset(&mut self, unit: u64) -> [f32; 3] {
-        let model = host_fwd::unit_model_state(unit);
+        let model = host_fwd::unit_model_state(self.records.owner, unit);
         let resources = &model.assets;
         let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
         if part.tag_count.is_none() || part.points.is_empty() {

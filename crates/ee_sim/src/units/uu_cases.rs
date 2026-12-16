@@ -537,7 +537,7 @@ mod game {
             self.world_owner().inspect(|w| w.areas().path_area(area).map_or(0, |pa| pa.rec.id))
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-            let model = host_fwd::unit_model_state(unit);
+            let model = host_fwd::unit_model_state(self.world_owner(), unit);
             let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.is_some().then_some(part.top)
         }
@@ -547,7 +547,7 @@ mod game {
                 let anim = rec::unit_in(w, cxu).map_or(0, |u| u.complex.mAnimation as usize);
                 (cxu, anim)
             });
-            let model = host_fwd::unit_model_state(unit);
+            let model = host_fwd::unit_model_state(self.world_owner(), unit);
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, anim);
             let pt = assets.models.frame(source, host_fwd::unit_frame(cxu)).bounds.top_right_back;
