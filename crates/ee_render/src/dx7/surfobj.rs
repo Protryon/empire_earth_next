@@ -202,7 +202,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as H
         } else {
-            crate::ge::smallobj::ee_ge_win_os(window.cast())
+            crate::ge::smallobj::ee_ge_win_os(crate::ge::cppobj::plain(window.expose_provenance()))
         }
     }
 
