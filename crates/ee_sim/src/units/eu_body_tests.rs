@@ -4,7 +4,7 @@ struct Mock {
     hp: i32,
     amount: i32,
     category: i64,
-    kind: i64,
+    kind: u32,
     complex: bool,
     log: Vec<&'static str>,
 }
@@ -271,7 +271,7 @@ fn gathering_uses_the_current_target_and_player_records() {
 
     let class = ClassId::new(2);
     let mut farm = UnitClass::new();
-    farm.fields.mUnitType = UNIT_TYPE_FARM as u32;
+    farm.fields.mUnitType = UNIT_TYPE_FARM;
     world.unit_classes_mut().insert(class, farm);
     let mut resource = Unit::new(true);
     resource.unit.mStats = stats;

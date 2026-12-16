@@ -7,7 +7,7 @@
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
 /// `kUnitCategoryResource`
-const UNIT_TYPE_FARM: i64 = 0x2a;
+const UNIT_TYPE_FARM: u32 = 0x2a;
 const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const CATEGORY_NAVAL: i64 = 4;
@@ -171,8 +171,8 @@ pub(super) trait UnitLife {
     fn remove(&mut self);
 }
 
-pub(super) fn loses_resource(category: i64, kind: i64) -> bool {
-    kind == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+pub(super) fn loses_resource(category: i64, unit_type: u32) -> bool {
+    unit_type == UNIT_TYPE_FARM || matches!(category, CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
 }
 
 fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
@@ -233,7 +233,7 @@ fn can_gather(
                 .is_some_and(|(mine, theirs)| mine.saved.mEnemies[theirs.raw_id() as usize] != 0)
     };
     match category {
-        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_FARM) => {
+        CATEGORY_LAND_CITIZEN if class.is_some_and(|c| c.fields.mUnitType == UNIT_TYPE_FARM) => {
             same_player
                 && target.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|cx| cx.complex.mIsBuilt)
                 && stats(target).is_some_and(|s| target.unit.mHitPoints == s.fields.mMaxHitPoints)

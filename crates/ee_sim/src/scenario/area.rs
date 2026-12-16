@@ -8,7 +8,7 @@ type Point = (i32, i32);
 pub(super) trait AreaMap {
     fn players(&self) -> i32;
     fn towns(&self, player: i32) -> i32;
-    fn contains(&self, player: i32, town: i32, x: i32, y: i32) -> bool;
+    fn contains(&self, player: i32, town: i32, tile: (i32, i32)) -> bool;
     fn continent(&mut self, x: i32, y: i32) -> i32;
     fn continent_center(&self, id: i32) -> Point;
     fn town_center(&self, player: i32, town: i32) -> Point;
@@ -37,7 +37,7 @@ impl AreaMap for Geography<'_, '_> {
     fn towns(&self, player: i32) -> i32 {
         self.view.and_then(|v| v.player(player as usize)).map_or(0, |p| p.towns_len() as i32)
     }
-    fn contains(&self, player: i32, town: i32, x: i32, y: i32) -> bool {
+    fn contains(&self, player: i32, town: i32, (x, y): (i32, i32)) -> bool {
         self.town(player, town).is_some_and(|area| {
             crate::astar::area_ops::hull_contains(
                 &self.world.shared.recording,
@@ -121,7 +121,7 @@ fn anchor_towns<H: AreaMap>(host: &mut H, a: &EeScenarioAreaRecord) -> Vec<(i32,
     while i > 0 {
         let mut j = host.towns(i) - 1;
         while j >= 0 {
-            if host.contains(i, j, a.anchor_x, a.anchor_y) {
+            if host.contains(i, j, (a.anchor_x, a.anchor_y)) {
                 towns.push((i, j));
             }
             j -= 1;
@@ -153,7 +153,7 @@ pub(super) fn contains_tile<H: AreaMap>(host: &mut H, a: &EeScenarioAreaRecord, 
                 if result {
                     break;
                 }
-                result = host.contains(p, t, x, y);
+                result = host.contains(p, t, (x, y));
             }
             result
         }
@@ -198,7 +198,7 @@ pub(super) fn center_tile<H: AreaMap>(host: &mut H, a: &mut EeScenarioAreaRecord
         while i > 0 && !found {
             let mut j = host.towns(i) - 1;
             while j >= 0 && !found {
-                if host.contains(i, j, a.anchor_x, a.anchor_y) {
+                if host.contains(i, j, (a.anchor_x, a.anchor_y)) {
                     (a.center_x, a.center_y) = host.town_center(i, j);
                     found = true;
                 }
@@ -268,7 +268,7 @@ mod tests {
         fn towns(&self, player: i32) -> i32 {
             self.towns.get(&player).map_or(0, |t| t.len() as i32)
         }
-        fn contains(&self, a: i32, b: i32, c: i32, d: i32) -> bool {
+        fn contains(&self, a: i32, b: i32, (c, d): (i32, i32)) -> bool {
             let (l, t, r, bo) = self.towns[&a][b as usize];
             c >= l && c <= r && d >= t && d <= bo
         }
@@ -299,7 +299,7 @@ mod tests {
         let world = crate::World::new();
         let mut map = Geography { world: &world, view: None };
         assert!(!map.tile_exists(0, 0));
-        assert!(!map.contains(1, 0, 1, 1));
+        assert!(!map.contains(1, 0, (1, 1)));
         assert!(map.town_tiles(-1, 2).is_empty());
         let mut area =
             EeScenarioAreaRecord { select_mode: 2, anchor_x: 4, anchor_y: 7, center_x: -10000, ..Default::default() };

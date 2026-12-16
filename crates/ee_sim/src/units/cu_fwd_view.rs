@@ -781,7 +781,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
         self.owner.update(|w| {
             if rec::unit_and_class_in(w, self.unit)
                 .and_then(|(_, c)| c)
-                .is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), i64::from(c.fields.mUnitType)))
+                .is_some_and(|c| loses_resource(i64::from(c.fields.mCategory), c.fields.mUnitType))
             {
                 crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, self.unit);
             }
