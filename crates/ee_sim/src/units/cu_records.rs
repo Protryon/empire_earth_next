@@ -289,6 +289,98 @@ pub trait RecordQuery: Copy {
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
 }
 
+/// Only a direct attack still needs the reentrant reach and line tests.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Threat {
+    None,
+    Direct(u64),
+    Ground(u64),
+    Forget,
+}
+
+impl Threat {
+    fn ground(last: u64, dx: f32, dy: f32, radius: f32) -> Self {
+        if dx * dx + dy * dy <= radius * radius {
+            Self::Ground(last)
+        } else {
+            Self::Forget
+        }
+    }
+}
+
+/// Resolve the linked attacker and its current goal from the same generation.
+#[derive(Clone, Copy)]
+pub(super) struct LastAttack;
+
+impl RecordQuery for LastAttack {
+    type Value = Threat;
+    fn resolve(self, world: &World, unit: u64) -> Threat {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        use crate::world::GoalKind;
+
+        let Some(source) = rec::unit_in(world, unit) else { return Threat::None };
+        let Some(attacker) = source.complex.mLastAttacker.and_then(|id| world.units().get(id)) else {
+            return Threat::None;
+        };
+        let last = attacker.as_handle();
+        let goal = super::goal_obj::GoalLink::read(world, attacker.complex.mGoalState);
+        let Some(record) = goal.record else { return Threat::Forget };
+        if goal.is_kind(K::kGoalAttackUnit) {
+            return match &record.state {
+                GoalKind::AttackUnit(attack) if attack.target == unit => Threat::Direct(last),
+                _ => Threat::Forget,
+            };
+        }
+        if !goal.is_kind(K::kGoalAttackGround) {
+            return Threat::Forget;
+        }
+        // A ground goal with no installed state has the original zero point.
+        let [x, y, _] = match &record.state {
+            GoalKind::AttackGround(ground) => ground.target.map(f32::from_bits),
+            _ => [0.; 3],
+        };
+        let m = &source.physical_model.location.m;
+        Threat::ground(last, m[0][3] - x, m[1][3] - y, FloatField::AreaEffect.resolve(world, last))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Threat {
+        let last = Query::LastAttacker.recorded(None, &mut read) as u64;
+        if last == 0 {
+            return Threat::None;
+        }
+        let attack = read(Trace::AttackGoalOf, last, 0) as u64;
+        if attack != 0 {
+            return if read(Trace::AttackTargetIsThis, attack, 0) != 0 { Threat::Direct(last) } else { Threat::Forget };
+        }
+        let ground = read(Trace::GroundGoalOf, last, 0) as u64;
+        if ground == 0 {
+            return Threat::Forget;
+        }
+        let mut delta = |location, axis| {
+            f32::from_bits(read(location, 0, 0) as u32) - f32::from_bits(read(Trace::GroundTarget, ground, axis) as u32)
+        };
+        let dx = delta(Trace::LocationX, 0);
+        let dy = delta(Trace::LocationY, 1);
+        Threat::ground(last, dx, dy, FloatField::AreaEffect.recorded(Some(last), read))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ShootsOverWalls;
+
+impl RecordQuery for ShootsOverWalls {
+    type Value = bool;
+    fn resolve(self, world: &World, unit: u64) -> bool {
+        Query::Class(ClassField::ShootsHigh).get(world, unit) != 0 || Query::FiresOverWalls.get(world, unit) != 0
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> bool {
+        Query::Class(ClassField::ShootsHigh).recorded(peer, &mut read) != 0
+            || Query::FiresOverWalls.recorded(peer, read) != 0
+    }
+}
+
 /// Keep the session stream alive until after the record borrow ends.
 /// A draw may invoke the trace observer, which can inspect the simulation.
 pub(super) enum PendingDraw {
