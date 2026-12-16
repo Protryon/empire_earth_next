@@ -343,26 +343,23 @@ pub fn ee_gamecpp_prefs_init_defaults() {
 #[cfg(not(test))]
 mod sys {
 
-    use ee_render::gx::ffi::gx_set_brightness;
-    use ee_render::gx::ffi::gx_set_frame_limit;
-    use ee_render::gx::ffi::gx_set_render_percent;
-    use ee_render::gx::ffi::gx_set_texture_filtering;
+    use ee_render::gx::ffi::settings;
     pub fn render_percent(percent: u32) {
-        gx_set_render_percent(percent)
+        settings().set_render_percent(percent)
     }
     pub fn frame_limit(frames_per_second: i32) {
-        gx_set_frame_limit(frames_per_second)
+        settings().set_frame_limit(i64::from(frames_per_second))
     }
     pub fn texture_filtering(mode: u32) {
-        gx_set_texture_filtering(mode)
+        settings().set_texture_filtering(mode)
     }
     pub fn brightness(gamma: f32) {
-        gx_set_brightness(gamma)
+        settings().set_brightness(gamma)
     }
     /// `EE_RENDER_STATS=<n>`: the renderer's stats line every n frames.
     pub fn render_stats() {
         let every = std::env::var("EE_RENDER_STATS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-        ee_render::gx::ffi::with_renderer(|r| {
+        ee_render::renderer::system::with_renderer(|r| {
             r.set_stats_every(every);
         });
     }

@@ -2,8 +2,8 @@
 //! colour, the GX surface, the parent screen, the lock's memory and pitch and the lock flags, with every method of the
 //! class over [`crate::surface`]'s GX calls and [`crate::filter`]'s bilinear copies. The C++ class keeps its vtable
 //! (the game calls it through `GESurface`), the `GESurface` base (the reference count, the logical-size members) and
-//! one member, the object; every call on another C++ object is one host operation ([`EeDx7ObjOp`], shared with
-//! [`crate::scrobj`]).
+//! one member, the object; every call on another object is a typed call on [`Objects`] (shared with
+//! [`crate::dx7::scrobj`]).
 //!
 //! No reference to an object lives across a host call: a dereference may delete a surface (its destructor runs
 //! [`EeDx7Surface::destroy`]), so each method works on the raw pointer and copies out what it needs first.
@@ -51,81 +51,172 @@ pub enum EeDx7ObjOp {
 /// The host of the screen and surface objects.
 pub type EeDx7ObjHostFn = unsafe fn(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize;
 
-/// The game's `DX7ObjectHost` (only `ProbeWindow` and `WindowDelete` stay C++).
-static GAME_OBJ_HOST: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+/// The game's object host (it answers `ProbeWindow` and `WindowDelete`), registered with the rasterizer.
+static GAME_OBJ_HOST: std::sync::OnceLock<EeDx7ObjHostFn> = std::sync::OnceLock::new();
 
 #[allow(dead_code)]
 pub(crate) fn set_game_obj_host(host: EeDx7ObjHostFn) {
-    GAME_OBJ_HOST.store(host as *mut c_void, std::sync::atomic::Ordering::Release);
+    let _ = GAME_OBJ_HOST.set(host);
 }
 
 #[allow(dead_code)]
 pub(crate) fn game_obj_host() -> EeDx7ObjHostFn {
-    let p = GAME_OBJ_HOST.load(std::sync::atomic::Ordering::Acquire);
-    assert!(!p.is_null(), "DX7ObjectHost not registered");
-    // SAFETY: stored by `set_game_obj_host` as `EeDx7ObjHostFn`
-    unsafe { core::mem::transmute::<*mut c_void, EeDx7ObjHostFn>(p) }
+    *GAME_OBJ_HOST.get().expect("DX7ObjectHost not registered")
 }
 
-/// The operations that end in Rust (LLE/UI round 2), made here: a surface's object, reference, allocated size and
-/// logical metrics read in place (a `GESurface` is `cppobj::CppSurface`), a window's platform window (a `GEWindow` is
-/// its Rust object) and the window events' dispatch (ee_base ts). `None`: the host's (every operation under `cargo
-/// test`, whose replays' fake hosts answer them).
-///
-/// # Safety
-/// `obj` is the live C++ object the operation names; `a` as [`EeDx7ObjOp`] says.
-pub(crate) unsafe fn direct_op(host: EeDx7ObjHostFn, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> Option<isize> {
-    if cfg!(test) {
-        return None;
+/// The objects around a surface or a screen, by typed call: in the game the counted `GESurface`s
+/// (`cppobj::CppSurface`), the screen's name, a window's platform window and the window events are reached directly,
+/// and only the probe window's creation and deletion go to `host`; under `cargo test` every call goes to `host` (the
+/// replays' and the tests' fakes answer them).
+#[derive(Clone, Copy)]
+pub struct Objects {
+    host: EeDx7ObjHostFn,
+}
+
+// Every call below is on an object the caller vouches for (each method's `# Safety`); in the game it goes to that
+// object directly, under `cargo test` to the host function (`cfg!(test)`: the fakes).
+impl Objects {
+    pub fn new(host: EeDx7ObjHostFn) -> Objects {
+        Objects { host }
     }
-    use crate::ge::cppobj::{self, CppSurface};
-    let cpp = obj as usize;
-    Some(match op {
-        EeDx7ObjOp::NameNew => cppobj::owned::str_new_copy(cpp) as isize,
-        EeDx7ObjOp::NameDelete => {
-            cppobj::owned::str_delete(cpp);
-            0
+
+    /// # Safety
+    /// `obj` and `a` are as [`EeDx7ObjOp`] says for `op`.
+    unsafe fn call(self, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> isize {
+        (self.host)(op, obj, a, b)
+    }
+
+    /// The screen's copy of its name `name` (a `UString`; the game's host keeps none: null).
+    ///
+    /// # Safety
+    /// `name` is a live name.
+    pub unsafe fn name_new(self, name: H) -> H {
+        self.call(EeDx7ObjOp::NameNew, name, 0, 0) as H
+    }
+
+    /// # Safety
+    /// `name` was made by [`Self::name_new`] and is not used again.
+    pub unsafe fn name_delete(self, name: H) {
+        self.call(EeDx7ObjOp::NameDelete, name, 0, 0);
+    }
+
+    /// A new surface over GX surface `gx` (its `GESurface`).
+    ///
+    /// # Safety
+    /// `gx` is a live GX surface and `parent` a live screen.
+    pub unsafe fn surface_new(self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
+        #[cfg(not(test))]
+        return crate::ge::cppobj::made::surface_make(self.host, gx, desc, parent);
+        #[cfg(test)]
+        return self.call(EeDx7ObjOp::SurfaceNew, gx, desc as *const SurfaceDescription as isize, parent as isize) as H;
+    }
+
+    /// The object of a surface (`static_cast<DX7Surface*>`).
+    ///
+    /// # Safety
+    /// `surface` is a live surface.
+    pub unsafe fn surface_object(self, surface: H) -> *mut EeDx7Surface {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut EeDx7Surface
+        } else {
+            crate::ge::cppobj::counted::<EeDx7Surface>(surface.expose_provenance())
         }
-        EeDx7ObjOp::SurfaceNew => {
-            #[cfg(not(test))]
-            {
-                cppobj::made::surface_make(host, obj, a as *const SurfaceDescription, b as *mut c_void) as isize
-            }
-            #[cfg(test)]
-            {
-                let _ = (host, b);
-                0
-            }
+    }
+
+    /// # Safety
+    /// `surface` is a live surface.
+    pub unsafe fn surface_reference(self, surface: H) {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceReference, surface, 0, 0);
+        } else {
+            crate::ge::cppobj::reference(surface.expose_provenance());
         }
-        EeDx7ObjOp::SurfaceDereference => {
-            cppobj::release(cpp);
-            0
+    }
+
+    /// Drops a reference (the last one deletes the surface).
+    ///
+    /// # Safety
+    /// `surface` is a live surface the caller holds a reference to.
+    pub unsafe fn surface_dereference(self, surface: H) {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
+        } else {
+            crate::ge::cppobj::release(surface.expose_provenance());
         }
-        EeDx7ObjOp::SurfaceObject => cppobj::counted::<EeDx7Surface>(cpp) as isize,
-        EeDx7ObjOp::SurfaceReference => {
-            cppobj::reference(cpp);
-            0
+    }
+
+    /// `GetAllocatedSize` of a surface and its attachments.
+    ///
+    /// # Safety
+    /// `surface` is a live surface.
+    pub unsafe fn surface_allocated_size(self, surface: H) -> u32 {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceAllocatedSize, surface, 0, 0) as u32
+        } else {
+            EeDx7Surface::allocated_size(self.surface_object(surface))
         }
-        EeDx7ObjOp::SurfaceAllocatedSize => EeDx7Surface::allocated_size(cppobj::counted(cpp)) as isize,
-        EeDx7ObjOp::SurfaceMetrics => {
-            let c = &*(cpp as *const CppSurface);
-            let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
-            *(a as *mut LogicalMetrics) = LogicalMetrics {
-                logical_width: c.logical_width,
-                logical_height: c.logical_height,
-                pixel_width: d.mWidth,
-                pixel_height: d.mHeight,
-                logical_shift: c.logical_shift,
-            };
-            0
+    }
+
+    /// The surface's logical size members and its pixel size.
+    ///
+    /// # Safety
+    /// `surface` is a live surface (in the game a `GESurface`: a `CppSurface` holding its object).
+    pub unsafe fn surface_metrics(self, surface: H) -> LogicalMetrics {
+        if cfg!(test) {
+            let mut m = LogicalMetrics::default();
+            self.call(EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0);
+            return m;
         }
-        EeDx7ObjOp::WindowOs => crate::ge::smallobj::ee_ge_win_os(cppobj::plain(cpp)) as isize,
-        EeDx7ObjOp::DispatchEvents => {
+        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
+        let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
+        LogicalMetrics {
+            logical_width: c.logical_width,
+            logical_height: c.logical_height,
+            pixel_width: d.mWidth,
+            pixel_height: d.mHeight,
+            logical_shift: c.logical_shift,
+        }
+    }
+
+    /// The 16 x 16 probe window of screen `screen` (`CreateAWindow`): its result and the window.
+    ///
+    /// # Safety
+    /// `screen` is a live screen.
+    pub unsafe fn probe_window(self, screen: H) -> (i32, H) {
+        let mut window = NULL;
+        let result = self.call(EeDx7ObjOp::ProbeWindow, screen, &mut window as *mut H as isize, 0);
+        (result as i32, window)
+    }
+
+    /// # Safety
+    /// `window` was made by [`Self::probe_window`] and is not used again.
+    pub unsafe fn window_delete(self, window: H) {
+        self.call(EeDx7ObjOp::WindowDelete, window, 0, 0);
+    }
+
+    /// A `GEWindow`'s platform window.
+    ///
+    /// # Safety
+    /// `window` is a live `GEWindow`.
+    pub unsafe fn window_os(self, window: H) -> H {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as H
+        } else {
+            crate::ge::smallobj::ee_ge_win_os(crate::ge::cppobj::plain(window.expose_provenance()))
+        }
+    }
+
+    /// `TSThread::DispatchWindowEvents()`.
+    ///
+    /// # Safety
+    /// None in the game; under `cargo test` the host's fake must accept the call.
+    pub unsafe fn dispatch_events(self) {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0);
+        } else {
             ee_base::ts::ee_ts_dispatch_window_events();
-            0
         }
-        _ => return None,
-    })
+    }
 }
 
 /// `GEUnpack*`/`GEPackColor` of the bilinear copy: the Graphics Engine's format tables (`ee_ge::pixel`).
@@ -159,7 +250,7 @@ impl From<GeRectangle> for Rect {
 
 /// The surface.
 pub struct EeDx7Surface {
-    host: EeDx7ObjHostFn,
+    objects: Objects,
     /// The C++ surface (`this`, as its `GESurface*`).
     pub(crate) owner: H,
     /// `mDescription`.
@@ -223,24 +314,17 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        crate::gx::ffi::with_surface_bytes(self.gx, copy)
+        crate::dx7::gx::with_surface_bytes(self.gx, copy)
     }
 }
 
 impl EeDx7Surface {
-    /// A host call made by surface `p`.
+    /// The objects around surface `p`.
     ///
     /// # Safety
-    /// `p` is live; the operation's arguments are as [`EeDx7ObjOp`] describes.
-    unsafe fn op(p: *mut Self, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract (the host is copied out before the call)
-        let host = unsafe { sf(p).host };
-        // SAFETY: the caller's contract
-        if let Some(r) = unsafe { direct_op(host, op, obj, a, b) } {
-            return r;
-        }
-        // SAFETY: the host's contract
-        unsafe { host(op, obj, a, b) }
+    /// `p` is live.
+    unsafe fn objects(p: *mut Self) -> Objects {
+        sf(p).objects // copied out: no reference lives across the call
     }
 
     /// The object of another surface (`static_cast<DX7Surface*>(surface)`).
@@ -248,8 +332,7 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live `DX7Surface`.
     pub unsafe fn object_of(p: *mut Self, surface: H) -> *mut Self {
-        // SAFETY: the caller's contract
-        unsafe { Self::op(p, EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut Self }
+        Self::objects(p).surface_object(surface)
     }
 
     /// `GESurface`'s logical members and the pixel size of `surface` (`DX7Metrics`).
@@ -257,16 +340,13 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live surface.
     unsafe fn metrics(p: *mut Self, surface: H) -> LogicalMetrics {
-        let mut m = LogicalMetrics::default();
-        // SAFETY: the caller's contract
-        unsafe { Self::op(p, EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0) };
-        m
+        Self::objects(p).surface_metrics(surface)
     }
 
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments.
     pub fn create(host: EeDx7ObjHostFn, owner: H, gx: H, desc: SurfaceDescription, parent: H) -> *mut Self {
         Box::into_raw(Box::new(EeDx7Surface {
-            host,
+            objects: Objects::new(host),
             owner,
             desc,
             attached: Vec::new(),
@@ -289,7 +369,7 @@ impl EeDx7Surface {
         sf(p).text_unlock();
         let attached = sf(p).attached.clone();
         for surface in attached {
-            Self::op(p, EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
+            Self::objects(p).surface_dereference(surface);
         }
         if sf(p).desc.mType != 7 {
             gx.surface_release(sf(p).gx);
@@ -305,7 +385,7 @@ impl EeDx7Surface {
         let other = sf(Self::object_of(p, surface)).gx;
         let result = surface::attach(gx, host, sf(p).gx, other);
         if result == K_OK {
-            Self::op(p, EeDx7ObjOp::SurfaceReference, surface, 0, 0);
+            Self::objects(p).surface_reference(surface);
             sf(p).attached.push(surface);
         }
         result
@@ -448,7 +528,7 @@ impl EeDx7Surface {
         let result = surface::detach(gx, host, sf(p).gx, other);
         if result == K_OK {
             sf(p).attached.remove(index);
-            Self::op(p, EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
+            Self::objects(p).surface_dereference(surface);
         }
         result
     }
@@ -468,7 +548,7 @@ impl EeDx7Surface {
         let mut i = 0;
         while i < sf(p).attached.len() {
             let child = sf(p).attached[i];
-            size = size.wrapping_add(Self::op(p, EeDx7ObjOp::SurfaceAllocatedSize, child, 0, 0) as u32);
+            size = size.wrapping_add(Self::objects(p).surface_allocated_size(child));
             i += 1;
         }
         size
