@@ -84,6 +84,64 @@ pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, c
     }
 }
 
+/// The cursor owns indices only. Each resume borrows the live manager through
+/// the next external call, including the first trigger when a round starts.
+pub(super) enum Update {
+    Start,
+    AfterDialog,
+    AfterCamera,
+    Scanning(TriggerRound),
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Work {
+    Dialog,
+    Camera,
+    Run(Due),
+    CompletedRound,
+    Idle,
+}
+
+impl Update {
+    pub(super) fn resume(
+        &mut self,
+        world: &mut crate::World,
+        view: crate::world::WorldView<'_>,
+        id: crate::ids::ScenarioManagerId,
+        tick_ms: f32,
+        speed: f32,
+    ) -> Work {
+        if matches!(self, Self::Start) {
+            let manager = world.scenario().manager(id).expect("live manager");
+            if !manager.messages.items.is_empty() && !manager.fields.mIsShowingDialog {
+                *self = Self::AfterDialog;
+                return Work::Dialog;
+            }
+        }
+        if matches!(self, Self::Start | Self::AfterDialog) {
+            // A dialog may change the roster and cinematic mode. The tick
+            // duration and game speed were sampled before presenting it.
+            let human = super::cinematic::human_playing(world, view);
+            let manager = world.scenario_mut().manager_mut(id).expect("live manager");
+            *self = match advance(manager, tick_ms, speed, view.in_cinematic(), human) {
+                Tick::Idle => return Work::Idle,
+                Tick::MoveCamera => {
+                    *self = Self::AfterCamera;
+                    return Work::Camera;
+                }
+                Tick::Ready(round) => Self::Scanning(round),
+            };
+        }
+        let manager = world.scenario_mut().manager_mut(id).expect("live manager");
+        if matches!(self, Self::AfterCamera) {
+            let Some(round) = TriggerRound::start(manager) else { return Work::Idle };
+            *self = Self::Scanning(round);
+        }
+        let Self::Scanning(cursor) = self else { unreachable!("only active rounds scan triggers") };
+        cursor.next(manager, view.in_cinematic()).map_or(Work::CompletedRound, Work::Run)
+    }
+}
+
 /// Select after querying the game's paused state. A voice stops sounds
 /// before the UI takes its copy, so return only the index and that decision.
 pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usize, bool)> {
@@ -203,6 +261,48 @@ mod tests {
         let mut m = ScenarioManager::new();
         m.lists.list_mut(ScenarioElementKind::Effects).extend((0..5).map(element));
         m
+    }
+
+    #[test]
+    fn resume_rechecks_the_roster_after_dialog_and_timer_after_camera_once() {
+        use crate::scenario::world_views::write_world;
+        let fixture = crate::world::view_tests::fixture();
+        let view = crate::world::WorldView::fixture(&fixture.world);
+        let id = write_world(|w| {
+            let id = w.scenario_mut().new_manager();
+            let m = w.scenario_mut().manager_mut(id).unwrap();
+            m.messages.resize(1);
+            m.fields.mIsMovingCamera = true;
+            m.fields.mTime = 0.;
+            m.fields.mTriggerTimer = 0.;
+            id
+        });
+        let mut update = Update::Start;
+        let mut next = || write_world(|w| update.resume(w, view, id, 100., 1.));
+        assert_eq!(next(), Work::Dialog);
+        write_world(|w| {
+            assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
+            let player = w.player_by_handle_mut(fixture.player_addr as u64).unwrap();
+            player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+            player.rts.mObserverMode = false;
+        });
+        assert_eq!(next(), Work::Camera);
+        let trigger = write_world(|w| {
+            let store = w.scenario_mut();
+            let trigger = store.new_element(ScenarioElementKind::Triggers);
+            let m = store.manager_mut(id).unwrap();
+            assert_eq!(m.fields.mTime, 100.);
+            m.fields.mTriggerTimer = TRIGGER_INTERVAL;
+            m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+            trigger
+        });
+        assert_eq!(next(), Work::Run(Due::Trigger(trigger, 100.)));
+        assert_eq!(next(), Work::CompletedRound);
+        write_world(|w| {
+            let m = w.scenario().manager(id).unwrap();
+            assert_eq!((m.fields.mTime, m.fields.mTriggerTimer), (100., 0.));
+            w.scenario_mut().remove_manager(id);
+        });
     }
 
     #[test]
