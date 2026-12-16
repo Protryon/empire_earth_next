@@ -312,11 +312,6 @@ fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
 }
 
-/// A live player's pointer members (`EeUnitsPlayerObjects`).
-fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObjects {
-    crate::gamecpp::pobj(player)
-}
-
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
@@ -771,8 +766,10 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let dump = GameGroups::for_owner(frame.owner).inspect(|world, _| {
-            PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump()
+        let (dump, traffic) = GameGroups::for_owner(frame.owner).inspect(|world, _| {
+            let groups =
+                PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump();
+            (groups, ee_sim::units::atc::dump_player(world, player as u64))
         });
         if let Some(ids) = dump.selected {
             put(file, "\n");
@@ -802,8 +799,8 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
                 put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
-        for atc in objects(player).mAirTraffic.into_iter().flatten() {
-            ee_sim::units::atc::ee_units_atc_dump(frame.owner, atc, |line| put(file, &line));
+        for line in traffic {
+            put(file, &line);
         }
     }
     let pm_dump = ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::OutOfSynch);

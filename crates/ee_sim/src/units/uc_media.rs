@@ -74,31 +74,65 @@ impl ClassMediaWork {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ResearchAsset {
-    Button(ButtonHandle),
-    Calamity(u32),
+pub(super) enum ResearchAsset {
+    Node { button: Option<ButtonHandle>, calamity: Option<u32> },
+    Commands([u32; 9]),
 }
 
-fn research_assets(
-    research: &[i32],
+/// The class list is fixed, but a calamity load can replace later nodes.
+pub(super) struct ResearchButtons {
+    pub(super) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    tree: Option<crate::ids::TechTreeId>,
+    human: bool,
+    research: std::vec::IntoIter<i32>,
     commands: [u32; 9],
-    mut lookup: impl FnMut(i32) -> Option<(ButtonHandle, Option<u32>)>,
-    mut human: impl FnMut() -> bool,
-    mut apply: impl FnMut(ResearchAsset),
-    mut command: impl FnMut(i32),
-) {
-    for &technology in research {
-        let Some((button, calamity)) = lookup(technology) else { continue };
-        if human() {
-            apply(ResearchAsset::Button(button));
+}
+
+impl ResearchButtons {
+    pub(super) fn next(&mut self, world: &crate::World) -> Option<ResearchAsset> {
+        let store = world.tech();
+        if let Some(tree) = self.tree {
+            for technology in self.research.by_ref() {
+                let Some(node) = store.tree_get(tree, technology) else { continue };
+                let button = self.human.then(|| store.fields(node).mButton);
+                let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
+                if button.is_some() || calamity.is_some() {
+                    return Some(ResearchAsset::Node { button, calamity });
+                }
+            }
         }
-        if let Some(id) = calamity {
-            apply(ResearchAsset::Calamity(id));
-        }
+        self.human.then_some(ResearchAsset::Commands(self.commands))
     }
-    for id in commands {
-        if (2..0x32).contains(&id) && human() {
-            command(id as i32);
+}
+
+fn command_buttons(commands: [u32; 9]) -> impl Iterator<Item = i32> {
+    commands.into_iter().filter(|id| (2..0x32).contains(id)).map(|id| id as i32)
+}
+
+#[cfg(not(test))]
+impl ResearchAsset {
+    pub(super) fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        player: u64,
+        data: &ee_data::tables::SimulationData,
+        load: bool,
+    ) {
+        match self {
+            Self::Node { button, calamity } => {
+                if let Some(button) = button {
+                    button.load_media(data, load);
+                }
+                if let Some(id) = calamity {
+                    calamity_media(owner, shared, player, id, load);
+                }
+            }
+            Self::Commands(commands) => {
+                for command in command_buttons(commands) {
+                    ButtonHandle::from_index(data, command).load_media(data, load);
+                }
+            }
         }
     }
 }
@@ -180,59 +214,26 @@ impl ClassMedia {
         shared: &crate::world::game_hooks::SharedWorld,
         player: u64,
         load: bool,
-    ) {
-        let (human, tree, research, commands) = match self {
-            Self::Priest { class } => {
-                use super::player::PlayerQuery;
+    ) -> Option<ResearchButtons> {
+        match self {
+            Self::Priest { .. } => {
                 let fx = shared
                     .graphic_effects
                     .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
                 shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
-                if let Some(Self::Base(base)) = owner.inspect(|w| ClassAssets::AfterPriest { class }.read(w, player)) {
-                    base_media(owner, shared, base, player, load);
-                }
-                return;
             }
-            Self::Base(base) => return base_media(owner, shared, base, player, load),
-            Self::Buttons { human, tree, research, commands } => (human, tree, research, commands),
-        };
-        #[cfg(not(test))]
-        struct ResearchButton {
-            tree: Option<crate::ids::TechTreeId>,
-            technology: i32,
-        }
-        #[cfg(not(test))]
-        impl super::player::PlayerQuery for ResearchButton {
-            type Output = Option<(ButtonHandle, Option<u32>)>;
-            fn read(self, world: &crate::World, _: u64) -> Self::Output {
-                let store = world.tech();
-                let node = store.tree_get(self.tree?, self.technology)?;
-                let button = store.fields(node).mButton;
-                let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
-                Some((button, calamity))
+            Self::Base(base) => base_media(owner, shared, base, player, load),
+            Self::Buttons { human, tree, research, commands } => {
+                return Some(ResearchButtons {
+                    data: shared.data(),
+                    human,
+                    tree,
+                    research: research.into_iter(),
+                    commands,
+                });
             }
         }
-        let data = shared.data();
-        research_assets(
-            &research,
-            commands,
-            |technology| {
-                use super::player::PlayerQuery;
-                owner.inspect(|w| ResearchButton { tree, technology }.read(w, player))
-            },
-            || human,
-            |asset| match asset {
-                ResearchAsset::Button(button) => {
-                    button.load_media(&data, load);
-                }
-                ResearchAsset::Calamity(id) => {
-                    calamity_media(owner, shared, player, id, load);
-                }
-            },
-            |command| {
-                ButtonHandle::from_index(&data, command).load_media(&data, load);
-            },
-        )
+        None
     }
 }
 
