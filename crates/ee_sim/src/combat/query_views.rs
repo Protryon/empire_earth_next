@@ -209,31 +209,6 @@ fn game_time(w: &crate::World) -> Option<u32> {
     Some(crate::world::WorldView::from_world(w)?.game_time() as u32)
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn explicit_arena_supplies_class_without_registration() {
-        let mut world = crate::World::new();
-        let id = crate::ids::ClassId::new(1);
-        let mut class = crate::world::UnitClass::new();
-        class.fields.mMaxVelocity = 4.25;
-        world.unit_classes_mut().insert(id, class);
-        let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.unit.mUnitClass = Some(id);
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (_, handle) = world.units_mut().insert(unit, false);
-        assert_eq!(super::class_value(&world, handle, true, |_, c| c.unit_class().fields.mMaxVelocity), Some(4.25));
-        assert!(super::class_value(&crate::World::new(), handle, true, |_, _| ()).is_none());
-    }
-
-    #[test]
-    fn absent_world_has_no_class_or_clock() {
-        let w = crate::World::new();
-        assert_eq!(super::game_time(&w), None);
-        assert_eq!(super::class_value(&w, 0x1000, true, |u, _| u.complex_fields().mIsFiringHigh), None);
-    }
-}
-
 pub(super) fn distance_squared_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     use crate::world::UnitView;
     let position = |unit| {
@@ -429,5 +404,30 @@ mod live {
 
     pub(super) fn is_tower(h: &Host<'_>, object: u64) -> bool {
         field(h, object, false, |_, _, c| c.unit_class().fields.mIsTower)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn explicit_arena_supplies_class_without_registration() {
+        let mut world = crate::World::new();
+        let id = crate::ids::ClassId::new(1);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mMaxVelocity = 4.25;
+        world.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        assert_eq!(super::class_value(&world, handle, true, |_, c| c.unit_class().fields.mMaxVelocity), Some(4.25));
+        assert!(super::class_value(&crate::World::new(), handle, true, |_, _| ()).is_none());
+    }
+
+    #[test]
+    fn absent_world_has_no_class_or_clock() {
+        let w = crate::World::new();
+        assert_eq!(super::game_time(&w), None);
+        assert_eq!(super::class_value(&w, 0x1000, true, |u, _| u.complex_fields().mIsFiringHigh), None);
     }
 }
