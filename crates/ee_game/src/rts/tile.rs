@@ -23,7 +23,7 @@ fn tile_mut<'a>(tile: usize) -> &'a mut ee_sim::world::Tile {
 /// The calls [`TileCpp`] answers in Rust over [`ee_sim::world::Tile`], the C++ file through
 /// [`CppFile`], and the dump's lines through the game's shared file writer.
 #[cfg(not(test))]
-impl TileCpp for ee_base::shim::ShimFfi {
+impl TileCpp for ee_base::seam::Live {
     fn terrain_type(&mut self, tile: usize) -> i32 {
         tile_mut(tile).terrain_type() as i32
     }
@@ -37,14 +37,15 @@ impl TileCpp for ee_base::shim::ShimFfi {
         tile_mut(tile).height = value;
     }
     fn read_float(&mut self, file: usize, out: &mut f32) -> i32 {
-        ee_base::fs::cppfile::CppFile(file as *mut core::ffi::c_void).read_f32(out) as i32
+        unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_f32(out) as i32
     }
     fn write_float(&mut self, file: usize, value: f32) -> i32 {
-        ee_base::fs::cppfile::CppFile(file as *mut core::ffi::c_void).write_f32(value) as i32
+        unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_f32(value) as i32
     }
     fn read_visibility(&mut self, tile: usize, file: usize, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
-        let (status, _) = ee_base::fs::cppfile::CppFile(file as *mut core::ffi::c_void).read_text(&mut buf);
+        let (status, _) =
+            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_text(&mut buf);
         let words = tile_mut(tile).visibility_words_mut();
         let (chunks, _) = buf.as_chunks::<4>();
         for (dst, chunk) in words.iter_mut().zip(chunks) {
@@ -59,7 +60,8 @@ impl TileCpp for ee_base::shim::ShimFfi {
             buf.extend_from_slice(&w.to_le_bytes());
         }
         buf.truncate(*bytes as usize);
-        let (status, _) = ee_base::fs::cppfile::CppFile(file as *mut core::ffi::c_void).write_text(&buf);
+        let (status, _) =
+            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_text(&buf);
         status as i32
     }
     fn write_line(&mut self, file: usize, line: &str) {
@@ -68,7 +70,7 @@ impl TileCpp for ee_base::shim::ShimFfi {
 }
 
 #[cfg(test)]
-impl TileCpp for ee_base::shim::ShimFake {
+impl TileCpp for ee_base::seam::Fake {
     fn terrain_type(&mut self, _: usize) -> i32 {
         self.next("terrain_type") as i32
     }
@@ -165,7 +167,7 @@ mod tests {
 
     #[test]
     fn dump_preserves_visibility_order_and_terrain_line() {
-        let mut c = ee_base::shim::ShimFake::default();
+        let mut c = ee_base::seam::Fake::default();
         c.answer("visibility_word", &[0x0203_0105, 0x0203_0105]);
         c.answer("terrain_type", &[-1]);
         dump(&mut c, 1, 2, 2);
@@ -177,7 +179,7 @@ mod tests {
 
     #[test]
     fn the_checksum_adds_each_players_low_byte() {
-        let mut c = ee_base::shim::ShimFake::default();
+        let mut c = ee_base::seam::Fake::default();
         c.answer("visibility_word", &[0x0203_0105, 0x0203_0105, 0x0000_0007]);
         c.answer("terrain_type", &[10]);
         // players 0..3: 5, 3, 7

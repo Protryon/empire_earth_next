@@ -14,7 +14,7 @@ pub const PLAT_NATIVE_APPKIT: i32 = 5;
 /// Borrowed handles valid for the lifetime of the platform window.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PlatNativeWindow {
+pub struct NativeWindow {
     pub kind: i32,
     pub display: *mut std::ffi::c_void,
     pub window: *mut std::ffi::c_void,
@@ -60,9 +60,9 @@ mod tests {
                 .find_map(|l| l.strip_prefix(name).map(|r| r.trim().parse().unwrap()))
                 .unwrap()
         };
-        assert_eq!(size_of::<PlatNativeWindow>(), get("sizeof_PlatNativeWindow "));
-        assert_eq!(offset_of!(PlatNativeWindow, kind), get("PlatNativeWindow.mKind "));
-        assert_eq!(offset_of!(PlatNativeWindow, display), get("PlatNativeWindow.mDisplay "));
-        assert_eq!(offset_of!(PlatNativeWindow, window), get("PlatNativeWindow.mWindow "));
+        assert_eq!(size_of::<NativeWindow>(), get("sizeof_PlatNativeWindow "));
+        assert_eq!(offset_of!(NativeWindow, kind), get("PlatNativeWindow.mKind "));
+        assert_eq!(offset_of!(NativeWindow, display), get("PlatNativeWindow.mDisplay "));
+        assert_eq!(offset_of!(NativeWindow, window), get("PlatNativeWindow.mWindow "));
     }
 }

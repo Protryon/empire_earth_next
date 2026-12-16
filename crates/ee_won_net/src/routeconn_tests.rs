@@ -118,12 +118,12 @@ fn with_conn(f: impl FnOnce(&EeWonRouteConn)) {
     MADE.lock().unwrap().clear();
     *DERIVED_OPS.lock().unwrap() = true;
     // SAFETY: a fresh platform mutex for the test (recursive, as the socket's)
-    let lock = unsafe { plat::PlatMutexCreate() };
+    let lock = crate::platlock::mutex_new();
     let c = EeWonRouteConn::new(std::ptr::null_mut(), &HOOKS, lock);
     f(&c);
     drop(c);
     // SAFETY: created above, no longer used
-    unsafe { plat::PlatMutexDestroy(lock) };
+    unsafe { crate::platlock::mutex_free(lock) };
 }
 
 #[test]

@@ -12,7 +12,7 @@ use std::thread::{self, ThreadId};
 
 use crate::units::player::{Player, PlayerHost, Rejection};
 
-use ee_base::ustring::EeUWideStringObj;
+use ee_base::ustring::UWideString;
 
 /// Stable PLEC trace identifiers. They never select the operation to run.
 #[derive(Clone, Copy)]
@@ -78,7 +78,7 @@ pub trait EconHost {
     fn unit_technology(&mut self, unit: u64) -> i32;
     fn unit_type(&mut self, unit: u64) -> u32;
     /// a `UWideString`'s `GetLength()`
-    fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32;
+    fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
     fn player_record(&mut self) -> (i32, [i32; 5], i32);
 }
@@ -96,7 +96,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
-        text: Option<&mut EeUWideStringObj>,
+        text: Option<&mut UWideString>,
     ) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
@@ -133,13 +133,13 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let id = s.host.node_id(owner, node);
         s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
     }
-    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut EeUWideStringObj>) -> bool {
+    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut UWideString>) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
         let ok = self.p.can_buy(ty, index, &mut why);
         s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why)
     }
-    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut EeUWideStringObj>) -> bool {
+    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut UWideString>) -> bool {
         let s = Decision::new(self.e);
         let ok = self.p.can_improve(ty, index);
         s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None)
@@ -229,7 +229,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         trace: Trace,
         args: &[i32],
         ok: bool,
-        mut text: Option<&mut EeUWideStringObj>,
+        mut text: Option<&mut UWideString>,
         why: Option<Rejection>,
     ) -> bool {
         if let (Some(slot), Some(reason)) = (text.as_deref_mut(), why) {
@@ -242,7 +242,7 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         self.record(trace, args, result.into(), None);
         result
     }
-    fn record(self, trace: Trace, args: &[i32], result: i32, text: Option<&mut EeUWideStringObj>) {
+    fn record(self, trace: Trace, args: &[i32], result: i32, text: Option<&mut UWideString>) {
         if !self.outer || !self.host.capturing() {
             return;
         }
@@ -320,10 +320,10 @@ pub mod game {
             })
             .unwrap_or(0)
         }
-        fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32 {
+        fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {
                 let Some(bytes) = ee_base::util::strings::resource_string_for_get(rejection as u16) else {
-                    ee_base::error::ee_error_record_native(1814);
+                    ee_base::error::record_native_error(1814);
                     return -1;
                 };
                 Some(bytes)

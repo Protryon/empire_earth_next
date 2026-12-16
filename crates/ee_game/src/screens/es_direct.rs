@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::cppfile::CppFile;
-use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+use ee_base::ustring::UWideString;
 use ee_won_lobby::records::EeWonNetInfoFields;
 
 use crate::gamecpp::global_objects as gobj;
@@ -155,7 +155,7 @@ pub fn gv_comms() -> bool {
 
 /// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
 pub fn lobby_start_time_now() {
-    slots::LOBBY_START_TIME.store(ee_base::time::ee_time_get(), Ordering::Relaxed)
+    slots::LOBBY_START_TIME.store(ee_base::time::current_time(), Ordering::Relaxed)
 }
 
 // ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
@@ -195,21 +195,27 @@ pub fn won_rejoin_room(_flag: bool) -> bool {
 
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
 
-use ee_base::plat_winit::exports as plat;
+use ee_base::plat_winit::{self as plat, GameWindow};
 
-/// `PlatWindowSetFixedSize(window, fixed)`.
+/// Fixes or frees the window's size against mode changes.
 pub fn window_set_fixed_size(window: usize, fixed: i32) {
-    plat::PlatWindowSetFixedSize(core::ptr::with_exposed_provenance_mut(window), fixed);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_fixed_size(fixed != 0);
+    }
 }
 
-/// `PlatWindowSetFullscreen(window, full)`.
+/// Enters or leaves fullscreen.
 pub fn window_set_fullscreen(window: usize, full: i32) {
-    plat::PlatWindowSetFullscreen(core::ptr::with_exposed_provenance_mut(window), full);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_fullscreen(full != 0);
+    }
 }
 
-/// `PlatWindowSetSize(window, width, height)`.
+/// Requests a logical client size.
 pub fn window_set_size(window: usize, width: i32, height: i32) {
-    plat::PlatWindowSetSize(core::ptr::with_exposed_provenance_mut(window), width, height);
+    if let Some(window) = GameWindow::from_raw(window) {
+        window.set_size(width, height);
+    }
 }
 
 /// Read the primary display in logical units.
@@ -217,7 +223,7 @@ pub fn display_logical_size(
     width: crate::screens::game_cpp::EeScreensShimI32Out,
     height: crate::screens::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
-    let Some(size) = plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+    let Some(size) = plat::primary_display_logical_size() else { return 0 };
     (*width.0, *height.0) = size;
     1
 }
@@ -870,9 +876,7 @@ pub fn sc_dsu_first_selected() -> bool {
 
 /// `ustring = UString(text)` (the temporary made, assigned, freed).
 fn assign_ustring_from_shim(target: gobj::LoadName, text: EeScreensShimText) {
-    let mut temp = ee_base::ustring::EeUString::from_bytes(text.bytes());
-    target.assign(&temp);
-    temp.free_buffer();
+    target.assign(&ee_base::ustring::UString::from_bytes(text.bytes()));
 }
 
 /// `gPlayerName = EEShimText(text)`.
@@ -1314,39 +1318,37 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    CppFile(file as *mut _).read_u32(value.0)
+    unsafe { CppFile::from_raw(file as *mut _) }.read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
-    let mut text = EeUWideStringObj { rec: str_direct::scratch(S::kScratchChatLogString) };
-    ee_base::ustring::uwstring_load(
-        text.as_record_mut().expect("initialized chat log text"),
-        &mut CppFile(file as *mut _),
-    )
+    crate::gamecpp::records::ref_mut(str_direct::scratch(S::kScratchChatLogString))
+        .load(&mut unsafe { CppFile::from_raw(file as *mut _) })
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
 pub fn cl_read_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_load(&mut colour(), file as *mut c_void)
+    ee_render::geval::values::ee_ge_color_load(&mut colour(), unsafe {
+        ee_base::fs::CppFile::from_raw(file as *mut c_void)
+    })
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    CppFile(file as *mut _).as_file_mut().write_value(&value.to_ne_bytes())
+    unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().write_value(&value.to_ne_bytes())
 }
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
-    let mut w = EeUWideString::from_bytes(text.bytes());
-    let result = ee_base::ustring::uwstring_save(&w, &mut CppFile(file as *mut _));
-    w.free_buffer();
-    result
+    UWideString::from_bytes(text.bytes()).save(&mut unsafe { CppFile::from_raw(file as *mut _) })
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
 pub fn cl_write_colour(file: usize) -> i32 {
-    ee_render::geval::values::ee_ge_color_save(&colour(), file as *mut c_void)
+    ee_render::geval::values::ee_ge_color_save(&colour(), unsafe {
+        ee_base::fs::CppFile::from_raw(file as *mut c_void)
+    })
 }
 
 // ---- the screens' game messages (LLE/UI round 11: `new EEMRecord(kind, {values})` made in Rust, gamecpp
@@ -1372,7 +1374,7 @@ fn send_guaranteed(kind: M, values: &[V]) {
 
 /// `TMGetTime()`.
 fn now() -> V<'static> {
-    V::integer(i64::from(ee_base::time::ee_time_get()))
+    V::integer(i64::from(ee_base::time::current_time()))
 }
 
 /// `gPhysics->mGameTime`.
@@ -1538,7 +1540,7 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 pub fn tt_spec_installed_directory(spec: usize) {
     wstr::narrow::copy_to(
         settings_member(gobj::SET_INSTALLED_DIRECTORY),
-        &mut CppFile(spec as *mut _).as_file_mut().as_spec_mut().directory,
+        &mut unsafe { CppFile::from_raw(spec as *mut _) }.as_file_mut().as_spec_mut().directory,
     );
 }
 
@@ -1613,11 +1615,12 @@ pub fn world_dump_media(spec: usize, leaks: bool) {
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
 fn name_from_file(target: gobj::LoadName, spec: usize) {
-    let file = CppFile(spec as *mut _);
-    let Some(name) = file.as_file().as_spec().file.as_record() else { return };
-    let mut sub = name.indexed_substring(0, name.length.wrapping_sub(5));
-    target.assign(&sub);
-    sub.free_buffer();
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
+    let name = &file.as_file().as_spec().file;
+    if !name.is_allocated() {
+        return;
+    }
+    target.assign(&name.indexed_substring(0, name.length().wrapping_sub(5)));
 }
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
@@ -1639,7 +1642,7 @@ pub fn load_scenario_name_from_intro() {
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
 pub fn lobby_options_map_type_from_spec(spec: usize) {
-    let file = CppFile(spec as *mut _);
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
     set_lobby_text(gobj::OPT_MAP_TYPE, file.file_name_bytes());
 }
 

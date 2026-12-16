@@ -6,10 +6,11 @@
 
 use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::gltf_to_model;
-use ee_base::fs::path_obj::{path_find_file_handle, FoundFile};
+use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use std::sync::Mutex;
 
 const K_ERROR_OK: i32 = 0;
 const K_ERROR_NOT_FOUND: i32 = 3;
@@ -36,14 +37,19 @@ pub trait OpenFormatHost {
     fn verify(&self, message: &[u8]);
 }
 
-/// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`).
-pub struct FsPathHost(pub usize);
+/// The game's open-format file host over `ee_base::fs` (`FSPath` / `FSFileSpec`); no path finds nothing. The path
+/// is locked only while a file is looked up: the file found owns its contents.
+pub struct FsPathHost<'a>(pub Option<&'a Mutex<FsPath>>);
 
-impl OpenFormatHost for FsPathHost {
+impl OpenFormatHost for FsPathHost<'_> {
     type File = FoundFile;
 
     fn find_file(&self, name: &[u8]) -> Option<FoundFile> {
-        path_find_file_handle(self.0, std::str::from_utf8(name).ok()?)
+        // a name with a NUL is never found (the C string stopped there before)
+        if name.contains(&0) {
+            return None;
+        }
+        self.0?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name).ok()
     }
 
     fn open(&self, file: &mut FoundFile, access: u32) -> i32 {
@@ -160,7 +166,7 @@ pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> (i32, Option<Pn
 
 /// Looks up and decodes a model on an `FSPath` handle, preloading its meshes straight into the renderer's `MeshTable`
 /// when the wgpu models pass is active (R4.1).
-pub fn find_model_in_path(path: usize, name: &[u8], shared: &[(u32, i32)]) -> (i32, Option<CemModel>) {
+pub fn find_model_in_path(path: Option<&Mutex<FsPath>>, name: &[u8], shared: &[(u32, i32)]) -> (i32, Option<CemModel>) {
     let (status, model) = find_model(&FsPathHost(path), name, shared);
     #[cfg(not(test))]
     if let Some(ref cem) = model {
@@ -306,7 +312,7 @@ pub fn cem_to_collision_model(
 }
 
 /// Looks up and decodes a texture on an `FSPath` handle.
-pub fn find_texture_in_path(path: usize, name: &[u8]) -> (i32, Option<PngTexture>) {
+pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> (i32, Option<PngTexture>) {
     find_texture(&FsPathHost(path), name)
 }
 

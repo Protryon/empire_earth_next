@@ -106,21 +106,27 @@ pub(crate) unsafe fn direct_op(owner: *mut c_void, op: EeGeManOp, obj: usize, a:
         return None;
     }
     use crate::ge::cppobj;
-    use ee_base::ts::{ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new, EeTsSection};
+    use ee_base::ts::ReentrantMutex;
     match op {
-        EeGeManOp::LockCreate => *(a as *mut usize) = ee_ts_section_new() as usize,
+        EeGeManOp::LockCreate => *(a as *mut usize) = Box::into_raw(Box::new(ReentrantMutex::new())) as usize,
         EeGeManOp::LockVerify => {}
-        EeGeManOp::LockDestroy => ee_ts_section_free(obj as *mut EeTsSection),
-        EeGeManOp::LockEnter => ee_ts_section_enter(obj as *const EeTsSection),
-        EeGeManOp::LockLeave => ee_ts_section_leave(obj as *const EeTsSection),
-        EeGeManOp::PathReference => cppobj::reference(obj),
-        EeGeManOp::PathDereference | EeGeManOp::BaseDereference => cppobj::release(obj),
+        EeGeManOp::LockDestroy => {
+            if obj != 0 {
+                drop(Box::from_raw(obj as *mut ReentrantMutex));
+            }
+        }
+        EeGeManOp::LockEnter => (*(obj as *const ReentrantMutex)).enter(),
+        EeGeManOp::LockLeave => (*(obj as *const ReentrantMutex)).leave(),
+        EeGeManOp::PathReference => ee_base::fs::path_obj::retain_handle(obj),
+        EeGeManOp::PathDereference => ee_base::fs::path_obj::release_handle(obj),
+        EeGeManOp::BaseDereference => cppobj::release(obj),
         EeGeManOp::DumpText => {
             crate::ge::managers::write_dump(obj, std::ffi::CStr::from_ptr(a as *const c_char).to_bytes())
         }
         EeGeManOp::TexFindFile => {
             let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
-            let (r, tex) = crate::openformats::find::find_texture_in_path(obj, name);
+            let path = (obj != 0).then(|| ee_base::fs::path_obj::from_handle(obj));
+            let (r, tex) = crate::openformats::find::find_texture_in_path(path, name);
             *(c as *mut *mut ee_base::png::PngTexture) =
                 tex.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
             return Some(r as isize);

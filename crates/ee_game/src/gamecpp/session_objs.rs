@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::ts::safe::OwnedSection;
+use ee_base::ts::ReentrantMutex;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::{Arc, Weak};
@@ -279,11 +279,11 @@ pub(super) enum SessionLock {
     Attempt,
 }
 
-static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<OwnedSection>>> = Mutex::new(BTreeMap::new());
+static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<ReentrantMutex>>> = Mutex::new(BTreeMap::new());
 
 fn install_locks(key: P, kinds: &[SessionLock]) {
     for &kind in kinds {
-        let section = Arc::new(OwnedSection::default());
+        let section = Arc::new(ReentrantMutex::new());
         let previous = LOCKS.lock().unwrap().insert((key, kind), section);
         assert!(previous.is_none());
     }
@@ -670,17 +670,21 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         sd::file_free(f as P);
     }
     fn file_is_open(&self, f: usize) -> bool {
-        ee_base::fs::CppFile(f as *mut c_void).is_open()
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.is_open()
     }
     fn file_open(&self, f: usize) -> bool {
-        ee_base::fs::CppFile(f as *mut c_void).open(1) == 0
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.open(1) == 0
     }
     fn file_close(&self, f: usize) {
-        ee_base::fs::CppFile(f as *mut c_void).close();
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
     }
     fn file_length(&self, f: usize) -> u32 {
         let mut length: u32 = 0;
-        ee_base::fs::CppFile(f as *mut c_void).length(&mut length);
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.length(&mut length);
         length
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
@@ -753,10 +757,12 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
         nemsg::add_input(response, input)
     }
     fn file_close(&self, f: usize) {
-        ee_base::fs::CppFile(f as *mut c_void).close();
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.close();
     }
     fn file_delete(&self, f: usize) {
-        ee_base::fs::CppFile(f as *mut c_void).delete();
+        // SAFETY: `f` is a live file the manager handed out (file_clone / CreateXferFile).
+        unsafe { ee_base::fs::CppFile::from_raw(f as *mut c_void) }.delete();
     }
     /// the transfer's file spec (CreateXferFile's)
     fn file_free(&self, f: usize) {

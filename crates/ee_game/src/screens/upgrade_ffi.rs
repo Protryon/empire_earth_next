@@ -2,19 +2,13 @@
 
 use crate::iced_ui::hud_model::Improvement;
 use crate::screens::upgrade::{self, UpgradeHost};
-use ee_base::ustring::{EeUWideString, EeUWideStringObj};
+use ee_base::ustring::UWideString;
 
 struct Call<'a> {
     improvement: &'a mut Improvement,
-    reason: EeUWideString,
+    reason: UWideString,
     text: String,
     help: String,
-}
-
-impl Drop for Call<'_> {
-    fn drop(&mut self) {
-        self.reason.free_buffer();
-    }
 }
 
 impl UpgradeHost for Call<'_> {
@@ -40,8 +34,7 @@ impl UpgradeHost for Call<'_> {
             EE_SCREENS_UP_OP_ALLOWED => super::uit_world::upx_allowed(0, 0, 0),
             EE_SCREENS_UP_OP_CAN_BUY => {
                 // The economy call borrows a UWideString for the refusal reason.
-                let mut out = EeUWideStringObj { rec: reason };
-                super::ui14a_direct::can_buy_improvement(a, attribute, &mut out)
+                super::ui14a_direct::can_buy_improvement(a, attribute, reason)
             }
             EE_SCREENS_UP_OP_MAXED => super::ui14a_direct::improvement_maxed(a, attribute),
             EE_SCREENS_UP_OP_STEP => super::uit_direct::improvement_step(a as usize, attribute).to_bits() as i64,
@@ -53,11 +46,11 @@ impl UpgradeHost for Call<'_> {
                 super::ui15a_direct::begin_improvement(a, improvement.attribute, b != 0, true);
                 0
             }
-            EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length),
+            EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length()),
             EE_SCREENS_UP_OP_REFUSAL_INTERVAL => super::uit_lobby::upx_refusal_interval(0, 0, 0),
-            EE_SCREENS_UP_OP_TIME => ee_base::time::ee_time_get() as i64,
+            EE_SCREENS_UP_OP_TIME => ee_base::time::current_time() as i64,
             EE_SCREENS_UP_OP_CHAT => {
-                super::tk_direct::chat_line(reason.as_bytes());
+                super::tk_direct::chat_line(reason.bytes());
                 0
             }
             // Hover help is refreshed from the active selection at snapshot time.
@@ -68,9 +61,8 @@ impl UpgradeHost for Call<'_> {
                 super::uit_direct::improvement_cost_factor(a as usize, attribute).to_bits() as i64
             }
             EE_SCREENS_UP_OP_TEXT_COST => {
-                let mut out = EeUWideStringObj { rec: reason };
-                super::ui14a_direct::improvement_cost(a as usize, b as usize, f32::from_bits(c as u32), &mut out);
-                *text = String::from_utf8_lossy(reason.as_bytes()).into_owned();
+                super::ui14a_direct::improvement_cost(a as usize, b as usize, f32::from_bits(c as u32), reason);
+                *text = String::from_utf8_lossy(reason.bytes()).into_owned();
                 0
             }
             EE_SCREENS_UP_OP_TEXT_NAME => {
@@ -106,7 +98,7 @@ impl UpgradeHost for Call<'_> {
 /// HUD clicks use the bound improvement and the live selection without a toolkit button.
 pub(crate) fn dispatch_hud(improvement: &mut Improvement, right_button: bool) {
     upgrade::hud_click(
-        &mut Call { improvement, reason: EeUWideString::new(), text: String::new(), help: String::new() },
+        &mut Call { improvement, reason: UWideString::new(), text: String::new(), help: String::new() },
         right_button,
     );
 }
@@ -114,7 +106,7 @@ pub(crate) fn dispatch_hud(improvement: &mut Improvement, right_button: bool) {
 /// Empty help falls back to the database string on a help-only control.
 pub(crate) fn hud_help(mut improvement: Improvement) -> Option<String> {
     let mut host =
-        Call { improvement: &mut improvement, reason: EeUWideString::new(), text: String::new(), help: String::new() };
+        Call { improvement: &mut improvement, reason: UWideString::new(), text: String::new(), help: String::new() };
     if !upgrade::help(&mut host) {
         return None;
     }

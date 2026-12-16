@@ -183,7 +183,7 @@ impl SoundConductor {
 
 /// The constructor: its lock, volume 1, reverb on, stopped, no scores.
 pub(crate) fn create() -> ConductorId {
-    let lock = sys::ee_ts_section_new();
+    let lock = sys::ts_section_new();
     conductors().insert(SoundConductor {
         lock,
         performance: AtomicUsize::new(0),
@@ -206,7 +206,7 @@ pub(crate) fn destroy(c: ConductorId) {
     if cond.fields().state == 1 {
         cond.with(c, |t, h, f| t.uninitialize(h, f));
     }
-    sys::ee_ts_section_free(cond.lock);
+    sys::ts_section_free(cond.lock);
     conductors().remove(c);
 }
 

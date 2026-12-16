@@ -63,7 +63,7 @@ pub fn own_can_produce(
     order: (i32, i32, i32),
     check: bool,
     wonder: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(owner, p)
@@ -212,7 +212,7 @@ pub fn can_produce(
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     if is_computer(owner, p) {
         cp::can_produce_in(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)

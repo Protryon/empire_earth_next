@@ -1,18 +1,4 @@
-//! Check the remaining game record layout at initialization.
-
-#[cfg(not(test))]
-/// Replaces `EEWorldLayout.cpp`'s `ee_world_layout_fill` record-base check.
-pub(crate) fn world_record_bases_check() {
-    use core::mem::offset_of;
-    use ee_sim::world::heads::ee_world_record_bases_check;
-
-    let bases = [ee_base::record_head::RecordBase {
-        class: "EEServer",
-        record: "EeServerFields",
-        offset: offset_of!(ee_sim::world::heads::ServerHead, fields),
-    }];
-    assert!(ee_world_record_bases_check(&bases), "EE-WORLD-LAYOUT: a record base is not where its Rust head puts it");
-}
+//! Unit object invariants.
 
 #[cfg(test)]
 mod tests {

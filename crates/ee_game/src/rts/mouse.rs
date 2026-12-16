@@ -59,7 +59,7 @@ impl Default for EeRtsMouseFields {
 pub use crate::gamecpp::utilities::EeGamecppVideoMode as EeRtsVideoMode;
 
 #[cfg(test)]
-impl ee_base::shim::ShimFromFake for EeRtsVideoMode {
+impl ee_base::seam::FromFake for EeRtsVideoMode {
     fn from_fake(_: i64) -> Self {
         Self::default()
     }
@@ -69,7 +69,7 @@ impl ee_base::shim::ShimFromFake for EeRtsVideoMode {
 pub struct PointerDimensions(pub Result<[u32; 2], i32>);
 
 #[cfg(test)]
-impl ee_base::shim::ShimFromFake for PointerDimensions {
+impl ee_base::seam::FromFake for PointerDimensions {
     fn from_fake(v: i64) -> Self {
         // Fake pointer images are square. A nonpositive answer indicates a read failure.
         Self(if v > 0 { Ok([v as u32; 2]) } else { Err(FAILED) })
@@ -85,7 +85,7 @@ pub struct TextureFile {
 #[cfg(not(test))]
 impl TextureFile {
     pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::CppFile) -> R) -> R {
-        read(&mut ee_base::fs::CppFile(self.owner.0 as *mut _))
+        read(&mut unsafe { ee_base::fs::CppFile::from_raw(self.owner.0 as *mut _) })
     }
 }
 
@@ -96,7 +96,7 @@ impl core::fmt::Debug for TextureFile {
 }
 
 #[cfg(test)]
-impl ee_base::shim::ShimArg for &TextureFile {}
+impl ee_base::seam::FakeArg for &TextureFile {}
 
 pub struct TextureLookup(pub Result<TextureFile, i32>);
 
@@ -113,7 +113,7 @@ impl TextureLookup {
 }
 
 #[cfg(test)]
-impl ee_base::shim::ShimFromFake for TextureLookup {
+impl ee_base::seam::FromFake for TextureLookup {
     fn from_fake(v: i64) -> Self {
         let handle = v.max(0) as usize;
         let status = if v < 0 { v.unsigned_abs() as i32 } else { OK };
@@ -125,7 +125,7 @@ impl ee_base::shim::ShimFromFake for TextureLookup {
 pub struct MouseSurface(pub SurfaceDescription);
 
 #[cfg(test)]
-impl ee_base::shim::ShimArg for MouseSurface {}
+impl ee_base::seam::FakeArg for MouseSurface {}
 
 /// One reference returned by the screen, including a partial allocation
 /// on failure. Installing into the frame transfers that reference and
@@ -160,13 +160,13 @@ impl Drop for CreatedSurface {
 }
 
 #[cfg(test)]
-impl ee_base::shim::ShimFromFake for CreatedSurface {
+impl ee_base::seam::FromFake for CreatedSurface {
     fn from_fake(v: i64) -> Self {
         Self::new(v as i32, if v == 0 { core::ptr::dangling_mut() } else { core::ptr::null_mut() })
     }
 }
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait MouseCpp;
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
     fn debug_out_long(format: &core::ffi::CStr, value: i32) = crate::rts::ge_direct::debug_out_long;
@@ -484,19 +484,19 @@ pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
 
 #[cfg(not(test))]
 pub(crate) fn update_direct(mouse: usize) {
-    update(&mut ee_base::shim::ShimFfi, &mut ffi::Input, mouse)
+    update(&mut ee_base::seam::Live, &mut ffi::Input, mouse)
 }
 
 #[cfg(not(test))]
-fn section_ref(s: *mut c_void) -> &'static ee_base::ts::EeTsSection {
+fn section_ref(s: *mut c_void) -> &'static ee_base::ts::ReentrantMutex {
     crate::gamecpp::records::at_head_mut(s as usize, 0)
 }
 
 #[cfg(not(test))]
 pub(crate) fn begin_frame_direct(mouse: usize) {
-    let mut host = ee_base::shim::ShimFfi;
+    let mut host = ee_base::seam::Live;
     let lock = mf(&mut host, mouse).mRenderLock;
-    section_ref(lock.cast()).enter(&ee_base::ts::PlatHost);
+    section_ref(lock.cast()).enter();
     let f = mf(&mut host, mouse);
     let shift = f.signals.shift_mode();
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
@@ -505,16 +505,16 @@ pub(crate) fn begin_frame_direct(mouse: usize) {
 
 #[cfg(not(test))]
 pub(crate) fn end_frame_direct(mouse: usize) {
-    let f = mf(&mut ee_base::shim::ShimFfi, mouse);
+    let f = mf(&mut ee_base::seam::Live, mouse);
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
     f.mFrame.end(&mut surfaces);
-    section_ref(f.mRenderLock.cast()).leave(&ee_base::ts::PlatHost);
+    section_ref(f.mRenderLock.cast()).leave();
 }
 
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
-    use ee_base::shim::ShimFfi as Ffi;
+    use ee_base::seam::Live as Ffi;
 
     pub(super) fn verify(ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
@@ -555,7 +555,7 @@ pub(crate) mod ffi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     fn record() -> Box<EeRtsMouseFields> {
         Box::new(EeRtsMouseFields {
@@ -609,14 +609,14 @@ mod tests {
     #[test]
     fn a_frozen_mouse_reads_only_the_wheel() {
         let mut f = record();
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2, 3], vec![]);
         update(&mut c, &mut i, 9);
         assert_eq!(f.signals.wheel(), -120);
         assert_eq!(i.1, ["entity(0)", "entity(1)", "entity(2)", "value(3)"]);
         // no wheel device: 0
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2], vec![]);
         update(&mut c, &mut i, 9);
@@ -632,7 +632,7 @@ mod tests {
         f.signals.set_sensitivity(1.0);
         f.signals.set_bounds(GeRectangle { bottom: 100.0, left: 0.0, right: 100.0, top: 0.0 }, true);
         f.signals.set_position(Ge2DPoint { x: 10.0, y: 10.0 });
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2, 0], vec![]);
         update(&mut c, &mut i, 9);
@@ -643,11 +643,11 @@ mod tests {
 
     #[test]
     fn load_stops_at_the_first_failed_pointer_and_clears_the_restore_flag() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let mut frame = EeGfxMouseFrame::new();
         frame.just_loaded = false;
         let mut seen = Vec::new();
-        let mut one = |_: &mut ShimFake, file: &core::ffi::CStr, _slot: &mut *mut c_void| {
+        let mut one = |_: &mut Fake, file: &core::ffi::CStr, _slot: &mut *mut c_void| {
             seen.push(file.to_str().unwrap().to_string());
             if seen.len() == 3 {
                 5
@@ -664,9 +664,9 @@ mod tests {
         assert_eq!(c.count("screen_create_surface"), 0);
         assert!(frame.just_loaded);
         // all ten: the two save-under surfaces are created
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let mut loaded = 0;
-        let mut ok = |_: &mut ShimFake, _: &core::ffi::CStr, slot: &mut *mut c_void| {
+        let mut ok = |_: &mut Fake, _: &core::ffi::CStr, slot: &mut *mut c_void| {
             loaded += 1;
             *slot = core::ptr::dangling_mut();
             0
@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn pointer_image_read_stops_at_the_first_failure() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let file = TextureFile { owner: crate::gamecpp::OwnedPtr::new(7, |_| {}) };
         c.answer("file_open_read", &[37, 0, 0, 0]);
         c.answer("file_png_dimensions", &[0, 64, 128]);
@@ -753,7 +753,7 @@ mod tests {
     #[test]
     fn pointer_creation_failure_never_uses_a_null_surface() {
         assert_eq!(CreatedSurface::new(OK, core::ptr::null_mut()).status, FAILED);
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let mut slot = core::ptr::null_mut();
         c.answer("screen_create_surface", &[17]);
         assert_eq!(load_pointer(&mut c, c"x", 2, &mut slot), 17);
@@ -764,7 +764,7 @@ mod tests {
 
     #[test]
     fn lookup_and_decode_failures_keep_the_first_error() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let mut slot = core::ptr::null_mut();
         c.answer("find_file", &[-19, 0x42]);
         c.answer("surf_load_png", &[23]);
@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn a_pointer_without_a_pack_loads_from_the_path() {
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let mut slot: *mut c_void = core::ptr::null_mut();
         c.answer("screen_create_surface", &[0]);
         c.answer("find_file", &[0x44]);
@@ -799,7 +799,7 @@ mod tests {
             ]
         );
         // a missing file: not found, nothing loaded
-        let mut c = ShimFake::default();
+        let mut c = Fake::default();
         let r = load_pointer(&mut c, c"x", 2, &mut slot);
         assert_eq!(r, NOT_FOUND);
         assert_eq!(c.count("surf_load_png"), 0);

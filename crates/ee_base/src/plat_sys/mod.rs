@@ -1,21 +1,17 @@
-//! The OS part of the platform layer: PlatFile and PlatThread, implementing the contracts formerly
+//! The OS part of the platform layer: PlatFile and the last error, implementing the contracts formerly
 //! declared in `include/platform/Plat*.h`. One implementation per function replaces `src/Platform/{Win32,Posix}`; the
 //! differences between systems are `cfg(windows)` / `cfg(unix)` modules.
 //!
-//! Windows: the same Win32 imports as the C++ (`CreateFileA`, `WaitForSingleObject`, a `CRITICAL_SECTION` per
-//! `PlatMutex`, ...), because the test harness patches the exe's import slots and casts a `PlatMutex*` to a
-//! `CRITICAL_SECTION*` (PORT_LEARNINGS "Cross-platform: the platform layer").
-//! POSIX: the game's Windows-form paths go through `PlatPathToNative` / `PlatPathFromNative` (`native_path`).
+//! Windows: Win32 file imports where std has no equivalent. Threads, locks and events are std's (`crate::ts`).
+//! POSIX: the game's Windows-form paths go through `plat_core::path::native_path` / `game_path`.
 
 #![allow(non_snake_case, non_camel_case_types)]
 
 pub mod constants;
 
-#[cfg(any(windows, test))]
-mod cstr;
 #[allow(clippy::missing_safety_doc)]
 pub mod file;
-#[allow(clippy::missing_safety_doc)]
+pub mod game_file;
 pub mod thread;
 pub mod udp;
 
@@ -24,7 +20,6 @@ pub(crate) mod last_error;
 #[cfg(unix)]
 mod native_path;
 mod text_mode;
-#[cfg(any(unix, test))]
 mod wildcard;
 
 #[cfg(test)]

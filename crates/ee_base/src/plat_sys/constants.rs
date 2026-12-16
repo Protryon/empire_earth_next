@@ -59,19 +59,19 @@ pub const PLAT_PRIORITY_ERROR: i32 = 0x7FFF_FFFF;
 
 pub const PLAT_AF_INET: u16 = 2;
 
-/// `PlatSockAddrIn`, laid out as Windows' `sockaddr_in`.
+/// `SockAddrIn`, laid out as Windows' `sockaddr_in`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PlatSockAddrIn {
+pub struct SockAddrIn {
     pub mFamily: u16,
     pub mPort: u16,
     pub mAddress: u32,
     pub mZero: [u8; 8],
 }
 
-const _: () = assert!(size_of::<PlatSockAddrIn>() == 16);
-const _: () = assert!(offset_of!(PlatSockAddrIn, mPort) == 2);
-const _: () = assert!(offset_of!(PlatSockAddrIn, mAddress) == 4);
+const _: () = assert!(size_of::<SockAddrIn>() == 16);
+const _: () = assert!(offset_of!(SockAddrIn, mPort) == 2);
+const _: () = assert!(offset_of!(SockAddrIn, mAddress) == 4);
 
 #[cfg(test)]
 mod tests {

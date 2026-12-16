@@ -276,7 +276,7 @@ impl ServerHost for SvFfiHost {
         native::sleep_real(ms)
     }
     fn sim_mode(&self) -> bool {
-        ee_base::plat_core::sim::gPlatSimMode.get() != 0
+        ee_base::plat_core::sim::SIM_MODE.get() != 0
     }
     fn manager(&self) -> &dyn ManagerHost {
         self
@@ -466,8 +466,8 @@ pub struct ServerId(NonZeroUsize);
 
 static SERVERS: Table<Server<SvFfiHost>> = Table::new();
 
-/// The game's physics shims pass the server to its communications tick.
-impl ee_base::shim::ShimArg for ServerId {}
+/// The game's physics seams pass the server to its communications tick.
+impl ee_base::seam::FakeArg for ServerId {}
 
 impl ServerId {
     /// `NESynchronousServer`'s constructor as the game calls it.

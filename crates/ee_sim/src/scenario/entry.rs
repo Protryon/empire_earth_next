@@ -1052,10 +1052,10 @@ pub mod game {
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
     pub fn ee_scenario_en_media_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
-        file: *mut c_void,
+        file: ee_base::fs::CppFile,
         save: bool,
     ) -> i32 {
-        super::super::stream::media_io(m, ee_base::fs::CppFile(file), save)
+        super::super::stream::media_io(m, file, save)
     }
 
     // ----------------------------------------------------------------------------------------- the manager
@@ -1063,11 +1063,11 @@ pub mod game {
     pub fn ee_scenario_en_manager_load(
         owner: &dyn crate::world::game_hooks::GameWorld,
         m: *mut c_void,
-        file: *mut c_void,
+        file: ee_base::fs::CppFile,
         major: u32,
         minor: u32,
     ) -> i32 {
-        manager_load_for(owner, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
+        manager_load_for(owner, mgr_id(m), file, (major, minor))
     }
 
     pub fn manager_load_for(
@@ -1090,11 +1090,11 @@ pub mod game {
     pub fn ee_scenario_en_manager_save(
         owner: &dyn crate::world::game_hooks::GameWorld,
         m: *mut c_void,
-        file: *mut c_void,
+        file: ee_base::fs::CppFile,
         major: u32,
         minor: u32,
     ) -> i32 {
-        manager_save_for(owner, mgr_id(m), ee_base::fs::CppFile(file), (major, minor))
+        manager_save_for(owner, mgr_id(m), file, (major, minor))
     }
 
     pub(crate) fn manager_save_for(

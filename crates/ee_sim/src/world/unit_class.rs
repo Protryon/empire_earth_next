@@ -9,7 +9,7 @@
 use std::mem::{offset_of, size_of};
 
 use super::graphic_effects::GraphicEffects;
-use ee_base::ustring::{EeUString, EeUStringObj};
+use ee_base::ustring::UString;
 use std::sync::Arc;
 
 use crate::ids::ClassId;
@@ -32,8 +32,8 @@ pub struct UnitClass {
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
     /// Owned strings keep the pointer-sized slots of the legacy class prefix.
-    ai_script_name_rec: Box<EeUString>,
-    name_rec: Box<EeUString>,
+    ai_script_name_rec: UString,
+    name_rec: UString,
     /// Transitional `(begin, end, cap)` mirror of `research_technologies` for screen readers.
     research_begin: usize,
     research_end: usize,
@@ -59,8 +59,8 @@ const _: () = {
         offset_of!(UnitClass, ai_script_name_rec)
             == offset_of!(UnitClassHead, links) + size_of::<EeUnitsUnitClassLinks>()
     );
-    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<EeUStringObj>());
-    assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<EeUStringObj>());
+    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<UString>());
+    assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<UString>());
     assert!(offset_of!(UnitClass, research_cap) == offset_of!(UnitClass, research_begin) + 2 * size_of::<usize>());
 };
 
@@ -77,8 +77,8 @@ impl UnitClass {
             _head_pad: [0; 2],
             fields: EeUnitsUnitClassFields::default(),
             links: EeUnitsUnitClassLinks::default(),
-            ai_script_name_rec: Box::default(),
-            name_rec: Box::default(),
+            ai_script_name_rec: UString::default(),
+            name_rec: UString::default(),
             research_begin: 0,
             research_end: 0,
             research_cap: 0,
@@ -116,11 +116,11 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    pub fn name_ustring(&self) -> &EeUString {
+    pub fn name_ustring(&self) -> &UString {
         &self.name_rec
     }
 
-    fn assign_owned_ustring(record: &mut EeUString, raw: &[u8]) -> String {
+    fn assign_owned_ustring(record: &mut UString, raw: &[u8]) -> String {
         let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         record.assign_bytes(&raw[..len]);
         String::from_utf8_lossy(&raw[..len]).into_owned()
@@ -457,12 +457,12 @@ mod tests {
         let mut class = UnitClass::new();
         class.set_name_bytes(b"A\xff\0unused");
         class.set_ai_script_name_bytes(b"worker\0unused");
-        assert_eq!(class.name_ustring().as_bytes(), b"A\xff");
+        assert_eq!(class.name_ustring().bytes(), b"A\xff");
         assert_eq!(class.name_str(), "A�");
         assert_eq!(class.ai_script_name_str(), "worker");
         class.set_name_bytes(b"");
-        assert!(class.name_ustring().as_bytes().is_empty());
-        assert_eq!(class.ai_script_name_rec.as_bytes(), b"worker");
+        assert!(class.name_ustring().bytes().is_empty());
+        assert_eq!(class.ai_script_name_rec.bytes(), b"worker");
     }
 
     #[test]

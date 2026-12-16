@@ -24,7 +24,7 @@ pub const PLAT_EVENT_WAKE: u32 = 17;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PlatKeyData {
+pub struct KeyData {
     pub scan_code: u32,
     pub virtual_key: u32,
     pub modifiers: u32,
@@ -33,7 +33,7 @@ pub struct PlatKeyData {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PlatMouseData {
+pub struct MouseData {
     pub x: i32,
     pub y: i32,
     pub delta_x: i32,
@@ -46,7 +46,7 @@ pub struct PlatMouseData {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PlatTextData {
+pub struct TextData {
     /// NUL-terminated UTF-8, with room for 63 bytes of text.
     pub text: [u8; 64],
     /// Preedit selection start in bytes, or -1 when the cursor is hidden.
@@ -55,7 +55,7 @@ pub struct PlatTextData {
     pub length: i32,
 }
 
-impl PlatTextData {
+impl TextData {
     /// Take one event's worth of whole UTF-8 characters and return the unconsumed suffix.
     /// A committed string can span multiple events. Each preedit replaces its predecessor.
     pub(crate) fn take_prefix(input: &str) -> (Self, &str) {
@@ -69,7 +69,7 @@ impl PlatTextData {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PlatSizeData {
+pub struct SizeData {
     pub width: i32,
     pub height: i32,
 }
@@ -79,18 +79,18 @@ pub struct PlatSizeData {
 /// every event, and the game and lobby receive all three views together.
 #[repr(transparent)]
 #[derive(Clone, Copy, Default)]
-pub struct PlatEventData([u32; 18]);
+pub struct EventData([u32; 18]);
 
-impl From<PlatKeyData> for PlatEventData {
-    fn from(key: PlatKeyData) -> Self {
+impl From<KeyData> for EventData {
+    fn from(key: KeyData) -> Self {
         let mut data = Self::default();
         data.0[..4].copy_from_slice(&[key.scan_code, key.virtual_key, key.modifiers, key.repeat as u32]);
         data
     }
 }
 
-impl From<PlatMouseData> for PlatEventData {
-    fn from(mouse: PlatMouseData) -> Self {
+impl From<MouseData> for EventData {
+    fn from(mouse: MouseData) -> Self {
         let mut data = Self::default();
         data.0[..8].copy_from_slice(&[
             mouse.x as u32,
@@ -106,16 +106,16 @@ impl From<PlatMouseData> for PlatEventData {
     }
 }
 
-impl From<PlatSizeData> for PlatEventData {
-    fn from(size: PlatSizeData) -> Self {
+impl From<SizeData> for EventData {
+    fn from(size: SizeData) -> Self {
         let mut data = Self::default();
         data.0[..2].copy_from_slice(&[size.width as u32, size.height as u32]);
         data
     }
 }
 
-impl From<PlatTextData> for PlatEventData {
-    fn from(text: PlatTextData) -> Self {
+impl From<TextData> for EventData {
+    fn from(text: TextData) -> Self {
         let mut data = Self::default();
         for (word, chunk) in data.0[..16].iter_mut().zip(text.text.as_chunks::<4>().0) {
             *word = u32::from_ne_bytes(*chunk);
@@ -126,13 +126,13 @@ impl From<PlatTextData> for PlatEventData {
     }
 }
 
-impl PlatEventData {
-    pub fn key(&self) -> PlatKeyData {
-        PlatKeyData { scan_code: self.0[0], virtual_key: self.0[1], modifiers: self.0[2], repeat: self.0[3] as i32 }
+impl EventData {
+    pub fn key(&self) -> KeyData {
+        KeyData { scan_code: self.0[0], virtual_key: self.0[1], modifiers: self.0[2], repeat: self.0[3] as i32 }
     }
 
-    pub fn mouse(&self) -> PlatMouseData {
-        PlatMouseData {
+    pub fn mouse(&self) -> MouseData {
+        MouseData {
             x: self.0[0] as i32,
             y: self.0[1] as i32,
             delta_x: self.0[2] as i32,
@@ -144,29 +144,29 @@ impl PlatEventData {
         }
     }
 
-    pub fn text(&self) -> PlatTextData {
+    pub fn text(&self) -> TextData {
         let mut text = [0; 64];
         for (chunk, word) in text.as_chunks_mut::<4>().0.iter_mut().zip(&self.0[..16]) {
             *chunk = word.to_ne_bytes();
         }
-        PlatTextData { text, cursor: self.0[16] as i32, length: self.0[17] as i32 }
+        TextData { text, cursor: self.0[16] as i32, length: self.0[17] as i32 }
     }
 }
 
 /// One input event. The window owner stamps the time and window on delivery.
 #[repr(C)]
 #[derive(Clone, Copy)]
-pub struct PlatInputEvent {
+pub struct InputEvent {
     pub event_type: u32,
     pub time: u32,
     pub window: *mut c_void,
-    pub data: PlatEventData,
+    pub data: EventData,
 }
 
-impl PlatInputEvent {
+impl InputEvent {
     /// An empty event with the entire payload initialized to zero.
     pub fn zeroed() -> Self {
-        Self { event_type: PLAT_EVENT_NONE, time: 0, window: std::ptr::null_mut(), data: PlatEventData::default() }
+        Self { event_type: PLAT_EVENT_NONE, time: 0, window: std::ptr::null_mut(), data: EventData::default() }
     }
 }
 

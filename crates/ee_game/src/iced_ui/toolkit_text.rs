@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use ee_base::plat_ui::font::{create_font, draw_into, PlatFont, TARGET_PREMULTIPLIED};
+use ee_base::plat_ui::font::{draw_into, Font as GlyphFont, TARGET_PREMULTIPLIED};
 use ee_iced::{LineMetrics, MonoBitmap, PlacedGlyph, PlacedText};
 use iced_core::font::Weight;
 use iced_core::{Color, Font, Rectangle, Size, Vector};
@@ -30,9 +30,9 @@ type MonoKey = (Vec<(char, i32, i32)>, [u8; 4]);
 
 /// One toolkit font at a pixel size (`GEFont(name, size)`: the em `size` pixels tall).
 pub struct ToolkitFont {
-    plat: Box<PlatFont>,
+    plat: GlyphFont,
     /// the same font without smoothing (whole pixels on or off: the WON lobby's text)
-    mono: Box<PlatFont>,
+    mono: GlyphFont,
     font: Font,
     size: f32,
     metrics: LineMetrics,
@@ -47,8 +47,8 @@ impl ToolkitFont {
             Face::Sans => (b"Arial", ee_base::plat_ui::font::builtin_sans(), theme::sans as fn(Weight) -> Font),
             Face::Serif => (b"Times New Roman", ee_base::plat_ui::font::builtin_serif(), theme::serif),
         };
-        let plat = create_font(name, -(px as i32), bold, false, false, true)?;
-        let mono = create_font(name, -(px as i32), bold, false, false, false)?;
+        let plat = GlyphFont::new(name, -(px as i32), bold, false, false, true)?;
+        let mono = GlyphFont::new(name, -(px as i32), bold, false, false, false)?;
         let metrics = LineMetrics::from_face(faces[usize::from(bold)])?;
         Some(ToolkitFont {
             plat,

@@ -7,7 +7,7 @@ pub(crate) struct Language;
 impl FormatError for Language {
     fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8> {
         let mut fmt = ee_base::util::strings::resource_string_for_get(resource).unwrap_or_else(|| {
-            ee_base::error::ee_error_record_native(1814);
+            ee_base::error::record_native_error(1814);
             Vec::new()
         });
         if let Some(pos) = fmt.iter().position(|&b| b == 0) {

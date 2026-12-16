@@ -123,10 +123,7 @@ pub struct EeWonCdKeyObj {
 
 /// `CDKey::GetMachineId`: the machine's id, `None` without one.
 fn machine_id() -> Option<u32> {
-    let mut found = 0;
-    // SAFETY: an out integer
-    let id = unsafe { ee_base::plat_core::message::PlatSystemMachineId(&mut found) };
-    (found != 0).then_some(id)
+    ee_base::plat_core::message::machine_id()
 }
 
 impl EeWonCdKeyObj {
@@ -264,14 +261,12 @@ pub enum EeWonCdKeyCall {
 /// # Safety
 /// `ok` is NULL or a bool.
 pub unsafe fn ee_won_cdkey_machine_id(ok: *mut bool) -> u32 {
-    let mut found = 0;
-    // SAFETY: an out integer
-    let id = unsafe { ee_base::plat_core::message::PlatSystemMachineId(&mut found) };
+    let id = ee_base::plat_core::message::machine_id();
     if !ok.is_null() {
         // SAFETY: the caller's bool
-        unsafe { *ok = found != 0 };
+        unsafe { *ok = id.is_some() };
     }
-    id
+    id.unwrap_or(0)
 }
 
 /// A new CDKey of the product (`product_len` bytes).

@@ -21,7 +21,7 @@ pub trait PlayerLifecycle {
 }
 
 #[cfg(test)]
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait PlayerLifecycle;
     fn player_delete(player: usize) = rust::player_delete;
     fn player_clear(player: usize) = rust::player_clear;
@@ -31,9 +31,9 @@ ee_base::cpp_shims! {
 pub struct PopulationRoster([u64; PLAYERS - 1]);
 
 #[cfg(test)]
-impl ee_base::shim::ShimArg for PopulationRoster {}
+impl ee_base::seam::FakeArg for PopulationRoster {}
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait WorldCpp;
     fn fields(world: usize) -> *mut EeRtsWorldFields = rust::fields;
     fn active_players(roster: PopulationRoster) -> u32 = rust::active_players;
@@ -62,10 +62,10 @@ mod rust {
     struct Checksum(usize);
 
     impl ee_sim::units::player_rest::ChecksumTarget for Checksum {
-        fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum {
+        fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum {
             // SAFETY: RTSWorld supplies a live ESChecksum whose first member
             // points to the output. Each borrow ends before any game callback.
-            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::EeErrorChecksum) }
+            unsafe { &mut **(self.0 as *const *mut ee_base::error::checksum::ErrorChecksum) }
         }
     }
     pub fn checksum_add_world(checksum: usize, players: u32) {
@@ -74,7 +74,7 @@ mod rust {
     }
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
-        super::update_population_limit(&mut ee_base::shim::ShimFfi, world, recount)
+        super::update_population_limit(&mut ee_base::seam::Live, world, recount)
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
     pub fn active_players(roster: super::PopulationRoster) -> u32 {
@@ -281,7 +281,7 @@ pub fn g_world_unit(id: u32) -> usize {
     #[cfg(not(test))]
     {
         let world = crate::gamecpp::records::g_world();
-        unit(&mut ee_base::shim::ShimFfi, world, id)
+        unit(&mut ee_base::seam::Live, world, id)
     }
     #[cfg(test)]
     {
@@ -293,7 +293,7 @@ pub fn g_world_unit(id: u32) -> usize {
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
-    use ee_base::shim::ShimFfi as Ffi;
+    use ee_base::seam::Live as Ffi;
 
     /// `RTSWorld::RTSWorld`.
     pub fn construct_direct(world: usize) {
@@ -389,12 +389,12 @@ pub(crate) mod ffi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     type World = EeRtsWorldFields;
 
-    fn fake(w: &mut World) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(w: &mut World) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[w as *mut World as i64; 256]);
         c
     }

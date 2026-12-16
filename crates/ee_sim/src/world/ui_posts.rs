@@ -1,6 +1,6 @@
 //! Non-owning access to the UI's existing TS queue. A second staging queue would
 //! reorder selection changes relative to game posts and the queue-done barrier.
-use ee_base::ts::{EeTsThread, PlatHost};
+use ee_base::ts::MessageThread;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
@@ -180,18 +180,18 @@ impl EditorRegistration {
 
 #[derive(Default)]
 pub struct UiPosts {
-    thread: Option<Arc<EeTsThread>>,
+    thread: Option<Arc<MessageThread>>,
     icon_pending: AtomicBool,
 }
 
 impl UiPosts {
-    pub fn new(thread: Option<Arc<EeTsThread>>) -> Self {
+    pub fn new(thread: Option<Arc<MessageThread>>) -> Self {
         Self { thread, icon_pending: AtomicBool::new(false) }
     }
 
     fn post(&self, message: u32, arg: usize) {
         if let Some(thread) = &self.thread {
-            thread.post(&PlatHost, message, core::ptr::without_provenance_mut(arg), core::ptr::null_mut(), true);
+            thread.post(message, arg, 0, true);
         }
     }
 
@@ -225,7 +225,7 @@ impl UiPosts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::ts::{Scheduler, EE_TS_OK};
+    use ee_base::ts::Scheduler;
 
     #[test]
     fn editor_reads_live_owners_and_ignores_stale_teardown() {
@@ -271,14 +271,13 @@ mod tests {
     #[test]
     fn posts_share_game_order_parameter_width_and_acknowledgement() {
         let scheduler = Scheduler::new();
-        assert_eq!(scheduler.initialize(&PlatHost), EE_TS_OK);
-        let thread = scheduler.current_arc(&PlatHost).unwrap();
+        let thread = scheduler.register_current();
         let game = Arc::new(UiPosts::new(Some(thread.clone())));
         let ui = UiRegistration::default();
         ui.register(&game);
         let sim = ui.current().unwrap();
         sim.saved_group(-1);
-        thread.post(&PlatHost, 0x427, core::ptr::null_mut(), core::ptr::null_mut(), true);
+        thread.post(0x427, 0, 0, true);
         sim.refresh_group();
         sim.refresh_group();
         sim.background_media();
@@ -286,16 +285,14 @@ mod tests {
         assert!(!game.icon_bar_once());
         sim.saved_group(7);
         for (id, arg) in [(0x435, usize::MAX), (0x427, 0), (0x416, 0), (0x416, 0), (0x403, 0), (0x424, 0), (0x435, 7)] {
-            let (result, posted) = thread.receive(&PlatHost, &scheduler);
-            assert_eq!(result, EE_TS_OK);
-            let posted = posted.unwrap();
-            assert_eq!((posted.message, posted.parameter1 as usize), (id, arg));
-            assert!(posted.parameter2.is_null());
+            let posted = thread.receive(&scheduler).unwrap();
+            assert_eq!((posted.message, posted.first), (id, arg));
+            assert_eq!(posted.second, 0);
         }
         game.acknowledge_icon_bar();
         assert!(sim.icon_bar_once());
-        assert_eq!(thread.receive(&PlatHost, &scheduler).1.unwrap().message, 0x424);
-        scheduler.shutdown(&PlatHost);
+        assert_eq!(thread.receive(&scheduler).unwrap().message, 0x424);
+        scheduler.shutdown();
     }
 
     #[test]
@@ -325,8 +322,7 @@ mod tests {
         assert!(ui.pending.lock().unwrap().entries.is_empty());
 
         let scheduler = Scheduler::new();
-        assert_eq!(scheduler.initialize(&PlatHost), EE_TS_OK);
-        let thread = scheduler.current_arc(&PlatHost).unwrap();
+        let thread = scheduler.register_current();
         let game = Arc::new(UiPosts::new(Some(thread.clone())));
         ui.register(&game);
         let colour = [0.1, 0.2, 0.3];
@@ -345,16 +341,16 @@ mod tests {
             ChatLogEntry { colour, name: b"Ann".to_vec(), text: b"adapted".to_vec(), time: 12000, kind: 0 },
             ChatLogEntry { colour, name: Vec::new(), text: b"insurance".to_vec(), time: 5000, kind: 2 },
         ] {
-            let post = thread.receive(&PlatHost, &scheduler).1.unwrap();
+            let post = thread.receive(&scheduler).unwrap();
             assert_eq!(post.message, 0x418);
-            assert!(post.parameter2.is_null());
-            let key = post.parameter1 as usize;
+            assert_eq!(post.second, 0);
+            let key = post.first;
             assert_ne!(key, 0);
             assert_eq!(ui.take_chat(key), Some(expected));
             assert!(ui.take_chat(key).is_none());
         }
         assert!(ui.pending.lock().unwrap().entries.is_empty());
-        scheduler.shutdown(&PlatHost);
+        scheduler.shutdown();
     }
 
     #[test]

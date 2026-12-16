@@ -1,6 +1,6 @@
-//! The engine's File System behind the C++ classes (`docs/RUST_PLAN.md` R3.5): `FSMemoryFile`, `FSChunk` and `FSArchive`.
-//! The C++ facades keep what touches C++ objects (`FSFile` virtuals, `UString`, `FSFileSpec`, the directory walk, the
-//! file mapping, the asserts); the logic and its formats are here, tested without game, data or window.
+//! The engine's File System (`docs/RUST_PLAN.md` R3.5), whole in Rust: a file is an [`spec::EeFsSpec`] (on disk, or
+//! in memory: [`spec::MemoryFile`]), read and written through [`CppFile`]; a search path ([`path_obj::FsPath`],
+//! shared as [`path_obj::SharedPath`]) finds files in its directories and archives ([`archive_obj`]).
 //!
 //! The formats are contracts:
 //! - saved games are `FSChunk`s (header of four dwords + the FSMemoryFile payload), `include/lle/FSChunk.h`;

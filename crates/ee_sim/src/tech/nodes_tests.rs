@@ -741,7 +741,7 @@ fn assignment_copies_each_kinds_fields() {
 fn memory_file_round_trip_needs_only_the_selected_tree() {
     use crate::units::player_save::SaveCtx;
     use crate::world::game_hooks::{GameWorld, TestOwner};
-    use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+    use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let id = owner.update(|world| {
         let id = world.tech_mut().new_tree();
@@ -752,7 +752,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         tree.mEpochsBeforeWonders = 3;
         id
     });
-    let mut file = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+    let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
     assert_eq!(save_player_tree_in(owner, id, SaveCtx::from_ptr(&mut file)), 0);
     assert_eq!(file.state().position(), 24);
     file.state_mut().set_position(0, 0);
@@ -776,7 +776,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, UnitClass, UnitClassUpgrade};
-    use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+    use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
     use std::sync::Mutex;
 
     struct TestOwner(Mutex<WorldAccess>);
@@ -946,7 +946,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     });
 
     // Save from `first` and load into `second`'s staged tree through explicit owners.
-    let mut file = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+    let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
     assert_eq!(save_player_tree_in(first_owner, first_live_tree, SaveCtx::from_ptr(&mut file)), 0);
     file.state_mut().set_position(0, 0);
     assert_eq!(

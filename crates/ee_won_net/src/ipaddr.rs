@@ -1,13 +1,13 @@
 //! IPAddr (`include/ee/EEWonNet.h`, `src/Empire Earth/WONAPI/WONSocket/IPAddr.cpp`): WON's IPv4 address and port.
 //! Parsing ("host", "host:port", with or without a name lookup), the text forms, the 6-byte wire form's order, and
 //! this machine's addresses, on the platform layer's sockets (`ee_plat_sys`). The C++ `IPAddr` keeps its storage
-//! (the `PlatSockAddrIn`, the remembered host string) and calls these.
+//! (the `SockAddrIn`, the remembered host string) and calls these.
 //!
 //! Addresses are kept as the platform layer keeps them: the IPv4 address and the port in network byte order.
 
 use ee_base::net_info::{self, INADDR_NONE};
 
-/// An IPv4 address and port, both in network byte order (`PlatSockAddrIn`'s `mAddress` and `mPort`).
+/// An IPv4 address and port, both in network byte order (`SockAddrIn`'s `mAddress` and `mPort`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Addr {
     pub address: u32,
@@ -45,14 +45,12 @@ impl Addr {
 
 /// `inet_addr`: the network-order address of "a.b.c.d", [`INADDR_NONE`] when the text is not one.
 pub fn parse_ipv4(text: &[u8]) -> u32 {
-    net_info::parse_ipv4(text)
+    net_info::parse_ipv4(text).unwrap_or(INADDR_NONE)
 }
 
 /// The first IPv4 address of a host name, network order.
 pub fn resolve_first(name: &[u8]) -> Option<u32> {
-    let mut address = [0u32; 1];
-    let n = net_info::resolve_ipv4(name, &mut address);
-    (n != 0).then_some(address[0])
+    net_info::resolve_ipv4(name).first().copied()
 }
 
 /// The C runtime's `atoi` as the original (MSVC) has it: leading white space, an optional sign, digits; a value past
@@ -156,12 +154,9 @@ pub fn string_compare(a: &Addr, b: &Addr) -> i32 {
 
 /// This machine's name (`gethostname`).
 pub fn host_name() -> Option<Vec<u8>> {
-    let mut name = [0u8; 1024];
-    if !net_info::get_host_name(&mut name) {
-        return None;
-    }
-    let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-    Some(name[..end].to_vec())
+    let name = net_info::host_name();
+    // the original's gethostname into 1024 bytes failed for a longer name
+    (name.len() < 1024).then_some(name)
 }
 
 /// The network adapters (description, network-order address), at most 64.
@@ -185,9 +180,7 @@ pub fn local_addresses(details: bool) -> Vec<(Vec<u8>, u32)> {
         }
     }
     let Some(name) = host_name() else { return Vec::new() };
-    let mut addresses = [0u32; 64];
-    let n = net_info::resolve_ipv4(&name, &mut addresses) as usize;
-    addresses[..n.min(64)].iter().map(|&a| (Vec::new(), u32::from_be(a))).collect()
+    net_info::resolve_ipv4(&name).into_iter().take(64).map(|a| (Vec::new(), u32::from_be(a))).collect()
 }
 
 /// `HasInternetConnection`: an adapter with an address that is neither 0.0.0.0 nor loopback (127/8). The original

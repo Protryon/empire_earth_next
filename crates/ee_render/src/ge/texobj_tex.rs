@@ -378,10 +378,10 @@ impl EeGeTexture {
                     return 0;
                 }
                 EeGeTexOp::SurfLogicalShift => {
-                    return (*(obj as *const crate::ge::cppobj::CppSurface)).logical_shift as isize;
+                    return (*(obj as *const crate::ge::cppobj::CppSurface)).logical_shift.get() as isize;
                 }
                 EeGeTexOp::SurfSetLogicalShift => {
-                    (*(obj as *mut crate::ge::cppobj::CppSurface)).logical_shift = a as u32;
+                    (*(obj as *const crate::ge::cppobj::CppSurface)).logical_shift.set(a as u32);
                     return 0;
                 }
                 // the manager's RemoveTexture and PromoteTexture (a GETextureManager is its Rust manager alone)

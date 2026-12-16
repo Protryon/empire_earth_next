@@ -281,10 +281,8 @@ enum HostCmd<'a> {
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
     UiEditorClearSelection,
-    PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
+    MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
     TexpackSet(*const std::ffi::c_char, u32, u32),
-    #[cfg(not(test))]
-    CurrentThreadId,
     CppObjCounted(usize),
     CppObjPlain(usize),
 }
@@ -298,7 +296,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::ReferenceCounted(p) => {
-                ee_base::util::refcount::reference(core::ptr::with_exposed_provenance_mut(p));
+                ee_render::ge::cppobj::reference(p);
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => {
@@ -339,28 +337,26 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
-            HostCmd::PlatMessageShow(title, text, flags) => {
-                ee_base::plat_core::message::PlatMessageShow(title, text, flags);
+            HostCmd::MessageShow(title, text, flags) => {
+                ee_base::plat_core::message::show_message(title, text, flags);
                 0
             }
             HostCmd::TexpackSet(dir, shift, drop) => {
                 ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
                 0
             }
-            #[cfg(not(test))]
-            HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
             HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
 }
 
-pub(crate) fn plat_message_show(title: *const std::ffi::c_char, text: *const std::ffi::c_char, flags: u32) {
-    exec_host(HostCmd::PlatMessageShow(title, text, flags));
+pub(crate) fn message_show(title: &std::ffi::CStr, text: &std::ffi::CStr, flags: u32) {
+    exec_host(HostCmd::MessageShow(title, text, flags));
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
-    crate::rts::graphics::request_pause(!resume);
+    let _ = crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
 }
@@ -372,10 +368,6 @@ pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
-}
-#[cfg(not(test))]
-pub(crate) fn current_thread_id() -> u32 {
-    exec_host(HostCmd::CurrentThreadId) as u32
 }
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
 pub(crate) fn release_counted(p: P) {
@@ -402,36 +394,40 @@ pub(crate) fn sound_object_load(id: i32, load: bool) {
 
 /// `FSFile::Create` on a live file spec handle.
 pub(crate) fn cpp_file_create(p: P) -> i64 {
-    ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).create() as i64
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.create() as i64
 }
 
 /// `FSMemFile::Length` on a live memory file handle.
 #[cfg(test)]
 pub(crate) fn mem_file_length(p: P) -> u32 {
     let mut len = 0u32;
-    ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).length(&mut len);
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.length(&mut len);
     len
 }
 
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
-    let file = records::ref_of(p as *const ee_base::fs::spec::EeFsMemFileObj);
+    let file = records::ref_of(p as *const ee_base::fs::spec::MemoryFile);
     read(file.state().contents())
 }
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
 pub(crate) fn cpp_file_rewind(p: P) {
-    ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).set_position(0, 0, false);
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.set_position(0, 0, false);
 }
 
 /// Reads bytes from an `FSFile` handle.
 pub(crate) fn cpp_file_read_bytes(p: P, buf: &mut [u8]) -> i32 {
-    ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().read_bytes(buf).0 as i32
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().read_bytes(buf).0
+        as i32
 }
 
 /// Writes bytes to an `FSFile` handle.
 pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
-    ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().write_bytes(buf).0 as i32
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }
+        .as_file_mut()
+        .write_bytes(buf)
+        .0 as i32
 }
 
 /// Allocates a new `GEBitmap` handle.
@@ -483,7 +479,7 @@ pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
 }
 
 /// Current local time of day.
-pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
+pub(crate) fn time_of_day() -> ee_base::time::TimeOfDay {
     ee_base::time::time_of_day()
 }
 
@@ -627,9 +623,9 @@ pub(crate) fn entry_options_write_lock(lock: bool) {
         records::g_world() + core::mem::offset_of!(global_objects::WorldM, mLobbyOptions) + global_objects::OPT_LOCK;
     let l = ts_lock(*records::at_head_mut::<P>(slot, 0));
     if lock {
-        l.write_lock(&ee_base::ts::PlatHost);
+        l.write_lock();
     } else {
-        l.write_unlock(&ee_base::ts::PlatHost);
+        l.write_unlock();
     }
 }
 
@@ -656,11 +652,10 @@ pub(crate) fn file_spec_new() -> P {
     ee_base::fs::path_obj::spec_object_new() as P
 }
 
-/// Frees an `FSFileSpec` or `FSMemFile` handle via `delete_found_file_handle`.
+/// Frees an `FSFileSpec` or memory file handle (`delete_found_file`; NULL: nothing).
 pub(crate) fn file_spec_delete(p: P) {
-    if p != 0 {
-        ee_base::fs::path_obj::delete_found_file_handle(p);
-    }
+    // SAFETY: the game's file handle, owned by the caller and not used again
+    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(p)) };
 }
 
 /// Sets a file spec's volume to the startup volume.
@@ -673,12 +668,12 @@ pub(crate) fn set_volume_startup(spec: P) {
 
 /// Allocates a new `UWideString` handle.
 pub(crate) fn str_new() -> P {
-    Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::new())) as P
+    Box::into_raw(Box::new(ee_base::ustring::UWideString::new())) as P
 }
 
 /// Frees a `UWideString` handle allocated by `str_new`.
 pub(crate) fn str_free(p: P) {
-    let mut obj = take_boxed::<ee_base::ustring::EeUWideStringObj>(p);
+    let mut obj = take_boxed::<ee_base::ustring::UWideString>(p);
     wstr::free_wide(&mut obj);
 }
 
@@ -694,7 +689,7 @@ pub(crate) fn player_class_media(
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
 }
 
 /// Quits the data preloading thread.
@@ -729,14 +724,14 @@ pub(crate) fn delete_cheat_codes() {
 #[repr(C)]
 struct OptPlayerObj {
     fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
-    name: ee_base::ustring::EeUWideStringObj,
+    name: ee_base::ustring::UWideString,
 }
 
 /// Allocates a default `EEGameOptionsPlayer` handle.
 pub(crate) fn options_player_new() -> P {
     let slot = Box::new(OptPlayerObj {
         fields: crate::app::game_options::player_default(),
-        name: ee_base::ustring::EeUWideStringObj::from_bytes(b""),
+        name: ee_base::ustring::UWideString::from_bytes(b""),
     });
     Box::into_raw(slot) as P
 }
@@ -879,16 +874,15 @@ pub(crate) fn pl_upgrade_media(
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
-        use ee_base::plat_winit::exports as platform;
-        let os = platform::token();
-        if globals::get!(gGameWindow).is_null() || os.is_null() {
+        let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
+        if globals::get!(gGameWindow).is_null() {
             return;
         }
         match op {
-            0 => platform::PlatWindowShow(os, 0),
-            1 => platform::PlatWindowRaise(os),
-            2 => platform::PlatWindowSetFixedSize(os, 1),
-            3 => platform::PlatTextInputStart(os, 0, 0, 0, 0),
+            0 => os.show(false),
+            1 => os.raise(),
+            2 => os.set_fixed_size(true),
+            3 => ee_base::plat_winit::start_text_input(),
             _ => {}
         }
     }
@@ -896,9 +890,9 @@ pub(crate) fn window_os_op(op: u8) {
     let _ = op;
 }
 
-/// Returns a shared reference to a live `EeTsLock` handle.
-pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::EeTsLock {
-    records::at_head_mut::<ee_base::ts::EeTsLock>(lock, 0)
+/// Returns a shared reference to a live `ReadWriteLock` handle.
+pub(crate) fn ts_lock<'a>(lock: P) -> &'a ee_base::ts::ReadWriteLock {
+    records::at_head_mut::<ee_base::ts::ReadWriteLock>(lock, 0)
 }
 
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
@@ -1060,7 +1054,10 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 }
 
 /// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> ee_base::records::Ge3DPoint {
+pub(crate) fn goal_location(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    goal: P,
+) -> ee_base::math::types::Ge3DPoint {
     let mut pt = [0.0f32; 3];
     ee_sim::units::goal_calls::goal_point_in(
         owner,
@@ -1070,7 +1067,7 @@ pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, go
         &mut pt,
         true,
     );
-    ee_base::records::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
+    ee_base::math::types::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.
@@ -1114,9 +1111,9 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     }
 }
 
-/// Rewinds a live `EeFsMemFileObj` to byte offset 0.
+/// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: P) {
-    records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(file, 0).state_mut().set_position(0, 0);
+    records::at_head_mut::<ee_base::fs::spec::MemoryFile>(file, 0).state_mut().set_position(0, 0);
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).
@@ -1242,16 +1239,14 @@ pub(crate) fn spec_set_file(spec: P, name: &[u8]) {
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
 pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
-    let startup_dir =
-        records::at_head_mut::<ee_base::fs::spec::EeFsString>(ee_base::ustring::ee_ustring_startup_path(true) as P, 0);
-    let mut dir = startup_dir.bytes().to_vec();
+    let mut dir = ee_base::ustring::startup_path(true).bytes().to_vec();
     dir.extend_from_slice(subdir);
     records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
 }
 
 /// `((FSFileSpec*)spec)->Create()`.
 pub(crate) fn spec_create(spec: P) {
-    ee_base::fs::CppFile(spec as *mut std::ffi::c_void).create();
+    unsafe { ee_base::fs::CppFile::from_raw(spec as *mut std::ffi::c_void) }.create();
 }
 
 /// A transformation's position.

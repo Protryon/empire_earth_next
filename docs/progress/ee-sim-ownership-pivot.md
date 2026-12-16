@@ -105,3 +105,30 @@ physics replay suites, relevant capture profiles and the save/load
 matrix before pushing gameplay checkpoints. Compare streams without
 goldens against the preceding verified build. Never update references
 to conceal a behavioral change.
+
+## First cut at the boundary
+
+Round 81 starts with [PhysicsTick](../../crates/ee_sim/src/units/physics_tick.rs).
+It receives the session at entry and keeps only borrowed references to
+the clock and random stream. Its timer, weather and scheduling methods
+cannot acquire the World. Clock publication still uses the session's
+synchronized clock. This change removes one direct acquisition.
+
+The [game driver](../../crates/ee_game/src/physics.rs) and
+[replay driver](../../crates/ee_sim/tests/physics_replay.rs) explicitly
+sequence the parts that still need an owner. Keep these ordering constraints
+when moving the phases into the simulation.
+
+| Boundary | Ordering constraint |
+|---|---|
+| Tick admission | An idle tick draws nothing. Consume the final draw on game over. Run active-list changes only for a playable tick. |
+| Paths | Update paths before sampling the area timer. Carry any remaining interval debt into the next step. |
+| Player sweep | Sample player timing after shift processing. The game keeps deferred delivery around the sweep. |
+| Completion | Sample diagnostic end time, flush pending unit changes, then publish completion. |
+
+The drivers temporarily duplicate this sequencing. Do not expand that
+duplication as the next phases migrate. Consolidate each sequence in
+`ee_sim` once its operations can share a borrow. Start with active-list
+transfers. A final holder release can reenter gameplay. End the borrow
+there and resume against the current generation. Use the replay's
+activation, pause and reverse traversal assertions as regression checks.

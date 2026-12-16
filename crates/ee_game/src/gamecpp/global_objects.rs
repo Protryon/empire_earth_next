@@ -9,7 +9,7 @@ use core::mem::offset_of;
 #[cfg(not(test))]
 use core::ptr::addr_of_mut;
 
-use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
+use ee_base::ustring::{UString, UWideString};
 use ee_sim::astar::cm::EeAStarCmRecord;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -159,11 +159,11 @@ pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
 
 // ---- the members' paths: C-layout mirrors of the C++ classes, for the offsets only (never instantiated)
 
-/// `UString`: its Rust record's pointer.
-type UStringM = EeUStringObj;
+/// `UString` (one pointer wide).
+type UStringM = UString;
 
-/// `UWideString`: its Rust record's pointer.
-pub(crate) type UWideStringM = EeUWideStringObj;
+/// `UWideString` (one pointer wide).
+pub(crate) type UWideStringM = UWideString;
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
 #[repr(C)]
@@ -193,9 +193,7 @@ impl GameOptionsM {
         if published {
             self.base.mLoadType = 1;
         }
-        if let Some(map_type) = self.mMapType.as_record_mut() {
-            map_type.assign_from(&ee_base::ustring::EeUWideString::from_bytes(name));
-        }
+        self.mMapType.assign(&ee_base::ustring::UWideString::from_bytes(name));
     }
 
     /// Session registers refer to a zero-based lobby slot.
@@ -278,7 +276,7 @@ struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
-    mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
+    mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
 /// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options, the camera control and voting.
@@ -492,7 +490,7 @@ impl LoadName {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn assign(self, value: &ee_base::ustring::EeUString) {
+    pub(crate) fn assign(self, value: &ee_base::ustring::UString) {
         super::wstr::narrow::assign_record(self.slot(), value);
     }
 }
@@ -583,7 +581,7 @@ pub(crate) fn delete_game_options(ptr: usize) {
     let mut opts = super::take_boxed::<GameOptionsM>(ptr);
     let lock = opts.mLock as usize;
     if lock != 0 {
-        super::take_boxed::<ee_base::ts::EeTsLock>(lock).destroy(&ee_base::ts::PlatHost);
+        drop(super::take_boxed::<ee_base::ts::ReadWriteLock>(lock));
     }
     super::wstr::free_wide(&mut opts.mCampaignName);
     super::wstr::free_wide(&mut opts.mScenarioName);
@@ -649,24 +647,24 @@ pub(crate) unsafe fn init_globals(
         assert!(size_of::<WorldM>() <= EE_GAME_SIZE_gWorld * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<GameStateM>() <= EE_GAME_SIZE_gGameState * EE_GAME_STORAGE_FACTOR);
         assert!(size_of::<ContinentManagerM>() <= EE_GAME_SIZE_gContinentManager * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<EeUStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
-        assert!(size_of::<EeUWideStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<UString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<UWideString>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
         assert!(align_of::<GamePreferencesM>() <= 16 && align_of::<WorldM>() <= 16);
         assert!(align_of::<GameStateM>() <= 16);
         assert!(align_of::<ContinentManagerM>() <= 16);
-        assert!(align_of::<EeUStringObj>() <= 16 && align_of::<EeUWideStringObj>() <= 16);
+        assert!(align_of::<UString>() <= 16 && align_of::<UWideString>() <= 16);
     }
-    gGameVersion.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(b"2002.8.17.v1.00"));
+    gGameVersion.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(b"2002.8.17.v1.00"));
     let epochs = ee_sim::tech::tech_ids::epoch_count_in(owner);
     init_game_settings(epochs, &mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
-    gU530BC8.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::new());
+    gU530BC8.as_mut_ptr().cast::<UWideString>().write(UWideString::new());
     for (slot, text) in [
         (&gSavedGameExtension, ".ees"),
         (&gScenarioExtension, ".scn"),
         (&gU530B88, ".ssa"),
         (&gCampaignExtension, ".ssa"),
     ] {
-        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
     }
     init_game_settings(epochs, &mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
@@ -690,7 +688,7 @@ pub(crate) unsafe fn init_globals(
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
     init_game_options(epochs, &mut (*st).mGameOptions);
-    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
+    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
     crate::gamecpp::ambient_io::init_game();
@@ -703,14 +701,14 @@ pub(crate) unsafe fn init_globals(
         (&gCampaignEELearning, "EELearningCampaign"),
         (&gU52A280, "een1ve1s_"),
     ] {
-        slot.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UWideString>().write(UWideString::from_bytes(text.as_bytes()));
     }
     for (slot, text) in [
         (&gGraphicsThreadName, "Graphics"),
         (&gDataPreLoadingThreadName, "DataPreLd"),
         (&gMousePointerThreadName, "MousePtr"),
     ] {
-        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
+        slot.as_mut_ptr().cast::<UString>().write(UString::from_bytes(text.as_bytes()));
     }
 }
 

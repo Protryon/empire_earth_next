@@ -246,14 +246,14 @@ pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recordi
         set_transfer_data: copy_xfer_block,
         create_transfer_file: crate::gamecpp::server::create_transfer_file,
         file_name: |file| {
-            let spec = CppFile(file as *mut c_void);
+            let spec = unsafe { CppFile::from_raw(file as *mut c_void) };
             let name = spec.file_name_bytes();
             let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
             name[..end].to_vec()
         },
-        file_write: |file, data| CppFile(file as *mut c_void).write_bytes(data),
-        file_read: |file, buf| CppFile(file as *mut c_void).read_bytes(buf),
-        file_read_u32: |file, value| CppFile(file as *mut c_void).read_u32(value),
+        file_write: |file, data| unsafe { CppFile::from_raw(file as *mut c_void) }.write_bytes(data),
+        file_read: |file, buf| unsafe { CppFile::from_raw(file as *mut c_void) }.read_bytes(buf),
+        file_read_u32: |file, value| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(value),
     }
 }
 
@@ -333,19 +333,19 @@ impl QueueServices for GameQueue {
         export_size(m)
     }
     fn file_create(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).create())
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.create())
     }
     fn file_delete(&self, f: FileH) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).delete())
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.delete())
     }
     fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).open(access.bits()))
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.open(access.bits()))
     }
     fn file_close(&self, f: FileH) {
-        CppFile(f as *mut c_void).close();
+        unsafe { CppFile::from_raw(f as *mut c_void) }.close();
     }
     fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
-        FileError::check(CppFile(f as *mut c_void).write_u32(value))
+        FileError::check(unsafe { CppFile::from_raw(f as *mut c_void) }.write_u32(value))
     }
 }
 

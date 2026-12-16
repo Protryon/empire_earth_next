@@ -164,7 +164,7 @@ fn alloc_map_base(
     let mut map = crate::rts::map::new_map(0.40824828f32);
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
-    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::ee_time_get() };
+    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::current_time() };
     map.terrain = ee_sim::terrain::TerrainField::new(seed);
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.
@@ -443,10 +443,12 @@ impl MapIo for MapTransfer {
     }
     fn load_mesh(&mut self) -> i32 {
         let valid = self.owner.terrain_views.read(self.ctx.map).valid_texture_sets();
-        terrain_of_mut(self.ctx.map).load(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)), &valid)
+        terrain_of_mut(self.ctx.map)
+            .load(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }), &valid)
     }
     fn save_mesh(&mut self) -> i32 {
-        terrain_of(self.ctx.map).save(&mut CppFileIo(ee_base::fs::CppFile(self.ctx.file as *mut c_void)))
+        terrain_of(self.ctx.map)
+            .save(&mut CppFileIo(unsafe { ee_base::fs::CppFile::from_raw(self.ctx.file as *mut c_void) }))
     }
     fn choose_default(&mut self, saved: bool) {
         self.ctx.default = super::map::pick_default_terrain(self.ctx.map, saved);

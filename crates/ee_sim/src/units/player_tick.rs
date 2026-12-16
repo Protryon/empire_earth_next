@@ -486,7 +486,7 @@ impl BeginTick {
 impl PlayerTick {
     /// Only the player count is fixed at entry. A player callback can
     /// change both the next slot and the references on its viewed units.
-    pub(super) fn update_units(
+    pub fn update_units(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         roster: Option<crate::world::WorldView<'_>>,

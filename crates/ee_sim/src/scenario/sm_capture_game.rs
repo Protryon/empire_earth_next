@@ -77,7 +77,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         &mut self,
         kind: sm_capture::CaptureSave,
         object: u64,
-        file: &mut ee_base::fs::spec::EeFsMemFileObj,
+        file: &mut ee_base::fs::spec::MemoryFile,
         version: EeScenarioCapVersion,
     ) -> i64 {
         use crate::scenario::entry::*;
@@ -91,7 +91,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
                 owner,
                 kind,
                 crate::ids::ScenarioElementId::from_raw(object).expect("live captured element"),
-                ee_base::fs::CppFile(file),
+                unsafe { ee_base::fs::CppFile::from_raw(file) },
                 (major, minor),
                 true,
             )
@@ -105,7 +105,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
             CaptureSave::Manager => manager_save_for(
                 owner,
                 crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager"),
-                ee_base::fs::CppFile(file),
+                unsafe { ee_base::fs::CppFile::from_raw(file) },
                 (major, minor),
             ),
             CaptureSave::Groups => self.scene.owner().update(|w| {

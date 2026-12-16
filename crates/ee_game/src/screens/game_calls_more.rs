@@ -108,7 +108,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
                 c.saved_game_extension(Out::of(&mut e));
                 e
             };
-            let ee_base::time::EeTimeOfDay {
+            let ee_base::time::TimeOfDay {
                 mMonth: month,
                 mDay: day,
                 mYear: year,

@@ -46,7 +46,7 @@ impl EeFsChunk {
 /// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new `FSMemoryFile` named after
 /// the archive (always made on a hit, even when the decompression failed); a miss returns kErrorNotFound.
 pub fn archive_find_file(a: &EeFsArchiveObj, name: &EeFsString, out: &mut *mut c_void) -> i32 {
-    let mut lower = crate::ustring::OwnedUString::from_bytes(name.bytes());
+    let mut lower = crate::ustring::UString::from_bytes(name.bytes());
     lower.change_case(false);
     let (result, member) = a.find_member(lower.bytes());
     if let Some(member) = member {

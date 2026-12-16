@@ -175,11 +175,11 @@ pub fn draw_pointer(mouse: usize) {
 
 #[cfg(not(test))]
 fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
-    let path = crate::gamecpp::globals::get!(gDataPath) as usize;
+    let path = crate::gamecpp::startup::data_path();
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let no_ext = stem.strip_suffix(".png").or_else(|| stem.strip_suffix(".PNG")).unwrap_or(stem);
     let name_no_ext = name.strip_suffix(".png").or_else(|| name.strip_suffix(".PNG")).unwrap_or(name);
     [name_no_ext, no_ext]
         .into_iter()
-        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path, n.as_bytes()).1)
+        .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).1)
 }

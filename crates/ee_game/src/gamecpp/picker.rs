@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, GeRectangle, GeTransformation};
-use ee_base::ts::{EeTsSection, PlatHost};
+use ee_base::ts::ReentrantMutex;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::geval::viewport_ffi::{ee_ge_viewport_default, ee_ge_viewport_frustum_planes};
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
@@ -32,12 +32,12 @@ struct PickerFields {
 /// The renderer holds this recursive section across the frame. A separate guard
 /// bounds each mutable borrow of the picker within that interval.
 pub(crate) fn lock_default(enter: bool) {
-    static SECTION: OnceLock<EeTsSection> = OnceLock::new();
-    let section = SECTION.get_or_init(|| EeTsSection::new(&PlatHost));
+    static SECTION: ReentrantMutex = ReentrantMutex::new();
+    let section = &SECTION;
     if enter {
-        section.enter(&PlatHost)
+        section.enter()
     } else {
-        section.leave(&PlatHost)
+        section.leave()
     }
 }
 

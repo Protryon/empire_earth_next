@@ -488,7 +488,7 @@ pub fn can_produce_in(
     (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::CAN_PRODUCE);
@@ -1423,7 +1423,7 @@ fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
         s.state(placement.as_deref());
     }
     let mut result = 4;
-    if ee_base::fs::CppFile(ptr_mut(c.file)).is_open() {
+    if unsafe { ee_base::fs::CppFile::from_raw(ptr_mut(c.file)) }.is_open() {
         let mut file = Stream(c.file as usize);
         let mut sf = super::file::SaveFile::new(&mut file);
         for k in 0..2 {
