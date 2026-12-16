@@ -1912,10 +1912,6 @@ impl BuildHost for OpHost<'_> {
         })
         .unwrap_or(false)
     }
-    fn resource_site(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
-        use super::goal_obj::GoalMutation;
-        super::build::ResourceSite(unit).commit_for(self.owner)
-    }
     fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
         use super::goal_obj::GoalMutation;
         super::build::NextWork(goal).commit_for(self.owner)
@@ -2268,7 +2264,7 @@ impl GatherHost for OpHost<'_> {
         }
     }
     fn gather_room(&mut self, unit: u64, resource: u64) -> bool {
-        crate::units::gather_world::has_gather_room(self, unit, resource)
+        super::step::UnitStep::for_owner(self.owner, resource, |step| step.has_gather_room(unit))
     }
     fn last_waypoint(&mut self, unit: u64) -> [f32; 3] {
         super::rec::with_unit_in(self.owner, unit, |u| u.waypoints.as_deref()?.back().map(|wp| wp.location))
@@ -2667,9 +2663,6 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn mine_full(&mut self, player: u64, resource: u64) -> bool {
         super::step::UnitStep::for_owner(self.owner, resource, |step| step.mine_full(player))
     }
-    fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
-        super::step::UnitStep::for_owner(self.owner, resource, |step| step.open_spot(worker, space))
-    }
     fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
         read_unit_for(self.owner, unit, |world, u| {
             (u.player_in(world).map_or(0, |p| p.handle()), world.shared.random.clone())
@@ -2686,24 +2679,6 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     }
     fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool {
         crate::units::uu_direct::place_on_tile(self.owner, unit, class, [x, y])
-    }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::square_ring(self.owner, x, y, size, size, true)
-            .into_iter()
-            .map(|t| (t[0], t[1]))
-            .collect()
-    }
-    fn corner_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::ring_corners(self.owner, 0, x, y, size, size, true)
-            .into_iter()
-            .map(|t| (t[0], t[1]))
-            .collect()
-    }
-    fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles(self.owner)
-    }
-    fn passable_by(&mut self, unit: u64, by: u64) -> bool {
-        crate::units::uu_direct::with_game(self.owner, |g| g.passable_by(unit, by))
     }
 }
 

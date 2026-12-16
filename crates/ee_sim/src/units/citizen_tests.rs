@@ -54,6 +54,15 @@ impl CitizenRecords for Mock {
         self.gathered.push(tile);
         true
     }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = vec![[x + size, y], [x - 1, y]];
+    }
+    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
     }
@@ -148,15 +157,6 @@ impl CzHost for Mock {
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
     }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = vec![[x + size, y], [x - 1, y]];
-    }
-    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
-    }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, _: &ee_base::random::RandomStream) {
         tiles.reverse();
     }
@@ -206,6 +206,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     m.put(5, 11, 10, |u| u.category = 2);
     let p = find_gather_point(&mut m, 1, 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
+    assert_eq!(m.reads, 1);
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 10.5, 1.1]);
