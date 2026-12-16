@@ -1,28 +1,46 @@
 //! An Internet game's launch (docs/progress/lobby-protocol-plan.md P5): the lobby's [`Launch`] (a relay ticket and
-//! this player's peer: 0 hosts) opens the relay off the UI thread (`relay_host::install` blocks on the runtime) and
-//! makes it the socket layer of the next network session (`tokio_host::begin_session`, called when the session's
-//! server or client is made). No LAN discovery is started on this path.
+//! this player's peer: 0 hosts) and the staging room it launched.
 //!
-//! Not wired yet: making that session. The LAN's is the WON staging's (`eegamefn.rs` `host_game` / `join_game` /
-//! `start_hosted_game` over `won_glue.rs`'s ops, with `eeglue.rs` `fill_game_options` reading the WON staging
-//! model); the Internet's needs the same ops fed from the service's `Staging` (the settings' map type, size,
-//! epochs, resources, variant, difficulty, speed, unit limit, wonders and flags; each slot's kind, name, team,
-//! colour and computer difficulty), then the lobby hidden and the loading started as `won_glue`'s `Hide` does.
+//! 1. The relay opens off the UI thread (`relay_host::install` blocks on the runtime) and becomes the socket layer of
+//!    the next network session (`tokio_host::begin_session`, when the session's server or client is made). No LAN
+//!    discovery runs on this path.
+//! 2. On the UI thread the session is made from the staging room (`won_glue::internet`): the host's server with the
+//!    room's options and players and its own connection request, or a client connecting to the host.
+//! 3. The host waits for every human to be connected (the LAN's connect dialog), a client for its connection to be
+//!    accepted; then the lobby's run ends into the game (`eeglue::launch_external`): the host starts the hosted game,
+//!    both hide the lobby, and the host's start-loading message starts the loading everywhere.
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
-use ee_lobby_api::Launch;
-use ee_lobby_client::relay::RelayOptions;
+use ee_lobby_api::{Id, Launch, Staging};
+use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
+
+use crate::won_glue::internet::{self, session, Plan};
+
+/// How long the host waits for its players, and a client for its connection.
+const CONNECT_WAIT: Duration = Duration::from_secs(90);
 
 /// Where the launch is.
-#[derive(Debug)]
 enum Phase {
     Idle,
     /// The relay is being opened.
-    Opening,
-    /// The relay is the next session's socket layer (peer).
-    Ready(u16),
+    Opening {
+        host: bool,
+        plan: Plan,
+    },
+    /// The relay is the next session's socket layer.
+    Ready {
+        host: bool,
+        plan: Plan,
+    },
     Failed(String),
+    /// The session is made; waiting for the connections.
+    Connecting {
+        host: bool,
+        until: Instant,
+    },
 }
 
 fn phase() -> MutexGuard<'static, Phase> {
@@ -30,18 +48,33 @@ fn phase() -> MutexGuard<'static, Phase> {
     PHASE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Starts `launch`: the relay opens on a thread of its own; [`pump`] follows it.
-pub(super) fn begin(launch: Launch) {
+/// A client's connection: 0 waiting, 1 accepted, 2 refused or lost.
+static CONNECTION: AtomicU8 = AtomicU8::new(0);
+
+/// The game's client was accepted by the host's server, or not (`EELobbyPostConnectStatus`).
+pub fn connect_status(connected: bool) {
+    CONNECTION.store(if connected { 1 } else { 2 }, Ordering::Release);
+}
+
+/// Starts `launch` of `staging` for the account `me`: the relay opens on a thread of its own; [`pump`] goes on.
+pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>) {
+    let Some(plan) = staging.zip(me).and_then(|(staging, me)| internet::plan(staging, me)) else {
+        eprintln!("lobby: the launch of {} has no seat for this player: dropped", launch.game_id);
+        return;
+    };
     let Some(handle) = ee_net::net::tokio_host::runtime_handle() else {
         eprintln!("lobby: no network runtime: the launch of {} is dropped", launch.game_id);
         return;
     };
-    *phase() = Phase::Opening;
+    let host = launch.peer == HOST_PEER;
+    *phase() = Phase::Opening { host, plan };
     let spawned = std::thread::Builder::new().name("lobby-launch".to_owned()).spawn(move || {
         let result = ee_net::net::relay_host::install(&handle, &launch, RelayOptions::default());
-        *phase() = match result {
-            Ok(()) => Phase::Ready(launch.peer),
-            Err(error) => Phase::Failed(error.to_string()),
+        let mut phase = phase();
+        *phase = match (result, std::mem::replace(&mut *phase, Phase::Idle)) {
+            (Ok(()), Phase::Opening { host, plan }) => Phase::Ready { host, plan },
+            (Ok(()), _) => Phase::Idle,
+            (Err(error), _) => Phase::Failed(error.to_string()),
         };
     });
     if let Err(error) = spawned {
@@ -49,20 +82,44 @@ pub(super) fn begin(launch: Launch) {
     }
 }
 
-/// Once a pump: reports the relay's outcome once.
+/// Once a pump (the UI thread): the next step of the launch.
 pub(super) fn pump() {
     let mut phase = phase();
-    match &*phase {
-        Phase::Ready(peer) => {
-            let role = if *peer == ee_lobby_client::relay::HOST_PEER { "host" } else { "client" };
-            eprintln!("lobby: the relay is open as peer {peer} ({role}); the next network session runs over it");
-            // TODO(P5): make the session as the LAN staging does (see the module's docs)
-            *phase = Phase::Idle;
+    let next = match std::mem::replace(&mut *phase, Phase::Idle) {
+        Phase::Ready { host, plan } => {
+            let role = if host { "host" } else { "client" };
+            eprintln!("lobby: the relay is open; making the game's session as the {role} ({} humans)", plan.humans);
+            CONNECTION.store(0, Ordering::Release);
+            let made = if host { session::host_game(&plan) } else { session::join_game(&plan) };
+            if made {
+                Phase::Connecting { host, until: Instant::now() + CONNECT_WAIT }
+            } else {
+                session::abandon();
+                Phase::Failed(format!("the game's {role} session could not be made"))
+            }
+        }
+        Phase::Connecting { host, until } => {
+            let connected = if host { session::all_connected() } else { CONNECTION.load(Ordering::Acquire) == 1 };
+            if connected {
+                eprintln!("lobby: everyone is connected; the game starts");
+                if ee_won_lobby::eeglue::launch_external(host) {
+                    Phase::Idle
+                } else {
+                    session::abandon();
+                    Phase::Failed("the lobby is not running".to_owned())
+                }
+            } else if (!host && CONNECTION.load(Ordering::Acquire) == 2) || Instant::now() > until {
+                session::abandon();
+                Phase::Failed("the players did not connect".to_owned())
+            } else {
+                Phase::Connecting { host, until }
+            }
         }
         Phase::Failed(error) => {
-            eprintln!("lobby: the relay cannot be opened: {error}");
-            *phase = Phase::Idle;
+            eprintln!("lobby: the launch failed: {error}");
+            Phase::Idle
         }
-        Phase::Idle | Phase::Opening => {}
-    }
+        other => other,
+    };
+    *phase = next;
 }

@@ -553,6 +553,21 @@ pub fn local_address(protocol: usize, adapter: u32) -> usize {
     GLUE.local_address(protocol as isize, adapter as isize) as usize
 }
 
+/// The driven run's results for an Internet game the game launched itself ([`launch_external`]).
+const EXTERNAL_JOINED: i32 = 4;
+const EXTERNAL_HOSTED: i32 = 5;
+
+/// Ends the driven lobby run for an Internet game whose network session the game made itself (the lobby service's,
+/// not a WON staging room's): the run's end starts it as a LAN launch does after its connect dialog (the host's
+/// start-hosted-game first), then suspends and hides the lobby. False when no run is driven.
+pub fn launch_external(hosted: bool) -> bool {
+    if !crate::lobbyrun::driving() {
+        return false;
+    }
+    crate::lobbyrun::exit_with_status(if hosted { EXTERNAL_HOSTED } else { EXTERNAL_JOINED });
+    true
+}
+
 pub fn post_connect_status(connected: bool) {
     crate::lobbyqueue::post(Box::new(move || {
         GLUE.send_connect_status(connected);
@@ -1186,6 +1201,9 @@ impl EeWonEeGlue {
     fn run_ended(&self, result: i32, finished: Box<dyn FnOnce() + Send>) {
         match result {
             2 => self.begin_connect_dialog(Self::launch(true, finished)),
+            // an Internet game the game started itself (its session made, its players connected): no WON dialog
+            EXTERNAL_HOSTED => Self::launch(true, finished)(true),
+            EXTERNAL_JOINED => Self::launch(false, finished)(true),
             1 => {
                 self.op1(Op::JoinGame, 0);
                 self.begin_connect_dialog(Self::launch(false, finished));

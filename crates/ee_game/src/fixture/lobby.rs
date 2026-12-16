@@ -190,8 +190,6 @@ fn model_snapshot() -> String {
     let subview = won_subview_name(lanview::on_internet_screen(), lanview::on_lan_screen(), lanview::on_login_screen());
     let dialog = won_dialog_kind_name(lanview::active_dialog_kind());
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
-    #[cfg(not(test))]
-    text.push_str(&crate::iced_ui::lobbynet_line());
     // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
     let direct: Vec<String> = lanview::direct_games().iter().map(|g| lobby_gui_text(g.name.encode_utf16())).collect();
     text.push_str(&format!(
