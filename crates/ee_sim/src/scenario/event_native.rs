@@ -50,10 +50,10 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn model(&mut self, index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.owner.data().media_handle(index as usize))
     }
-    fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize) {
+    fn swap_graphic(&mut self, progress: crate::units::cu_life::AnimationProgress, old: u64, model: NonZeroUsize) {
         crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            unit,
+            progress,
             old,
             model.get() as u64,
         );

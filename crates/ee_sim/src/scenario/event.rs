@@ -26,6 +26,7 @@ use crate::tech::effects::{
 };
 use crate::tech::nodes::{ActiveTree, BoundTree, PlayerTechnology};
 use crate::tech::tree_objects::{ButtonSwap, ClassButtons};
+use crate::units::cu_life::AnimationProgress;
 use crate::units::player::PlayerQuery;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::player_fields::EeUnitsPlayerFields;
@@ -340,7 +341,7 @@ pub trait EventRoster {
     fn first_unit(&self, player: u64) -> u64;
     fn unit_handles(&self, player: u64) -> Vec<u64>;
     fn pending(&self, player: u64, index: usize) -> Option<u64>;
-    fn media_loaded(&self, upgrade: StatsHandle) -> bool;
+    fn model_progress(&self, unit: u64, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress>;
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool;
 }
 
@@ -411,8 +412,9 @@ impl EventRoster for crate::World {
         let p = crate::world::PlayerView::from_player(self.player_by_handle(player)?);
         (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
     }
-    fn media_loaded(&self, upgrade: StatsHandle) -> bool {
-        self.upgrade(upgrade.raw_u64()).is_some_and(|u| u.fields.mMediaCount as u32 > 0)
+    fn model_progress(&self, unit: u64, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress> {
+        let progress = AnimationProgress::read(self, unit, class)?;
+        (self.upgrade(upgrade.raw_u64())?.fields.mMediaCount as u32 > 0).then_some(progress)
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
         self.player_by_handle(target.player)
@@ -484,13 +486,20 @@ impl RosterWalk {
 
     /// A graphic callback can change the current unit's next link, the
     /// class of another unit, or the upgrade's media count.
-    fn next_model(&mut self, records: &impl EventRoster, class: u64, upgrade: StatsHandle) -> Option<u64> {
+    fn next_model(
+        &mut self,
+        records: &impl EventRoster,
+        class: u64,
+        upgrade: StatsHandle,
+    ) -> Option<AnimationProgress> {
         self.next_work(records, |unit| {
             let complex = unit.state.complex;
-            (complex != 0 && records.unit_state(complex).class == class && records.media_loaded(upgrade))
-                .then_some(complex)
+            if complex == 0 {
+                return None;
+            }
+            records.model_progress(complex, class, upgrade)
         })
-        .map(|(_, complex)| complex)
+        .map(|(_, progress)| progress)
     }
 }
 
@@ -520,7 +529,7 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
         groups.find(|&i| self.0.group_starts_with(target, i))
     }
 
-    fn next_model(self, walk: &mut RosterWalk, class: u64, upgrade: StatsHandle) -> Option<u64> {
+    fn next_model(self, walk: &mut RosterWalk, class: u64, upgrade: StatsHandle) -> Option<AnimationProgress> {
         walk.next_model(self.0, class, upgrade)
     }
 
@@ -569,7 +578,7 @@ pub trait EventEffects {
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
     fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
-    fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize);
+    fn swap_graphic(&mut self, progress: AnimationProgress, old: u64, model: NonZeroUsize);
     fn obsolete(&mut self, target: TreeTarget<i32>);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
@@ -1103,8 +1112,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             self.h.class_media(slot, MediaSlot::Model, model);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
-        while let Some(complex) = self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade)) {
-            self.h.swap_graphic(complex, old, model);
+        while let Some(progress) = self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade)) {
+            self.h.swap_graphic(progress, old, model);
         }
         0
     }
