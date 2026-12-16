@@ -4,6 +4,9 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::app::capture_record::Record;
+use crate::scenario::fields::{
+    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
+};
 
 /// Saves write their element ID into the file.
 #[derive(Default)]
@@ -14,15 +17,13 @@ struct Table {
     manager: u64,
     seed: u32,
     players: usize,
-    lists: HashMap<(u64, ScenarioElementKind), Vec<u64>>,
-    units: HashMap<u64, Vec<u32>>,
+    replace_next: Option<(ScenarioManagerId, ScenarioElementId)>,
+    fail_on: Option<u64>,
     links: HashMap<u64, (u32, u64)>,
     first: u64,
     clock: CaptureClock,
     last: u32,
     checksums: Vec<u32>,
-    texts: HashMap<CaptureText, Vec<u8>>,
-    reads: Vec<CaptureText>,
     made: usize,
     freed: usize,
 }
@@ -51,7 +52,18 @@ impl CaptureWorld for Table {
 
     fn save_file(&mut self, _kind: CaptureSave, object: u64, file: &mut MemoryFile, _: EeScenarioCapVersion) -> i64 {
         file.state_mut().write(&object.to_le_bytes());
-        0
+        if let Some((manager, next)) = self.replace_next.take() {
+            store::with_manager_mut(self.owner(), manager, |m| {
+                let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);
+                triggers[1] = next;
+                triggers.push(next);
+            });
+        }
+        if self.fail_on == Some(object) {
+            -7
+        } else {
+            0
+        }
     }
 
     fn seed(&mut self) -> u32 {
@@ -62,18 +74,6 @@ impl CaptureWorld for Table {
     }
     fn player(&mut self, _: usize) -> u64 {
         0
-    }
-    fn group_counts(&mut self, _: u64) -> [u32; 2] {
-        [0; 2]
-    }
-    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
-        self.lists.get(&(m, list)).map_or(0, Vec::len)
-    }
-    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
-        self.lists.get(&(m, list)).and_then(|list| list.get(index)).copied().unwrap_or_default()
-    }
-    fn object_units(&mut self, object: u64) -> Vec<u32> {
-        self.units.get(&object).cloned().unwrap_or_default()
     }
     fn last_checksum(&mut self) -> u32 {
         self.last
@@ -99,15 +99,8 @@ impl CaptureWorld for Table {
     fn find_unit(&mut self, _: u32) -> u64 {
         0
     }
-    fn behavior_index(&mut self, _: u64) -> i32 {
-        -1
-    }
     fn clock(&mut self) -> CaptureClock {
         self.clock
-    }
-    fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>> {
-        self.reads.push(query);
-        self.texts.get(&query).cloned()
     }
     fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields {
         assert_eq!(upgrade.raw_u64(), 88);
@@ -139,11 +132,11 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
         };
     });
     let c = cid.to_raw();
-    w.texts.insert(CaptureText::ConditionChat(c), b"hello".to_vec());
+    store::with_condition_mut(owner, cid, |c| c.mChatText.assign_bytes(b"hello"));
     let mid = crate::scenario::store::new_manager(owner);
     crate::scenario::store::with_manager_mut(owner, mid, |m| m.fields.mTime = 1.5);
     w.manager = mid.to_raw();
-    w.texts.insert(CaptureText::LastChat(mid.to_raw()), b"Hello there".to_vec());
+    store::with_manager_mut(owner, mid, |manager| manager.data.mLastChatText.assign_bytes(b"Hello there"));
     w.seed = 77;
     condition(&mut w, c, true, 5);
     let r = &w.committed;
@@ -174,7 +167,7 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
     let d = &r[0].data;
     assert_eq!(u64::from_le_bytes(d[68..76].try_into().unwrap()), FNV_BASIS); // a null chat text
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), 0);
-    assert!(!w.reads.iter().any(|q| matches!(q, CaptureText::LastChat(_))));
+    assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 0.);
 }
 
 #[test]
@@ -214,9 +207,11 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     });
     let o = oid.to_raw();
 
-    w.units.insert(o, vec![7, 8]);
-    w.manager = 0x200;
-    w.lists.insert((w.manager, ScenarioElementKind::Objects), vec![0, 0, o]);
+    store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![7, 8]);
+    let mid = store::new_manager(owner);
+    let [a, b] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Objects));
+    store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]));
+    w.manager = mid.to_raw();
     let before = object_begin(&mut w, o);
     let mut hash = FNV_BASIS;
     for id in [7u32, 8] {
@@ -225,7 +220,9 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
     players(&mut w, 1, true, 2, None, 0);
     area(&mut w, 0x30, 0, 0, 0, 0, 0, 0);
+    store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![9]);
     object_end(&mut w, o, true, true, &before);
+    store::remove_manager(owner, mid);
     players(&mut w, 1, true, 2, None, 0);
     let r = &w.committed;
     assert_eq!(r.len(), 2);
@@ -234,6 +231,8 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     assert_eq!(v[0], 2); // the object's index
     assert_eq!(v[1..3], [0, 4]); // mL64, mOwner
     assert_eq!(v[23], 2); // mIsAttributePercent clear, the dead flag
+    assert_eq!(v[29], 1);
+    assert_eq!(u64::from_le_bytes(r[0].data[120..128].try_into().unwrap()), fnv(FNV_BASIS, &9u32.to_le_bytes()));
     assert_eq!(r[1].tag, u32::from_le_bytes(*b"SMCP"));
     assert_eq!(words(&r[1])[3], 0xffff_ffff); // no list
 }
@@ -242,14 +241,19 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
 fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     let mut w = Table::default();
 
-    w.lists.insert((0x200, ScenarioElementKind::Triggers), vec![0x41, 0x42]);
-    saved(&mut w, 0x200, 1, 0, 0);
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let mid = store::new_manager(owner);
+    let [first, second] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
+    store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
+    w.fail_on = Some(first.to_raw());
+    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    store::remove_manager(owner, mid);
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
     let d = &r[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
-    let mut bytes = 0x41u64.to_le_bytes().to_vec();
-    bytes.extend_from_slice(&0x42u64.to_le_bytes());
+    assert_eq!(i32::from_le_bytes(d[12..16].try_into().unwrap()), -7);
+    let bytes = first.to_raw().to_le_bytes();
     assert_eq!(u64::from_le_bytes(d[16..24].try_into().unwrap()), fnv(FNV_BASIS, &bytes));
     // an empty list: no saves, the empty hash
     assert_eq!(u64::from_le_bytes(d[32..40].try_into().unwrap()), FNV_BASIS);
@@ -480,4 +484,65 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
             2
         ]
     );
+}
+
+#[test]
+fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let mid = store::new_manager(owner);
+    let [first, second, next] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
+    store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
+    let mut w = Table { replace_next: Some((mid, next)), ..Default::default() };
+    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    let d = &w.committed[0].data;
+    assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
+    let bytes = [first.to_raw().to_le_bytes(), next.to_raw().to_le_bytes()].concat();
+    assert_eq!(u64::from_le_bytes(d[16..24].try_into().unwrap()), fnv(FNV_BASIS, &bytes));
+    store::remove_manager(owner, mid);
+    store::remove_element(owner, second);
+}
+
+#[test]
+fn borrowed_effect_tail_uses_section_order_and_only_the_selected_managers_triggers() {
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    let trigger = store.new_element(ScenarioElementKind::Triggers);
+    let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
+    fields.mIsOn = true;
+    fields.mHasFired = false;
+    fields.mConditionStartTime = 7;
+    let manager = store.manager_mut(id).unwrap();
+    manager.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+    for (index, text) in [(0, "hints"), (2, "history"), (3, "instructions")] {
+        manager.media_strings.section(index).assign_bytes(text.as_bytes());
+    }
+    let mut record = Record::payload(tag(b"SMEW"));
+    effect_manager(&mut record, &ScenarioLists::new(store, Some(id)));
+    for (bytes, text) in record.data[..24].chunks_exact(8).zip(["hints", "instructions", "history"]) {
+        assert_eq!(u64::from_le_bytes(bytes.try_into().unwrap()), fnv_text(text));
+    }
+    assert_eq!(&words(&record)[6..], &[0, 0, 1, 29]);
+    store.remove_manager(id);
+    let mut gone = Record::payload(tag(b"SMEW"));
+    effect_manager(&mut gone, &ScenarioLists::new(store, Some(id)));
+    assert_eq!(&words(&gone)[6..], &[0, 0, 0]);
+}
+
+#[test]
+fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
+        pending: vec![1, 2],
+        running: vec![3],
+        finished: vec![4, 5, 6],
+    });
+    let handle = world.register_unplaced_player(player);
+    let mut record = Record::payload(tag(b"SMEW"));
+    effect_players(&mut record, &world, &[0, handle]);
+    let values = words(&record);
+    assert_eq!(&values[..3], &[2, 0, 1]);
+    // Player result and flags, then one enemy word per slot precede the counts.
+    assert_eq!(&values[7..9], &[2, 1]);
 }

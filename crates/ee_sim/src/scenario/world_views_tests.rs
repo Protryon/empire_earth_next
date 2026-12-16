@@ -349,7 +349,10 @@ fn capture_rejects_an_object_id_when_querying_an_area() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let _f = fixture();
     let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
-    assert!(crate::scenario::sm_capture::capture_area(fixture_scene(None).owner(), oid.to_raw()).is_none());
+    read_world(|world| {
+        let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
+        assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
+    });
     crate::scenario::store::remove_element(owner, oid);
 }
 
