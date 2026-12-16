@@ -37,6 +37,10 @@ pub struct RestFixture {
     facing: Option<([f32; 2], bool)>,
 }
 impl PriestPath for Mock {
+    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
+        self.rest.height_at = Some(self.log.len());
+        4.5
+    }
     fn drop_point(&mut self, _: u64) -> [f32; 3] {
         self.rest.flight.push(Drop);
         [0.; 3]
@@ -61,10 +65,6 @@ impl PriestPath for Mock {
 }
 
 impl UcRestRust for Mock {
-    fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
-        self.rest.height_at = Some(self.log.len());
-        4.5
-    }
     fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
         (

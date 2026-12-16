@@ -172,7 +172,7 @@ pub mod game {
             i64::from(UNDER_ATTACK),
         );
         let complex = owner.inspect(|w| rec::complex_handle_in(w, unit));
-        crate::units::uck_kinds::game::action_changed(fwd::class_for(owner, complex), complex);
+        crate::units::uck_kinds::game::action_changed_in(owner, fwd::class_for(owner, complex), complex);
     }
 
     impl Combatant for OwnedLiveUnit<'_> {
@@ -289,7 +289,7 @@ pub mod game {
         fn badly_hurt(&mut self) {
             use crate::units::ucx_transports::UnloadPassengers;
             if let Some(unload) = rec::with_unit_and_class_in(self.owner, self.unit, UnloadPassengers::read).flatten() {
-                unload.run(&mut crate::units::uc_body::game::Game::default());
+                unload.run(&mut crate::units::uc_body::game::Game::for_owner(self.owner));
             }
         }
         fn damage_taken(&mut self, player: u32, damage: i32) {

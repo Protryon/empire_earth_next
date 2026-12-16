@@ -120,6 +120,7 @@ pub struct VolcanoSite {
 
 /// The helicopter priest needs the flight session for every goal and path query.
 pub trait PriestPath: UcHost {
+    fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
     fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
@@ -132,7 +133,6 @@ pub trait PriestPath: UcHost {
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
-    fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     fn elevation_site(
         &mut self,
         class: crate::units::rec::ClassRef,
@@ -223,7 +223,7 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, uni
 }
 
 /// `HelicopterPriestUnitCreated(unit)`: a new helicopter priest at its height over its point.
-pub fn helicopter_priest_created<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn helicopter_priest_created<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = location(&mut UnitContext { h: &mut *h, class, unit }, unit);
     base_unit_created(&mut *h, class, unit);
     let z = h.priest_height((class, unit), position_of(&t));
@@ -687,6 +687,9 @@ pub mod game {
     }
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
+        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
+            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        }
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
             crate::combat::cg_query::find_drop_location_for(Some(self.records.owner), unit, 0, &mut at);
@@ -728,12 +731,6 @@ pub mod game {
     }
 
     impl<R: crate::units::eu_more::UnitRecords> UcRestRust for crate::units::uc_body::game::ClassGame<R> {
-        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
-            match self.session_owner() {
-                Some(owner) => crate::units::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, x, y, z),
-                None => crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z),
-            }
-        }
         fn elevation_site(
             &mut self,
             class: crate::units::rec::ClassRef,

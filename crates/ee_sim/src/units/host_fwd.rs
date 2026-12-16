@@ -842,15 +842,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         });
     }
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]) {
-        let height = crate::units::ucn_noted::ee_units_ucn_height_at(
-            crate::units::rec::unit_class_handle(unit),
-            unit,
-            point[0],
-            point[1],
-            point[2],
-        );
-        UnitStep::live(unit, |step| {
-            UnitEdit::Height(height).apply_in(step.world, unit);
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        let class = owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
+        let height =
+            crate::units::ucn_noted::ee_units_ucn_height_at_in(owner, class, unit, point[0], point[1], point[2]);
+        owner.update(|world| {
+            UnitEdit::Height(height).apply_in(world, unit);
         });
     }
     fn start_fanaticism(&mut self, unit: u64) {

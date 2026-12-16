@@ -240,7 +240,7 @@ pub fn fortress_unload_at<H: TransportCargo + ?Sized>(h: &mut H, class: u64, tra
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{cu_body, cu_cargo, host_fwd, rec, uc_body::game::Game, uca_air::UcaRust};
+    use crate::units::{cu_body, cu_cargo, host_fwd, rec, uca_air::UcaRust};
     impl crate::units::ucg_ground::PathToward for crate::units::uc_body::game::SessionGame<'_> {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             UcaRust::path_toward(self, unit, from, to, snap)
@@ -297,20 +297,22 @@ pub(crate) mod game {
             host_fwd::add_event(Some(self.records.owner), player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
         }
     }
-    impl UcxRust for Game {
+    impl UcxRust for crate::units::uc_body::game::SessionGame<'_> {
         fn unload_now(&mut self, unit: u64, cargo: u64) {
-            cu_cargo::unload_cargo_now(&mut cu_body::game::Game::default(), unit, cargo);
+            cu_cargo::unload_cargo_now(&mut cu_body::game::Game::for_owner(self.records.owner), unit, cargo);
         }
         fn height_at(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
+            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
         }
         fn total_population(&self, unit: u64) -> i32 {
             let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
+                .inspect_target_for(self.records.owner, |t| {
+                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
+                });
             crate::cp::player_world::total_population(player, false, false) as i32
         }
         fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(None, unit)
+            cu_body::game::clear_built(Some(self.records.owner), unit)
         }
     }
 }
