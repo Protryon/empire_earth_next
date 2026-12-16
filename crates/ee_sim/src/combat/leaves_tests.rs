@@ -401,6 +401,25 @@ fn firing_position_of_melee_contact_wall_spot_and_new_target() {
 }
 
 #[test]
+fn firing_ring_reads_origin_and_fallback_refreshes_position_without_losing_tile_height() {
+    let mut world = crate::World::new();
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.physical_model.location.m[0][3] = 4.;
+    actor.physical_model.location.m[2][3] = 8.;
+    actor.rts.mTileX = 12;
+    actor.rts.mTileY = 7;
+    let (key, unit) = world.units_mut().insert(actor, false);
+    assert_eq!(firing_ring_in(&world, unit, 0), ([4., 0., 8.], 0));
+    world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 9.;
+    let mut out = Ge3DPoint::new(0., 0., 0.);
+    fallback_position(&world, unit, unit, &mut out);
+    assert_eq!([out.x, out.y, out.z], [9., 0., 8.]);
+    fallback_position(&world, unit, 0, &mut out);
+    assert_eq!([out.x, out.y, out.z], [12.5, 7.5, 8.]);
+}
+
+#[test]
 fn firing_position_ring_at_half_the_range_then_the_target() {
     const COMPLEX: u64 = 0x30;
     let mut w = World::default();

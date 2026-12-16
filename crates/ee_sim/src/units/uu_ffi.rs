@@ -567,7 +567,7 @@ pub fn find_place_on_tile_in(
 
 pub(crate) enum Approach {
     Adjacent,
-    Firing { origin: [f32; 3], range: i32 },
+    Firing,
 }
 
 fn adjacent_tiles(reader: &mut super::uu_cases::View<'_>, actors: (u64, u64)) -> Vec<Tile> {
@@ -594,7 +594,10 @@ pub(crate) fn pick_tile_near_in(
     let (tiles, actors, session) = super::uu_cases::read_records_in(owner, |reader| {
         let tiles = match approach {
             Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
-            Approach::Firing { origin, range } => firing_tiles(reader, origin, container, range),
+            Approach::Firing => {
+                let (origin, range) = crate::combat::leaves::firing_ring_in(reader.0, unit, container);
+                firing_tiles(reader, origin, container, range)
+            }
         };
         (tiles, (reader.record(unit), reader.record(container)), Session::from_world(reader.0))
     });
