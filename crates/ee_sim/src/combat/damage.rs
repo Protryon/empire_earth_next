@@ -132,6 +132,7 @@ pub(super) struct Hit {
 }
 
 pub(super) trait DamageHost: WorldHost {
+    fn same_owner(&mut self, units: [u64; 2]) -> bool;
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
     fn hit_class(&mut self, unit: u64) -> HitClass;
     fn occupant_complex(&mut self, unit: u64) -> u64;
@@ -142,6 +143,12 @@ pub(super) trait DamageHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> DamageHost for Stored<'_, H> {
+    fn same_owner(&mut self, units: [u64; 2]) -> bool {
+        self.read_records(|w| {
+            let [first, second] = super::reads::owners(w, units);
+            first == second
+        })
+    }
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
         let class = self.combat_class();
         let sample = self.read_records(|w| DamageSample::read(w, class, [unit, target], call));
@@ -331,7 +338,7 @@ impl<H: DamageHost> AreaHost for AreaWorld<'_, H> {
         self.h.class_targetable(unit, true)
     }
     fn same_player(&mut self, unit: EeCombatHandle) -> bool {
-        self.h.unit_player(unit) == self.h.unit_player(self.unit)
+        self.h.same_owner([unit, self.unit])
     }
     /// One victim: the volcano's effect only, else the splash damage, the kill count and a hunted animal's food.
     fn hit(&mut self, victim: EeCombatHandle) {

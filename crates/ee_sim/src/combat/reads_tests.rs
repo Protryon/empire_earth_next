@@ -859,3 +859,17 @@ fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
     let stale = Projectile::read(&world, shot);
     assert_eq!((stale.owner, stale.target), (0, None));
 }
+
+#[test]
+fn blockers_use_the_firing_players_enemy_table_and_preserve_missing_owner_defaults() {
+    let mut world = crate::World::new();
+    for (object, player) in [(61, 0x500), (62, 0x501), (63, 0x500)] {
+        world.combat_records.put_unit(EeCombatStoredUnit { object, player, ..Default::default() });
+    }
+    world.combat_records.put_player(0x500, 3, &[4]);
+    world.combat_records.put_player(0x501, 4, &[]);
+    assert!(!friendly_blocker(&world, 61, 62));
+    assert!(friendly_blocker(&world, 62, 61));
+    assert!(friendly_blocker(&world, 61, 63));
+    assert_eq!(owners(&world, [62, 0]), [0x501, 0]);
+}
