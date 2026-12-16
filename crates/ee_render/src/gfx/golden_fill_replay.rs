@@ -16,7 +16,9 @@ use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
-use crate::gfx::fill::{fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost};
+use crate::gfx::fill::{
+    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
+};
 use crate::gfx::rfil::EeGfxListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");

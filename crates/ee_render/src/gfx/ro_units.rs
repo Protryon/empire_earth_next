@@ -23,9 +23,9 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
-    BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
-    ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
+    BuiltSlot, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE,
+    BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE,
+    ZBUFFER_TEST_ONLY,
 };
 use crate::gfx::units::{
     bar_origin, bar_sizes, label_clip, label_point, object_bar, object_bar_point, placement_lines, ring_segments,

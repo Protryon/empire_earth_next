@@ -190,7 +190,11 @@ pub fn ee_gamecpp_minimap_recolor() {
 pub fn ee_gamecpp_minimap_refresh() {
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     with_map_mut(|map, _| {
-        let view = ee_render::gfx::minimap::view_trapezoid(super::rast::game_viewport_ref(), orthographic, &map.layers.map_to_pixel);
+        let view = ee_render::gfx::minimap::view_trapezoid(
+            super::rast::game_viewport_ref(),
+            orthographic,
+            &map.layers.map_to_pixel,
+        );
         [map.mCorner0, map.mCorner1, map.mCorner2, map.mCorner3] = view.corners;
     });
 }

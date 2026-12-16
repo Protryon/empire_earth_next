@@ -7,7 +7,6 @@
 //! The game owns the entry buffer and locks it for each walk. The host sees the current
 //! entry directly, including its temporary hit-test scale, and collects the chosen IDs.
 
-
 use crate::ge::viewport::GeViewport;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::geom::collision::{CollisionModelId, CollisionStore};

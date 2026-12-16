@@ -259,13 +259,7 @@ pub fn fill_object_fields<H: FillHost>(
 }
 
 /// The complex unit's cargo's bars, the unit's own bar and its power's (a selected or pointed-at complex unit).
-fn bars(
-    world: &World,
-    unit: UnitView<'_>,
-    complex: UnitView<'_>,
-    current: PlayerView<'_>,
-    out: &mut EeGfxListUnit,
-) {
+fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut EeGfxListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
     if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {

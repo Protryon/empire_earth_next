@@ -6,7 +6,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 
 use crate::gfx::draw_list::{DrawList, FogAnswer, Resources, SceneReads, ScreenAnswer};

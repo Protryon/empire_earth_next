@@ -10,7 +10,9 @@
 use std::sync::{LazyLock, Mutex};
 
 use ee_render::gfx::fill::EeGfxFillObject;
-use ee_render::gfx::rfil::{EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{
+    EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs,
+};
 use ee_render::renderer::terrain_state::texture_key;
 use ee_render::renderer::textures::AnimatedTextureId;
 

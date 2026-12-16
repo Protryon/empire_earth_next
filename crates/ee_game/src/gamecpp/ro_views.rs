@@ -171,9 +171,9 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
         let Some(s) = frame.shadow_at(pair.value) else { continue };
         shadows.push(EeGfxShadow {
             // the shadow's graphic object's texture (the map's key)
-            texture: ee_render::gfx::raster::EeGfxTexture::loaded(
-                ee_render::renderer::terrain_state::texture_of_key(pair.key),
-            ),
+            texture: ee_render::gfx::raster::EeGfxTexture::loaded(ee_render::renderer::terrain_state::texture_of_key(
+                pair.key,
+            )),
             location: ee_base::math::types::Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
             scale: s.scale,
             opacity: s.opacity,
@@ -188,7 +188,9 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
         let source = u.source as P;
         units.push(EeGfxUnitShadow {
             transformation: u.transformation,
-            model: ee_render::gfx::raster::EeGfxModel::loaded(ee_render::gfx::effect_reads::Gobj(source).shadow_model()),
+            model: ee_render::gfx::raster::EeGfxModel::loaded(
+                ee_render::gfx::effect_reads::Gobj(source).shadow_model(),
+            ),
             texture: ee_render::gfx::raster::EeGfxTexture::loaded(
                 ee_render::gfx::effect_reads::Gobj(source).shadow_texture(),
             ),
@@ -221,7 +223,9 @@ pub fn ee_gamecpp_gs_render_scene() {
     };
     super::ro_models::scene_shadows(true);
     let quad = ee_render::gfx::shadows::shadow_model();
-    ee_render::gfx::shadows::render_scene(quad, scene.shadows, scene.units, &scene, |draws, f| raster().drawn(draws, f));
+    ee_render::gfx::shadows::render_scene(quad, scene.shadows, scene.units, &scene, |draws, f| {
+        raster().drawn(draws, f)
+    });
     super::ro_models::scene_shadows(false);
 }
 
@@ -736,16 +740,17 @@ pub(super) fn rc_fill(
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::{GroupHost, GroupRecords};
-    let (picked, world_key, classes) = ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
-        let (player, group) = groups.current_selection().expect("RFIL player");
-        let picked = if info.picked_unit == 0 {
-            -1
-        } else {
-            world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
-        };
-        let world_key = super::render_object::world_key(owner, world, player, group);
-        (picked, world_key, rfil::ClassNames::capture(world, handles))
-    });
+    let (picked, world_key, classes) =
+        ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
+            let (player, group) = groups.current_selection().expect("RFIL player");
+            let picked = if info.picked_unit == 0 {
+                -1
+            } else {
+                world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
+            };
+            let world_key = super::render_object::world_key(owner, world, player, group);
+            (picked, world_key, rfil::ClassNames::capture(world, handles))
+        });
     super::ro_lists::with_view(|lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,

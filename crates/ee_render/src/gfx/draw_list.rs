@@ -18,6 +18,7 @@ use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
 use crate::geval::viewport::GeViewport;
 use crate::gfx::effect_batch::BatchRecorder;
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::{lighting, EeGfxLighting, EeGfxLightingInputs, EeGfxRasterOpKind};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
@@ -25,7 +26,6 @@ use crate::gfx::raster::{
     EeGfxFogAttributes, EeGfxModel, EeGfxRaster, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad,
     EE_GFX_SPRITE_BLENDED, EE_GFX_SPRITE_GLOW, EE_GFX_SPRITE_GROUND,
 };
-use crate::gfx::effect_reads::Gobj;
 use crate::gfx::raster_direct;
 use crate::gfx::raster_direct::scene;
 use crate::renderer::built_models::ModelCounts;

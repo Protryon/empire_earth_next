@@ -12,9 +12,9 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::beam::{self, EeGfxBeamVertex};
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::effect_reads::Gobj;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
 use crate::model_cache::cache;

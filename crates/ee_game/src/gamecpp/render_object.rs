@@ -61,7 +61,6 @@ fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usiz
     super::records::stats_links(upgrade).mModel.raw()
 }
 
-/// A render unit of the pool by its head (the fill's `out`).
 /// A render unit of the pool by its address (`unit_at`).
 fn list_unit_at<'a>(out: P) -> &'a mut EeGfxListUnit {
     // SAFETY: `out` is a live pooled `EeGfxListUnit`.

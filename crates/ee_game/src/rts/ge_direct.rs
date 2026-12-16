@@ -270,7 +270,8 @@ pub(crate) fn mouse_new() {
     use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
     use ee_base::ts::{EeTsSection, PlatHost};
     let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
-    let owner = Box::new(MouseOwner { fields: super::mouse::initial_fields(desktop), input: EeTsSection::new(&PlatHost) });
+    let owner =
+        Box::new(MouseOwner { fields: super::mouse::initial_fields(desktop), input: EeTsSection::new(&PlatHost) });
     ee_render::gfx::input_views::register_mouse(owner.fields.signals.clone());
     let address = Box::into_raw(owner);
     crate::gamecpp::globals::set!(gMouse, address.cast());

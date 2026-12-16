@@ -3,7 +3,6 @@
 //! Clear, Reset and the fog factor. Each C++ call or member is a case of EEUnitPicker.cpp's `EEPickerOp` (chained
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
-
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, GeRectangle, GeTransformation};
 use ee_base::ts::{EeTsSection, PlatHost};
 use ee_render::ge::viewport::GeViewport;
@@ -263,11 +262,7 @@ impl PickHost for Walk<'_> {
             let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
             let outer = units.get(oid).expect("live outer unit");
             let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-            let player = u
-                .rts
-                .mPlayer
-                .and_then(|pid| w.player(pid))
-                .map(|p| p.as_handle());
+            let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
             Some(EeGfxPickBoxUnit {
                 complex: u.unit.mComplexUnit.is_some(),
                 pickable: ee_sim::units::cls_dispatch::pickable(

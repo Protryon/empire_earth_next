@@ -7,7 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -212,7 +211,6 @@ fn over_space(s: &EeGfxShadowScene, p: &Ge3DPoint) -> bool {
 pub fn shadow_model() -> EeGfxModel {
     SHADOW_MODEL.get()
 }
-
 
 #[cfg(test)]
 mod tests {

@@ -621,10 +621,7 @@ pub(crate) unsafe fn init_globals(
     ] {
         slot.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(text.as_bytes()));
     }
-    for (slot, text) in [
-        (&gGraphicsThreadName, "Graphics"),
-        (&gDataPreLoadingThreadName, "DataPreLd"),
-    ] {
+    for (slot, text) in [(&gGraphicsThreadName, "Graphics"), (&gDataPreLoadingThreadName, "DataPreLd")] {
         slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
     }
 }
