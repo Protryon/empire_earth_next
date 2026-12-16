@@ -76,7 +76,7 @@ impl<'w> std::ops::Deref for WorldRead<'w> {
 /// The caller still owns simulation access for the duration of the scope.
 #[must_use]
 pub struct RecordRead<'w> {
-    session: Option<&'w dyn crate::world::game_hooks::GameWorld>,
+    session: ReadSession<'w>,
     _thread: PhantomData<std::rc::Rc<()>>,
     #[cfg(debug_assertions)]
     owner: std::thread::ThreadId,
@@ -91,8 +91,16 @@ pub(crate) struct WorldPublication {
     _thread: PhantomData<std::rc::Rc<()>>,
 }
 
+enum ReadSession<'w> {
+    /// A caller before installation can probe for a unit without creating a world.
+    Uninstalled,
+    /// Raw records and publication metadata alone cannot resolve live links.
+    RecordsOnly,
+    Live(&'w dyn crate::world::game_hooks::GameWorld),
+}
+
 impl<'w> RecordRead<'w> {
-    fn new(session: Option<&'w dyn crate::world::game_hooks::GameWorld>) -> Self {
+    fn new(session: ReadSession<'w>) -> Self {
         Self {
             session,
             _thread: PhantomData,
@@ -103,12 +111,12 @@ impl<'w> RecordRead<'w> {
 
     /// Scope for raw records such as a class or player whose allocation is supplied by the caller.
     pub(crate) fn scope<R>(read: impl FnOnce(&Self) -> R) -> R {
-        read(&Self::new(None))
+        read(&Self::new(ReadSession::RecordsOnly))
     }
 
     /// Live unit and group links always resolve against this session.
     pub(crate) fn scope_for<R>(owner: &'w dyn crate::world::game_hooks::GameWorld, read: impl FnOnce(&Self) -> R) -> R {
-        read(&Self::new(Some(owner)))
+        read(&Self::new(ReadSession::Live(owner)))
     }
 }
 
@@ -124,11 +132,11 @@ impl WorldPublication {
 
     /// The caller must already own simulation access, as for WorldRead::from_publication.
     pub(crate) fn read(self) -> WorldRead<'static> {
-        WorldRead { publication: self, handles: RecordRead::new(None) }
+        WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }
 
     pub(crate) fn read_for(self, owner: &dyn crate::world::game_hooks::GameWorld) -> WorldRead<'_> {
-        WorldRead { publication: self, handles: RecordRead::new(Some(owner)) }
+        WorldRead { publication: self, handles: RecordRead::new(ReadSession::Live(owner)) }
     }
 }
 
@@ -211,7 +219,10 @@ impl RecordRead<'_> {
 
     /// Token-backed unit views must validate each link in the live arena.
     pub(crate) fn inspect<R>(&self, read: impl FnOnce(&crate::World) -> Option<R>) -> Option<R> {
-        self.session.expect("unit and group views require a world owner").inspect(read)
+        match self.session {
+            ReadSession::Live(owner) => owner.inspect(read),
+            _ => panic!("unit and group views require a world owner"),
+        }
     }
 }
 
@@ -245,9 +256,12 @@ impl<'w> WorldRead<'w> {
         WorldPublication { records: None, _thread: PhantomData }.read_for(owner)
     }
 
-    /// For raw records only. This token has neither an arena nor an RTS publication.
+    /// Before installation, unit probes return None and no implicit world is created.
     pub fn unpublished() -> WorldRead<'static> {
-        WorldPublication { records: None, _thread: PhantomData }.read()
+        WorldRead {
+            publication: WorldPublication { records: None, _thread: PhantomData },
+            handles: RecordRead::new(ReadSession::Uninstalled),
+        }
     }
 }
 
@@ -436,7 +450,9 @@ impl<'t> UnitView<'t> {
     /// Only saved IDs also consult the legacy store.
     pub fn of(token: &'t RecordRead<'t>, key: impl Into<UnitKey>) -> Option<Self> {
         let key = key.into();
-        if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
+        if matches!(token.session, ReadSession::Uninstalled)
+            || matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0))
+        {
             return None;
         }
         token.inspect(|world| UnitSource::Token(token).lookup(world, key))
@@ -1194,7 +1210,7 @@ pub struct GroupView<'t> {
 
 impl<'t> GroupView<'t> {
     pub fn of(token: &'t RecordRead<'t>, handle: u64) -> Option<Self> {
-        (handle != 0).then_some(Self { handle, token })
+        (handle != 0 && !matches!(token.session, ReadSession::Uninstalled)).then_some(Self { handle, token })
     }
     pub fn handle(&self) -> u64 {
         self.handle
