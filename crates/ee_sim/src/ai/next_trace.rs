@@ -354,6 +354,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
         let mut acts = [0 as i32; 7];
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
+        let mut free = 0usize;
         let mut cursor = Scan::new(g.t, &g.me);
         while let Some((c, k)) = cursor.next_matching(g.world_owner(), |world, u| {
             let c = u.complex_unit_in(world)?;
@@ -366,6 +367,9 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
             if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
                 citizens += 1;
                 let goal = c.active_goal();
+                if category == CAT_LAND_CITIZEN && xy(&c).0 != NO_TILE && goal.is_none_or(|(gk, _)| gk == GOAL_GATHER) {
+                    free += 1;
+                }
                 goals[match goal {
                     None => 0,
                     Some((gk, _)) if (gk as usize) < 16 => gk as usize,
@@ -442,15 +446,6 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
                 other += 1;
             }
         }
-        let mut free = 0usize; // the citizens idle or gathering
-        visit_living(&g, &g.me, |world, u, c| {
-            if u.class_in(world).map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
-                && xy(&c).0 != NO_TILE
-                && c.active_goal_in(world).is_none_or(|(gk, _)| gk == GOAL_GATHER)
-            {
-                free += 1;
-            }
-        });
         let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let saved = scope(session, "cp");
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
@@ -484,17 +479,20 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
             .as_bytes(),
         );
         // the resource units the player's resource centres hold, by resource
-        let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let (ready_drops, centers) = g.world_owner().inspect(|world| resources_in(world, g.me, g.me_ptr));
-        let centres = centers.len();
-        for center in centers {
-            for u in center.units.into_iter().filter_map(|h| g.unit(h)) {
-                let r = u.resource_type() as usize;
-                if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
-                    sites[r] += 1;
+        let (ready_drops, centres, sites) = owner.inspect(|world| {
+            let mut sites = [0u32; RESOURCE_IRON + 1];
+            let (drops, centers) = resources_in(world, g.me, g.me_ptr);
+            let count = centers.len();
+            for center in centers {
+                for u in center.units.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
+                    let r = u.resource_type() as usize;
+                    if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
+                        sites[r] += 1;
+                    }
                 }
             }
-        }
+            (drops, count, sites)
+        });
         let mining: i32 = g.me.player().fields.mMiningLimit;
         g.trace_line(
             None,

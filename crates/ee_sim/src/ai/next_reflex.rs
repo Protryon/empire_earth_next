@@ -449,28 +449,35 @@ pub(super) fn flee_raids(g: &G<'_>) {
     let owner = g.world_owner();
     let me = g.me_ptr;
     let now = g.world.game_time() as u32;
-    let n = owner.update(|world| me.expire_zones(world, now, DANGER_MS));
-    let Some((hx, hy)) = g.town_tile() else { return };
-    if n == 0 {
-        return;
-    }
-    let mut run = Vec::new();
-    let mut cursor = Scan::new(g.t, &g.me);
-    while let Some(c) = cursor.next_matching(g.world_owner(), |world, u| {
-        let c = u.complex_unit_in(world)?;
-        if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
-            || disabled(&c)
-            || hp(&u) <= 0
-            || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
-            || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
-        {
+    // No order runs until the entire list has been gathered. Resolve every
+    // member against the zones left by this tick, then release the World.
+    let Some(((hx, hy), n, run)) = owner.update(|world| {
+        let n = me.expire_zones(world, now, DANGER_MS);
+        let home = g.town_tile()?;
+        if n == 0 {
             return None;
         }
-        let (ux, uy) = xy(&c);
-        me.in_danger_range(world, [ux, uy], FLEE_RANGE).then_some(c)
-    }) {
-        run.push(c);
-    }
+        let mut cursor = Scan::new(g.t, &g.me);
+        let mut run = Vec::new();
+        for u in (&mut cursor).select_in(world)? {
+            let Some(c) = u.complex_unit_in(world) else { continue };
+            if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
+                || disabled(&c)
+                || hp(&u) <= 0
+                || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
+                || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
+            {
+                continue;
+            }
+            let (ux, uy) = xy(&c);
+            if me.in_danger_range(world, [ux, uy], FLEE_RANGE) {
+                run.push(c);
+            }
+        }
+        Some((home, n, run))
+    }) else {
+        return;
+    };
     for c in &run {
         order_move(g.world_owner(), c, hx, hy);
     }
