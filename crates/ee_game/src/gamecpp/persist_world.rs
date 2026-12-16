@@ -671,10 +671,13 @@ impl WorldHost for PwCtx<'_> {
         num_players()
     }
     fn player_unit_ids(&self, index: u32) -> Vec<u32> {
-        ee_sim::units::player_roster::unit_ids(self.owner(), player(u64::from(index)) as u64)
+        self.owner()
+            .inspect(std::panic::Location::caller(), |world| ee_sim::units::player_roster::unit_ids(world, index))
     }
     fn restore_player_units(&mut self, index: u32, ids: &[u32]) -> bool {
-        ee_sim::units::player_roster::restore_order(self.owner(), player(u64::from(index)) as u64, ids)
+        self.owner().update(std::panic::Location::caller(), |world| {
+            ee_sim::units::player_roster::restore_order(world, index, ids)
+        })
     }
 }
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
