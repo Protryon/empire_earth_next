@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::{SystemClock, TimePoll, TIME};
+use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
@@ -170,7 +170,7 @@ fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_fo
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, 0, false);
+    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
     with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {

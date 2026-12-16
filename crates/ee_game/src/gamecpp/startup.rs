@@ -13,7 +13,7 @@
 use crate::gamecpp::pobj;
 use crate::screens::civ_manager_obj::CivFile;
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
@@ -154,9 +154,12 @@ pub(crate) fn editor_font_height() -> f32 {
     HEIGHTS.lock().unwrap().editor as f32
 }
 
-/// The game's timer (was Empire Earth.cpp's `sTimer`, 0x5319ec): a `TMTimer*`, made with the game objects and
-/// handed to the physics.
-static GAME_TIMER: AtomicUsize = AtomicUsize::new(0);
+/// The game's timer (was Empire Earth.cpp's `sTimer`): made with the game objects and handed to the physics.
+static GAME_TIMER: std::sync::Mutex<Option<std::sync::Arc<ee_base::time::Timer>>> = std::sync::Mutex::new(None);
+
+fn game_timer() -> std::sync::MutexGuard<'static, Option<std::sync::Arc<ee_base::time::Timer>>> {
+    GAME_TIMER.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 /// The video mode index found at start-up, restored at shutdown (was Empire Earth.cpp's `sOriginalVideoMode`,
 /// 0x52a1a8).
 static ORIGINAL_VIDEO_MODE: AtomicI64 = AtomicI64::new(0);
@@ -369,8 +372,7 @@ pub fn ee_gamecpp_startup_part1(
     register_shutdown(super::entry::release_instance_mutex);
     ee_base::ts::initialize();
     ee_gamecpp_startup_thread_fp();
-    let r = i64::from(ee_base::time::system_initialize());
-    verify(r == KESE_OK, 810);
+    ee_base::time::system_initialize();
     ee_gamecpp_startup_thread_fp();
     let initialized = ee_gamecpp_startup_display();
     if initialized {
@@ -609,7 +611,7 @@ pub fn ee_gamecpp_startup_threads(
         owner,
         shared.clone(),
         crate::gamecpp::globals::get!(gGraphics) as usize,
-        GAME_TIMER.load(Ordering::Relaxed) as usize,
+        game_timer().clone(),
     );
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
     shared.clock.publish();
@@ -1472,9 +1474,7 @@ pub fn ee_gamecpp_startup_game_objects(
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     super::globals::set!(gCheatCodes, Box::into_raw(Box::new(super::cheats::ee_gamecpp_cheats_new())).cast());
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
-    let timer = ee_base::time::timer_new(0, 0, true);
-    GAME_TIMER.store(timer, Ordering::Relaxed);
-    verify(timer != 0, 1876);
+    *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
     let areas = session.shared.areas.clone();
     register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
     generators
@@ -1486,7 +1486,9 @@ fn ee_gamecpp_startup_delete_game_objects(
     owner: &crate::sim_world::WorldCell,
     areas: &ee_sim::tech::area_records::AreaRecords,
 ) {
-    ee_base::time::timer_free(GAME_TIMER.swap(0, Ordering::Relaxed));
+    if let Some(timer) = game_timer().take() {
+        let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
+    }
     super::app_direct::continents_shutdown(owner);
     super::delete_cheat_codes();
     super::delete_artificial_intelligence();

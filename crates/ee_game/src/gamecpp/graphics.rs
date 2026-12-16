@@ -186,7 +186,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
     let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     let t = super::time_of_day();
-    let now = [t.mMonth, t.mDay, t.mYear, t.mHour, t.mMinute, t.mSecond];
+    let now = [t.month, t.day, t.year, t.hour, t.minute, t.second];
     let post_game = capture.post_game;
     let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };

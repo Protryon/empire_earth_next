@@ -58,8 +58,3 @@ pub struct EeCxxRtsGraphics {
 pub struct EeCxxGeRasterizer {
     _opaque: [u8; 0],
 }
-/// ee_base time's `Timer` (not C-layout), as the physics' record holds it (renamed `struct Timer`).
-#[repr(C)]
-pub struct EeCxxTimeTimer {
-    _opaque: [u8; 0],
-}
