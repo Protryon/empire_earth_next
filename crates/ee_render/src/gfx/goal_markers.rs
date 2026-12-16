@@ -93,26 +93,57 @@ impl Default for EeGfxGoalStep {
     }
 }
 
-/// The C++'s answers (`context`: none; the selection is the player's last asked).
+/// Marker callbacks receive the manager’s own session. The selection lasts one rebuild.
 pub struct EeGfxGoalHost {
-    pub context: *mut c_void,
     /// `gWorld.mCurrentPlayer`
-    pub current_player: fn(context: *mut c_void) -> u32,
+    pub current_player: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> u32,
     /// `gWorld.mNumPlayers`
-    pub player_count: fn(context: *mut c_void) -> u32,
-    pub player: fn(context: *mut c_void, player: u32) -> EeGfxGoalPlayer,
+    pub player_count: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> u32,
+    pub player: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        player: u32,
+    ) -> (Option<ee_sim::ids::GroupId>, EeGfxGoalPlayer),
     /// the selected group's unit `unit`
-    pub unit: fn(context: *mut c_void, unit: u32) -> EeGfxGoalUnit,
-    pub goal_count: fn(context: *mut c_void, unit: u32, queue: u32) -> u32,
-    pub goal: fn(context: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep,
+    pub unit: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        group: Option<ee_sim::ids::GroupId>,
+        unit: u32,
+    ) -> EeGfxGoalUnit,
+    pub goal_count: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        group: Option<ee_sim::ids::GroupId>,
+        unit: u32,
+        queue: u32,
+    ) -> u32,
+    pub goal: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        group: Option<ee_sim::ids::GroupId>,
+        unit: u32,
+        queue: u32,
+        goal: u32,
+    ) -> EeGfxGoalStep,
     /// goal `goal`'s location (false: no goal there)
-    pub goal_location: fn(context: *mut c_void, unit: u32, queue: u32, goal: u32, out: *mut Ge3DPoint) -> bool,
+    pub goal_location: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        group: Option<ee_sim::ids::GroupId>,
+        unit: u32,
+        queue: u32,
+        goal: u32,
+        out: *mut Ge3DPoint,
+    ) -> bool,
     /// the unit's location on its tile, else its container's
-    pub unit_location: fn(context: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint,
+    pub unit_location: fn(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        group: Option<ee_sim::ids::GroupId>,
+        unit: u32,
+        on_tile: bool,
+    ) -> Ge3DPoint,
     /// a target's outer part when placed; a land building's centre written into `to`: the target as resolved
-    pub target: fn(context: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void,
+    pub target:
+        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void,
     /// the ground point under `point` when its tile is on the map
-    pub ground: fn(context: *mut c_void, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool,
+    pub ground:
+        fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, point: *const Ge3DPoint, out: *mut Ge3DPoint) -> bool,
 }
 
 /// The markers' questions (the tests' log).
@@ -134,42 +165,46 @@ pub trait GoalHost {
 }
 
 struct Markers<'a> {
+    owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
+    group: Option<ee_sim::ids::GroupId>,
     token: EffectScope<'a>,
     host: &'a EeGfxGoalHost,
 }
 
 impl GoalHost for Markers<'_> {
     fn current_player(&mut self) -> u32 {
-        (self.host.current_player)(self.host.context)
+        (self.host.current_player)(self.owner)
     }
     fn player_count(&mut self) -> u32 {
-        (self.host.player_count)(self.host.context)
+        (self.host.player_count)(self.owner)
     }
     fn player(&mut self, player: u32) -> EeGfxGoalPlayer {
-        (self.host.player)(self.host.context, player)
+        let (group, player) = (self.host.player)(self.owner, player);
+        self.group = group;
+        player
     }
     fn unit(&mut self, unit: u32) -> EeGfxGoalUnit {
-        (self.host.unit)(self.host.context, unit)
+        (self.host.unit)(self.owner, self.group, unit)
     }
     fn goal_count(&mut self, unit: u32, queue: u32) -> u32 {
-        (self.host.goal_count)(self.host.context, unit, queue)
+        (self.host.goal_count)(self.owner, self.group, unit, queue)
     }
     fn goal(&mut self, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
-        (self.host.goal)(self.host.context, unit, queue, goal)
+        (self.host.goal)(self.owner, self.group, unit, queue, goal)
     }
     fn goal_location(&mut self, unit: u32, queue: u32, goal: u32) -> Option<Ge3DPoint> {
         let mut p = Ge3DPoint::default();
-        (self.host.goal_location)(self.host.context, unit, queue, goal, &mut p).then_some(p)
+        (self.host.goal_location)(self.owner, self.group, unit, queue, goal, &mut p).then_some(p)
     }
     fn unit_location(&mut self, unit: u32, on_tile: bool) -> Ge3DPoint {
-        (self.host.unit_location)(self.host.context, unit, on_tile)
+        (self.host.unit_location)(self.owner, self.group, unit, on_tile)
     }
     fn target(&mut self, target: *mut c_void, to: &mut Ge3DPoint) -> *mut c_void {
-        (self.host.target)(self.host.context, target, to)
+        (self.host.target)(self.owner, target, to)
     }
     fn ground(&mut self, point: &Ge3DPoint) -> Option<Ge3DPoint> {
         let mut p = Ge3DPoint::default();
-        (self.host.ground)(self.host.context, point, &mut p).then_some(p)
+        (self.host.ground)(self.owner, point, &mut p).then_some(p)
     }
     fn create(&mut self, kind: u32, player: u32) -> u32 {
         super::ffi_manager::goal_create(self.token, kind, player)
@@ -447,23 +482,33 @@ pub fn ee_gfx_goals_new() -> *mut EeGfxGoalMarkers {
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`] (or is null) and is not used again; `host` is valid.
-pub unsafe fn ee_gfx_goals_free(token: EffectScope<'_>, markers: *mut EeGfxGoalMarkers, host: &EeGfxGoalHost) {
+pub unsafe fn ee_gfx_goals_free(
+    token: EffectScope<'_>,
+    markers: *mut EeGfxGoalMarkers,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    host: &EeGfxGoalHost,
+) {
     if markers.is_null() {
         return;
     }
     // SAFETY: the function's contract
     let mut m = unsafe { Box::from_raw(markers) };
     // SAFETY: the function's contract
-    m.clear(&mut Markers { token, host });
+    m.clear(&mut Markers { token, host, owner, group: None });
 }
 
 /// `Update` (every tick, `EEEffectManager::Update`).
 ///
 /// # Safety
 /// `markers` came from [`ee_gfx_goals_new`]; `host` is valid.
-pub unsafe fn ee_gfx_goals_update(token: EffectScope<'_>, markers: *mut EeGfxGoalMarkers, host: &EeGfxGoalHost) {
+pub unsafe fn ee_gfx_goals_update(
+    token: EffectScope<'_>,
+    markers: *mut EeGfxGoalMarkers,
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    host: &EeGfxGoalHost,
+) {
     // SAFETY: the function's contract
-    unsafe { (*markers).update(&mut Markers { token, host }) }
+    unsafe { (*markers).update(&mut Markers { token, host, owner, group: None }) }
 }
 
 #[cfg(test)]

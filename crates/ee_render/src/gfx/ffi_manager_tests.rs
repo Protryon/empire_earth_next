@@ -15,11 +15,14 @@ static CURRENT: AtomicPtr<EeGfxEffectManager> = AtomicPtr::new(std::ptr::null_mu
 fn current_manager() -> *mut EeGfxEffectManager {
     CURRENT.load(Ordering::Relaxed)
 }
-fn player_zero(_: *mut c_void) -> u32 {
+fn player_zero(_: &dyn ee_sim::world::game_hooks::GameWorld) -> u32 {
     0
 }
-fn no_units(_: *mut c_void, _: u32) -> crate::gfx::goal_markers::EeGfxGoalPlayer {
-    crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 }
+fn no_units(
+    _: &dyn ee_sim::world::game_hooks::GameWorld,
+    _: u32,
+) -> (Option<ee_sim::ids::GroupId>, crate::gfx::goal_markers::EeGfxGoalPlayer) {
+    (None, crate::gfx::goal_markers::EeGfxGoalPlayer { late_epoch: false, shift_mode: false, unit_count: 0 })
 }
 
 fn world_once() {
@@ -29,7 +32,6 @@ fn world_once() {
             damaged_tick: unused(),
             current: current_manager,
             goals: EeGfxGoalHost {
-                context: std::ptr::null_mut(),
                 current_player: player_zero,
                 player_count: player_zero,
                 player: no_units,
@@ -65,7 +67,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let session = ee_sim::world::game_hooks::test_shared();
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m = ee_gfx_manager_new(std::sync::Arc::clone(&session));
+    let m = ee_gfx_manager_new(&obj::tests::MockUnits, std::sync::Arc::clone(&session));
     assert!(std::sync::Arc::ptr_eq(&session, &super::session(m)));
     CURRENT.store(m, Ordering::Relaxed);
     // a kind the unit entry does not make: refused, nothing made

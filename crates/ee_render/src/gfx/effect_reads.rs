@@ -12,7 +12,6 @@
 // the C long widths differ by target (LP64): the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::sync::OnceLock;
 
 use ee_base::math::transform::RotationOrder;
@@ -344,7 +343,7 @@ pub struct EeGfxEffectRefs {
     /// `mModel`: the 2D kinds' plane model (set when the effect begins)
     pub plane_model: EeGfxModel,
     /// `((EEUnit*)unit)->GetModel()`
-    pub unit_graphic: fn(context: *mut c_void, unit: u64) -> u64,
+    pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64) -> u64,
 }
 
 /// The live session's effect resources. The library stays readable
@@ -363,7 +362,7 @@ impl<'a> EffectScope<'a> {
 
 /// One answer's view of the effect: the host's context and refs, and its unit.
 pub struct Ask<'a> {
-    pub context: *mut c_void,
+    pub owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     pub refs: &'a EeGfxEffectRefs,
     pub unit: EffectUnit<'a>,
 }
@@ -435,7 +434,7 @@ impl Ask<'_> {
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: u64) -> Gobj {
-        Gobj((self.refs.unit_graphic)(self.context, unit) as usize)
+        Gobj((self.refs.unit_graphic)(self.owner, unit) as usize)
     }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R) -> R {

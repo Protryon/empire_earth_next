@@ -34,6 +34,9 @@ mod stubs {
         unreachable!("UnPosition: no C++ in the tests")
     }
 
+    pub(crate) fn unit_model_in(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> P {
+        unreachable!("no game models in tests")
+    }
     pub(crate) fn un_get_model(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnGetModel: no C++ in the tests")
     }
@@ -453,10 +456,10 @@ mod imp {
     }
 
     /// `EEUnit::GetModel`: a complex foundation's is its player's foundation graphic, else its upgrade's model.
-    fn unit_model(u: P) -> P {
+    pub(crate) fn unit_model_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P) -> P {
         let cx = complex_cast(u);
         if cx != 0 && rec::cx(cx).mIsFoundation {
-            return rec::read_unit_in(crate::sim_world::cell(), rec::UnitKey::Handle(u), |world, unit| {
+            return rec::read_unit_in(owner, rec::UnitKey::Handle(u), |world, unit| {
                 let class = unit.unit.mUnitClass.and_then(|id| world.class(id));
                 Some(ee_sim::units::uu_body::foundation_graphic(world, unit.rts.mPlayer, class).raw())
             })
@@ -532,7 +535,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn un_get_model(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        unit_model(p) as i64
+        unit_model_in(crate::sim_world::cell(), p) as i64
     }
 
     /// `UnKill`.
