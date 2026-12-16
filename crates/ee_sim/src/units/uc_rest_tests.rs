@@ -19,17 +19,12 @@ use FlightRead::*;
 pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
-    applies: bool,
-    elevation_units: Vec<u64>,
-    elevation_rows: Vec<i64>,
-    captures: Vec<EeCombatElevationIn>,
     audio: Option<([f32; 3], f32)>,
     doppler: Option<(u64, usize)>,
 
     pub terrain: i32,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
-    storage: u64,
     reachable: u64,
     checked: Vec<u64>,
     continents: Vec<[i32; 2]>,
@@ -84,16 +79,6 @@ impl ContainerHost for Mock {
     }
 }
 
-impl GatherStorage for Mock {
-    fn gathering_storage(&mut self, _: u64) -> u64 {
-        self.rest.storage
-    }
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-        assert_eq!((storage, unit), (30, 2));
-        true
-    }
-}
-
 impl FacingHost for Mock {
     fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
         self.rest.facing = Some((xy, tolerance));
@@ -111,37 +96,6 @@ impl HealingSearch for Mock {
     }
 }
 impl UcRestRust for Mock {
-    fn elevation_input(
-        &mut self,
-        class: crate::units::rec::ClassRef,
-        unit: u64,
-        target: u64,
-    ) -> (EeCombatElevationIn, FormulaTrace) {
-        let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
-        let site = ElevationSite {
-            category: self.class_profile(class).category as u32,
-            target_category: 11,
-            launcher: (7, 6.),
-            high_bonus: 1.5,
-            ..Default::default()
-        };
-        let rules = ee_data::generated::rules_gen::CombatRules {
-            elevation_launchers: if self.rest.applies { vec![site.category as i32] } else { vec![] },
-            elevation_attackers: vec![7],
-            elevation_targets: vec![11],
-            ..Default::default()
-        };
-        self.rest.elevation_units.push(unit);
-        let input = site.input(target != 0, &rules, |row| {
-            self.rest.elevation_rows.push(row as i64);
-            row as u32 as f32
-        });
-        (input, Default::default())
-    }
-    fn capture_elevation(&mut self, _: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
-        self.rest.captures.push(*input);
-        1.25
-    }
     fn sound_height(&mut self, _: u64) -> f32 {
         0.5
     }
@@ -224,15 +178,12 @@ fn a_new_helicopter_priest_takes_its_height() {
 
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
-    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_GATHER);
-    h.rest.storage = 30;
-    h.rest.sight = 2.5;
+    let origin = ResourceOrigin { storage: 30, range: lrintf(2.5 * 5.), ..Default::default() };
     let mut calls = Vec::new();
-    let found = find_next_resource(&mut h, 1, 2, |center, range| {
+    let found = origin.search(2, true, |center, range| {
         calls.push((center, range));
         if center == 30 {
-            let mut nested = Mock::default();
-            assert_eq!(find_next_resource(&mut nested, 1, 9, |u, _| u), 9);
+            assert_eq!(ResourceOrigin::default().search(9, false, |u, _| u), 9);
             0
         } else {
             44
@@ -244,17 +195,50 @@ fn the_next_resource_is_searched_around_the_storage_first() {
 
 #[test]
 fn the_elevation_factor_reads_the_launcher_and_heights() {
-    let mut h = Mock::default();
-    h.rest.applies = true;
-    assert_eq!(elevation_factor(&mut h, 1, 2, 3), 1.25);
-    assert_eq!(h.rest.elevation_units, [2]);
-    assert_eq!(h.rest.elevation_rows, [53, 54, 55, 56]);
-    assert_eq!(h.rest.captures[0].own_z, 6.);
-    assert_eq!(h.rest.captures[0].high_bonus, 1.5);
-    let mut h = Mock::default();
-    elevation_factor(&mut h, 1, 2, 3);
-    assert!(h.rest.elevation_rows.is_empty());
-    assert_eq!(h.rest.captures, [EeCombatElevationIn::default()]);
+    let site =
+        ElevationSite { category: 17, target_category: 11, launcher: (7, 6.), high_bonus: 1.5, ..Default::default() };
+    let mut rules = ee_data::generated::rules_gen::CombatRules {
+        elevation_launchers: vec![17],
+        elevation_attackers: vec![7],
+        elevation_targets: vec![11],
+        ..Default::default()
+    };
+    let mut rows = Vec::new();
+    let input = site.input(true, &rules, |row| {
+        rows.push(row as i64);
+        row as u32 as f32
+    });
+    assert_eq!(rows, [53, 54, 55, 56]);
+    assert_eq!(input.own_z, 6.);
+    assert_eq!(input.high_bonus, 1.5);
+    rules.elevation_launchers.clear();
+    assert_eq!(site.input(true, &rules, |_| panic!("no rows for an ineligible class")), EeCombatElevationIn::default());
+}
+
+#[test]
+fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_storage() {
+    let mut world = crate::World::new();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 17;
+    let id = crate::ids::ClassId::new(1);
+    let handle = world.unit_classes_mut().insert(id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(id);
+    let (_, unit) = world.units_mut().insert(actor, true);
+    let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
+    let origin = ResourceOrigin::read(&world, actor, class);
+    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
+    assert_eq!(origin.search(unit, false, |center, _| center), unit);
+
+    use crate::units::{gather::Edit, rust_goal::Held};
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalGather as u8, false, 0);
+    Edit::Resource(Held::Object(30)).apply_in(world.goals_mut(), goal.to_raw());
+    Edit::Storage(Held::Object(40)).apply_in(world.goals_mut(), goal.to_raw());
+    crate::units::rec::unit_mut_in(&mut world, unit).unwrap().complex.mGoalState = Some(goal);
+    let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
+    let read = || ResourceOrigin::read(&world, actor, class);
+    assert_eq!(read().search(unit, true, |center, _| center), 30);
+    assert_eq!(read().search(unit, false, |center, _| center), unit);
 }
 
 #[test]

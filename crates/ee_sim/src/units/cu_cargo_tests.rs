@@ -490,7 +490,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
     let (_, unit) = world.units_mut().insert(unit, true);
-    Stow::Load.apply(&mut world, unit, cargo);
+    Stow::Load { preserve_population: true }.apply(&mut world, unit, cargo);
     let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
     Stow::Garrison.apply(&mut world, unit, cargo);
@@ -561,4 +561,41 @@ fn jit_refetches_the_live_tail_and_tree_after_refunds() {
     assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
     assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Break(Some(_))));
     assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
+    use crate::ids::{ClassId, PlayerId};
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.saved.mPopulationCount = 12;
+    world.set_player(slot, player);
+    let mut fortress = crate::world::UnitClass::new();
+    fortress.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    world.unit_classes_mut().insert(ClassId::new(1), fortress);
+    let mut troop = crate::world::UnitClass::new();
+    troop.fields.mWeight = 3;
+    world.unit_classes_mut().insert(ClassId::new(2), troop);
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.unit.mUnitClass = Some(ClassId::new(2));
+    passenger.unit.mHitPoints = 1;
+    let (id, cargo) = world.units_mut().insert(passenger, true);
+    let mut transport = Box::new(crate::world::Unit::new(true));
+    transport.unit.mUnitClass = Some(ClassId::new(1));
+    transport.rts.mPlayer = Some(slot);
+    transport.complex.mCargo.push(Some(id));
+    let (_, unit) = world.units_mut().insert(transport, true);
+    Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
+    assert!(release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert!(!release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, false));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
