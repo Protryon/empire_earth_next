@@ -551,7 +551,13 @@ impl Cm {
                 let rec = self.rec();
                 let i = x as usize * size + y as usize;
                 out[i] = if (x as u32) < rec.width && (y as u32) < rec.height && row[y as usize].is_some() {
-                    rec.area_at(crate::astar::cm_queries::CmArea::PathArea, x as i32, y as i32)
+                    p.session.inspect(|w| {
+                        rec.area_at_in(
+                            w,
+                            crate::astar::cm_queries::CmArea::PathArea,
+                            EePoint { x: x as i32, y: y as i32 },
+                        )
+                    })
                 } else {
                     0
                 };
@@ -1100,17 +1106,21 @@ impl Cm {
                 let info = &mut row[y as usize];
                 if !by_grid {
                     // Fallback containment emits hull records. Keep them in
-                    // order with each tile's forest query, outside the read.
+                    // order with each tile's forest query.
                     if terrain[y as usize].is_none() {
                         continue;
                     }
-                    let id = manager.continent_id_at(x, y);
-                    let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
-                    *info = p.session.inspect(|w| choke_tile_info(w, p.tile_in(w, x, y), continent));
+                    *info = p.session.inspect(|w| {
+                        let id = manager.continent_id_at_in(w, EePoint { x, y });
+                        let continent = manager.table_at(EeAStarCmTable::Continents, id as usize);
+                        choke_tile_info(w, p.tile_in(w, x, y), continent)
+                    });
                 }
                 if info.resource {
-                    let forest = manager.area_at(crate::astar::cm_queries::CmArea::Forest, x, y);
-                    p.session.inspect(|w| choke_forest(w.areas(), manager, forest, info));
+                    p.session.inspect(|w| {
+                        let forest = manager.area_at_in(w, crate::astar::cm_queries::CmArea::Forest, EePoint { x, y });
+                        choke_forest(w.areas(), manager, forest, info)
+                    });
                 }
             }
         }
@@ -1570,9 +1580,10 @@ pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld
 
 /// Update the registered forest after the departing tree has stopped supplying wood.
 #[cfg(not(test))]
-pub(crate) fn remove_player_forest_tile(unit: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
-    cm_queries::remove_forest_tile(cm.rec_mut(), unit);
+pub(crate) fn remove_player_forest_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    let session = RegionOwner(owner);
+    let mut cm = Cm::for_session(session).expect("live continent manager");
+    session.update(|world| cm_queries::remove_forest_tile(world, cm.rec_mut(), unit));
 }
 
 #[cfg(test)]

@@ -1797,7 +1797,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
             let (tx, ty) = s.with(|st| st.tiles[j]);
             // off the map, a forest, or not on land (water, a cliff, space)
             let block = if !map.as_ref().is_some_and(|m| m.tile(tx as i64, ty as i64).is_some())
-                || host_ops::forest_at(tx, ty)
+                || host_ops::forest_at(s.owner, tx, ty)
             {
                 true
             } else {

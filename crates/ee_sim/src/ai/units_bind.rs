@@ -67,8 +67,12 @@ impl EeAiUnitsFacts {
     }
 }
 
-fn continent(x: i32, y: i32, sea: bool) -> u16 {
-    crate::astar::world_view::cm().map_or(0, |r| r.region_id(x, y, if sea { 1 } else { 2 }) as u16)
+fn continent(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32, sea: bool) -> u16 {
+    owner.inspect(|w| {
+        crate::astar::world_view::RegisteredManager::in_world(w)
+            .record()
+            .map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, if sea { 1 } else { 2 }))
+    })
 }
 
 fn class_by_name(l: LuaCtx<'_>, state: StateRef, name: &CStr) -> i32 {
@@ -624,7 +628,7 @@ fn take(s: StateRef, c: &UnitView<'_>) {
 }
 
 /// `EECPUnitsAreaNear`: the land mass (or water body) at a tile, else the nearest within 3 tiles
-fn area_near(x: i32, y: i32, sea: bool) -> u16 {
+fn area_near(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32, sea: bool) -> u16 {
     for r in 0..=3 as i32 {
         for dy in -r..=r {
             for dx in -r..=r {
@@ -634,7 +638,7 @@ fn area_near(x: i32, y: i32, sea: bool) -> u16 {
                 if x + dx < 0 || y + dy < 0 {
                     continue;
                 }
-                let a = continent(x + dx, y + dy, sea);
+                let a = continent(owner, x + dx, y + dy, sea);
                 if a != 0 {
                     return a;
                 }
@@ -645,9 +649,9 @@ fn area_near(x: i32, y: i32, sea: bool) -> u16 {
 }
 
 /// `EECPUnitsCellOpen`: one of five tiles of the cell is on the area
-fn cell_open(cx: i32, cy: i32, sea: bool, area: u16) -> bool {
+fn cell_open(owner: &dyn crate::world::game_hooks::GameWorld, cx: i32, cy: i32, sea: bool, area: u16) -> bool {
     const AT: [[i32; 2]; 5] = [[2, 2], [0, 0], [3, 0], [0, 3], [3, 3]];
-    AT.iter().any(|a| continent(cx * DANGER_CELL + a[0], cy * DANGER_CELL + a[1], sea) == area)
+    AT.iter().any(|a| continent(owner, cx * DANGER_CELL + a[0], cy * DANGER_CELL + a[1], sea) == area)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1369,8 +1373,8 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"explored", explored);
     set_bool(l, c"visible", g.tile_seen(&tile));
     if explored {
-        set_int(l, c"continent", continent(x, y, false) as i32);
-        set_int(l, c"sea", continent(x, y, true) as i32);
+        set_int(l, c"continent", continent(g.world_owner(), x, y, false) as i32);
+        set_int(l, c"sea", continent(g.world_owner(), x, y, true) as i32);
         set_int(l, c"terrain", tile.terrain_type() as i32);
     }
     1
@@ -1435,15 +1439,15 @@ fn lua_events(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.reach(x1, y1, x2, y2)`: both tiles on one land mass (a tile on none takes its nearest within 3)
 fn lua_reach(l: LuaCtx<'_>) -> i32 {
-    StateRef::charged(l, me_of(l), COST_TILE * 2);
+    let s = StateRef::charged(l, me_of(l), COST_TILE * 2);
     for i in 1..=4 {
         if !is_int(l, i) {
             l.push_boolean(false);
             return 1;
         }
     }
-    let ca = area_near(int_at(l, 1), int_at(l, 2), false);
-    let ok = ca != 0 && ca == area_near(int_at(l, 3), int_at(l, 4), false);
+    let ca = area_near(s.owner, int_at(l, 1), int_at(l, 2), false);
+    let ok = ca != 0 && ca == area_near(s.owner, int_at(l, 3), int_at(l, 4), false);
     l.push_boolean(ok);
     1
 }
@@ -1620,11 +1624,13 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
 
 fn route(s: StateRef, a: &[i32; 7], avoid: i32, avoid_lost: i32) -> (bool, i32) {
     let sea = a[6] != 0;
-    let area = area_near(a[0], a[1], sea);
-    if area == 0 || area_near(a[2], a[3], sea) != area {
+    let area = area_near(s.owner, a[0], a[1], sea);
+    if area == 0 || area_near(s.owner, a[2], a[3], sea) != area {
         return (false, 0);
     }
-    s.with_taken(|st| st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| cell_open(cx, cy, sea, area)))
+    s.with_taken(|st| {
+        st.cell_route(a[0], a[1], a[2], a[3], avoid, avoid_lost, |cx, cy| cell_open(s.owner, cx, cy, sea, area))
+    })
 }
 
 /// `ai.route(x1, y1, x2, y2, {avoid, avoid_lost, sea})` -> waypoints and the cost; nil: no way
@@ -2874,7 +2880,7 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 if !map.tile(tx as i64, ty as i64).is_some_and(|t| g.tile_explored(&t)) {
                     continue;
                 }
-                let mass = continent(tx, ty, false) as i32;
+                let mass = continent(g.world_owner(), tx, ty, false) as i32;
                 if mass == 0 || (land != 0 && mass != land) {
                     continue;
                 }
@@ -2887,7 +2893,7 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     if nx < 0 || ny < 0 || nx >= w || ny >= h {
                         continue;
                     }
-                    let b = continent(nx, ny, true) as i32;
+                    let b = continent(g.world_owner(), nx, ny, true) as i32;
                     if b != 0 && (sea == 0 || b == sea) {
                         water = b;
                     }

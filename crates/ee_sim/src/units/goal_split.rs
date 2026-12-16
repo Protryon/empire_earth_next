@@ -573,30 +573,37 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     fn continent(&mut self, unit: u64) -> u64 {
         use super::cu_records::RecordQuery;
         use super::goal_view::Query;
-        // Resolve movement and the manager together. The actual selection can
-        // read area records and trace the draw, so run it after the borrow.
+        // Resolve movement and the manager together. Draw only after releasing the world
+        // because the random trace can call back into the simulation.
         enum Source {
-            Tile(i32, i32),
-            Random(std::sync::Arc<ee_base::random::RandomStream>),
+            Local(u64),
+            Random(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
         }
-        let (manager, source) = crate::astar::world_view::with_manager(|world, manager| {
+        let select = |world: &crate::World, manager: crate::astar::world_view::RegisteredManager| {
+            let manager = manager.record().expect("registered continent manager");
             let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
             let domains = value(Query::Domains);
             let blocked = domains & MOVEMENT_AIR != 0
                 && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
                 && value(Query::CanMoveOnTerrain(12)) == 0;
             let ground = local_continent(domains, blocked, || value(Query::UnitType));
-            let source = if ground {
+            if ground {
                 let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                Source::Tile(x, y)
+                Source::Local(manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
             } else {
-                Source::Random(world.shared.random.clone())
-            };
-            (manager.record().expect("registered continent manager"), source)
-        });
+                Source::Random(
+                    crate::astar::cm_query::matching_continents_in(world, manager, 0),
+                    world.shared.random.clone(),
+                )
+            }
+        };
+        let source = match self.owner {
+            Some(owner) => owner.inspect(|w| select(w, crate::astar::world_view::RegisteredManager::in_world(w))),
+            None => crate::astar::world_view::with_manager(select),
+        };
         match source {
-            Source::Tile(x, y) => manager.continent_at(x, y),
-            Source::Random(random) => crate::astar::cm_query::random_continent(manager, 0, &random),
+            Source::Local(c) => c,
+            Source::Random(candidates, random) => crate::astar::cm_query::random_of(&candidates, || random.generate()),
         }
     }
 

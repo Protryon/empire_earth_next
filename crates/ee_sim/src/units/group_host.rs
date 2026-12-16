@@ -272,9 +272,10 @@ mod live {
                 }
             }
             fn continent_of(&mut self, unit: u64) -> u16 {
-                self.world_owner()
-                    .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-                    .map_or(0, |manager| manager.unit_continent_id(unit))
+                self.world_owner().inspect(|w| {
+                let (_,x,y)=crate::astar::cm_queries::unit_facts_in(w,unit);
+                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0,|r|r.continent_id_at_in(w,crate::astar::continent_grid::EePoint{x,y}))
+                })
             }
             fn continent_at(&mut self, x: i64, y: i64) -> u16 {
                 // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)

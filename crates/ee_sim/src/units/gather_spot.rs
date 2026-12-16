@@ -172,8 +172,8 @@ mod game {
         owner: &'t dyn crate::world::game_hooks::GameWorld,
     }
 
-    fn cm() -> &'static crate::astar::cm::EeAStarCmRecord {
-        crate::astar::world_view::cm().expect("the continent manager's record")
+    fn cm(world: &crate::World) -> &'static crate::astar::cm::EeAStarCmRecord {
+        crate::astar::world_view::RegisteredManager::in_world(world).record().expect("the continent manager's record")
     }
 
     impl SpotWorld for World<'_> {
@@ -191,16 +191,21 @@ mod game {
             })
         }
         fn resource_sub_sector(&mut self, resource: u64) -> u64 {
-            crate::astar::cm_queries::sub_sector_at(cm(), resource)
+            self.owner.inspect(|w| crate::astar::cm_queries::sub_sector_at(w, cm(w), resource))
         }
         fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
-            let r = cm();
-            #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-            let (x, y) = (x as i32, y as i32);
-            match r.sub_sector_id_at(x, y) {
-                0 => 0,
-                id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(id as usize).copied().unwrap_or(0),
-            }
+            self.owner.inspect(|w| {
+                let r = cm(w);
+                #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
+                let (x, y) = (x as i32, y as i32);
+                match r.sub_sector_id_at_in(w, crate::astar::continent_grid::EePoint { x, y }) {
+                    0 => 0,
+                    id => r.tables().tables[EeAStarCmTable::PathSubSectors as usize]
+                        .get(id as usize)
+                        .copied()
+                        .unwrap_or(0),
+                }
+            })
         }
         fn is_neighbor(&mut self, start: u64, other: u64) -> bool {
             if start == 0 {
@@ -302,7 +307,13 @@ mod game {
         accessible(
             category,
             terrain,
-            &mut || crate::astar::cm_queries::in_same_continent(cm(), unit, resource),
+            &mut || {
+                let same = |w: &crate::World| crate::astar::cm_queries::in_same_continent(w, cm(w), unit, resource);
+                match owner {
+                    Some(owner) => owner.inspect(same),
+                    None => crate::astar::world_view::with_manager(|w, _| same(w)),
+                }
+            },
             &mut || crate::units::uu_host::has_gather_point(owner, unit, resource),
         )
     }

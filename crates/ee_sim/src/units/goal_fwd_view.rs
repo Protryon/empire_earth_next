@@ -144,10 +144,10 @@ pub(crate) fn goal_fwd(
                 i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class_of(a), a, io.f[0], io.f[1], false))
             }
             // `gContinentManager.GetPathAreaAt(unit)`
-            GoalOp::PathAreaAt => {
-                let r = crate::astar::world_view::cm()?;
-                r.unit_area_at(crate::astar::cm_queries::CmArea::PathArea, a) as i64
-            }
+            GoalOp::PathAreaAt => world_owner.inspect(|w| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+                Some(r.unit_area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, a) as i64)
+            })?,
             // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (tiles in `io.i[0..8]`)
             GoalOp::TransportUnloadTiles | GoalOp::AirplaneUnloadTiles => {
                 let dest = [io.i[0] as i32, io.i[1] as i32];
@@ -417,7 +417,13 @@ pub(crate) fn goal_fwd(
                     _ => bounds.right as i64,
                 })
             }
-            GoalOp::ContinentAt => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
+            GoalOp::ContinentAt => world_owner.inspect(|w| {
+                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, a);
+                crate::astar::world_view::RegisteredManager::in_world(w)
+                    .record()
+                    .expect("live continent manager")
+                    .continent_at_in(w, crate::astar::continent_grid::EePoint { x, y }) as i64
+            }),
             GoalOp::TileVisible => {
                 i64::from(world_owner.inspect(|world| crate::units::tile_sight::VisibleTile(b).for_owner(world, a)))
             }

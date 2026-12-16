@@ -23,16 +23,6 @@ pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
     crate::astar::world_view::unit_id_in(w, unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
 }
 
-fn unit_facts(unit: u64) -> (i64, i32, i32) {
-    crate::astar::world_view::read_world(|w| unit_facts_in(w, unit))
-}
-
-/// A unit's tile (`mTileX`, `mTileY`), for the manager's lookups by a unit.
-pub fn unit_tile(unit: u64) -> EeHullPoint {
-    let (_, x, y) = unit_facts(unit);
-    EeHullPoint::new(x, y)
-}
-
 /// Which area a tile or unit lookup asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmArea {
@@ -69,29 +59,29 @@ pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[EeHullPoint]) -> bool {
 }
 
 /// `InSameContinent(first, second)`: the two units' tiles have one continent id.
-pub fn in_same_continent(r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
+pub fn in_same_continent(world: &crate::World, r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
     let q = Query::new(r, cap::Kind::InSameContinent);
-    let ((a, ax, ay), (b, bx, by)) =
-        crate::astar::world_view::read_world(|w| (unit_facts_in(w, first), unit_facts_in(w, second)));
+    let ((a, ax, ay), (b, bx, by)) = (unit_facts_in(world, first), unit_facts_in(world, second));
     q.i(a);
     q.i(b);
-    let result = r.continent_id_at(ax, ay) == r.continent_id_at(bx, by);
+    let result =
+        r.continent_id_at_in(world, EePoint { x: ax, y: ay }) == r.continent_id_at_in(world, EePoint { x: bx, y: by });
     q.i(result as i64);
     result
 }
 
 /// `InSameArea(tiles, kind)`.
-pub fn in_same_area(r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
+pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: i32) -> bool {
     let q = Query::new(r, cap::Kind::InSameArea);
     q.points(&pairs(tiles));
     q.i(kind as i64);
-    let result = cm_query::in_same_area(r, tiles, kind);
+    let result = cm_query::in_same_area(world, r, tiles, kind);
     q.i(result as i64);
     result
 }
 
 /// `GetChokePoints(out, id, clear)`: continent `id`'s choke points (every one for 0) appended to `out`.
-pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64>) {
+pub fn choke_points(world: &crate::World, r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64>) {
     if clear {
         out.clear();
     }
@@ -99,39 +89,34 @@ pub fn choke_points(r: &EeAStarCmRecord, id: u16, clear: bool, out: &mut Vec<u64
     q.i(id as i64);
     q.i(clear as i64);
     q.i(out.len() as i64);
-    crate::astar::world_view::read_world(|world| {
-        out.extend(cm_query::choke_points_in(world, r, id));
-        q.areas_in(world, out);
-    });
+    out.extend(cm_query::choke_points_in(world, r, id));
+    q.areas_in(world, out);
 }
 
 /// `AreConnected(first, second, flags)`.
-pub fn are_connected(first: u64, second: u64, flags: i32) -> bool {
-    crate::astar::world_view::read_world(|world| {
-        let q = Query::in_world(world, cap::Kind::Connected);
-        q.area_in(world, first);
-        q.area_in(world, second);
-        q.i(flags as i64);
-        let result = cm_query::are_connected(world.areas(), first, second, flags);
-        q.i(result as i64);
-        result
-    })
+pub fn are_connected(world: &crate::World, first: u64, second: u64, flags: i32) -> bool {
+    let q = Query::in_world(world, cap::Kind::Connected);
+    q.area_in(world, first);
+    q.area_in(world, second);
+    q.i(flags as i64);
+    let result = cm_query::are_connected(world.areas(), first, second, flags);
+    q.i(result as i64);
+    result
 }
 
 /// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile (0 if none).
-pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
+pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: u64) -> u64 {
     let q = Query::new(r, cap::Kind::SubSectorAt);
-    let (id, h, sub_id) = crate::astar::world_view::read_world(|world| {
-        let (id, x, y) = unit_facts_in(world, unit);
-        let sid = r.sub_sector_id_at_in(world, EePoint { x, y });
-        let h = if sid == 0 {
-            0
-        } else {
-            r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(sid as usize).copied().unwrap_or(0)
-        };
-        let sub_id = if h == 0 { -1 } else { world.areas().sub(h).map_or(-1, |s| i64::from(s.id)) };
-        (id, h, sub_id)
-    });
+
+    let (id, x, y) = unit_facts_in(world, unit);
+    let sid = r.sub_sector_id_at_in(world, EePoint { x, y });
+    let h = if sid == 0 {
+        0
+    } else {
+        r.tables().tables[EeAStarCmTable::PathSubSectors as usize].get(sid as usize).copied().unwrap_or(0)
+    };
+    let sub_id = if h == 0 { -1 } else { world.areas().sub(h).map_or(-1, |s| i64::from(s.id)) };
+
     q.i(id);
     q.i(sub_id);
     h
@@ -139,7 +124,14 @@ pub fn sub_sector_at(r: &EeAStarCmRecord, unit: u64) -> u64 {
 
 /// `GetTilesNextTo(x, y, out, id)` without a CNTQ scope (its CNTN record): whether tile (x, y) is on continent
 /// `id` or on an adjacent one with a neighbour tile on `id`; `out` gets those neighbours.
-pub fn tiles_next_to(r: &EeAStarCmRecord, x: i32, y: i32, id: u16, out: &mut Vec<EePoint>) -> bool {
+pub fn tiles_next_to(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    x: i32,
+    y: i32,
+    id: u16,
+    out: &mut Vec<EePoint>,
+) -> bool {
     // the matrix's flags_width x flags_width entries
     let flags: &[bool] = r.tile_flags.as_deref().map_or(&[], |g| {
         let n = (r.flags_width * r.flags_width) as usize;
@@ -153,7 +145,7 @@ pub fn tiles_next_to(r: &EeAStarCmRecord, x: i32, y: i32, id: u16, out: &mut Vec
         r.height as u32,
         flags,
         r.flags_width as i32,
-        &mut |tx, ty| r.continent_id_at(tx as i32, ty as i32),
+        &mut |tx, ty| r.continent_id_at_in(world, EePoint { x: tx as i32, y: ty as i32 }),
         out,
     );
     let tiles: Vec<(i32, i32)> = out.iter().map(|p| (p.x as i32, p.y as i32)).collect();
@@ -162,13 +154,13 @@ pub fn tiles_next_to(r: &EeAStarCmRecord, x: i32, y: i32, id: u16, out: &mut Vec
 }
 
 /// `IsNextToArea(x, y, id)`.
-pub fn is_next_to_area(r: &EeAStarCmRecord, x: i32, y: i32, id: u16) -> bool {
+pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32, id: u16) -> bool {
     let q = Query::new(r, cap::Kind::NextToArea);
     q.i(x as i64);
     q.i(y as i64);
     q.i(id as i64);
     let mut tiles = Vec::new();
-    let result = tiles_next_to(r, x, y, id, &mut tiles);
+    let result = tiles_next_to(world, r, x, y, id, &mut tiles);
     q.i(result as i64);
     result
 }
@@ -184,26 +176,25 @@ pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &m
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.
-pub fn remove_forest_tile(r: &mut EeAStarCmRecord, unit: u64) {
+pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, unit: u64) {
     let q = Query::new(r, cap::Kind::RemoveForestTile);
-    let (id, x, y, empty) = crate::astar::world_view::read_world(|world| {
-        let (id, x, y) = unit_facts_in(world, unit);
-        let tile = crate::world::MapView::from_world(world).and_then(|m| m.tile(i64::from(x), i64::from(y)));
-        let remaining = tile.is_some_and(|tl| {
-            crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
-                && tl.units_in(world).flatten().any(|u| {
-                    u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.mResourceType) == RESOURCE_WOOD)
-                        && u.resource_amount() > 0
-                })
-        });
-        (id, x, y, !remaining)
+
+    let (id, x, y) = unit_facts_in(world, unit);
+    let tile = crate::world::MapView::from_world(world).and_then(|m| m.tile(i64::from(x), i64::from(y)));
+    let remaining = tile.is_some_and(|tl| {
+        crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0
+            && tl.units_in(world).flatten().any(|u| {
+                u.class_in(world).is_some_and(|c| i64::from(c.unit_class().fields.mResourceType) == RESOURCE_WOOD)
+                    && u.resource_amount() > 0
+            })
     });
+
     q.i(id);
     if unit != 0 {
         q.tile(x as i64, y as i64);
     }
-    cm_query::remove_forest_tile(r, x, y, empty);
-    q.state(r);
+    cm_query::remove_forest_tile(world, r, x, y, !remaining);
+    q.state_in(world, r);
 }
 
 const RESOURCE_WOOD: i64 = 3;
@@ -213,11 +204,6 @@ pub fn remove_sector_tiles_in(areas: &objects::AreaTable, r: &mut EeAStarCmRecor
     if let Some(id) = areas.sector(sector).map(|s| s.id) {
         r.tables_mut().remove_sector_tiles(id);
     }
-}
-
-/// `RemoveSectorTiles(sector)`: its pending tiles dropped.
-pub fn remove_sector_tiles_of(r: &mut EeAStarCmRecord, sector: u64) {
-    crate::astar::world_view::read_world(|world| remove_sector_tiles_in(world.areas(), r, sector));
 }
 
 impl EeAStarCmRecord {
@@ -244,12 +230,6 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// The area lookups by a tile (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`), with their
-    /// CNTQ records: the area's handle, 0 for none.
-    pub fn area_at(&self, kind: CmArea, x: i32, y: i32) -> u64 {
-        crate::astar::world_view::read_world(|world| self.area_at_in(world, kind, EePoint { x, y }))
-    }
-
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
     pub fn continent_center_in(&self, world: &crate::World, id: u16) -> EeHullPoint {
         let q = Query::new(self, cap::Kind::ContinentCenter);
@@ -260,11 +240,6 @@ impl EeAStarCmRecord {
         };
         q.tile(p.x as i64, p.y as i64);
         p
-    }
-
-    /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.
-    pub fn continent_center(&self, id: u16) -> EeHullPoint {
-        crate::astar::world_view::read_world(|world| self.continent_center_in(world, id))
     }
 
     /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
@@ -286,17 +261,11 @@ impl EeAStarCmRecord {
         Some(points)
     }
 
-    /// `GetContinentTiles(id, out)`: continent `id`'s tiles (the caller's list is rebuilt from them), none for an
-    /// unknown id (`before`, the caller's list, is then kept: the capture notes it).
-    pub fn continent_tiles(&self, id: u16, before: &[EeHullPoint]) -> Option<Vec<EePoint>> {
-        crate::astar::world_view::read_world(|world| self.continent_tiles_in(world, id, before))
-    }
-
     /// `GetLargestContinent(kind)`.
-    pub fn largest_continent(&self, kind: i32) -> i32 {
+    pub fn largest_continent_in(&self, world: &crate::World, kind: i32) -> i32 {
         let q = Query::new(self, cap::Kind::LargestContinent);
         q.i(kind as i64);
-        let result = cm_query::largest_continent(self, kind as i8) as i32;
+        let result = cm_query::largest_continent_in(world, self, kind as i8) as i32;
         q.i(result as i64);
         result
     }
@@ -317,21 +286,36 @@ impl EeAStarCmRecord {
     }
 
     /// `GetRandomArea(kind, random, continent)`.
-    pub fn random_area(&self, kind: i32, continent: u16, random: &ee_base::random::RandomStream) -> u64 {
+    pub fn random_area(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        kind: i32,
+        continent: u16,
+        random: &ee_base::random::RandomStream,
+    ) -> u64 {
         let q = Query::new(self, cap::Kind::RandomArea);
         q.i(kind as i64);
         q.i(continent as i64);
-        let result = cm_query::random_area(self, kind, continent, random);
-        q.area(result);
+        let result = cm_query::random_area(owner, self, kind, continent, random);
+        if q.on() {
+            owner.inspect(|world| q.area_in(world, result));
+        }
         result
     }
 
     /// `GetRandomContinent(kind, random)`.
-    pub fn random_continent(&self, kind: i32, random: &ee_base::random::RandomStream) -> u64 {
+    pub fn random_continent(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        kind: i32,
+        random: &ee_base::random::RandomStream,
+    ) -> u64 {
         let q = Query::new(self, cap::Kind::RandomContinent);
         q.i(kind as i64);
-        let result = cm_query::random_continent(self, kind as u8, random);
-        q.area(result);
+        let result = cm_query::random_continent(owner, self, kind as u8, random);
+        if q.on() {
+            owner.inspect(|world| q.area_in(world, result));
+        }
         result
     }
 
@@ -342,24 +326,9 @@ impl EeAStarCmRecord {
         }
     }
 
-    /// `AddArea(area)`: the serial table gets the area under its serial.
-    pub fn add_area_handle(&mut self, area: u64) {
-        crate::astar::world_view::read_world(|world| self.add_area_handle_in(world, area));
-    }
-
-    /// `AddArea(area)`: the serial table gets the area under its serial.
-    pub fn add_object_area(&mut self, area: u64) {
-        self.add_area_handle(area);
-    }
-
     /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
     pub fn remove_object_area_in(&mut self, world: &crate::World, area: u64) -> bool {
         objects::area_ref_in(world.areas(), world.towns(), area)
             .is_some_and(|a| self.tables_mut().remove_area(a.area.serial))
-    }
-
-    /// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-    pub fn remove_object_area(&mut self, area: u64) -> bool {
-        crate::astar::world_view::read_world(|world| self.remove_object_area_in(world, area))
     }
 }

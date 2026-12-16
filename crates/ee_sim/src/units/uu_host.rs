@@ -218,7 +218,7 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(a, b, flags)
+        self.manager(|w, _| crate::astar::cm_queries::are_connected(w, a, b, flags))
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
@@ -317,11 +317,10 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
-        let (first, second) = self.manager(|_, m| {
+        self.manager(|w, m| {
             let record = m.record();
-            (continent_by_id(record, a), continent_by_id(record, b))
-        });
-        crate::astar::cm_queries::are_connected(first, second, flags)
+            crate::astar::cm_queries::are_connected(w, continent_by_id(record, a), continent_by_id(record, b), flags)
+        })
     }
     fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
         self.read_map(super::rec::MapSource::Published, |w, map| {
@@ -350,10 +349,12 @@ impl<T: PlacementSource> UuHost for T {
     }
 
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::astar::world_view::cm().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
+        self.manager(|_, m| m.record().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y })))
     }
     fn continent_of(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-        crate::astar::world_view::cm().map_or(0, |r| r.region_id(x, y, kind))
+        self.manager(|w, m| {
+            m.record().map_or(0, |r| r.region_id_in(w, crate::astar::continent_grid::EePoint { x, y }, kind))
+        })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
         crate::astar::cm_unit::footprint_region(complex, kind)
@@ -361,14 +362,12 @@ impl<T: PlacementSource> UuHost for T {
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
-        let Some(r) = crate::astar::world_view::cm() else { return false };
-        crate::astar::cm_queries::in_same_area(r, &pts, kind)
+        self.manager(|w, m| m.record().is_some_and(|r| crate::astar::cm_queries::in_same_area(w, r, &pts, kind)))
     }
     fn has_shore_tile(&mut self, tiles: &[Tile]) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
             tiles.iter().map(|t| crate::astar::hull::EeHullPoint { x: t[0], y: t[1] }).collect();
-        let Some(r) = crate::astar::world_view::cm() else { return false };
-        crate::astar::cm_queries::has_shore_tile(r, &pts)
+        self.manager(|_, m| m.record().is_some_and(|r| crate::astar::cm_queries::has_shore_tile(r, &pts)))
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(&mut Ops, target)

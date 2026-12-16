@@ -819,7 +819,8 @@ pub mod game {
             crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64
         }
         fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-            crate::astar::cm_inline::can_get_to_unit(storage, unit)
+            let (_, x, y) = self.records.records(|w| crate::astar::cm_queries::unit_facts_in(w, unit));
+            crate::astar::cm_unit::can_get_to_unit(storage, x, y)
         }
         fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(unit, other) != 0

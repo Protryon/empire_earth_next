@@ -1361,14 +1361,20 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn continent_of_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(continents().unit_region_id(p as u64, AI_PATH_NON_SPACE))
+        i64::from(crate::sim_world::with_world(|w| continents().unit_region_id_in(w, p as u64, AI_PATH_NON_SPACE)))
     }
 
     /// `ContinentOfTile`.
     #[allow(unused_variables)]
     pub(crate) fn continent_of_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        i64::from(continents().region_id(l(a[0]), l(a[1]), AI_PATH_NON_SPACE))
+        i64::from(crate::sim_world::with_world(|w| {
+            continents().region_id_in(
+                w,
+                ee_sim::astar::continent_grid::EePoint { x: l(a[0]), y: l(a[1]) },
+                AI_PATH_NON_SPACE,
+            )
+        }))
     }
 
     /// `ViewportInverseApply`.
