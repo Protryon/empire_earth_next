@@ -264,7 +264,7 @@ fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
 }
 
 impl TileReach {
-    fn read(world: &crate::World, unit: u64, x: i64, y: i64) -> Self {
+    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
         use super::cu_records::RecordQuery;
         if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
             return Self::Melee;
@@ -273,7 +273,7 @@ impl TileReach {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
-                .map_or([0.; 3], |tile| [x as i32 as f32, y as i32 as f32, tile.height()]);
+                .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
             return Self::Ballistic(point);
         }
         let range = FloatField::Range.resolve(world, unit);
@@ -281,10 +281,10 @@ impl TileReach {
             let m = &u.physical_model.location.m;
             [m[0][3], m[1][3]]
         });
-        Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x as i32, y as i32) }
+        Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
-    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, x: i64, y: i64) -> Self {
+    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
         use super::cu_records::Trace;
         if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
             return Self::Melee;
@@ -304,9 +304,9 @@ impl TileReach {
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, x, y));
+    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, [x as i32, y as i32]));
     #[cfg(test)]
-    let reach = TileReach::recorded(h, unit, x, y);
+    let reach = TileReach::recorded(h, unit, [x, y]);
     match reach {
         TileReach::Melee => is_next_to_tile(h, unit, x, y),
         TileReach::Ballistic(to) => {

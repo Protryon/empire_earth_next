@@ -1461,13 +1461,13 @@ impl RecordQuery for RefundBalances {
     }
 }
 impl Balances {
-    fn value(&self, i: usize, total: i32, current: i32) -> i32 {
-        total.wrapping_add(current.wrapping_sub(self.resources[i]))
+    fn resource_gain(&self, i: usize, current: i32) -> i32 {
+        current.wrapping_sub(self.resources[i])
     }
     fn credit(&self, w: &mut crate::World, player: u64) {
         super::player::with_player_mut_in(w, super::player::PlayerLookup::SlotOf(player), |p| {
             for (i, total) in p.saved.mInsuranceRefunds.iter_mut().enumerate() {
-                *total = self.value(i, *total, p.saved.mResourceCaps[i + 2]);
+                *total = total.wrapping_add(self.resource_gain(i, p.saved.mResourceCaps[i + 2]));
             }
         });
     }
@@ -1525,7 +1525,14 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         use super::cu_records::Trace;
         let total = h.record(Trace::RefundTotal, 0, player, i as i64, 0, &mut [0.; 4]) as i32;
         let cap = h.record(Trace::Resource, 0, player, i as i64 + 2, 0, &mut [0.; 4]) as i32;
-        h.record(Trace::SetRefundTotal, 0, player, i as i64, i64::from(before.value(i, total, cap)), &mut [0.; 4]);
+        h.record(
+            Trace::SetRefundTotal,
+            0,
+            player,
+            i as i64,
+            i64::from(total.wrapping_add(before.resource_gain(i, cap))),
+            &mut [0.; 4],
+        );
     }
     let Some(player) = h.show_local_refund(unit) else { return };
     let mut next = NextNotice { player, before: before.totals, start: 0 };
