@@ -273,7 +273,6 @@ enum HostCmd<'a> {
     ReleaseCounted(P),
     ReferenceCounted(P),
     FwriteBytes(P, &'a [u8]),
-    Fflush(P),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     EffectQueuesDraw(u32),
@@ -300,10 +299,8 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => {
-                libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
-                0
+                records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).write_stream(bytes) as isize
             }
-            HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -459,17 +456,10 @@ pub(crate) fn set_player_color(pl: P, color_index: usize) {
     ee_sim::units::player_rest::set_player_color(&mut po.mColor, &mut po.mShadeColor, c);
 }
 
-/// Writes `bytes` to a C `FILE*` stream (`fwrite`).
+/// Writes `bytes` to the `FOpen` stream of a live `FSFileSpec*` (`fwrite`).
 pub(crate) fn fwrite_bytes(file: P, bytes: &[u8]) {
     if file != 0 && !bytes.is_empty() {
         exec_host(HostCmd::FwriteBytes(file, bytes));
-    }
-}
-
-/// Flushes a C `FILE*` stream (`fflush`).
-pub(crate) fn fflush_stream(file: P) {
-    if file != 0 {
-        exec_host(HostCmd::Fflush(file));
     }
 }
 

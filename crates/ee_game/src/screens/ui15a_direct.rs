@@ -1908,7 +1908,7 @@ pub(crate) fn tt_spec_scan_server(spec: usize) {
     let mut file = unsafe { CppFile::from_raw(spec as *mut c_void) };
     let mut file = file.as_file_mut();
     let stream = file.as_spec_mut();
-    if stream.stream.is_null() {
+    if !stream.has_stream() {
         return;
     }
     let bytes = core::iter::from_fn(|| {

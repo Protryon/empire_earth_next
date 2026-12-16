@@ -760,7 +760,8 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     if !opened {
         return;
     }
-    let file = dump.0.stream as P;
+    // the dump's lines go to its FOpen stream (`fwrite_bytes` of the spec)
+    let file = core::ptr::from_mut(&mut dump.0) as P;
     for i in 0..frame.world.num_players() as usize {
         let pl = frame.world.player(i).expect("installed player");
         let (player, id) = (pl.handle() as P, pl.id());

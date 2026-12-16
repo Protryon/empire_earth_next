@@ -8,8 +8,6 @@ use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::time::{current_time, TimeOfDay};
 use ee_base::ustring::startup_path;
 
-use super::P;
-
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
 pub fn saved_games_log_start(t: &TimeOfDay) -> String {
     format!(
@@ -39,12 +37,11 @@ pub fn saved_games_verdict(status: i64) -> &'static str {
 
 /// A line of the conversion log, flushed at once (`fputs` then `fflush`): a conversion that crashes the game keeps the
 /// lines naming the file it was on.
-fn puts(log: &EeFsSpec, text: &[u8]) {
-    let fp = log.stream as P;
-    if fp != 0 {
+fn puts(log: &mut EeFsSpec, text: &[u8]) {
+    if log.has_stream() {
         let bytes: Vec<u8> = text.iter().copied().filter(|&b| b != 0).collect();
-        super::fwrite_bytes(fp, &bytes);
-        super::fflush_stream(fp);
+        log.write_stream(&bytes);
+        log.flush_stream();
     }
 }
 
@@ -88,7 +85,7 @@ fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
 fn folder(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    log: &EeFsSpec,
+    log: &mut EeFsSpec,
     directory: &[u8],
     pattern: &CStr,
 ) {
@@ -128,10 +125,10 @@ pub fn ee_gamecpp_update_saved_games(
     log.0.basic_delete();
     log.0.create();
     if log.0.fopen(c"w") == 0 {
-        puts(&log.0, saved_games_log_start(&time).as_bytes());
-        folder(owner, session, &log.0, b"Data\\Saved Games\\", c"*.ees");
-        folder(owner, session, &log.0, b"Data\\Scenarios\\", c"*.scn");
-        puts(&log.0, b"Conversion completed!\n");
+        puts(&mut log.0, saved_games_log_start(&time).as_bytes());
+        folder(owner, session, &mut log.0, b"Data\\Saved Games\\", c"*.ees");
+        folder(owner, session, &mut log.0, b"Data\\Scenarios\\", c"*.scn");
+        puts(&mut log.0, b"Conversion completed!\n");
         log.0.close();
     }
     super::world_write_lock(false);
@@ -184,7 +181,7 @@ mod tests {
         spec.0.directory.assign_bytes(&directory);
         spec.0.file.assign_bytes(b"conversion.log");
         assert_eq!(spec.0.fopen(c"wb"), 0);
-        puts(&spec.0, b"Beginning conversion of file a\0b.ees\n");
+        puts(&mut spec.0, b"Beginning conversion of file a\0b.ees\n");
         let on_disk = std::fs::read(dir.join("conversion.log")).unwrap();
         spec.0.close();
         let _ = std::fs::remove_dir_all(&dir);

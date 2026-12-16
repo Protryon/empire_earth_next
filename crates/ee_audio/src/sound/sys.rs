@@ -8,22 +8,15 @@ pub(crate) const DM_LOADER_DOWNLOAD: i32 = 1;
 pub(crate) const DM_TIMING_MEASURE: i32 = 4;
 pub(crate) const DM_RENDER_FLOAT_STEREO: i32 = 2 | 4;
 
-/// `kTSWaitInfinite`, `kTSWaitTimeout`, `kTSWaitFailed` (`PLAT_WAIT_*`).
+/// `kTSWaitInfinite`, `kTSWaitTimeout` (`PLAT_WAIT_*`).
 pub(crate) const WAIT_INFINITE: u32 = 0xffff_ffff;
 pub(crate) const WAIT_TIMEOUT: i32 = -1;
-pub(crate) const WAIT_FAILED: i32 = -2;
 
 #[cfg(not(test))]
 pub use ee_base::fs::spec::read_plat_file;
 
 #[cfg(not(test))]
 pub use ee_base::plat_core::time::sleep;
-
-#[cfg(not(test))]
-#[allow(non_snake_case)]
-pub fn PlatGetLastError() -> u32 {
-    ee_base::plat_sys::thread::last_error()
-}
 
 #[cfg(not(test))]
 mod handles {
@@ -181,7 +174,7 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid,
     module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free, ts_event_new, ts_event_set,
     ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free, ts_section_leave, ts_section_new,
-    ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
+    ts_thread_free, ts_thread_set_name, ts_thread_spawn,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).

@@ -190,8 +190,7 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
 /// fprintf(file, "%s", text) on a media dump file (its stream).
 fn print(file: P, text: &[u8]) {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    let stream = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).stream;
-    super::fwrite_bytes(stream as P, &text[..end]);
+    super::fwrite_bytes(file, &text[..end]);
 }
 
 fn use_count(usage: &EeDataMediaUse) -> u32 {

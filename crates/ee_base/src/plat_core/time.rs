@@ -515,7 +515,6 @@ mod imp {
             timers.thread_started = std::thread::Builder::new().spawn(timer_thread).is_ok();
         }
         if !timers.thread_started {
-            crate::plat_sys::last_error::set(crate::plat_sys::last_error::ERROR_NOT_ENOUGH_MEMORY);
             return 0;
         }
         let id = timers.next_id;
