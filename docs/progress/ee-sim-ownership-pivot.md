@@ -151,3 +151,36 @@ owned actions across reentry. Keep references to records inside one
 borrow. For read-only searches such as [A*](../../crates/ee_sim/src/astar/world_view.rs),
 pass a shared World down the entire search and commit any effects at
 the boundary. Avoid a new owner lookup at each visited tile.
+
+## First-tick restoration
+
+The [load queue](../../crates/ee_sim/src/world/load_queue.rs) illustrates
+the boundary for deferred work. A saved unit used to enqueue a closure
+that could produce a second closure, which could in turn return another
+World edit. Reviewing the arguments of the queue operation did not tell
+us what state the closures retained.
+
+Starting in round 96, production queue entries describe the data to
+restore. For example, a unit entry carries its saved ID, handle and
+decoded state. It carries no owner. The first-tick driver supplies the
+receiving World and runs three steps when restoring turret angles.
+
+1. Look up the saved ID again. If it still identifies the expected unit,
+   restore its fields and resolve the model in that borrow. Keep the
+   generation with the saved angles.
+2. Release the World before reading graphics metadata. Limit the saved
+   angles to the number of model parts.
+3. Resolve the generation again before copying angles. A replacement at
+   the same address must keep its own angles.
+
+Contact restoration follows the same pattern. Detach saved contacts,
+clear the old links outside the borrow and rebuild them only after all
+releases have returned. Complete each record before processing the next.
+Restore groups before resolving graph searches. A callback registered
+during resolution must wait for the next pass.
+
+Game-only records still need the driver's handler. Graphics and
+destruction still require work between borrows. The queue conversion
+removes stored executable work from this production path. It does not
+prove a standalone driver can discard the external work and obtain the
+same simulation.
