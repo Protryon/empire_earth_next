@@ -45,14 +45,6 @@ enum Step {
     HasSunk,
     EnemiesNear,
     PasserNear,
-    TrafficQueueLength,
-    ExitingId,
-    FindPassenger,
-    Clearance,
-    SetExiting,
-    WorldUnit,
-    ComplexOf,
-    RemovePlane,
 }
 #[derive(Default)]
 struct Mock {
@@ -318,41 +310,6 @@ impl UaiHost for Mock {
         self.log.push((Step::PasserNear, class, 0, 0));
         self.answers.get(&(Step::PasserNear, class)).copied().unwrap_or(0) != 0
     }
-    fn traffic_queue_length(&mut self, unit: u64) -> u32 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::TrafficQueueLength, 0, 0, 0));
-        self.answers.get(&(Step::TrafficQueueLength, 0)).copied().unwrap_or(0) as u32
-    }
-    fn exiting_id(&mut self, unit: u64) -> Option<u32> {
-        assert_eq!(unit, 7);
-        self.log.push((Step::ExitingId, 0, 0, 0));
-        let id = self.answers.get(&(Step::ExitingId, 0)).copied().unwrap_or(0) as i32;
-        (id != -1).then_some(id as u32)
-    }
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::FindPassenger, 0, i64::from(id), 0));
-        self.answers.get(&(Step::FindPassenger, 0)).copied().unwrap_or(0) as u64
-    }
-    fn clearance(&mut self, cargo: u64) -> bool {
-        self.log.push((Step::Clearance, cargo, 0, 0));
-        self.answers.get(&(Step::Clearance, cargo)).copied().unwrap_or(0) != 0
-    }
-    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64 {
-        assert_eq!(unit, 7);
-        self.log.push((Step::SetExiting, 0, -1, 0));
-        self.log.push((Step::WorldUnit, 0, i64::from(id), 0));
-        let target = self.answers.get(&(Step::WorldUnit, 0)).copied().unwrap_or(0) as u64;
-        if target == 0 {
-            return 0;
-        }
-        self.log.push((Step::ComplexOf, target, 0, 0));
-        self.answers.get(&(Step::ComplexOf, target)).copied().unwrap_or(0) as u64
-    }
-    fn remove_plane(&mut self, unit: u64, plane: u64) {
-        assert_eq!(unit, 7);
-        self.log.push((Step::RemovePlane, plane, 0, 0));
-    }
     fn uai_location(&mut self, _unit: u64) -> [f32; 3] {
         self.location
     }
@@ -554,28 +511,64 @@ fn the_build_queue_starts_the_next_site() {
 
 #[test]
 fn a_launch_drops_a_vanished_exiting_unit() {
-    let mut h = Mock::default().answer(Step::ExitingId, 0, 12).answer(Step::WorldUnit, 0, 13);
-    h.answers.insert((Step::ComplexOf, 13), 14);
-    assert!(!launch(&mut h, 7, true));
-    assert_eq!(h.asked(Step::SetExiting).unwrap().2, -1);
-    assert_eq!(h.asked(Step::RemovePlane).unwrap().1, 14);
-    let mut h = Mock::default().answer(Step::ExitingId, 0, -1).answer(Step::TrafficQueueLength, 0, 2);
-    assert!(launch(&mut h, 7, false));
+    use crate::units::{atc, player_objects::UnitPtrHandle, step::UnitStep};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let pid = crate::ids::PlayerId::new(1).unwrap();
+    let class = crate::ids::ClassId::new(1);
+    let mut object = crate::world::UnitClass::new();
+    object.fields.mAirTrafficType = 1;
+    world.unit_classes_mut().insert(class, object);
+    let mut airport = Box::new(crate::world::Unit::new(true));
+    airport.unit.mUnitClass = Some(class);
+    airport.rts.mPlayer = Some(pid);
+    airport.complex.mExitingUnitID = 0x0100_0001;
+    let (key, unit) = world.units_mut().insert(airport, true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    plane.rts.mUnitID = 0x0100_0001;
+    let (id, plane) = world.units_mut().insert(plane, true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let slot = atc::Slot {
+        airport: UnitPtrHandle::from_raw(unit as usize),
+        landing: Default::default(),
+        takeoff: [atc::Item { unit: UnitPtrHandle::from_raw(plane as usize), kind: 0 }].into(),
+    };
+    let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    player.objects.mAirTraffic[0] = Some(controller);
+    player.buckets[1].first = plane as usize;
+    player.buckets[1].count = 1;
+    let mut header = FakeWorld::default();
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.set_player(pid, player);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Remove { controller, plane });
+    assert_eq!(world.units().get(key).unwrap().complex.mExitingUnitID, -1);
+    assert_eq!(world.atcs().get(controller).unwrap().queue_length(unit), 1);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(true));
 }
 
 #[test]
 fn launch_preserves_high_passenger_ids_and_short_circuits_empty_traffic() {
-    let mut h = Mock::default().answer(Step::ExitingId, 0, -2).answer(Step::FindPassenger, 0, 42).answer(
-        Step::Clearance,
-        42,
-        1,
-    );
-    assert!(launch(&mut h, 7, true));
-    assert_eq!(h.asked(Step::FindPassenger).unwrap().2, i64::from(u32::MAX - 1));
-    assert_eq!(h.ops(), [Step::ExitingId, Step::FindPassenger, Step::Clearance]);
-    let mut h = Mock::default();
-    assert!(launch(&mut h, 7, false));
-    assert_eq!(h.ops(), [Step::TrafficQueueLength]);
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mUnitID = u32::MAX - 1;
+    plane.complex.mIsClearanceGranted = true;
+    let (id, _) = world.units_mut().insert(plane, true);
+    let mut airport = Box::new(crate::world::Unit::new(true));
+    airport.complex.mCargo.push(Some(id));
+    airport.complex.mExitingUnitID = -2;
+    let (key, unit) = world.units_mut().insert(airport, true);
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(true));
+    world.units_mut().get_mut(id).unwrap().complex.mIsClearanceGranted = false;
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Ready(false));
+    assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(true));
+    assert_eq!(world.units().get(key).unwrap().complex.mExitingUnitID, -2);
 }
 
 #[test]
