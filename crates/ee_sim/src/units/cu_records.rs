@@ -17,13 +17,13 @@ pub(super) enum Release<R> {
 /// Decrement during the edit which found the link. Only the last holder
 /// needs a callback, and the link remains observable until that callback ends.
 #[cfg_attr(test, derive(Debug, PartialEq))]
-pub(super) struct FinalRelease {
-    pub unit: u64,
-    pub release: Release<()>,
+pub(crate) struct FinalRelease {
+    pub(super) unit: u64,
+    pub(super) release: Release<()>,
 }
 
 impl FinalRelease {
-    pub(super) fn take(world: &mut World, unit: u64) -> Option<Self> {
+    pub(crate) fn take(world: &mut World, unit: u64) -> Option<Self> {
         match super::step::UnitStep::for_tick(world, unit).release(|_, _| ())? {
             Release::Retained(()) => None,
             release => Some(Self { unit, release }),
@@ -31,7 +31,7 @@ impl FinalRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    pub(crate) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         super::cu_fwd_view::finish_release(owner, self.unit, self.release);
     }
 }
