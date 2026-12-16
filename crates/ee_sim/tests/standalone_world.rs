@@ -42,8 +42,8 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         world.set_player(slot, player);
         group
     };
-    let first = TestOwner::default();
-    let second = TestOwner::default();
+    let first = WorldStore::default();
+    let second = WorldStore::default();
     let group = first.update(setup);
     assert_eq!(group, second.update(setup));
     flush_world(&first);

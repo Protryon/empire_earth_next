@@ -823,20 +823,6 @@ mod tests {
     }
 
     #[test]
-    fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
-        let first = owned_world();
-        let second = owned_world();
-        let caller = Location::caller();
-        first.lock().write(caller, |_| {
-            second.lock().read(caller, |_| ());
-            std::thread::scope(|scope| {
-                scope.spawn(|| assert!(first.try_lock().is_none()));
-            });
-        });
-        assert!(first.try_lock().is_some());
-    }
-
-    #[test]
     #[should_panic(expected = "nested World access on same thread")]
     fn nested_with_world_panics() {
         let _r = WorldScope::read_if(true);

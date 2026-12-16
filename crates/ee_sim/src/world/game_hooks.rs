@@ -374,3 +374,17 @@ impl GameSession {
         })
     }
 }
+
+#[test]
+fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let caller = Location::caller();
+    first.write_at(caller, |_| {
+        second.read_at(caller, |_| ());
+        std::thread::scope(|scope| {
+            scope.spawn(|| assert!(first.0.try_lock().is_none()));
+        });
+    });
+    assert!(first.0.try_lock().is_some());
+}
