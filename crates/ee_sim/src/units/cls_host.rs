@@ -276,10 +276,6 @@ impl TrHost for ClsGame<'_> {
 }
 
 impl AirHost for ClsGame<'_> {
-    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
-        use crate::units::uu::PlacementRead;
-        self.queries.read_placement(|r| (r.transform(unit), r.capture()))
-    }
     fn plain(&mut self, obj: u64) -> air::Plain {
         rec::with_unit_and_class_in(self.owner, obj, |w, u, cls| {
             let mut p = air::Plain {
@@ -300,9 +296,6 @@ impl AirHost for ClsGame<'_> {
         })
         .unwrap_or_default()
     }
-    fn physics_order(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit_in(self.owner, unit, |u| u.complex.mCurrentPhysicsOrder).unwrap_or(0)
-    }
     fn unit_type(&mut self, unit: u64) -> u32 {
         rec::with_unit_and_class_in(self.owner, unit, |_, _, cls| cls.map(|c| c.fields.mUnitType))
             .flatten()
@@ -312,15 +305,7 @@ impl AirHost for ClsGame<'_> {
         self.queries.location(unit)
     }
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
-        UnitQueries { unit, class: 0 }
-            .inspect_link_for(self.owner, |w, u| {
-                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
-                Some({
-                    let s = &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?.fields;
-                    (s.mMaxVelocity, s.mMaxAngularVelocity)
-                })
-            })
-            .unwrap_or_default()
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.queries.map();
@@ -329,16 +314,54 @@ impl AirHost for ClsGame<'_> {
     fn tile_height(&mut self, tile: u64) -> f32 {
         self.queries.tile_height(tile)
     }
+}
+
+fn turn_speeds_in(w: &crate::World, unit: Option<&crate::world::Unit>) -> (f32, f32) {
+    unit.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        .and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+        .map_or((0., 0.), |s| (s.fields.mMaxVelocity, s.fields.mMaxAngularVelocity))
+}
+
+impl air::HeightMap for super::uu_cases::View<'_> {
+    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
+        use super::uu::PlacementReader;
+        (self.transform(unit), self.capture())
+    }
+    fn physics_order(&mut self, unit: u64) -> u32 {
+        rec::unit_in(self.0, unit).map_or(0, |u| u.complex.mCurrentPhysicsOrder)
+    }
+    fn circle_speeds(&mut self, unit: u64) -> (f32, f32) {
+        turn_speeds_in(self.0, rec::unit_in(self.0, unit))
+    }
+    fn height_tile(&mut self, x: i32, y: i32) -> u64 {
+        use super::uu::PlacementReader;
+        let map = self.map_handle();
+        self.tile_handle(map, [x, y])
+    }
+    fn ground_z(&mut self, tile: u64) -> f32 {
+        super::uu::PlacementReader::height(self, tile)
+    }
     fn mesh_z(&mut self, x: i32, y: i32) -> f32 {
-        let map = self.queries.map();
-        crate::units::uu_host::ee_units_uu_host_mesh_z(self.owner, map, x, y)
+        use super::uu::PlacementReader;
+        let map = self.map_handle();
+        self.mesh_elevation(map, [x, y])
     }
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
-        self.queries.tile_line(capture, from, to, true, false)
+        crate::units::uu_line::tile_line_recorded(
+            crate::app::capture_record::Record::commit,
+            capture,
+            from,
+            to,
+            true,
+            false,
+        )
+        .into_iter()
+        .map(|(x, y)| [x, y])
+        .collect()
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::tiles_near_point_in(self.owner, [point.x, point.y, point.z], distance, &mut tiles);
+        super::uu_ffi::tiles_near_point_recorded(self.0, [point.x, point.y, point.z], distance, &mut tiles);
         tiles
     }
 }
@@ -590,20 +613,6 @@ pub(super) fn naval_transport_arrived(world: &crate::World, unit: u64, value: f3
 
 fn class_fields(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> EeUnitsUnitClassFields {
     owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
-}
-
-/// `EEUnitClass::GetHeightAt` (`class` the unit's class object).
-pub fn ee_units_cls_height_at(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    x: f32,
-    y: f32,
-    z: f32,
-) -> f32 {
-    let mut h = ClsGame::new(owner);
-    let fields = class_fields(owner, class);
-    air::height_at(&mut h, &fields, unit, Ge3DPoint { x, y, z })
 }
 
 /// `EEUnitClass::GetNextFlightState`.

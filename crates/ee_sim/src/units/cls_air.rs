@@ -31,23 +31,29 @@ use crate::units::uu_tiles::Tile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um::floor;
 
-/// The world the heights ask (the game's: cls_host.rs).
+/// Flight operations that also drive actions on the live unit.
 pub trait AirHost {
     /// a unit's plain fields snapshot
     fn plain(&mut self, obj: u64) -> Plain;
-    /// a complex unit's `mCurrentPhysicsOrder`
-    fn physics_order(&mut self, unit: u64) -> u32;
     /// a unit's class `mUnitType`
     fn unit_type(&mut self, unit: u64) -> u32;
     /// a complex unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: u64) -> GeTransformation;
-    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture);
     /// the unit's `mStats`' `GetMaxVelocity()`, `GetMaxAngularVelocity()`
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32);
-    /// `gWorld.mMap->GetTile(x, y)` (its unsigned bounds test; 0: off the map), the tile's `GetHeight()`,
-    /// `mTerrainMesh.GetZ(x, y)`
+    /// The current tile and its height.
     fn map_tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_height(&mut self, tile: u64) -> f32;
+}
+
+/// Height sampling is a single immutable pass over the origin, unit stats
+/// and map. A circling unit samples a disc, all other flyers sample a line.
+pub(super) trait HeightMap {
+    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture);
+    fn physics_order(&mut self, unit: u64) -> u32;
+    fn circle_speeds(&mut self, unit: u64) -> (f32, f32);
+    fn height_tile(&mut self, x: i32, y: i32) -> u64;
+    fn ground_z(&mut self, tile: u64) -> f32;
     fn mesh_z(&mut self, x: i32, y: i32) -> f32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, 1, 0)`; `EEGetTilesNearPoint(point, distance, out)`
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile>;
@@ -70,7 +76,12 @@ const CEILING: f32 = 12.0;
 const AHEAD: f32 = 2.0;
 
 /// `GetHeightAt`'s dispatch over the class's kinds (deepest first): the point's height for the kinds that do not fly.
-pub fn height_at<H: AirHost + ?Sized>(h: &mut H, c: &EeUnitsUnitClassFields, unit: u64, location: Ge3DPoint) -> f32 {
+pub(super) fn height_at<H: HeightMap + ?Sized>(
+    h: &mut H,
+    c: &EeUnitsUnitClassFields,
+    unit: u64,
+    location: Ge3DPoint,
+) -> f32 {
     let category = c.mCategory as usize;
     let kinds = if category < 256 { EE_UNIT_CLASS_KINDS[category] } else { 0 };
     let cruise = c.mCruiseAltitude;
@@ -97,10 +108,10 @@ pub fn height_at<H: AirHost + ?Sized>(h: &mut H, c: &EeUnitsUnitClassFields, uni
 }
 
 /// The walk: each tile on the map raises the height to its corners' plus `base`.
-fn walk<H: AirHost + ?Sized>(h: &mut H, tiles: &[Tile], base: f32, mut height: f32) -> f32 {
+fn walk<H: HeightMap + ?Sized>(h: &mut H, tiles: &[Tile], base: f32, mut height: f32) -> f32 {
     for t in tiles {
         let (x, y) = (t[0], t[1]);
-        if h.map_tile(x, y) == 0 {
+        if h.height_tile(x, y) == 0 {
             continue;
         }
         for (cx, cy) in [(x, y), (x.wrapping_add(1), y), (x, y.wrapping_add(1)), (x.wrapping_add(1), y.wrapping_add(1))]
@@ -116,7 +127,7 @@ fn walk<H: AirHost + ?Sized>(h: &mut H, tiles: &[Tile], base: f32, mut height: f
 
 /// The line bodies (helicopters, the helicopter priest and transport, spaceships, the space transport): the
 /// cruise altitude over the corners on the line to the point.
-fn line_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint, base: f32, clamp: Clamp) -> f32 {
+fn line_height<H: HeightMap + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint, base: f32, clamp: Clamp) -> f32 {
     let (at, capture) = h.flight_origin(unit);
     let from = [floor(at.m[0][3]), floor(at.m[1][3])];
     let tiles = h.tile_line(&capture, from, [floor(location.x), floor(location.y)]);
@@ -146,15 +157,15 @@ fn line_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint, b
 
 /// The landable's and the air animal's body: the point's height above its tile over the corners ahead (the turning
 /// circle's tiles while circling, else the line to the point), at most 12.
-fn ground_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint) -> f32 {
+fn ground_height<H: HeightMap + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint) -> f32 {
     let (at, capture) = h.flight_origin(unit);
     let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
     let height = location.z;
-    let tile = h.map_tile(floor(location.x), floor(location.y));
-    let base = if tile != 0 && h.tile_height(tile) >= 0.0 { height - h.tile_height(tile) } else { height };
+    let tile = h.height_tile(floor(location.x), floor(location.y));
+    let base = if tile != 0 && h.ground_z(tile) >= 0.0 { height - h.ground_z(tile) } else { height };
     let state = h.physics_order(unit);
     let tiles = if state == 0 || state == 1 {
-        let (velocity, angular) = h.turn_speeds(unit);
+        let (velocity, angular) = h.circle_speeds(unit);
         let distance = velocity / angular;
         let step = GeVector { x: if state != 0 { -distance } else { distance }, y: 0.0, z: 0.0 };
         let offset = at.apply_vector(step);
@@ -771,14 +782,8 @@ mod tests {
                 ..Default::default()
             }
         }
-        fn physics_order(&mut self, _unit: u64) -> u32 {
-            self.cx.mCurrentPhysicsOrder
-        }
         fn unit_type(&mut self, _unit: u64) -> u32 {
             self.base_class.mUnitType
-        }
-        fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
-            (self.location(unit), Default::default())
         }
         fn location(&mut self, unit: u64) -> GeTransformation {
             if unit == 2 {
@@ -795,6 +800,23 @@ mod tests {
         }
         fn tile_height(&mut self, _tile: u64) -> f32 {
             1.0
+        }
+    }
+    impl HeightMap for Mock {
+        fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
+            (self.location(unit), Default::default())
+        }
+        fn physics_order(&mut self, _unit: u64) -> u32 {
+            self.cx.mCurrentPhysicsOrder
+        }
+        fn circle_speeds(&mut self, unit: u64) -> (f32, f32) {
+            self.turn_speeds(unit)
+        }
+        fn height_tile(&mut self, x: i32, y: i32) -> u64 {
+            self.map_tile(x, y)
+        }
+        fn ground_z(&mut self, tile: u64) -> f32 {
+            self.tile_height(tile)
         }
         fn mesh_z(&mut self, x: i32, _y: i32) -> f32 {
             x as f32 * 0.5
