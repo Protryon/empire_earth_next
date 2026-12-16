@@ -20,6 +20,7 @@ pub struct SharedWorld {
     pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
+    pub defeat_guard: Arc<crate::units::player_rest::DefeatGuard>,
     /// Diagnostic identity while UpdateUnits is stepping a unit.
     pub stepping_unit: std::sync::atomic::AtomicU32,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
@@ -74,6 +75,7 @@ impl Default for SharedWorld {
             random: environment.random.clone(),
             recording: environment.calamities.recording.clone(),
             stepping_unit: Default::default(),
+            defeat_guard: Default::default(),
             clock: environment.calamities.recording.clock.clone(),
             effects: Default::default(),
             graphic_effects: areas.graphic_effects.clone(),

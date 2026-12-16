@@ -572,7 +572,7 @@ pub fn run(command_line: &str) -> i32 {
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
             ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
             crate::won_glue::init_won_glue();
-            crate::fixture::ffi::ee_fixture_configure();
+            crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
         }
         let mut splash = super::start_screen::StartScreen::new(instance as usize);
         let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;

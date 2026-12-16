@@ -28,7 +28,6 @@ pub struct EeSimDriverSpot {
 pub struct EeSimDriverSwitches {
     pub seed_set: i32,
     pub seed: u32,
-    pub no_human_defeat: i32,
     /// -1: any free port (kPlatSimAnyPort)
     pub port_offset: i32,
     pub scenario_dialogs: bool,
@@ -68,7 +67,6 @@ pub trait Game: Send + Sync {
     fn extension(&self, which: i32) -> String;
     fn set_run(&self, run: bool);
     fn set_switches(&self, s: &EeSimDriverSwitches);
-    fn no_human_defeat_hits(&self, op: i32) -> i32;
     fn cancel_game(&self);
     fn editor_step(&self, words: &[String]) -> super::editor::Step;
     fn flare(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot;
@@ -193,9 +191,6 @@ impl Game for CppGame {
     }
     fn set_switches(&self, s: &EeSimDriverSwitches) {
         super::sim_host::set_switches(s)
-    }
-    fn no_human_defeat_hits(&self, op: i32) -> i32 {
-        super::sim_host::no_human_defeat_hits(op)
     }
     fn cancel_game(&self) {
         super::sim_host::cancel_game()

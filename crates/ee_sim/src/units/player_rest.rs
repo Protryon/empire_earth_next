@@ -130,6 +130,36 @@ pub trait RemovedUnitOrders {
     fn clear_goal_queue(&mut self, unit: u64, queue: u32);
 }
 
+/// Test runs may keep the idle local player in the game. The driver reads
+/// the count after the match, even if the player records have been retired.
+#[derive(Debug, Default)]
+pub struct DefeatGuard {
+    enabled: std::sync::atomic::AtomicBool,
+    hits: std::sync::atomic::AtomicI32,
+}
+
+impl DefeatGuard {
+    pub fn configure(&self, enabled: bool) {
+        self.enabled.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn reset_hits(&self) {
+        self.hits.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn hits(&self) -> i32 {
+        self.hits.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn prevent_local_defeat(&self) -> bool {
+        if !self.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            return false;
+        }
+        self.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+}
+
 pub trait RestHost {
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
@@ -141,8 +171,7 @@ pub trait RestHost {
     fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn is_local(&mut self, player: u64) -> bool;
     fn is_human(&mut self, player: u64) -> bool;
-    fn no_human_defeat(&mut self) -> bool;
-    fn note_prevented_defeat(&mut self);
+    fn prevent_defeat(&mut self, local: bool) -> bool;
 
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
@@ -441,8 +470,7 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
 /// state stored (TEST ONLY: the headless simulation never defeats the idle local human).
 pub fn set_game_result<H: RestHost + ?Sized>(h: &mut H, p: u64, state: i32) {
     let local = h.is_local(p);
-    if state == 2 && h.no_human_defeat() && local {
-        h.note_prevented_defeat();
+    if state == 2 && h.prevent_defeat(local) {
         return;
     }
     let old = with_saved(h, p, |s| s.mGameResult);
@@ -1319,12 +1347,8 @@ pub mod game {
             self.0.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.kind.mKind))
                 == Some(crate::units::player_kind::EeUnitsPlayerKindTag::Human)
         }
-        fn no_human_defeat(&mut self) -> bool {
-            ee_base::plat_core::sim::gPlatSimNoHumanDefeat.get() != 0
-        }
-        fn note_prevented_defeat(&mut self) {
-            let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
-            hits.set(hits.get().wrapping_add(1));
+        fn prevent_defeat(&mut self, local: bool) -> bool {
+            local && self.0.inspect(|world| world.shared.defeat_guard.prevent_local_defeat())
         }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;

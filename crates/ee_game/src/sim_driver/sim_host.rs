@@ -231,19 +231,9 @@ pub fn set_switches(s: &EeSimDriverSwitches) {
     plat::gPlatSimMode.set(1);
     plat::gPlatSimSeedSet.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
     plat::gPlatSimSeed.set(s.seed);
-    plat::gPlatSimNoHumanDefeat.set(s.no_human_defeat);
     h(O::SetScenarioDialogs, 0, &[s.scenario_dialogs as i64]);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::gPlatSimPortOffset.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
-}
-
-/// `gPlatSimNoHumanDefeatHits`; a negative argument reads, 0 clears.
-pub fn no_human_defeat_hits(op: i32) -> i32 {
-    use ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits as hits;
-    if op == 0 {
-        hits.set(0);
-    }
-    hits.get()
 }
 
 // the world constants the sweeps read (include/ee/EEWorldConstants.h: kWorldConversionFaithCost, ...)
