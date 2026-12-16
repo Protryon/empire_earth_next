@@ -332,29 +332,36 @@ impl UnitQuery {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn read_in<R>(self, world: &crate::World, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         self.resolve(world).map(|handle| project(world, handle))
     }
 
-    pub(crate) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
-        crate::world::game_hooks::try_with_world(|world| self.read_in(world, project))?
+    pub(crate) fn read_for<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        project: impl FnOnce(&crate::World, u64) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| self.read_in(world, project))
     }
 
     /// Resolve the owner, current viewer and live group under the same read.
     /// Queue panel notifications only after the group borrow is gone.
     #[cfg(not(test))]
-    pub(crate) fn selected_panel_owner(self) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.selected_panel_for(0)
+    pub(crate) fn selected_panel_owner(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+        self.selected_panel_for(owner, 0)
     }
 
     /// Loading cargo also affects a selected passenger in the same active group.
     #[cfg(not(test))]
     pub(super) fn selected_panel_for(
         self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         passenger: u64,
     ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.read(|world, unit| {
+        self.read_for(owner, |world, unit| {
             let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
             let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
             if world.player_handle(owner) != local {
@@ -367,8 +374,11 @@ impl UnitQuery {
         .flatten()
     }
 
-    pub(super) fn bookkeeping(self) -> Option<(u64, EeUnitsPlayerUnit)> {
-        self.read(unit_record).flatten()
+    pub(super) fn bookkeeping(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+    ) -> Option<(u64, EeUnitsPlayerUnit)> {
+        self.read_for(owner, unit_record).flatten()
     }
 }
 
@@ -389,12 +399,12 @@ pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&cra
 }
 
 /// Resolve the exact player-local bucket, not a global ID mapping that could refer to another reload.
-pub fn player_unit(player: u64, id: u32) -> u64 {
-    UnitQuery::ById { player, id }.read(|_, h| h).unwrap_or(0)
+pub fn player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, id: u32) -> u64 {
+    UnitQuery::ById { player, id }.read_for(owner, |_, h| h).unwrap_or(0)
 }
 
-pub fn next(player: u64, previous: u64) -> u64 {
-    UnitQuery::Next { player, previous }.read(|_, h| h).unwrap_or(0)
+pub fn next(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, previous: u64) -> u64 {
+    UnitQuery::Next { player, previous }.read_for(owner, |_, h| h).unwrap_or(0)
 }
 
 fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
