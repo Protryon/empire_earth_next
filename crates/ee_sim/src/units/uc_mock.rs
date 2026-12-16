@@ -78,7 +78,6 @@ pub struct Mock {
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
     pub human: bool,
-    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -796,9 +795,6 @@ impl UcHost for Mock {
         false
     }
 
-    fn cargo_room(&mut self, _: u64) -> i32 {
-        self.cargo_rooms.remove(0)
-    }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0
     }

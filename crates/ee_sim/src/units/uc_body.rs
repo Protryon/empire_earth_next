@@ -1252,9 +1252,6 @@ pub trait UcHost {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsParatrooperBomber)
             .unwrap_or_default()
     }
-    fn cargo_room(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargoRoom).unwrap_or_default()
-    }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke_in(
             self.action_owner(),
