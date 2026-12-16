@@ -181,10 +181,16 @@ impl GroupHost for World {
     fn update_world<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
         f(&mut self.arena.borrow_mut())
     }
-    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember {
-        let member = self.snapshot(unit);
-        self.reference_unit(unit);
-        self.update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, mode))
+    fn add_from(&mut self, group: G, source: MemberSource) -> AddedMember {
+        let add = match self.inspect(|world, records| source.prepare(world, records, group)) {
+            Ok(add) => add,
+            Err(after) => return after,
+        };
+        if add.join {
+            self.u(add.unit).active_group = raw_of(group);
+        }
+        self.reference_unit(add.unit);
+        self.update_world(|world| add.publish(world, group))
     }
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
         let member = self.snapshot(unit);
@@ -196,7 +202,10 @@ impl GroupHost for World {
                 if join {
                     self.change_membership(unit, Membership::Join(group));
                 }
-                self.append_member(group, unit, Append::Active);
+                self.reference_unit(unit);
+                self.update_world(|world| {
+                    super::step::UnitStep::new(world, unit, false).append_member(group, &member, Append::Active)
+                });
                 None
             }
         }
@@ -821,7 +830,7 @@ fn active_groups_save_load_and_restore() {
     let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, g, a, false);
-        base_add(&mut w, g, b);
+        w.add_from(g, MemberSource::Restore { id: 2, linked: false });
         use super::player::PlayerMutation;
         w.update_world(|world| {
             GroupOrder { group: g as u64, action: Some(77), queued: Some(true), ..Default::default() }.apply_in(world)
@@ -2005,4 +2014,30 @@ fn selected_region_prefers_the_lowest_continent_on_a_tie() {
         world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear();
     });
     dereference(&mut w, group);
+}
+
+#[test]
+fn copied_selection_rechecks_each_source_and_only_retains_new_live_members() {
+    use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let mut world = crate::World::new();
+    let source = new_in(&mut world, GroupKind::Saved, 0, 0);
+    let target = new_in(&mut world, GroupKind::Selected, 0, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mIsValid = true;
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 4;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let before = world.units().holders(key).unwrap();
+    world.groups_mut().get_raw_mut(raw_of(source)).unwrap().units.extend([handle, handle]);
+    let source_at = |index| MemberSource::Copy { source, index };
+    let Ok(add) = source_at(0).prepare(&world, &world, target) else { panic!("valid on-map member") };
+    assert!(matches!(add.publish(&mut world, target), AddedMember::Selected { unit, .. } if unit == handle));
+    assert!(matches!(source_at(1).prepare(&world, &world, target), Err(AddedMember::Done)));
+    assert_eq!(world.units().holders(key), Some(before + 1));
+    assert_eq!(units(&world, target), [handle]);
+    let another = new_in(&mut world, GroupKind::Selected, 0, 0);
+    world.units_mut().get_mut(key).unwrap().rts.mTileX = -10000;
+    assert!(matches!(source_at(1).prepare(&world, &world, another), Err(AddedMember::Done)));
+    assert_eq!(world.units().holders(key), Some(before + 1));
 }

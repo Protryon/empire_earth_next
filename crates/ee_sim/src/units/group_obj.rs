@@ -388,28 +388,136 @@ pub enum Append {
     Active,
 }
 
-/// Only copy the UI owner if the saved group's first member needs a refresh.
-pub struct AddedMember {
-    player: u64,
-    refresh: Option<(std::sync::Arc<SharedWorld>, i32)>,
+/// Resolve one source at a time. Button notifications, selection changes
+/// and previous group releases can change the next source record.
+#[derive(Clone, Copy)]
+pub enum MemberSource {
+    Unit(u64),
+    Copy { source: G, index: usize },
+    Restore { id: u32, linked: bool },
+}
+
+/// Only effects that can reenter the group need to leave the edit.
+pub enum AddedMember {
+    Done,
+    Saved(std::sync::Arc<SharedWorld>, i32),
+    Selected { unit: u64, owner: Option<std::sync::Arc<SharedWorld>> },
+    Admit { unit: u64, departure: Departure },
+    Relink { unit: u64, old: u64 },
+}
+
+impl AddedMember {
+    fn finish(self, h: &mut impl GroupHost, g: G) {
+        match self {
+            Self::Done => {}
+            Self::Saved(owner, index) => h.post_saved_group(&owner, index),
+            Self::Selected { unit, owner } => {
+                if let Some(owner) = owner {
+                    h.post_selection(&owner);
+                    refresh_selection_areas(h, g, unit);
+                }
+                apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
+            }
+            Self::Admit { unit, departure } => finish_admission(h, raw_of(g), unit, Some(departure)),
+            Self::Relink { unit, old } => {
+                dereference(h, old as G);
+                h.change_membership(unit, Membership::Join(raw_of(g)));
+            }
+        }
+    }
+}
+
+pub(super) struct Addition {
+    pub unit: u64,
+    pub member: GroupUnit,
+    pub mode: Append,
+    pub join: bool,
+    pub after: AddedMember,
+}
+
+impl MemberSource {
+    pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Result<Addition, AddedMember> {
+        use AddedMember::Done;
+        let unit = match self {
+            Self::Unit(u) => u,
+            Self::Copy { source, index } => unit_at(world, source, index),
+            Self::Restore { id, .. } => records.complex_by_id(id).ok_or(Done)?,
+        };
+        let member = records.snapshot(unit);
+        let group = group_in(world, g);
+        let mut add = Addition { unit, member, mode: Append::Plain, join: false, after: Done };
+        if let Self::Restore { linked, .. } = self {
+            // Saved speeds and counts are restored after all the members.
+            if linked && member.active_group != raw_of(g) {
+                if member.active_group == 0 {
+                    add.join = true;
+                } else {
+                    add.after = AddedMember::Relink { unit, old: member.active_group };
+                }
+            }
+            return Ok(add);
+        }
+        if matches!(self, Self::Copy { .. })
+            && (!member.valid || member.tile_x == UNIT_GONE || member.tile_y == UNIT_GONE)
+        {
+            return Err(Done);
+        }
+        match group.kind {
+            GroupKind::Saved => {
+                if member.hit_points <= 0 {
+                    return Err(Done);
+                }
+                if group.units.is_empty() || group.units.first() == Some(&unit) {
+                    add.after = AddedMember::Saved(world.shared.clone(), group.index);
+                }
+            }
+            GroupKind::Selected => {
+                if !member.valid || group.units.contains(&unit) {
+                    return Err(Done);
+                }
+                let current = records.current_selection().map_or(0, |(player, _)| player);
+                add.mode = Append::Selection { sort: true };
+                add.after =
+                    AddedMember::Selected { unit, owner: (group.player == current).then(|| world.shared.clone()) };
+            }
+            GroupKind::Active => {
+                let check = Admission::Check { remove_old: false };
+                match check.decide(world, records, raw_of(g), unit, &member) {
+                    AdmissionDecision::Done => return Err(Done),
+                    AdmissionDecision::Wait(departure) => return Err(AddedMember::Admit { unit, departure }),
+                    AdmissionDecision::Append { join } => add.join = join,
+                }
+                add.mode = Append::Active;
+            }
+        }
+        Ok(add)
+    }
+}
+
+impl Addition {
+    pub(super) fn publish(self, world: &mut World, g: G) -> AddedMember {
+        let mut step = super::step::UnitStep::for_tick(world, self.unit);
+        if self.join {
+            step.change_membership(Membership::Join(raw_of(g)));
+        }
+        step.append_member(raw_of(g), &self.member, self.mode);
+        self.after
+    }
 }
 
 impl super::step::UnitStep<'_> {
     /// Retaining a unit only increments its arena holder count, so publish its
     /// membership and update the type counts under the same world borrow.
-    pub(super) fn append_member(&mut self, group: u64, unit: &GroupUnit, mode: Append) -> AddedMember {
+    pub(super) fn append_member(&mut self, group: u64, unit: &GroupUnit, mode: Append) {
         self.world.groups_mut().get_raw_mut(group).expect("live group handle").units.push(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_raw_mut(group).expect("live group handle");
         gr.kind_flags |= unit.kind_flags as i32;
         *gr.type_counts.entry(unit.unit_type).or_insert(0) += 1;
         gr.needs_sort |= matches!(mode, Append::Selection { sort: true });
-        let player = gr.player;
-        let button = (gr.kind == GroupKind::Saved && gr.units.first() == Some(&self.handle)).then_some(gr.index);
         if matches!(mode, Append::Active) {
             update_group_speeds(self.world, group);
         }
-        AddedMember { player, refresh: button.map(|index| (self.world.shared.clone(), index)) }
     }
 }
 
@@ -421,10 +529,10 @@ pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
-    fn append_member(&mut self, group: u64, unit: u64, mode: Append) -> AddedMember {
-        self.update_world(|world| {
-            let member = world.snapshot(unit);
-            super::step::UnitStep::for_tick(world, unit).append_member(group, &member, mode)
+    fn add_from(&mut self, g: G, source: MemberSource) -> AddedMember {
+        self.update_world(|world| match source.prepare(world, world, g) {
+            Ok(add) => add.publish(world, g),
+            Err(after) => after,
         })
     }
 
@@ -862,33 +970,9 @@ pub fn type_counts(world: &World, g: G) -> Vec<(i64, i64)> {
         .unwrap_or_default()
 }
 
-/// `EEGroup::Add`: the unit (referenced) counted by type and kind flags.
-pub(crate) fn base_add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    h.append_member(raw_of(g), unit, Append::Plain);
-}
-
-/// `Add(unit)` (virtual): a hot-key group takes a living unit and refreshes its button when it became the first; a
-/// selection adds a valid unit not in it yet (`AddIfAbsent(unit, true)`); an active group takes it as a member
-/// without moving it out of its old group (`AddMember(unit, false)`).
+/// `Add(unit)`: the destination kind selects hot-key, selection or active membership.
 pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let kind = h.inspect(|world, records| {
-        let group = group_in(world, g);
-        match group.kind {
-            GroupKind::Saved if records.snapshot(unit).hit_points <= 0 => None,
-            GroupKind::Selected if !records.snapshot(unit).valid || group.units.contains(&unit) => None,
-            kind => Some(kind),
-        }
-    });
-    let Some(kind) = kind else { return };
-    match kind {
-        GroupKind::Saved => {
-            if let Some((owner, index)) = h.append_member(raw_of(g), unit, Append::Plain).refresh {
-                h.post_saved_group(&owner, index);
-            }
-        }
-        GroupKind::Selected => add_selected(h, g, unit, true),
-        GroupKind::Active => add_member(h, g, unit, false),
-    }
+    h.add_from(g, MemberSource::Unit(unit)).finish(h, g);
 }
 
 /// Advance only after the caller releases the previous member. Dereferencing
@@ -1429,13 +1513,7 @@ pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
     clear.finish(h);
     apply_group_mutation(h, GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count });
     for i in 0..count {
-        let (unit, u) = h.inspect(|world, records| {
-            let unit = unit_at(world, other, i);
-            (unit, records.snapshot(unit))
-        });
-        if u.valid && u.tile_x != UNIT_GONE && u.tile_y != UNIT_GONE {
-            add(h, g, unit);
-        }
+        h.add_from(g, MemberSource::Copy { source: other, index: i }).finish(h, g);
     }
 }
 
@@ -1993,29 +2071,6 @@ pub fn copy_player_selection(h: &mut impl super::selection::SelectionHost, playe
     });
     copy.finish(h);
     viewed
-}
-
-/// `AddUnit(unit, sort)`: added (marked for sorting when asked); for the current player the user interface told
-/// and the outlines refreshed; the time stamped.
-pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    let player = h.append_member(raw_of(g), unit, Append::Selection { sort }).player;
-    if let Some(owner) = h.selection_owner(player) {
-        h.post_selection(&owner);
-        refresh_selection_areas(h, g, unit);
-    }
-    apply_group_mutation(h, SelectionChange { group: raw_of(g), stamp: true, ..Default::default() });
-}
-
-/// `AddIfAbsent(unit, sort)`: a valid unit not selected yet added; the saved group forgotten.
-pub fn add_if_absent<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    if h.inspect(|world, records| records.snapshot(unit).valid && !contains(world, g, unit)) {
-        add_selected(h, g, unit, sort);
-    }
-}
-
-fn add_selected<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
-    add_unit(h, g, unit, sort);
-    set_saved_group_in(h, raw_of(g), 0);
 }
 
 /// `SelectSavedGroup(group, remember)`: the saved group's units; the group remembered when asked; the time stamped.
@@ -2895,11 +2950,7 @@ pub trait PathWaits {
 pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut SavedGroup) -> G {
     let g = new(h, GroupKind::Active, player, 0);
     for &(id, member) in &s.units {
-        let Some(unit) = h.inspect(|_, records| records.complex_by_id(id as u32)) else { continue };
-        base_add(h, g, unit);
-        if member {
-            unit_set_active_group(h, unit, g);
-        }
+        h.add_from(g, MemberSource::Restore { id: id as u32, linked: member }).finish(h, g);
     }
     apply_group_mutation(h, GroupSetup::Restore { group: raw_of(g), saved: s });
     for r in &mut s.requests {
