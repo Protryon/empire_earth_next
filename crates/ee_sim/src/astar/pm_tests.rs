@@ -120,9 +120,6 @@ impl PathHost for Fake {
     fn clock(&self) -> PathClock {
         PathClock { time: self.time as u32, ..Default::default() }
     }
-    fn world_unit(&self, id: u32) -> u64 {
-        unit(u64::from(id))
-    }
     fn unit_stranded(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64) {}
 }
 fn unit(id: u64) -> u64 {
@@ -814,23 +811,24 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         (unit - UNIT) as u32
     }
-    fn resolve_unit(&mut self, id: u32) -> u64 {
+    fn bindings(&mut self, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings {
         self.calls += 1;
-        UNIT + u64::from(id)
+        PathBindings {
+            unit: match walker {
+                PathUnit::None => 0,
+                PathUnit::Live(id) | PathUnit::Held(id) => unit(u64::from(id)),
+            },
+            map: 0x77,
+            graph_size: 10,
+            goal_unit: graph.filter(|s| s.goal[14] != -1).map_or(0, |s| unit(u64::from(s.goal[14] as u32))),
+            endpoints_present: graph.is_some_and(|s| s.goal[15..=16] == [-1, -1]),
+        }
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
     fn rebuild_regions(&mut self, _: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        self.calls += 1;
-        false
-    }
-    fn sub_sectors(&mut self) -> i64 {
-        self.calls += 1;
-        9
-    }
-    fn has_sector(&mut self, _: i32) -> bool {
         self.calls += 1;
         false
     }

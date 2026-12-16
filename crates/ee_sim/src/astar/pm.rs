@@ -71,6 +71,26 @@ pub struct TileRequest {
     pub history: Option<(u32, u32)>,
 }
 
+/// A queued search retains even an invalidated unit. Saved and pending
+/// searches instead require a live complex unit in the player's roster.
+#[derive(Clone, Copy, Debug)]
+pub enum PathUnit {
+    None,
+    Held(u32),
+    Live(u32),
+}
+
+/// Resolve all saved handles against one generation before loading a
+/// machine. A failed graph restore still needs its walker to request again.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PathBindings {
+    pub unit: u64,
+    pub map: u64,
+    pub goal_unit: u64,
+    pub graph_size: i32,
+    pub endpoints_present: bool,
+}
+
 /// Identity of the world that owns a host's search machines and requests.
 /// Implementations retain the same owner across reentrant callbacks.
 pub trait SearchSession {
@@ -88,7 +108,6 @@ pub trait PathHost:
         self.request_endpoints(map, tiles, None).0
     }
     fn clock(&self) -> PathClock;
-    fn world_unit(&self, id: u32) -> u64;
     fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
 }
 /// `EEPathManagerNode`: a search in progress.
@@ -206,7 +225,7 @@ impl PathManager {
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32) {
         let id = self.node(n).unit;
         if id != EE_PATH_NO_UNIT {
-            let unit = host.resolve_unit(id);
+            let unit = host.bindings(PathUnit::Held(id), None).unit;
             if unit != 0 {
                 self.during_callback(|| host.unit_reference(unit, false));
             }
@@ -237,7 +256,7 @@ impl PathManager {
         if id == EE_PATH_NO_UNIT {
             0
         } else {
-            host.resolve_unit(id)
+            host.bindings(PathUnit::Held(id), None).unit
         }
     }
 
@@ -283,17 +302,16 @@ impl PathManager {
     // ---- the machines' pools
 
     /// `NewGraphMachine`
-    fn new_graph_machine(&mut self, host: &mut dyn PathHost, kind: i64) -> u64 {
-        let count = (host.sub_sectors() + 1) as i32;
+    fn new_graph_machine(&mut self, host: &mut dyn PathHost, spec: GraphSpec) -> u64 {
         while let Some(&back) = self.spare_graphs.back() {
-            if host.reuse_graph(back, GraphSpec { kind: kind as i32, count }) {
+            if host.reuse_graph(back, spec) {
                 self.spare_graphs.pop_back();
                 return back;
             }
             self.during_callback(|| host.delete_graph(back));
             self.spare_graphs.pop_back();
         }
-        host.new_graph(kind as i32, count)
+        host.new_graph(spec.kind, spec.count)
     }
 
     /// `NewPathMachine`: a spare one built for the map, else a new one; the modifier and type of `kind`.
@@ -553,7 +571,8 @@ impl PathManager {
         modifier: u64,
         unlimited: bool,
     ) -> bool {
-        let machine = self.new_graph_machine(host, kind);
+        let size = host.bindings(PathUnit::None, None).graph_size;
+        let machine = self.new_graph_machine(host, GraphSpec { kind: kind as i32, count: size });
         if unit != 0 {
             self.cancel_auto_paths(host, unit);
         }
@@ -681,7 +700,7 @@ impl PathManager {
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
         for i in (0..self.pending.len()).rev() {
             let p = self.pending[i];
-            let unit = host.world_unit(p.unit);
+            let unit = host.bindings(PathUnit::Live(p.unit), None).unit;
             if unit != 0 {
                 self.request_pending_path(host, unit, (p.x, p.y));
             }
@@ -800,7 +819,7 @@ impl PathManager {
         }
         if regions {
             for id in self.record.prune_regions(clock.loading) {
-                let unit = host.world_unit(id as u32);
+                let unit = host.bindings(PathUnit::Live(id as u32), None).unit;
                 if unit != 0 {
                     self.cancel_paths(host, unit, true);
                     self.during_callback(|| host.unit_stranded(owner, unit));
@@ -1499,12 +1518,8 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let unit = host.world_unit(s.unit);
-            if unit == 0 {
-                continue;
-            }
-            let map = host.current_map();
-            if map == 0 {
+            let PathBindings { unit, map, .. } = host.bindings(PathUnit::Live(s.unit), None);
+            if unit == 0 || map == 0 {
                 continue;
             }
             let machine = self.new_path_machine(host, s.m.fields[0] as i64, map);
@@ -1601,24 +1616,14 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_graphs);
         let mut restored = Vec::new();
         for s in &searches {
-            let subsectors = host.sub_sectors();
             let request = s.request_object;
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let resolve = |host: &mut dyn PathHost, id: i32| -> u64 {
-                if id == -1 {
-                    0
-                } else {
-                    host.world_unit(id as u32)
-                }
-            };
-            let unit = resolve(host, s.unit);
-            let goal_unit = resolve(host, s.g.goal[14]);
-            let sector_ok = |host: &mut dyn PathHost, id: i32| id == -1 || host.has_sector(id);
+            let walker = if s.unit == -1 { PathUnit::None } else { PathUnit::Live(s.unit as u32) };
+            let PathBindings { unit, goal_unit, graph_size, endpoints_present, .. } = host.bindings(walker, Some(&s.g));
             let mut ok = (s.unit == -1 || unit != 0)
                 && (s.g.goal[14] == -1 || goal_unit != 0)
-                && s.g.machine[7] as i64 == subsectors + 1
-                && sector_ok(host, s.g.goal[15])
-                && sector_ok(host, s.g.goal[16]);
+                && s.g.machine[7] == graph_size
+                && endpoints_present;
             let mut modifier = None;
             if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
                 modifier = crate::astar::modifier_obj::from_saved(session, &s.g);
@@ -1626,7 +1631,7 @@ impl PathManager {
             }
             let mut machine = 0;
             if ok {
-                machine = self.new_graph_machine(host, s.g.machine[2] as i64);
+                machine = self.new_graph_machine(host, GraphSpec { kind: s.g.machine[2], count: graph_size });
                 ok = self.during_callback(|| host.load_graph(machine, modifier.as_ref(), goal_unit, &s.g, &s.storage));
             }
             if ok {
@@ -1732,13 +1737,6 @@ impl PathHost for PathServices<'_> {
                 speed: w.game_speed(),
                 loading: w.loading_saved_game(),
             })
-        })
-    }
-
-    fn world_unit(&self, id: u32) -> u64 {
-        self.owner.inspect(|w| {
-            let handle = crate::units::uu_cases::world_unit_in(w, id);
-            crate::world::UnitView::from_world_handle(w, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
         })
     }
 

@@ -522,19 +522,12 @@ impl GraphSearch {
         true
     }
 
-    /// A saved graph search back (`EELoadGraphMachine`), with its route planner and goal unit.
-    fn load(
-        &mut self,
-        world: &mut dyn GraphWorld,
-        s: &EePathSavedGraph,
-        modifier: Option<&modifier_obj::Modifier>,
-        unit: u64,
-        bytes: &[u8],
-    ) -> bool {
-        self.reset(world);
-        let loaded = super::pm_host::sub_sectors(world.session(), |table| {
-            GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().unwrap_or(0) as Obj)
-        });
+    /// Load storage after releasing any previous unit. Saved node IDs use
+    /// the sector table as it stands after that release.
+    fn load_storage(&mut self, world: &crate::World, s: &EePathSavedGraph, bytes: &[u8]) -> bool {
+        let table = super::pm_host::sub_sectors_in(world);
+        let loaded =
+            GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().unwrap_or(0) as Obj);
         let Some(loaded) = loaded else {
             return false;
         };
@@ -560,21 +553,18 @@ impl GraphSearch {
             g.point38 = TilePoint { x: s.goal[4], y: s.goal[5] };
             g.point40 = TilePoint { x: s.goal[6], y: s.goal[7] };
         }
-        self.set_unit(world, unit);
-        if let Some(planner) = modifier {
-            self.modifier = Some(planner.kind);
-        }
-        // Unit references can reenter. Read the endpoints from the live table afterwards.
-        let [from, to] = super::pm_host::sub_sectors(world.session(), |table| {
-            [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().unwrap_or(0) as Obj)
-        });
+        true
+    }
+
+    fn restore_endpoints(&mut self, world: &crate::World, s: &EePathSavedGraph) {
+        let table = super::pm_host::sub_sectors_in(world);
+        let [from, to] = [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().unwrap_or(0) as Obj);
         let g = self.goal_mut();
         g.from = from;
         g.to = to;
         g.flags_player = s.path_flags_player;
         g.path_flags = s.path_flags;
         g.l70 = s.goal[13];
-        true
     }
 }
 
@@ -846,7 +836,34 @@ impl<T: GraphWorld> GraphMachines for T {
         saved: &EePathSavedGraph,
         storage: &[u8],
     ) -> bool {
-        with_search(self, h, |s, host| s.load(host, saved, modifier, unit, storage)).unwrap_or(false)
+        let Some((mut machine, ())) = take_search(self.session(), h, |_, _| ()) else { return false };
+        machine.reset(self);
+        // Storage and endpoints use a single table unless retaining the
+        // saved unit can call out. A failed load still restores the slot.
+        let mut pending = None;
+        let loaded = GraphSearch::phase(
+            self.session(),
+            |_| Some((h, machine)),
+            |world, _, mut machine| {
+                if !machine.load_storage(world, saved, storage) {
+                    return (Some(machine), false);
+                }
+                if unit == 0 {
+                    machine.modifier = modifier.map(|m| m.kind);
+                    machine.restore_endpoints(world, saved);
+                    return (Some(machine), true);
+                }
+                pending = Some(machine);
+                (None, true)
+            },
+        )
+        .expect("detached graph search");
+        if let Some(mut search) = pending {
+            search.set_unit(self, unit);
+            search.modifier = modifier.map(|m| m.kind);
+            search.publish(self.session(), Some(h), |world, s| s.restore_endpoints(world, saved));
+        }
+        loaded
     }
 }
 
@@ -978,11 +995,20 @@ mod tests {
         assert_eq!(saved.modifier, modifier_obj::SAVED_ENEMY_AVOIDANCE as i32);
         assert_eq!(saved.weights[6], 9.5);
         let restored = modifier_obj::from_saved(row.session(), &saved).unwrap();
-        let mut loaded = GraphSearch::new(1, 7);
-        assert!(loaded.load(&mut row, &saved, Some(&restored), 0, &bytes));
+        let h = row.new_graph(1, 7);
+        assert!(row.load_graph(h, Some(&restored), 0, &saved, &bytes));
         drop(restored);
-        assert_eq!(loaded.modifier, Some(kind));
-        assert_eq!((loaded.goal.from, loaded.goal.to), (handles[0], handles[4]));
+        configure(row.session(), h, |_, loaded| {
+            assert_eq!(loaded.modifier, Some(kind));
+            assert_eq!((loaded.goal.from, loaded.goal.to), (handles[0], handles[4]));
+        })
+        .unwrap();
+        assert!(row.load_graph(h, None, 0x900, &saved, &bytes));
+        assert_eq!(row.refs, [(true, 0x900)]);
+        assert!(!row.load_graph(h, None, 0, &saved, &[]));
+        assert_eq!(row.refs, [(true, 0x900), (false, 0x900)]);
+        assert!(configure(row.session(), h, |_, s| s.goal().unit).is_some_and(|u| u == 0));
+        row.delete_graph(h);
     }
 
     fn install_row(world: &mut crate::World, n: usize) -> Vec<Obj> {
