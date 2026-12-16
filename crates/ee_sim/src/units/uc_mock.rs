@@ -594,7 +594,7 @@ impl UcHost for Mock {
         self.life_reads.push(unit);
         self.life.pop_front().unwrap_or(false)
     }
-    fn sound_schedule(&self, _: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
+    fn sound_schedule(&self, _: u64) -> Option<crate::units::uc_body::SoundSchedule> {
         None
     }
     fn instant_build(&self, _unit: u64) -> bool {

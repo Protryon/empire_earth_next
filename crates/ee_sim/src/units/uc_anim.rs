@@ -282,17 +282,9 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         } else {
             h.play_animation(unit, 8);
         }
-        if h.class_profile(class).horse {
-            h.update_horse_breath(unit, i.state);
-        }
+        h.update_horse_breath((class, unit), i.state);
     }
-    let sound = match o.sound {
-        1 | 2 => h.model_sounds(unit, Some(i.state as usize))[o.sound as usize - 1],
-        _ => 0,
-    };
-    if !i.paused {
-        h.edit_unit(unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
-    }
+    let sound = h.finish_animation(unit, &i, &o);
     let steps = o.steps;
     if sound == 0 {
         return steps;
