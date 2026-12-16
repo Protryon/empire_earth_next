@@ -53,8 +53,9 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
         release_checked(self, unit, Some(key), |_, _| ());
     }
 
-    pub fn effect_unit_by_id(&self, id: u32) -> u64 {
-        self.inspect(|world| crate::units::uu_cases::world_unit_in(world, id))
+    /// Hold the generation found in the saved player's bucket before releasing the world.
+    pub fn restore_effect_unit(&self, id: u32) -> (u64, Option<crate::ids::UnitId>) {
+        UnitStep::for_owner(self, super::step::StepUnit::Saved(id), |mut step| (step.handle, step.retain()))
     }
 }
 

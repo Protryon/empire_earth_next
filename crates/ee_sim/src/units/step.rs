@@ -186,6 +186,8 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
 pub(crate) enum StepUnit {
     Handle(u64),
     Live(u32),
+    /// Saved effects reference the player's hash bucket, not the live registry.
+    Saved(u32),
 }
 
 impl From<u64> for StepUnit {
@@ -224,6 +226,7 @@ impl<'w> UnitStep<'w> {
         owner.update(|world| {
             let handle = match unit.into() {
                 StepUnit::Handle(handle) => handle,
+                StepUnit::Saved(id) => super::uu_cases::world_unit_in(world, id),
                 StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
             };
             apply(UnitStep::for_tick(world, handle))
@@ -686,6 +689,21 @@ mod tests {
         // a built land building regenerates
         let built = EeUnitRecord { land_building: 1, ..unit(40, 1000) };
         assert_eq!(regenerate_power(&built, &inp).write, 1);
+    }
+
+    #[test]
+    fn saved_effect_cannot_retain_a_live_id_outside_the_player_bucket() {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.unit_ids.register(10, handle as usize);
+        let holders = world.units().holders(key);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        UnitStep::for_owner(&owner, StepUnit::Saved(10), |mut step| {
+            assert_eq!(step.handle, 0);
+            assert_eq!(step.retain(), None);
+            assert_eq!(step.world.units().holders(key), holders);
+        });
+        UnitStep::for_owner(&owner, StepUnit::Live(10), |step| assert_eq!(step.key, Some(key)));
     }
 
     #[test]
