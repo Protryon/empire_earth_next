@@ -10,21 +10,25 @@ use crate::screens::ui14a_direct;
 
 struct Host(&'static crate::sim_world::WorldCell);
 
-fn scenario_object(entry: u32) -> Option<ee_sim::ids::ScenarioElementId> {
-    crate::screens::editor_trigx_ffi::scenario_element(ee_sim::scenario::lists::ScenarioElementKind::Objects, entry)
+fn scenario_object(owner: &crate::sim_world::WorldCell, entry: u32) -> Option<ee_sim::ids::ScenarioElementId> {
+    crate::screens::editor_trigx_ffi::scenario_element(
+        owner,
+        ee_sim::scenario::lists::ScenarioElementKind::Objects,
+        entry,
+    )
 }
 
 impl ObjectHost for Host {
     fn store_units(&mut self, entry: u32, ids: &[u32]) {
         use ee_sim::world::unit_arrays::VecMember;
-        if let Some(id) = scenario_object(entry) {
+        if let Some(id) = scenario_object(self.0, entry) {
             ee_sim::scenario::store::with_object_mut(self.0, id, |o| o.mUnits.assign(ids));
         }
     }
 
     fn restore_units(&mut self, entry: u32) {
         // Selection can call back into the scenario. Finish reading its store before selecting live units.
-        let Some(id) = scenario_object(entry) else { return };
+        let Some(id) = scenario_object(self.0, entry) else { return };
         let ids = ee_sim::scenario::store::with_object(self.0, id, |o| o.mUnits.items.clone()).unwrap_or_default();
         for id in ids {
             let unit = Ffi.world_unit(u64::from(id));
@@ -100,7 +104,7 @@ impl ObjectHost for Host {
     }
 
     fn scenario_names(&mut self, kind: ee_sim::scenario::lists::NameList) -> Vec<String> {
-        super::editor_trigx_ffi::display_names(kind)
+        super::editor_trigx_ffi::display_names(self.0, kind)
     }
 }
 

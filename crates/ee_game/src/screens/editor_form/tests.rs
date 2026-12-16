@@ -176,7 +176,7 @@ impl EditorFormHost for Rec {
         0x200 + self.next
     }
 
-    fn scenario_text(&mut self, _: i32, _: usize, _: bool) -> Vec<u8> {
+    fn scenario_text(&mut self, _: &crate::sim_world::WorldCell, _: i32, _: usize, _: bool) -> Vec<u8> {
         Vec::new()
     }
 

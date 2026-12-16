@@ -29,7 +29,7 @@ impl TriggerHost for Host<'_> {
             SUB_AREA => NameList::UserAreas,
             _ => return Vec::new(),
         };
-        super::editor_trigx_ffi::display_names(list)
+        super::editor_trigx_ffi::display_names(self.0.owner, list)
     }
 
     fn op(&mut self, op: u32, _p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -48,9 +48,7 @@ impl TriggerHost for Host<'_> {
                     crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
                 )
                 .and_then(|mid| {
-                    ee_sim::scenario::store::with_manager(crate::sim_world::cell(), mid, |mgr| {
-                        mgr.fields.mShowDebugIDs as i32
-                    })
+                    ee_sim::scenario::store::with_manager(self.0.owner, mid, |mgr| mgr.fields.mShowDebugIDs as i32)
                 })
                 .unwrap_or(0);
             }
@@ -62,6 +60,7 @@ impl TriggerHost for Host<'_> {
 
 /// All five detail pages live until the last dispatch has returned.
 pub(crate) struct TriggerPages {
+    owner: &'static crate::sim_world::WorldCell,
     camera: std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
     // Fields drop in declaration order. The object page releases its selection
     // actions while the area page and the parent tab are still alive.
@@ -111,6 +110,7 @@ impl TriggerPages {
         let (model, owner, session) = crate::screens::editor_form_ffi::building_tab(form as usize);
         let tab = TriggerTab::new(form as usize, index, model.clone());
         let pages = Self {
+            owner,
             camera: session.camera.clone(),
             trigger: TriggerPage::new(index, model.clone()),
             condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),

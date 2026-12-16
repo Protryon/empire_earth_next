@@ -43,8 +43,15 @@ impl EditorFormHost for Host {
         super::editor_sefmx::handle(&mut super::editor_sefmx::cpp, request)
     }
 
-    fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8> {
-        super::editor_sefmx::scenario_text(&mut super::editor_sefmx::cpp, list, index, description).unwrap_or_default()
+    fn scenario_text(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        list: i32,
+        index: usize,
+        description: bool,
+    ) -> Vec<u8> {
+        super::editor_sefmx::scenario_text(owner, &mut super::editor_sefmx::cpp, list, index, description)
+            .unwrap_or_default()
     }
 
     fn write_trigger_report(&mut self, text: &[u8]) {
@@ -583,7 +590,7 @@ pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) ->
         EE_SCREENS_SEFM_DESELECT_FIRST => f.deselect_first(h),
         EE_SCREENS_SEFM_CLEAR_SELECTION => f.clear_selection(h),
         EE_SCREENS_SEFM_SET_GAME_VIEW => f.set_game_view(h, rect.copied().unwrap_or_default(), a != 0),
-        EE_SCREENS_SEFM_SAVE_TRIGGERS => return save_triggers(),
+        EE_SCREENS_SEFM_SAVE_TRIGGERS => return EditorForm::save_triggers(f.owner, h),
         _ => {}
     }
     0
@@ -592,5 +599,5 @@ pub(crate) fn sefm_call(what: u32, a: i32, p: usize, rect: Option<&[f32; 4]>) ->
 /// The trigger-only save (Ctrl+S): the scenario saved to ScenarioTriggers.scn, the report written; the open's
 /// result.
 pub(crate) fn save_triggers() -> i32 {
-    EditorForm::save_triggers(&mut Host)
+    sefm_call(EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
 }

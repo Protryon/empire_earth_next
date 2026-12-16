@@ -374,7 +374,13 @@ pub trait EditorFormHost: SeplHost {
         session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
-    fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
+    fn scenario_text(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        list: i32,
+        index: usize,
+        description: bool,
+    ) -> Vec<u8>;
     fn write_trigger_report(&mut self, text: &[u8]);
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, save: bool);
@@ -960,10 +966,10 @@ impl EditorForm {
 
     /// The scenario's triggers saved to ScenarioTriggers.scn and, if it opened, ScenarioTriggers.txt written with
     /// the report ([`trigger_report`]); the open's result.
-    pub fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H) -> i32 {
+    pub fn save_triggers<H: EditorFormHost + ?Sized>(owner: &crate::sim_world::WorldCell, h: &mut H) -> i32 {
         let result = op(h, EE_SCREENS_SEFM_OP_REPORT_SAVE, [0; 3], [0; 4], [0.0; 4]);
         if result == 0 {
-            let text = trigger_report(&mut Records(h));
+            let text = trigger_report(&mut Records(h, owner));
             h.write_trigger_report(&text);
         }
         result
@@ -985,7 +991,7 @@ pub trait ScenarioRecords {
 }
 
 /// The records through the form's host.
-pub struct Records<'a, H: EditorFormHost + ?Sized>(pub &'a mut H);
+pub struct Records<'a, H: EditorFormHost + ?Sized>(pub &'a mut H, &'a crate::sim_world::WorldCell);
 
 impl<H: EditorFormHost + ?Sized> Records<'_, H> {
     fn record(&mut self, list: i32, index: usize) -> usize {
@@ -999,22 +1005,22 @@ impl<H: EditorFormHost + ?Sized> ScenarioRecords for Records<'_, H> {
     }
     fn trigger(&mut self, index: usize) -> Option<EeScenarioTriggerFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_TRIGGERS, index) as u64)?;
-        ee_sim::scenario::store::with_trigger(crate::sim_world::cell(), id, |t| t.mFields)
+        ee_sim::scenario::store::with_trigger(self.1, id, |t| t.mFields)
     }
     fn condition(&mut self, index: usize) -> Option<EeScenarioConditionFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_CONDITIONS, index) as u64)?;
-        ee_sim::scenario::store::with_condition(crate::sim_world::cell(), id, |c| c.mFields)
+        ee_sim::scenario::store::with_condition(self.1, id, |c| c.mFields)
     }
     fn effect(&mut self, index: usize) -> Option<EeScenarioEffectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_EFFECTS, index) as u64)?;
-        ee_sim::scenario::store::with_effect(crate::sim_world::cell(), id, |e| e.mFields)
+        ee_sim::scenario::store::with_effect(self.1, id, |e| e.mFields)
     }
     fn object(&mut self, index: usize) -> Option<EeScenarioObjectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_OBJECTS, index) as u64)?;
-        ee_sim::scenario::store::with_object(crate::sim_world::cell(), id, |o| o.mFields)
+        ee_sim::scenario::store::with_object(self.1, id, |o| o.mFields)
     }
     fn text(&mut self, list: i32, index: usize, which: i32) -> Vec<u8> {
-        self.0.scenario_text(list, index, which != 0)
+        self.0.scenario_text(self.1, list, index, which != 0)
     }
     fn vec(&mut self, which: i32, index: usize) -> Vec<[i32; 3]> {
         let n = op(self.0, EE_SCREENS_SEFM_OP_SM_VEC_LEN, [0; 3], [which, index as i32, 0, 0], [0.0; 4]).max(0);
