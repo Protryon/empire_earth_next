@@ -27,6 +27,7 @@ struct World {
     reverse_on_notice: Option<G>,
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
+    move_on_delivery: Option<(u64, i64)>,
     next_path: i32,
     immediate: bool,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
@@ -292,6 +293,9 @@ impl GroupHost for World {
     }
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]]) {
         self.group_paths.push((unit, points.to_vec()));
+        if let Some((member, x)) = self.move_on_delivery.take() {
+            self.u(member).tile_x = x;
+        }
         if let Some((group, member)) = self.remove_on_delivery.take() {
             remove_unit(self, group, member);
         }
@@ -311,8 +315,14 @@ impl GroupHost for World {
     fn resolve_group(&self, _: &crate::World, source: GroupSource) -> G {
         source.resolve(self)
     }
-    fn player_groups_clear(&mut self, player: u64, list: GroupList) {
-        self.lists.remove(&(player, list));
+    fn release_groups(&mut self, player: u64, which: GroupTeardown) {
+        let mut release = which.begin(self, player);
+        while let Some(callback) = self.update_world(|world| release.advance(world)) {
+            callback.deliver(self);
+        }
+        if matches!(which, GroupTeardown::Running) {
+            self.lists.remove(&(player, GroupList::Running));
+        }
     }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
@@ -321,10 +331,10 @@ impl GroupHost for World {
         let player = self.update_world(|world| finish_in(world, group));
         self.player_groups_push(player, GroupList::Finished, raw_of(group));
     }
-    fn prepare_path(&self, g: G, work: PathWork) -> Option<PathDelivery> {
+    fn prepare_path(&self, g: G, work: PathWork, batch: Option<&mut ClusterBatch>) -> Option<PathDelivery> {
         self.update_world(|world| {
-            let (key, request) = work.take(world, g)?;
-            Some(PathDelivery::plan(world, self, g, key, request))
+            let ready = work.take(world, g);
+            next_path(world, self, g, ready, batch)
         })
     }
     fn goal_location(&mut self, _target: PathTarget) -> [f32; 3] {
@@ -772,6 +782,23 @@ fn clusters_split_by_continent_air_and_distance() {
     w.flags.insert(near1, [0; 17]);
     let clusters = clusters_in(&w, &[near1, near2], 10, true);
     assert_eq!(clusters.len(), 2);
+}
+
+#[test]
+fn a_second_cluster_uses_the_tile_after_immediate_delivery() {
+    let mut w = World { immediate: true, ..Default::default() };
+    let a = w.unit(0x10, 1, 7, 0);
+    let b = w.unit(0x20, 2, 7, 0);
+    w.u(b).tile_x = 40;
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, g, a);
+    add(&mut w, g, b);
+    w.move_on_delivery = Some((b, 55));
+    request_all_paths(&mut w, g);
+    assert_eq!(w.log, ["request 80 (1, 1) (9, 3)", "request 80 (55, 2) (9, 3)"]);
+    assert!(w.inspect(|world, _| world.path_requests.is_empty()));
+    clear(&mut w, g);
+    dereference(&mut w, g);
 }
 
 #[test]
@@ -2352,6 +2379,26 @@ fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
         assert_eq!(kind_flags_of(world, raw_of(g)), 4);
     });
     assert_eq!((w.refs(old), w.refs(added)), (0, 1));
+}
+
+#[test]
+fn teardown_observes_members_added_by_an_earlier_goal_destructor() {
+    let mut w = World::default();
+    let member = w.unit(0x10, 1, 7, 0);
+    let first = new(&mut w, GroupKind::Active, PLAYER, 0);
+    let second = new(&mut w, GroupKind::Active, PLAYER, 0);
+    w.lists.insert((PLAYER, GroupList::Running), vec![raw_of(first), raw_of(second)]);
+    set_goal_raw(&w, raw_of(first), 0x77);
+    w.append_on_delete = Some((second, member));
+    release_running(&mut w, PLAYER);
+    assert!(w.append_on_delete.is_none());
+    assert_eq!(w.refs(member), 0);
+    assert_eq!(w.u(member).active_group, 0);
+    assert!(!w.lists.contains_key(&(PLAYER, GroupList::Running)));
+    w.inspect(|world, _| {
+        assert!(world.groups().get_raw(raw_of(first)).is_none());
+        assert!(world.groups().get_raw(raw_of(second)).is_none());
+    });
 }
 
 #[test]
