@@ -16,11 +16,6 @@ pub(crate) fn start_action(unit: u64, action: i64) {
     crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
 }
 
-/// `unit->DistanceSquared3D(point)`
-pub(super) fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-    crate::units::uc_rest::game::distance_3d(unit, point)
-}
-
 /// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
 pub(crate) fn notice_foreign(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     let other = crate::units::cu_fwd_view::owner_in(owner, unit);

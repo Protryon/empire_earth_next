@@ -42,10 +42,6 @@ mod stubs {
         unreachable!("UnKill: no C++ in the tests")
     }
 
-    pub(crate) fn un_take_hit(_: Option<&crate::sim_world::WorldCell>, _: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UnTakeHit: no C++ in the tests")
-    }
-
     pub(crate) fn un_tech_node(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnTechNode: no C++ in the tests")
     }
@@ -112,10 +108,6 @@ mod stubs {
 
     pub(crate) fn cx_take_off_map(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxTakeOffMap: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_hit_points(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetHitPoints: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_open_fraction(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -258,14 +250,6 @@ mod stubs {
 
     pub(crate) fn uc_play_creation_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UcPlayCreationEffect: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_last_linked_carrier(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcLastLinkedCarrier: no C++ in the tests")
-    }
-
-    pub(crate) fn uc_last_linked(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UcLastLinked: no C++ in the tests")
     }
 
     pub(crate) fn pl_deselect(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
@@ -467,7 +451,6 @@ mod imp {
 
     use ee_base::fs::{CppFile, FsFile};
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
-    use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
     use ee_sim::units::goal_calls::ee_units_goal_new_location;
 
@@ -623,26 +606,6 @@ mod imp {
         {
             ee_sim::units::unit_calls::game::kill(p as u64, b(a[0]), b(a[1]), b(a[2]));
             0
-        }
-    }
-
-    /// `UnTakeHit`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_take_hit(owner: Option<&crate::sim_world::WorldCell>, p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_eu_take_hit(
-                    owner.map(|o| o as &dyn ee_sim::world::game_hooks::GameWorld),
-                    v(p),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-                    l(a[1]) as i64,
-                    a[2] as u32 as u32,
-                    l(a[3]) as i64,
-                );
-                0
-            }
         }
     }
 
@@ -855,19 +818,6 @@ mod imp {
         {
             {
                 ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
-                0
-            }
-        }
-    }
-
-    /// `CxSetHitPoints`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_hit_points(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::eu_body::game::set_hit_points(v(p) as usize as u64, l(a[0]) as i64);
                 0
             }
         }
@@ -1268,21 +1218,6 @@ mod imp {
                 0
             }
         }
-    }
-
-    /// `UcLastLinkedCarrier`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_last_linked_carrier(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let last = ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64;
-        rec::unit_handle_opt(rec::cx(last as P).mPreviousPart) as i64
-    }
-
-    /// `UcLastLinked`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_last_linked(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_sim::units::uc_rest::game::last_linked(a[0] as u64) as i64
     }
 
     /// `PlDeselect`.

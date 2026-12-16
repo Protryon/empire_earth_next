@@ -1013,7 +1013,7 @@ const CONT_CURE: i64 = 9;
 
 /// `Infect`: the kind's effect on a newly infected unit (the fire's burn, the leprosy's and plague's effects, the
 /// area effect's target effect, the extra damage's morale, the mind control's hold).
-pub fn functor_infect(fu: P, u: P, c: P) {
+pub fn functor_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, c: P) {
     contagion_event(CONT_INFECT, rts(u).mUnitID as i64, 0);
     let cx = complex(u);
     let kind = functor(fu).mKind;
@@ -1039,11 +1039,12 @@ pub fn functor_infect(fu: P, u: P, c: P) {
             if cx == 0 || crate::gamecpp::records::linked_carrier(cx).is_none_or(|carrier| carrier == cx) {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
                 let mode = functor(fu).mMode as i64;
-                crate::gamecpp::gameops_direct::un_take_hit(
-                    None,
-                    u,
-                    &[pa(caster(c)), damage as i64, cal(c).mPlayerNumber as i64, mode],
-                    &[],
+                ee_sim::units::eu_hit::game::run_take_hit(
+                    owner,
+                    (u as u64, caster(c) as u64),
+                    damage as i64,
+                    cal(c).mPlayerNumber as u32,
+                    mode as i32 as i64,
                 );
             }
         }
@@ -1175,7 +1176,7 @@ pub fn functor_cure(fu: P, u: P, c: P) {
 /// `Apply`: the unit damaged per elapsed period (ee_tech contagion_functor.rs apply_damage); the fire and the plague
 /// keep it from being deleted (the fire before, unless it is carried; the plague after), the area effect shows its
 /// hit effect.
-pub fn functor_apply(fu: P, u: P, elapsed: f32, c: P) {
+pub fn functor_apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, elapsed: f32, c: P) {
     let _ = elapsed;
     let cx = complex(u);
     let kind = functor(fu).mKind;
@@ -1199,11 +1200,12 @@ pub fn functor_apply(fu: P, u: P, elapsed: f32, c: P) {
         }
         contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, hit.damage as i64);
         let mode = functor(fu).mMode as i64;
-        crate::gamecpp::gameops_direct::un_take_hit(
-            None,
-            u,
-            &[pa(caster(c)), hit.damage as i64, cal(c).mPlayerNumber as i64, mode],
-            &[],
+        ee_sim::units::eu_hit::game::run_take_hit(
+            owner,
+            (u as u64, caster(c) as u64),
+            hit.damage as i64,
+            cal(c).mPlayerNumber as u32,
+            mode as i32 as i64,
         );
     }
     if kind == cc::EE_CALAMITY_FUNCTOR_PLAGUE && cx != 0 {

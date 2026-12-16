@@ -210,8 +210,12 @@ pub(crate) fn aeh_repairable(owner: Option<&WorldCell>, t: usize) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
-    crate::gamecpp::gameops_direct::cx_set_hit_points(t, &[v as i64], &[]);
+pub(crate) fn aeh_set_hit_points(owner: Option<&WorldCell>, t: usize, v: i32) {
+    ee_sim::units::eu_body::game::set_hit_points_in(
+        owner.expect("area effect hit points require world owner"),
+        t as u64,
+        i64::from(v),
+    );
 }
 
 pub(crate) fn aes_world_unit(id: u64) -> usize {

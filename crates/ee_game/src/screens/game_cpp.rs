@@ -2063,7 +2063,7 @@ shims! {
     fn aeh_hit_points(t: usize) -> i32 = civ_direct::aeh_hit_points;
     fn aeh_max_hit_points(t: usize) -> i32 = civ_direct::aeh_max_hit_points;
     fn aeh_in_cinematic() -> bool = civ_direct::aeh_in_cinematic;
-    fn aeh_set_hit_points(t: usize, v: i32) = ae_direct::aeh_set_hit_points;
+    fn aeh_set_hit_points(t: usize, v: i32) = [owner] ae_direct::aeh_set_hit_points;
     fn aeh_owner(effect: usize) -> usize = [records] civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;

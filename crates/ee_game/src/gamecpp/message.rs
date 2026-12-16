@@ -1190,11 +1190,11 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
         UnitCommand::LockGate { locked } => {
             // a gate built as one piece (scenario Create effect) has no second or fourth part
             cf(u).mIsLocked = locked;
-            let part = ee_sim::units::uc_rest::game::second_part(u as u64) as P;
+            let part = ee_sim::units::uc_rest::game::second_part(owner, u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = locked;
             }
-            let part = ee_sim::units::uc_rest::game::fourth_part(u as u64) as P;
+            let part = ee_sim::units::uc_rest::game::fourth_part(owner, u as u64) as P;
             if part != 0 {
                 cf(part).mIsLocked = locked;
             }

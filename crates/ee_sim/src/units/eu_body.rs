@@ -393,9 +393,6 @@ pub mod game {
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
         super::set_hit_points(&mut OwnedLiveUnit { owner, unit }, points)
     }
-    pub fn set_hit_points(unit: u64, points: i64) {
-        set_hit_points_in(&crate::astar::world_view::RegisteredWorld, unit, points)
-    }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
     }
