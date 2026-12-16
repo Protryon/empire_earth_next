@@ -35,9 +35,11 @@ CRATE = 'crates/ee_sim'
 # Keep pure decoders and record types available. Track shared accessors,
 # including the unqualified functions brought in by grouped imports.
 SHARED_ACCESSOR = (
-    r'(?:ee_data_(?:list_\w+|objects_\w+|ai_targeting_table|player_color|world_entry)'
-    r'|cp_behaviors?|world_entry|game_variant|object_bytes_by_addr|unit_behavior'
-    r'|upgrade_by_addr|weapon_to_hit_factor|animals|buttons|find_animal_id|media|game_rules)'
+    r'(?:ee_data_(?:list_(?:begin|load|get|count|clear)|objects_\w+|ai_targeting_(?:table|begin|load|unload)'
+    r'|player_color(?:_find)?|world_(?:entry|begin|load|clear)|to_hit_load|cp_behavior_load)'
+    r'|cp_behavior(?:s|_store)?|world_entry|game_variant|object_bytes_by_addr|unit_behavior|starting_resources'
+    r'|upgrade_by_addr|weapon_to_hit_factor|animals|buttons|find_animal_id|media|game_rules(?:_mut)?'
+    r'|terrains|cliff_terrains|terrain_colors)'
 )
 INPUTS = {
     'shared_data': re.compile(
@@ -327,10 +329,17 @@ def input_calls(code):
         for match in pattern.finditer(code):
             yield kind, match
     names = set()
+    modules = set()
     for use in re.finditer(r'\buse\s+(?:::)?ee_data\s*::[^;]+;', code):
+        for module in re.finditer(r'\b(tables|ffi|db_tables)\b(?:\s+as\s+(\w+))?\s*[,};]', use[0]):
+            modules.add(module[2] or module[1])
         if re.search(r'\b(?:tables|ffi|db_tables)\s*::', use[0]):
             for item in re.finditer(rf'\b({SHARED_ACCESSOR})\b(?:\s+as\s+(\w+))?', use[0]):
                 names.add(item[2] or item[1])
+    for module in sorted(modules):
+        for match in re.finditer(rf'\b{module}\s*::\s*{SHARED_ACCESSOR}\s*\(', code):
+            if not code[:match.start()].rstrip().endswith('::'):
+                yield 'shared_data', match
     for name in sorted(names):
         for match in re.finditer(rf'\b{name}\s*\(', code):
             prefix = code[:match.start()].rstrip()

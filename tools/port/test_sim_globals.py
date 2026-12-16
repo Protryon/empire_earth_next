@@ -89,7 +89,11 @@ class CensusTests(unittest.TestCase):
         sites = rows('''
             use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant};
             use ee_data::tables::{ee_data_list_count, EeDataList};
+            use ee_data::ffi as database;
+            use ee_data::db_tables;
             fn load() {
+                database::game_rules_mut();
+                db_tables::terrains();
                 ee_data::ffi::game_rules();
                 ee_data::db_tables::animals();
                 entry(2);
@@ -103,7 +107,7 @@ class CensusTests(unittest.TestCase):
             fn fixture() { ee_data::tables::game_variant(1); }
         ''')
         counts = sim['summarize'](sites)
-        self.assertEqual(counts['production']['shared_data'], 6)
+        self.assertEqual(counts['production']['shared_data'], 8)
         self.assertEqual(counts['test']['shared_data'], 1)
 
     def test_no_implicit_world_access_in_production(self):
