@@ -188,6 +188,16 @@ impl<'a> EeGfxRfilFrame<'a> {
     pub fn shadow_at(&self, address: usize) -> Option<&'a EeGfxFillObject> {
         Self::index_in(self.shadows, address).map(|i| &self.shadows[i])
     }
+
+    /// The pool index of the render unit at `address` (None: NULL or not a used entry).
+    pub(crate) fn unit_index(&self, address: usize) -> Option<u32> {
+        Self::index_in(self.units, address).map(|i| i as u32)
+    }
+
+    /// The pool index of the render object at `address`.
+    pub(crate) fn shadow_index(&self, address: usize) -> Option<u32> {
+        Self::index_in(self.shadows, address).map(|i| i as u32)
+    }
 }
 
 // ---- the record (no C++ object)
