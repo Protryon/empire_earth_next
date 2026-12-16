@@ -1125,14 +1125,11 @@ pub trait UcHost {
     }
 
     /// Complex units use their model position, simple units the centre of the tile at its height.
+    #[cfg(not(test))]
+    fn world_position(&mut self, unit: u64) -> [f32; 3];
+    #[cfg(test)]
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
-        #[cfg(test)]
-        panic!("unexpected position query for {unit}");
-        #[cfg(not(test))]
-        crate::units::unit_geom::position_of_for(
-            self.session_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld),
-            unit,
-        )
+        panic!("unexpected position query on {unit}")
     }
     /// The physical model's translation, without a tile-centre fallback.
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
@@ -1859,6 +1856,9 @@ pub(crate) mod game {
             event.apply(self, class);
         }
 
+        fn world_position(&mut self, unit: u64) -> [f32; 3] {
+            self.records.records(|world| crate::units::unit_geom::position_of_in(world, unit))
+        }
         fn advance_trail(&mut self, unit: u64) -> bool {
             self.records.records(|world| {
                 let Some(id) = world.units().id_of_handle(unit) else { return false };
@@ -1877,10 +1877,13 @@ pub(crate) mod game {
         }
 
         fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
-            let (frame, state, paused) = crate::units::rec::with_unit(unit, |u| {
-                (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused)
-            })
-            .unwrap_or_default();
+            let (frame, state, paused) = self
+                .records
+                .records(|world| {
+                    crate::units::rec::unit_in(world, unit)
+                        .map(|u| (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused))
+                })
+                .unwrap_or_default();
             (state == index && advanced && !paused).then_some(frame)
         }
         fn ripple_points(&mut self, unit: u64) -> usize {
@@ -1897,15 +1900,13 @@ pub(crate) mod game {
             self.tag_chain_at(unit, index).map(|point| point.offset()).unwrap_or_default()
         }
         fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
-                    let t = UnitTick::read(world.units().get_by_handle(handle)?);
-                    Some((t, t.physics(world, class)))
-                })
-                .flatten()
+            self.records.records(|world| {
+                let t = UnitTick::read(world.units().get_by_handle(unit)?);
+                Some((t, t.physics(world, class)))
+            })
         }
         fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
-            crate::units::step::UnitStep::live(unit, |step| step.remember_frame(class))
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).remember_frame(class))
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
