@@ -1424,7 +1424,7 @@ fn assign_nearest(
         let s = &members[k];
         order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
         let p = s.position;
-        if crate::units::uu_ffi::angle_from_north(recording, p, location) <= QUARTER_TURN {
+        if super::uu_note::angle_from_north(recording, p, location) <= QUARTER_TURN {
             near += 1;
         }
     }

@@ -933,14 +933,6 @@ pub fn unit_radius_in(world: &crate::World, unit: u64, other: u64) -> f32 {
     r
 }
 
-pub(super) fn angle_from_north(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
-    let n = Note::for_session(56, Some(Session::borrowed(recording)));
-    n.p(from).p(to);
-    let r = uu_world::angle_from_north(from, to);
-    n.f(r);
-    r
-}
-
 /// `EEGetHeadingBetween` (57): the ground heading from `from` to `to` (`UMArcTan2(-dx, dy)`).
 pub fn heading_between(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
     let n = Note::for_session(57, Some(Session::borrowed(recording)));

@@ -149,6 +149,14 @@ pub(crate) struct Note<'a> {
 }
 
 #[cfg(test)]
+pub(super) fn angle_from_north(recording: &crate::app::capture::Recording, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::for_session(56, Some(Session::borrowed(recording)));
+    n.p(from).p(to);
+    let r = super::uu_world::angle_from_north(from, to);
+    n.f(r);
+    r
+}
+
 impl Note<'static> {
     fn begin(kind: u32) -> Self {
         let session = notes::with(|d, shared| Session {

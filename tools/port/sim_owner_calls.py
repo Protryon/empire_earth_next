@@ -38,7 +38,7 @@ BOUNDARIES = (
     ("units/unit_queries.rs", None, "target", ("inspect_target_for",)),
     ("units/uu_cases.rs", None, "utility", ("read_records_in",)),
     ("units/goal_obj.rs", None, "goal", ("read_goal",)),
-    ("combat/store.rs", None, "combat", ("read_records",)),
+    ("units/uc_body.rs", "trait UcHost {", "class", ("map_records",)),
     ("combat/reads.rs", None, "stored", ("read_records",)),
     ("units/goal_obj.rs", "trait GoalMutation: Sized {", "goal", ("commit_for",)),
     ("units/cu_records.rs", "trait RecordQuery: Copy {", "query", ("live_in",)),
