@@ -823,16 +823,6 @@ pub trait UcHost {
             panic!("unexpected farm_type {player:?}")
         }
     }
-    fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32> {
-        #[cfg(not(test))]
-        {
-            crate::units::uc_host_fwd::farm_owner(player, class)
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected farm_owner {player:?} {class:?}")
-        }
-    }
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
         #[cfg(not(test))]
         {
@@ -1301,16 +1291,6 @@ pub trait UcHost {
     }
     fn paratrooper_bomber(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
-    }
-    fn population_limit(&mut self, unit: u64) -> i32 {
-        #[cfg(test)]
-        panic!("unexpected population limit for {unit}");
-        #[cfg(not(test))]
-        {
-            let player = (super::unit_queries::UnitQueries { unit, class: 0 })
-                .inspect_link(|world, u| crate::units::rec::player_handle_in(world, u.and_then(|u| u.rts.mPlayer)));
-            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
-        }
     }
     fn cargo_room(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()

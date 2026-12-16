@@ -385,9 +385,7 @@ impl UbHost for Mock {
     fn add_unseen(&mut self, unit: u64) {
         self.unseen.push(unit)
     }
-    fn pay(&mut self, player: u64, class: u64) {
-        self.paid.push((player, class))
-    }
+
     fn pay_placed_site(&mut self, _unit: u64) {}
 }
 
@@ -511,7 +509,15 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         .place(11, |p| p.next = 12)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_GRANARY, ..Default::default() });
-    make_building(&mut h, PLAYER, UNIT_TYPE_AIRPORT, 3, 4, |h, player| h.log.push(Event::Place(player)));
+    make_building(
+        &mut h,
+        PLAYER,
+        UNIT_TYPE_AIRPORT,
+        3,
+        4,
+        |h, player, class| h.paid.push((player, class)),
+        |h, player| h.log.push(Event::Place(player)),
+    );
     assert_eq!(h.hits, [(UNIT, 1), (11, 1), (12, 1)]);
     assert_eq!(h.unseen, [UNIT]);
     assert_eq!(h.paid, [(PLAYER, CLASS)]);

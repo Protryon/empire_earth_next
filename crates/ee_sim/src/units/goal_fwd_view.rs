@@ -290,7 +290,8 @@ pub(crate) fn goal_fwd(
                 let tech = rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mTechnology))
                     .unwrap_or(0);
                 let owner = p(cu_fwd_view::owner(a));
-                let ok = crate::units::player_kind::can_produce(owner as u64, (tech, 0x20, 1), true, 3, None);
+                let ok =
+                    crate::units::player_kind::can_produce(world_owner, owner as u64, (tech, 0x20, 1), true, 3, None);
                 i64::from(ok)
             }
             // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a
@@ -299,12 +300,12 @@ pub(crate) fn goal_fwd(
                 i64::from(refs.economy(|e| e.can_repair((b, a), io.i[0] as u32)))
             }
             GoalOp::Pay => {
-                crate::units::player_kind::ee_units_player_pay(p(a), p(b), 0x20, io.f[0]);
+                crate::units::player_kind::pay(world_owner, a, b, 0x20, io.f[0]);
                 0
             }
             GoalOp::AddResource => {
                 let (i, n) = (io.i[0] as u32 as i32, io.i[1] as i32);
-                crate::units::player_kind::ee_units_player_add_resource(p(cu_fwd_view::owner(a)), i, n);
+                crate::units::player_kind::add_resource(world_owner, cu_fwd_view::owner(a), i, n);
                 0
             }
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`

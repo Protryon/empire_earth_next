@@ -200,10 +200,15 @@ pub fn ee_units_ucn_has_arrived(owner: &dyn crate::world::game_hooks::GameWorld,
 }
 
 /// `HasRoom` (note 10).
-pub fn ee_units_ucn_has_room(class: u64, unit: u64, cargo: u64) -> bool {
+pub fn ee_units_ucn_has_room(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    cargo: u64,
+) -> bool {
     let mut n = note(10);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, cargo);
-    let r = k::game::has_room(class, unit, cargo);
+    let r = k::game::has_room(owner, class, unit, cargo);
     n.i(i64::from(r));
     done(n);
     r

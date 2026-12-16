@@ -57,9 +57,6 @@ impl<'a> Cp<'a> {
     fn in_world(owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64) -> Cp<'a> {
         Cp { owner, ctx: ctx_of_in(owner, player) }
     }
-    fn of(player: u64) -> Cp<'static> {
-        Cp::in_world(&crate::astar::world_view::RegisteredWorld, player)
-    }
     fn me(&self) -> u64 {
         self.ctx.player
     }
@@ -417,19 +414,11 @@ pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -
 pub fn add_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, resource: (i32, i32)) {
     let (index, amount) = resource;
     let cp = Cp::in_world(owner, player);
-    pk::own_add_resource(player, index, amount);
+    pk::own_add_resource(owner, player, index, amount);
     if cp.trace_on() {
         crate::ai::next_game::trace::ee_ai_trace_income(cp.session(), cp.ctx.player_id as u32, index, amount);
     }
     crate::ai::next_game::next_income_in(owner, cp.cp_handle(), index - ops::RESOURCE_FOOD, amount);
-}
-
-/// `AddResource`: the player's, the trace's income line, the next engine's view.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_add_resource(player: u64, index: i32, amount: i32) {
-    add_resource_in(&crate::astar::world_view::RegisteredWorld, player, (index, amount));
 }
 
 /// `TakeResource`: positive amounts only.
@@ -510,15 +499,6 @@ pub fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, play
     pop_cap as i32
 }
 
-/// `GetPopulationLimit`: EEPlayer's when ignoring the others, else the cap (worked out first when unset and
-/// inactive).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_population_limit(player: u64, _arg: i32) -> i32 {
-    population_limit_in(&crate::astar::world_view::RegisteredWorld, player)
-}
-
 pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::PENDING_EPOCH);
@@ -566,33 +546,24 @@ pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     refs.base_can_afford(query.node, query.unit_type, query.count)
 }
 
-/// `CanAfford` (`EECPNextCanAfford`): an epoch is free with the epochs cheat, else EEPlayer's check.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `node` is 0 or a live tech node.
-pub fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: i32, count: i32) -> bool {
-    can_afford_in(&crate::astar::world_view::RegisteredWorld, player, AffordQuery { node, unit_type, count })
-}
-
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `reason` is null or a live `UWideString`.
-pub fn ee_cp_pl_can_produce(
+pub fn can_produce_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    tech: i32,
-    class: i32,
-    count: i32,
+    (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
-    let cp = Cp::of(player);
+    let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::CAN_PRODUCE);
     s.i(tech as i64).i(class as i64).i(count as i64).i(check_cost as i64).i(wonder_mode as i64);
     let mut r = true;
     if !(0..15).contains(&tech) {
-        r = pk::own_can_produce(player, tech, class, count, check_cost, wonder_mode, reason);
+        r = pk::own_can_produce(owner, player, (tech, class, count), check_cost, wonder_mode, reason);
         if r {
             r = pw::tech_kind(cp.owner, player, tech).is_some_and(|kind| kind != 5);
         }
@@ -626,14 +597,6 @@ pub fn unit_placed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     if cp.read_fields(|f| f.mActive) {
         unit_added(&cp, unit);
     }
-}
-
-/// `UnitPlaced`: the player's, the script's event, the placement while active.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `unit` is a live complex unit.
-pub fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
-    unit_placed_in(&crate::astar::world_view::RegisteredWorld, player, unit);
 }
 
 pub fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
@@ -792,8 +755,8 @@ pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`]; `class` is 0 or a live class.
-pub fn ee_cp_pl_pay_improvement(player: u64, class: u64, improvement: i32) {
-    let cp = Cp::of(player);
+pub fn pay_improvement_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64, improvement: i32) {
+    let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::PAY_IMPROVEMENT);
     let unit_type = with_class_view(class, |c| c.unit_type() as i32).unwrap_or(-1);
     s.i(unit_type as i64).i(improvement as i64);
@@ -836,14 +799,6 @@ pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, paym
     if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
         crate::ai::next_game::trace::trace_spend(cp.session(), id, kind, &cost);
     }
-}
-
-/// `Pay`: epoch advances are free with the epochs cheat; with the trace, what the payment bought (TEST ONLY).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `tech` is a live technology.
-pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    pay_in(&crate::astar::world_view::RegisteredWorld, player, (tech, unit_type, fraction));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1841,14 +1796,6 @@ pub fn hero_count_in(
             super::Owner::Player(player).select_in(w).map(|owner| count_heroes_in(w, owner, by_class, requests))
         })
         .unwrap_or(0)
-}
-
-/// `GetHeroCount`: the player's heroes by class (`by_class`) plus what its land buildings make (`requests`).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
-    hero_count_in(&crate::astar::world_view::RegisteredWorld, player, by_class, requests)
 }
 
 fn count_heroes_in(w: &crate::World, owner: &crate::world::Player, by_class: bool, requests: bool) -> i32 {

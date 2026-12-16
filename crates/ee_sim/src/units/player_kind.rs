@@ -49,11 +49,13 @@ pub fn is_computer(p: u64) -> bool {
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
 /// `EEPlayer::AddResource`: the resource raised, the game log's income.
-pub fn own_add_resource(p: u64, index: i32, amount: i32) {
-    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-        let caps = &mut pl.saved.mResourceCaps;
-        caps[index as usize] = caps[index as usize].wrapping_add(amount);
-        pl.ai_session().shared.log.income(pl, index, amount);
+pub fn own_add_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
+    owner.update(|world| {
+        crate::units::player::with_player_mut_in(world, crate::units::player::PlayerLookup::SlotOf(p), |pl| {
+            let caps = &mut pl.saved.mResourceCaps;
+            caps[index as usize] = caps[index as usize].wrapping_add(amount);
+            pl.ai_session().shared.log.income(pl, index, amount);
+        })
     });
 }
 
@@ -67,17 +69,16 @@ pub fn own_take_resource(p: u64, index: i32, amount: i32) {
 
 /// `EEPlayer::CanProduce`.
 pub fn own_can_produce(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
-    tech: i32,
-    class: i32,
-    count: i32,
+    order: (i32, i32, i32),
     check: bool,
     wonder: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(p)
-        .is_some_and(|refs| refs.economy(|e| e.can_produce((tech, class, count), check, wonder, reason)));
+        .is_some_and(|refs| refs.economy(|e| e.can_produce(owner, order, check, wonder, reason)));
     #[cfg(test)]
     false
 }
@@ -146,23 +147,20 @@ pub fn own_units_swapped(p: u64, swaps: &[(u64, u64)]) {
 // ---------------------------------------------------------------------------------------------------------------
 // The overridden calls: a match on the kind
 
-/// `AddResource(index, amount)`.
-///
-/// # Safety
-/// `player` is a live player.
+/// Credit resources and notify the player AI in the same session.
 #[cfg(not(test))]
-pub fn ee_units_player_add_resource(player: *mut c_void, index: i32, amount: i32) {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_add_resource(p, index, amount),
-        _ => own_add_resource(p, index, amount),
+pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
+    if computer_in(owner, player) {
+        cp::add_resource_in(owner, player, (index, amount));
+    } else {
+        own_add_resource(owner, player, index, amount);
     }
 }
 
 /// `TakeResource(index, amount)`.
 ///
 /// # Safety
-/// As [`ee_units_player_add_resource`].
+/// `player` is a live player.
 #[cfg(not(test))]
 pub fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
     let p = player as u64;
@@ -214,27 +212,27 @@ fn only_computer_owned_complex_units_enter_the_detached_state() {
 /// Safe internal `CanProduce` dispatch on `player`.
 #[cfg(not(test))]
 pub fn can_produce(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
-    let (tech, class, count) = tech_cls_cnt;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => {
-            cp::ee_cp_pl_can_produce(p, tech, class, count, check_cost, wonder_mode, reason)
-        }
-        _ => own_can_produce(p, tech, class, count, check_cost, wonder_mode, reason),
+    if computer_in(owner, p) {
+        cp::can_produce_in(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
+    } else {
+        own_can_produce(owner, p, tech_cls_cnt, check_cost, wonder_mode, reason)
     }
 }
 
 /// `UnitPlaced(unit)`.
 #[cfg(not(test))]
-pub fn unit_placed(p: u64, unit: u64) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_placed(p, unit),
-        _ => own_unit_placed(p, unit),
+pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
+    if computer_in(owner, p) {
+        cp::unit_placed_in(owner, p, unit);
+    } else {
+        own_unit_placed(p, unit);
     }
 }
 
@@ -297,7 +295,7 @@ pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64
 }
 
 #[cfg(not(test))]
-fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
+pub(super) fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
     owner.inspect(|world| super::player::with_player_in(world, player, |p| p.is_computer())).unwrap_or(false)
 }
 
@@ -330,23 +328,21 @@ pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 
 /// `PayImprovement(class, improvement)`.
 #[cfg(not(test))]
-pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay_improvement(p, class, improvement),
-        _ => own_pay_improvement(p, class, improvement),
+pub fn pay_improvement(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, class: u64, improvement: i32) {
+    if computer_in(owner, p) {
+        cp::pay_improvement_in(owner, p, class, improvement);
+    } else {
+        own_pay_improvement(p, class, improvement);
     }
 }
 
-/// `Pay(technology, unit type, fraction)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Pay for a technology through the owning player's economy.
 #[cfg(not(test))]
-pub fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
-        _ => own_pay(p, tech as u64, unit_type, fraction),
+pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    if computer_in(owner, player) {
+        cp::pay_in(owner, player, (tech, unit_type, fraction));
+    } else {
+        own_pay(player, tech, unit_type, fraction);
     }
 }
 

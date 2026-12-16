@@ -55,13 +55,13 @@ pub(super) fn farm_type(player: u64) -> u32 {
     }
 }
 
-pub(super) fn farm_owner(player: u64, class: u64) -> Option<u32> {
-    let (id, tech) = (crate::units::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|target| {
-        let id = crate::world::PlayerView::from_world_handle(target.world, player).map_or(0, |p| p.id());
-        let tech = crate::units::rec::ClassRef::Handle(class).resolve(target.world).map(|k| k.fields.mTechnology);
+pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) -> Option<u32> {
+    let (id, tech) = owner.inspect(|world| {
+        let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
+        let tech = crate::units::rec::ClassRef::Handle(class).resolve(world).map(|k| k.fields.mTechnology);
         (id, tech)
     });
-    let ok = crate::units::player_kind::can_produce(player, (tech? as i32, 0x20, 1), false, 3, None);
+    let ok = crate::units::player_kind::can_produce(owner, player, (tech? as i32, 0x20, 1), false, 3, None);
     ok.then_some(id)
 }
 

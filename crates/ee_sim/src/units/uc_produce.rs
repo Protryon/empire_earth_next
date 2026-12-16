@@ -80,6 +80,7 @@ impl TrafficLoad {
 }
 
 pub trait Production: UcRust {
+    fn population_limit(&mut self, unit: u64) -> i32;
     fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
     fn dock_ship_placement(
         &mut self,
@@ -325,6 +326,9 @@ pub(crate) mod game {
     use crate::units::{atc, rec};
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
+        fn population_limit(&mut self, unit: u64) -> i32 {
+            crate::units::player_econ::unit_population_limit(self.records.owner, unit)
+        }
         fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
             crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
         }

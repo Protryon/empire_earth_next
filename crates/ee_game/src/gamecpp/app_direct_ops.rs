@@ -35,7 +35,7 @@ mod stubs {
     pub(crate) fn data_archive_present() -> bool {
         false
     }
-    pub(crate) fn pl_add_pending_units(_: P, _: bool, _: bool) {}
+    pub(crate) fn pl_add_pending_units(_: &crate::sim_world::WorldCell, _: P, _: bool, _: bool) {}
     pub(crate) fn mouse_pointer_post_surface() {}
     pub(crate) fn mouse_set_window_bounds() {}
     pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
@@ -158,7 +158,7 @@ mod imp {
         GameSizeFromPreferences,
         DataAddArchive(P),
         DataArchivePresent,
-        PlAddPendingUnits(P, bool, bool),
+
         MousePointerPostSurface,
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
@@ -244,10 +244,7 @@ mod imp {
                     path.push(0);
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
-                AppCmd::PlAddPendingUnits(pl, a, b) => {
-                    ee_sim::units::player_units::add_pending_units(pl as u64, a, b);
-                    0
-                }
+
                 AppCmd::MousePointerPostSurface => {
                     let sid = gobj::with_pref(|p| p.mScreenID as u32);
                     let surf = super::super::rast::rast_on(sid).primary_surface();
@@ -476,8 +473,8 @@ mod imp {
     pub(crate) fn data_archive_present() -> bool {
         exec(AppCmd::DataArchivePresent) != 0
     }
-    pub(crate) fn pl_add_pending_units(pl: P, a: bool, b: bool) {
-        exec(AppCmd::PlAddPendingUnits(pl, a, b));
+    pub(crate) fn pl_add_pending_units(owner: &crate::sim_world::WorldCell, pl: P, a: bool, b: bool) {
+        ee_sim::units::player_units::add_pending_units(owner, pl as u64, a, b);
     }
     pub(crate) fn mouse_pointer_post_surface() {
         exec(AppCmd::MousePointerPostSurface);

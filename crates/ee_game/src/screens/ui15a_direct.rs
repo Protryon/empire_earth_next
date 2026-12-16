@@ -1222,10 +1222,10 @@ pub(crate) fn mf_preview_placement_mouse(rec: &FormCallHead) {
     sys::preview_at(owner, session, ee_render::gfx::input_views::mouse_position().unwrap_or_default());
 }
 
-pub(crate) fn mf_population_limit() -> i64 {
+pub(crate) fn mf_population_limit(rec: &FormCallHead) -> i64 {
     let pl = es_direct::current_player() as *const c_void;
     let refs = ee_sim::units::player::ee_units_player_refs(pl);
-    i64::from(refs.population_limit(0))
+    i64::from(refs.population_limit(rec.owner.expect("population query requires world")))
 }
 
 pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {

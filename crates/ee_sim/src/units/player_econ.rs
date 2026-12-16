@@ -92,6 +92,7 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn can_produce(
         self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
@@ -99,7 +100,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     ) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
-        let ok = self.p.can_produce(tech, class, count, check, wonder, &mut why);
+        let ok = self.p.can_produce(owner, (tech, class, count), check, wonder, &mut why);
         s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
     }
     pub fn can_afford(self, node: u64, order: (i32, i32)) -> bool {
@@ -126,9 +127,9 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         };
         s.finish(Trace::PayImprovement, &[ty, index], 0);
     }
-    pub fn refund(self, node: u64, ty: i32, fraction: f32) {
+    pub fn refund(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
-        self.p.refund_technology(node, ty, fraction);
+        self.p.refund_technology(owner, node, ty, fraction);
         let id = s.host.node_id(node);
         s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
     }
@@ -159,14 +160,20 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
     }
-    pub fn queue(self, ty: u32, index: u32, front: bool, paid: bool) {
+    pub fn queue(self, owner: &dyn crate::world::game_hooks::GameWorld, ty: u32, index: u32, front: bool) {
         let s = Decision::new(self.e);
-        self.p.queue_improvement(ty, index, front, paid);
-        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, paid as i32], 0);
+        self.p.queue_improvement(ty, index, front, Some(owner));
+        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, 0], 0);
     }
-    pub fn remove_queued(self, ty: u32, index: i32, not_running: bool) {
+    pub fn remove_queued(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        ty: u32,
+        index: i32,
+        not_running: bool,
+    ) {
         let s = Decision::new(self.e);
-        self.p.remove_queued(ty, index, not_running);
+        self.p.remove_queued(owner, ty, index, not_running);
         s.finish(Trace::Remove, &[ty as i32, index, not_running as i32], 0);
     }
     pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
@@ -352,28 +359,38 @@ pub mod game {
             let mut host = GameEcon { refs: *self, owner };
             with_ref(self, |p| body(Economy { p, e: &mut host }))
         }
-        pub fn hero_count(&self, living: bool, requests: bool) -> i32 {
+        pub fn hero_count(&self, owner: &dyn crate::world::game_hooks::GameWorld, living: bool, requests: bool) -> i32 {
             let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_hero_count(p, living, requests);
+            if super::super::player_kind::computer_in(owner, p) {
+                return crate::cp::player_game::hero_count_in(owner, p, living, requests);
             }
             self.economy(|e| e.heroes(living, requests))
         }
         /// The computer player's cap may override the base limit.
-        pub fn population_limit(&self, argument: i32) -> i32 {
+        pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
             let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_population_limit(p, argument);
+            if super::super::player_kind::computer_in(owner, p) {
+                return crate::cp::player_game::population_limit_in(owner, p);
             }
             self.base_population_limit()
         }
         pub(crate) fn base_population_limit(&self) -> i32 {
             self.read(PopulationLimit)
         }
-        pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
+        pub fn can_afford(
+            &self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            node: u64,
+            unit_type: i32,
+            count: i32,
+        ) -> bool {
             let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_can_afford(p, node, unit_type, count);
+            if super::super::player_kind::computer_in(owner, p) {
+                return crate::cp::player_game::can_afford_in(
+                    owner,
+                    p,
+                    crate::cp::player_game::AffordQuery { node, unit_type, count },
+                );
             }
             self.base_can_afford(node, unit_type, count)
         }
@@ -381,6 +398,14 @@ pub mod game {
             self.economy(|e| e.can_afford(node, (unit_type, count)))
         }
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
+    let player = owner.inspect(|world| {
+        super::rec::player_handle_in(world, super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer))
+    });
+    super::player::refs_of(player).map_or(0, |refs| refs.population_limit(owner))
 }
 
 #[cfg(test)]

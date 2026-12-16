@@ -94,7 +94,7 @@ pub trait UnitChanges {
     fn register(&mut self, unit: u64, keep: bool);
     #[cfg(test)]
     fn activate(&mut self, unit: u64);
-    fn placed(&mut self, unit: u64);
+    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn reset_deaths(&mut self, unit: u64);
     fn join_town(&mut self, unit: u64);
     fn join_herd(&mut self, unit: u64);
@@ -139,8 +139,8 @@ impl super::player::PlayerQuery for LostUnit {
 }
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
-    fn placed(&mut self, unit: u64) {
-        super::player_kind::unit_placed(self.player as u64, unit);
+    fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        super::player_kind::unit_placed(owner, self.player as u64, unit);
     }
     fn reset_deaths(&mut self, unit: u64) {
         let series = super::player_rest::game::ee_units_dead_unit_statistic(unit);
@@ -574,11 +574,11 @@ fn visit_pending(player: u64, mut pass: PendingPass, mut visit: impl FnMut(Pendi
 }
 
 #[cfg(not(test))]
-pub fn add_pending_units(player: u64, keep_id: bool, release: bool) {
+pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, keep_id: bool, release: bool) {
     visit_pending(player, PendingPass::Add { release }, |pass, unit| match pass {
         PendingPass::Add { .. } => {
             if let Some(refs) = crate::units::player::refs_of(player) {
-                super::player::with_ref(&refs, |p| p.add_unit(unit, keep_id));
+                super::player::with_ref(&refs, |p| p.add_unit(owner, unit, keep_id));
             }
         }
         PendingPass::Release => crate::units::unit_calls::shims::dereference(unit as usize),
@@ -938,7 +938,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::AddUnit`: the population, `RTSPlayer::AddUnit`, the activation, the unit's technology made
     /// available for a moment (researched when the unit is built), `UnitPlaced`, the vital units, the capitols (the
     /// first one allows the settlement or town center and no further capitol) and the dead units' statistic.
-    pub fn add_unit(&mut self, x: u64, keep_id: bool) {
+    pub fn add_unit(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, keep_id: bool) {
         #[cfg(not(test))]
         {
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
@@ -958,15 +958,15 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let tech = self.unit(x).technology;
         let node = self.h.node(tech);
         let was_unavailable = node != 0 && !self.h.availability_flag(node);
-        self.h.set_available(tech, true);
+        self.h.set_available(owner, tech, true);
         let u = self.unit(x);
         if u.complex != 0 && u.built && self.h.player_count() > 0 {
-            self.h.research(tech);
+            self.h.research(owner, tech);
         }
         if was_unavailable {
-            self.h.set_available(tech, false);
+            self.h.set_available(owner, tech, false);
         }
-        self.h.changes().placed(x);
+        self.h.changes().placed(owner, x);
         let u = self.unit(x);
         if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));

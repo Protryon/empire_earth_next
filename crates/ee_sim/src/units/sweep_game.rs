@@ -30,7 +30,7 @@ impl PlacementHost for UnitSweepHost<'_> {
             as u64
     }
     fn add_pending(&mut self, player: u64) {
-        crate::units::player_units::add_pending_units(player, false, true);
+        crate::units::player_units::add_pending_units(self.0, player, false, true);
     }
     fn flush_placements(&mut self) {
         crate::units::placement::flush_in(self.0);

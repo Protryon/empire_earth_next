@@ -504,7 +504,7 @@ mod game {
             );
         }
         fn pay(&mut self, class: u64, player: u64) {
-            host_fwd::pay_class(player, class);
+            host_fwd::pay_class(self.world_owner(), player, class);
         }
         fn add_construction_site(&mut self, unit: u64) {
             crate::units::player_lists::register_site(self.world_owner(), unit);

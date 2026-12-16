@@ -485,12 +485,13 @@ pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
 }
 
 pub(crate) fn civh_population_limit(player: i32) -> i64 {
-    let p = player_handle(player as i64) as usize;
+    let world = crate::gamecpp::records::PublishedWorld::capture();
+    let p = world.at(player as i64);
     if p == 0 {
         return 0;
     }
     let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
-    i64::from(refs.population_limit(0))
+    i64::from(refs.population_limit(world.owner.expect("published player world")))
 }
 
 pub(crate) fn civh_sound(kind: i64) -> usize {

@@ -1095,7 +1095,12 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         );
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
-        out.ok = crate::gamecpp::gameops_direct::pl_can_afford(player, &[pa(tech), unit_type, 1], &[]) != 0;
+        out.ok = ee_sim::units::player::ee_units_player_refs(player as *const c_void).can_afford(
+            r.owner,
+            tech as u64,
+            unit_type as i32,
+            1,
+        );
     } else if is(kind::CAL_K_CONSCRIPTION, 2) {
         let target_cx = complex(target_unit);
         let player = unit_player(caster_unit);
@@ -1105,7 +1110,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         );
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
-        crate::gamecpp::gameops_direct::pl_pay(player, &[pa(tech), unit_type], &[1.0]);
+        ee_sim::units::player_kind::pay(r.owner, player as u64, tech as u64, unit_type as i32, 1.0);
         crate::gamecpp::gameops_direct::cx_play_effect(target_cx, &[0x138d], &[]);
         crate::gamecpp::gameops_direct::play_unit_effect(target_cx, &[0x138d], &[]);
     } else if is(kind::CAL_K_LOGIC_BOMB, 1) {

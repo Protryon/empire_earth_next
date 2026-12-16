@@ -482,9 +482,7 @@ impl UcHost for Mock {
     fn farm_type(&mut self, _: u64) -> u32 {
         self.farm.unwrap_or_default()
     }
-    fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
-        self.farm.map(|_| 0)
-    }
+
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
         self.moves.push((unit, xy));
     }
@@ -786,9 +784,7 @@ impl UcHost for Mock {
     fn paratrooper_bomber(&mut self, _: u64) -> bool {
         false
     }
-    fn population_limit(&mut self, _: u64) -> i32 {
-        self.limit
-    }
+
     fn cargo_room(&mut self, _: u64) -> i32 {
         self.cargo_rooms.remove(0)
     }
@@ -901,6 +897,11 @@ impl crate::units::uc_create::EscapeHost for Mock {
     }
 }
 
+impl crate::units::uc_create::FarmHost for Mock {
+    fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
+        self.farm.map(|_| 0)
+    }
+}
 impl UcCreateRust for Mock {
     fn block_takes(&mut self, _player: u64, _unit_type: i32, _x: i32, _y: i32, _w: i32, _h: i32) -> bool {
         self.takes

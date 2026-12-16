@@ -416,8 +416,12 @@ pub mod game {
             }
         }
     }
-    pub(crate) fn has_room(class: u64, unit: u64, cargo: u64) -> bool {
-        room_for(kinds(class), || ucx_transports::fortress_has_room(&mut Game::default(), class, unit, cargo))
+    pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
+        room_for(kinds(class), || {
+            ucx_transports::fortress_has_room(&mut Game::default(), unit, cargo, |_, u| {
+                crate::units::player_econ::unit_population_limit(owner, u)
+            })
+        })
     }
     pub(crate) fn select_to_release(class: u64, unit: u64) -> bool {
         let k = kinds(class);

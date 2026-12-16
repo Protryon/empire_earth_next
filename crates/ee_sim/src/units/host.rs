@@ -726,6 +726,7 @@ pub mod game {
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
             // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
             crate::units::player_kind::can_produce(
+                self.owner,
                 player.0 as usize as u64,
                 (technology as i32, 0x20, 1),
                 true,

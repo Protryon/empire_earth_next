@@ -44,7 +44,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             let value = if matches!(op, ScenarioRead::Population(_)) {
                 i64::from(refs.economy(|e| e.total_population(false, false)))
             } else {
-                i64::from(refs.population_limit(0))
+                i64::from(refs.population_limit(scene.owner()))
             };
             value as i32 as i64
         }

@@ -536,7 +536,7 @@ fn world_remove_all_units(w: P, owner: &crate::sim_world::WorldCell) {
         if pl == 0 {
             continue;
         }
-        super::app_direct_ops::pl_add_pending_units(pl, false, true);
+        super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         ee_sim::units::player_roster::kill_all(owner, pl as u64);
     }
     drop_queued(Lists::Session(owner));
@@ -1062,7 +1062,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         if sf(st).mIsLoadedGame {
             rts_release_pending(pl);
         } else {
-            super::app_direct_ops::pl_add_pending_units(pl, false, true);
+            super::app_direct_ops::pl_add_pending_units(owner, pl, false, true);
         }
         let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
         for dock in pb::apply_map_restrictions(&mut groups, pl as u64) {
@@ -1086,7 +1086,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
         load_unit_media(owner, pl, false);
         i += 1;
     }
-    super::app_direct_ops::pl_add_pending_units(player(w, 0), false, false);
+    super::app_direct_ops::pl_add_pending_units(owner, player(w, 0), false, false);
     if loaded {
         // port (saves from 0.260 on): the computer players' managers are restored once every player is repaired
         // (their tasks name other players' towns, rebuilt by those players' RepairPointers;

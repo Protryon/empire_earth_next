@@ -336,7 +336,7 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
-            crate::gamecpp::app_direct_ops::pl_add_pending_units(p as usize, false, true);
+            crate::gamecpp::app_direct_ops::pl_add_pending_units(cell, p as usize, false, true);
             0
         }
         EE_SCREENS_SEAX_COMPLEX_LOCATION => {

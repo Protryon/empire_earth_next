@@ -629,7 +629,9 @@ mod live {
                 (EE_SCREENS_SB_OP_NODE_NAME_ID, Research(r)) => {
                     return uit_direct::sbt_node_name_id(game::research_node(r.technology))
                 }
-                (EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, Research(r)) => return i64::from(game::can_produce_quiet(r)),
+                (EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, Research(r)) => {
+                    return i64::from(game::can_produce_quiet(self.call, r))
+                }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Button(index)) if a == EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY => {
                     let key = game::mg_object_hot_key(index);
                     if key == 0 {

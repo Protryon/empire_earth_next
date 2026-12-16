@@ -529,9 +529,13 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     unit
 }
 
+pub trait FarmHost: UcCreateRust {
+    fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32>;
+}
+
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
 /// with one hit point (a wall farm's pieces turned to their places).
-pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, unit: u64, player: u64) {
+pub fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
     let farm_type = h.farm_type(player);
     let (farm_class, farm) = h.class_by_type(farm_type);
     let [center_x, center_y] = h.tile_coords(unit).map(i64::from);
@@ -1020,8 +1024,13 @@ pub mod game {
         }
     }
 
-    pub fn replant(unit: u64, player: u64) {
-        replant_farm(&mut Game::default(), unit, player);
+    impl FarmHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn farm_owner(&mut self, player: u64, class: u64) -> Option<u32> {
+            crate::units::uc_host_fwd::farm_owner(self.records.owner, player, class)
+        }
+    }
+    pub fn replant(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, player: u64) {
+        replant_farm(&mut Game::for_owner(owner), unit, player);
     }
 }
 

@@ -205,11 +205,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
         }
         CheatAction::AddResource(resource, amount) => {
             // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_add_resource(
-                pl as *mut std::ffi::c_void,
-                resource as i32,
-                amount as i32,
-            );
+            ee_sim::units::player_kind::add_resource(owner, pl as u64, resource as i32, amount as i32);
         }
         CheatAction::ClearResource(resource) => {
             // SAFETY: the player's record

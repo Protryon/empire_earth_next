@@ -12,7 +12,6 @@ use crate::units::uck_kinds::game::update_effects;
 use super::unit_queries::UnitQueries;
 use super::update::{MiningTick, UpdateSteps};
 use super::update_views::UnitStore;
-use crate::units::cu_fwd_view::p;
 
 use crate::units::ucp_people::game as people;
 
@@ -408,10 +407,10 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         self.note(55, i64::from(resource), i64::from(amount));
-        let owner = p(self.owner.inspect(|w| {
+        let player = self.owner.inspect(|w| {
             crate::units::rec::player_handle_in(w, self.queries.resolve(w).unit().and_then(|u| u.rts.mPlayer))
-        }));
-        crate::units::player_kind::ee_units_player_add_resource(owner, resource, amount);
+        });
+        crate::units::player_kind::add_resource(self.owner, player, resource, amount);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
         UnitStore::Gate(fraction).commit_update(self.owner, self.queries.unit, 58, i64::from(fraction.to_bits()));

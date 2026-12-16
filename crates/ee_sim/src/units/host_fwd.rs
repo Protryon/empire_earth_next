@@ -240,16 +240,16 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 }
 
 /// Charge the player for the class technology (shared by the UB and world statements).
-pub(super) fn pay_class(player: u64, class: u64) {
+pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
     let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| {
         crate::units::rec::ClassRef::Handle(class).resolve(t.world).map_or(0, |c| i64::from(c.fields.mTechnology))
     });
-    pay_class_tech(player, tech_id);
+    pay_class_tech(owner, player, tech_id);
 }
 
-pub(super) fn pay_class_tech(player: u64, tech_id: i64) {
+pub(super) fn pay_class_tech(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech_id: i64) {
     let node = tech_node_ptr(player, tech_id);
-    crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
+    crate::units::player_kind::pay(owner, player, node, 0x20, 1.);
 }
 
 /// Resolve the unit's tile and the observer under the same borrow.
@@ -583,38 +583,45 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
     })
 }
 
-pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-    let (player, res_type, stream) =
-        super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
-            let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
-            (
-                player,
-                target.unit().map_or(0, |u| u.unit.mResourceType),
-                target.world.shared.recording.utilities.existing(),
-            )
-        });
+pub(super) fn deposit_resource(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    container: u64,
+    carrier: u64,
+    amount: i32,
+    carried: i32,
+    near: bool,
+    bonus: f32,
+) {
+    let (player, res_type, stream) = owner.inspect(|world| {
+        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+        let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
+        (player, target.unit().map_or(0, |u| u.unit.mResourceType), target.world.shared.recording.utilities.existing())
+    });
     super::uu_note::event(stream, [amount, i32::from(near), 3]);
-    crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, amount);
-    let traced = crate::units::player::with_player(player, |pl| {
-        (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session()))
-            .then(|| (pl.raw_id(), pl.ai_session().clone()))
-    })
-    .flatten();
+    crate::units::player_kind::add_resource(owner, player, res_type as i32, amount);
+    let traced = owner
+        .inspect(|world| {
+            crate::units::player::with_player_in(world, player, |pl| {
+                (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session()))
+                    .then(|| (pl.raw_id(), pl.ai_session().clone()))
+            })
+        })
+        .flatten();
     if let Some((pid, session)) = traced {
         if session.switches().experiment(u64::from(pid), "deposits") {
-            let (b_id, b_cls, a_id, now) =
-                super::unit_queries::UnitQueries { unit: carrier, class: 0 }.inspect_target(|target| {
-                    let unit = target.unit();
-                    let class = unit.and_then(|u| target.world.class(u.unit.mUnitClass?));
-                    let store = crate::units::rec::unit_in(target.world, container);
-                    let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
-                    (
-                        unit.map_or(0, |u| u.rts.mUnitID),
-                        class.map_or(0, |c| c.fields.mUnitType),
-                        store.map_or(0, |u| u.rts.mUnitID),
-                        now,
-                    )
-                });
+            let (b_id, b_cls, a_id, now) = owner.inspect(|world| {
+                let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
+                let unit = target.unit();
+                let class = unit.and_then(|u| target.world.class(u.unit.mUnitClass?));
+                let store = crate::units::rec::unit_in(target.world, container);
+                let now = target.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
+                (
+                    unit.map_or(0, |u| u.rts.mUnitID),
+                    class.map_or(0, |c| c.fields.mUnitType),
+                    store.map_or(0, |u| u.rts.mUnitID),
+                    now,
+                )
+            });
             let msg = format!(
                 "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
                 b_id,

@@ -43,16 +43,16 @@ impl World {
 }
 
 impl PlayerHost for World {
-    fn population_limit(&mut self) -> i32 {
+    fn population_limit(&mut self, _: &dyn crate::world::game_hooks::GameWorld) -> i32 {
         self.limit
     }
     fn extra_population(&mut self, _: i64) -> i32 {
         self.extra
     }
-    fn hero_count(&mut self, _: bool, _: bool) -> i32 {
+    fn hero_count(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: bool, _: bool) -> i32 {
         self.heroes
     }
-    fn can_afford(&mut self, _: u64, _: i32, _: i32) -> bool {
+    fn can_afford(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: u64, _: i32, _: i32) -> bool {
         self.log.push("can afford".into());
         true
     }
@@ -91,7 +91,7 @@ impl PlayerHost for World {
     fn queued_cost(&mut self, t: u32, i: i32) -> i32 {
         self.upgrade(t.into()).map_or(0, |u| u.2[i as usize])
     }
-    fn pay_upgrade(&mut self, t: u32, i: i32) {
+    fn pay_upgrade(&mut self, _: &dyn crate::world::game_hooks::GameWorld, t: u32, i: i32) {
         self.log.push(format!("pay improvement {t} {i}"));
     }
     fn improvement_time(&mut self, _: u32, second: bool) -> i32 {
@@ -151,7 +151,7 @@ impl PlayerHost for World {
         }
         self.log.push(format!("take {resource} {amount}"));
     }
-    fn add(&mut self, resource: i32, amount: i32) {
+    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
         self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
         self.log.push(format!("add {resource} {amount}"));
     }
@@ -276,6 +276,7 @@ fn pay_takes_every_resource_or_nothing_past_a_short_one_and_metallurgy_covers_go
 
 #[test]
 fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut n = node(1003, [0; 7]);
     n.1 = true;
     n.2 = 40;
@@ -291,33 +292,33 @@ fn can_produce_checks_population_teleporter_heroes_cost_and_a_producer() {
     r.w.saved.borrow_mut().mPopulationCount = 9;
     // 2 + 9 > 0 + 10, and 9 == 10 - 1 but 11 > 10: over the limit
     let mut reason = None;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut reason)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut reason)));
     assert_eq!(reason.take(), Some(Rejection::Population));
     r.w.extra = 1;
     // the hero limit (1 hero of 1)
     r.w.log.clear();
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut reason)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut reason)));
     assert_eq!(reason.take(), Some(Rejection::HeroLimit));
     // no wonder mode: no hero test; the cost asked through the virtual CanAfford
     r.w.log.clear();
-    assert!(r.p(|p| p.can_produce(1003, 0, 1, true, 0, &mut reason)));
+    assert!(r.p(|p| p.can_produce(&owner, (1003, 0, 1), true, 0, &mut reason)));
     assert_eq!(r.w.log, ["can afford"]);
     // a scenario game ignores the hero limit
     r.w.scenario = true;
-    assert!(r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
+    assert!(r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     r.w.scenario = false;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     // the teleporter: one
     r.w.classes[0].4 = true;
     r.fields.mNumTeleporters = 1;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     // an unavailable node or one without a unit class: no
     r.w.nodes[0].6 = false;
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
     r.w.nodes[0].6 = true;
     r.w.nodes[0].1 = false;
     r.w.nodes[0].8.clear();
-    assert!(!r.p(|p| p.can_produce(1003, 0, 1, false, 3, &mut None)));
+    assert!(!r.p(|p| p.can_produce(&owner, (1003, 0, 1), false, 3, &mut None)));
 }
 
 fn improving() -> Run {
@@ -367,20 +368,21 @@ fn the_level_counts_the_queue_and_can_buy_counts_its_points_and_cost() {
 fn queue_pays_unless_paid_and_remove_refunds_and_stops_the_running_one() {
     let mut r = improving();
     r.caps([0, 0, 1000, 0, 0, 0, 0]);
-    r.p(|p| p.queue_improvement(40, 3, false, false));
-    r.p(|p| p.queue_improvement(40, 4, true, true));
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    r.p(|p| p.queue_improvement(40, 3, false, Some(&owner)));
+    r.p(|p| p.queue_improvement(40, 4, true, None));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("pay improvement")).count(), 1);
     r.fields.mQueued.map.get_mut(&40).unwrap().0 = 5.0;
     // not the running one: 4 is running, so 4 is not found past it
-    r.p(|p| p.remove_queued(40, 4, true));
+    r.p(|p| p.remove_queued(&owner, 40, 4, true));
     assert_eq!(r.fields.mQueued.map[&40].1, vec![4, 3]);
     r.w.log.clear();
-    r.p(|p| p.remove_queued(40, 4, false));
+    r.p(|p| p.remove_queued(&owner, 40, 4, false));
     assert_eq!(r.fields.mQueued.map[&40], (0.0, vec![3]));
     // the refund at the level after the removal: improvement 4's is 0 (none queued now), so nothing
     assert_eq!(r.w.log.iter().filter(|l| l.starts_with("add 2")).collect::<Vec<_>>(), ["add 2 0"]);
-    r.p(|p| p.remove_queued(40, 3, false));
+    r.p(|p| p.remove_queued(&owner, 40, 3, false));
     assert!(r.fields.mQueued.map.is_empty());
 }
 
@@ -425,7 +427,14 @@ fn pay_and_refund_improvement_at_the_queued_level() {
     r.caps([0, 0, 60, 0, 0, 0, 0]);
     r.p(|p| p.pay_improvement(40, 3));
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 10);
-    r.p(|p| p.refund_improvement(40, 3, 0.5));
+    r.p(|p| {
+        p.refund_improvement(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            40,
+            3,
+            0.5,
+        )
+    });
     assert_eq!(r.w.saved.borrow().mResourceCaps[2], 35);
 }
 

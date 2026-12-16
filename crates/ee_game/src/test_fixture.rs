@@ -394,7 +394,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
         }
         O::PlayerAddPendingUnits => {
             if p != 0 {
-                gc::h(gc::O::PlAddPendingUnits, p, &[0, 1]);
+                ee_sim::units::player_units::add_pending_units(crate::sim_world::cell(), p as u64, false, true);
             }
             0
         }

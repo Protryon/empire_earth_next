@@ -258,9 +258,15 @@ pub(crate) fn player_refs(player: P) -> Option<ee_sim::units::player::EeUnitsPla
     }
 }
 /// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
-pub(crate) fn refund_technology(pl: P, technology: P, unit_type: i32, fraction: f32) {
+pub(crate) fn refund_technology(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    technology: P,
+    unit_type: i32,
+    fraction: f32,
+) {
     if let Some(refs) = player_refs(pl) {
-        refs.economy(|e| e.refund(technology as u64, unit_type, fraction));
+        refs.economy(|e| e.refund(owner, technology as u64, unit_type, fraction));
     }
 }
 

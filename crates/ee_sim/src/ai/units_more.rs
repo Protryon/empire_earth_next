@@ -504,7 +504,9 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.set_field(-2, c"producers");
         set_bool(l, c"plain_producer", plain);
         push_cost(l, &g, node, if class >= 0 { class } else { TYPE_CITIZEN });
-        let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, None);
+        let produce = |afford| {
+            crate::cp::player_game::can_produce_in(g.world_owner(), me_ptr.0, (did, first, 1), afford, 3, None)
+        };
         set_bool(l, c"producible", produce(false));
         set_bool(l, c"affordable", produce(true));
         set_bool(l, c"citizen_upgrade", citizen_upgrade);
