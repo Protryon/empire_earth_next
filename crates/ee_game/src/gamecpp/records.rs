@@ -591,6 +591,7 @@ pub(crate) fn try_with_unit_class_in<R>(
 
 /// Read the class while its unit and class table are borrowed together.
 /// Finish the read before calling back into the game or simulation.
+#[cfg(not(test))]
 pub(crate) fn try_with_unit_class<R>(u: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
     try_with_unit_class_in(crate::sim_world::cell(), u, read)
 }

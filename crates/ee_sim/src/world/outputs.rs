@@ -67,6 +67,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wonder_announcement_survives_builder_and_player_removal() {
+        use crate::ids::{ClassId, PlayerId};
+        use crate::world::{Player, Unit, UnitClass};
+
+        let mut world = crate::World::new();
+        let id = PlayerId::new(1).unwrap();
+        let mut player = Box::<Player>::default();
+        player.names.mName = crate::wide_text::WideText::new();
+        player.names.mName.assign_bytes(b"builder");
+        world.set_player(id, player);
+        let class_id = ClassId::new(8);
+        let mut class = UnitClass::new();
+        class.fields.mNameStringID = 42;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut actor = Unit::new(true);
+        actor.rts.mPlayer = Some(id);
+        let (key, builder) = world.units_mut().insert(Box::new(actor), true);
+        let mut wonder = Unit::new(true);
+        wonder.unit.mUnitClass = Some(class_id);
+        let (_, building) = world.units_mut().insert(Box::new(wonder), true);
+
+        world.announce_wonder(builder, building);
+        world.units_mut().remove(key);
+        world.take_player(id);
+        world.announce_wonder(builder, building);
+        world.refresh_group();
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::WonderStarted { player: b"builder".to_vec(), name_id: 42 }, Output::RefreshGroup]
+        );
+    }
+
+    #[test]
     fn outputs_are_ordered_and_isolated_and_do_not_cross_reset() {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
