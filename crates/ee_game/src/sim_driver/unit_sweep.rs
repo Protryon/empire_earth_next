@@ -125,7 +125,7 @@ impl UnitSweep {
     pub(super) fn run(&mut self, owner: &dyn GameWorld, world: Option<WorldView<'_>>) {
         let call = i64::from(self.calls);
         self.calls += 1;
-        let (made, failed) = self.sweep(&mut UnitSweepHost(owner), call, owner, world);
+        let (made, failed) = self.sweep(&mut UnitSweepHost(owner), call & 1 != 0, owner, world);
         eprintln!("EE-UNIT-SWEEP {call} made {made} failed {failed}");
     }
 
@@ -133,7 +133,7 @@ impl UnitSweep {
     fn sweep(
         &mut self,
         h: &mut UnitSweepHost<'_>,
-        call: i64,
+        odd_sweep: bool,
         owner: &dyn GameWorld,
         world: Option<WorldView<'_>>,
     ) -> (i64, i64) {
@@ -175,7 +175,7 @@ impl UnitSweep {
                 let step = owner.inspect(|w| {
                     let cursor = scan.get_or_insert_with(|| {
                         let end = *class_count.get_or_insert_with(|| w.class_count());
-                        Orders::start(w, (p + call as usize) & 1, end, &producers[q], town)
+                        Orders::start(w, (p + usize::from(odd_sweep)) & 1, end, &producers[q], town)
                     });
                     cursor.next(w, player, anchors[p], &producers[p], pending.take(), &mut failed)
                 });
