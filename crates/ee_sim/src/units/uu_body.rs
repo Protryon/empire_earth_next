@@ -573,7 +573,6 @@ pub trait UbHost {
     fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64>;
     fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32>;
     fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32>;
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
 }
 
 /// `UMCeil`: the nearest integer, one higher when that is below `value`
@@ -994,6 +993,7 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
 }
 
 trait TileHost {
+    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
     fn utility_input(&self, unit: u64) -> UtilityInput;
     fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
@@ -1233,7 +1233,7 @@ pub mod game {
         pub(in crate::units) fn new(commands: ()) -> Self {
             Self { owner: None, commands, lifecycle: crate::units::eu_more::Game }
         }
-        fn for_optional_owner(owner: Option<&'a dyn GameWorld>) -> Self {
+        pub(crate) fn for_optional_owner(owner: Option<&'a dyn GameWorld>) -> Self {
             Self { owner, commands: (), lifecycle: crate::units::eu_more::Game }
         }
     }
@@ -1339,6 +1339,9 @@ pub mod game {
     }
 
     impl TileHost for crate::units::eu_more::OwnedGame<'_> {
+        fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
+            crate::units::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location.m).unwrap_or_default()
+        }
         fn utility_input(&self, unit: u64) -> UtilityInput {
             self.owner.inspect(|w| UtilityInput {
                 session: crate::units::uu_note::Session::from_world(w),
@@ -1773,13 +1776,10 @@ pub mod game {
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
-            !uck_dispatch::game::part_left_out(self.unit_class(part).handle, part)
-                && !cu_small::is_target_ignored(
-                    &mut cu_body::game::Game { owner: self.world_owner() },
-                    unit,
-                    part,
-                    false,
-                )
+            let class = self.unit_class(part).handle;
+            let mut game = cu_body::game::Game { owner: self.world_owner() };
+            !uck_dispatch::game::part_left_out(cu_body::CuHost::world_owner(&game), class, part)
+                && !cu_small::is_target_ignored(&mut game, unit, part, false)
         }
         fn attack_goal(&self, unit: u64) -> u64 {
             use crate::units::{goal_obj, player_units::UnitQuery};
@@ -1963,10 +1963,6 @@ pub mod game {
                 let hp = u.unit.mHitPoints;
                 (class.map_or(0, |c| c.fields.mUnitType) == unit_type && hp > 0 && !foundation).then_some(hp)
             })
-        }
-
-        fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-            crate::units::host_fwd::unit_transform(unit)
         }
     }
 

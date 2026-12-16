@@ -1082,7 +1082,7 @@ pub mod game {
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
             use crate::units::host_fwd::{add_event, NO_SOURCE};
-            add_event(Some(self.owner), player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
+            add_event(self.owner, player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             let complex = self.by_id(unit);

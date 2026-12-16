@@ -932,7 +932,7 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
 /// placed there (short of it by the stray distance).
-pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
+pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
     if h.current_goal(unit) == 0 {
         h.edit_unit(unit, UnitEdit::PhysicsAction(0));
         h.drop_unit_path(unit);

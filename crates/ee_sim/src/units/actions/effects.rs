@@ -256,7 +256,10 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::uc_create::move_to_tile_centre(&mut crate::units::uc_body::game::Game::default(), unit);
+            crate::units::uc_create::move_to_tile_centre(
+                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+                unit,
+            );
         }
     }
     pub(super) fn flee(&mut self) {

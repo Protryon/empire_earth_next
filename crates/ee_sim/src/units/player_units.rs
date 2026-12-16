@@ -1044,7 +1044,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         use super::player::PlayerBacking;
         let removed = match &self.backing {
             PlayerBacking::World(player) => {
-                session.update(|world| TakePopulation { player: *player, unit: x }.apply_in(world))
+                owner.update(|world| TakePopulation { player: *player, unit: x }.apply_in(world))
             }
             #[cfg(test)]
             PlayerBacking::Test { .. } => {

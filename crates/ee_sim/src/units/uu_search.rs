@@ -608,7 +608,7 @@ pub mod game {
         }
         fn part_left_out(&mut self, t: u64, complex: u64) -> bool {
             let class = self.world_owner().inspect(|w| rec::unit_class_handle_in(w, t));
-            uck_dispatch::game::part_left_out(class, complex)
+            uck_dispatch::game::part_left_out(self.world_owner(), class, complex)
         }
         fn priest(&mut self, class: u64) -> bool {
             uc_is::is_priest(class)

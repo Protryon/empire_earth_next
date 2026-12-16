@@ -288,7 +288,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn refresh_sound(&mut self) {
         self.note(30, 0, 0);
         crate::units::uc_body::refresh_sound(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
             self.queries.unit,
         );
@@ -304,7 +304,7 @@ impl UpdateSteps for LiveUpdate<'_> {
             (model, class)
         });
         if model.assets.graphics.turret_count(model.handle) != 0 {
-            turn_turrets(&mut crate::units::uc_body::game::Game::default(), class, self.queries.unit);
+            turn_turrets(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, self.queries.unit);
         }
     }
 
@@ -315,11 +315,11 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn wheels(&mut self) {
         self.note(23, 0, 0);
-        update_wheels(&mut crate::units::uc_body::game::Game::default(), self.queries.unit);
+        update_wheels(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit);
     }
     fn orbitals(&mut self) {
         self.note(24, 0, 0);
-        update_orbitals(&mut crate::units::uc_body::game::Game::default(), self.queries.unit);
+        update_orbitals(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit);
     }
     fn effects(&mut self) {
         self.note(25, 0, 0);
@@ -348,7 +348,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn animate(&mut self) -> u32 {
         self.note(29, 0, 0);
-        animate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit)
+        animate(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.class, self.queries.unit)
     }
     fn fanaticism_color(&mut self) {
         self.note(32, 0, 0);
@@ -358,7 +358,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         // The trace sign-extends the step count but zero-extends the original frame.
         self.note(33, i64::from(steps as i32), i64::from(frame));
         fire_on_attack_frame(
-            &mut crate::units::uc_body::game::Game::default(),
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
             self.queries.unit,
             steps,
@@ -367,7 +367,11 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn regenerate(&mut self) {
         self.note(37, 0, 0);
-        regenerate(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit);
+        regenerate(
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+            self.queries.class,
+            self.queries.unit,
+        );
     }
     fn animal(&mut self) {
         self.note(39, 0, 0);
@@ -387,7 +391,11 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn resource_unit(&mut self) {
         self.note(40, 0, 0);
-        update_resource_unit(&mut crate::units::uc_body::game::Game::default(), self.queries.class, self.queries.unit);
+        update_resource_unit(
+            &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+            self.queries.class,
+            self.queries.unit,
+        );
     }
     fn next_flight_state(&mut self) -> u32 {
         self.note(49, 0, 0);

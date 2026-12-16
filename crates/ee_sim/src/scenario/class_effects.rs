@@ -260,7 +260,7 @@ mod live {
                 |node| {
                     arena.inspect(|w| UnitView::from_world_handle(w, node)?.next_in(w).map(|u| u.handle())).unwrap_or(0)
                 },
-                crate::units::unit_calls::game::sight_here,
+                |u, on| crate::units::unit_calls::game::sight_here_in(arena, u, on),
             )
         }
     }
@@ -288,7 +288,7 @@ mod live {
                 Some((class.map_or(0, |c| c.fields.mUnitType), u.fields.mIsInitialized))
             });
             if let Some(pending) = sight {
-                pending.restore(crate::units::unit_calls::game::sight_here);
+                pending.restore(|u, on| crate::units::unit_calls::game::sight_here_in(owner, u, on));
             }
             if change.attribute == ANIMAL_AI_ACTIVE_PLUS {
                 let (ty, active) = updated.unwrap_or_default();

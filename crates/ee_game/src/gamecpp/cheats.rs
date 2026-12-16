@@ -105,7 +105,7 @@ fn kill(pl: P, all: bool) {
 }
 
 /// `ResearchAll`: every improvement the player can still get, to the class's highest level; the queued ones dropped.
-fn research_all(pl: P) {
+fn research_all(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) {
     let mut next = 0;
     while let Some(slot) = ee_sim::units::player_upgrades::next_research_class(pl as u64, next) {
         next = slot.index + 1;
@@ -148,7 +148,7 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                 super::net::global().local_input(message, 0xff);
             }
         }
-        CheatAction::ResearchAll => research_all(pl),
+        CheatAction::ResearchAll => research_all(owner, pl),
         CheatAction::AdvanceEpoch(epoch) => {
             let tree = owner.inspect(|world| {
                 let tech = world.tech();

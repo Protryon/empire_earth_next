@@ -197,6 +197,10 @@ impl TargetSearchHost for Mock {
 }
 
 impl TileHost for Mock {
+    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
+        self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
+    }
+
     fn utility_input(&self, unit: u64) -> UtilityInput {
         UbHost::utility_input(self, unit)
     }
@@ -360,10 +364,6 @@ impl UbHost for Mock {
             .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
             .unwrap_or_default()
     }
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-        self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
-    }
-
     fn health(&self, unit: u64) -> Health {
         self.vitals.get(&unit).copied().unwrap_or_default()
     }

@@ -405,9 +405,10 @@ impl ResourceSearch {
         let mut tiles = Vec::new();
         self.append(&mut tiles);
         let mut units = Vec::new();
-        let (mut host, stream) = match owner {
-            Some(owner) => (WorkerHost::for_owner(owner, ()), units_on_in(owner, &tiles, &mut units)),
-            None => (WorkerHost::new(()), units_on(&tiles, &mut units)),
+        let mut host = WorkerHost::for_optional_owner(owner);
+        let stream = match owner {
+            Some(owner) => units_on_in(owner, &tiles, &mut units),
+            None => units_on(&tiles, &mut units),
         };
         // Draw once even when the list is empty.
         waiting_gatherer(&mut host, resource, units, stream.generate())

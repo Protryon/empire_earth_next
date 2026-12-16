@@ -312,7 +312,11 @@ pub trait WorldHost: QueryHost {
     fn retarget_nearby(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uu_body::find_new_target_near_old(&mut crate::units::uu_body::game::host(), unit, target);
+            crate::units::uu_body::find_new_target_near_old(
+                &mut crate::units::uu_body::game::Game::for_optional_owner(self.world_owner()),
+                unit,
+                target,
+            );
         }
         #[cfg(test)]
         {
