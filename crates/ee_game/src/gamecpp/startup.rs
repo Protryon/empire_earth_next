@@ -392,7 +392,7 @@ pub fn ee_gamecpp_startup_part1(
         ));
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
-        if !ee_gamecpp_startup_sounds(session.shared.sounds.clone()) {
+        if !ee_gamecpp_startup_sounds(cell) {
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
             let title = super::OwnedPtr::new(super::str_new(), super::str_free);
@@ -1036,7 +1036,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
 /// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
-pub fn ee_gamecpp_startup_sounds(sounds: std::sync::Arc<ee_sim::units::audio::Sounds>) -> bool {
+pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     if ee_audio::sound::mixerobj::ee_sound_initialize(0, super::globals::get!(gGameWindow) as usize) as i64 != KESE_OK {
         return false;
     }
@@ -1101,14 +1101,15 @@ pub fn ee_gamecpp_startup_sounds(sounds: std::sync::Arc<ee_sim::units::audio::So
     ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(sm, 0x31, 0);
     ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
     ee_audio::sound::managerobj::ee_sound_manager_set_latency(sm, 200);
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&sounds));
+    let voices = cell.voices.clone();
+    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
     verify(r == KESE_OK, 0x7c4);
     true
 }
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
-pub fn ee_gamecpp_startup_delete_sound_manager(sounds: &ee_sim::units::audio::Sounds) {
-    sounds.clear_voices();
+fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices) {
+    voices.clear();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
     ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
     ee_audio::sound::objects::ee_sound_pool_cleanup();

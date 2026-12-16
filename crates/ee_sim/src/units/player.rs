@@ -231,7 +231,7 @@ pub trait PlayerHost {
     fn play_slavery_sound(&mut self) {
         let sounds = self.live().read(PlayerSounds);
         let sound = sounds.handle(crate::game_ids::EESoundID::kSoundSlavery as u32);
-        sounds.play(sound, super::audio::Playback::Once([1., 0., 1.]));
+        sounds.play(self.live().owner, sound, super::audio::Playback::Once([1., 0., 1.]));
     }
     fn foundation(&mut self, unit: u64) -> bool {
         super::player_units::UnitQuery::Unit(unit)

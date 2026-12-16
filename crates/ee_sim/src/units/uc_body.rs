@@ -983,7 +983,7 @@ pub trait UcHost {
         panic!("unexpected death sound for {unit}")
     }
     fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
-        sound.play(crate::units::audio::Playback::Spatial(parameters));
+        sound.play(self.action_owner(), crate::units::audio::Playback::Spatial(parameters));
     }
     fn building_disabled(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mIsDisabled).unwrap_or(false)
@@ -1283,7 +1283,7 @@ pub trait UcHost {
                 let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
                 Some((audio, shared.clock.clone(), u.rts.mUnitID))
             })?;
-        if audio.voice()?.instance() == u32::MAX {
+        if audio.property(self.action_owner(), super::audio::VoiceProperty::Instance)? == u32::MAX {
             return None;
         }
         Some((clock.snapshot().map_or(0, |p| p.mNumTicksDone), id, audio))
@@ -1342,16 +1342,16 @@ pub trait UcHost {
         catalog.record(sound as usize).map_or(0, |r| r.snapshot().1)
     }
     fn playing_sample(&mut self, audio: &crate::units::audio::UnitAudio) -> u32 {
-        audio.voice().map_or(u32::MAX, |n| n.sample())
+        audio.property(self.action_owner(), super::audio::VoiceProperty::Sample).unwrap_or(u32::MAX)
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        if let Some(n) = self.unit_audio(unit).voice() {
-            n.parameters(params);
+        if let Some(id) = self.unit_audio(unit).current {
+            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Parameters(params));
         }
     }
     fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
-        if let Some(n) = audio.voice() {
-            n.stop(!n.looping());
+        if let Some(id) = audio.current {
+            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Stop { unless_looping: true });
         }
         #[cfg(not(test))]
         crate::units::cu_small::release_sound(
@@ -1365,14 +1365,14 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             // SetSound retains its own reference before we release the temporary one.
-            let id = catalog.referenced(sound as usize, params);
+            let id = catalog.referenced(self.action_owner(), sound as usize, params);
             crate::units::cu_small::set_sound(
                 &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
                 unit,
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
             if let Some(id) = id {
-                catalog.release(id);
+                super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Release);
             }
         }
         #[cfg(test)]

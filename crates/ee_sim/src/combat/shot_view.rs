@@ -246,7 +246,7 @@ impl Shot<'_> {
             [self.class, self.unit, sound],
             &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
         );
-        cue.play(Playback::Spatial(at));
+        cue.play(self.owner, Playback::Spatial(at));
     }
     pub(super) fn set_animation(&self, index: i32) {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);

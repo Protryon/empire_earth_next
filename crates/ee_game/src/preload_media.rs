@@ -14,7 +14,7 @@ use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
 use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 use ee_sim::ids::SoundInstanceHandle;
-use ee_sim::units::audio::{Sample, Voice};
+use ee_sim::units::audio::{Audio, SoundRecord, Sounds, VoiceAction, VoiceProperty};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::gobj_media::{self, GraphicMedia};
@@ -337,13 +337,13 @@ fn is_none32(value: i64) -> bool {
 /// table is unlocked, including across callbacks into the sound manager.
 pub(crate) struct Sound {
     filename: Box<[u8]>,
-    record: ee_sim::units::audio::SoundRecord,
+    record: Arc<SoundRecord>,
     usage: EeDataMediaUse,
 }
 
 impl Sound {
     fn new(filename: Box<[u8]>, fields: EeDataSoundFields) -> Self {
-        Self { filename, record: ee_sim::units::audio::SoundRecord::new(fields), usage: EeDataMediaUse::default() }
+        Self { filename, record: Arc::new(SoundRecord::new(fields)), usage: EeDataMediaUse::default() }
     }
 
     pub(crate) fn fields(&self) -> EeDataSoundFields {
@@ -410,8 +410,7 @@ impl SoundTable {
 
     fn publish(&self, sounds: &ee_sim::units::audio::Sounds) {
         sounds.replace(self.rows.iter().map(|row| {
-            let sample = Arc::downgrade(row);
-            let sample: std::sync::Weak<dyn Sample> = sample;
+            let sample = Arc::downgrade(&row.record);
             (Arc::as_ptr(row) as usize, sample)
         }));
     }
@@ -606,19 +605,14 @@ impl Sound {
     }
 }
 
-impl Sample for Sound {
-    fn snapshot(&self) -> (EeDataSoundFields, u32) {
-        self.record.snapshot()
+pub(crate) fn play_default(sound: usize) {
+    if let Some(row) = sound_obj(sound) {
+        let (fields, sample) = row.record.snapshot();
+        row.play(sample, [fields.mVolume, 0., 1.], false);
     }
-    fn load(&self) -> i32 {
-        self.load_with(load_sample)
-    }
-    fn unload(&self) {
-        self.unload_with(unload_sample)
-    }
-    fn one_shot(&self, params: [f32; 3]) {
-        self.play_once(params);
-    }
+}
+
+impl Sound {
     fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
         managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, looping);
     }
@@ -627,7 +621,7 @@ impl Sample for Sound {
         sample: u32,
         [volume, pan, pitch]: [f32; 3],
         looping: bool,
-    ) -> Option<(SoundInstanceHandle, Arc<dyn Voice>)> {
+    ) -> Option<(SoundInstanceHandle, Arc<Playing>)> {
         let node = managerobj::ee_sound_manager_play_node(sound_manager(), sample, volume, pan, pitch, looping);
         let id = SoundInstanceHandle::from_raw(node)?;
         Some((id, Arc::new(Playing(id))))
@@ -637,8 +631,8 @@ impl Sample for Sound {
 #[derive(Debug)]
 struct Playing(SoundInstanceHandle);
 
-impl Voice for Playing {
-    fn retain(&self) -> Arc<dyn Voice> {
+impl Playing {
+    fn retain(&self) -> Arc<Playing> {
         ee_audio::sound::objects::ee_sound_node_reference(self.0.raw());
         Arc::new(Self(self.0))
     }
@@ -662,6 +656,106 @@ impl Voice for Playing {
 impl Drop for Playing {
     fn drop(&mut self) {
         ee_audio::sound::objects::ee_sound_node_dereference(self.0.raw());
+    }
+}
+
+/// One native reference per entry. Never call the sound manager (including
+/// dropping a reference) under the map lock. Playback can reenter the game.
+struct VoicePool<T>(Mutex<BTreeMap<SoundInstanceHandle, Vec<Arc<T>>>>);
+
+impl<T> Default for VoicePool<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T> VoicePool<T> {
+    fn add(&self, id: SoundInstanceHandle, node: Arc<T>) {
+        self.0.lock().unwrap().entry(id).or_default().push(node);
+    }
+    fn get(&self, id: SoundInstanceHandle) -> Option<Arc<T>> {
+        self.0.lock().unwrap().get(&id)?.last().cloned()
+    }
+    fn release(&self, id: SoundInstanceHandle) {
+        let node = {
+            let mut map = self.0.lock().unwrap();
+            let Some(nodes) = map.get_mut(&id) else { return };
+            let node = nodes.pop();
+            if nodes.is_empty() {
+                map.remove(&id);
+            }
+            node
+        };
+        drop(node);
+    }
+    fn clear(&self) {
+        let old = std::mem::take(&mut *self.0.lock().unwrap());
+        drop(old);
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Voices(VoicePool<Playing>);
+
+impl Voices {
+    /// Drain before the native sound manager frees its node pool. Replacing
+    /// the sound table alone does not retire active voices.
+    pub(crate) fn clear(&self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn deliver(&self, catalog: &Sounds, request: Audio) {
+        let row = |handle| {
+            let record = catalog.record(handle)?;
+            sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record))
+        };
+        match request {
+            Audio::Media { handle, load, reply } => {
+                let Some(sound) = row(handle) else { return };
+                let result = if load {
+                    sound.load_with(load_sample)
+                } else {
+                    sound.unload_with(unload_sample);
+                    0
+                };
+                reply.set(result).expect("single media request");
+            }
+            Audio::OneShot { handle, params } => {
+                if let Some(sound) = row(handle) {
+                    sound.play_once(params);
+                }
+            }
+            Audio::Play { handle, sample, params, looping, reply } => {
+                let Some(sound) = row(handle) else { return };
+                if let Some(reply) = reply {
+                    let id = sound.referenced(sample, params, looping).map(|(id, node)| {
+                        self.0.add(id, node);
+                        id
+                    });
+                    reply.set(id).expect("single playback");
+                } else {
+                    sound.play(sample, params, looping);
+                }
+            }
+            Audio::Voice { id, action: VoiceAction::Release } => self.0.release(id),
+            Audio::Voice { id, action } => {
+                let Some(node) = self.0.get(id) else { return };
+                match action {
+                    VoiceAction::Retain => self.0.add(id, node.retain()),
+                    VoiceAction::Release => unreachable!(),
+                    VoiceAction::Stop { unless_looping } => node.stop(unless_looping && !node.looping()),
+                    VoiceAction::Parameters(params) => node.parameters(params),
+                    VoiceAction::Inspect(property, reply) => {
+                        let value = match property {
+                            VoiceProperty::Instance => node.instance(),
+                            VoiceProperty::Sample => node.sample(),
+                            VoiceProperty::Looping => u32::from(node.looping()),
+                        };
+                        reply.set(value).expect("single voice query");
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1097,10 +1191,30 @@ mod tests {
         assert_eq!(&*playing.filename, b"first.wav");
         assert!(playing.fields().mLooping);
         drop(playing);
+        assert!(weak.upgrade().is_none()); // a metadata reader does not pin the sample
         assert_eq!(pinned.snapshot().0.mVolume, 0.75);
         drop(pinned);
         assert!(weak.upgrade().is_none());
         assert!(sounds.record(key).is_none());
+    }
+
+    #[test]
+    fn voice_release_and_shutdown_drop_native_references_after_unlocking() {
+        struct Probe(std::sync::Weak<VoicePool<Probe>>);
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                assert!(self.0.upgrade().unwrap().0.try_lock().is_ok());
+            }
+        }
+        let pool = Arc::new(VoicePool::default());
+        let id = SoundInstanceHandle::from_raw(7).unwrap();
+        pool.add(id, Arc::new(Probe(Arc::downgrade(&pool))));
+        pool.add(id, Arc::new(Probe(Arc::downgrade(&pool))));
+        pool.release(id);
+        assert!(pool.get(id).is_some());
+        pool.clear();
+        assert!(pool.get(id).is_none());
+        pool.release(id);
     }
 
     #[test]

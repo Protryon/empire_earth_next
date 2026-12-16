@@ -484,7 +484,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
             .creation_sound
             .expect("live player");
         if cue.handle != 0 {
-            cue.play(Playback::DefaultVolume);
+            cue.play(self.0, Playback::DefaultVolume);
         }
     }
     fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
@@ -591,23 +591,24 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn dereference_sound(&mut self, unit: u64) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
-            audio.catalog.release(id);
+            audio::voice(self.world_owner(), id, audio::VoiceAction::Release);
         }
     }
     fn reference_sound(&mut self, unit: u64) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
-            audio.catalog.retain(id);
+            audio::voice(self.world_owner(), id, audio::VoiceAction::Retain);
         }
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        if let Some(node) = audio::PlaybackSource.live_in(self.world_owner(), unit).voice() {
-            node.stop(unless_looping && !node.looping());
+        if let Some(id) = audio::PlaybackSource.live_in(self.world_owner(), unit).current {
+            audio::voice(self.world_owner(), id, audio::VoiceAction::Stop { unless_looping });
         }
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        let node = audio.catalog.referenced(sound as usize, [parameters[0], parameters[1], parameters[2]]);
+        let node =
+            audio.catalog.referenced(self.world_owner(), sound as usize, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {

@@ -178,13 +178,10 @@ pub trait GoalSplitHost {
         self.raw(GoalOp::SoundParameters, unit, sound, &mut io);
         [io.f[0], io.f[1], io.f[2]]
     }
+    #[cfg(not(test))]
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>);
+    #[cfg(test)]
     fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
-        #[cfg(not(test))]
-        match params {
-            Some(at) => cue.one_shot(at),
-            None => cue.play(super::audio::Playback::DefaultVolume),
-        }
-        #[cfg(test)]
         match params {
             Some(at) => {
                 let mut io = EeUnitsGoalIo::default();
@@ -196,10 +193,10 @@ pub trait GoalSplitHost {
             }
         }
     }
+    #[cfg(not(test))]
+    fn clock(&mut self, cue: Cue);
+    #[cfg(test)]
     fn clock(&mut self, cue: Cue) {
-        #[cfg(not(test))]
-        cue.one_shot([1., 0., 1.]);
-        #[cfg(test)]
         op0(self, GoalOp::SoundPlayPlain, cue.handle, 0);
     }
 
@@ -523,6 +520,17 @@ pub(super) struct ScopedFfiSplit<'a> {
 }
 
 impl GoalSplitHost for ScopedFfiSplit<'_> {
+    #[cfg(not(test))]
+    fn clock(&mut self, cue: Cue) {
+        cue.one_shot(self.owner, [1., 0., 1.]);
+    }
+    #[cfg(not(test))]
+    fn play_cue(&mut self, cue: Cue, params: Option<[f32; 3]>) {
+        match params {
+            Some(at) => cue.one_shot(self.owner, at),
+            None => cue.play(self.owner, super::audio::Playback::DefaultVolume),
+        }
+    }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
         use super::cu_records::RecordQuery;

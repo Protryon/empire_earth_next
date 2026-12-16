@@ -212,7 +212,7 @@ fn sme_sound_path() -> Vec<u8> {
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
     fn play_creation_sound(sound: u64) {
-        crate::sim_world::shared().sounds.play(sound as usize, ee_sim::units::audio::Playback::DefaultVolume);
+        crate::preload_media::play_default(sound as usize);
     }
     fn scenario_sound(index: u32) -> usize {
         crate::preload_media::sound_get(index) as usize

@@ -270,7 +270,7 @@ impl ActionReads<'_> {
         {
             use crate::units::cu_records::RecordQuery;
             let cue = self.host.inspect_target(|t| audio::UnitCue::Death.resolve(t.world, self.host.unit));
-            cue.play(Playback::Spatial(self.sound_parameters(cue.handle)));
+            cue.play(self.owner, Playback::Spatial(self.sound_parameters(cue.handle)));
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -328,7 +328,7 @@ impl ActionReads<'_> {
             let catalog = self.host.inspect_link(|world, _| world.shared.sounds.clone());
             let sound = catalog.handle(crate::game_ids::EESoundID::kSoundGate as u32);
             if sound != 0 {
-                catalog.one_shot(sound, self.sound_parameters(sound as u64));
+                catalog.one_shot(self.owner, sound, self.sound_parameters(sound as u64));
             }
         }
     }
