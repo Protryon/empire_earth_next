@@ -248,6 +248,9 @@ fn group_route_plans_against_old_order_and_resumes_at_callback_replacement() {
     unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![first.to_raw()], ..Default::default() }));
     let (key, handle) = world.units_mut().insert(unit, false);
     let points = [[0.; 3], [1.; 3], [2.; 3], [3.; 3]];
+    let mut delivery = GroupDelivery::Start(&points);
+    assert!(matches!(delivery.apply(&mut world, handle), Delivery::Goal { keep_attack: false, .. }));
+    assert_eq!(delivery.apply(&mut world, handle), Delivery::Move);
     let route = GroupPath { map: None, path: &points }.apply(&mut world, handle).unwrap();
     assert_eq!(route.original, Some(first.to_raw()));
     assert!(!route.keep_attack);
@@ -284,4 +287,53 @@ fn snapping_rechecks_the_current_goal_after_the_location_callback() {
     let at = [4.5, 2.5, 1.];
     assert!(UnitStep::new(&mut world, handle, false).finish_snap(at, true).is_none());
     assert_eq!(world.units().get(id).unwrap().waypoints.as_deref().unwrap().back().unwrap().location, at);
+}
+
+#[test]
+fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileX = 3;
+    unit.rts.mTileY = 2;
+    unit.waypoints = Some(Box::default());
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
+    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_route(&mut path, false), Adjustment::Appended);
+    let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
+    assert_eq!(list.locations(), vec![path[1], path[0]]);
+}
+
+#[test]
+fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
+    use crate::units::dop_records::RecordUpdate;
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+    world.goals_mut().set_kind_state(
+        original.to_raw(),
+        GoalKind::Location(EeUnitsLocationGoal { forced_move: true, ..Default::default() }),
+    );
+    let replacement = world.goals_mut().alloc(GOAL_LOCATION, true, 0);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mGoalState = Some(original);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut delivery = GroupDelivery::Following {
+        route: Route { original: Some(original.to_raw()), keep_attack: false, points: vec![[1.; 3], [2.; 3]] },
+        replaced: true,
+    };
+    for (point, flag) in [(2., false), (1., true)] {
+        let Delivery::Goal { goal, keep_attack: false } = delivery.apply(&mut world, handle) else { panic!() };
+        assert_eq!(world.goals().get_raw(goal).unwrap().b1c, flag);
+        let Some(GoalKind::Location(move_to)) = world.goals().kind_state(goal) else { panic!() };
+        assert_eq!(move_to.location, [point; 3]);
+        assert!(move_to.auto_waypoint);
+        assert_eq!(move_to.forced_move, !flag);
+        if !flag {
+            world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(replacement);
+            world.goals_mut().remove(original);
+        }
+    }
 }

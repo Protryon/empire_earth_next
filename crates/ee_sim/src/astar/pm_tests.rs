@@ -810,7 +810,8 @@ impl crate::astar::pm_host::PathUnits for Fake {
         if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
             return None;
         }
-        Some(TileRequest { to, kind: 1, record_history: true })
+        let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit) };
+        Some(TileRequest { to, kind: 1, history: Some((id, self.time as u32)) })
     }
     fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
         self.calls += 1;

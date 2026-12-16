@@ -153,42 +153,44 @@ mod game {
     use crate::units::waypoints as wp;
     use crate::world::game_hooks::GameWorld;
 
-    /// Sub sector `id`'s location (`GetPathSubSector(id)->GetLocation()`).
-    fn sub_location(owner: &dyn GameWorld, id: i32) -> (i32, i32) {
-        owner.inspect(|world| {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(world);
-            let r = manager.record().expect("the continent manager");
-            sub_location_in(world, r, id)
-        })
-    }
-
-    /// Apply location goals before a pending attack or replace the unit's goal.
+    /// The first edit marks the request and allocates the first goal.
+    /// A goal callback may replace the sector table or current command,
+    /// so look up each remaining point when allocating its goal.
     pub fn request_unit_paths(owner: &dyn GameWorld, unit: u64, path: &[i32]) {
-        let Some(UnitPath { attack, forced }) = owner.update(|world| prepare_unit_path(world, unit)) else {
-            return;
-        };
-        if path.len() > 1 {
-            let mut set = false;
-            for &id in &path[..unit_goal_count(path.len())] {
-                let tile = sub_location(owner, id);
-                let g = wp::new_auto_waypoint(
-                    owner,
+        let mut command = None;
+        let mut ids = path[..unit_goal_count(path.len())].iter();
+        loop {
+            let next = owner.update(|world| {
+                if command.is_none() {
+                    command = prepare_unit_path(world, unit);
+                }
+                let UnitPath { attack, forced } = *command.as_ref()?;
+                let Some(&id) = ids.next() else {
+                    if path.len() > 1 {
+                        goals::refresh_both_in(world, unit);
+                    }
+                    return None;
+                };
+                let manager = crate::astar::world_view::RegisteredManager::in_world(world);
+                let tile = sub_location_in(world, manager.record().expect("the continent manager"), id);
+                let goal = wp::auto_waypoint_in(
+                    world,
                     unit,
                     wp::WaypointSource::Individual { forced },
                     [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
                 );
-                if !attack {
-                    goals::unit_set_goal_in(owner, unit, goals::QueueEntry { index: 0, goal: g }, true);
-                    set = true;
-                } else {
-                    goals::add_goal_in(owner, unit, goals::QueueEntry { index: 0, goal: g }, 1);
-                    goals::refresh_both_for(owner, unit);
-                }
+                Some((goals::QueueEntry { index: 0, goal }, attack))
+            });
+            let Some((entry, attack)) = next else { break };
+            if attack {
+                goals::add_goal_in(owner, unit, entry, 1);
+                goals::refresh_both_for(owner, unit);
+            } else {
+                goals::unit_set_goal_in(owner, unit, entry, true);
             }
-            goals::refresh_both_for(owner, unit);
-            if set {
-                wp::prepare_to_move_in(owner, unit);
-            }
+        }
+        if unit_goal_count(path.len()) != 0 && command.is_some_and(|c| !c.attack) {
+            wp::prepare_to_move_in(owner, unit);
         }
     }
 
