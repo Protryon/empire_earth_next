@@ -259,10 +259,6 @@ pub(crate) enum UnitQuery {
     WorldId(u32),
     /// Require the bucket entry itself to be complex without following its mComplexUnit link.
     WorldComplex(u32),
-    Next {
-        player: u64,
-        previous: u64,
-    },
     Pending {
         player: u64,
         index: usize,
@@ -285,7 +281,6 @@ impl UnitQuery {
                 let kind = units.get_by_handle(handle)?.rts.mObjectKind.mValue;
                 (super::kinds::object_kinds_of(kind) & super::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0).then_some(handle)
             }
-            Self::Next { player, previous } => next_unit_in(world, player, previous),
             Self::Pending { player, index } => pending_at(world.player_by_handle(player)?, index),
             Self::Previous(handle) => Some(units.handle_of_opt(units.get_by_handle(handle)?.rts.mPrevious)),
             Self::ById { player, id } => {

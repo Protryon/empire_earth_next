@@ -9,7 +9,7 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
 use ts::OwnedGame;
 
-pub(super) struct PreparedSight {
+pub(crate) struct PreparedSight {
     source: EeUnitsSightUnit,
     publication: crate::world::view::WorldPublication,
 }
@@ -20,7 +20,7 @@ impl PreparedSight {
         Self::from_view(world, view)
     }
 
-    pub(super) fn complex(world: &crate::World, unit: u64, at: Option<(u32, u32)>) -> Option<(Self, [u32; 2])> {
+    pub(crate) fn complex(world: &crate::World, unit: u64, at: Option<(u32, u32)>) -> Option<(Self, [u32; 2])> {
         let view = crate::world::UnitView::from_world_handle(world, unit)?;
         let fields = view.rts_fields();
         if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -78,7 +78,7 @@ impl PreparedSight {
             publication,
         }
     }
-    pub(super) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
+    pub(crate) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
         let token = self.publication.read_for(owner);
         sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
     }

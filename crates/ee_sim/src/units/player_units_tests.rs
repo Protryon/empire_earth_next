@@ -763,8 +763,7 @@ fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
     let player = w.register_unplaced_player(player);
-    let next_unit_info_in =
-        |w: &crate::World, player, previous| unit_record(w, UnitQuery::Next { player, previous }.resolve(w)?);
+    let next_unit_info_in = |w: &crate::World, player, previous| unit_record(w, next_unit_in(w, player, previous)?);
     let (taken, unit) = next_unit_info_in(&w, player, 0).unwrap();
     assert_eq!((taken, unit.hit_points), (head, 2));
     w.units_mut().get_mut(first).unwrap().rts.mNext = Some(replacement);
