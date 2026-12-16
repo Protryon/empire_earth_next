@@ -461,9 +461,11 @@ mod tests {
         world.set_player(pid, player);
         let p = world.player_handle(pid);
         let mut resource = Box::new(crate::world::Unit::new(false));
+        resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         resource.unit.mUnitClass = Some(id);
         let (key, r) = world.units_mut().insert(resource, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(pid);
         worker.complex.mGatheredResource = Some(key);
         let (_, h) = world.units_mut().insert(worker, true);
