@@ -187,6 +187,81 @@ fn initialize_created(w: &mut crate::World, unit: u64) -> Option<Aircraft> {
     Some(Aircraft { size, transform: views::unit_transform(w, unit), handle })
 }
 
+#[derive(Clone, Copy)]
+enum Creation {
+    New,
+    Completed,
+    Oriented,
+}
+
+enum Preparation {
+    FinishBuilding(u64),
+    Orient(Aircraft),
+}
+
+/// Initialize uninterrupted units in one borrow. Building completion and
+/// transformation can run other effects, so re-resolve the unit after each.
+fn prepare_created(world: &mut crate::World, unit: u64, stage: Creation) -> Option<Preparation> {
+    use super::world_views as views;
+    match stage {
+        Creation::New => {
+            let uid = views::unit_id_in(world, unit)?;
+            if world.units().get(uid)?.rts.mTileNode.is_some() {
+                let complex = views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle);
+                return Some(Preparation::FinishBuilding(complex));
+            }
+        }
+        Creation::Completed => {}
+        Creation::Oriented => {
+            set_initial_power(world, unit);
+            return None;
+        }
+    }
+    initialize_created(world, unit).map(Preparation::Orient)
+}
+
+#[derive(Default)]
+struct CreatedUnit {
+    id: u32,
+    sound: usize,
+    owner: Option<u32>,
+}
+
+struct PendingChange {
+    change: super::effect_types::AttributeChange,
+    maximum: u32,
+    random: bool,
+}
+
+/// Resolve the unit and creation sound immediately unless an attribute
+/// change is pending. That change can remove the unit.
+fn placed_unit(
+    world: &crate::World,
+    unit: u64,
+    object: Option<crate::ids::ScenarioElementId>,
+) -> Result<CreatedUnit, PendingChange> {
+    if let Some(o) = object
+        .and_then(|id| world.scenario().element(id)?.as_object())
+        .map(|o| &o.mFields)
+        .filter(|o| o.mHasAttributeCheck != 0)
+    {
+        return Err(PendingChange {
+            change: super::effect_types::AttributeChange {
+                attribute: o.mAttribute,
+                percent: o.mIsAttributePercent,
+                amount: o.mAttributeMin as i32,
+                mode: super::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
+            },
+            maximum: o.mAttributeMax,
+            random: o.mHasAttributeCheck == 2,
+        });
+    }
+    let Some(u) = world.units().get_by_handle(unit) else { return Ok(CreatedUnit::default()) };
+    let sound = u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
+    let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
+    Ok(CreatedUnit { id: u.rts.mUnitID, sound, owner })
+}
+
 struct AreaPlacement {
     object: crate::ids::ScenarioElementId,
     area: u32,
@@ -517,23 +592,24 @@ mod live {
             ) as u64
         };
         let scene = host.scene;
-        let initial = scene.owner().inspect(|world| {
-            let uid = views::unit_id_in(world, unit)?;
-            world.units().get(uid)?.rts.mTileNode?;
-            Some(views::complex_of_id_in(world, uid).map_or(0, |(handle, _)| handle))
-        });
-        if let Some(complex) = initial {
-            finish_building(scene.owner(), complex);
-        }
-        if let Some(Aircraft { size, transform, handle }) = scene.owner().update(|w| initialize_created(w, unit)) {
-            let s = &mut run.state;
-            let heading = heading_to_center(size, s.mCreateLocation);
-            if let Some(t) = transform {
-                s.mCreateTransform = t;
-            }
-            s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
-            units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
-            scene.owner().update(|world| set_initial_power(world, unit));
+        let mut stage = Creation::New;
+        while let Some(action) = scene.owner().update(|world| prepare_created(world, unit, stage)) {
+            stage = match action {
+                Preparation::FinishBuilding(complex) => {
+                    finish_building(scene.owner(), complex);
+                    Creation::Completed
+                }
+                Preparation::Orient(Aircraft { size, transform, handle }) => {
+                    let s = &mut run.state;
+                    let heading = heading_to_center(size, s.mCreateLocation);
+                    if let Some(t) = transform {
+                        s.mCreateTransform = t;
+                    }
+                    s.mCreateTransform.set_orientation(RotationOrder::Ypr, heading, 0., 0.);
+                    units::u12a_small::game::set_transformation_of(scene.owner(), handle, &s.mCreateTransform.m, true);
+                    Creation::Oriented
+                }
+            };
         }
         units::player_units::add_pending_units(
             scene.owner(),
@@ -543,33 +619,14 @@ mod live {
         );
         units::placement::flush_in(scene.owner());
         units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
-        if let Some(o) = scene
-            .owner()
-            .inspect(|world| Some(world.scenario().element(object?)?.as_object()?.mFields))
-            .filter(|o| o.mHasAttributeCheck != 0)
-        {
-            entry::ee_scenario_en_change_unit::<G>(
-                host.scene,
-                unit,
-                crate::scenario::effect_types::AttributeChange {
-                    attribute: o.mAttribute,
-                    percent: o.mIsAttributePercent,
-                    amount: o.mAttributeMin as i32,
-                    mode: crate::scenario::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
-                },
-                o.mAttributeMax,
-                o.mHasAttributeCheck == 2,
-            );
-        }
-        // Attribute changes can remove a unit. Resolve its id, owner and
-        // creation sound together only after those callbacks have finished.
-        let (id, sound, owner) = host.scene.owner().inspect(|world| {
-            let Some(u) = world.units().get_by_handle(unit) else { return (0, 0, None) };
-            let sound =
-                u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
-            let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
-            (u.rts.mUnitID, sound, owner)
-        });
+        let mut source = object;
+        let CreatedUnit { id, sound, owner } = loop {
+            let pending = match scene.owner().inspect(|world| placed_unit(world, unit, source.take())) {
+                Ok(unit) => break unit,
+                Err(pending) => pending,
+            };
+            entry::ee_scenario_en_change_unit::<G>(scene, unit, pending.change, pending.maximum, pending.random);
+        };
         if copy_from.is_none() {
             run.state.lists().created.push(id);
         }
@@ -635,6 +692,34 @@ mod tests {
             placement.saved.replace(f);
             assert_eq!(f.mArea, 17);
             store.remove_manager(manager);
+        });
+    }
+
+    #[test]
+    fn creation_rechecks_class_after_completion_and_identity_after_attributes() {
+        let f = crate::world::view_tests::fixture();
+        let handle = f.soldier_addr as u64;
+        super::super::world_views::write_world(|world| {
+            world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
+            assert!(matches!(prepare_created(world, handle, Creation::New),
+                Some(Preparation::FinishBuilding(h)) if h == handle));
+            let class = world.unit_classes_mut().get_mut(crate::ids::ClassId::new(0)).unwrap();
+            class.fields.mDomains = crate::unit_ids::EEUnitMovementFlag::kMovementAir as u8;
+            assert!(matches!(prepare_created(world, handle, Creation::Completed), Some(Preparation::Orient(_))));
+            assert!(prepare_created(world, handle, Creation::Oriented).is_none());
+
+            let object = world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects);
+            let fields = &mut world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields;
+            fields.mHasAttributeCheck = 2;
+            fields.mAttributeMax = 42;
+            assert!(matches!(
+                placed_unit(world, handle, Some(object)),
+                Err(PendingChange { maximum: 42, random: true, .. })
+            ));
+            assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0x0100_0002, .. })));
+            world.units_mut().remove(f.soldier_id);
+            assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0, sound: 0, owner: None })));
+            world.scenario_mut().remove_element(object);
         });
     }
 
