@@ -5,7 +5,6 @@
 //! (each module's tests say how).
 
 pub mod api;
-pub mod draw2d;
 pub mod filter;
 pub mod raster;
 pub mod screen;
@@ -16,8 +15,6 @@ pub mod surfobj;
 /// the vertex layouts and arrays (ee_ge vertarr.rs since R4.3 part 17)
 pub use crate::ge::vertarr as vertex;
 
-#[cfg(not(test))]
-pub mod draw_ffi;
 #[cfg(not(test))]
 pub mod gx;
 #[cfg(not(test))]

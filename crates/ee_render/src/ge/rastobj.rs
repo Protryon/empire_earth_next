@@ -283,8 +283,6 @@ pub struct EeGeRasterizer {
     host: &'static dyn RasterizerHost,
     /// The C++ rasterizer (`this`).
     owner: usize,
-    ambient_color: EeGeRastColor,
-    computed_ambient_color: EeGeRastColor,
     /// `mScreenStates`: each record boxed, its address handed to the plug-in.
     #[allow(clippy::vec_box)] // the plug-in retains screen addresses across vector growth
     screens: Vec<Box<EeGeRastScreen>>,
@@ -389,8 +387,6 @@ impl EeGeRasterizer {
         Box::new(EeGeRasterizer {
             host,
             owner,
-            ambient_color: WHITE,
-            computed_ambient_color: WHITE,
             screens: Vec::new(),
             drawing_access,
             ambient_intensity: 0.0,
@@ -498,17 +494,6 @@ impl EeGeRasterizer {
 
     pub(crate) fn add_screen(&mut self, screen: *mut c_void) {
         self.screens.push(Box::new(EeGeRastScreen::new(screen)));
-    }
-
-    /// Change one ambient component and return the resulting device colour.
-    pub(crate) fn set_ambient(&mut self, color: Option<EeGeRastColor>, intensity: f32) -> EeGeRastColor {
-        match color {
-            Some(c) => self.ambient_color = c,
-            None => self.ambient_intensity = intensity,
-        }
-        let (c, i) = (self.ambient_color, self.ambient_intensity);
-        self.computed_ambient_color = EeGeRastColor { red: c.red * i, green: c.green * i, blue: c.blue * i };
-        self.computed_ambient_color
     }
 }
 

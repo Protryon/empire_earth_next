@@ -1,15 +1,14 @@
 //! The GX bridge for the DX7 display plug-in: calls `crate::gx::ffi` directly in safe Rust.
-//! Not compiled in `cargo test` (no wgpu in the test binary): the logic is tested through [`crate::dx7::state::Device`]
-//! and [`crate::dx7::api::Gx`] with a recorder.
+//! Not compiled in `cargo test` (no wgpu in the test binary): the logic is tested through [`crate::dx7::api::Gx`]
+//! with a recorder.
 #![allow(clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::ffi::{c_char, c_void};
 
 use crate::dx7::api::*;
-use crate::dx7::state::Device;
-use crate::gx::abi::{GxColorKey, GxMatrix, GxPixelFormat, GxRect, GxResult, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
-use crate::gx::consts::{GXERR_INVALIDPARAMS, GXERR_NOTFOUND};
-use crate::gx::ffi::{self as gxffi, DeviceId, DirectDrawId, VertexBufferId};
+use crate::gx::abi::{GxColorKey, GxPixelFormat, GxRect, GxResult, GxSCaps, GxSurfaceDesc, GxViewport, Rect};
+use crate::gx::consts::GXERR_INVALIDPARAMS;
+use crate::gx::ffi::{self as gxffi, DeviceId, DirectDrawId};
 use crate::gx::surface::SurfaceId;
 
 use ee_base::plat_core::time::PlatSleep;
@@ -21,16 +20,8 @@ fn h_of(raw: usize) -> H {
     core::ptr::without_provenance_mut(raw)
 }
 
-fn surface(h: H) -> SurfaceId {
-    h.addr().checked_sub(1).expect("a live GX surface")
-}
-
 fn surface_or_none(h: H) -> Option<SurfaceId> {
     h.addr().checked_sub(1)
-}
-
-fn surface_h(id: SurfaceId) -> H {
-    h_of(id + 1)
 }
 
 /// GX's id of a plug-in surface, and back.
@@ -50,25 +41,10 @@ fn device(h: H) -> DeviceId {
     DeviceId::new(h.addr()).expect("a live GX device")
 }
 
-fn vertex_buffer(h: H) -> VertexBufferId {
-    VertexBufferId::new(h.addr()).expect("a live GX vertex buffer")
-}
-
 fn status<T>(result: Result<T, GxResult>, h: impl FnOnce(T) -> H) -> (i32, H) {
     match result {
         Ok(value) => (GX_OK, h(value)),
         Err(error) => (error, NULL),
-    }
-}
-
-/// `GXDevice*`.
-#[derive(Clone, Copy)]
-pub struct RawDevice(pub *mut c_void);
-
-impl RawDevice {
-    pub fn draw_primitive(self, primitive: u32, buffer: *mut c_void, start: u32, count: u32) -> i32 {
-        let buffer = VertexBufferId::new(buffer.addr());
-        gxffi::device_draw(device(self.0), primitive, buffer, start, count, None)
     }
 }
 
@@ -80,20 +56,6 @@ pub fn with_surface_bytes<R>(s: H, read: impl FnOnce(&[u8]) -> Option<R>) -> Opt
 /// `PlatSleep(0)`.
 pub fn yield_now() {
     PlatSleep(0);
-}
-
-impl Device for RawDevice {
-    fn set_render_state(&mut self, state: u32, value: u32) -> i32 {
-        gxffi::device_set_render_state(device(self.0), state, u64::from(value))
-    }
-
-    fn set_stage_state(&mut self, stage: u32, state: u32, value: u32) -> i32 {
-        gxffi::device_set_stage_state(device(self.0), stage, state, u64::from(value))
-    }
-
-    fn set_texture(&mut self, stage: u32, texture: *mut c_void) -> i32 {
-        gxffi::device_set_texture(device(self.0), stage, surface_or_none(texture))
-    }
 }
 
 pub struct RawHost;
@@ -171,63 +133,6 @@ fn surface_desc(desc: &GxSurfaceDesc) -> SurfaceDesc {
 }
 
 impl Gx for RawGx {
-    fn surface_release(&mut self, s: H) {
-        gxffi::surface_release(surface(s));
-    }
-    fn surface_add_attached(&mut self, s: H, o: H) -> i32 {
-        match surface_or_none(o) {
-            Some(o) => gxffi::surface_add_attached(surface(s), o),
-            None => GXERR_INVALIDPARAMS,
-        }
-    }
-    fn surface_delete_attached(&mut self, s: H, o: H) -> i32 {
-        match surface_or_none(o) {
-            Some(o) => gxffi::surface_delete_attached(surface(s), o),
-            None => GXERR_NOTFOUND,
-        }
-    }
-    fn surface_get_attached(&mut self, s: H, caps: u32) -> H {
-        gxffi::surface_get_attached(surface(s), caps).map_or(NULL, surface_h)
-    }
-    fn surface_blt(
-        &mut self,
-        s: H,
-        dst: Option<IRect>,
-        src: H,
-        src_rect: Option<IRect>,
-        flags: u32,
-        fill: Option<u32>,
-    ) -> i32 {
-        let (dst, src_rect) = (dst.map(win_rect), src_rect.map(win_rect));
-        gxffi::surface_blt(surface(s), dst, surface_or_none(src), src_rect, flags, fill.unwrap_or(0))
-    }
-    fn surface_flip(&mut self, s: H, flags: u32) -> i32 {
-        gxffi::surface_flip(surface(s), flags)
-    }
-    fn surface_lock(&mut self, s: H) -> Locked {
-        match gxffi::surface_lock(surface(s), None, 0) {
-            Ok(desc) => Locked { result: GX_OK, memory: desc.lpSurface, pitch: desc.lPitch },
-            Err(result) => Locked { result, memory: NULL, pitch: 0 },
-        }
-    }
-    fn surface_unlock(&mut self, s: H) -> i32 {
-        gxffi::surface_unlock(surface(s))
-    }
-    fn surface_set_color_key(&mut self, s: H, color: u32) -> i32 {
-        gxffi::surface_set_color_key(surface(s), Some(color))
-    }
-    fn surface_restore(&mut self, _s: H) -> i32 {
-        GX_OK
-    }
-    fn vb_release(&mut self, b: H) {
-        gxffi::vb_release(vertex_buffer(b));
-    }
-    fn vb_lock(&mut self, b: H, _flags: u32) -> (i32, *mut c_void) {
-        (GX_OK, gxffi::vb_lock(vertex_buffer(b)))
-    }
-    fn vb_unlock(&mut self, _b: H) -> i32 {
-        GX_OK
-    }
     fn dd_create(&mut self) -> (i32, H) {
         status(gxffi::dd_create(), |dd| h_of(dd.get()))
     }
@@ -256,9 +161,6 @@ impl Gx for RawGx {
         gxffi::dd_set_cooperative_level(direct_draw(dd), window, flags);
         GX_OK
     }
-    fn dd_create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> (i32, H) {
-        status(gxffi::dd_create_surface(direct_draw(dd), &surface_desc_c(desc)), surface_h)
-    }
     fn dd_get_available_vid_mem(&mut self, _dd: H, _caps: u32) -> (i32, u32, u32) {
         let (total, free) = gxffi::dd_get_available_vid_mem();
         (GX_OK, total, free)
@@ -282,9 +184,6 @@ impl Gx for RawGx {
             Some(target) => (GX_OK, h_of(gxffi::dd_create_device(target).get())),
             None => (GXERR_INVALIDPARAMS, NULL),
         }
-    }
-    fn dd_create_vertex_buffer(&mut self, _dd: H, _caps: u32, fvf: u32, count: u32) -> (i32, H) {
-        (GX_OK, h_of(gxffi::dd_create_vertex_buffer(fvf, count).get()))
     }
     fn device_release(&mut self, d: H) {
         gxffi::device_release(device(d));
@@ -322,18 +221,6 @@ impl Gx for RawGx {
     }
     fn device_clear(&mut self, d: H, rect: IRect, flags: u32, color: u32, z: f32) -> i32 {
         gxffi::device_clear(device(d), Some(&[rect_c(rect)]), flags, color, z)
-    }
-    fn device_set_transform(&mut self, d: H, state: u32, m: &[f32; 16]) -> i32 {
-        gxffi::device_set_transform(device(d), state, &GxMatrix { m: *m })
-    }
-    fn device_set_render_state(&mut self, d: H, state: u32, value: u32) -> i32 {
-        gxffi::device_set_render_state(device(d), state, u64::from(value))
-    }
-    fn device_set_stage_state(&mut self, d: H, stage: u32, state: u32, value: u32) -> i32 {
-        gxffi::device_set_stage_state(device(d), stage, state, u64::from(value))
-    }
-    fn device_validate(&mut self, _d: H) -> (i32, u32) {
-        (GX_OK, 1)
     }
     fn release_surface(&mut self, s: GxSurface) {
         gxffi::surface_release(id(s));

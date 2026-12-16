@@ -80,7 +80,7 @@ impl GeStart for GameStart {
 
     fn deactivate(&mut self, rasterizer: &RasterizerRecord) {
         // SAFETY: the record's live plug-in
-        unsafe { crate::dx7::rastobj::ee_dx7r_deactivate(rasterizer.dx7) };
+        unsafe { (*rasterizer.dx7).deactivate() };
     }
 
     fn register_shutdown(&mut self, function: unsafe extern "C" fn(bool)) {
