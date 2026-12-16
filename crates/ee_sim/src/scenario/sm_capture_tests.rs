@@ -270,7 +270,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     let [first, second] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Triggers));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
     w.files.fail_on = Some(first.to_raw());
-    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    round_save(&mut w, mid, 0);
     store::remove_manager(owner, mid);
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
@@ -321,8 +321,8 @@ fn every_120th_round_records_the_saves_too() {
     let mut w = Table::default();
     let mid = crate::scenario::store::new_manager(owner);
     w.session.rounds = 118;
-    update(&mut w, mid.to_raw(), true, 0);
-    update(&mut w, mid.to_raw(), true, 0);
+    update(&mut w, mid, true, 0);
+    update(&mut w, mid, true, 0);
     crate::scenario::store::remove_manager(owner, mid);
     let tags: Vec<u32> = w.committed.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
@@ -537,7 +537,7 @@ fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]));
     let mut w = Table::default();
     w.files.replace_next = Some((mid, next));
-    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    round_save(&mut w, mid, 0);
     let d = &w.committed[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
     let bytes = [first.to_raw().to_le_bytes(), next.to_raw().to_le_bytes()].concat();
@@ -602,7 +602,7 @@ fn manager_archive_writes_pending_as_effects_before_the_manager() {
         m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
         m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
     });
-    saved(&mut w, mid.to_raw(), 1, 0, 0);
+    round_save(&mut w, mid, 0);
     assert!(matches!(w.files.saved.as_slice(), [
         CaptureSave::Element(ScenarioElementKind::Effects, first),
         CaptureSave::Element(ScenarioElementKind::Effects, second),
@@ -635,4 +635,20 @@ fn area_capture_keeps_the_query_fields_and_hash_order() {
         assert_eq!(&payload[..2], &[kind as u32, 0]);
         assert_eq!(&payload[10..], &expected);
     }
+}
+
+#[test]
+fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let mid = store::new_manager(owner);
+    let trigger = store::new_element(owner, ScenarioElementKind::Triggers);
+    store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger));
+    let mut w = Table::default();
+    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, 0));
+    round_save(&mut w, mid, 0);
+    store::remove_manager(owner, mid);
+    assert_eq!(record.tag, tag(b"SMSV"));
+    assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
+    assert_eq!(&words(&w.committed[0])[..2], &[1, 0]);
+    assert_eq!(&record.data[8..], &w.committed[0].data[8..]);
 }
