@@ -40,6 +40,7 @@ enum Work {
     Error(MicroError),
     Strategy(CpHandle, ScheduledPlayer),
     Player(TurnAction),
+    Profile(u32, i64),
     Finish,
 }
 
@@ -110,22 +111,13 @@ impl Micro {
 pub struct Tick {
     time: u32,
     session: Arc<Session>,
+    trace: Option<String>,
 }
 
 impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
-    pub fn begin(owner: &dyn crate::world::game_hooks::GameWorld, time: u32, log: bool, inputs: &i32) -> Option<Self> {
-        let (tick, line) = owner.inspect(|world| trace::tick_in(world, time, log, inputs))?;
-        if let Some(line) = line {
-            debug_out(&cstr(line.as_bytes()));
-        }
-        Some(tick)
-    }
-
-    /// A scheduled player can be temporarily absent from the live slots.
-    /// Conversely a restored micro script may need work before collection.
-    pub(super) fn start_in(w: &crate::World, time: u32, log: bool) -> Option<(Self, bool)> {
+    pub fn begin_in(w: &crate::World, time: u32, log: bool, inputs: &i32) -> Option<Self> {
         let session = &w.ai_session;
         if log {
             crate::ai::personality::set_trace_on(session);
@@ -134,14 +126,23 @@ impl Tick {
         if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
             return None;
         }
-        let trace_hash = scheduled && crate::ai::personality::trace_hash_on(session);
-        Some((Self { time, session: session.clone() }, trace_hash))
+        let trace = if scheduled && crate::ai::personality::trace_hash_on(session) {
+            trace::tick_line(w, time, inputs)
+        } else {
+            None
+        };
+        Some(Self { time, session: session.clone(), trace })
     }
 
-    pub fn start(self, scripts: ScriptInputs<'_>, response: Option<crate::ai::llm::LlmResponse>) -> Run<'_> {
+    /// Emit this line after releasing the read and before loading the AI catalog.
+    pub fn trace_line(&self) -> Option<&[u8]> {
+        self.trace.as_deref().map(str::as_bytes)
+    }
+
+    pub fn start<'a>(self, response: Option<crate::ai::llm::LlmResponse>) -> Run<'a> {
         Run {
             tick: self,
-            scripts,
+            pending: None,
             player: CpHandle::default(),
             profiling: false,
             phase: Phase::Micro(Micro { response, ..Default::default() }),
@@ -149,8 +150,10 @@ impl Tick {
     }
 }
 
-/// Only the game can read the clock or apply a civilization file.
+/// The driver supplies the World only for Advance. All other requests
+/// may re-enter the simulation and must run outside the borrow.
 pub enum Request {
+    Advance,
     StartProfile,
     Civilization { player: u64, path: &'static [u8] },
     EndProfile,
@@ -159,7 +162,8 @@ pub enum Request {
 enum Phase<'a> {
     Micro(Micro),
     Prepare(Option<ScheduledPlayer>),
-    Active(Box<crate::cp::player_game::Update<'a>>),
+    Active { turn: Box<crate::cp::player_game::Update<'a>>, scripts: ScriptInputs<'a>, bonus: Option<bool> },
+    Elapsed(i64),
     Report,
     Commit,
     Done,
@@ -170,27 +174,43 @@ enum Phase<'a> {
 #[must_use]
 pub struct Run<'a> {
     tick: Tick,
-    scripts: ScriptInputs<'a>,
+    pending: Option<Work>,
     player: CpHandle,
     profiling: bool,
     phase: Phase<'a>,
 }
 
-impl Run<'_> {
-    fn advance_in(&mut self, world: &mut crate::World, bonus: Option<bool>) -> Option<Work> {
+impl<'a> Run<'a> {
+    /// Apply a single uninterrupted phase. Return false at the end of the
+    /// tick. Displaced VMs stay alive until the driver releases its borrow.
+    pub fn advance_in(&mut self, world: &mut crate::World) -> bool {
+        assert!(self.pending.is_none(), "undispatched AI work");
+        self.pending = self.step_in(world);
+        if self.pending.is_none() {
+            self.phase = Phase::Done;
+            return false;
+        }
+        true
+    }
+
+    fn step_in(&mut self, world: &mut crate::World) -> Option<Work> {
         let time = self.tick.time;
         match &mut self.phase {
             Phase::Micro(micro) => micro.advance_in(world, time),
-            Phase::Active(turn) => {
+            Phase::Active { turn, scripts, bonus } => {
                 let s = &world.ai_schedule;
                 let (cursor, seats, interval) = (s.cursor, s.players.len(), s.interval);
-                if let Some(action) = turn.advance_in(world, time, bonus, self.scripts) {
+                if let Some(action) = turn.advance_in(world, time, bonus.take(), *scripts) {
                     return Some(Work::Player(action));
                 }
                 let p = world.player_by_handle_mut(self.player.0).expect("registered player");
                 let fields = &mut p.computer_mut().expect("computer player").fields;
                 world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
                 Some(Work::Finish)
+            }
+            Phase::Elapsed(micros) => {
+                let id = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
+                Some(Work::Profile(id, *micros))
             }
             Phase::Commit => {
                 let s = &mut world.ai_schedule;
@@ -201,37 +221,18 @@ impl Run<'_> {
         }
     }
 
-    /// Advance until the next game input or the end of this tick.
-    pub fn advance(&mut self) -> Option<Request> {
-        let scripts = self.scripts;
+    /// Deliver the last edit's work before requesting another World borrow.
+    /// Lua, profiling and civilization selection can all re-enter the game.
+    pub fn request(&mut self, scripts: ScriptInputs<'a>) -> Option<Request> {
         let time = self.tick.time;
-        loop {
-            if let Phase::Prepare(seat) = &mut self.phase {
-                let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
-                let choice = turn.civilization_file();
-                self.phase = Phase::Active(Box::new(turn));
-                if let Some((player, path)) = choice {
-                    return Some(Request::Civilization { player, path });
-                }
-            }
-            let bonus = match &mut self.phase {
-                Phase::Active(turn) => turn.start_bonus(),
-                Phase::Report => return Some(Request::EndProfile),
-                Phase::Done => return None,
-                _ => None,
-            };
-            let work = scripts.owner.update(|world| self.advance_in(world, bonus));
-            let session = &self.tick.session;
+        let session = &self.tick.session;
+        if let Some(work) = self.pending.take() {
             match work {
-                None => {
-                    self.phase = Phase::Done;
-                    return None;
-                }
-                Some(Work::Restore(deadline)) => {
+                Work::Restore(deadline) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
                     micro.pending = ee_ai_next_prepare(session, deadline.player, scripts).then_some(deadline);
                 }
-                Some(Work::Run(player, lua)) => {
+                Work::Run(player, lua) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
                     let (lua, outcome) = micro_script(time, player, lua);
                     micro.returned = Some((player, lua));
@@ -240,9 +241,9 @@ impl Run<'_> {
                         Err(error) => micro.error = Some(error),
                     }
                 }
-                Some(Work::Error(error)) => error.report(session),
-                Some(Work::Release(lua)) => drop(lua),
-                Some(Work::Strategy(player, seat)) => {
+                Work::Error(error) => error.report(session),
+                Work::Release(lua) => drop(lua),
+                Work::Strategy(player, seat) => {
                     self.player = player;
                     self.profiling = trace_on(session);
                     self.phase = Phase::Prepare(Some(seat));
@@ -250,12 +251,18 @@ impl Run<'_> {
                         return Some(Request::StartProfile);
                     }
                 }
-                Some(Work::Player(action)) => {
-                    let Phase::Active(turn) = &mut self.phase else { unreachable!() };
-                    turn.dispatch(action, time, scripts);
+                Work::Player(action) => {
+                    let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
+                    turn.dispatch(action, time, *scripts);
                 }
-                Some(Work::Finish) => {
-                    let Phase::Active(turn) = std::mem::replace(&mut self.phase, Phase::Done) else { unreachable!() };
+                Work::Profile(id, micros) => {
+                    trace::ee_ai_trace_profile(session, id, time, micros);
+                    self.phase = Phase::Commit;
+                }
+                Work::Finish => {
+                    let Phase::Active { turn, .. } = std::mem::replace(&mut self.phase, Phase::Done) else {
+                        unreachable!()
+                    };
                     turn.finish();
                     if !self.profiling {
                         return None;
@@ -265,14 +272,28 @@ impl Run<'_> {
                 }
             }
         }
+        if let Phase::Prepare(seat) = &mut self.phase {
+            let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
+            let choice = turn.civilization_file();
+            self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None };
+            if let Some((player, path)) = choice {
+                return Some(Request::Civilization { player, path });
+            }
+        }
+        match &mut self.phase {
+            Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
+            Phase::Report => return Some(Request::EndProfile),
+            Phase::Done => return None,
+            _ => {}
+        }
+        Some(Request::Advance)
     }
 
-    /// Resolve the current player ID after the game samples its clock.
+    /// Resolve the current player ID in the first edit after the clock
+    /// sample. The cursor advances only once the profile line is delivered.
     pub fn report_profile(&mut self, micros: i64) {
         assert!(matches!(self.phase, Phase::Report));
-        let id = self.player.read_for(self.scripts.owner, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
-        trace::ee_ai_trace_profile(&self.tick.session, id, self.tick.time, micros);
-        self.phase = Phase::Commit;
+        self.phase = Phase::Elapsed(micros);
     }
 }
 
