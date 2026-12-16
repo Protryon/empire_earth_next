@@ -348,23 +348,13 @@ impl ConversionHost for Priest {
         self.release(unit);
         Some(3)
     }
-    fn finish_conversion(
-        &mut self,
-        unit: u64,
-        ConversionSource { stats, old_player }: ConversionSource,
-    ) -> Option<crate::units::audio::Cue> {
-        self.edit_unit(unit, UnitEdit::SpendFaith(5));
-        assert_eq!(stats, 60);
-        assert_eq!(old_player, 3);
-        Some(crate::units::audio::Cue::mock(70))
-    }
     fn play_full(&mut self, sound: crate::units::audio::Cue) {
         self.events.push(Play(sound.handle))
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         unreachable!()
     }
-    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> Option<ConversionCheck> {
+    fn conversion_input(&mut self, priest: u64, query: ConversionQuery<'_>) -> ConversionProgress {
         assert_eq!(priest, 2);
         let (other, target) = match query {
             ConversionQuery::Direct(target) => (target, target),
@@ -374,7 +364,11 @@ impl ConversionHost for Priest {
                     area.near = vec![11, 12];
                 }
                 loop {
-                    let other = area.near.pop()?;
+                    let Some(other) = area.near.pop() else {
+                        self.edit_unit(priest, UnitEdit::SpendFaith(5));
+                        assert_eq!((area.stats, area.old_player), (Some(60), 3));
+                        return ConversionProgress::Break(Some(crate::units::audio::Cue::mock(70)));
+                    };
                     let complex = self.base.complex_handle(other);
                     if complex != 0 {
                         break (other, complex);
@@ -383,7 +377,7 @@ impl ConversionHost for Priest {
             }
         };
         self.conversion_checks.push(target);
-        Some(ConversionCheck {
+        ConversionProgress::Continue(ConversionCheck {
             other,
             input: EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() },
             trace: Default::default(),
@@ -709,7 +703,9 @@ fn spending_faith_keeps_the_low_word_of_signed_subtraction() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     for (power, cost) in [(20, 5), (0, 1), (i32::MIN, 1), (i32::MAX, -1)] {
         UnitEdit::Power(power).apply_in(&mut world, handle).unwrap();
-        UnitEdit::SpendFaith(cost).apply_in(&mut world, handle).unwrap();
+        world.units_mut().get_mut(id).unwrap().complex.mConversionStartTime = 99;
+        spend_conversion_faith(&mut world, handle, cost);
+        assert_eq!(world.units().get(id).unwrap().complex.mConversionStartTime, 0);
         assert_eq!(world.units().get(id).unwrap().complex.mPower, (i64::from(power) - i64::from(cost)) as i32);
     }
 }
@@ -764,7 +760,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mComplexUnit = Some(other);
     let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
-    let mut area = ConversionArea { converted: unit, stats: Some(5), near: vec![unit, unit, unit, 0] };
+    let mut area = ConversionArea { converted: unit, old_player: 0, stats: Some(5), near: vec![unit, unit, unit, 0] };
     let next = |area: &mut ConversionArea, world: &crate::World| {
         let player = query.resolve(world).view().and_then(|u| u.player_in(world));
         area.next_visible(world, player.as_ref())
