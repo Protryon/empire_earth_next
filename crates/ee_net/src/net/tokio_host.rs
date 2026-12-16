@@ -1032,6 +1032,36 @@ pub fn select_next_host(host: Box<dyn Host>) {
     *NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
 }
 
+/// The current plug-in runs over a host [`select_next_host`] chose (the next session goes back to a `TokioHost`).
+static CHOSEN_HOST_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Called before a network session's server or client is made: the protocol (and so the plug-in) is made once at
+/// start-up, so a host chosen with [`select_next_host`] since then replaces the plug-in here, and the session
+/// after a chosen one gets a fresh `TokioHost` plug-in again. Nothing changes for LAN sessions in a row.
+pub fn begin_session() {
+    let chosen = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if chosen.is_none() && !CHOSEN_HOST_ACTIVE.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(handle) = REGISTERED_HANDLE.get().cloned() else {
+        // no protocol was made with a runtime: the next `set_runtime` or `tcp()` takes the host
+        if let Some(host) = chosen {
+            select_next_host(host);
+        }
+        return;
+    };
+    CHOSEN_HOST_ACTIVE.store(chosen.is_some(), Ordering::Release);
+    let instance = Arc::new(Tcp::new(chosen.unwrap_or_else(|| Box::new(TokioHost::new(handle)))));
+    let mut slot = TCP.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(old) = slot.as_ref() {
+        if old.is_valid() {
+            old.deactivate();
+        }
+    }
+    instance.activate();
+    *slot = Some(instance);
+}
+
 /// The plug-in over the chosen host, else over a `TokioHost` on `handle`.
 fn new_tcp(handle: NetHandle) -> Arc<Plugin> {
     let chosen = NEXT_HOST.lock().unwrap_or_else(|e| e.into_inner()).take();

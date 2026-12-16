@@ -201,7 +201,15 @@ def run_game(a, server, out, stages, summary):
         ends.append(joiner)
         for g, name in zip(ends, GAME_PLAYERS):
             lan_game.open_lobby(g)
-            g.iclick('won_tab_internet', 'the Internet lobby', 90)
+            # the lobby opens on its Internet page (the login) unless it was left on the LAN's
+            end = time.monotonic() + 90
+            while not {'won_login_username', 'won_tab_internet'} & lan_game.iced_keys(g.raw()):
+                g.check_alive()
+                if time.monotonic() > end:
+                    raise RuntimeError(f'[{g.label}] timeout waiting for the lobby\'s login or its Internet tab')
+                time.sleep(0.25)
+            if 'won_login_username' not in lan_game.iced_keys(g.raw()):
+                g.iclick('won_tab_internet', 'the Internet lobby', 90)
             g.itype('won_login_username', name, 'the account')
             g.itype('won_login_password', f'{name}-bot-password', 'the password')
             g.iclick('won_login_submit', 'Log In')
@@ -219,8 +227,8 @@ def run_game(a, server, out, stages, summary):
 
         stage = 'game-host'
         host.iclick('won_game_host', 'Host')
-        host.itype('inet_create_name', a.game_name, 'the game name')
-        host.iclick('inet_create_ok', 'Create')
+        host.itype('won_create_name', a.game_name, 'the game name')
+        host.iclick('won_create_ok', 'Create')
         wait_net(host, lambda s: s['staging'] >= 1, 'the host in staging', 60)
         stages.record(stage, True)
 
@@ -228,15 +236,15 @@ def run_game(a, server, out, stages, summary):
         joiner.iclick('won_tab_game', 'the game list')
         joiner.iclick('won_game_refresh', 'Refresh')
         wait_net(joiner, lambda s: s['games'] >= 1, 'the game listed', 60)
-        joiner.iclick('inet_game_row_0', 'the game row')
+        joiner.iclick('won_game_0', 'the game row')
         joiner.iclick('won_game_join', 'Join')
         wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
         stages.record(stage, True)
 
         stage = 'game-launch'
-        for g in ends:
-            g.iclick('ws_ready', 'Ready')
-        wait_net(host, lambda s: s['ready'] >= 2, 'both ready', 30)
+        # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
+        joiner.iclick('ws_ready', 'Ready')
+        wait_net(host, lambda s: s['ready'] >= 1, 'the joiner ready', 30)
         host.iclick('ws_launch', 'Start Game')
         for g in ends:
             wait_net(g, lambda s: s['launched'] == 1, 'the launch', 60)

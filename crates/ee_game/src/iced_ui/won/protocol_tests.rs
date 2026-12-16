@@ -68,14 +68,13 @@ fn signed_in() -> FakeBackend {
     let mut b = signed_out();
     b.state.connection = Connection::SignedIn;
     let me = user("Max");
-    b.state.account =
-        Some(Account {
-            id: me.id.clone(),
-            name: me.name.clone(),
-            email: "max@example.org".into(),
-            email_verified: false,
-            created: OffsetDateTime::UNIX_EPOCH,
-        });
+    b.state.account = Some(Account {
+        id: me.id.clone(),
+        name: me.name.clone(),
+        email: "max@example.org".into(),
+        email_verified: false,
+        created: OffsetDateTime::UNIX_EPOCH,
+    });
     let lobby =
         Room { id: id("room_0001"), name: "Lobby".into(), members: 2, password_protected: false, official: true };
     let locked =

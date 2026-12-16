@@ -55,6 +55,8 @@ pub enum ChatPlace {
     /// A game's staging room (`line.scope` tells team lines apart).
     Game(Id),
     Whisper,
+    /// A whisper this player sent to the user (the server does not echo it back).
+    WhisperTo(Id),
 }
 
 /// An entry of the chat log.
