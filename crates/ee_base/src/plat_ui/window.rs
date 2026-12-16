@@ -1,4 +1,4 @@
-//! Window flags and the native handle contract shared by winit and the renderer.
+//! The native handle contract shared by winit and the renderer.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
@@ -23,31 +23,9 @@ pub struct NativeWindow {
 /// `PLAT_WAIT_INFINITE`
 pub const PLAT_WAIT_INFINITE: u32 = 0xFFFF_FFFF;
 
-pub const PLAT_WINDOW_RESIZABLE: u32 = 0x1;
-pub const PLAT_WINDOW_FULLSCREEN: u32 = 0x2;
-pub const PLAT_WINDOW_HIDDEN: u32 = 0x4;
-pub const PLAT_WINDOW_HIGH_DPI: u32 = 0x8;
-pub const PLAT_WINDOW_BORDERLESS: u32 = 0x10;
-pub const PLAT_WINDOW_TOPMOST: u32 = 0x20;
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn platform_window_flags_keep_their_game_values() {
-        assert_eq!(
-            [
-                PLAT_WINDOW_RESIZABLE,
-                PLAT_WINDOW_FULLSCREEN,
-                PLAT_WINDOW_HIDDEN,
-                PLAT_WINDOW_HIGH_DPI,
-                PLAT_WINDOW_BORDERLESS,
-                PLAT_WINDOW_TOPMOST
-            ],
-            [1, 2, 4, 8, 16, 32]
-        );
-    }
 
     #[test]
     fn native_window_layout_matches_the_c_header() {

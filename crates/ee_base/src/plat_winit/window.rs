@@ -50,19 +50,6 @@ pub struct WindowOptions {
     pub topmost: bool,
 }
 
-impl WindowOptions {
-    /// The options from the game's `PLAT_WINDOW_*` style bits. Unknown bits are ignored.
-    pub fn from_flags(flags: u32) -> Self {
-        Self {
-            resizable: flags & PLAT_WINDOW_RESIZABLE != 0,
-            fullscreen: flags & PLAT_WINDOW_FULLSCREEN != 0,
-            hidden: flags & PLAT_WINDOW_HIDDEN != 0,
-            borderless: flags & PLAT_WINDOW_BORDERLESS != 0,
-            topmost: flags & PLAT_WINDOW_TOPMOST != 0,
-        }
-    }
-}
-
 /// The identity of the one game window. The handle owns no OS resources: the
 /// event loop drops the window, and a handle from an earlier window is stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -478,18 +465,6 @@ mod tests {
             attributes("Game".into(), None, size, WindowOptions { fullscreen: true, ..Default::default() }).fullscreen,
             Some(Fullscreen::Borderless(None))
         ));
-    }
-
-    #[test]
-    fn style_bits_map_to_options() {
-        let options = WindowOptions::from_flags(
-            PLAT_WINDOW_RESIZABLE | PLAT_WINDOW_HIDDEN | PLAT_WINDOW_HIGH_DPI | PLAT_WINDOW_TOPMOST,
-        );
-        assert_eq!(
-            options,
-            WindowOptions { resizable: true, hidden: true, topmost: true, fullscreen: false, borderless: false }
-        );
-        assert_eq!(WindowOptions::from_flags(0), WindowOptions::default());
     }
 
     #[test]
