@@ -22,6 +22,9 @@ struct MockUnit {
 
 #[derive(Default)]
 struct Mock {
+    surveys: usize,
+    move_after_path: Option<[f32; 3]>,
+    checks: Vec<(&'static str, Tile)>,
     /// (terrain, continent id) by tile
     tiles: BTreeMap<(i32, i32), (i32, u16)>,
     units: Vec<MockUnit>,
@@ -91,7 +94,7 @@ impl Mock {
     }
 }
 
-impl TrHost for Mock {
+impl TransportMap for Mock {
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         (self.unit(unit).tile, Default::default())
     }
@@ -103,9 +106,6 @@ impl TrHost for Mock {
             class: *u.class,
             cx: (*u.cx).clone(),
         }
-    }
-    fn class(&mut self, _class: u64) -> EeUnitsUnitClassFields {
-        EeUnitsUnitClassFields::default()
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         if self.tiles.contains_key(&(x, y)) {
@@ -174,10 +174,8 @@ impl TrHost for Mock {
     }
     fn blocked(&mut self, _player: u64, _unit_type: u32, tile: u64) -> bool {
         let (x, y) = (((tile - 0x10_0000) / 0x100) as i32, ((tile - 0x10_0000) % 0x100) as i32);
+        self.checks.push(("standing", [x, y]));
         self.blocked.contains(&[x, y])
-    }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
-        false
     }
     fn tile_line(&mut self, _: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
         // a straight line along x or y (the tests' lines)
@@ -196,16 +194,6 @@ impl TrHost for Mock {
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
         self.tile_line(&Default::default(), from, to)
-    }
-    fn path_length(&mut self, _unit: u64, _tile: &mut Tile, _walls: bool) -> f32 {
-        self.path
-    }
-    fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
-        self.log.push(format!("set {unit:x} {} {}", point.x, point.y));
-    }
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        let t = Un(self.unit(unit)).tile();
-        ring_tiles(t[0], t[1]).to_vec()
     }
     fn load_goal_tile(&mut self, unit: u64) -> Option<Tile> {
         self.u(unit).load_goal
@@ -227,6 +215,31 @@ impl TrHost for Mock {
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.u(unit).goal
+    }
+}
+
+impl TrHost for Mock {
+    type Map<'w> = Self;
+    fn survey<R>(&mut self, read: impl FnOnce(&mut Self) -> R) -> R {
+        self.surveys += 1;
+        read(self)
+    }
+    fn line_blocked(&mut self, _from: Tile, to: Tile) -> bool {
+        self.checks.push(("line", to));
+        false
+    }
+    fn path_length(&mut self, unit: u64, _tile: &mut Tile, _walls: bool) -> f32 {
+        if let Some(position) = self.move_after_path.take() {
+            self.u(unit).location = position;
+        }
+        self.path
+    }
+    fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
+        self.log.push(format!("set {unit:x} {} {}", point.x, point.y));
+    }
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
+        let t = Un(self.unit(unit)).tile();
+        ring_tiles(t[0], t[1]).to_vec()
     }
 }
 
@@ -396,6 +409,10 @@ fn can_load_across_water_through_the_goal_tile() {
     assert!(can_load(&mut m, cls, t, s));
     m.path = TR_NO_PATH;
     assert!(can_load(&mut m, cls, t, s), "close enough with a clear line");
+    m.move_after_path = Some([9.0, 3.0, 0.0]);
+    m.checks.clear();
+    assert!(!can_load(&mut m, cls, t, s), "failed path can move the cargo out of range");
+    assert!(m.checks.is_empty(), "line check must use the new location");
 }
 
 #[test]
@@ -429,8 +446,10 @@ fn the_landing_tile_from_deep_water_is_the_free_ring_tile_nearest_the_target() {
     // the ring tiles next to the water continent 3: x 3 and 5
     assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4]), Some([5, 4]));
     m.blocked.push([5, 4]);
+    m.checks.clear();
     // (5, 5) and (5, 3) are equally near: a tie goes to the later ring tile (`<=`)
     assert_eq!(landing_tile(&mut m, cls, ship, [4, 4], [8, 4]), Some([5, 3]));
+    assert_eq!(&m.checks[..3], &[("standing", [5, 4]), ("standing", [3, 4]), ("line", [3, 4])]);
     // shallow water and land: the unload tile itself; a cliff: the transport's tile; off the map: nothing
     assert_eq!(landing_tile(&mut m, cls, ship, [2, 2], [8, 4]), Some([2, 2]));
     m.set(2, 2, TR_TERRAIN_CLIFF, 1);
@@ -491,6 +510,7 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
     rendezvous_tiles(&mut m, cls, &[s], t, &mut a, &mut b);
+    assert_eq!(m.surveys, 1, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
     assert_eq!(b, [8, 5]);

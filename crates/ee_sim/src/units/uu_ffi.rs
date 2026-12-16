@@ -465,22 +465,45 @@ fn standing_tile(
 
 pub(super) fn tile_units_standing_in(
     owner: &dyn GameWorld,
+    source: (u64, super::rec::TileSource),
+    filter: (i32, i32),
+    ignore_owner: bool,
+) -> (bool, Vec<u64>) {
+    super::uu_cases::read_records_in(owner, |reader| standing_units(reader, source, filter, ignore_owner)).finish()
+}
+
+pub(super) struct StandingUnits {
+    units: Vec<u64>,
+    ids: Vec<u32>,
+    player_id: i64,
+    session: Session<'static>,
+    unit_type: i32,
+    standing: i32,
+    ignore_owner: bool,
+}
+
+impl StandingUnits {
+    pub(super) fn finish(self) -> (bool, Vec<u64>) {
+        let Self { units, ids, player_id, session, unit_type, standing, ignore_owner } = self;
+        let any = !units.is_empty();
+        let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
+        n.i(player_id).i(unit_type.into()).b(ignore_owner).b(any).ids(ids.into_iter());
+        (any, units)
+    }
+}
+
+pub(super) fn standing_units(
+    reader: &mut super::uu_cases::View<'_>,
     (player, tile): (u64, super::rec::TileSource),
     (unit_type, standing): (i32, i32),
     ignore_owner: bool,
-) -> (bool, Vec<u64>) {
-    let (units, ids, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
-        let (occupancy, player_id, session) = standing_tile(reader.0, tile, player);
-        let mut units = Vec::new();
-        let check = uu::StandingCheck { player, unit_type, ignore_owner };
-        uu::collect_standing(reader, &check, &occupancy.units, standing, &mut units);
-        let ids = session.unit_ids(reader.0, &units);
-        (units, ids, player_id, session)
-    });
-    let any = !units.is_empty();
-    let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
-    n.i(player_id).i(unit_type.into()).b(ignore_owner).b(any).ids(ids.into_iter());
-    (any, units)
+) -> StandingUnits {
+    let (occupancy, player_id, session) = standing_tile(reader.0, tile, player);
+    let mut units = Vec::new();
+    let check = uu::StandingCheck { player, unit_type, ignore_owner };
+    uu::collect_standing(reader, &check, &occupancy.units, standing, &mut units);
+    let ids = session.unit_ids(reader.0, &units);
+    StandingUnits { units, ids, player_id, session, unit_type, standing, ignore_owner }
 }
 
 /// `EEIsTileUnblocked` (50).
