@@ -132,8 +132,10 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::PlayerGroup => {
                 use crate::units::player::PlayerQuery;
-                crate::units::player_body::PatrolById(b as u32).query(crate::units::player_units::Roster::OwnerOf(a))
-                    as i64
+                world_owner.inspect(|w| {
+                    crate::units::player_body::PatrolById(b as u32)
+                        .query_in(w, crate::units::player_units::Roster::OwnerOf(a))
+                }) as i64
             }
             GoalOp::FacesTarget => {
                 i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class_of(a), a, b, false))

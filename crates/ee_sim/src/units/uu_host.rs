@@ -93,6 +93,13 @@ impl super::uu::SearchHost for Session<'_> {
 }
 
 trait PlacementSource {
+    fn read_map<R>(
+        &self,
+        source: super::rec::MapSource,
+        read: impl FnOnce(&crate::World, &crate::world::Map) -> R,
+    ) -> Option<R> {
+        self.manager(|w, _| source.select(w).map(|map| read(w, map)))
+    }
     fn placement_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R;
     fn visit(&self, read: &mut dyn FnMut(&mut dyn PlacementReader));
@@ -129,14 +136,17 @@ impl<T: PlacementSource> UuHost for T {
     fn published_map(&mut self) -> PublishedMap {
         // Random map generation installs terrain before publishing it to RTS.
         // LevelGround must see no world map until start_game attaches it.
-        crate::units::rec::MapSource::Published
-            .read(|_, m| PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
-            .unwrap_or_default()
+        self.read_map(super::rec::MapSource::Published, |_, m| PublishedMap {
+            handle: m.as_handle(),
+            size: m.size() as i32,
+        })
+        .unwrap_or_default()
     }
     fn map_tile(&mut self, map: u64, x: i32, y: i32) -> u64 {
-        crate::units::rec::MapSource::Active(map)
-            .read(|_, m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle()))
-            .unwrap_or(0)
+        self.read_map(super::rec::MapSource::Active(map), |_, m| {
+            m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())
+        })
+        .unwrap_or(0)
     }
     fn tile_terrain(&mut self, tile: u64) -> i32 {
         tile_read(tile, |t| t.terrain_type() as i32)
@@ -152,7 +162,7 @@ impl<T: PlacementSource> UuHost for T {
     }
     #[allow(clippy::unnecessary_cast)]
     fn raised_corners(&mut self, map: u64, x: i32, y: i32) -> i32 {
-        crate::units::rec::MapSource::Installed(map).read(|_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
+        self.read_map(super::rec::MapSource::Installed(map), |_, m| m.raised_corners(x as u32, y as u32)).unwrap_or(0)
     }
     fn mesh_z(&mut self, map: u64, x: i32, y: i32) -> f32 {
         ee_units_uu_host_mesh_z(map, x, y)
@@ -279,11 +289,11 @@ impl<T: PlacementSource> UuHost for T {
         crate::units::u12a_small::game::set_transformation_of(complex, &m.m, true);
     }
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool {
-        crate::units::rec::MapSource::Active(0).read(|_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
+        self.read_map(super::rec::MapSource::Active(0), |_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool {
         use crate::units::player::PlayerQuery;
-        crate::units::tile_sight::VisibleTile(tile).query(player)
+        self.manager(|w, _| crate::units::tile_sight::VisibleTile(tile).query_in(w, player))
     }
     fn group_units(&mut self, player: u64) -> i32 {
         let g = player_read(player, |p| p.active_group_handle());
@@ -314,15 +324,14 @@ impl<T: PlacementSource> UuHost for T {
         crate::astar::cm_queries::are_connected(first, second, flags)
     }
     fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
-        super::rec::MapSource::Published
-            .read(|w, map| {
-                let regions = map.unit_regions_ref().expect("published unit regions");
-                let occupied = super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
-                    regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
-                });
-                (occupied, crate::units::uu_line::CombatCapture::new(&w.shared.recording))
-            })
-            .expect("naval path requires a published region table")
+        self.read_map(super::rec::MapSource::Published, |w, map| {
+            let regions = map.unit_regions_ref().expect("published unit regions");
+            let occupied = super::uu_place::naval_occupied([x, y], regions.size(), |rx, ry| {
+                regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
+            });
+            (occupied, crate::units::uu_line::CombatCapture::new(&w.shared.recording))
+        })
+        .expect("naval path requires a published region table")
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
         RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
@@ -334,10 +343,10 @@ impl<T: PlacementSource> UuHost for T {
         crate::units::cu_more::game::center_offset(complex, x, y)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
+        self.read_map(super::rec::MapSource::terrain(0), |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
     fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
+        self.read_map(super::rec::MapSource::terrain(0), |_, m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
     }
 
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
