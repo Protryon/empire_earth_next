@@ -304,8 +304,9 @@ impl UuHost for World {
     fn set_animation(&mut self, complex: u64, animation: i32) {
         self.acts.push(format!("animation {} {animation}", h_of(complex)));
     }
-    fn set_transformation(&mut self, complex: u64, _m: &GeTransformation) {
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
         self.acts.push(format!("frame {}", h_of(complex)));
+        m.m
     }
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true

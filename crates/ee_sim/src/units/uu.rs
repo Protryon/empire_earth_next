@@ -789,7 +789,7 @@ pub trait UuHost {
         self.read_placement(|reader| reader.transform(complex))
     }
     fn set_animation(&mut self, complex: u64, animation: i32);
-    fn set_transformation(&mut self, complex: u64, m: &GeTransformation);
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4];
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
     #[cfg(test)]
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;

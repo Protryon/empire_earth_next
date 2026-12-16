@@ -838,7 +838,7 @@ pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, popul
 
 /// A replacement starts with its class garrison. Admit only the excess
 /// and clear the source even if the replacement lacks room for it.
-pub(super) fn take_over_load(mut step: UnitStep<'_>, other: u64) {
+pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: u64) {
     use super::rec;
     let (amount, population) = rec::unit_and_class_in(step.world, step.handle)
         .map(|(_, class)| {
@@ -847,7 +847,7 @@ pub(super) fn take_over_load(mut step: UnitStep<'_>, other: u64) {
             (count - class.map_or(0, |c| c.fields.mInitialGarrisonCount), pop)
         })
         .unwrap_or_default();
-    Admission::Adjust { amount, population }.update(&mut step);
+    Admission::Adjust { amount, population }.update(step);
     UnitStep::for_tick(step.world, other).change(Change::Field(Field::ClearGarrison));
 }
 

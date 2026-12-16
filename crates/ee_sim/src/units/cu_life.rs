@@ -306,6 +306,9 @@ impl CopyPair<'_> {
             .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, 0).unwrap_or(0))
     }
 
+    fn take_over_load(&mut self) {
+        super::cu_cargo::take_over_load(&mut self.destination, self.source);
+    }
     /// Check both ends each time, since clearing or cloning a goal may resize the queues.
     fn shared_queue(&self, queue: usize) -> bool {
         let dst = &self.destination;
@@ -372,6 +375,9 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
     }
     fn copy(&mut self, step: CopyStep) {
         self.host.copy_step(self.pair, step);
+    }
+    fn take_over_load(&mut self) {
+        self.host.take_over_load(self.pair[0], self.pair[1]);
     }
     fn shared_queue(&mut self, queue: usize) -> bool {
         let [unit, source] = self.pair;
@@ -465,9 +471,15 @@ pub fn copy_from<H: CuHost + ?Sized>(
     s.h.update_camouflage_command(s.unit);
     let owners = s.h.copy_movement(pair);
     transfer_passengers(s.h, other, owners);
-    s.h.take_over_load(s.unit, other);
     let mut i = 0;
-    while copy_records(s.h, pair, |records| records.shared_queue(i)) {
+    while copy_records(s.h, pair, |records| {
+        // Passenger transfers may alter both units. Move any excess garrison
+        // once after those callbacks, even when neither unit has queues.
+        if i == 0 {
+            records.take_over_load();
+        }
+        records.shared_queue(i)
+    }) {
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
         while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {

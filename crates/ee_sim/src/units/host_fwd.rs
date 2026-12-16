@@ -479,9 +479,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             index = next;
         }
     }
-    fn take_over_load(&mut self, unit: u64, other: u64) {
-        crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
-    }
     fn create_remains_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
         let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {

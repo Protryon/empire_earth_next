@@ -1083,7 +1083,7 @@ pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, map: u64, ([x, y], cor
 }
 
 /// The wall and its geometry are selected after creation, before animation
-/// callbacks. Resolve the final transform again when tracing the result.
+/// callbacks. The placement returns the final transform for tracing.
 pub(super) struct WallShape {
     complex: u64,
     raised: i32,
@@ -1102,10 +1102,9 @@ impl WallShape {
     pub(super) fn apply(self, owner: &dyn GameWorld, corner: i32) -> u64 {
         let n = Note::for_session(76, Some(self.session));
         n.i(self.id).i(corner.into()).i(self.raised.into());
-        uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
+        let final_pose = uu_world::shape_wall(&mut Scoped(owner), self.complex, corner, self.transform);
         if n.on() {
-            let final_pose = super::uu_cases::read_records_in(owner, |reader| reader.transform(self.complex));
-            n.m(&final_pose.m);
+            n.m(&final_pose);
         }
         self.complex
     }

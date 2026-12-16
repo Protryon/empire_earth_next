@@ -641,7 +641,7 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
         let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
         donor.mGarrisonCount = count;
         donor.mGarrisonPopulation = pop;
-        take_over_load(crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), other);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
         let donor = &world.units().get(source).unwrap().complex;
