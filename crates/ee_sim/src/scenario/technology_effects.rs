@@ -15,11 +15,15 @@ pub enum TechnologyChange {
 pub trait TechnologyEffects {
     fn change_technology(&mut self, player: i32, change: TechnologyChange);
     fn queue_technology_effect(&mut self);
-    fn player_is_human(&mut self, player: i32) -> bool;
-    fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool);
-    fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]);
-    fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite);
-    fn queue_ai_effect(&mut self, player_choice: u32);
+    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>);
+}
+
+/// Player choice, including its random draw and capture, precedes this edit.
+#[derive(Clone, Copy)]
+pub enum ComputerEffect<'a> {
+    Toggle(AiToggle, bool),
+    Favorites([(Favorite, i32); 3]),
+    Variables { writes: &'a [EeScenarioAiWrite], deferred: bool },
 }
 
 // The production world route had no EpochCount handler and returned zero.
@@ -93,18 +97,51 @@ impl ComputerEdit {
             Self::Variable(write) => super::ai_store::store(fields, &write, &mut || {}),
         }
     }
+
     #[cfg(not(test))]
-    fn store(mut self, scene: super::world_views::ScenarioContext<'_>, player: i32) {
-        scene.edit(|mut edit| {
-            if let Self::Favorites(choices) = &mut self {
-                for (slot, class) in choices {
-                    *class = class.and_then(|id| edit.favorite(*slot, id as i32));
+    fn store(mut self, edit: &mut super::world_views::ScenarioEdit<'_, '_>, player: i32) {
+        if let Self::Favorites(choices) = &mut self {
+            for (slot, class) in choices {
+                *class = class.and_then(|id| edit.favorite(*slot, id as i32));
+            }
+        }
+        if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
+            self.apply(&mut cp.fields);
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl ComputerEffect<'_> {
+    fn apply(
+        self,
+        mut edit: super::world_views::ScenarioEdit<'_, '_>,
+        players: &[i32],
+        source: Option<ScenarioElementId>,
+    ) {
+        for &player in players {
+            let Some(handle) = edit.computer_target(player) else { continue };
+            match self {
+                Self::Toggle(AiToggle::Active, on) => edit.activate_computer(handle, on),
+                Self::Toggle(toggle, on) => ComputerEdit::Toggle(toggle, on).store(&mut edit, player),
+                Self::Favorites(choices) => {
+                    ComputerEdit::Favorites(choices.map(|(slot, class)| (slot, class.try_into().ok())))
+                        .store(&mut edit, player);
+                }
+                Self::Variables { writes, deferred } => {
+                    for &write in writes {
+                        if let Some(change) = variable_edit(write) {
+                            change.store(&mut edit, player);
+                        } else {
+                            edit.schedule_attack(player as usize);
+                        }
+                    }
+                    if deferred {
+                        edit.defer_computer_effect(player, source);
+                    }
                 }
             }
-            if let Some(cp) = edit.player(player.into()).and_then(|p| p.computer.as_deref_mut()) {
-                self.apply(&mut cp.fields);
-            }
-        });
+        }
     }
 }
 
@@ -119,7 +156,7 @@ fn variable_edit(write: EeScenarioAiWrite) -> Option<ComputerEdit> {
 
 /// Preserve the temporary effect's allocation and lifetime. The pending list
 /// takes a second, independent copy and may decline it while the manager is busy.
-fn queue_for_player(
+pub(super) fn queue_for_player(
     s: &mut super::store::ScenarioStore,
     manager: ScenarioManagerId,
     source: Option<ScenarioElementId>,
@@ -289,35 +326,9 @@ mod live {
                 }
             });
         }
-        fn player_is_human(&mut self, player: i32) -> bool {
-            self.scene.records(|records| records.human(player))
-        }
-        fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
-            if toggle == AiToggle::Active {
-                let handle = self.scene.player(player as usize).unwrap_or_default();
-                self.scene.edit(|edit| edit.activate_computer(handle, on));
-            } else {
-                ComputerEdit::Toggle(toggle, on).store(self.scene, player);
-            }
-        }
-        fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]) {
-            ComputerEdit::Favorites(choices.map(|(slot, class)| (slot, class.try_into().ok())))
-                .store(self.scene, player);
-        }
-        fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
-            if let Some(edit) = variable_edit(write) {
-                edit.store(self.scene, player);
-            } else {
-                self.scene.edit(|edit| edit.schedule_attack(player as usize));
-            }
-        }
-        fn queue_ai_effect(&mut self, player_choice: u32) {
+        fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            self.scene.edit(|edit| {
-                if let Some((s, manager)) = edit.current() {
-                    queue_for_player(s, manager, source, player_choice);
-                }
-            });
+            self.scene.edit(|edit| effect.apply(edit, players, source));
         }
     }
 }
@@ -336,33 +347,45 @@ impl<T: super::host::Host> TechnologyEffects for T {
     fn queue_technology_effect(&mut self) {
         self.record(Trace::AddPending, &[]);
     }
-    fn player_is_human(&mut self, player: i32) -> bool {
-        self.record(Trace::PlayerIsHuman, &[i64::from(player)]) != 0
-    }
-    fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
-        self.record(Trace::AiToggle, &[i64::from(player), toggle as i64, i64::from(on)]);
-    }
-    fn set_ai_favorites(&mut self, player: i32, choices: [(Favorite, i32); 3]) {
-        for (slot, class) in choices {
-            if class >= 0 {
-                self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, i64::from(class)]);
+    fn computer_effect(&mut self, players: &[i32], effect: ComputerEffect<'_>) {
+        use super::host::ScenarioRead;
+        for &player in players {
+            if self.read(ScenarioRead::PlayerExists(player)) == 0
+                || self.record(Trace::PlayerIsHuman, &[i64::from(player)]) != 0
+            {
+                continue;
+            }
+            match effect {
+                ComputerEffect::Toggle(toggle, on) => {
+                    self.record(Trace::AiToggle, &[i64::from(player), toggle as i64, i64::from(on)]);
+                }
+                ComputerEffect::Favorites(choices) => {
+                    for (slot, class) in choices {
+                        if class >= 0 {
+                            self.record(Trace::AiFavorite, &[i64::from(player), slot as i64, i64::from(class)]);
+                        }
+                    }
+                }
+                ComputerEffect::Variables { writes, deferred } => {
+                    for write in writes {
+                        self.record(
+                            Trace::AiStore,
+                            &[
+                                i64::from(player),
+                                i64::from(write.kind),
+                                i64::from(write.field),
+                                i64::from(write.long_value),
+                                i64::from(write.float_value.to_bits()),
+                            ],
+                        );
+                    }
+                    if deferred {
+                        let id = self.read(ScenarioRead::PlayerId(player));
+                        self.record(Trace::AddPendingPlayer, &[id + 6]);
+                    }
+                }
             }
         }
-    }
-    fn store_ai_variable(&mut self, player: i32, write: EeScenarioAiWrite) {
-        self.record(
-            Trace::AiStore,
-            &[
-                i64::from(player),
-                i64::from(write.kind),
-                i64::from(write.field),
-                i64::from(write.long_value),
-                i64::from(write.float_value.to_bits()),
-            ],
-        );
-    }
-    fn queue_ai_effect(&mut self, player_choice: u32) {
-        self.record(Trace::AddPendingPlayer, &[i64::from(player_choice)]);
     }
 }
 
