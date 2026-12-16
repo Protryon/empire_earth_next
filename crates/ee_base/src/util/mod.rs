@@ -15,13 +15,10 @@ pub mod fractal;
 mod golden;
 pub mod graph;
 mod language_strings;
-pub mod refcount;
 pub mod strings;
 pub mod system;
 
-pub use fp::*;
 pub use fractal::*;
 pub use graph::*;
-pub use refcount::*;
 pub use strings::*;
 pub use system::*;

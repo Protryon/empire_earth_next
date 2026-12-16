@@ -84,30 +84,34 @@ impl Host {
 /// The operation's arguments are as `EeGeObjOp` describes.
 #[cfg(not(test))]
 unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<isize> {
-    use ee_base::plat_ui::font::{PlatFont, PlatFontCreate, PlatFontDestroy, PlatFontGetMetrics, PlatFontMetrics};
-    use ee_base::plat_winit::exports as plat_window;
+    use ee_base::plat_ui::font::Font;
+    use ee_base::plat_winit::GameWindow;
     Some(match op {
         EeGeObjOp::PlatFontCreate => {
-            let flag = |bit: isize| ((b >> bit) & 1) as std::ffi::c_int;
-            let face = obj as *const std::ffi::c_char;
-            PlatFontCreate(face, a as i32, flag(0), flag(1), flag(2), flag(3)) as isize
+            let flag = |bit: isize| (b >> bit) & 1 != 0;
+            let face =
+                if obj == 0 { &[][..] } else { std::ffi::CStr::from_ptr(obj as *const std::ffi::c_char).to_bytes() };
+            Font::new(face, a as i32, flag(0), flag(1), flag(2), flag(3))
+                .map_or(0, |font| Box::into_raw(Box::new(font)) as isize)
         }
         EeGeObjOp::PlatFontDestroy => {
-            PlatFontDestroy(obj as *mut PlatFont);
+            if obj != 0 {
+                drop(Box::from_raw(obj as *mut Font));
+            }
             0
         }
-        EeGeObjOp::PlatFontHeight => {
-            let mut metrics: PlatFontMetrics = std::mem::zeroed();
-            PlatFontGetMetrics(obj as *const PlatFont, &mut metrics);
-            metrics.height as isize
-        }
+        EeGeObjOp::PlatFontHeight => (*(obj as *const Font)).metrics().height as isize,
         EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
         EeGeObjOp::PlatWindowDestroy => {
-            plat_window::PlatWindowDestroy(obj as *mut _);
+            if let Some(window) = GameWindow::from_raw(obj) {
+                window.destroy();
+            }
             0
         }
         EeGeObjOp::PlatWindowSetSize => {
-            plat_window::PlatWindowSetSize(obj as *mut _, a as i32, b as i32);
+            if let Some(window) = GameWindow::from_raw(obj) {
+                window.set_size(a as i32, b as i32);
+            }
             0
         }
         // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
@@ -353,7 +357,7 @@ fn publish_size(host: Host, width: u32, height: u32) {
 /// The window.
 pub struct EeGeWin {
     host: Host,
-    /// `mWindow` (a `PlatWindow*`).
+    /// `mWindow` (a raw `GameWindow`).
     window: usize,
     /// `mClientOrigin`, written by `GetClientOrigin`.
     origin: Ge2DPoint,
@@ -407,7 +411,7 @@ pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
 /// `p` is live.
 pub unsafe fn ee_ge_win_origin(p: *mut EeGeWin) -> *const Ge2DPoint {
     #[cfg(not(test))]
-    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition((*p).window as *mut _);
+    let (x, y) = ee_base::plat_winit::GameWindow::from_raw((*p).window).map_or((0, 0), |w| w.position());
     #[cfg(test)]
     let (x, y) = {
         let (mut x, mut y) = (0i32, 0i32);
@@ -435,7 +439,7 @@ pub unsafe fn ee_ge_win_size(p: *const EeGeWin, height: bool) -> u32 {
     }
 }
 
-/// `GetOSRepresentation()`: the `PlatWindow*`.
+/// `GetOSRepresentation()`: the raw `GameWindow`.
 ///
 /// # Safety
 /// `p` is live.

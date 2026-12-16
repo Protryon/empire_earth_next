@@ -474,7 +474,7 @@ pub(crate) fn quick_file(save: bool) {
 }
 
 pub(crate) fn record_help(bytes: &[u8], delay_ms: u32) {
-    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let now = ee_base::plat_core::time::milliseconds64();
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| model.help.hover(bytes, delay_ms, now));
 }
 

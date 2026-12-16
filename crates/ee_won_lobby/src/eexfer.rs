@@ -66,11 +66,11 @@ pub enum EeWonEeXferOp {
     /// `a->QueueOp(new ConnectOp(this->mHost), -1); a->QueueOp(op, -1)`.
     QueueDownload,
     // ---- the send op
-    /// `PlatFOpen(a, "rb")` (`a` a NUL-terminated path): the `FILE*` or 0.
+    /// The file at `a` (a NUL-terminated path) opened to read, or 0.
     Open = 40,
-    /// `fread(b, 1, c, (FILE*)a)`: the count.
+    /// `fread(b, 1, c, a)`: the count.
     Read,
-    /// `fclose((FILE*)a)`.
+    /// `fclose(a)`.
     Close,
     /// `GetSocket()->WaitForWrite(TimeLeft())`.
     WaitForWrite,
@@ -276,7 +276,7 @@ fn game_xfer_op(
             ee_won_net::cppnet::queue_op(a as *mut c_void, b as *mut c_void, -1);
             Some(0)
         }
-        Op::Time => Some(ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
+        Op::Time => Some(ee_base::plat_core::time::milliseconds64() as u32 as isize),
         Op::GameProgress => {
             if let Some(ee) = crate::modelobj::shell_ee_ref(a) {
                 ee.call(crate::eegame::EeWonEeGameCall::UpdateTransferProgress, b, c, 0, 0);
@@ -285,36 +285,42 @@ fn game_xfer_op(
         }
         #[cfg(not(test))]
         Op::Open => {
-            use ee_base::plat_sys::file::imp::PlatFOpen;
             // SAFETY: a NUL-ended path (the op's contract)
-            Some(unsafe { PlatFOpen(a as *const std::ffi::c_char, c"rb".as_ptr()) } as isize)
+            let path = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
+            let file = ee_base::plat_sys::game_file::open(path.to_bytes(), false);
+            Some(file.map_or(0, |f| Box::into_raw(Box::new(f)) as isize))
         }
-        // SAFETY (the two): a stream Open gave and `c` bytes at `b`
-        Op::Read => Some(unsafe { libc_fread(b as *mut c_void, c as usize, a as *mut c_void) } as isize),
+        // SAFETY: a file Open gave and `c` writable bytes at `b`
+        Op::Read => Some(unsafe { read_file(a as *mut std::fs::File, b as *mut u8, c as usize) } as isize),
         Op::Close => {
-            unsafe { libc_fclose(a as *mut c_void) };
+            if a != 0 {
+                // SAFETY: a file Open gave, closed once
+                drop(unsafe { Box::from_raw(a as *mut std::fs::File) });
+            }
             Some(0)
         }
         _ => None,
     }
 }
 
-/// `fread(buffer, 1, count, stream)`.
-unsafe fn libc_fread(buffer: *mut c_void, count: usize, stream: *mut c_void) -> usize {
-    extern "C" {
-        fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
-    }
+/// `fread(buffer, 1, count, file)`: up to `count` bytes, fewer only at the end or on an error.
+///
+/// # Safety
+/// `file` is a live file `Op::Open` gave; `buffer` holds `count` writable bytes.
+unsafe fn read_file(file: *mut std::fs::File, buffer: *mut u8, count: usize) -> usize {
+    use std::io::Read;
     // SAFETY: the caller's
-    unsafe { fread(buffer, 1, count, stream) }
-}
-
-/// `fclose(stream)`.
-unsafe fn libc_fclose(stream: *mut c_void) {
-    extern "C" {
-        fn fclose(stream: *mut c_void) -> i32;
+    let (file, buffer) = unsafe { (&mut *file, std::slice::from_raw_parts_mut(buffer, count)) };
+    let mut done = 0;
+    while done < count {
+        match file.read(&mut buffer[done..]) {
+            Ok(0) => break,
+            Ok(n) => done += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
     }
-    // SAFETY: the caller's
-    unsafe { fclose(stream) };
+    done
 }
 
 /// A path with its NUL, as the C++ `std::string`'s `c_str()`.

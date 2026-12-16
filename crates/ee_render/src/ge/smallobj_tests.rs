@@ -57,30 +57,17 @@ fn refcount(o: usize) -> u32 {
     unsafe { cppobj::reference_count(o) }
 }
 
-unsafe extern "C" fn decode(text: *const c_char, out_length: *mut u32) -> u32 {
-    // SAFETY: a NUL-terminated text
-    unsafe {
-        let c = *text as u8;
-        *out_length = (c != 0) as u32;
-        c as u32
-    }
+fn decode(text: &[u8]) -> (u32, usize) {
+    let c = text.first().copied().unwrap_or(0);
+    (u32::from(c), usize::from(c != 0))
 }
 
-unsafe extern "C" fn next_chars(text: *const u8, characters: usize) -> *mut u8 {
-    // SAFETY: a NUL-terminated text
-    unsafe {
-        let mut p = text;
-        for _ in 0..characters {
-            if *p == 0 {
-                break;
-            }
-            p = p.add(1);
-        }
-        p as *mut u8
-    }
+fn next_chars(text: &[u8], characters: usize) -> usize {
+    let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+    characters.min(end)
 }
 
-extern "C" fn cp1252(c: u32) -> std::ffi::c_int {
+fn cp1252(c: u32) -> std::ffi::c_int {
     if c < 0x100 {
         c as std::ffi::c_int
     } else {
@@ -88,8 +75,8 @@ extern "C" fn cp1252(c: u32) -> std::ffi::c_int {
     }
 }
 
-unsafe extern "C" fn measure(_font: *const c_void, _text: *const c_char, length: u32) -> i32 {
-    (length * 7) as i32
+unsafe fn measure(_font: *const c_void, text: &[u8]) -> i32 {
+    (text.len() * 7) as i32
 }
 
 static OPS: GeTextOps = GeTextOps { decode, next_chars, cp1252_byte_of: cp1252, measure };
@@ -124,7 +111,7 @@ unsafe fn host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b
         }
         EeGeObjOp::TexDereference | EeGeObjOp::RefDereference => {
             // SAFETY: a live counted object (the tests keep theirs above 0)
-            unsafe { (*(o as *mut cppobj::CppCounted)).count -= 1 };
+            unsafe { cppobj::release(o) };
             log(format!("deref {}", refcount(o)));
             0
         }

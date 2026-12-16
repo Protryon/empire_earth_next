@@ -114,7 +114,7 @@ pub trait ServerHost: QHost {
     fn sleep_real(&self, ms: u32) {
         self.sleep(ms);
     }
-    /// `gPlatSimMode` (TEST ONLY: the headless simulation's physics thread sends the ticks)
+    /// `SIM_MODE` (TEST ONLY: the headless simulation's physics thread sends the ticks)
     fn sim_mode(&self) -> bool;
     /// the message manager's calls out that reach the C++ (the messages, the protocol server, the base class, the
     /// game, the files): NESynchronousServer::MessageManagerHost's op

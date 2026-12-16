@@ -25,11 +25,15 @@ pub(super) struct Manager {
 impl Manager {
     fn new() -> Arc<Self> {
         let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(()) });
-        let _path = super::startup::DATA_PATH_ACCESS.lock().unwrap();
+        let path = super::startup::data_path();
+        let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
         // SAFETY: the address is stable for the lifetime of the manager and
-        // GE takes its own reference to the startup path, if present.
+        // GE takes its own reference to the startup path (alive here), if present.
         let renderer = unsafe {
-            ee_render::ge::game_hosts::ee_ge_game_texman_new(manager.address(), super::globals::get!(gDataPath))
+            ee_render::ge::game_hosts::ee_ge_game_texman_new(
+                manager.address(),
+                std::ptr::with_exposed_provenance_mut(handle),
+            )
         };
         manager.slot.store(renderer, Ordering::Release);
         manager
@@ -52,14 +56,8 @@ impl Manager {
 
     fn apply(&self, update: Update<'_>) -> i32 {
         let _access = self.access.lock().unwrap();
-        // GE reads archives directly, through the retained path's cursor.
-        // Coordinate those reads with archive additions and path replacement.
-        let _path = match &update {
-            Update::Find(..) | Update::Path | Update::Load(..) | Update::Reload(..) | Update::Refresh => {
-                Some(super::startup::DATA_PATH_ACCESS.lock().unwrap())
-            }
-            Update::Clear | Update::Filter(_) | Update::Dump(_) => None,
-        };
+        // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
+        let data_path = matches!(update, Update::Path).then(super::startup::data_path).flatten();
         let manager = self.slot.load(Ordering::Acquire);
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
@@ -77,7 +75,8 @@ impl Manager {
                     status::OK
                 }
                 Update::Path => {
-                    texobj::ee_ge_texman_set_path(manager, super::globals::get!(gDataPath));
+                    let handle = data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
+                    texobj::ee_ge_texman_set_path(manager, std::ptr::with_exposed_provenance_mut(handle));
                     status::OK
                 }
                 Update::Load(name, desc, texture) => {
@@ -90,7 +89,11 @@ impl Manager {
                     if path.is_null() {
                         return status::NOT_FOUND;
                     }
-                    match ee_base::fs::path_obj::path_find_file_status(path, name) {
+                    // the manager holds its reference to the path through this call
+                    let path = ee_base::fs::path_obj::from_handle(path.expose_provenance());
+                    let found =
+                        path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
+                    match found {
                         Ok(found) => {
                             *spec = found.into_raw();
                             status::OK

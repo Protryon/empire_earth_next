@@ -14,7 +14,7 @@ mod sys {
         reset_client_connection, reset_xfer, search_for_game, send, send_single, send_to, set_runtime, xfer_receive,
         xfer_send_to,
     };
-    /// Passes the safe `ee_base::ts::safe` event slot ID directly to `tokio_host` (no raw `PlatEvent` pointer).
+    /// Passes the event handle (`native::handles`) directly to `tokio_host` (no raw `PlatEvent` pointer).
     pub fn event_handle(event: usize) -> usize {
         event
     }
@@ -135,21 +135,16 @@ fn protocol_shutdown_hook(_forced: bool) {
     pr_shutdown();
 }
 
-/// `NEInitialize`: the shutdown hook (`NEShutdown`) on the engine's shutdown list, then the protocols; the list's
-/// error if it refuses.
+/// `NEInitialize`: the shutdown hook (`NEShutdown`) on the engine's shutdown list, then the protocols.
 pub fn initialize() -> i32 {
-    match ee_base::util::system::register_shutdown_fn(protocol_shutdown_hook) {
-        0 => pr_initialize_inner(None),
-        e => e as _,
-    }
+    ee_base::util::system::register_shutdown(protocol_shutdown_hook);
+    pr_initialize_inner(None)
 }
 
 /// Like [`initialize`], passing `runtime` into the protocol created during network startup (C2.1).
 pub fn initialize_with_runtime(runtime: crate::runtime::NetHandle) -> i32 {
-    match ee_base::util::system::register_shutdown_fn(protocol_shutdown_hook) {
-        0 => pr_initialize_inner(Some(runtime)),
-        e => e as _,
-    }
+    ee_base::util::system::register_shutdown(protocol_shutdown_hook);
+    pr_initialize_inner(Some(runtime))
 }
 
 /// `NEShutdown`: every registered protocol freed.

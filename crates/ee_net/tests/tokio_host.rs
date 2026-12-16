@@ -1,7 +1,7 @@
 //! Loopback integration tests for `ee_net::net::tokio_host::TokioHost` (docs/progress/c2-tokio-plan.md C2.2).
 //!
 //! Covers:
-//! - TCP listen / accept / connect / send / recv / peek / close with `ee_base::ts::safe` event signalling
+//! - TCP listen / accept / connect / send / recv / peek / close with `ee_net::net::native::handles` event signalling
 //! - UDP datagram send_to / recv_from with async readability event re-arming
 //! - UDP LAN query (`collect_datagrams`) with a real-time `tokio::time` window (no busy poll)
 //! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish + UDP game channel + TCP xfer channel loopback
@@ -12,7 +12,7 @@ use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ee_base::ts::safe::{event_clear, event_free, event_new, event_wait};
+use ee_net::net::native::handles::{event_clear, event_free, event_new, event_wait};
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{

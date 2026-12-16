@@ -185,7 +185,7 @@ impl Game for CppGame {
     }
     fn set_run(&self, run: bool) {
         #[cfg(not(test))]
-        ee_base::plat_core::sim::gPlatSimRun.set(i32::from(run));
+        ee_base::plat_core::sim::SIM_RUN.set(i32::from(run));
         #[cfg(test)]
         let _ = run;
     }

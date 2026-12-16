@@ -34,14 +34,11 @@ fn engine_pass(g: P, which: u32) {
 }
 
 /// A message posted to the graphics object's thread.
-fn post(g: P, message: u32) -> i32 {
+fn post(g: P, message: u32) {
     #[cfg(not(test))]
-    return crate::rts::graphics::post_direct(g, message, (0, 0));
+    let _ = crate::rts::graphics::post_direct(g, message, (0, 0));
     #[cfg(test)]
-    {
-        let _ = (g, message);
-        0
-    }
+    let _ = (g, message);
 }
 
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
@@ -122,7 +119,7 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x50a => {
             if let Some(state) = signals(g) {
                 if let Some(done) = &state.queue_done {
-                    done.set(&ee_base::ts::PlatHost);
+                    done.set();
                 }
             }
         }
@@ -162,10 +159,10 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
     if result == 0 {
         crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
         while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
         }
         super::world_write_lock(true);
         crate::frame::request_redraw();
@@ -211,7 +208,11 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
-        crate::rts::ge_direct::save_capture(&mut capture, &mut ee_base::fs::CppFile(file.0 as *mut _), jpg);
+        crate::rts::ge_direct::save_capture(
+            &mut capture,
+            &mut unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut _) },
+            jpg,
+        );
     }
     capture.complete(id);
 }

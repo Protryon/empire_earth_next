@@ -48,10 +48,10 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
         crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+        self.upgrade.name_mut().load(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
     }
     fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+        self.upgrade.name().save(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
     }
 }
 

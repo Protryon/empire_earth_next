@@ -29,7 +29,7 @@ pub enum EeNetSvOp {
     ThreadPriority = 1,
     /// ms: PlatSleep
     Sleep = 2,
-    /// -> gPlatSimMode
+    /// -> SIM_MODE
     SimMode = 3,
     /// -> NEProtocol::GetCount()
     ProtocolCount = 6,
@@ -339,7 +339,7 @@ impl ServerHost for SvFfiHost {
     }
     fn sim_mode(&self) -> bool {
         if self.tcp.is_some() {
-            return ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+            return ee_base::plat_core::sim::SIM_MODE.get() != 0;
         }
         self.call(EeNetSvOp::SimMode, 0, 0, 0, 0) != 0
     }

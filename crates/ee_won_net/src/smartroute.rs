@@ -1956,7 +1956,7 @@ pub unsafe fn ee_won_smart_locked(
     c: isize,
     d: isize,
 ) -> i64 {
-    let _held = Held::new(lock as *mut ee_base::plat_sys::thread::imp::PlatMutex);
+    let _held = Held::new(lock as *mut crate::platlock::ReentrantMutex);
     // SAFETY: the contract, per call (the lock is given back after the call's value is made)
     unsafe {
         match call {

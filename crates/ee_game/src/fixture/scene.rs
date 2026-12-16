@@ -157,7 +157,7 @@ pub fn freeze(ms: Option<u32>) {
 /// time's own.
 pub fn pin_render_clock() {
     let ms = FROZEN_MS.load(Ordering::SeqCst);
-    ee_base::time::ee_time_pin(ms);
+    ee_base::time::pin_time(ms);
     if ms >= 0 && RESTART.swap(false, Ordering::SeqCst) {
         restart_frame_clocks(ms as u32);
     }
@@ -245,11 +245,11 @@ mod tests {
     fn a_frozen_clock_reads_the_pinned_time_on_this_thread_only() {
         freeze(Some(123_456));
         pin_render_clock();
-        assert_eq!(ee_base::time::ee_time_get(), 123_456);
-        let other = std::thread::spawn(ee_base::time::ee_time_get).join().unwrap();
+        assert_eq!(ee_base::time::current_time(), 123_456);
+        let other = std::thread::spawn(ee_base::time::current_time).join().unwrap();
         assert_ne!(other, 123_456);
         freeze(None);
         pin_render_clock();
-        assert_ne!(ee_base::time::ee_time_get(), 123_456);
+        assert_ne!(ee_base::time::current_time(), 123_456);
     }
 }

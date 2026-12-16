@@ -259,7 +259,7 @@ impl<'w> WorldRead<'w> {
     /// Opens a read of the world. It takes no lock: a token is the caller's statement that it holds the world
     /// (`gWorld.mLock` for read or write, or the simulation thread's ownership), never a lock taken here. A thread
     /// that already holds the world lock for write (the editor's actions, the tab switch) must not take a read on
-    /// top of it (EeTsLock deadlocks), and some readers hold no lock at all (the editor's construction thread, the
+    /// top of it (ReadWriteLock deadlocks), and some readers hold no lock at all (the editor's construction thread, the
     /// main menu, the lobby, where no game runs).
     ///
     /// # Safety

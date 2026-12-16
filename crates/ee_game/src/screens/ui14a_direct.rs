@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::{EeTimePoll, PlatClock, TIME};
+use ee_base::time::{SystemClock, TimePoll, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
@@ -170,18 +170,18 @@ fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_fo
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = EeTimePoll::new(&TIME, &PlatClock, milliseconds, 0, false);
+    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, 0, false);
     with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
     with_objects(form(rec) as usize, |o| {
         if let Some(poll) = o.mPoll.as_mut() {
-            poll.start(&PlatClock);
+            poll.start(&SystemClock);
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &PlatClock))))
+    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
         .unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
@@ -737,7 +737,7 @@ fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs<'static
     let ty = r::uc(class_of(unit as usize)).mUnitType;
     (player_refs(r::unit_player(unit as usize)), ty)
 }
-pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::UWideString) -> i64 {
     let (refs, ty) = upgrade_owner(unit);
     i64::from(refs.economy(|e| e.can_buy(ty, attribute as i32, Some(reason))))
 }
@@ -882,15 +882,17 @@ pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64) -> i64 {
     tt::nf(tree_node(tree, technology)).mScenEditorObsoleted as i64
 }
 /// The portrait's name being built (`EEScratch<UWideString>(kScratchPTName)`).
-fn pt_name() -> CppWide {
-    CppWide { rec: crate::screens::str_direct::scratch(crate::screens::scratch::WideSlot::kScratchPTName) }
+fn pt_name() -> &'static mut CppWide {
+    crate::gamecpp::records::ref_mut(crate::screens::str_direct::scratch(
+        crate::screens::scratch::WideSlot::kScratchPTName,
+    ))
 }
 pub(crate) fn pt_name_node(node: usize) {
-    load_string(tt::nd(tt::live(node)).mNameID as i64, &mut pt_name())
+    load_string(tt::nd(tt::live(node)).mNameID as i64, pt_name())
 }
 pub(crate) fn pt_name_unit_class(node: usize) {
     let class = screen_uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
-    load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
+    load_string(r::uc(class).mNameStringID as i64, pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead) {
     let id = rec

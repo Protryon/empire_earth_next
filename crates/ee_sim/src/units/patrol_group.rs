@@ -797,7 +797,7 @@ impl<'a> Ffi<'a> {
         Self { owner, file: 0, edit: None }
     }
     fn file(&self) -> ee_base::fs::cppfile::CppFile {
-        ee_base::fs::cppfile::CppFile(self.file as usize as *mut std::ffi::c_void)
+        unsafe { ee_base::fs::cppfile::CppFile::from_raw(self.file as usize as *mut std::ffi::c_void) }
     }
 }
 

@@ -7,13 +7,13 @@ use std::sync::OnceLock;
 
 #[cfg(not(test))]
 use ee_base::plat_ui::event::PLAT_EVENT_WAKE;
-use ee_base::plat_ui::event::{PlatInputEvent, PLAT_EVENT_TEXT};
+use ee_base::plat_ui::event::{InputEvent, PLAT_EVENT_TEXT};
 
 #[cfg(not(test))]
-use ee_base::plat_winit::exports::PlatWindowPollEvent;
+use ee_base::plat_winit::poll_event;
 
 /// The log line of an event (the C++'s `"EE-WINDOW-EVENT %u (key %u/%u, text '%s') ui %d window %lux%lu\n"`).
-pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> String {
+pub fn log_line(event: &InputEvent, ui: bool, width: u64, height: u64) -> String {
     let key = event.data.key();
     let text = if event.event_type == PLAT_EVENT_TEXT {
         let payload = event.data.text();
@@ -38,47 +38,32 @@ pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> St
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
 pub fn pump() -> bool {
-    struct Relock<'a>(Option<&'a ee_base::ts::EeTsSection>, u32);
+    struct Relock<'a>(Option<&'a ee_base::ts::ReentrantMutex>, u32);
     impl Drop for Relock<'_> {
         fn drop(&mut self) {
             let Some(section) = self.0.filter(|_| self.1 != 0) else { return };
-            // A shutdown callback can unregister the thread and destroy its
-            // native message lock even while the Rust allocation is retained.
-            let Some(current) = ee_base::ts::SCHEDULER.current_arc(&ee_base::ts::PlatHost) else { return };
+            // A shutdown callback can unregister the thread while its object is kept: relock only the
+            // registered thread's message lock.
+            let Some(current) = ee_base::ts::SCHEDULER.current() else { return };
             if std::ptr::eq(section, current.message_lock()) {
-                for _ in 0..self.1 {
-                    section.enter(&ee_base::ts::PlatHost);
-                }
+                section.reenter(self.1);
             }
         }
     }
-    let mut event = PlatInputEvent::zeroed();
     // Keep the registered thread alive across callbacks. Temporarily release
     // its message lock so the pump can acquire the world outside that lock.
-    let thread = ee_base::ts::SCHEDULER.current_arc(&ee_base::ts::PlatHost);
+    let thread = ee_base::ts::SCHEDULER.current();
     let section = thread.as_ref().map(|t| t.message_lock());
-    let depth = section.map_or(0, |s| {
-        let (_, owner, count) = s.state();
-        if count > 0 && owner == ee_base::ts::Host::current_thread_id(&ee_base::ts::PlatHost) {
-            count
-        } else {
-            0
-        }
-    });
-    if let Some(s) = section {
-        for _ in 0..depth {
-            s.leave(&ee_base::ts::PlatHost);
-        }
-    }
+    let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
     {
         let _relock = Relock(section, depth);
         if ee_won_lobby::lobbyrun::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
-            if PlatWindowPollEvent(&mut event) == 0 {
+            let Some(event) = poll_event() else {
                 crate::iced_ui::drive_lobby(None);
                 return false;
-            }
+            };
             let (key, mouse, text) = (event.data.key(), event.data.mouse(), event.data.text());
             if crate::iced_ui::drive_lobby(Some(crate::iced_ui::PumpedEvent {
                 input: &event,
@@ -92,9 +77,7 @@ pub fn pump() -> bool {
         }
         crate::iced_ui::pump_begin();
     }
-    if PlatWindowPollEvent(&mut event) == 0 {
-        return false;
-    }
+    let Some(event) = poll_event() else { return false };
     if event.event_type == PLAT_EVENT_WAKE {
         return true;
     }
@@ -127,7 +110,7 @@ pub fn pump() -> bool {
 /// Install the game thread's input pump after startup.
 #[cfg(not(test))]
 pub fn install() {
-    ee_base::ts::ee_ts_set_event_pump(Some(pump), super::current_thread_id());
+    ee_base::ts::set_event_pump(Some(pump));
 }
 
 /// The tests' set-up: no window.
@@ -140,16 +123,15 @@ mod tests {
 
     #[test]
     fn the_log_line_is_the_cs_format() {
-        let mut e = PlatInputEvent::zeroed();
+        let mut e = InputEvent::zeroed();
         e.event_type = 3;
-        e.data =
-            ee_base::plat_ui::event::PlatKeyData { scan_code: 30, virtual_key: 65, modifiers: 0, repeat: 0 }.into();
+        e.data = ee_base::plat_ui::event::KeyData { scan_code: 30, virtual_key: 65, modifiers: 0, repeat: 0 }.into();
         assert_eq!(log_line(&e, true, 1024, 768), "EE-WINDOW-EVENT 3 (key 30/65, text '') ui 1 window 1024x768\n");
-        let mut t = PlatInputEvent::zeroed();
+        let mut t = InputEvent::zeroed();
         t.event_type = PLAT_EVENT_TEXT;
         let mut text = [0u8; 64];
         text[..2].copy_from_slice(b"hi");
-        t.data = ee_base::plat_ui::event::PlatTextData { text, cursor: 0, length: 2 }.into();
+        t.data = ee_base::plat_ui::event::TextData { text, cursor: 0, length: 2 }.into();
         assert!(log_line(&t, false, 0, 0).contains("text 'hi') ui 0 window 0x0"));
     }
 }

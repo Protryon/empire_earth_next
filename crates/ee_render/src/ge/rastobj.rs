@@ -382,14 +382,16 @@ impl EeGeRasterizer {
         // the drawing lock's creation and destruction end in ee_base (TSScheduler's one call each; the creation is
         // always kErrorOK): made here (a test's fake host answers them instead)
         if !cfg!(test) {
-            use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
+            use ee_base::ts::ReentrantMutex;
             match op {
                 EeGeRastOp::LockCreate => {
-                    *(a as *mut usize) = ee_ts_section_new() as usize;
+                    *(a as *mut usize) = Box::into_raw(Box::new(ReentrantMutex::new())) as usize;
                     return 0;
                 }
                 EeGeRastOp::LockDestroy => {
-                    ee_ts_section_free(obj as *mut EeTsSection);
+                    if obj != 0 {
+                        drop(Box::from_raw(obj as *mut ReentrantMutex));
+                    }
                     return 0;
                 }
                 _ => {}

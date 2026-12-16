@@ -955,7 +955,7 @@ impl OpHost<'_> {
         self.call(op, a, b, &mut io)
     }
     fn file(&self) -> ee_base::fs::CppFile {
-        ee_base::fs::CppFile(self.host.context.file)
+        unsafe { ee_base::fs::CppFile::from_raw(self.host.context.file) }
     }
 }
 

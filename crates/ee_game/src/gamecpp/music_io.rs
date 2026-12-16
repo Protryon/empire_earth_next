@@ -9,7 +9,7 @@ use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj;
 use ee_audio::sound::music::{self, Host, Song};
 use ee_base::random::EeURandom;
-use ee_base::ts::{safe, EeTsEvent, PlatHost, ScopedEvent, EE_TS_OK, EE_TS_WAIT_INFINITE};
+use ee_base::ts::{Event, MessageThread, SCHEDULER};
 
 const PRECISION_53: u32 = 0x10000;
 
@@ -20,36 +20,21 @@ fn verify(ok: bool, line: u32, expression: &'static [u8]) {
     }
 }
 
-/// The asserted expressions of the events' creation, by event (the constructor's lines 124..130).
-const EVENT_EXPRESSIONS: [&[u8]; 7] = [
-    b"TSScheduler::CreateEvent(this->mThreadCreated, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mThreadDone, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mExit, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mPause, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mSetIntensity, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mStart, false) == keseOK",
-    b"TSScheduler::CreateEvent(this->mStop, false) == keseOK",
-];
-
 struct Signals {
-    created: ScopedEvent,
-    done: ScopedEvent,
-    exit: ScopedEvent,
-    pause: ScopedEvent,
-    intensity: ScopedEvent,
-    start: ScopedEvent,
-    stop: ScopedEvent,
+    created: Event,
+    done: Event,
+    exit: Event,
+    pause: Event,
+    intensity: Event,
+    start: Event,
+    stop: Event,
     current: AtomicU32,
     requests: Mutex<Vec<u32>>,
 }
 
 impl Signals {
     fn new() -> Self {
-        let [created, done, exit, pause, intensity, start, stop] = std::array::from_fn(|k| {
-            let event = ScopedEvent::create(false);
-            verify(event.is_ok(), 124 + k as u32, EVENT_EXPRESSIONS[k]);
-            event.expect("music manager event")
-        });
+        let [created, done, exit, pause, intensity, start, stop] = std::array::from_fn(|_| Event::new(false));
         Self {
             created,
             done,
@@ -64,13 +49,13 @@ impl Signals {
     }
 
     /// These indices are the wait codes interpreted by music::step.
-    fn wakeups(&self) -> [&EeTsEvent; 5] {
+    fn wakeups(&self) -> [&Event; 5] {
         [&self.exit, &self.pause, &self.intensity, &self.start, &self.stop]
     }
 
     fn request_intensity(&self, level: u32) {
         self.requests.lock().unwrap().push(level);
-        self.intensity.set(&PlatHost);
+        self.intensity.set();
     }
 }
 
@@ -169,7 +154,7 @@ impl Host for MusicHost {
         self.random.generate()
     }
     fn request_stop(&mut self) {
-        self.signals.stop.set(&PlatHost);
+        self.signals.stop.set();
     }
     fn last_error(&mut self) {
         let _ = ee_base::plat_sys::thread::last_error();
@@ -196,7 +181,7 @@ impl Host for MusicHost {
         super::records::with_settings(|s| s.mMusicVolume)
     }
     fn sleep(&mut self, ms: u32) {
-        ee_base::plat_core::time::PlatSleep(ms);
+        ee_base::plat_core::time::sleep(ms);
     }
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
         let track = crate::preload_media::random_song(epoch)?;
@@ -257,23 +242,24 @@ impl Host for MusicHost {
 
 struct Manager {
     signals: Arc<Signals>,
-    thread: usize,
+    thread: Option<Arc<MessageThread>>,
 }
 
 impl Manager {
     fn spawn(conductor: usize, priority: i32) -> Self {
         let signals = Arc::new(Signals::new());
-        let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::ee_time_get());
-        let thread = safe::thread_spawn(Box::new(move || run(host)), 0, false);
+        let host = MusicHost::new(Arc::clone(&signals), conductor, ee_base::time::current_time());
+        let thread = SCHEDULER.spawn(0, move || run(host)).ok();
         verify(
-            thread != 0,
+            thread.is_some(),
             133,
             b"TSScheduler::CreateThread(this->mThread, EEMusicManager::MusicManagerMain, (void*)this) == keseOK",
         );
-        let r = safe::thread_set_priority(thread, priority);
-        verify(r == EE_TS_OK, 134, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-        signals.created.wait(&PlatHost, EE_TS_WAIT_INFINITE);
-        safe::thread_set_name(thread, "MusicManager");
+        if let Some(thread) = &thread {
+            thread.set_priority(priority);
+            signals.created.wait();
+            thread.set_name("MusicManager");
+        }
         conductorobj::ee_sound_conductor_set_intensity(conductor, 0, true);
         Self { signals, thread }
     }
@@ -281,27 +267,29 @@ impl Manager {
 
 impl Drop for Manager {
     fn drop(&mut self) {
-        self.signals.exit.set(&PlatHost);
-        self.signals.done.wait(&PlatHost, EE_TS_WAIT_INFINITE);
-        safe::thread_free(self.thread);
+        if let Some(thread) = self.thread.take() {
+            self.signals.exit.set();
+            self.signals.done.wait();
+            let _ = SCHEDULER.unregister(Arc::as_ptr(&thread));
+        }
     }
 }
 
 fn run(mut host: MusicHost) {
-    let mut last = ee_base::time::ee_time_get();
+    let mut last = ee_base::time::current_time();
     let signals = Arc::clone(&host.signals);
-    signals.created.set(&PlatHost);
+    signals.created.set();
     let events = signals.wakeups();
-    ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
+    ee_base::util::fp::set_precision(PRECISION_53);
     loop {
-        if ee_base::util::fp::ee_util_fp_precision() != PRECISION_53 {
-            ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
+        if ee_base::util::fp::precision() != PRECISION_53 {
+            ee_base::util::fp::set_precision(PRECISION_53);
         }
-        if ee_base::util::fp::ee_util_fp_rounding() != 0 {
-            ee_base::util::fp::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
-        let result = EeTsEvent::wait_any(&PlatHost, &events, host.time_to_next_song());
-        let now = ee_base::time::ee_time_get();
+        let result = Event::wait_any(&events, host.time_to_next_song()).map_or(-1, |i| i as i32);
+        let now = ee_base::time::current_time();
         let elapsed = now.wrapping_sub(last);
         last = now;
         if host.step(result, elapsed) {
@@ -309,7 +297,7 @@ fn run(mut host: MusicHost) {
         }
     }
     drop(host);
-    signals.done.set(&PlatHost);
+    signals.done.set();
 }
 
 static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
@@ -346,20 +334,20 @@ pub(crate) fn request_intensity(level: u32) {
 #[cfg(not(test))]
 pub(crate) fn request_pause() {
     if let Some(s) = signals() {
-        s.pause.set(&PlatHost);
+        s.pause.set();
     }
 }
 
 #[cfg(not(test))]
 pub(crate) fn request_start() {
     if let Some(s) = signals() {
-        s.start.set(&PlatHost);
+        s.start.set();
     }
 }
 
 pub(crate) fn request_stop() {
     if let Some(s) = signals() {
-        s.stop.set(&PlatHost);
+        s.stop.set();
     }
 }
 
@@ -383,7 +371,7 @@ mod tests {
         host.set_intensity_delay(1000);
         signals.request_intensity(4);
         signals.request_intensity(2);
-        let event = EeTsEvent::wait_any(&PlatHost, &signals.wakeups(), 1000);
+        let event = Event::wait_any(&signals.wakeups(), 1000).map_or(-1, |i| i as i32);
         assert_eq!(event, 2);
         assert!(!host.step(event, 250));
         assert_eq!(host.requested_intensity(), 2);
@@ -395,10 +383,10 @@ mod tests {
     fn music_thread_exits_before_the_last_signal_owner_releases_events() {
         let worker = Manager::spawn(0, 0);
         let sender = Arc::clone(&worker.signals);
-        let thread = worker.thread;
+        let thread = Arc::as_ptr(worker.thread.as_ref().unwrap());
         drop(worker);
-        assert!(ee_base::ts::SCHEDULER.lookup(thread as *const _).is_none());
-        assert_eq!(sender.stop.set(&PlatHost), EE_TS_OK);
-        assert_eq!(EeTsEvent::wait_any(&PlatHost, &sender.wakeups(), 1000), 4);
+        assert!(SCHEDULER.lookup(thread).is_none());
+        sender.stop.set();
+        assert_eq!(Event::wait_any(&sender.wakeups(), 1000), Some(4));
     }
 }

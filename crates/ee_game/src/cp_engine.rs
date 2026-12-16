@@ -48,16 +48,7 @@ fn native(path: &[u8]) -> Vec<u8> {
 
 /// Resolve a game path to a native `PathBuf` (case-insensitive via `resolve_path` on Unix).
 fn resolve_native(path: &[u8]) -> Option<std::path::PathBuf> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStringExt;
-        let bytes = ee_base::plat_core::path::resolve_path(path)?;
-        Some(std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-    }
-    #[cfg(windows)]
-    {
-        Some(std::path::PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-    }
+    ee_base::plat_core::path::native_path(path).ok()
 }
 
 /// `EECPAIReadFile`: the whole file in binary mode (None: it does not open or a read fails).

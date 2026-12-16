@@ -273,8 +273,6 @@ fn load_unit_media(owner: &crate::sim_world::WorldCell, pl: P, button_player_of_
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
 pub fn ee_gamecpp_world_init(w: *mut c_void) {
     let w = w as P;
-    #[cfg(not(test))]
-    super::unit_objs::world_record_bases_check();
     super::fx_world::register_gfx_layout();
     wf(w).mWindYaw = 0.0;
     wf(w).mEffectManager = core::ptr::null_mut();
@@ -339,7 +337,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
-    if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
+    if !ee_base::util::system::shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();
@@ -766,7 +764,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     super::stats_history::with(|s| s.reset());
     // SAFETY: the state's lock, made by its constructor
-    super::ts_lock(sf(st).mLock as P).read_lock(&ee_base::ts::PlatHost);
+    super::ts_lock(sf(st).mLock as P).read_lock();
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     super::options::ee_gamecpp_options_assign(
         owner,
@@ -945,7 +943,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         super::calamity_objects::calamity_restore(owner, environment, major, minor, list);
     }
     progress(26);
-    super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
+    super::ts_lock(sf(st).mLock as P).read_unlock();
     super::music_io::request_intensity(1);
     #[cfg(not(test))]
     super::music_io::request_start();

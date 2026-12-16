@@ -136,8 +136,8 @@ pub enum Lock {
 /// releasing the world borrow. Outstanding guards own their section.
 #[derive(Default)]
 pub(crate) struct UpgradeLocks {
-    database: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
-    buttons: OnceLock<Arc<ee_base::ts::safe::OwnedSection>>,
+    database: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
+    buttons: OnceLock<Arc<ee_base::ts::ReentrantMutex>>,
 }
 impl std::fmt::Debug for UpgradeLocks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -148,13 +148,13 @@ impl std::fmt::Debug for UpgradeLocks {
     }
 }
 impl UpgradeLocks {
-    fn enter(&self, lock: Lock) -> ee_base::ts::safe::SectionGuard {
+    fn enter(&self, lock: Lock) -> ee_base::ts::ReentrantArcGuard {
         match lock {
             Lock::Database => &self.database,
             Lock::Upgrade => &self.buttons,
         }
         .get_or_init(Default::default)
-        .lock()
+        .lock_arc()
     }
 }
 
@@ -685,7 +685,7 @@ pub mod game {
         upgrade: StatsHandle,
         player: u64,
         locks: std::sync::Arc<UpgradeLocks>,
-        guard: Option<(Lock, ee_base::ts::safe::SectionGuard)>,
+        guard: Option<(Lock, ee_base::ts::ReentrantArcGuard)>,
         opening: Option<MediaSnapshot>,
     }
 

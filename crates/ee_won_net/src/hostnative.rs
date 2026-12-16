@@ -22,13 +22,7 @@ use crate::hostop::{
     EE_WON_HOST_FILE_SIZE, EE_WON_HOST_RAND, EE_WON_HOST_RESOLVE, EE_WON_HOST_SRAND, EE_WON_HOST_TICK,
 };
 
-/// cbindgen:ignore
-mod sys {
-    // the platform layer (ee_base plat_sys)
-    pub use ee_base::plat_sys::file::imp::{
-        PlatFileClose, PlatFileGetSize, PlatFileGetWriteTime, PlatFileOpen, PlatPathGetAttributes,
-    };
-}
+use ee_base::plat_sys::game_file;
 
 static RNG_STATE: Mutex<u32> = Mutex::new(1);
 
@@ -42,9 +36,6 @@ fn lcg_rand() -> i32 {
     ((*s >> 16) & 0x7fff) as i32
 }
 
-const PLAT_ATTR_DIRECTORY: u32 = 0x10;
-const PLAT_ATTR_INVALID: u32 = 0xFFFF_FFFF;
-const PLAT_FILE_READ: u32 = 0x1;
 /// 1601-01-01 to 1970-01-01 in 100 ns units (WONFile's modify time)
 const FILETIME_1970: u64 = 116_444_736_000_000_000;
 
@@ -101,31 +92,19 @@ fn stat_size(path: &CString) -> i64 {
 /// `WONFile(path)`'s existence (0), size (1) or modify time (2) (`CalcFileInfo`).
 fn won_file(path: &[u8], which: i64) -> i64 {
     let p = c_path(&crate::path::given(path));
-    // SAFETY: a C string
-    let attributes = unsafe { sys::PlatPathGetAttributes(p.as_ptr()) };
-    if attributes == PLAT_ATTR_INVALID {
+    let Ok(attributes) = game_file::attributes(p.as_bytes()) else {
         return 0;
-    }
+    };
     if which == 0 {
         return 1;
     }
     let (mut size, mut modify) = (0u32, 0i64);
-    if attributes & PLAT_ATTR_DIRECTORY == 0 {
-        // SAFETY: a C string; the file closed below
-        let file = unsafe { sys::PlatFileOpen(p.as_ptr(), PLAT_FILE_READ) };
-        if !file.is_null() {
-            // SAFETY: the open file
-            unsafe {
-                let s = sys::PlatFileGetSize(file);
-                let mut time = 0u64;
-                if s != 0xFFFF_FFFF {
-                    size = s;
-                }
-                if sys::PlatFileGetWriteTime(file, &mut time) != 0 && time >= FILETIME_1970 {
-                    // `static_cast<long>`
-                    modify = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
-                }
-                sys::PlatFileClose(file);
+    if attributes & game_file::ATTR_DIRECTORY == 0 {
+        if let Ok((length, time)) = game_file::size_and_write_time(p.as_bytes()) {
+            size = length as u32;
+            if time >= FILETIME_1970 {
+                // `static_cast<long>`
+                modify = ((time - FILETIME_1970) / 10_000_000) as i32 as i64;
             }
         }
     }
@@ -224,12 +203,8 @@ pub fn file_directory() -> Vec<u8> {
     }
     let mut root = DATA_ROOT.lock().unwrap_or_else(|e| e.into_inner());
     if root.is_empty() {
-        let mut buf = [0u8; 1024];
-        // SAFETY: the buffer and its size
-        let n = unsafe { ee_base::plat_core::path::PlatPathGetDataRoot(buf.as_mut_ptr().cast(), buf.len() as u32) };
-        if n != 0 {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            *root = buf[..end].to_vec();
+        if let Ok(data_root) = ee_base::plat_core::path::data_root() {
+            *root = data_root;
         }
     }
     root.clone()
