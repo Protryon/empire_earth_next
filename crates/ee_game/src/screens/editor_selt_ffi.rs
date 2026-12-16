@@ -122,22 +122,23 @@ fn statement(
             use crate::screens::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager(
-                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                mid,
-                |mgr| {
-                    let errors = &mgr.data.mImportErrors;
-                    if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                        return errors.items.len() as i64;
-                    }
-                    let Transfer::Output(out) = transfer else { return 0 };
-                    if let Some(error) = errors.items.get(a[0] as usize) {
-                        *out = error.bytes_vec();
-                    }
-                    out.len() as i64
-                },
-            )
-            .unwrap_or(0)
+            owner
+                .or_else(|| super::editor_form_ffi::editor_owner(0))
+                .expect("live editor session")
+                .inspect(std::panic::Location::caller(), |world| {
+                    world.scenario().manager(mid).map(|mgr| {
+                        let errors = &mgr.data.mImportErrors;
+                        if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                            return errors.items.len() as i64;
+                        }
+                        let Transfer::Output(out) = transfer else { return 0 };
+                        if let Some(error) = errors.items.get(a[0] as usize) {
+                            *out = error.bytes_vec();
+                        }
+                        out.len() as i64
+                    })
+                })
+                .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
@@ -146,20 +147,21 @@ fn statement(
             let file = ee_base::fs::FileHandle::from_raw(p[1]).file_name();
             let file = file.as_slice();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager_mut(
-                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
-                mid,
-                |mgr| {
-                    let name = &mut mgr.data.mExportFileName;
-                    if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                        i64::from(file != name.bytes_vec().as_slice())
-                    } else {
-                        name.assign_bytes(file);
-                        0
-                    }
-                },
-            )
-            .unwrap_or(0)
+            owner
+                .or_else(|| super::editor_form_ffi::editor_owner(0))
+                .expect("live editor session")
+                .update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| {
+                        let name = &mut mgr.data.mExportFileName;
+                        if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                            i64::from(file != name.bytes_vec().as_slice())
+                        } else {
+                            name.assign_bytes(file);
+                            0
+                        }
+                    })
+                })
+                .unwrap_or(0)
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)

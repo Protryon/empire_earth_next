@@ -524,7 +524,15 @@ fn object_fields<R: Default>(
     f: impl FnOnce(&mut EeScenarioObjectFields) -> R,
 ) -> R {
     ee_sim::ids::ScenarioElementId::from_raw(o as u64)
-        .and_then(|id| ee_sim::scenario::store::with_object_mut(owner, id, |obj| f(&mut obj.mFields)))
+        .and_then(|id| {
+            owner.update(std::panic::Location::caller(), |world| {
+                world
+                    .scenario_mut()
+                    .element_mut(id)
+                    .and_then(|element| element.as_object_mut())
+                    .map(|obj| f(&mut obj.mFields))
+            })
+        })
         .unwrap_or_default()
 }
 

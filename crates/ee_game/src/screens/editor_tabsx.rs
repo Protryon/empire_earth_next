@@ -726,15 +726,18 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             let Some(mid) = current_manager() else {
                 return 0;
             };
-            ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
-                    mgr.fields.mShowDebugIDs = i[0] != 0;
-                    0
-                } else {
-                    mgr.fields.mShowDebugIDs as i32
-                }
-            })
-            .unwrap_or(0)
+            crate::sim_world::cell()
+                .update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| {
+                        if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
+                            mgr.fields.mShowDebugIDs = i[0] != 0;
+                            0
+                        } else {
+                            mgr.fields.mShowDebugIDs as i32
+                        }
+                    })
+                })
+                .unwrap_or(0)
         }
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }

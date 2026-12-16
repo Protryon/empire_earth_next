@@ -79,6 +79,10 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Self { world, view }
     }
 
+    pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
+        self.world.scenario_mut().manager_mut(id)
+    }
+
     /// Effects target the manager currently installed in the World. It can
     /// differ from the manager of the round that initiated this operation.
     pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
@@ -460,6 +464,15 @@ pub(super) struct ScenarioRecords<'a> {
 }
 
 impl<'a> ScenarioRecords<'a> {
+    pub(super) fn current_lists(&self) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::current(self.world)
+    }
+
+    #[cfg(not(test))]
+    fn camera_manager(&self, id: crate::ids::ScenarioManagerId) -> &'a super::store::ScenarioManager {
+        self.world.scenario().manager(id).expect("live manager")
+    }
+
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), published_manager(self.view))
     }
@@ -842,11 +855,6 @@ impl<'w> ScenarioContext<'w> {
         self.owner.expect("live scenario effect requires its session owner")
     }
 
-    #[cfg(not(test))]
-    pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
-        super::store::current_lists(self.owner(), read)
-    }
-
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
         self.edit(|phase| phase.unit(source.into(), edit))
     }
@@ -1130,17 +1138,14 @@ impl ScenarioCamera {
 
 #[cfg(not(test))]
 impl ScenarioCamera {
-    pub(super) fn save_camera(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-    ) {
+    pub(super) fn save_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
         // Keep the path metadata that the camera getters do not write.
-        let mut key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
+        let mut key = scene.records(|records| records.camera_manager(mid).camera_key);
         save_key(&mut key, |cmd| self.apply(cmd));
         let mode = (self.mode)(&self.session.camera);
         let zoom = self.session.camera.zoom();
-        super::store::with_manager_mut(owner, mid, |manager| {
+        scene.edit(|edit| {
+            let Some(manager) = edit.manager(mid) else { return };
             manager.camera_key = key;
             manager.fields.mSavedCameraMode = mode;
             manager.fields.mSavedZoom = zoom;
@@ -1152,20 +1157,16 @@ impl ScenarioCamera {
         self.apply(ScenarioCameraCommand::ClearB);
         self.apply(ScenarioCameraCommand::ClearA);
     }
-    pub(super) fn restore_camera(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-    ) {
+    pub(super) fn restore_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
         self.reset_camera();
         self.apply(ScenarioCameraCommand::TurnReset);
         // Mode and zoom commands can run camera follow logic. Resolve the next
         // field after each command, without holding the manager across it.
-        let mode = super::store::with_manager(owner, mid, |m| m.fields.mSavedCameraMode).expect("live manager");
+        let mode = scene.records(|records| records.camera_manager(mid).fields.mSavedCameraMode);
         self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = super::store::with_manager(owner, mid, |m| m.fields.mSavedZoom).expect("live manager");
+        let zoom = scene.records(|records| records.camera_manager(mid).fields.mSavedZoom);
         self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
+        let key = scene.records(|records| records.camera_manager(mid).camera_key);
         restore_key(&key, |cmd| self.apply(cmd));
         self.apply(ScenarioCameraCommand::SetChanged);
         self.apply(ScenarioCameraCommand::Update);
