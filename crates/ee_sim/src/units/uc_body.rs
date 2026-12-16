@@ -1337,15 +1337,13 @@ pub trait UcHost {
             .submit(self.action_owner());
         }
         #[cfg(not(test))]
-        crate::units::cu_small::release_sound(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
-        );
+        super::audio::VoiceChange::Clear.apply(self.action_owner(), unit);
         #[cfg(test)]
         panic!("unexpected sound stop on {unit}");
     }
     fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        super::audio::VoiceStart::Animation(catalog).play(self.action_owner(), unit, sound as usize, params);
+        super::audio::VoiceChange::Animation { catalog, handle: sound as usize, params }
+            .apply(self.action_owner(), unit);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
