@@ -57,10 +57,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn kill_stranded(&mut self, unit: u64);
     fn kill_unit(&mut self, player: u64, unit: u64);
     fn pulse_unit(&mut self, unit: u64, sight: f32);
-    fn is_local(&mut self, player: u64) -> bool;
-    fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool;
     fn apply_camouflage(&mut self, player: u64, on: bool);
-    fn record_damage(&mut self, player: u64, damage: (usize, i32));
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
@@ -799,27 +796,88 @@ pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32
     }
 }
 
-/// `ApplyMapRestrictions()`: the local player loses the Ctrl+D hot key; a waterless map forbids the water
-/// technologies (else the local player's Ctrl+D selects its docks), a map off space the space ones (else its space
-/// docks).
-/// Consume in order. Yield the local shortcut removal before any tech changes,
-/// then each permitted binding before checking the next map restriction.
-pub fn apply_map_restrictions<H: PlayerBodyHost>(h: &mut H, p: u64) -> impl Iterator<Item = Option<i32>> + '_ {
-    let local = h.is_local(p);
-    local.then_some(None).into_iter().chain([Dock::Water, Dock::Space].into_iter().filter_map(move |dock| {
-        if h.restrict_docks(p, dock) {
-            None
-        } else {
-            h.is_local(p).then_some(Some(match dock {
-                Dock::Water => TYPE_DOCK,
-                Dock::Space => TYPE_SPACE_DOCK,
-            }))
+/// Apply technology restrictions until a local Ctrl+D binding must change.
+/// The next call observes any changes made by the shortcut handler.
+pub struct MapRestrictions {
+    player: u64,
+    step: DockStep,
+}
+
+enum DockStep {
+    Clear,
+    Water,
+    Space,
+    Done,
+}
+
+pub(super) trait MapRules {
+    fn is_local(&mut self, player: u64) -> bool;
+    fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool;
+}
+
+impl MapRules for crate::World {
+    fn is_local(&mut self, player: u64) -> bool {
+        let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
+        let publication = crate::world::view::WorldPublication::for_player(participant).read();
+        publication.view().and_then(|view| view.current_player()).is_some_and(|p| p.handle() == player)
+    }
+    fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
+        let forbidden = crate::world::WorldView::from_world(self).and_then(|v| v.map()).is_some_and(|map| match dock {
+            Dock::Water => map.fields().get().mMapCharacteristics & 2 == 2,
+            Dock::Space => !map.as_map().terrain.is_space_map(),
+        });
+        if forbidden {
+            if let Some(tree) = self.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
+                for tech in dock.technologies() {
+                    allow_tech(self, tree, tech, false);
+                }
+            }
         }
-    }))
+        forbidden
+    }
+}
+
+impl MapRestrictions {
+    pub fn new(player: u64) -> Self {
+        Self { player, step: DockStep::Clear }
+    }
+    pub fn advance(&mut self, world: &mut crate::World) -> std::ops::ControlFlow<Option<i32>> {
+        self.apply(world)
+    }
+
+    pub(super) fn apply(&mut self, rules: &mut impl MapRules) -> std::ops::ControlFlow<Option<i32>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        loop {
+            let dock = match self.step {
+                DockStep::Clear => {
+                    self.step = DockStep::Water;
+                    if rules.is_local(self.player) {
+                        return Break(None);
+                    }
+                    continue;
+                }
+                DockStep::Water => {
+                    self.step = DockStep::Space;
+                    Dock::Water
+                }
+                DockStep::Space => {
+                    self.step = DockStep::Done;
+                    Dock::Space
+                }
+                DockStep::Done => return Continue(()),
+            };
+            if !rules.restrict_docks(self.player, dock) && rules.is_local(self.player) {
+                return Break(Some(match dock {
+                    Dock::Water => TYPE_DOCK,
+                    Dock::Space => TYPE_SPACE_DOCK,
+                }));
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
-pub enum Dock {
+pub(super) enum Dock {
     Water,
     Space,
 }
@@ -985,11 +1043,7 @@ impl crate::units::player::PlayerQuery for PatrolById {
 }
 
 /// `DamageTaken(from, amount, unit)`: the damage counted against its player; an enemy's puts the player in combat.
-pub fn damage_taken<H: PlayerBodyHost>(h: &mut H, p: u64, from: i64, amount: i64) {
-    h.record_damage(p, (from as usize, amount as i32));
-}
-
-fn record_damage(world: &mut crate::World, player: u64, from: usize, amount: i32) {
+pub(crate) fn record_damage(world: &mut crate::World, player: u64, from: usize, amount: i32) {
     let Some(pl) = world.player_by_handle_mut(player) else { return };
     pl.fields.mDamageFrom[from] += amount;
     if from == 0 {
@@ -1342,24 +1396,6 @@ pub mod game {
             id
         }
     }
-    #[derive(Default)]
-    struct Restrictions {
-        waterless: bool,
-        not_space: bool,
-    }
-    struct MapTraits;
-    impl PlayerQuery for MapTraits {
-        type Output = Restrictions;
-        fn read(self, w: &crate::World, _: u64) -> Self::Output {
-            let Some(map) = crate::world::WorldView::from_world(w).and_then(|v| v.map()) else {
-                return Restrictions::default();
-            };
-            Restrictions {
-                waterless: map.fields().get().mMapCharacteristics & 2 == 2,
-                not_space: !map.as_map().terrain.is_space_map(),
-            }
-        }
-    }
     struct CamouflageUnits;
     impl PlayerQuery for CamouflageUnits {
         type Output = u64;
@@ -1649,28 +1685,6 @@ pub mod game {
                         phase = next;
                     }
                 }
-                fn is_local(&mut self, player: u64) -> bool {
-                    crate::units::player::local_player(self.world_owner(),player) == Some(player)
-                }
-                fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
-                    // A shortcut can be rebound between the two map checks.
-                    // Re-read the map at each step, then forbid the four techs together.
-                    self.world_owner().update(|world| {
-                        let map = MapTraits.query_in(world, player);
-                        let forbidden = match dock {
-                            Dock::Water => map.waterless,
-                            Dock::Space => map.not_space,
-                        };
-                        if forbidden {
-                            if let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) {
-                                for tech in dock.technologies() {
-                                    allow_tech(world, tree, tech, false);
-                                }
-                            }
-                        }
-                        forbidden
-                    })
-                }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
                     self.update_world(|world| {
                         let power=crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
@@ -1678,9 +1692,6 @@ pub mod game {
                             Camouflage {player,on}.apply_in(world);
                         }
                     });
-                }
-                fn record_damage(&mut self, player: u64, (attacker, amount): (usize, i32)) {
-                    self.world_owner().update(|world| record_damage(world, player, attacker, amount));
                 }
                 fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
                     crate::units::cu_world::replace_units(

@@ -511,44 +511,54 @@ impl UnitAlert {
 
     #[cfg(not(test))]
     pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
-        self.post_with_credit(session, unit, None);
+        PostAlert { alert: self, unit, damage: None }.post(session);
     }
+}
 
-    #[cfg(not(test))]
-    pub(super) fn post_with_credit(
-        self,
-        session: &dyn GameWorld,
-        unit: u64,
-        credit: Option<(crate::ids::PlayerId, i32)>,
-    ) {
-        use super::player_native::PlayerMutation;
-        if unit != 0 {
-            let alert = PostAlert { alert: self, unit, credit };
-            let pending = session.update(|world| alert.apply_in(world));
-            if let Some((access, add)) = pending {
-                access.deliver(session, add);
-            }
-        }
-    }
+/// AI reactions can reenter gameplay before attack credit and the alert.
+/// Ordinary players have no intervening callbacks.
+#[cfg(not(test))]
+pub(super) fn post_attack(session: &dyn GameWorld, unit: u64, attacker: u64, hit: (u32, i32)) {
+    let recipient = super::player_kind::damage_taken(session, unit, hit);
+    let damage = Some(Damage { recipient, attacker: hit.0, amount: hit.1 });
+    PostAlert { alert: UnitAlert::Attack(attacker), unit, damage }.post(session);
+}
+
+#[cfg(not(test))]
+struct Damage {
+    recipient: Option<u64>,
+    attacker: u32,
+    amount: i32,
 }
 
 #[cfg(not(test))]
 struct PostAlert {
-    credit: Option<(crate::ids::PlayerId, i32)>,
+    damage: Option<Damage>,
     alert: UnitAlert,
     unit: u64,
 }
 
 #[cfg(not(test))]
-impl super::player_native::PlayerMutation for PostAlert {
-    type Output = Option<(ListAccess, DeferredAdd)>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        // Credit the attacker before preparing the alert, even if the victim is
-        // off-map. Both operations see the same units and installed players.
-        if let Some((attacker, damage)) = self.credit {
-            crate::ai::units_bind::on_dealt_in(world, attacker, damage, self.unit);
+impl PostAlert {
+    fn post(self, session: &dyn GameWorld) {
+        if self.unit == 0 {
+            return;
         }
-        self.alert.begin(world, self.unit)
+        let pending = session.update(|world| {
+            if let Some(Damage { recipient, attacker, amount }) = self.damage {
+                if let Some(player) = recipient {
+                    super::player_body::record_damage(world, player, attacker as usize, amount);
+                }
+                if let Some(id) = u8::try_from(attacker).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
+                {
+                    crate::ai::units_bind::on_dealt_in(world, id, amount, self.unit);
+                }
+            }
+            self.alert.begin(world, self.unit)
+        });
+        if let Some((access, add)) = pending {
+            access.deliver(session, add);
+        }
     }
 }
 

@@ -386,13 +386,13 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
     w.player_by_handle_mut(b).unwrap().saved.mEnemies[1] = 0;
     assert!(join().apply_in(&mut w));
     assert_eq!(all_in(&w), &[vec![1, 2]]);
-    LeaveTeam { player: a, slot: 1, reason: Departure::Finished { reveal: true, time: 93 } }.apply_in(&mut w);
+    Departure::Finished { reveal: true, time: 93 }.record(&mut w, a, 1);
     assert_eq!(all_in(&w), &[vec![2]]);
     let former = w.player_by_handle(a).unwrap();
     assert!(former.rts.mSeesAll);
     assert_eq!(former.statistics.mEndTime, 93);
     assert!(!former.saved.mDisconnected);
-    LeaveTeam { player: b, slot: 2, reason: Departure::Disconnected }.apply_in(&mut w);
+    Departure::Disconnected.record(&mut w, b, 2);
     assert!(w.player_by_handle(b).unwrap().saved.mDisconnected);
     // Removing the final player keeps an empty team in the retail list.
     assert_eq!(all_in(&w), &[Vec::<u32>::new()]);
@@ -407,4 +407,14 @@ fn only_the_final_stance_supplies_its_sessions_redraw_target() {
     let map = publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 }).unwrap();
     assert!(Arc::ptr_eq(&map, &w.shared.minimap));
     assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 0);
+}
+
+#[test]
+fn disconnect_checks_observer_status_before_marking_out() {
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.rts.mObserverMode = true;
+    let pl = w.register_unplaced_player(p);
+    Departure::Disconnected.record(&mut w, pl, 1);
+    assert!(!w.player_by_handle(pl).unwrap().saved.mDisconnected);
 }

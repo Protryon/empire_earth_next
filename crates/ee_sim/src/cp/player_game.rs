@@ -675,6 +675,17 @@ pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     cp.edit_fields(|f| f.lists_mut().kill.push(id));
 }
 
+struct DamageTaken(crate::ai::units_bind::DamageNotice);
+
+impl PlayerMutation for DamageTaken {
+    type Output = (bool, u64);
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let notice = self.0;
+        crate::units::player_body::record_damage(world, notice.me.0, notice.attacker_player as usize, notice.amount);
+        notice.apply_in(world)
+    }
+}
+
 pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, hit: (i32, i32), unit: u64) {
     let (attacker, amount) = hit;
     let (cp, (uid, category)) = Cp::with_inputs(owner, player, |world, _| {
@@ -684,14 +695,13 @@ pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
     });
     let s = cp.scope(cpev::DAMAGE_TAKEN);
     s.i(attacker as i64).i(amount as i64).u(unit);
-    pk::own_damage_taken(owner, player, attacker, amount);
-    let (building, complex) = cp.notify(crate::ai::units_bind::DamageNotice {
+    let (building, complex) = cp.notify(DamageTaken(crate::ai::units_bind::DamageNotice {
         me: cp.cp_handle(),
         attacker_player: attacker,
         amount,
         unit,
         uid,
-    });
+    }));
     if attacker > 0 && cp.session().switches().naval_flee_on(cp.id()) && !building && complex != 0 {
         let last = cp.enemy_damage(attacker, |world, _| {
             if cp.cp_handle().units_in(world).is_some_and(|s| !s.reflex_naval_flee) {
