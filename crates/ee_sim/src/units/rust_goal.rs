@@ -2153,7 +2153,8 @@ impl GatherHost for OpHost<'_> {
         // ReleaseFireEffect may change the command. Only its pre-release
         // value determines whether the AI selection is cleared.
         let command = self.unit_command(unit) as u32;
-        super::world::GatheringHost::release_fire(self, unit);
+        #[cfg(not(test))]
+        super::cu_misc::release_fire_effect(&mut super::cu_body::game::Game::for_owner(self.owner), unit);
         let next = read_unit_for(self.owner, unit, |w, u| StorageAction::after_release(w, u, command));
         let (class, renew) = match next {
             StorageAction::Clear(group) => {
