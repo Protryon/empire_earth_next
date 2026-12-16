@@ -471,10 +471,10 @@ pub mod game {
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             // SAFETY: a goal the host created and nothing consumed: its `mKind`
-            crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize)
+            self.owner.inspect(|world| crate::units::goal_obj::goal_kind_at_in(world, goal.as_ptr() as usize))
         }
         fn goal_release(&mut self, goal: GoalHandle) {
-            crate::units::goal_obj::delete_goal(goal.as_ptr() as usize as u64);
+            crate::units::goal_obj::delete_goal_in(self.owner, goal.as_ptr() as usize as u64);
         }
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
@@ -961,7 +961,7 @@ pub mod game {
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(self.by_id(unit), goal.as_ptr() as usize as u64, queue as i32)
+            crate::units::ag_host::queue_goal(self.owner, self.by_id(unit), goal.as_ptr() as usize as u64, queue as i32)
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)

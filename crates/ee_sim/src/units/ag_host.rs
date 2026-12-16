@@ -3,6 +3,7 @@
 #![cfg(not(test))]
 
 use crate::units::uc_body::{EditTarget, UnitEdit};
+use crate::world::game_hooks::GameWorld;
 use std::ffi::c_void;
 
 use super::player::PlayerMutation;
@@ -110,7 +111,7 @@ impl AgHost for AgGame<'_> {
         GameGroups::for_owner(self.owner).inspect(|world, _| ag_unit_fields(world, u))
     }
     fn queued_goal(&mut self, u: u64, q: u32) -> u64 {
-        crate::units::goals::ee_units_unit_queued_goal(u, q)
+        crate::units::goals::queued_goal_in(self.owner, u, q as usize)
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
         cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q));
@@ -119,22 +120,21 @@ impl AgHost for AgGame<'_> {
         super::cu_life::clear_goals(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q as i32));
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
-        queue_goal(u, goal, q as i32);
+        queue_goal(self.owner, u, goal, q as i32);
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
-        goals::ee_units_unit_set_goal(u, goal, false, q as i32);
+        goals::unit_set_goal_in(self.owner, u, goals::QueueEntry { index: q as usize, goal }, false);
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
         // `mGoalQueues[q].Add(goal)` (goals.rs)
-        crate::units::goals::add_goal(u, q as usize, usize::MAX, goal);
-        goals::refresh_both(u);
+        queue_goal(self.owner, u, goal, q as i32);
     }
     fn add_time(&mut self, u: u64) {
-        goals::change_timer(u, 1, goals::TimerUpdate::Extend { delay: 1 });
+        goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 });
     }
     fn act(&mut self, u: u64, action: i32) {
         super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action));
-        let class = super::rec::unit_class_handle(u);
+        let class = self.owner.inspect(|world| super::rec::unit_class_handle_in(world, u));
         if class != 0 {
             super::uai_fwd_view::action_changed(class, u);
         }
@@ -273,42 +273,49 @@ impl AgHost for AgGame<'_> {
         ee_base::math::u2d::rect_closest_point([r.left, r.top, r.right, r.bottom], p)
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_goal(goal)
+        crate::units::goal_obj::clone_goal_in(self.owner, goal)
     }
     fn delete_goal(&mut self, goal: u64) {
-        crate::units::goal_obj::delete_goal(goal);
+        crate::units::goal_obj::delete_goal_in(self.owner, goal);
     }
     fn location_fields(&mut self, goal: u64) -> LocationFields {
-        let (b1c, l) = crate::units::location::with_argument(goal);
+        let (b1c, l) = self.owner.inspect(|w| crate::units::location::with_argument_in(w, goal));
         LocationFields { b1c, forced: l.forced_move, should_face: l.should_face, yaw: l.yaw }
     }
     fn goal_b1c(&mut self, goal: u64) -> bool {
-        goal_b1c(goal)
+        self.owner.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal))
     }
     fn goal_location(&mut self, goal: u64) -> [f32; 3] {
         // `goal->GetGoalLocation(point)` (ee/EEUnitGoal.h: the goal call seeded with the point)
         let mut io = EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
+        crate::units::goal_obj::invoke_io_in(
+            self.owner,
+            goal,
+            crate::units::rust_goal::GoalAction::Location,
+            (0, 0),
+            &mut io,
+        );
         [io.f[0], io.f[1], io.f[2]]
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
         // `EEUGRust::NewLocation(&point, b1c, forced, face, yaw, auto_waypoint, group_state)` (goal_calls.rs)
-        let [x, y, z] = l.point;
-        crate::units::goal_calls::ee_units_goal_new_location(
+        crate::units::goal_calls::goal_new_location_in(
+            self.owner,
             l.b1c,
-            x,
-            y,
-            z,
-            l.forced,
-            l.face,
-            l.yaw,
-            l.auto_waypoint,
-            l.group_state,
-        ) as usize as u64
+            crate::units::location::EeUnitsLocationGoal {
+                location: l.point,
+                yaw: l.yaw,
+                forced_move: l.forced,
+                should_face: l.face,
+                auto_waypoint: l.auto_waypoint,
+                group_path_state: l.group_state,
+                group_movement: false,
+            },
+        )
     }
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64 {
         // `NewUnloadTransport(u, x, y, true)`
-        let goal = crate::units::goal_obj::goal_new(GOAL_UNLOAD_TRANSPORT, true);
+        let goal = crate::units::goal_obj::goal_new_for(Some(self.owner), GOAL_UNLOAD_TRANSPORT, true);
         let mut io = EeUnitsGoalIo::default();
         io.i[0] = x as i64;
         io.i[1] = y as i64;
@@ -355,20 +362,23 @@ impl AgHost for AgGame<'_> {
         );
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_attack::attack_of(goal).target
+        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).target
     }
     fn is_convert_attack(&mut self, goal: u64) -> bool {
-        crate::combat::goal_attack::attack_of(goal).convert != 0
+        crate::combat::goal_attack::attack_of_for(Some(self.owner), goal).convert != 0
     }
     fn clear_attacker(&mut self, goal: u64) {
         // `SetAttacker(NULL)`
-        let a = crate::combat::goal_attack::attack_of(goal);
+        let a = crate::combat::goal_attack::attack_of_for(Some(self.owner), goal);
         let cleared = crate::combat::goal_attack::EeCombatAttackGoal { attacker: 0, ..a };
-        // SAFETY: a live attack goal's record
-        crate::combat::goal_attack::ee_combat_attack_set(goal, &cleared);
+        crate::combat::goal_objects::set_goal_kind_for(
+            Some(self.owner),
+            goal,
+            crate::world::goal::GoalKind::AttackUnit(cleared),
+        );
     }
     fn heal_target(&mut self, goal: u64) -> u64 {
-        crate::combat::goal_heal::heal_of(goal).target
+        crate::combat::goal_heal::heal_target_for(Some(self.owner), goal)
     }
     fn suits(&mut self, goal: u64, u: u64) -> bool {
         goal_call(self.owner, crate::units::rust_goal::GoalAction::Suits, goal, u, 0, &mut EeUnitsGoalIo::default())
@@ -386,7 +396,7 @@ impl AgHost for AgGame<'_> {
     }
     fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
         // `NewAttackUnit(first, target, true, false)`
-        let goal = crate::units::goal_obj::goal_new(GOAL_ATTACK_UNIT, true);
+        let goal = crate::units::goal_obj::goal_new_for(Some(self.owner), GOAL_ATTACK_UNIT, true);
         goal_call(
             self.owner,
             crate::units::rust_goal::GoalAction::NewAttack { convert: false },
@@ -416,11 +426,6 @@ fn goal_call(
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
     crate::units::goal_obj::invoke_io_in(owner, goal, op, (a, b), io)
-}
-
-/// A goal's `mB1C`.
-fn goal_b1c(goal: u64) -> bool {
-    crate::units::goal_obj::goal_b1c(goal)
 }
 
 // ---- the entry points (the `EEActiveGroup` members; `group` is the group's address)
@@ -570,8 +575,8 @@ pub fn can_attack_class_in(
 /// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
 /// `RefreshGoals()` and `RefreshActiveGoal()` (units round 20: was C++, EEComputerPlayer.cpp, through EEGroup.cpp's
 /// hosts).
-pub(crate) fn queue_goal(unit: u64, goal: u64, item: i32) {
+pub(crate) fn queue_goal(owner: &dyn GameWorld, unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
-    goals::add_goal(unit, item as usize, usize::MAX, goal);
-    goals::refresh_both(unit);
+    goals::add_goal_in(owner, unit, goals::QueueEntry { index: item as usize, goal }, usize::MAX);
+    goals::refresh_both_for(Some(owner), unit);
 }
