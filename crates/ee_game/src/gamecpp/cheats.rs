@@ -208,14 +208,15 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
             let local = pl == crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
             crate::physics::ee_physics_end_game(super::globals::get!(gPhysics), if win { local } else { !local });
         }
-        CheatAction::AddResource(resource, amount) => {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::add_resource(owner, pl as u64, resource as i32, amount as i32);
-        }
-        CheatAction::ClearResource(resource) => {
-            // SAFETY: the player's record
-            let f = crate::gamecpp::records::saved(pl);
-            f.mResourceCaps[resource as usize] = 0;
+        CheatAction::AddResource(resource, _) | CheatAction::ClearResource(resource) => {
+            owner.update(|world| {
+                if let CheatAction::AddResource(_, amount) = action {
+                    ee_sim::units::player_kind::add_resource_in(world, pl as u64, resource, amount);
+                } else {
+                    world.player_by_handle_mut(pl as u64).expect("live cheat player").saved.mResourceCaps
+                        [resource as usize] = 0;
+                }
+            });
         }
     }
 }
