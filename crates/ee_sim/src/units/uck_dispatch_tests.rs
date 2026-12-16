@@ -265,3 +265,16 @@ fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
     assert!(!part_left_out_in(&world, class, last));
     assert!(!part_left_out_in(&world, 0, first));
 }
+
+#[test]
+fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 7;
+    let handle = player.as_handle();
+    world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
+    assert_eq!(CreationPlayer::Handle(handle).resolve(&world, 0), Some(7));
+    assert_eq!(CreationPlayer::Handle(0).resolve(&world, 0), Some(0));
+    assert_eq!(CreationPlayer::Producer.resolve(&world, 0), None);
+    assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, 0), Some(-1));
+}
