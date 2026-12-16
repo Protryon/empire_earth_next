@@ -87,7 +87,7 @@ impl LevelHost for ClsGame<'_> {
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
         let unit = crate::units::uck_dispatch::game::create_unit(
-            Some(self.owner),
+            self.owner,
             class,
             creator,
             [x as i32, y as i32],

@@ -511,11 +511,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::unit_queues(unit).len()
     }
     fn create_death_unit(&mut self, unit: u64) {
-        crate::units::uc_body::create_death_unit(
-            &mut crate::units::uc_body::game::Game::default(),
-            rec::unit_class_handle(unit),
-            unit,
-        );
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        let class = owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit));
+        crate::units::uc_body::create_death_unit(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         crate::units::cu_body::start_action(self, unit, action as i32 as i64);

@@ -510,7 +510,7 @@ pub mod game {
         }
         fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
             let (x, y) = site.tile;
-            crate::astar::cm_world::ee_astar_forest_regrow(site.forest, x, y, radius, count, &site.random);
+            crate::astar::cm_world::ee_astar_forest_regrow(self.owner, site.forest, x, y, radius, count, &site.random);
         }
         fn renew(&mut self, forest: u64, next: u32) {
             self.owner.update(|w| {

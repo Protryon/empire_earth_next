@@ -14,6 +14,14 @@ pub(crate) struct Sea {
     ranges: Vec<[f32; 2]>,
     sample: f32,
 }
+impl SeaPlacement for Mock {
+    fn create_at(&mut self, _: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
+        self.sea.creation = Some((player, foundation, creator));
+        self.sea.created_at = self.ground_calls.len();
+        self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
+        40
+    }
+}
 impl UcgSeaRust for Mock {
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
         self.sea.seabed = Some((unit, at));
@@ -26,12 +34,7 @@ impl UcgSeaRust for Mock {
     fn place(&mut self, unit: u64, at: [f32; 3]) {
         self.sea.placed = Some((unit, at))
     }
-    fn create_at(&mut self, _: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
-        self.sea.creation = Some((player, foundation, creator));
-        self.sea.created_at = self.ground_calls.len();
-        self.sea.location = [t.m[0][3], t.m[1][3], t.m[2][3]];
-        40
-    }
+
     fn sea_origin(&mut self, unit: u64) -> (f32, std::sync::Arc<ee_base::random::RandomStream>) {
         let mut t = GeTransformation::IDENTITY;
         self.read_transform(unit, &mut t.m);

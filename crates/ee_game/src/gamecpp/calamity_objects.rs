@@ -665,7 +665,7 @@ pub(crate) fn create_unit(c: P, unit_class_index: i32, t: [[f32; 4]; 4], player:
         return 0;
     }
     ee_sim::units::uck_dispatch::game::create_unit_at(
-        Some(crate::sim_world::cell()),
+        crate::sim_world::cell(),
         class as u64,
         0,
         Some(t),

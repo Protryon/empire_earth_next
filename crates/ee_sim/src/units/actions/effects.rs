@@ -72,7 +72,11 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::uc_create::unit_died(&mut crate::units::uc_body::game::Game::default(), class, unit);
+            crate::units::uc_create::unit_died(
+                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+                class,
+                unit,
+            );
         }
     }
     pub(super) fn find_safe_location(&mut self) {

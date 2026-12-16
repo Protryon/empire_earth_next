@@ -631,12 +631,14 @@ pub fn ee_units_ucn_gate_part(class: u64, gate: u64, index: i32) -> u64 {
 
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
-pub fn ee_units_ucn_fire_shot(owner: Option<&dyn crate::world::game_hooks::GameWorld>, class: u64, unit: u64) {
+pub fn ee_units_ucn_fire_shot(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
-    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
-    let target = q::shot_target_for(owner, unit);
+    crate::combat::cg_context::with_stored_query_for(Some(owner), unit, class, |h| {
+        crate::combat::world::fire_shot(h, unit)
+    });
+    let target = q::shot_target_for(Some(owner), unit);
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
+    capture_x_action_for(Some(owner), XActionCapture { func: q::EE_COMBAT_XA_FIRE_SHOT, unit, target, before: 0 });
 }
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id

@@ -105,10 +105,10 @@ pub(crate) mod game {
         let player = f.mPlayer.raw() as u64;
         f.mPatrolGroup = Some(owner.update(|w| TownPatrol(player).apply_in(w)));
     }
-    pub(crate) fn set_patrol(f: &EeTownFields, points: &[Point]) {
+    pub(crate) fn set_patrol(owner: &dyn crate::world::game_hooks::GameWorld, f: &EeTownFields, points: &[Point]) {
         let player = f.mPlayer.raw() as u64;
         let pairs: Vec<(i64, i64)> = points.iter().map(|&(x, y)| (x as i64, y as i64)).collect();
-        game_set_points(f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, player);
+        game_set_points(owner, f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw), &pairs, player);
     }
     pub(crate) fn drop_patrol(f: &mut EeTownFields) {
         if let Some(g) = f.mPatrolGroup.take() {

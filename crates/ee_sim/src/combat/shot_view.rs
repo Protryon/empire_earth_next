@@ -274,7 +274,7 @@ impl Shot<'_> {
         crate::units::cu_cargo::kill_cargo(&mut cu_body::game::Game::for_owner(self.owner), self.unit);
     }
     pub(super) fn fire(&self) {
-        crate::units::ucn_noted::ee_units_ucn_fire_shot(Some(self.owner), self.class, self.unit);
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(self.owner, self.class, self.unit);
     }
     pub(super) fn sight_here(&self, add: bool) {
         crate::units::unit_calls::game::sight_here_in(self.owner, self.unit, add);
@@ -289,7 +289,11 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);
+        crate::units::uc_create::create_remains_unit(
+            &mut uc_body::game::Game::for_owner(self.owner),
+            self.class,
+            self.unit,
+        );
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));

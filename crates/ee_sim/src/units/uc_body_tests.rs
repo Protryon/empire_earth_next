@@ -114,6 +114,12 @@ impl crate::units::uc_body::TickHost for Mock {
     }
 }
 
+impl crate::units::uc_body::TileSpawn for Mock {
+    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
+        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
+        8
+    }
+}
 impl UcHost for Mock {
     fn animation_input(
         &mut self,
@@ -206,10 +212,7 @@ impl UcHost for Mock {
         assert_eq!(unit, 1);
         Some(3)
     }
-    fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64 {
-        self.spawned.push((class, creator.unwrap_or_default(), tile, player));
-        8
-    }
+
     fn complex_handle(&mut self, unit: u64) -> u64 {
         assert_eq!(unit, 8);
         9

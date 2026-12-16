@@ -477,7 +477,7 @@ mod game {
         }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
-                Some(self.world_owner()),
+                self.world_owner(),
                 class,
                 0,
                 [x, y],

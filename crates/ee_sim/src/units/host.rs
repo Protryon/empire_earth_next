@@ -573,7 +573,7 @@ pub mod game {
                     order_unit(w, target).map_or((0, 0), |u| u.tile_xy()),
                 )
             });
-            pg::game_add_point(route, x as f32, y as f32, self.player_id(player))
+            pg::game_add_point(self.owner, route, x as f32, y as f32, self.player_id(player))
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0))
@@ -631,13 +631,13 @@ pub mod game {
                     order_unit(w, unit).map_or(0, |u| u.patrol_group_handle()),
                 )
             });
-            pg::game_insert_at(route, x, y, self.player_id(player), object)
+            pg::game_insert_at(self.owner, route, x, y, self.player_id(player), object)
         }
         fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
             href(UhGame(self.owner).unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(route.0 as usize as u64, x, y, self.player_id(player))
+            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.player_id(player))
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
