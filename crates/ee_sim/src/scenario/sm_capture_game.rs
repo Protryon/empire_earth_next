@@ -12,7 +12,6 @@ use crate::scenario::sm_capture::{
     self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
 };
 
-use super::lists::ScenarioElementKind;
 use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
 use std::marker::PhantomData;
@@ -53,12 +52,41 @@ impl<G: ScenarioGame> CaptureRead for Live<G> {
 struct Game<'w, T> {
     scene: ScenarioContext<'w>,
     source: PhantomData<T>,
+    files: Files,
 }
 impl<'w, T> Game<'w, T> {
     fn new(scene: ScenarioContext<'w>) -> Self {
-        Self { scene, source: PhantomData }
+        Self { scene, source: PhantomData, files: Files }
     }
 }
+struct Files;
+impl sm_capture::CaptureFiles for Files {
+    fn save_file(
+        &mut self,
+        world: &mut crate::World,
+        target: sm_capture::CaptureSave,
+        file: &mut ee_base::fs::spec::MemoryFile,
+        version: EeScenarioCapVersion,
+    ) -> i64 {
+        use sm_capture::CaptureSave;
+        let version = ((version >> 32) as u32, version as u32);
+        i64::from(ee_base::fs::FileHandle::lend_memory(file, |mut file| match target {
+            CaptureSave::Element(kind, id) => {
+                super::stream::record_io_in(world.scenario_mut(), kind, id, &mut file, version, true)
+            }
+            CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, &mut file, version),
+            CaptureSave::Groups(player) => world.player_by_handle_mut(player).map_or(0, |pl| {
+                crate::units::player_save_members::ee_units_statistics_file(
+                    &mut pl.statistics,
+                    &mut pl.stats_store,
+                    crate::units::player_save::SaveCtx::of(file),
+                    true,
+                )
+            }),
+        }))
+    }
+}
+
 impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
         self.scene.owner()
@@ -73,43 +101,9 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         self.scene.owner().update(|world| f(world.scenario_mut().capture_mut()))
     }
 
-    fn save_file(
-        &mut self,
-        kind: sm_capture::CaptureSave,
-        object: u64,
-        file: &mut ee_base::fs::spec::MemoryFile,
-        version: EeScenarioCapVersion,
-    ) -> i64 {
-        use sm_capture::CaptureSave;
-        let version = ((version >> 32) as u32, version as u32);
-        let owner = self.scene.owner();
-        i64::from(ee_base::fs::FileHandle::lend_memory(file, |mut file| {
-            owner.update(|world| {
-                let kind = match kind {
-                    CaptureSave::Trigger => ScenarioElementKind::Triggers,
-                    CaptureSave::Condition => ScenarioElementKind::Conditions,
-                    CaptureSave::Effect => ScenarioElementKind::Effects,
-                    CaptureSave::Object => ScenarioElementKind::Objects,
-                    CaptureSave::Area => ScenarioElementKind::Areas,
-                    CaptureSave::Manager => {
-                        let mid = crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager");
-                        return super::stream::manager_save_in(world.scenario_mut(), mid, &mut file, version);
-                    }
-                    CaptureSave::Groups => {
-                        return world.player_by_handle_mut(object).map_or(0, |pl| {
-                            crate::units::player_save_members::ee_units_statistics_file(
-                                &mut pl.statistics,
-                                &mut pl.stats_store,
-                                crate::units::player_save::SaveCtx::of(file),
-                                true,
-                            )
-                        })
-                    }
-                };
-                let id = crate::ids::ScenarioElementId::from_raw(object).expect("live captured element");
-                super::stream::record_io_in(world.scenario_mut(), kind, id, &mut file, version, true)
-            })
-        }))
+    type Files = Files;
+    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+        (self.scene.owner(), &mut self.files)
     }
 
     fn seed(&mut self) -> u32 {
