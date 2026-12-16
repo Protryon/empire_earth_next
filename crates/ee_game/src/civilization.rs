@@ -66,20 +66,35 @@ pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
+/// Read the buyer and the rules from the same session. During editor setup
+/// there may be a staged buyer before the game publishes its world records.
+fn current_budget(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> Option<(UpgradeBudget, bool)> {
+    if player == 0 {
+        return None;
+    }
+    let (budget, published) = ee_sim::tech::store::with_in(owner, |_, world| {
+        let budget = UpgradeBudget::snapshot_in(world, player)?;
+        let published =
+            ee_sim::world::WorldView::from_world(world).map(|view| view.lobby_options().get().mAllowCustomCivs);
+        Some((budget, published))
+    })?;
+    Some((budget, published.unwrap_or_else(allow_custom)))
+}
+
 pub fn ee_gamecpp_civ_can_afford_all(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     player: u64,
     items: &[u32],
 ) -> bool {
-    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return false };
-    budget.affords_all(items, allow_custom())
+    let Some((budget, allow)) = current_budget(owner, player) else { return false };
+    budget.affords_all(items, allow)
 }
 
 /// The cost is needed even for a refused purchase.
 #[cfg(not(test))]
 pub(crate) fn price(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) -> (bool, u32) {
-    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return (false, 0) };
-    budget.quote(upgrade, allow_custom())
+    let Some((budget, allow)) = current_budget(owner, player) else { return (false, 0) };
+    budget.quote(upgrade, allow)
 }
 
 fn buy(
@@ -265,7 +280,7 @@ mod tests {
         staged.civilization.mAvailablePoints = 50;
         staged.civilization.mUnchanged = true;
         let player = owner.update(|world| world.register_unplaced_player(staged));
-        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
+        let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
         // A second World lookup while the player is borrowed would panic.
         with_player_civ_mut(owner, player, |_, _| {
             assert_eq!(budget.quote(1, true), (true, 0));
@@ -280,7 +295,7 @@ mod tests {
             assert_eq!(civ.mAvailablePoints, 50);
         })
         .unwrap();
-        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
+        let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
         let mut player = owner.update(|world| world.take_player_by_addr(player as usize)).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");

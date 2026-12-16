@@ -372,6 +372,7 @@ pub fn refresh_resource_centers_in(owner: &dyn crate::world::game_hooks::GameWor
 /// Scripts address their computer seat directly. Ordinary player calls
 /// honor the live kind tag even during installation and teardown.
 pub(crate) enum PopulationSeat {
+    Slot(usize),
     Player(u64),
     Unit(u64),
     Computer(crate::ai::CpHandle),
@@ -383,6 +384,10 @@ impl Selection for PopulationSeat {
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         let (handle, dispatch) = match self {
             Self::Player(handle) => (handle, true),
+            Self::Slot(index) => {
+                let handle = crate::units::player_units::Roster::Slot(index).resolve(world);
+                return Some((world.player_by_handle(handle)?, true));
+            }
             Self::Computer(cp) => (cp.0, false),
             Self::Unit(unit) => {
                 let id = crate::units::rec::unit_in(world, unit)?.rts.mPlayer?;
