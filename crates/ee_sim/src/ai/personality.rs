@@ -4,7 +4,7 @@
 //! their EE_AI_EXP experiments (TEST ONLY) on or off, the difficulty's cheats narrowed by EE_AI_CHEATS, and the
 //! first read of the configured trace flag during computer-player startup.
 //!
-//! The rules are the game's (`EEGetRules()`'s Rust owner, bound by the civilization manager: `tech::civ::rules`).
+//! Each lookup uses the simulation data installed for the AI session.
 //! Personality names are resolved lazily once the rules have been installed.
 
 #[cfg(not(test))]
@@ -63,11 +63,16 @@ fn find(rules: &AIPersonalityRules, name: &str) -> i32 {
     rules.personalities.iter().position(|p| p.id == name.as_bytes()).map_or(-1, |k| k as i32)
 }
 
+/// Bind the session's configured overrides and a consistent rules snapshot for a decision.
+pub struct Settings<'a> {
+    switches: &'a switches::Switches,
+    data: std::sync::Arc<ee_data::tables::SimulationData>,
+}
+
 impl super::Session {
-    /// Resolve rule names after database startup, retaining the resulting seat
-    /// assignments only for this AI session. Never call the debug host under
-    /// a rules guard or during OnceLock initialization.
-    pub fn switches(&self) -> &switches::Switches {
+    /// Resolve configured names once after database startup. Emit warnings only after initialization.
+    pub fn switches(&self) -> Settings<'_> {
+        let data = self.data();
         let mut warnings = Vec::new();
         let switches = self.switches.get_or_init(|| {
             let inputs = self.inputs();
@@ -76,7 +81,7 @@ impl super::Session {
                 inputs.demand.as_deref(),
                 inputs.cheats.as_deref(),
                 inputs.experiments.as_deref(),
-                &mut |name| find(&crate::tech::civ::rules().ai_personalities, name),
+                &mut |name| find(&data.rules.ai_personalities, name),
                 &mut |line| warnings.push(line),
             )
         });
@@ -84,7 +89,7 @@ impl super::Session {
         for warning in warnings {
             super::next_game::debug_out(&CString::new(warning).unwrap_or_default());
         }
-        switches
+        Settings { switches, data }
     }
 }
 
@@ -122,12 +127,17 @@ impl switches::Switches {
         }
         assigned_position(rules, id)
     }
+}
+
+impl<'a> Settings<'a> {
+    pub fn experiment_names(&self, id: u64) -> &'a std::ffi::CStr {
+        self.switches.experiment_names(id)
+    }
 
     /// `EECPPersonality`: the player's personality.
     pub fn rule(&self, id: u64) -> AIPersonalityRule {
-        let guard = crate::tech::civ::rules();
-        let rules = &guard.ai_personalities;
-        match self.position(rules, id) {
+        let rules = &self.data.rules.ai_personalities;
+        match self.switches.position(rules, id) {
             Some(k) => rules.personalities[k].clone(),
             None => balanced(),
         }
@@ -135,7 +145,7 @@ impl switches::Switches {
 
     /// `EECPExperiment`
     pub fn experiment(&self, id: u64, name: &str) -> bool {
-        switches::experiment(self, id, name)
+        switches::experiment(self.switches, id, name)
     }
 
     /// on when `on` names an experiment, else the rule unless `off` does
@@ -246,15 +256,15 @@ impl switches::Switches {
     }
     /// economy.demand_split; TEST ONLY: EE_AI_DEMAND overrides it
     pub fn demand_split_on(&self, id: u64) -> bool {
-        let demand = switches::pick(&self.demand, id).copied();
+        let demand = switches::pick(&self.switches.demand, id).copied();
         demand.unwrap_or_else(|| self.rule(id).demand_split)
     }
 
     /// `EECPCheats`: the game's difficulty's cheats (gameoptions.yaml ai_cheats) narrowed by EE_AI_CHEATS (player
     /// `id`'s set; 0: no player, player 1's).
     pub fn cheats(&self, id: u64, difficulty: u32) -> i32 {
-        let mask = switches::pick(&self.cheats, id).copied().unwrap_or(switches::CHEAT_ALL);
-        let list = &crate::tech::civ::rules().game_options.difficulties;
+        let mask = switches::pick(&self.switches.cheats, id).copied().unwrap_or(switches::CHEAT_ALL);
+        let list = &self.data.rules.game_options.difficulties;
         list.get(difficulty as usize).map_or(0, |d| d.ai_cheats) & mask
     }
 
@@ -331,7 +341,8 @@ mod tests {
 
     #[test]
     fn the_switches_follow_the_default_rules_without_experiments() {
-        let settings = switches::Switches::default();
+        let session = crate::ai::Session::default();
+        let settings = session.switches();
         let p = settings.rule(2);
         assert_eq!(settings.militia_on(2), p.militia);
         assert_eq!(settings.stone_peace_on(2), !p.stone_attacks);
@@ -360,8 +371,8 @@ mod tests {
         assert_eq!(local.stone_span(1), 22.0);
         assert_eq!(local.stone_span(2), 30.0);
         assert_eq!(local.experiment_names(4), c",nomilitia,stone30,");
-        assert_eq!(local.cheats, [0, switches::CHEAT_ALL]);
+        assert_eq!(local.switches.cheats, [0, switches::CHEAT_ALL]);
         let other = crate::ai::Session::default();
-        assert_eq!(other.switches(), &switches::Switches::default());
+        assert_eq!(other.switches().switches, &switches::Switches::default());
     }
 }

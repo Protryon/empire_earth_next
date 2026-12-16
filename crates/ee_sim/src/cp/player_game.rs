@@ -260,7 +260,10 @@ fn init_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     let ctx = ctx_of_in(owner, player);
     let player_id = ctx.player_id;
     let difficulty = ctx.lobby_options().mDifficulty;
-    let level = crate::tech::civ::rules()
+    let level = ctx
+        .session
+        .data()
+        .rules
         .game_options
         .difficulties
         .get(difficulty as usize)

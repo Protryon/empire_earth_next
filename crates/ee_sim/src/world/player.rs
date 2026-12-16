@@ -83,7 +83,7 @@ impl Default for Player {
 
 impl Player {
     /// The configured AI switches used by this registered player's decisions and game log.
-    pub fn ai_switches(&self) -> &crate::ai::switches::Switches {
+    pub fn ai_switches(&self) -> crate::ai::personality::Settings<'_> {
         self.ai_session().switches()
     }
 
