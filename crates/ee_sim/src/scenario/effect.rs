@@ -569,11 +569,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        h.kill_living_unit(id as u32, kill);
-    }
+    h.kill_members(e.mObject, kill);
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
@@ -615,27 +611,7 @@ fn face_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return; // (the original read through a missing object)
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        let target = unit(h, id);
-        if !target.alive_complex()
-            || (target.has_goal && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE)
-            || !target.turns()
-        {
-            continue;
-        }
-        let yaw = e.mAttributeAmount as f32 * DEGREE;
-        let id = id as u32;
-        if !h.needs_turn(id, yaw) {
-            continue;
-        }
-        if e.mUsesPercent {
-            h.turn_now(id, yaw);
-        } else {
-            h.turn_goal(id, yaw);
-        }
-    }
+    h.face_members(e.mObject, e.mAttributeAmount as f32 * DEGREE, e.mUsesPercent);
 }
 
 /// Whether the object selects its units beyond its class and owner (any check or a parent): then it is evaluated.
