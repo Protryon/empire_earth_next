@@ -104,9 +104,9 @@ impl<S> ScreenRef<S> {
 }
 
 impl<S> SurfaceHost for ScreenRef<S> {
-    fn new_surface(&mut self, gx_surface: H, desc: &SurfaceDescription) -> H {
+    fn new_surface(&mut self, gx_surface: Option<GxSurface>, desc: &SurfaceDescription) -> H {
         // SAFETY: `gx_surface` is the GX surface just made; the owner is this live screen
-        unsafe { self.objects.surface_new(gx_surface, desc, self.owner) }
+        unsafe { self.objects.surface_new(surface_h(gx_surface), desc, self.owner) }
     }
     fn push_attached(&mut self, parent: H, child: H) {
         let p = self.surface(parent);
@@ -116,9 +116,9 @@ impl<S> SurfaceHost for ScreenRef<S> {
 }
 
 impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
-    fn surface_gx(&mut self, surface: H) -> H {
+    fn surface_gx(&mut self, surface: H) -> Option<GxSurface> {
         // SAFETY: the surface object is live
-        unsafe { (*self.surface(surface)).gx }
+        GxSurface::of(unsafe { (*self.surface(surface)).gx })
     }
     fn surface_dereference(&mut self, surface: H) {
         // SAFETY: the surface is live and this screen holds its reference

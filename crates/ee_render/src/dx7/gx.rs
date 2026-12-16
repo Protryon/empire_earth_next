@@ -33,6 +33,15 @@ fn surface_h(id: SurfaceId) -> H {
     h_of(id + 1)
 }
 
+/// GX's id of a plug-in surface, and back.
+fn id(s: GxSurface) -> SurfaceId {
+    s.get() - 1
+}
+
+fn gx_surface(id: SurfaceId) -> GxSurface {
+    GxSurface::new(id + 1).expect("id + 1 is not zero")
+}
+
 fn direct_draw(h: H) -> DirectDrawId {
     DirectDrawId::new(h.addr()).expect("a live GX display")
 }
@@ -325,6 +334,52 @@ impl Gx for RawGx {
     }
     fn device_validate(&mut self, _d: H) -> (i32, u32) {
         (GX_OK, 1)
+    }
+    fn release_surface(&mut self, s: GxSurface) {
+        gxffi::surface_release(id(s));
+    }
+    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        GxError::check(gxffi::surface_add_attached(id(s), id(o)))
+    }
+    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        GxError::check(gxffi::surface_delete_attached(id(s), id(o)))
+    }
+    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
+        gxffi::surface_get_attached(id(s), caps).map(gx_surface)
+    }
+    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
+        GxError::check(gxffi::surface_blt(id(s), rect.map(win_rect), None, None, GXBLT_COLORFILL, color))
+    }
+    fn copy_surface(
+        &mut self,
+        target: GxSurface,
+        destination: IRect,
+        source: GxSurface,
+        source_rect: IRect,
+        flags: u32,
+    ) -> Result<(), GxError> {
+        let (destination, source_rect) = (Some(win_rect(destination)), Some(win_rect(source_rect)));
+        GxError::check(gxffi::surface_blt(id(target), destination, Some(id(source)), source_rect, flags, 0))
+    }
+    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
+        GxError::check(gxffi::surface_flip(id(s), flags))
+    }
+    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
+        gxffi::surface_lock(id(s), None, 0)
+            .map(|desc| SurfaceLock { memory: desc.lpSurface, pitch: desc.lPitch })
+            .map_err(GxError)
+    }
+    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        GxError::check(gxffi::surface_unlock(id(s)))
+    }
+    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
+        gxffi::surface_set_color_key(id(s), Some(color));
+    }
+    fn restore_surface(&mut self, _s: GxSurface) -> Result<(), GxError> {
+        Ok(())
+    }
+    fn create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+        gxffi::dd_create_surface(direct_draw(dd), &surface_desc_c(desc)).map(|s| Some(gx_surface(s))).map_err(GxError)
     }
     fn capture_state(&mut self) -> CaptureState {
         gxffi::capture_state()

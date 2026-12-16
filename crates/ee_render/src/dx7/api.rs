@@ -60,6 +60,67 @@ pub struct IRect {
     pub bottom: i32,
 }
 
+/// A GX surface the plug-in holds (`GXSurface*`): GX's id for it as a non-zero number, never an address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GxSurface(core::num::NonZeroUsize);
+
+impl GxSurface {
+    /// The surface of the plug-in's untyped handle (None: null).
+    pub fn of(h: H) -> Option<GxSurface> {
+        core::num::NonZeroUsize::new(h.addr()).map(GxSurface)
+    }
+
+    pub fn new(number: usize) -> Option<GxSurface> {
+        core::num::NonZeroUsize::new(number).map(GxSurface)
+    }
+
+    pub fn get(self) -> usize {
+        self.0.get()
+    }
+
+    /// The untyped handle (the C++ `DX7Surface::mSurface` and the old [`Gx`] calls).
+    pub fn h(self) -> H {
+        core::ptr::without_provenance_mut(self.get())
+    }
+}
+
+/// The untyped handle of a surface or none.
+pub fn surface_h(surface: Option<GxSurface>) -> H {
+    surface.map_or(NULL, GxSurface::h)
+}
+
+/// A failed GX call (its `GXERR_*` code).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GxError(pub i32);
+
+impl GxError {
+    pub const SURFACE_BUSY: GxError = GxError(GXERR_SURFACEBUSY);
+    pub const SURFACE_LOST: GxError = GxError(GXERR_SURFACELOST);
+    pub const WAS_STILL_DRAWING: GxError = GxError(GXERR_WASSTILLDRAWING);
+    pub const NOT_LOCKED: GxError = GxError(GXERR_NOTLOCKED);
+
+    /// A GX status: `GX_OK` or the error.
+    pub fn check(code: i32) -> Result<(), GxError> {
+        if code == GX_OK {
+            Ok(())
+        } else {
+            Err(GxError(code))
+        }
+    }
+
+    /// The status of a result.
+    pub fn code<T>(result: &Result<T, GxError>) -> i32 {
+        result.as_ref().err().map_or(GX_OK, |e| e.0)
+    }
+}
+
+/// A locked surface's memory and row pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceLock {
+    pub memory: *mut c_void,
+    pub pitch: i32,
+}
+
 /// What `GXSurface::Lock` returns for the whole surface.
 #[derive(Clone, Copy, Debug)]
 pub struct Locked {
@@ -211,6 +272,59 @@ pub trait Gx {
     fn device_set_render_state(&mut self, d: H, state: u32, value: u32) -> i32;
     fn device_set_stage_state(&mut self, d: H, stage: u32, state: u32, value: u32) -> i32;
     fn device_validate(&mut self, d: H) -> (i32, u32);
+
+    // ---- the surface calls, typed. The defaults go through the untyped calls above (the recorders'); the game's
+    // [`crate::dx7::gx::RawGx`] calls GX by id.
+    fn release_surface(&mut self, s: GxSurface) {
+        self.surface_release(s.h());
+    }
+    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        GxError::check(self.surface_add_attached(s.h(), o.h()))
+    }
+    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        GxError::check(self.surface_delete_attached(s.h(), o.h()))
+    }
+    /// The attached surface with `caps` (the next back buffer or mip level).
+    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
+        GxSurface::of(self.surface_get_attached(s.h(), caps))
+    }
+    /// A colour fill of `rect` (None: the whole surface).
+    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
+        GxError::check(self.surface_blt(s.h(), rect, NULL, None, GXBLT_COLORFILL, Some(color)))
+    }
+    /// A copy of `source`'s `source_rect` onto `destination` of `target` (`GXBLT_*` flags: keyed, no wait).
+    fn copy_surface(
+        &mut self,
+        target: GxSurface,
+        destination: IRect,
+        source: GxSurface,
+        source_rect: IRect,
+        flags: u32,
+    ) -> Result<(), GxError> {
+        GxError::check(self.surface_blt(target.h(), Some(destination), source.h(), Some(source_rect), flags, None))
+    }
+    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
+        GxError::check(self.surface_flip(s.h(), flags))
+    }
+    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
+        let locked = self.surface_lock(s.h());
+        GxError::check(locked.result).map(|()| SurfaceLock { memory: locked.memory, pitch: locked.pitch })
+    }
+    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        GxError::check(self.surface_unlock(s.h()))
+    }
+    /// The source colour key (`GXCKEY_SRCBLT`, low = high).
+    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
+        self.surface_set_color_key(s.h(), color);
+    }
+    fn restore_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        GxError::check(self.surface_restore(s.h()))
+    }
+    /// A new surface of display `dd` (a null surface reported as OK is none).
+    fn create_surface(&mut self, dd: H, desc: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+        let (error, surface) = self.dd_create_surface(dd, desc);
+        GxError::check(error).map(|()| GxSurface::of(surface))
+    }
 
     // ---- the display's state
     /// `DX7Screen`'s capture statics, kept by the display (the game: under the graphics system's lock).
