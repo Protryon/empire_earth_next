@@ -72,9 +72,7 @@ fn by_player<H: EffectHost>(h: &mut H, units: &[i64]) -> Vec<Vec<i64>> {
 fn cast_group<H: EffectHost>(h: &mut H, player: u32, target: TaskTarget) {
     for_group(h, |h, id| {
         let caster = id as u32;
-        if h.valid_calamity_target(caster, target) {
-            h.order_calamity(caster, player, target);
-        }
+        h.order_calamity(caster, player, target);
     });
 }
 

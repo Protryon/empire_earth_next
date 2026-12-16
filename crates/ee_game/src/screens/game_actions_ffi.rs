@@ -774,12 +774,13 @@ fn direct_case(
                 let pt = [f[0], f[1], f[2]];
                 use crate::gamecpp::records::{read_unit_in, UnitKey};
                 use ee_sim::tech::calamity_cast_world::Cast;
-                let request = screen.owner.and_then(|owner| {
+                let result = screen.owner.and_then(|owner| {
                     read_unit_in(owner, UnitKey::Handle(i[1] as usize), |world, caster| {
-                        Cast::prepare(owner, world, [p as u64, caster.as_handle(), i[5] as u64])
+                        let cast = Cast::prepare(world, [p as u64, caster.as_handle(), i[5] as u64])?;
+                        Some(cast.check(&pt, [i[2] as u32, i[3] as u32], i[4] != 0))
                     })
                 });
-                i64::from(request.map_or(1, |cast| cast.check(&pt, [i[2] as u32, i[3] as u32], i[4] != 0)))
+                i64::from(result.unwrap_or(1))
             }
             (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_POP) => {
                 if !crate::iced_ui::nav_pop() {

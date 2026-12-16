@@ -938,8 +938,10 @@ impl CalamityHost for OpHost<'_> {
     }
     fn can_cast_at(&mut self, class: u64, unit: u64, x: i32, y: i32) -> bool {
         use crate::tech::calamity_cast_world::Cast;
-        let cast = self.owner.inspect(|world| Cast::prepare(self.owner, world, [class, unit, 0]));
-        cast.is_some_and(|cast| cast.check(&[0.; 3], [x as u32, y as u32], true) == 0)
+        self.owner.inspect(|world| {
+            Cast::prepare(world, [class, unit, 0])
+                .is_some_and(|cast| cast.check(&[0.; 3], [x as u32, y as u32], true) == 0)
+        })
     }
     fn faces_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]

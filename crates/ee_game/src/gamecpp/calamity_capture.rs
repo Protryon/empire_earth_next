@@ -719,14 +719,14 @@ pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Cal
                     // nature check explicitly passes no caster or target.
                     let owner = crate::sim_world::cell();
                     let cast = |unit: Option<P>, check: bool, target: P| {
-                        let (unit, request) = read_unit_in(owner, UnitKey::Handle(caster), |world, source| {
+                        read_unit_in(owner, UnitKey::Handle(caster), |world, source| {
                             let unit =
                                 unit.unwrap_or_else(|| world.units().handle_of_opt(source.unit.mComplexUnit) as P);
-                            Some((unit, Cast::prepare(owner, world, [kl as u64, unit as u64, target as u64])))
+                            let result = Cast::prepare(world, [kl as u64, unit as u64, target as u64])
+                                .map_or(1, |cast| cast.check(&[at.x, at.y, at.z], [x, y], check));
+                            Some((unit, result))
                         })
-                        .unwrap_or_default();
-                        let result = request.map_or(1, |cast| cast.check(&[at.x, at.y, at.z], [x, y], check));
-                        (unit, result)
+                        .unwrap_or((0, 1))
                     };
                     let (unit, result) = cast(None, true, target);
                     can_cast_record(&db.recording, kl, unit, at, x, y, true, target, result);

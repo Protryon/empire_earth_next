@@ -1,10 +1,9 @@
-//! Live cast questions. Resolve the participants together, then release the
-//! World before continent queries, unit searches and captured placement checks.
+//! A cast reads the map, participants, nearby units and continents from one
+//! world. Region searches and placement checks share that same borrow.
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use super::calamity_update::{CalamityHost, EeCalamityCall, EeCalamityOp as Op, EeCalamityReply, EeCalamityState};
 use crate::units::rec;
-use crate::world::game_hooks::GameWorld;
 use crate::world::{Map, Unit, WorldView};
 use crate::World;
 use std::sync::atomic::Ordering;
@@ -64,8 +63,7 @@ fn target_flags(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> u3
 
 #[must_use]
 pub struct Cast<'a> {
-    session: &'a dyn GameWorld,
-    owner: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    world: &'a World,
     immunity: super::area_records::AreaSearch,
     class: ClassSnapshot,
     caster: u64,
@@ -86,14 +84,7 @@ pub struct Cast<'a> {
 }
 
 impl<'a> Cast<'a> {
-    pub(crate) fn read(
-        session: &'a dyn GameWorld,
-        w: &World,
-        class: ClassSnapshot,
-        caster: u64,
-        target: u64,
-        lookup: bool,
-    ) -> Self {
+    pub(crate) fn read(w: &'a World, class: ClassSnapshot, caster: u64, target: u64, lookup: bool) -> Self {
         let unit = rec::unit_in(w, caster);
         let player_id = unit.and_then(|u| u.rts.mPlayer);
         let player = rec::player_handle_in(w, player_id);
@@ -108,8 +99,7 @@ impl<'a> Cast<'a> {
         let resolved = if lookup { rec::unit_in(w, crate::units::uu_cases::world_unit_in(w, ids[1])) } else { direct };
         let placed = u16::try_from(class.unit_class).ok().and_then(|i| w.class(crate::ids::ClassId::new(i)));
         Self {
-            session,
-            owner: w.shared.clone(),
+            world: w,
             immunity: if class.cast.blocked_by_immunity {
                 let source = if caster == 0 { 0 } else { player_index as u32 };
                 w.shared.areas.search_in(w, super::area_records::Search::Immunity(3), source, None)
@@ -165,12 +155,6 @@ impl<'a> Cast<'a> {
     }
 }
 
-impl Cast<'_> {
-    fn map<R>(&self, read: impl FnOnce(&Map) -> R) -> Option<R> {
-        self.session.inspect(|w| w.map().map(read))
-    }
-}
-
 impl CalamityHost for Cast<'_> {
     fn call(&mut self, _: &mut EeCalamityState, c: &EeCalamityCall) -> EeCalamityReply {
         use crate::astar::cm_unit::PATH_NON_SPACE;
@@ -181,86 +165,79 @@ impl CalamityHost for Cast<'_> {
             Op::CasterHitPoints => out.value = self.hit_points,
             Op::CasterPower => out.value = self.power,
             Op::TileExists | Op::TileVisible | Op::TerrainType | Op::TileBlocked => {
-                self.map(|m| {
-                    if let Some(tile) = m.tile(x.into(), y.into()) {
-                        out.ok = match c.op {
-                            Op::TileVisible => self.sees_all || tile.visibility(self.player_id) > 0,
-                            Op::TileBlocked => tile.height() < 0.0,
-                            Op::TerrainType => {
-                                out.value = tile.terrain_type();
-                                true
-                            }
-                            _ => true,
+                if let Some(tile) = self.world.map().and_then(|map| map.tile(x.into(), y.into())) {
+                    out.ok = match c.op {
+                        Op::TileVisible => self.sees_all || tile.visibility(self.player_id) > 0,
+                        Op::TileBlocked => tile.height() < 0.0,
+                        Op::TerrainType => {
+                            out.value = tile.terrain_type();
+                            true
                         }
-                    }
-                });
+                        _ => true,
+                    };
+                }
             }
             Op::AreaEffect => {
-                out.ok = self.session.inspect(|world| {
-                    self.immunity
-                        .find_in(world, ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
-                        .is_some()
-                })
+                out.ok = self
+                    .immunity
+                    .find_in(self.world, ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
+                    .is_some();
             }
             Op::TargetLookup => out.ok = self.target_found,
             Op::ValidLocation => out.ok = self.location(x, y),
             Op::ValidTarget => out.ok = self.valid_target(),
             Op::TargetView => out.flags = self.flags,
-            Op::AreaOnMap => out.ok = self.map(|m| area_on_map(m, x, y, c.value as u32)).unwrap_or(false),
-            Op::ValidTile => out.ok = self.map(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false),
-            Op::SpaceMap => out.ok = self.map(|m| m.terrain.is_space_map()).unwrap_or(false),
+            Op::AreaOnMap => out.ok = self.world.map().is_some_and(|m| area_on_map(m, x, y, c.value as u32)),
+            Op::ValidTile => out.ok = self.world.map().is_some_and(|m| m.terrain.is_valid_tile(x, y)),
+            Op::SpaceMap => out.ok = self.world.map().is_some_and(|m| m.terrain.is_space_map()),
             Op::CasterContinent | Op::TileContinent => {
-                out.value = self.session.inspect(|world| {
-                    use crate::astar::{
-                        cm_queries::unit_facts_in, continent_grid::EePoint, world_view::RegisteredManager,
-                    };
-                    let manager = RegisteredManager::in_world(world)
-                        .record()
-                        .expect("the continent manager's record is registered");
-                    let tile = if c.op == Op::CasterContinent {
-                        let (_, x, y) = unit_facts_in(world, self.caster);
-                        EePoint { x, y }
-                    } else {
-                        EePoint { x: c.index, y: c.index2 }
-                    };
-                    manager.region_id_in(world, tile, PATH_NON_SPACE).into()
-                })
+                let world = self.world;
+                use crate::astar::{cm_queries::unit_facts_in, continent_grid::EePoint, world_view::RegisteredManager};
+                let manager =
+                    RegisteredManager::in_world(world).record().expect("the continent manager's record is registered");
+                let tile = if c.op == Op::CasterContinent {
+                    let (_, x, y) = unit_facts_in(world, self.caster);
+                    EePoint { x, y }
+                } else {
+                    EePoint { x: c.index, y: c.index2 }
+                };
+                out.value = manager.region_id_in(world, tile, PATH_NON_SPACE).into();
             }
             Op::InnerSphere => out.x = self.sphere,
             #[cfg(not(test))]
             Op::UnitsNear => {
-                self.near = crate::units::uu_ffi::units_near_in(self.session, [c.x, c.y, c.z], c.w);
+                use crate::units::uu_ffi::{collect_matching, RegionFilter};
+                let center = [c.x, c.y, c.z];
+                self.near.clear();
+                collect_matching(
+                    self.world,
+                    crate::units::uu_reads::near_rect(center, c.w),
+                    RegionFilter::Near(center, c.w),
+                    &mut self.near,
+                );
                 out.id = self.near.len() as u32;
                 out.value = out.id as i32;
             }
             Op::NearStorm => {
-                out.ok = self.session.inspect(|w| {
-                    rec::unit_in(w, self.near[c.index as usize])
-                        .is_some_and(|u| u.unit.mHitPoints > 0 && matches!(unit_type(w, u), 0xb6 | 0x294))
-                })
+                out.ok = rec::unit_in(self.world, self.near[c.index as usize])
+                    .is_some_and(|u| u.unit.mHitPoints > 0 && matches!(unit_type(self.world, u), 0xb6 | 0x294));
             }
             Op::TileSize => out.value = self.tile_size,
             Op::EdgeTile => {
-                out.ok = self.map(|m| crate::terrain::ground::is_edge_tile(&m.rts, c.index, c.index2)).unwrap_or(false)
+                out.ok =
+                    self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, c.index, c.index2))
             }
             #[cfg(not(test))]
             Op::TileUnblocked => {
-                let tile = self.map(|m| m.tile(x.into(), y.into()).map_or(0, |t| t.as_handle())).unwrap_or(0);
-                out.ok = crate::units::uu_ffi::is_tile_unblocked_in(
-                    self.session,
+                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
+                out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
+                    self.world,
                     (self.player, tile),
                     self.class.unit_class,
                 );
             }
             Op::CasterIsRadioMan => out.ok = self.radio_man,
-            #[cfg(not(test))]
-            Op::TileFree => {
-                out.ok = crate::units::uc_rest::tile_free(
-                    &mut crate::units::uc_body::game::Game::for_owner(self.session),
-                    x,
-                    y,
-                );
-            }
+            Op::TileFree => out.ok = crate::units::uc_rest::tile_free_in_world(self.world, [c.index, c.index2]),
             _ => unreachable!("unexpected cast operation {:?}", c.op),
         }
         out
@@ -268,23 +245,22 @@ impl CalamityHost for Cast<'_> {
 }
 
 impl<'a> Cast<'a> {
-    /// Resolve the class alongside the caster and target. No map or unit
-    /// callbacks run until the caller releases its borrow and calls check.
-    pub fn prepare(session: &'a dyn GameWorld, world: &World, [handle, caster, target]: [u64; 3]) -> Option<Self> {
+    /// Both the class and all subsequent queries belong to this world.
+    pub fn prepare(world: &'a World, [handle, caster, target]: [u64; 3]) -> Option<Self> {
         let class = world.shared.environment.calamities.class(ClassKey::Handle(handle))?;
-        Some(Self::read(session, world, class, caster, target, true))
+        Some(Self::read(world, class, caster, target, true))
     }
 
     pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
-        let outermost = self.owner.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
+        let outermost = self.world.shared.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
         let args = EeCalamityCast { x, y, check, has_caster: self.caster != 0, ..self.class.cast };
         let result = can_cast_at(&mut self, &args);
-        let recording = &self.owner.recording;
+        let recording = &self.world.shared.recording;
         if outermost && recording.active() {
             let r = self.capture_record(at, &args, result);
             recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
         }
-        self.owner.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
+        self.world.shared.environment.calamities.cast_depth.fetch_sub(1, Ordering::Relaxed);
         result
     }
 }
@@ -328,19 +304,12 @@ mod tests {
             ..Default::default()
         };
         let class = ClassSnapshot::read(15, &fields);
-        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-        let owner: &dyn GameWorld = &session;
-        let host = owner.inspect(|world| Cast::read(owner, world, class, h, h, false));
-        assert!(owner.inspect(|world| std::sync::Arc::ptr_eq(&host.owner, &world.shared)));
-        assert!(!std::sync::Arc::ptr_eq(&host.owner, &World::new().shared));
-        let other = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(World::new()));
-        let second: &dyn GameWorld = &other;
-        let other_cast = second.inspect(|w| Cast::read(second, w, class, 0, 0, false));
-        let map = owner.update(|w| w.install_map(Box::new(Map::new(1.0))));
-        assert_eq!(host.map(Map::as_handle), Some(map));
-        assert_eq!(other_cast.map(Map::as_handle), None);
-        owner.update(|w| drop(w.take_map()));
-        assert_eq!(host.map(Map::as_handle), None);
+        let other = World::new();
+        let map = world.install_map(Box::new(Map::new(1.0)));
+        let host = Cast::read(&world, class, h, h, false);
+        let other_cast = Cast::read(&other, class, 0, 0, false);
+        assert_eq!(host.world.map().map(Map::as_handle), Some(map));
+        assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);
         let args = EeCalamityCast { x: 10, y: 21, check: true, ..class.cast };
