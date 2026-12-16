@@ -246,9 +246,7 @@ fn class_fits(details: Option<(u32, i32)>, complex: bool) -> bool {
 
 pub trait UnitArchive: PlayerSaveHost {
     fn read_unit(&mut self, ty: u32, complex: bool) -> i32;
-    /// Type id, path point flag, complex unit flag.
-    fn unit_kind(&self) -> (u32, bool, bool);
-    fn write_unit(&mut self) -> i32;
+    fn write_unit(&mut self, unit: u64) -> i32;
 }
 
 /// File primitives shared by the save readers and writers.
@@ -855,22 +853,39 @@ pub fn load_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> 
     h.read_unit(unit_type, complex)
 }
 
+/// The unit selected during the bucket walk, including the class fields
+/// needed to emit its header before the nested unit save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SavedUnit {
+    pub handle: u64,
+    unit_type: u32,
+    complex: bool,
+}
+
+impl SavedUnit {
+    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+        let u = world.units().get_by_handle(handle).expect("saved unit");
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
+        Self { handle, unit_type: class.fields.mUnitType, complex: u.unit.mComplexUnit.is_some() }
+    }
+}
+
 /// `EEPlayer::SaveUnit`: the type, whether it is saved (not a path point before 0.254's live state), whether it is
 /// complex, then the unit's own save.
-pub fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let (unit_type, path_point, complex) = h.unit_kind();
+fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, unit: SavedUnit, major: u32, minor: u32) -> i32 {
+    let SavedUnit { handle, unit_type, complex } = unit;
     let mut result = h.write_ulong(unit_type);
     if result != OK {
         return result;
     }
-    let saved = !path_point || has_live_state(major, minor);
+    let saved = unit_type != TYPE_PATH_POINT || has_live_state(major, minor);
     result = h.write_bool(saved);
     if !saved {
         return result;
     }
     result = h.write_bool(complex);
     if result == OK {
-        result = h.write_unit();
+        result = h.write_unit(handle);
     }
     result
 }
@@ -891,7 +906,6 @@ struct PlayerFile<W, Q = Option<EeUnitsQueued>> {
     player: u64,
     file: SaveFile,
     dummy: u64,
-    unit: u64,
 }
 
 #[cfg(not(test))]
@@ -933,7 +947,7 @@ fn verify(value: u32) {
 /// world borrow survives a callback that may re-enter the simulation.
 #[cfg(not(test))]
 pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: 0 };
+    let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0 };
     let r = load(&mut archive, file.major, file.minor);
     let queued = archive.queued.expect("player queue initialized");
     owner.update(|w| {
@@ -946,23 +960,24 @@ pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
 
 #[cfg(not(test))]
 pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0, unit: 0 }, file.major, file.minor)
+    save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0 }, file.major, file.minor)
 }
 
-/// Save a selected unit or load a new unit into the player's pending list.
 #[cfg(not(test))]
-pub(super) fn player_unit(
+pub(super) fn load_player_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
+    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
+    load_unit(&mut h, file.major, file.minor)
+}
+
+#[cfg(not(test))]
+pub(super) fn save_player_unit(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     file: SaveFile,
-    unit: Option<u64>,
+    unit: SavedUnit,
 ) -> i32 {
-    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
-    if unit.is_some() {
-        save_unit(&mut h, file.major, file.minor)
-    } else {
-        load_unit(&mut h, file.major, file.minor)
-    }
+    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0 };
+    save_unit(&mut h, unit, file.major, file.minor)
 }
 
 #[cfg(test)]
