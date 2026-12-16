@@ -151,7 +151,7 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
 
 #[test]
 fn saved_slot_reads_the_matching_fields_and_hull() {
-    use crate::units::{player::PlayerQuery, player_lists::PlayerList};
+    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let town = world.towns_mut().alloc_town(owner.as_handle()).1;
@@ -161,7 +161,7 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     let handle = world.register_unplaced_player(owner);
-    let row = SavedSlot(1).read(&world, handle);
+    let row = TownRepair::new(&mut world, handle).snapshot(0, 1);
     assert_eq!(row.id, 31);
     assert_eq!(row.hull, [(5, -11)]);
 }

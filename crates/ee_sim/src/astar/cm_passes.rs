@@ -187,12 +187,14 @@ struct Cm(NonNull<EeAStarCmRecord>);
 /// Publish a restored town or herd under a fresh serial before its owner
 /// adds it to the player list. No area borrow spans table insertion.
 pub fn register_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64) {
-    RegionOwner(owner).update(|world| {
-        let mut cm = Cm::from_world(world).expect("live continent manager");
-        let serial = cm.new_serial();
-        objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
-        cm.rec_mut().tables_mut().add_area(serial, handle);
-    });
+    RegionOwner(owner).update(|world| register_player_area(world, handle));
+}
+
+pub(crate) fn register_player_area(world: &mut crate::World, handle: u64) {
+    let mut cm = Cm::from_world(world).expect("live continent manager");
+    let serial = cm.new_serial();
+    objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
+    cm.rec_mut().tables_mut().add_area(serial, handle);
 }
 
 impl Cm {
