@@ -6,7 +6,6 @@ use core::ptr::{addr_of, null_mut};
 
 use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
 use ee_base::math::types::Ge3DPoint;
-use ee_render::ge::smallobj::ee_ge_win_size;
 use ee_sim::scenario::elements::ee_scenario_message_clone;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
@@ -74,7 +73,9 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
     // SAFETY: the game owns the live window during the size query
     unsafe {
         match cmd {
-            ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
+            ScCmd::WinSize(win, height) => {
+                (*super::cppobj_plain::<ee_render::ge::smallobj::GameWindow>(win)).size(height) as i64
+            }
             #[cfg(not(test))]
             ScCmd::PostDialog(owner, msg) => {
                 crate::screens::ui_objects::ui_post_with(0x422, || {

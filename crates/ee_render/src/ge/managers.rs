@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong differ per target
 
 use std::collections::BTreeMap;
-use std::ffi::{c_char, CStr};
+use std::ffi::c_char;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -54,18 +54,6 @@ pub(crate) fn dump_line(kind: &str, name: &[u8], count: i32) -> Vec<u8> {
     line.extend(format!(" {kind} file is loaded in memory with a reference count of {count}.\n").into_bytes());
     line.push(0);
     line
-}
-
-/// The C string at `s` as bytes (empty for NULL).
-///
-/// # Safety
-/// `s` is NULL or NUL-terminated.
-pub(crate) unsafe fn c_bytes<'a>(s: *const c_char) -> &'a [u8] {
-    if s.is_null() {
-        &[]
-    } else {
-        CStr::from_ptr(s).to_bytes()
-    }
 }
 
 /// `bytes` NUL-terminated (a name from a C string or the counters' format: no NUL inside).

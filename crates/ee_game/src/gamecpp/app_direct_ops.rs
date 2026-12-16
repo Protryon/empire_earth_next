@@ -102,8 +102,6 @@ mod imp {
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
     use ee_render::dx7::gx::{RawGx, RawHost};
-    use ee_render::ge::cppobj;
-    use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
 
     use super::super::global_objects as gobj;
     use super::super::globals as g;
@@ -144,7 +142,7 @@ mod imp {
         wstr::narrow::bytes(g as usize)
     }
 
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
+    fn game_window_rust() -> *mut ee_render::ge::smallobj::GameWindow {
         super::super::cppobj_plain(g::get!(gGameWindow) as usize)
     }
 
@@ -215,7 +213,7 @@ mod imp {
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
-                    ee_ge_win_resize(game_window_rust(), w, h);
+                    (*game_window_rust()).resize(w, h);
                     0
                 }
                 AppCmd::GameSizeFromPreferences => {
@@ -243,18 +241,16 @@ mod imp {
                 }
 
                 AppCmd::MouseSetWindowBounds => {
-                    let win = g::get!(gGameWindow) as usize;
-                    let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
-                    let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
+                    let window = &*game_window_rust();
+                    let (w, h) = (window.width() as f32, window.height() as f32);
                     crate::rts::mouse::with(|m| {
                         m.set_bounds(ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
                     });
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    let window = game_window_rust();
-                    if !window.is_null() {
-                        *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
+                    if let Some(window) = game_window_rust().as_mut() {
+                        *out = *window.origin();
                     }
                     0
                 }
@@ -322,8 +318,7 @@ mod imp {
                 }
                 AppCmd::PrefSetRasterizerName => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                    let rname = (**rast).name() as *const EeUStringObj;
                     let dst =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
                     (*dst).assign_bytes((*rname).bytes());
@@ -331,8 +326,7 @@ mod imp {
                 }
                 AppCmd::RasterizerIsPreferred => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                    let rname = (**rast).name() as *const EeUStringObj;
                     let pref =
                         (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
                     let a_ptr = (*rname).string();
@@ -358,8 +352,8 @@ mod imp {
                         sid,
                         manager.address(),
                         win,
-                        ee_ge_win_size(win_rust, false) as u32,
-                        ee_ge_win_size(win_rust, true) as u32,
+                        (*win_rust).width(),
+                        (*win_rust).height(),
                         mode,
                         full,
                         format,
@@ -407,10 +401,10 @@ mod imp {
                     super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
-                AppCmd::GeInitialize => ee_render::ge::startup::ee_ge_initialize(g::get!(gInstance)) as i64,
+                AppCmd::GeInitialize => ee_render::ge::startup::initialize_game() as i64,
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let mut win = g::get!(gGameWindow);
-                    let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
+                    let r = ee_render::ge::game_hosts::create_game_window(
                         x,
                         y,
                         w,
@@ -424,7 +418,7 @@ mod imp {
                 }
                 AppCmd::DeleteGameWindow => {
                     let win = g::swap!(gGameWindow, core::ptr::null_mut());
-                    ee_render::ge::game_hosts::ge_win_delete(win);
+                    ee_render::ge::game_hosts::delete_game_window(win);
                     0
                 }
                 AppCmd::StDeleteMap(owner, p) => {

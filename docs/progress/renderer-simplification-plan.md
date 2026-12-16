@@ -2077,6 +2077,53 @@ Scope: the non-effect part of `ee_render/src/gfx/` and its ee_game callers. Base
   renderer-owned context through `DrawList`), the gobj layout reads in `rfil.rs`/`units_lists.rs`, and the ground
   shadows' scene still reading map entries by address.
 
+### R4 lane r4-ge: GE draw objects retired, hosts typed (2026-12-16)
+
+Base `origin/idiomatic-render` 14dd6eec2c. Deleted, because nothing drew them any more:
+- `GEBitmap` (`bmpobj.rs`, its golden), `GEFontBitmap` (`fbobj.rs`, its golden), `GEFont`/`GEText` (`font.rs`,
+  `font_ffi.rs`, `golden_font.*`), `bitmap.rs` (the bitmap and rhombus corners);
+- the scene's unread `SCENE_BITMAP`, `GEVertexHost`/`GEObjectHost`, the primitives' constructors.
+
+Converted to typed values or traits:
+- the 2D screen line is `prim::ScreenLine` (its vertices and the `GELine*` shell the DX7 line path reads);
+- the game window is `smallobj::GameWindow` over a `WindowPlatform` trait, with methods and a `Drop`;
+- `GETexture` and `GETextureManager` call a `TextureHost` and a `ManagerHost` trait (`GameTextureHost`,
+  `GameManagerHost` in the game) instead of `EeGeTexOp`/`EeGeManOp` codes. They have methods and accessors and
+  return `Result`/`Option`. The C++ golden replays (`golden_gtex.txt`, `golden_texman.txt`) drive the same traits
+  through fakes that write the original trace lines;
+- `GERasterizer`'s base calls a `RasterizerHost` trait (`EeGeRastOp` is gone), is made by `EeGeRasterizer::new`
+  and freed by `Drop`. Its list is `rastobj::list::{clear, add, count, get}`, replacing `ee_ge_rast_list(op, ..)`.
+
+Left for the owning lanes (the old names still compile):
+- `ee_ge_tex_get`/`EeGeTexVal`, `ee_ge_tex_stage`, `ee_ge_tex_corner`, `ee_ge_tex_frame_uv_size`,
+  `ee_ge_tex_set_stage(_bias)`, `ee_ge_texman_set_screen`, `ee_ge_rast_get`/`ee_ge_rast_set`/`EeGeRastVal`,
+  `ee_ge_prim_*` (dx7, `gamecpp/rast.rs`; r4-dx7);
+- `ee_ge_light_set_*` and `ee_ge_win_*` (`gfxops_direct.rs`; the methods exist);
+- `ee_ge_surf_*` (`openformats/surface_file.rs`, r4-geval).
+
+Sim data still under `ee_render::ge`, to move to `ee_sim` (not moved here):
+- `ge::physical` re-exports `ee_sim::geom::visibility`, and `model_store` re-exports `ee_sim::geom::model_store`;
+- `golden_visible` tests the terrain's visibility;
+- `rastobj::placed_pixel_size` and `volumes_pixel_size` serve the picker.
+
+The unsafe census over the lane's GE and glue files went from 130 to 75 `unsafe` blocks, 219 to 64 `unsafe fn`,
+764 to 294 raw-pointer uses and 139 to 51 `fn ee_` names. The crate ratchet against the base still rises in one
+form: ee_render's `unsafe` blocks went from 300 to 334. In exchange, its `unsafe fn` fell from 323 to 185 and all
+its `unsafe` from 626 to 522. Each typed game host (texture, manager, rasterizer) is a set of safe methods with one
+small block per handle dereference, where the integer host was one `unsafe fn`. ee_game also rises by one block:
+`db_media`'s two GE calls are now separate functions.
+
+Verification (base 14dd6eec2c; then merged with `origin/idiomatic-render` 763f5bbfb4):
+- `rust_build.py gate` PASS; both game builds (`tools/build_game.py`, release and `--test-profile`) with no warnings;
+- oracle seed 2 identical to 14dd6eec2c (7879 lines), before and after the merge;
+- render_compare `core` against the r4-dx7 lane's 14dd6eec2c run: 0% on every shot except the one-row strip (row
+  814, x 0..241, 0.0202%). The two lanes' runs of 14dd6eec2c differ on that same strip, so it varies from run to
+  run;
+- `gates.sh` GATES PASS: tour; ai-game PT 9858, units [5, 28, 28], `alive_computers [2, 3]`, `classic_lua` x2;
+  lan-game PT 3000/3002.
+||||||| 14dd6eec2c
+||||||| 5831782e76
+
 #### Round 2 (`r4-gfx`, 2026-12-16)
 
 - `raster_direct.rs`: the model, material and texture operations are methods of `RasterTables<'a>` (the built
