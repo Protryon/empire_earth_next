@@ -98,6 +98,9 @@ impl SearchHost for World {
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).location
     }
+    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
+        false
+    }
     fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
         1
     }
@@ -216,9 +219,6 @@ impl UuHost for World {
         0
     }
     fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
-    }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
     fn tile_line(
@@ -354,27 +354,10 @@ impl UuHost for World {
     }
 }
 
-impl UuWorld for World {
-    fn line_of_sight(&mut self, _complex: u64) -> f32 {
-        self.sight
-    }
-    fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
-        self.near.clone()
-    }
+impl InteractionHost for World {
     fn gather_reach(&mut self, distance: f32, _unit: u64, _target: u64) -> bool {
         self.acts.push(format!("reach {distance}"));
         distance <= 2.0
-    }
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
-        let (x, y) = tile_of(tile);
-        self.acts.push(format!("{} {} {x} {y}", if add { "add" } else { "remove" }, h_of(unit)));
-    }
-    fn clear_ambient(&mut self, unit: u64) {
-        self.acts.push(format!("clear {}", h_of(unit)));
-    }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        self.acts.push(format!("regions {x} {y} {size} {} {add}", h_of(complex)));
-        add && !self.loading
     }
     fn step_aside(&mut self, complex: u64, _player: u64, _class: u64, x: i32, y: i32, force: bool) {
         self.acts.push(format!("aside {} {x} {y} {force}", h_of(complex)));
@@ -390,6 +373,26 @@ impl UuWorld for World {
     }
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
+    }
+}
+
+impl UuWorld for World {
+    fn line_of_sight(&mut self, _complex: u64) -> f32 {
+        self.sight
+    }
+    fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
+        self.near.clone()
+    }
+    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
+        let (x, y) = tile_of(tile);
+        self.acts.push(format!("{} {} {x} {y}", if add { "add" } else { "remove" }, h_of(unit)));
+    }
+    fn clear_ambient(&mut self, unit: u64) {
+        self.acts.push(format!("clear {}", h_of(unit)));
+    }
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
+        self.acts.push(format!("regions {x} {y} {size} {} {add}", h_of(complex)));
+        add && !self.loading
     }
     fn wall_rise(&mut self, _wall: u64) -> f32 {
         2.0
@@ -420,9 +423,7 @@ impl UuWorld for World {
             );
         })
     }
-}
 
-impl WallHost for World {
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
     }
@@ -439,9 +440,7 @@ impl WallHost for World {
         self.acts.push(format!("piece {x} {y} {corner}"));
         self.add(x, y, 0x60, player, |c| c.mIsWall = true)
     }
-}
 
-impl DepositHost for World {
     fn can_take(&mut self, _container: u64, _unit: u64, kind: u32) {
         self.acts.push(format!("take {kind}"));
     }

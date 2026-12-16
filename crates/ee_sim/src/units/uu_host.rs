@@ -44,12 +44,19 @@ fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
     crate::units::rec::with_group(group, f).unwrap_or_default()
 }
 
-/// The game's world.
+/// Legacy utility calls that do not yet have a session.
 pub struct Game;
+
+/// Searches and world updates borrow the caller's game session. In particular,
+/// utility callbacks must finish one arena visit before beginning the next.
+pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 impl super::uu::SearchHost for Session<'_> {
     fn position(&mut self, obj: u64) -> [f32; 3] {
         crate::units::unit_geom::position_of_for(self.0, obj)
+    }
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
+        crate::units::uu_world::line_blocked(self, x1, y1, x2, y2).0
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
         let Some((cls, cx)) = self.0.inspect(|w| {
@@ -58,7 +65,12 @@ impl super::uu::SearchHost for Session<'_> {
         }) else {
             return 0;
         };
-        crate::units::uc_rest::container_continent(&mut crate::units::uc_body::game::Game::default(), cls, cx, unit)
+        crate::units::uc_rest::container_continent(
+            &mut crate::units::uc_body::game::Game::for_owner(self.0),
+            cls,
+            cx,
+            unit,
+        )
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
         self.0.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.id)).unwrap_or(0)
@@ -67,8 +79,6 @@ impl super::uu::SearchHost for Session<'_> {
         super::step::UnitStep::for_owner(self.0, unit, |step| step.farm_candidate(player, free_only))
     }
 }
-
-pub struct Session<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
 trait PlacementSource {
     fn manager<R>(&self, read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R;
@@ -200,9 +210,6 @@ impl<T: PlacementSource> UuHost for T {
     }
     fn continent_link(&mut self, row: u16, column: u16) -> bool {
         self.manager(|_, m| m.record().is_some_and(|r| r.adjacent(row as usize, column as usize)))
-    }
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-        crate::units::uu_world::line_blocked(self, x1, y1, x2, y2).0
     }
     fn tile_line(
         &mut self,
@@ -391,30 +398,9 @@ pub(crate) fn has_gather_point(
 
 pub(super) struct Ops;
 
-impl<T: PlacementSource> UuWorld for T {
-    fn line_of_sight(&mut self, complex: u64) -> f32 {
-        // `GetLineOfSight()`: the stats' sight and the unit's own
-        RecordRead::scope(|t| {
-            let u = unit_view(t, complex).expect("a live unit");
-            let base: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);
-            base + u.sight()
-        })
-    }
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-        crate::units::uu_ffi::units_near(center, radius)
-    }
+impl super::uu_world::InteractionHost for Game {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_gather_reach(distance, unit, target)
-    }
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
-        uu_world_ops::tile_unit(&mut Ops, tile, unit, add);
-    }
-    fn clear_ambient(&mut self, unit: u64) {
-        uu_world_ops::clear_ambient(&mut Ops, unit);
-    }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        use crate::units::uu_cases::Updates;
-        crate::units::eu_more::Game.change_footprint([x, y], size, complex, add)
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
@@ -431,8 +417,34 @@ impl<T: PlacementSource> UuWorld for T {
     fn restart_idle(&mut self, unit: u64) {
         uu_world_ops::restart_idle(&mut Ops, unit);
     }
+}
+
+impl UuWorld for Session<'_> {
+    fn line_of_sight(&mut self, complex: u64) -> f32 {
+        // `GetLineOfSight()`: the stats' sight and the unit's own
+        self.0.inspect(|w| {
+            let u = crate::world::UnitView::from_world_handle(w, complex).expect("a live unit");
+            let base = w
+                .upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
+                .map_or(0.0, |s| s.fields.mLineOfSight);
+            base + u.sight()
+        })
+    }
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
+        crate::units::uu_ffi::units_near_in(self.0, center, radius)
+    }
+    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
+        uu_world_ops::tile_unit(&mut super::uu_cases::OwnedOps(self.0), tile, unit, add);
+    }
+    fn clear_ambient(&mut self, unit: u64) {
+        uu_world_ops::clear_ambient(&mut super::uu_cases::OwnedOps(self.0), unit);
+    }
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
+        use crate::units::uu_cases::Updates;
+        crate::units::eu_more::Game::for_owner(self.0).change_footprint([x, y], size, complex, add)
+    }
     fn wall_rise(&mut self, wall: u64) -> f32 {
-        uu_world_ops::wall_rise(&mut Ops, wall)
+        uu_world_ops::wall_rise(&mut super::uu_cases::OwnedOps(self.0), wall)
     }
     fn find_path(
         &mut self,
@@ -469,23 +481,23 @@ impl<T: PlacementSource> UuWorld for T {
         path.first().map(|p| [p.x, p.y])
     }
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
-        uu_world_ops::editor_transport_takes(&mut Ops, player, unit_type)
+        uu_world_ops::editor_transport_takes(&mut super::uu_cases::OwnedOps(self.0), player, unit_type)
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
-        super::rec::MapSource::Published
-            .read(|_, map| {
-                let regions = map.unit_regions_ref().expect("published unit regions");
-                super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
-                    if let Some(region) = regions.region(rx as u32, ry as u32) {
-                        units.extend_from_slice(region);
-                    }
+        self.0
+            .inspect(|world| {
+                super::rec::MapSource::Published.select(world).map(|map| {
+                    let regions = map.unit_regions_ref().expect("published unit regions");
+                    super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
+                        if let Some(region) = regions.region(rx as u32, ry as u32) {
+                            units.extend_from_slice(region);
+                        }
+                    })
                 })
             })
             .expect("editor spacing requires a published region table")
     }
-}
 
-impl super::uu_world::WallHost for Session<'_> {
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
         let tech = (super::unit_queries::UnitQueries { unit: 0, class })
             .inspect_target_for(self.0, |t| crate::units::uu_body::ClassSummary::in_world(t.world, class).technology);
@@ -502,9 +514,7 @@ impl super::uu_world::WallHost for Session<'_> {
     ) -> u64 {
         uu_world_ops::make_wall_piece(&mut super::uu_cases::OwnedOps(self.0), class, player, x, y, corner, placement)
     }
-}
 
-impl super::uu_world::DepositHost for Session<'_> {
     fn can_take(&mut self, _container: u64, _unit: u64, _kind: u32) {
         // The original CanTake query is pure and its result is discarded.
     }
@@ -525,7 +535,7 @@ impl super::uu_world::DepositHost for Session<'_> {
         target.create(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-        crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);
+        crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
     }
     fn statistic(&mut self, container: u64, series: i32, amount: i32) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series)

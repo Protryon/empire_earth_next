@@ -13,7 +13,7 @@ use crate::units::uu_place;
 use crate::units::uu_reads;
 use crate::units::uu_spots;
 use crate::units::uu_tiles::{self, Tile};
-use crate::units::uu_world::{self, UuWorld};
+use crate::units::uu_world::{self, InteractionHost};
 use crate::world::game_hooks::GameWorld;
 use crate::world::UnitView;
 

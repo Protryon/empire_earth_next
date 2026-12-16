@@ -196,6 +196,9 @@ impl SearchHost for Mock {
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.u(obj).position
     }
+    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
+        false
+    }
     fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
         1
     }
@@ -314,9 +317,6 @@ impl UuHost for Mock {
         0
     }
     fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
-    }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
         false
     }
     fn tile_line(

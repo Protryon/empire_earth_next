@@ -87,21 +87,9 @@ pub struct EeUnitsUuSoundView {
     pub zoom: f32,
 }
 
-/// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
-pub trait UuWorld: UuHost {
-    /// `complex->GetLineOfSight()` (EEComplexUnit's out-of-line reader)
-    fn line_of_sight(&mut self, complex: u64) -> f32;
-    /// `EEGetUnitsNear(center, radius, out)`
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
+pub trait InteractionHost: UuHost {
     /// `EEIsInGatherReach(distance, unit, target)` (ee_combat's reach over the classes)
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool;
-    /// `tile->mUnits = tile->AddUnit(unit, tile->mUnits)` (`add`) or `tile->RemoveUnit(unit)`
-    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool);
-    /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
-    /// resources and is killed (`Kill`, its player's `KillUnit`)
-    fn clear_ambient(&mut self, unit: u64);
-    /// Update the footprint and return whether to clear live ambient units.
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool;
     /// `complex->StepAside(player, class, x, y, force)`
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
     /// the active group's `GetNumUnits()` and `GetUnit(i)` (as its `EEUnit*`)
@@ -111,6 +99,21 @@ pub trait UuWorld: UuHost {
     /// `mUnitClass->ActionChanged(unit)`)
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn restart_idle(&mut self, unit: u64);
+}
+
+/// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
+pub trait UuWorld: SearchHost {
+    /// `complex->GetLineOfSight()` (EEComplexUnit's out-of-line reader)
+    fn line_of_sight(&mut self, complex: u64) -> f32;
+    /// `EEGetUnitsNear(center, radius, out)`
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
+    /// `tile->mUnits = tile->AddUnit(unit, tile->mUnits)` (`add`) or `tile->RemoveUnit(unit)`
+    fn tile_unit(&mut self, tile: u64, unit: u64, add: bool);
+    /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
+    /// resources and is killed (`Kill`, its player's `KillUnit`)
+    fn clear_ambient(&mut self, unit: u64);
+    /// Update the footprint and return whether to clear live ambient units.
+    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool;
     /// a wall piece's rise above its tile (`EEIsTileTopAbove`: its model box's top in its frame, 1.2 for a gate,
     /// times its stats' scale, times its health while not built)
     fn wall_rise(&mut self, wall: u64) -> f32;
@@ -130,9 +133,7 @@ pub trait UuWorld: UuHost {
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
     /// Nine regions around tile (x, y), retaining region and insertion order.
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
-}
 
-pub trait WallHost: UuWorld {
     /// `player->CanProduce(class->GetTechnology(), 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
@@ -146,9 +147,7 @@ pub trait WallHost: UuWorld {
         corner: i32,
         placement: &mut WallPlacement<'_>,
     ) -> u64;
-}
 
-pub trait DepositHost: UuHost {
     /// `inContainer->CanTake(unit, kind)` (its answer unused); `gWorld.GetGameVariant()->mDepositFactor`;
     /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
     fn can_take(&mut self, container: u64, unit: u64, kind: u32);
@@ -194,7 +193,7 @@ fn zero_or_normalize(v: &mut GeVector) {
 /// `EEGetSeabedUnder` (0x23efa1): the highest terrain under the unit's tiles (both rows of each tile, the far edge
 /// of the last), 0 once a tile is off the mesh. An empty tile list (an unplaced unit) reads past the C++'s vector;
 /// here it keeps the ground under the point.
-pub fn seabed_under<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32, y: f32) -> f32 {
+pub fn seabed_under<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, x: f32, y: f32) -> f32 {
     let mut z = h.mesh_ground(x, y);
     let mut tiles = Vec::new();
     unit_tiles(h, unit, &mut tiles, 1.0);
@@ -225,7 +224,7 @@ pub fn seabed_under<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, map:
 }
 
 /// `EEGetSeabedDepth` (0x23f27e): the cruise depth, or the surface (-0.4) when the seabed is as high as the point.
-pub fn seabed_depth<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+pub fn seabed_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
     let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
@@ -236,7 +235,7 @@ pub fn seabed_depth<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, map:
 }
 
 /// `EEAdjustDiveDepth` (0x23f2c0): one step of 0.005 up (to the surface at most) or down (to the cruise depth).
-pub fn adjust_dive_depth<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
+pub fn adjust_dive_depth<H: UuWorld + ?Sized>(h: &mut H, unit: u64, map: u64, at: [f32; 3]) -> f32 {
     let ground = seabed_under(h, unit, map, at[0], at[1]);
     let depth = -view(h, unit).class().cruise_altitude();
     if ground >= at[2] {
@@ -391,12 +390,17 @@ pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
 /// `EEIsWithinReach` (0x24745d, `at` None: from the unit's position) and `EEIsWithinReachOf` (0x2475a0, from `at`):
 /// the 2D distance to the target's point (a dead complex unit's model top, else its position; an unplaced target's
 /// tile centre) against `EEIsInGatherReach`.
-pub fn within_reach<H: UuWorld + SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
+pub fn within_reach<H: InteractionHost + SearchHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    at: Option<[f32; 3]>,
+) -> bool {
     let unit_position = if at.is_none() { Some(h.position(unit)) } else { None };
     within_reach_from(h, unit, target, at, unit_position)
 }
 
-pub(super) fn within_reach_from<H: UuWorld + ?Sized>(
+pub(super) fn within_reach_from<H: InteractionHost + ?Sized>(
     h: &mut H,
     unit: u64,
     target: u64,
@@ -625,7 +629,14 @@ pub fn building_region<H: UuWorld + ?Sized>(h: &mut H, unit: u64, u: UuView, add
 /// on the tile) make way, unless (without `force`) they are another player's that is not an ally or are busy (not
 /// idle, waiting or gathering); harmless animals always do. A flier above its tile is left. Removed units and
 /// units without stats, class or tile are skipped (the port's guards).
-pub fn step_aside_from_site<H: UuWorld + ?Sized>(h: &mut H, unit: u64, class: u64, player: u64, at: Tile, force: bool) {
+pub fn step_aside_from_site<H: InteractionHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    class: u64,
+    player: u64,
+    at: Tile,
+    force: bool,
+) {
     let mut tiles = Vec::new();
     if unit != 0 {
         footprint_tiles(h, unit, &mut tiles);
@@ -685,7 +696,7 @@ pub fn step_aside_from_site<H: UuWorld + ?Sized>(h: &mut H, unit: u64, class: u6
 /// builder at the first piece, the last at the last), then every builder steps along (the first forward, the last
 /// back, the others alternately further each way) until each piece has one; the builders that had another goal
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
-pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
+pub fn build_wall<H: InteractionHost + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
     let n = pieces.len() as i32;
     let units = h.group_len(group);
     if units <= 0 || n == 0 {
@@ -787,7 +798,7 @@ impl WallClass {
 /// the line (extended to the walls it joins) that it can afford (as a foundation) and place; the player's existing
 /// pieces on the others reshaped, and those with three neighbours made junctions. The new pieces are appended.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn plan_wall<H: WallHost + ?Sized>(
+pub(super) fn plan_wall<H: UuWorld + ?Sized>(
     h: &mut H,
     start: [f32; 2],
     end: [f32; 2],
@@ -846,12 +857,7 @@ pub(super) fn plan_wall<H: WallHost + ?Sized>(
 /// into the player's transport under the mouse; else on a terrain the class allows, flat unless it builds on
 /// elevation, without a blocking unit, and (a one-tile path point or complex unit) apart from the units around
 /// (`editor_spacing_clear`); a land building or the type 0x167 anywhere on the map; never next to the map's edge.
-pub(super) fn editor_can_place<H: UuWorld + SearchHost + ?Sized>(
-    h: &mut H,
-    player: u64,
-    at: [f32; 3],
-    site: PlacementSite,
-) -> bool {
+pub(super) fn editor_can_place<H: UuWorld + ?Sized>(h: &mut H, player: u64, at: [f32; 3], site: PlacementSite) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
     let class = UuClassView(c.fields, c.obj);
     let mut result = unit_type == 0x167;
@@ -910,13 +916,7 @@ pub(super) fn spacing_candidates(
 /// `EEIsEditorSpacingClear` (0x24f6f7): whether no unit in the nine unit regions around the tile stands closer to
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
-pub fn editor_spacing_clear<H: UuWorld + SearchHost + ?Sized>(
-    h: &mut H,
-    class: UuClassView,
-    at: [f32; 3],
-    x: i32,
-    y: i32,
-) -> bool {
+pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
     for u in h.spacing_candidates(x, y) {
         if u == 0 {
             continue;
@@ -1216,7 +1216,7 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 /// `EEDepositLoad` (0x245284): the unit's load into the container's player's stock (the variant's factor; stone,
 /// gold and iron from a site near a town building, or food from a farm near a granary, gain its garrison's bonus,
 /// with the effect), its statistic series, and the unit's load emptied.
-pub fn deposit_load<H: DepositHost + ?Sized>(h: &mut H, unit: u64, container: u64, load: UuView) {
+pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, load: UuView) {
     let kind = load.resource_type();
     h.can_take(container, unit, kind);
     let carried = load.resource_amount();

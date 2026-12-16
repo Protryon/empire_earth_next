@@ -499,6 +499,8 @@ impl<H: UuHost + ?Sized> PlacementRead for H {}
 pub trait SearchHost: UuHost {
     /// `obj->GetPosition(out)` (virtual)
     fn position(&mut self, obj: u64) -> [f32; 3];
+    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
     /// `container->GetClass()->GetContainerContinent(container, unit)` (0: none)
     fn container_continent(&mut self, container: u64, unit: u64) -> u64;
     fn continent_number(&mut self, continent: u64) -> u16;
@@ -557,8 +559,6 @@ pub trait UuHost {
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool;
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
-    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
     fn tile_line(
         &mut self,
