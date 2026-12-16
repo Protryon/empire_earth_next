@@ -618,3 +618,63 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     assert!(second.seen.lock().unwrap().is_empty());
     assert_eq!(second.store.inspect(World::tick_count), 0);
 }
+
+#[test]
+fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
+    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::outputs::Output;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct Connected {
+        store: WorldStore,
+        teams: AtomicBool,
+        events: Mutex<Vec<Output>>,
+    }
+
+    impl GameWorld for Connected {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+
+    impl OutputSink for Connected {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            self.events.lock().unwrap().extend(batch.into_records());
+        }
+    }
+
+    fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
+        let shared = owner.inspect(|w| w.shared.clone());
+        shared.fixups.run_for(owner, |_| panic!("unexpected host record"));
+        owner.update(|w| {
+            shared.clock.update(|clock| clock.mCurrentTick += 1);
+            w.request_replant(unit);
+            let draw = shared.random.generate_int(0, 1000);
+            w.improvement_rejected(draw.to_le_bytes().to_vec());
+        });
+        owner.update(|w| w.request_replant(unit + 1));
+        (shared.clock.saved().mCurrentTick, shared.random.seed())
+    }
+
+    let live = Connected::default();
+    live.store.shared().clock.publish();
+    live.store.shared().fixups.restore_tick(7, 123);
+    let mut replay = WorldStore::default();
+    replay.shared().clock.publish();
+    replay.shared().fixups.restore_tick(7, 123);
+    for unit in 10..18 {
+        let (tick, seed) = advance(&live, unit);
+        assert_eq!(advance(&replay, unit), (tick, seed));
+        let expected = std::mem::take(&mut *live.events.lock().unwrap());
+        assert_eq!(expected.len(), 3);
+        assert_eq!(replay.update(World::take_outputs).unwrap(), expected);
+        assert!(live.store.update(World::take_outputs).is_none());
+        if unit == 13 {
+            replay = WorldStore::default();
+            replay.shared().clock.publish();
+            replay.shared().fixups.restore_tick(tick, seed);
+        }
+    }
+}
