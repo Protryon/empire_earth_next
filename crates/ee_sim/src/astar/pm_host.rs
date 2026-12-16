@@ -409,7 +409,7 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
 }
 
 impl PathBindings {
-    fn read(world: &crate::World, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> Self {
+    pub(super) fn read(world: &crate::World, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> Self {
         let live = |id| {
             let h = crate::units::uu_cases::world_unit_in(world, id);
             UnitView::from_world_handle(world, h).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
