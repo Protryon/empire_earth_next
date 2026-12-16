@@ -90,9 +90,7 @@ pub(super) fn check_site<H: UuHost + ?Sized>(
             result = h.are_connected_for_unit(unit, from, to);
         } else if !skip_player_checks && player != 0 && h.group_units(player) != 0 {
             let id = h.group_continent(player);
-            let other = h.continent_by_id(id);
-            if other != 0 {
-                let category = h.continent_category(other);
+            if let Some(category) = h.continent_category_by_id(id) {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
                 {

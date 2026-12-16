@@ -94,6 +94,25 @@ fn tile_of(tile: u64) -> (i32, i32) {
     (((tile >> 16) & 0xffff) as u16 as i16 as i32, (tile & 0xffff) as u16 as i16 as i32)
 }
 
+impl SearchHost for World {
+    fn position(&mut self, obj: u64) -> [f32; 3] {
+        self.u(obj).location
+    }
+    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
+        1
+    }
+    fn continent_number(&mut self, continent: u64) -> u16 {
+        continent as u16
+    }
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
+    }
+}
+
 impl UuHost for World {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         self.placement_reads += 1;
@@ -165,9 +184,6 @@ impl UuHost for World {
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
     }
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.u(obj).location
-    }
     fn passable_by(&mut self, _obj: u64, _by: u64) -> bool {
         false
     }
@@ -181,9 +197,6 @@ impl UuHost for World {
     fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
         Vec::new()
     }
-    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
-        1
-    }
     fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
         1
     }
@@ -192,9 +205,6 @@ impl UuHost for World {
     }
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
-    }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
     }
     fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
         a == b
@@ -257,13 +267,6 @@ impl UuHost for World {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        let other = UuView(self.unit(unit));
-        if !other.on_map() {
-            return None;
-        }
-        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
-    }
     fn location(&mut self, complex: u64) -> GeTransformation {
         let mut m = GeTransformation::IDENTITY;
         let l = self.u(complex).location;
@@ -296,8 +299,8 @@ impl UuHost for World {
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
     }
-    fn continent_category(&mut self, _continent: u64) -> u8 {
-        1
+    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
+        (id != 0).then_some(1)
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
@@ -388,22 +391,6 @@ impl UuWorld for World {
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
     }
-    fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
-        true
-    }
-    fn make_wall_piece(
-        &mut self,
-        _class: u64,
-        player: u64,
-        x: i32,
-        y: i32,
-        corner: i32,
-        placement: &mut WallPlacement<'_>,
-    ) -> u64 {
-        assert!(matches!(placement, WallPlacement::Foundation));
-        self.acts.push(format!("piece {x} {y} {corner}"));
-        self.add(x, y, 0x60, player, |c| c.mIsWall = true)
-    }
     fn wall_rise(&mut self, _wall: u64) -> f32 {
         2.0
     }
@@ -421,6 +408,40 @@ impl UuWorld for World {
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
     }
+    fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
+        unit_type == 0x70
+    }
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
+            units.extend(
+                (0..self.units.len())
+                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
+                    .map(|i| (i as u64 + 1) * 0x100),
+            );
+        })
+    }
+}
+
+impl WallHost for World {
+    fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
+        true
+    }
+    fn make_wall_piece(
+        &mut self,
+        _class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64 {
+        assert!(matches!(placement, WallPlacement::Foundation));
+        self.acts.push(format!("piece {x} {y} {corner}"));
+        self.add(x, y, 0x60, player, |c| c.mIsWall = true)
+    }
+}
+
+impl DepositHost for World {
     fn can_take(&mut self, _container: u64, _unit: u64, kind: u32) {
         self.acts.push(format!("take {kind}"));
     }
@@ -443,18 +464,6 @@ impl UuWorld for World {
     }
     fn statistic(&mut self, _container: u64, series: i32, amount: i32) {
         self.acts.push(format!("statistic {series} {amount}"));
-    }
-    fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
-        unit_type == 0x70
-    }
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
-            units.extend(
-                (0..self.units.len())
-                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
-                    .map(|i| (i as u64 + 1) * 0x100),
-            );
-        })
     }
     fn clear_resource_amount(&mut self, unit: u64) {
         let u = &mut self.units[(unit / 0x100) as usize - 1];

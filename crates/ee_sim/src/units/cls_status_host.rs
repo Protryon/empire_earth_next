@@ -5,7 +5,7 @@
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
-use crate::units::uu::UuHost;
+use crate::units::uu::{SearchHost, UuHost};
 
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 

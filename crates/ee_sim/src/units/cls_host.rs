@@ -12,8 +12,9 @@ use crate::units::cls_air::{self as air, AirHost, ConditionHost, FlightHost};
 use crate::units::cls_building::{self as bld, BuildingHost};
 use crate::units::cls_transport::{self as tr, Cls, TrHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
+use crate::units::uu::SearchHost;
 use crate::units::uu::{EeUnitsUuUnit, UuHost};
-use crate::units::uu_host::Game;
+use crate::units::uu_host::Session;
 use crate::units::uu_tiles::Tile;
 
 use crate::unit_ids::EEUnitGoalKind as K;
@@ -71,12 +72,12 @@ pub(super) fn set_flight_goal(
 
 /// The game's world for the class bodies.
 pub struct ClsGame<'a> {
-    pub(super) queries: Game,
+    pub(super) queries: Session<'a>,
     pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 impl<'a> ClsGame<'a> {
     pub(super) fn new(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-        Self { queries: Game, owner }
+        Self { queries: Session(owner), owner }
     }
 }
 
@@ -130,7 +131,7 @@ impl TrHost for ClsGame<'_> {
         self.queries.continent_number(continent)
     }
     fn continent_category(&mut self, continent: u64) -> u8 {
-        self.queries.continent_category(continent)
+        self.owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category)).unwrap_or(0)
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
         self.queries.continent_by_id(id)

@@ -7,7 +7,7 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu::{self, PlacementReader};
-use crate::units::uu_host::Game;
+use crate::units::uu_host::{Game, Session as Scoped};
 use crate::units::uu_note::{Note, Session};
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -361,7 +361,7 @@ pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile
     let n = Note::for_session(36, Some(recording));
     n.i(recorded_id(&record));
     n.t(tiles);
-    uu::footprint_from(&mut Game, record, tiles);
+    uu::footprint_from(&mut Scoped(owner), record, tiles);
     n.t(tiles);
 }
 
@@ -427,7 +427,7 @@ pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) 
     n.i(recorded_id(&record));
     let mut units = Vec::new();
     n.us(&units);
-    let found = uu::farm_drop_sites(&mut Game, record, &mut units);
+    let found = uu::farm_drop_sites(&mut Scoped(owner), record, &mut units);
     n.b(found).us(&units);
     (found, units)
 }
@@ -443,7 +443,7 @@ pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring
     let n = Note::for_session(17, Some(recording));
     n.i(recorded_id(&record));
     n.i(i64::from(free_only)).i((*ring).into());
-    let farm = uu::find_free_farm(&mut Game, record, free_only, ring);
+    let farm = uu::find_free_farm(&mut Scoped(owner), record, free_only, ring);
     let complex = with_unit_in(owner, farm, |w, f| f.complex_unit_handle_in(w));
     n.u(complex).i((*ring).into());
     complex
@@ -475,7 +475,7 @@ pub fn tile_unit_standing_in(
     let unit = uu::UuView(record);
     let n = Note::for_session(11, Some(recording));
     n.i(recorded_id(&unit)).pl(player).i(unit_type.into()).i(u8::from(ignore_owner).into());
-    let r = uu::standing_of(&mut Game, unit, overlap, player, ignore_owner);
+    let r = uu::standing_of(&mut Scoped(owner), unit, overlap, player, ignore_owner);
     // (the C++ returned it as a char)
     n.i(i64::from(r as i8));
     r
@@ -512,7 +512,15 @@ pub(crate) fn tile_units_standing_in(
     let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
     n.pl(player).i(unit_type.into()).b(ignore_owner);
     let mut units = Vec::new();
-    let any = uu::collect_standing(&mut Game, player, unit_type, occupancy.units, ignore_owner, standing, &mut units);
+    let any = uu::collect_standing(
+        &mut Scoped(owner),
+        player,
+        unit_type,
+        occupancy.units,
+        ignore_owner,
+        standing,
+        &mut units,
+    );
     n.b(any).us(&units);
     (any, units)
 }
@@ -541,7 +549,7 @@ pub fn is_tile_unblocked_in(owner: &dyn GameWorld, (player, tile): (u64, u64), u
     let (occupancy, session) = super::uu_cases::read_records_in(owner, |reader| standing_tile(reader.0, tile));
     let n = Note::for_session(50, Some(session));
     n.pl(player).i(unit_class.into());
-    let r = uu::is_tile_unblocked(&mut Game, player, unit_class, occupancy);
+    let r = uu::is_tile_unblocked(&mut Scoped(owner), player, unit_class, occupancy);
     n.b(r);
     r
 }
@@ -601,7 +609,7 @@ pub fn find_place_on_tile_in(
         .i(to_y.into())
         .i(square.into());
     let mut p = *io;
-    let found = uu::place_on_tile(&mut Game, actor, [x, y], size, [to_x, to_y], square, &mut p);
+    let found = uu::place_on_tile(&mut Scoped(owner), actor, [x, y], size, [to_x, to_y], square, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -649,7 +657,8 @@ pub(crate) fn tiles_around_in(
     });
     let n = Note::for_session(5, Some(recording));
     n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
-    let tiles = uu::tiles_around(&mut Game, unit, target, x as i32, y as i32, size, range, corners, virtual_call);
+    let tiles =
+        uu::tiles_around(&mut Scoped(owner), unit, target, x as i32, y as i32, size, range, corners, virtual_call);
     n.t(&tiles);
     tiles
 }
@@ -675,7 +684,7 @@ pub(crate) fn pick_tile_near_in(
     let n = Note::for_session(7, Some(session));
     n.t(tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(ignore_blocked_line);
     let mut p = *io;
-    let found = uu::pick_near(&mut Game, tiles, unit, container, actors, ignore_blocked_line, &mut p);
+    let found = uu::pick_near(&mut Scoped(owner), tiles, unit, container, actors, ignore_blocked_line, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -710,7 +719,7 @@ pub(crate) fn find_placement_of_in(
     n.p(p.point).u(p.unit).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
     n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).u(p.target);
     let mut t = GeTransformation { m: *m };
-    let found = uu::find_placement(&mut Game, search, &mut t);
+    let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
     *m = t.m;
     n.b(found).m(&t.m);
     found
@@ -799,8 +808,15 @@ pub(crate) fn can_place_unit_on_tile_in(owner: &dyn GameWorld, req: PlaceTileChe
         .i(u8::from(req.skip_player_checks).into());
     n.i(i64::from(req.ignore_owner));
     let mut f = None;
-    let ok =
-        uu_place::check_site(&mut Game, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
+    let ok = uu_place::check_site(
+        &mut Scoped(owner),
+        req.player,
+        req.unit,
+        site,
+        req.skip_player_checks,
+        req.ignore_owner,
+        &mut f,
+    );
     n.b(ok);
     (ok, f)
 }
@@ -863,7 +879,7 @@ pub fn dock_ship_placement_in(
     let class_id = if unit_class == 0 { -2 } else { i64::from(site.class.unit_type()) };
     n.p(point).i(class_id).i(recorded_id(&site.actor)).i(i64::from(face_point)).i(i64::from(facing_only));
     let mut t = GeTransformation { m: *m };
-    let found = uu_place::dock_ship_placement(&mut Game, point, site, face_point, facing_only, &mut t);
+    let found = uu_place::dock_ship_placement(&mut Scoped(owner), point, site, face_point, facing_only, &mut t);
     *m = t.m;
     if n.on() {
         let yaw: f32 =
@@ -877,7 +893,7 @@ pub fn find_resource_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: 
     let (record, session) = recorded_actor_in(owner, target);
     let n = Note::for_session(27, Some(session));
     n.u(unit).i(recorded_id(&record));
-    let found = uu_spots::find_resource_spot(&mut Game, unit, target, record, io);
+    let found = uu_spots::find_resource_spot(&mut Scoped(owner), unit, target, record, io);
     n.b(found).p(*io);
     found
 }
@@ -889,7 +905,7 @@ pub fn find_resource_spot(unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
 pub fn find_next_free_tile_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
     let n = note_in(owner, 28);
     n.u(unit).u(target);
-    let found = uu_spots::find_next_free_tile(&mut Game, unit, target, io);
+    let found = uu_spots::find_next_free_tile(&mut Scoped(owner), unit, target, io);
     n.b(found).p(*io);
     found
 }
@@ -902,7 +918,7 @@ pub fn wall_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32
     let (record, session) = recorded_actor_in(owner, target);
     let n = Note::for_session(29, Some(session));
     n.u(unit).i(recorded_id(&record));
-    let found = uu_spots::wall_spot(&mut Game, unit, target, record, io);
+    let found = uu_spots::wall_spot(&mut Scoped(owner), unit, target, record, io);
     n.b(found).p(*io);
     found
 }
@@ -923,7 +939,7 @@ pub fn seabed_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
         super::uu_cases::read_records_in(owner, |reader| (reader.map_handle(), Session::from_world(reader.0)));
     let n = Note::for_session(51, Some(session));
     n.u(unit).p(at);
-    let z = uu_world::seabed_depth(&mut Game, unit, map, at);
+    let z = uu_world::seabed_depth(&mut Scoped(owner), unit, map, at);
     n.p([at[0], at[1], z]);
     z
 }
@@ -937,7 +953,7 @@ pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f
         super::uu_cases::read_records_in(owner, |reader| (reader.map_handle(), Session::from_world(reader.0)));
     let n = Note::for_session(52, Some(session));
     n.u(unit).p(at);
-    let z = uu_world::adjust_dive_depth(&mut Game, unit, map, at);
+    let z = uu_world::adjust_dive_depth(&mut Scoped(owner), unit, map, at);
     n.p([at[0], at[1], z]);
     z
 }
@@ -950,7 +966,7 @@ pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Ve
     let mut tiles = Vec::new();
     n.i(recorded_id(&record)).f(margin).t(&tiles);
     let capture = crate::units::uu_line::CombatCapture::new(&recording);
-    uu_world::unit_tiles_from(&mut Game, unit, record, &capture, &mut tiles, margin);
+    uu_world::unit_tiles_from(&mut Scoped(owner), unit, record, &capture, &mut tiles, margin);
     n.t(&tiles);
     tiles
 }
@@ -991,12 +1007,16 @@ pub fn heading_between(from: [f32; 3], to: [f32; 3]) -> f32 {
 
 /// `EEIsWithinReach` (`at` None, 60) and `EEIsWithinReachOf` (61).
 pub fn within_reach(unit: u64, target: u64, at: Option<[f32; 3]>) -> bool {
-    let n = Note::begin(if at.is_none() { 60 } else { 61 });
+    // Resolve the worker in the same borrow that starts the capture.
+    let (session, position) = super::uu_cases::read_records(|view| {
+        (Session::from_world(view.0), at.is_none().then(|| super::unit_geom::position_of_in(view.0, unit)))
+    });
+    let n = Note::for_session(if at.is_none() { 60 } else { 61 }, Some(session));
     if let Some(p) = at {
         n.p(p);
     }
     n.u(unit).u(target);
-    let r = uu_world::within_reach(&mut Game, unit, target, at);
+    let r = uu_world::within_reach_from(&mut Game, unit, target, at, position);
     n.b(r);
     r
 }
@@ -1008,7 +1028,7 @@ pub fn footprint_visible_in(owner: &dyn GameWorld, unit: u64, player: u64) -> bo
     });
     let n = Note::for_session(62, Some(session));
     n.i(recorded_id(&record)).pl(player);
-    let r = uu_world::footprint_visible(&mut Game, record, map, player);
+    let r = uu_world::footprint_visible(&mut Scoped(owner), record, map, player);
     n.b(r);
     r
 }
@@ -1018,7 +1038,7 @@ pub fn escape_point_in(owner: &dyn GameWorld, unit: u64, io: &mut [f32; 2]) -> b
     let (record, session) = recorded_actor_in(owner, unit);
     let n = Note::for_session(18, Some(session));
     n.i(recorded_id(&record));
-    let r = uu_world::escape_point(&mut Game, unit, record.0.complex, io);
+    let r = uu_world::escape_point(&mut Scoped(owner), unit, record.0.complex, io);
     n.b(r).f(io[0]).f(io[1]);
     r
 }
@@ -1033,7 +1053,7 @@ pub fn footprint_link_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     let (record, session) = recorded_actor_in(owner, unit);
     let n = Note::for_session(if add { 66 } else { 67 }, Some(session));
     n.i(recorded_id(&record));
-    uu_world::footprint_link(&mut Game, unit, record, add);
+    uu_world::footprint_link(&mut Scoped(owner), unit, record, add);
     note_footprint(&n, &record);
 }
 
@@ -1045,7 +1065,7 @@ pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     let (record, session) = recorded_actor_in(owner, unit);
     let n = Note::for_session(if add { 69 } else { 70 }, Some(session));
     n.i(recorded_id(&record));
-    uu_world::building_region(&mut Game, unit, record, add);
+    uu_world::building_region(&mut Scoped(owner), unit, record, add);
     if add {
         note_footprint(&n, &record);
     }
@@ -1084,7 +1104,7 @@ pub fn plan_wall_in(
     n.f(start_x).f(start_y).f(end_x).f(end_y).i(wall.record_type()).pl(player).i(i64::from(foundation));
     n.i(i64::from(skip_player_checks)).us(pieces);
     uu_world::plan_wall(
-        &mut Game,
+        &mut Scoped(owner),
         [start_x, start_y],
         [end_x, end_y],
         wall,
@@ -1106,7 +1126,7 @@ pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corner
     });
     let n = Note::for_session(76, Some(session));
     n.i(id).i(corner.into()).i(raised_corners.into());
-    uu_world::shape_wall(&mut Game, complex, corner, transform);
+    uu_world::shape_wall(&mut Scoped(owner), complex, corner, transform);
     if n.on() {
         n.m(&with_unit_in(owner, complex, |w, u| u.transform_in(w)));
     }
@@ -1125,7 +1145,7 @@ pub fn tile_top_above_in(owner: &dyn GameWorld, [x, y]: Tile, height: f32, bare:
     });
     let n = Note::for_session(77, Some(session));
     n.i(x.into()).i(y.into()).f(height).i(i64::from(bare));
-    let (above, found) = uu_world::top_above(&mut Game, tile, height, bare);
+    let (above, found) = uu_world::top_above(&mut Scoped(owner), tile, height, bare);
     n.u(found).b(above);
     (above, found)
 }
@@ -1142,7 +1162,7 @@ pub fn line_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) ->
     });
     let n = Note::for_session(78, Some(session));
     n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
-    let (blocked, found, last_x, last_y) = uu_world::check_line(&mut Game, endpoints);
+    let (blocked, found, last_x, last_y) = uu_world::check_line(&mut Scoped(owner), endpoints);
     n.b(blocked).i(last_x.into()).i(last_y.into());
     (blocked, found, [last_x, last_y])
 }
@@ -1157,7 +1177,7 @@ pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], 
     let (record, session) = recorded_actor_in(owner, unit);
     let n = Note::for_session(80, Some(session));
     n.i(recorded_id(&record)).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
-    let r = uu_world::path_length_to(&mut Game, unit, [record.tile_x(), record.tile_y()], tile, limit, walls);
+    let r = uu_world::path_length_to(&mut Scoped(owner), unit, [record.tile_x(), record.tile_y()], tile, limit, walls);
     n.f(r).i(tile[0].into()).i(tile[1].into());
     r
 }
@@ -1227,7 +1247,7 @@ pub fn editor_can_place_in(owner: &dyn GameWorld, player: u64, unit_type: i32, a
     });
     let n = Note::for_session(72, Some(session));
     n.pl(player).i(unit_type.into()).p(at).i(x.into()).i(y.into());
-    let r = uu_world::editor_can_place(&mut Game, player, at, site);
+    let r = uu_world::editor_can_place(&mut Scoped(owner), player, at, site);
     n.b(r);
     r
 }
@@ -1238,7 +1258,7 @@ pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     let n = Note::for_session(84, Some(recording));
     n.i(recorded_id(&load));
     n.u(container).i(i64::from(load.resource_amount())).i(i64::from(load.resource_type()));
-    uu_world::deposit_load(&mut Game, unit, container, load);
+    uu_world::deposit_load(&mut Scoped(owner), unit, container, load);
 }
 
 /// `EEDepositLoad` (84).

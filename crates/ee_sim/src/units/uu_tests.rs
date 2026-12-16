@@ -192,6 +192,25 @@ fn tile_handle(x: i32, y: i32) -> u64 {
     0x1_0000_0000 | ((x as u32 as u64) << 16) | (y as u32 as u64)
 }
 
+impl SearchHost for Mock {
+    fn position(&mut self, obj: u64) -> [f32; 3] {
+        self.u(obj).position
+    }
+    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
+        1
+    }
+    fn continent_number(&mut self, continent: u64) -> u16 {
+        continent as u16
+    }
+    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
+        let other = UuView(self.unit(unit));
+        if !other.on_map() {
+            return None;
+        }
+        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
+    }
+}
+
 impl UuHost for Mock {
     fn visit_placement(&mut self, read: &mut dyn FnMut(&mut dyn PlacementReader)) {
         read(self)
@@ -263,9 +282,6 @@ impl UuHost for Mock {
     fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
         EeUnitsUuClass { obj: class_obj, fields: *self.u(class_obj - 1).class, ..Default::default() }
     }
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.u(obj).position
-    }
     fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
         self.u(obj).passable
     }
@@ -279,9 +295,6 @@ impl UuHost for Mock {
         let u = self.u(target);
         square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
     }
-    fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
-        1
-    }
     fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
         1
     }
@@ -290,9 +303,6 @@ impl UuHost for Mock {
     }
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
-    }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
     }
     fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
         a == b
@@ -361,13 +371,6 @@ impl UuHost for Mock {
     fn facing_quarter(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
-    fn farm_candidate(&mut self, unit: u64, player: u64, free_only: bool) -> Option<u64> {
-        let other = UuView(self.unit(unit));
-        if !other.on_map() {
-            return None;
-        }
-        available_farm(UuView(self.unit(other.0.complex)), player, free_only, |_| 0)
-    }
     fn location(&mut self, _complex: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
@@ -394,8 +397,8 @@ impl UuHost for Mock {
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
     }
-    fn continent_category(&mut self, _continent: u64) -> u8 {
-        1
+    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
+        (id != 0).then_some(1)
     }
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b

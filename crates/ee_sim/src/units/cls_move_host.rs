@@ -9,7 +9,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_move::{self as mv, MoveHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-use crate::units::uu::{EeUnitsUuUnit, UuHost};
+use crate::units::uu::{EeUnitsUuUnit, SearchHost, UuHost};
 use crate::units::uu_ffi;
 
 use crate::units::uu_tiles::Tile;
