@@ -90,8 +90,9 @@ pub mod game {
         crate::units::sight_host::complex_sight(owner, unit, None, on);
     }
     pub fn repair_pointers(owner: &dyn GameWorld, unit: u64, major: u32, minor: u32) {
-        if is_complex(owner, unit) {
-            dop_repair::game::repair_pointers(owner, unit, major, minor);
+        use crate::units::dop_records::RecordUpdate;
+        if let Some(repair) = dop_repair::BeginRepair((major, minor)).commit_in(owner, unit) {
+            repair.finish(owner);
         }
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64) {

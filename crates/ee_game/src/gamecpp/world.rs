@@ -457,11 +457,12 @@ fn repair_loaded_player(
     let computer = ee_sim::cp::player_game::computer_context(owner, player);
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
     use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
-    let mut repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    let mut repair = ee_sim::units::player_body::begin_repair(player, version);
     let mut blink = None;
     let mut result = None;
     loop {
         match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Unit(repair) => repair.finish(owner),
             RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 unit,

@@ -469,29 +469,6 @@ fn update_tile_in(w: &mut crate::World, unit: u64, map: u64) -> PendingPlacement
     PendingPlacement { unit, linked: crate::ids::TileNodeHandle::opt_raw(fields.mTileNode) as usize != 0 }
 }
 
-/// A repair can replace the next link. Fetch it only when that unit's repair is complete.
-#[cfg(not(test))]
-pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, version: (u32, u32)) {
-    let mut previous = 0;
-    loop {
-        // Simple units have no pointer repair. Follow those links while the
-        // roster is borrowed, then release it for the next complex unit.
-        let next = UnitQuery::Next { player, previous }
-            .read_for(owner, |world, mut unit| {
-                while unit != 0 && !super::cu_fwd_view::is_complex_in(world, unit) {
-                    unit = next_unit_in(world, player, unit).unwrap_or_default();
-                }
-                unit
-            })
-            .unwrap_or_default();
-        if next == 0 {
-            break;
-        }
-        crate::units::dop_repair::game::repair_pointers(owner, next, version.0, version.1);
-        previous = next;
-    }
-}
-
 /// KillUnit records every forced kill and queues an ordinary kill once. Resolve
 /// both records in one world so deletion cannot leave an orphan queue entry.
 #[cfg(not(test))]
