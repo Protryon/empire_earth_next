@@ -2454,21 +2454,38 @@ Base `46e4caab89`.
   trace as the driver's `gx_surface_*` did themselves, the fill and the copy through one `blt`. The golden
   digests (`golden_scrobj.txt`, sequences 1..300) are unchanged. Its 58 `unsafe` blocks are the calls into the
   screen and surface objects (`EeDx7Screen`, `EeDx7Surface`, the `EeDx7ObjOp` host): they go when r4-gx types those.
-- Counts (the same scan, 12 files + `ge/startup.rs`, `ge/rastobj.rs`, `46e4caab89` -> tip): `unsafe {` 100 -> 94,
-  raw pointers 105 -> 92, `unsafe fn` 28 -> 25, `repr(C)` 2 -> 0, lines 8406 -> 8362 (the tip includes r4-gx
-  round 3 and r4-gfx round 2 in these files). Census: `--ratchet origin/idiomatic-render`
+- After r4-gx round 4 and r4-ge round 2 (the coordinator's list):
+  - the `Gx` trait's untyped `dd_*` / `device_*` calls are gone: `raster.rs` and `rastobj.rs` call
+    `create_display`, `direct3d`, `create_device`, `begin_scene`, `clear_device`, ... with `GxDisplay`, `GxDevice`
+    and `GxSurface`; the typed calls are required methods, RawGx's adapters went, and the recorder and the screen
+    replay trace the typed calls under the old lines (`golden_raster.txt`, `golden_scrobj.txt` unchanged);
+  - `ScreenState` holds `Option<GxDisplay>` / `Option<GxDevice>`; `EeDx7Screen` keeps a `GxDisplay` (no `dd`);
+    `raster::show_scene` takes typed surfaces;
+  - `EeDx7Surface`'s by-pointer wrappers (`clear`, `copy_to`, `copy_with_filter`, `allocated_size`, `attach`,
+    `detach`, `destroy`) are gone; callers use `fill`, `blit_to`, `filter_to`, `size_in_bytes`, `attach_surface`,
+    `detach_surface`, `delete`;
+  - the rasterizer's objects, the surfaces' host calls and the game's glue (`rast.rs`, `mod.rs`, `db_media.rs`) go
+    through `ScreenShell`, `SurfaceShell`, `Shared` and `TextureShell`; cppobj's `reference`, `release`,
+    `reference_count`, `surface_logical_size` and `CppScreen` are deleted. `counted` and `plain` stay: the path
+    objects (`EeFsPath`, through `mod.rs`'s `cppobj_counted`), the windows (`EeGeWin`: `rastobj.rs`, `surfobj.rs`,
+    `gfxops_direct.rs`) and the texture managers have no typed shell yet.
+- Counts (the same scan, 11 files + `ge/startup.rs`, `ge/rastobj.rs`, `46e4caab89` -> tip): `unsafe {` 100 -> 95,
+  raw pointers 105 -> 74, `unsafe fn` 28 -> 23, `fn ee_` 3 -> 0, `repr(C)` 2 -> 0, lines 8406 -> 8382 (the tip
+  includes the other lanes' rounds in these files). Census: `--ratchet origin/idiomatic-render`
   PASS (the `Vec<*mut c_void>` the first activate change added went with the screen records).
-- Checks (tip after merging r4-gx round 3 and r4-gfx round 2): both builds link; `rust_build.py gate` PASS; oracle
-  seed 2 PASS (106 digests, 4 without a golden); `gates.sh` GATES PASS (tour; ai-game PT 10239, units [5, 30, 29],
-  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 3005/3005). render_compare `core`: the round-1 baseline
-  (`A-base`, in the base worktree) had been deleted in the disk clean-up, so run `20261216-120817-R3` was compared
-  with round 1's final run `20261216-095028-B4` (itself 0% against `A-base` but the strip): 0% on every shot but
-  the row-814 strip (x 0-241, 0.0202%), which takes one of two fixed contents per session (both appear within B4
-  and within R3), so it is run-to-run and not this lane's. No core shot differs elsewhere, so none shows a
+- Checks, on the final tip `6dade2d98e` (after merging r4-gx rounds 3 and 4, r4-gfx round 2 and r4-ge round 2):
+  both builds link; `rust_build.py gate` PASS; census `--ratchet origin/idiomatic-render` PASS; oracle seed 2 PASS
+  (106 digests, 4 without a golden); `gates.sh` GATES PASS (tour; ai-game PT 10570, units [5, 30, 30],
+  `alive_computers [2, 3]`, `classic_lua` x2; lan-game PT 2838/2836). The two earlier tips of the round passed the
+  same set. render_compare `core`: the round-1 baseline (`A-base`, in the base worktree) had been deleted in the
+  disk clean-up, so run `20261216-134419-R5` was compared with round 1's final run `20261216-095028-B4` (itself 0%
+  against `A-base` but the strip): 0% on every shot but the row-814 strip (x 0-241, 0.0202%), which takes one of
+  two fixed contents per session (both appear within B4 and within each later run), so it is run-to-run and not
+  this lane's. No core shot differs elsewhere, so none shows a
   marching line; the alpha cut is covered by its unit test only.
-- Remaining: `scrobj_replay.rs`'s object calls (above); the D3D device calls `begin_scene` / `set_render_target`
-  still make through the untyped `device_*` (r4-gx round 4 types them); `ScreenState`'s `direct3d` / `device` /
-  `screen` addresses; the maps' handles behind `terrain_mut`.
+- Remaining: `scrobj_replay.rs`'s object calls (above); `ScreenState::screen` and the GE screen records' surface
+  addresses (`GEScreen*` / `GESurface*` handles); typed shells for windows, texture managers and path objects
+  (then `cppobj::counted` / `plain` go); the maps' handles behind `terrain_mut`.
 
 ### R4, lane r4-gx round 4: typed display and device calls, typed DX7 surface methods (2026-12-16, branch `r4-gx`)
 
