@@ -533,10 +533,10 @@ pub mod game {
             self.tick.select(SavedMember(id), |_, handle| handle).unwrap_or(0)
         }
         fn reference(&mut self, u: u64) {
-            crate::units::unit_calls::shims::reference(u as usize);
+            crate::units::cu_fwd_view::add_unit_ref_in(self.tick.owner(), u);
         }
         fn dereference(&mut self, u: u64) {
-            crate::units::unit_calls::shims::dereference(u as usize);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.tick.owner(), u);
         }
         fn set_herd(&mut self, u: u64, herd: u64) {
             self.edit_unit(u, |u| u.complex.mHerd = crate::ids::HerdHandle::from_u64(herd))

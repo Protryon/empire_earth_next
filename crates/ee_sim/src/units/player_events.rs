@@ -524,24 +524,21 @@ impl UnitAlert {
     }
 
     #[cfg(not(test))]
-    pub(super) fn post(self, session: Option<&dyn GameWorld>, unit: u64) {
+    pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
         self.post_with_credit(session, unit, None);
     }
 
     #[cfg(not(test))]
     pub(super) fn post_with_credit(
         self,
-        session: Option<&dyn GameWorld>,
+        session: &dyn GameWorld,
         unit: u64,
         credit: Option<(crate::ids::PlayerId, i32)>,
     ) {
         use super::player_native::PlayerMutation;
         if unit != 0 {
             let alert = PostAlert { alert: self, unit, credit };
-            let pending = match session {
-                Some(owner) => owner.update(|world| alert.apply_in(world)),
-                None => alert.apply(),
-            };
+            let pending = session.update(|world| alert.apply_in(world));
             if let Some((access, add)) = pending {
                 access.deliver(session, add);
             }
@@ -570,17 +567,14 @@ impl super::player_native::PlayerMutation for PostAlert {
 }
 
 struct LiveEvents<'a> {
-    session: Option<&'a dyn GameWorld>,
+    session: &'a dyn GameWorld,
     player: u64,
     alerts: &'a mut dyn PlayerAlerts,
 }
 
 impl LiveEvents<'_> {
     fn audience(&self, query: Audience) -> <Audience as PlayerQuery>::Output {
-        match self.session {
-            Some(owner) => owner.inspect(|world| query.query_in(world, self.player)),
-            None => query.query(self.player),
-        }
+        self.session.inspect(|world| query.query_in(world, self.player))
     }
 }
 
@@ -594,14 +588,16 @@ impl EventHost for LiveEvents<'_> {
         let (shared, _sight, _display) = self.audience(Audience::Shared([e.x, e.y]));
         #[cfg(not(test))]
         if let Some((tile, publication)) = _sight {
-            use crate::units::tile_sight_host::{player_change, Game, OwnedGame};
+            use crate::units::tile_sight_host::{player_change, OwnedGame};
             let token = publication.read();
-            match self.session {
-                Some(owner) => {
-                    player_change(&mut OwnedGame { owner, token: &token }, self.player, tile, [e.x, e.y], true, show)
-                }
-                None => player_change(&mut Game { token: &token }, self.player, tile, [e.x, e.y], true, show),
-            }
+            player_change(
+                &mut OwnedGame { owner: self.session, token: &token },
+                self.player,
+                tile,
+                [e.x, e.y],
+                true,
+                show,
+            );
             if let Some(display) = _display {
                 crate::app::minimap::live::count_cell(&display, token.view(), e.x, e.y, show);
             }
@@ -684,7 +680,7 @@ impl EeUnitsPlayerEventList {
     }
     fn process(
         &mut self,
-        session: Option<&dyn GameWorld>,
+        session: &dyn GameWorld,
         player: u64,
         body: impl FnOnce(&mut EeUnitsPlayerEvents, &mut LiveEvents<'_>),
     ) {
@@ -713,14 +709,14 @@ impl ListAccess {
         Some(Self::Owned { owner: pl.as_handle(), list })
     }
 
-    fn deliver(self, session: Option<&dyn GameWorld>, add: DeferredAdd) {
+    fn deliver(self, session: &dyn GameWorld, add: DeferredAdd) {
         let DeferredAdd { tile, from, kind, player, text, force } = add;
         self.run(session, |list| {
             list.process(session, player, |events, h| events.add(h, tile, from, kind, text, force))
         })
     }
 
-    fn run(self, session: Option<&dyn GameWorld>, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
+    fn run(self, session: &dyn GameWorld, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
         let Self::Owned { owner, mut list } = self else { return };
         body(&mut list);
         let deferred = edit_list(session, owner, |pl| {
@@ -736,55 +732,41 @@ impl ListAccess {
     }
 }
 
-// Diplomacy, conversions and transport events can still arrive without a session.
 // Keep the list, its callbacks and its deferred queue on the same owner.
-fn edit_list<R>(
-    session: Option<&dyn GameWorld>,
-    player: u64,
-    edit: impl FnOnce(&mut crate::world::Player) -> R,
-) -> Option<R> {
-    match session {
-        Some(owner) => owner.update(|w| super::player::with_player_mut_in(w, player, edit)),
-        None => super::player::with_player_mut(player, edit),
-    }
+fn edit_list<R>(session: &dyn GameWorld, player: u64, edit: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
+    session.update(|w| super::player::with_player_mut_in(w, player, edit))
 }
 
 /// Read or edit the list outside the World so alerts can call back into it.
-fn with_list_out(
-    session: Option<&dyn GameWorld>,
-    p: u64,
-    body: impl FnOnce(&mut EeUnitsPlayerEventList),
-) -> Option<()> {
+fn with_list_out(session: &dyn GameWorld, p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
     let access = edit_list(session, p, |pl| ListAccess::take(pl, None))??;
     access.run(session, body);
     Some(())
 }
 
-fn add_event(session: Option<&dyn GameWorld>, p: u64, add: DeferredAdd) -> Option<()> {
+fn add_event(session: &dyn GameWorld, p: u64, add: DeferredAdd) -> Option<()> {
     let access = edit_list(session, p, |pl| ListAccess::take(pl, Some(add)))??;
     access.deliver(session, add);
     Some(())
 }
 
 pub(crate) fn clear(owner: &dyn GameWorld, p: u64, owned: bool) -> Option<()> {
-    with_list_out(Some(owner), p, |list| {
-        list.process(Some(owner), if owned { p } else { 0 }, |events, h| events.clear(h))
-    })
+    with_list_out(owner, p, |list| list.process(owner, if owned { p } else { 0 }, |events, h| events.clear(h)))
 }
 
 #[cfg(not(test))]
-pub(crate) fn show(p: u64, show: bool) {
-    with_list_out(None, p, |list| list.process(None, p, |events, h| events.show(h, show)));
+pub(crate) fn show(owner: &dyn GameWorld, p: u64, show: bool) {
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.show(h, show)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
-    with_list_out(Some(owner), p, |list| list.process(Some(owner), p, |events, h| events.repair(h)));
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.repair(h)));
 }
 
 #[cfg(not(test))]
 pub(crate) fn tick(owner: &dyn GameWorld, p: u64, elapsed: f32) {
-    with_list_out(Some(owner), p, |list| list.process(Some(owner), p, |events, h| events.tick(h, elapsed)));
+    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.tick(h, elapsed)));
 }
 
 /// Add an event to the player's list, with no source location.
@@ -797,12 +779,12 @@ pub fn player_add(
     text: i32,
     force: bool,
 ) -> Option<()> {
-    add_event(Some(owner), p, DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })
+    add_event(owner, p, DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })
 }
 
 /// Add a unit event on its own player's list.
 pub fn player_add_from(
-    session: Option<&dyn GameWorld>,
+    session: &dyn GameWorld,
     p: u64,
     tile: (i32, i32),
     from: (i32, i32),

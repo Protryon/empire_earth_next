@@ -581,13 +581,13 @@ pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player
                 super::player::with_ref(&refs, |p| p.add_unit(owner, unit, keep_id));
             }
         }
-        PendingPass::Release => crate::units::unit_calls::shims::dereference(unit as usize),
+        PendingPass::Release => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
     });
 }
 
 #[cfg(not(test))]
-pub fn release_pending_units(player: u64) {
-    visit_pending(player, PendingPass::Release, |_, unit| crate::units::unit_calls::shims::dereference(unit as usize));
+pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    visit_pending(player, PendingPass::Release, |_, unit| crate::units::cu_fwd_view::release_unit_ref_in(owner, unit));
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
@@ -942,7 +942,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         #[cfg(not(test))]
         {
             let super::player::PlayerBacking::World(player) = &self.backing else { unreachable!() };
-            super::player_roster::add_unit(*player, x, keep_id);
+            super::player_roster::add_unit(owner, *player, x, keep_id);
         }
         #[cfg(test)]
         let complex = {

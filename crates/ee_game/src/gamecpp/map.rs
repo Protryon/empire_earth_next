@@ -81,7 +81,15 @@ pub(crate) fn editor_tile_at<T>(x: i32, y: i32, apply: impl FnOnce(&mut ee_sim::
 }
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
-pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_tiles: bool) {
+pub(crate) fn rts_create(
+    owner: &crate::sim_world::WorldCell,
+    m: P,
+    width: i32,
+    height: i32,
+    players: u32,
+    create_tiles: bool,
+) {
+    release_tile_holders(owner, m);
     crate::rts::map::create(map_mut(m), width, height, players, create_tiles);
 }
 
@@ -171,10 +179,17 @@ pub(crate) fn tile_doppelgangers(t: P) -> Vec<ee_sim::ids::DoppelgangerId> {
     tile_ref(t).doppelgangers().to_vec()
 }
 
-/// Clears every tile's unit list and drops the tile buffer on `Map`.
-#[cfg(not(test))]
-pub(crate) fn map_delete_tiles(m: P) {
-    map_mut(m).clear_tiles();
+/// Detach one tile list before each sequence of callbacks. A final release
+/// can destroy a unit and re-enter the map, so no tile borrow survives it.
+fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P) {
+    for i in 0..map_mut(m).tile_array_len() {
+        let Some(tile) = map_mut(m).tile_by_array_index_mut(i) else { break };
+        for unit in tile.take_units() {
+            if unit != 0 {
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+            }
+        }
+    }
 }
 
 /// `UMCeilUnsigned`: rounded to nearest, then up when below the value.
@@ -240,14 +255,14 @@ fn dims(m: P) -> EeAppMapDims {
 }
 
 /// EEMap::~EEMap: the region tables and tiles freed, the terrain textures unloaded.
-pub fn map_destroy(m: P) {
+pub fn map_destroy(owner: &crate::sim_world::WorldCell, m: P) {
     if world_map() == m {
         crate::rts::frame::clear_dynamic_meshes();
     }
     free_unit_regions(m);
     free_effect_regions(m);
-    #[cfg(not(test))]
-    map_delete_tiles(m);
+    release_tile_holders(owner, m);
+    map_mut(m).clear_tiles();
     let water = super::rast::render_terrain_of(m).global_water_set().0;
     terrain_mesh(m, water as i64, false);
     let n = (rts(m).mSize.wrapping_add(1)) as u32;
@@ -274,8 +289,8 @@ pub fn map_tile_count(m: P) -> u32 {
 
 /// EEMap::CreateMap's body (after its capture scope): the base map, fresh region tables, every tile on the base
 /// terrain (ee_app map.rs).
-pub fn map_create_map(m: P, width: i32, height: i32, players: u32) {
-    rts_create(m, width, height, players, true);
+pub fn map_create_map(owner: &crate::sim_world::WorldCell, m: P, width: i32, height: i32, players: u32) {
+    rts_create(owner, m, width, height, players, true);
     make_regions(m);
     ee_gamecpp_map_edit(m as *mut c_void, 1, 0, 0, 0, 0, 0, 0);
 }

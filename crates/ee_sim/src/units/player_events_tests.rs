@@ -242,7 +242,7 @@ impl PlayerAlerts for AddingAlerts {
             let player = self.0;
             let session = self.1.upgrade().expect("active test session");
             let owner: &dyn GameWorld = session.as_ref();
-            player_add_from(Some(owner), player, (80, 80), NONE, 3, -1).expect("a live player");
+            player_add_from(owner, player, (80, 80), NONE, 3, -1).expect("a live player");
             assert_eq!(
                 owner.inspect(|world| crate::units::player::with_player_in(world, player, |pl| pl
                     .events

@@ -64,10 +64,16 @@ pub fn ee_gamecpp_mx_update_water(map: *mut c_void, x: i32, y: i32) {
 }
 
 /// EEMap::CreateMap: a new map of the size on the base terrain.
-pub fn ee_gamecpp_mx_create_map(map: *mut c_void, width: i32, height: i32, players: u32) {
+pub fn ee_gamecpp_mx_create_map(
+    owner: &crate::sim_world::WorldCell,
+    map: *mut c_void,
+    width: i32,
+    height: i32,
+    players: u32,
+) {
     let m = map as P;
     scoped(m, MX_MAPC_CREATE_MAP, [width, height, players as i32, 0, 0, 0], [1, 0, 0, 0], || {
-        map_create_map(map as P, width, height, players)
+        map_create_map(owner, map as P, width, height, players)
     });
 }
 
@@ -172,7 +178,7 @@ pub fn map_new(
     terrain: i32,
 ) -> (*mut c_void, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let (map, session) = alloc_map_base(owner, Some(terrain));
-    ee_gamecpp_mx_create_map(map, width, height, players);
+    ee_gamecpp_mx_create_map(owner, map, width, height, players);
     fields(map as P).mU19565C = super::db_media::first_cliff_terrain() as u32;
     (map, session)
 }
@@ -185,7 +191,7 @@ pub fn map_delete(owner: &crate::sim_world::WorldCell, map: *mut c_void) {
     if map.is_null() {
         return;
     }
-    super::map::map_destroy(map as P);
+    super::map::map_destroy(owner, map as P);
     // the terrain's render state (its texture sets, then its frame's textures released)
     crate::rts::map::map_mut(map as usize).render.clear();
     // the map itself, not whichever was installed last (a game state's and a world's live at once)
@@ -402,7 +408,7 @@ impl MapIo for MapTransfer {
     fn create_map(&mut self) {
         let r = rts(self.ctx.map);
         let (width, height, players) = (r.mL195614, r.mL195610, r.mU19561C);
-        super::map::rts_create(self.ctx.map, width, height, players, false);
+        super::map::rts_create(self.owner, self.ctx.map, width, height, players, false);
     }
     fn load_tile(&mut self, [x, y]: [i32; 2], present: bool) {
         let idx = if present {

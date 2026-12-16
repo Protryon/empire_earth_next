@@ -211,20 +211,6 @@ enum Action {
     Done,
 }
 
-#[cfg(not(test))]
-struct RosterStep {
-    action: Action,
-    player: u64,
-}
-
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for RosterStep {
-    type Output = Action;
-    fn apply_in(self, w: &mut World) -> Action {
-        self.action.advance(w, self.player)
-    }
-}
-
 impl Action {
     // Sight callbacks can change the saved ID. Read it here, after the
     // callback, and retain the arena generation before publishing its links.
@@ -323,24 +309,17 @@ impl Action {
     }
 
     #[cfg(not(test))]
-    fn run(self, player: u64) {
-        use super::player::PlayerMutation;
-        RosterStep { action: self, player }.apply().resume(player);
-    }
-
-    #[cfg(not(test))]
-    fn resume(mut self, player: u64) {
-        use super::{player::PlayerMutation, unit_calls::shims};
+    fn resume(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
         loop {
             match self {
-                Self::SightOn { unit, .. } => shims::sight_on_here(unit as usize),
+                Self::SightOn { unit, .. } => super::unit_calls::game::sight_here_in(owner, unit, true),
                 Self::InvalidUnit(_) => {
                     ee_base::error::verify(r"C:\EEX\RTS Engine\Units\RTSUnit.cpp", 80, "this->mIsValid == true")
                 }
                 Self::Done => break,
                 _ => unreachable!("unexpected roster transition outside removal"),
             }
-            self = RosterStep { action: self, player }.apply();
+            self = owner.update(|world| self.advance(world, player));
         }
     }
 }
@@ -376,15 +355,15 @@ impl super::player::PlayerMutation for RegisterUnit {
 }
 
 #[cfg(not(test))]
-pub(super) fn add_unit(player: u64, unit: u64, keep_id: bool) {
+pub(super) fn add_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, keep_id: bool) {
     use super::player::PlayerMutation;
-    RegisterUnit { player, unit, keep_id }.apply().resume(player);
+    owner.update(|world| RegisterUnit { player, unit, keep_id }.apply_in(world)).resume(owner, player);
 }
 
 #[cfg(not(test))]
 pub fn kill_all(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     remove_units(owner, player, Action::BeginKills);
-    super::player_units::release_pending_units(player);
+    super::player_units::release_pending_units(owner, player);
 }
 
 #[cfg(not(test))]
@@ -423,8 +402,8 @@ fn remove_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, mu
 }
 
 #[cfg(not(test))]
-pub(super) fn invalidate(unit: u64) {
-    Action::Invalidate(unit).run(0);
+pub(super) fn invalidate(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    owner.update(|world| Action::Invalidate(unit).advance(world, 0)).resume(owner, 0);
 }
 
 #[cfg(test)]

@@ -443,7 +443,7 @@ pub(crate) fn goal_fwd(
             GoalOp::AddEvent => {
                 let (tx, ty) = read_unit(world_owner, b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
                 crate::units::host_fwd::add_event(
-                    Some(world_owner),
+                    world_owner,
                     a,
                     tx,
                     ty,

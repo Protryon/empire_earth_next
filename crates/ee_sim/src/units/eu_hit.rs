@@ -298,11 +298,7 @@ pub mod game {
         fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>) {
             let credit =
                 credit.and_then(|(slot, damage)| Some((crate::ids::PlayerId::new(u8::try_from(slot).ok()?)?, damage)));
-            crate::units::player_events::UnitAlert::Attack(attacker).post_with_credit(
-                Some(self.owner),
-                self.unit,
-                credit,
-            );
+            crate::units::player_events::UnitAlert::Attack(attacker).post_with_credit(self.owner, self.unit, credit);
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((provider, effect, gate, input, trace)) =

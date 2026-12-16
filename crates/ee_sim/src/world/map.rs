@@ -115,15 +115,6 @@ impl Tile {
         self.units.insert(0, unit);
     }
 
-    /// Prepends `unit` to the front of this tile's unit list, referencing `unit` when non-zero.
-    pub fn add_unit(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        if unit != 0 {
-            crate::units::unit_calls::shims::reference(unit as usize);
-        }
-        self.add_unit_raw(unit);
-    }
-
     /// Removes the first occurrence of `unit` from this tile's unit list (without touching refcounts).
     pub fn remove_unit_raw(&mut self, unit: u64) -> bool {
         if let Some(pos) = self.units.iter().position(|&u| u == unit) {
@@ -134,27 +125,9 @@ impl Tile {
         }
     }
 
-    /// Removes the first occurrence of `unit` from this tile's unit list, dereferencing it when non-zero.
-    pub fn remove_unit(&mut self, unit: u64) -> bool {
-        let removed = self.remove_unit_raw(unit);
-        #[cfg(not(test))]
-        if removed && unit != 0 {
-            crate::units::unit_calls::shims::dereference(unit as usize);
-        }
-        removed
-    }
-
-    /// Clears all units from this tile, dereferencing each non-zero unit in list order.
-    pub fn remove_all_units(&mut self) {
-        let removed = std::mem::take(&mut self.units);
-        #[cfg(not(test))]
-        for u in removed {
-            if u != 0 {
-                crate::units::unit_calls::shims::dereference(u as usize);
-            }
-        }
-        #[cfg(test)]
-        let _ = removed;
+    /// The caller releases these holders in list order after the tile borrow ends.
+    pub fn take_units(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.units)
     }
 
     /// Replaces the unit handle at `index` in place (save/load pointer fixup; does not change refcounts).
@@ -437,9 +410,7 @@ impl Map {
 
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
-        for tile in &mut self.tiles {
-            tile.remove_all_units();
-        }
+        debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
         self.tiles.clear();
         self.grid.clear();
         self.fields.mNextTile = 0;
@@ -588,7 +559,7 @@ mod tests {
         t.set_unit_at(1, 100);
         assert_eq!(t.units(), &[30, 100]);
 
-        t.remove_all_units();
+        assert_eq!(t.take_units(), [30, 100]);
         assert!(t.is_units_empty());
     }
 
@@ -603,7 +574,7 @@ mod tests {
         for _ in 0..4097 {
             assert_eq!(tile.unit_snapshot(), [8, 4]);
         }
-        tile.remove_all_units();
+        assert_eq!(tile.take_units(), [8, 4]);
         assert!(tile.unit_snapshot().is_empty());
         assert_eq!(outer, [7, 4]);
     }

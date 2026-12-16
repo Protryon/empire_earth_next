@@ -8,10 +8,6 @@ use crate::units::tile_sight::{self, SightWorld};
 use crate::world::game_hooks::GameWorld;
 use crate::world::{PlayerView, WorldRead};
 
-pub(crate) struct Game<'t> {
-    pub(crate) token: &'t WorldRead,
-}
-
 pub(crate) struct OwnedGame<'t> {
     pub(crate) owner: &'t dyn GameWorld,
     pub(crate) token: &'t WorldRead,
@@ -52,15 +48,6 @@ pub(super) trait SightScope<'t> {
                 })
             })
             .expect("sight terrain");
-    }
-}
-
-impl<'t> SightScope<'t> for Game<'t> {
-    fn read_token(&self) -> &'t WorldRead {
-        self.token
-    }
-    fn world_owner(&self) -> &dyn GameWorld {
-        &crate::astar::world_view::RegisteredWorld
     }
 }
 

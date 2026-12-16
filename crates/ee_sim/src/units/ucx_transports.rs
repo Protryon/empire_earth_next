@@ -294,7 +294,7 @@ pub(crate) mod game {
                 .inspect_target_for(self.records.owner, |t| {
                     rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
                 });
-            host_fwd::add_event(Some(self.records.owner), player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
+            host_fwd::add_event(self.records.owner, player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
         }
     }
     impl UcxRust for Game {

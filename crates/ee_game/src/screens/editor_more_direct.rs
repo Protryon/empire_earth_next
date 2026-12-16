@@ -32,6 +32,7 @@ pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
     match op {
         EE_SCREENS_SEPL_OP_SET_STANCE => crate::gamecpp::world::ee_gamecpp_world_set_stance(
+            super::editor_form_ffi::editor_owner(0).or_else(|| super::ui_objects::ui().map(|ui| ui.owner))?,
             crate::gamecpp::records::g_world() as *mut c_void,
             i[0] as u32,
             i[1] as i32,

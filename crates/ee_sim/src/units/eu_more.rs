@@ -477,7 +477,7 @@ pub mod game {
             host_fwd::unit_media(unit, load, background)
         }
         fn invalidate(&mut self, unit: u64) {
-            crate::units::player_roster::invalidate(unit);
+            crate::units::player_roster::invalidate(self.owner, unit);
         }
         fn release(&mut self, unit: u64) {
             fwd::release_unit_ref_in(self.owner, unit)
