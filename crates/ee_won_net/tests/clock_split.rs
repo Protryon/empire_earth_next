@@ -14,7 +14,7 @@ use ee_won_net::thread::{EeWonThread, EeWonThreadBody};
 
 #[test]
 fn won_clocks_and_signal_waits_ignore_time_factor() {
-    assert_eq!(ee_base::plat_core::time::set_time_factor(100, 1), true);
+    assert!(ee_base::plat_core::time::set_time_factor(100, 1));
 
     // 1. WON tick and GameSpy clock stay on real time while PlatTimeMilliseconds64 runs at 100x.
     let sim0 = ee_base::plat_core::time::milliseconds64();
@@ -47,5 +47,5 @@ fn won_clocks_and_signal_waits_ignore_time_factor() {
     assert!(thread.wait_signal(10_000));
     assert!(t.elapsed() < Duration::from_millis(500));
 
-    assert_eq!(ee_base::plat_core::time::set_time_factor(1, 1), true);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 1));
 }

@@ -85,7 +85,7 @@ pub fn construct(pointer: &mut Pointer, priority: i32) {
     if let Some(ev) = &pointer.created {
         ev.wait();
     }
-    thread.set_name(&crate::rts::ge_direct::pointer_thread_name_str());
+    thread.set_name(crate::rts::ge_direct::pointer_thread_name_str());
 }
 
 /// `RTSMousePointer::~RTSMousePointer`: the events and the thread.

@@ -24,7 +24,7 @@ fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {
     assert!(a.wait_timeout(0), "a zero timeout polls as always");
     assert!(!a.wait_timeout(0));
     // a factor below 1 makes timeouts longer
-    assert_eq!(ee_base::plat_core::time::set_time_factor(1, 2), true);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 2));
     let start = Instant::now();
     assert!(!a.wait_timeout(30));
     assert!(start.elapsed() >= Duration::from_millis(50), "{:?}", start.elapsed());
