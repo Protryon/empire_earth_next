@@ -1978,3 +1978,23 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
         ]
     );
 }
+
+#[test]
+fn selected_region_prefers_the_lowest_continent_on_a_tie() {
+    let mut w = World::default();
+    let a = w.unit(0x10, 1, 7, 0);
+    let b = w.unit(0x20, 2, 7, 0);
+    let c = w.unit(0x30, 3, 7, 0);
+    w.u(a).tile_x = 1;
+    w.u(b).tile_x = 2;
+    w.u(c).tile_x = 3;
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    w.update_world(|world| {
+        world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units = vec![a, b];
+        assert_eq!(continent_in(world, &w, group), 0);
+        world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.push(c);
+        assert_eq!(continent_in(world, &w, group), 1);
+        world.groups_mut().get_raw_mut(raw_of(group)).unwrap().units.clear();
+    });
+    dereference(&mut w, group);
+}
