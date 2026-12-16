@@ -101,7 +101,7 @@ impl Cinematic for Log {
             list.push(effect);
         }
     }
-    fn post_dialog(&mut self, message: &crate::scenario::elements::EESMDialogMessage) {
+    fn post_dialog(&mut self, message: crate::scenario::elements::EESMDialogMessage) {
         self.log.push(Post(message.mFields.mUnitID))
     }
     fn message_scroll(&mut self, _index: usize) -> Option<i32> {

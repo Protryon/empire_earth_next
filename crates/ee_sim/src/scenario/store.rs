@@ -1,19 +1,15 @@
-//! Owned storage for scenario elements, trigger entries and dialog messages.
-//!
-//! Every scenario element (`EESMTrigger`, `EESMCondition`, `EESMArea`, `EESMObject`, `EESMEffect`), every trigger
-//! condition/effect wrapper (`EeScenarioTConditionWrapper`, `EeScenarioTEffectWrapper`), and every temporary dialog
-//! message (`EESMDialogMessage`) is owned by [`ScenarioStore`] in generational [`Arena`]s and named by typed ids
-//! ([`ScenarioElementId`], [`ScenarioCondEntryId`], [`ScenarioEffEntryId`], [`ScenarioMessageId`]).
-//!
+//! Scenario managers own dialog messages by value. The simulation keeps
+//! elements and trigger wrappers in generational arenas. The UI receives
+//! detached copies of dialogs and manages their lifetime independently.
 //! Read the manager and its entries together using [`ScenarioLists`]. Never call the game while the store is borrowed.
 
 use crate::wide_text::WideText;
 
 use crate::arena::Arena;
-use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId, ScenarioMessageId};
+use crate::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId, ScenarioManagerId};
 use crate::scenario::elements::{
-    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger,
-    EeScenarioManagerData, EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
+    EESMArea, EESMCondition, EESMEffect, EESMMediaStrings, EESMObject, EESMTrigger, EeScenarioManagerData,
+    EeScenarioMediaList, EeScenarioMessages, EeScenarioStrings,
 };
 use crate::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
 use crate::scenario::lists::ScenarioElementKind;
@@ -250,7 +246,7 @@ impl Default for ScenarioManager {
     }
 }
 
-/// Generational arena storage for scenario managers, elements, trigger wrappers, and dialog messages.
+/// Generational arena storage for scenario managers, elements and trigger wrappers.
 #[derive(Debug, Default)]
 pub struct ScenarioStore {
     /// Set for the duration of a scenario file load, including unit restores.
@@ -260,7 +256,6 @@ pub struct ScenarioStore {
     elements: Arena<ScenarioElementId, ScenarioElement>,
     cond_entries: Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
     eff_entries: Arena<ScenarioEffEntryId, EeScenarioTEffectWrapper>,
-    messages: Arena<ScenarioMessageId, EESMDialogMessage>,
 }
 
 impl ScenarioStore {
@@ -494,50 +489,12 @@ impl ScenarioStore {
     pub fn eff_entry_mut(&mut self, id: ScenarioEffEntryId) -> Option<&mut EeScenarioTEffectWrapper> {
         self.eff_entries.get_mut(id)
     }
-
-    /// The queue owns its copy, independent of the effect's temporary dialog.
-    pub fn queue_message(&mut self, manager: ScenarioManagerId, message: ScenarioMessageId) {
-        if let (Some(m), Some(source)) = (self.managers.get_mut(manager), self.messages.get(message)) {
-            m.messages.items.push(source.clone_of());
-        }
-    }
-
-    pub fn new_message(&mut self) -> ScenarioMessageId {
-        self.messages.insert(EESMDialogMessage::new())
-    }
-
-    pub fn insert_message(&mut self, msg: EESMDialogMessage) -> ScenarioMessageId {
-        self.messages.insert(msg)
-    }
-
-    pub fn remove_message(&mut self, id: ScenarioMessageId) {
-        if let Some(mut m) = self.messages.remove(id) {
-            m.destroy();
-        }
-    }
-
-    pub fn message(&self, id: ScenarioMessageId) -> Option<&EESMDialogMessage> {
-        self.messages.get(id)
-    }
-
-    pub fn message_mut(&mut self, id: ScenarioMessageId) -> Option<&mut EESMDialogMessage> {
-        self.messages.get_mut(id)
-    }
 }
 
 pub struct TriggerEntries<'a> {
     pub(super) trigger: &'a mut EESMTrigger,
     pub(super) conditions: &'a mut Arena<ScenarioCondEntryId, EeScenarioTConditionWrapper>,
     pub(super) effects: &'a mut Arena<ScenarioEffEntryId, EeScenarioTEffectWrapper>,
-}
-
-/// Finish the edit before running any trigger or game callbacks.
-pub fn edit_trigger(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    id: ScenarioElementId,
-    edit: impl FnOnce(TriggerEntries<'_>),
-) {
-    owner.update(|world| edit(world.scenario_mut().trigger_entries(id)));
 }
 
 /// The published manager, its lists and the element arenas from a single
@@ -668,12 +625,17 @@ pub fn with_manager_mut<R>(
 }
 
 /// Allocates a new scenario element of list `kind` (`ScenarioElementKind`).
-pub fn new_element(owner: &dyn crate::world::game_hooks::GameWorld, kind: ScenarioElementKind) -> ScenarioElementId {
+#[cfg(test)]
+pub(super) fn new_element(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: ScenarioElementKind,
+) -> ScenarioElementId {
     owner.update(|world| world.scenario_mut().new_element(kind))
 }
 
 /// Removes and destroys element `id`.
-pub fn remove_element(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) {
+#[cfg(test)]
+pub(super) fn remove_element(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioElementId) {
     owner.update(|world| world.scenario_mut().remove_element(id));
 }
 
@@ -807,48 +769,22 @@ pub fn element_name_bytes(owner: &dyn crate::world::game_hooks::GameWorld, id: S
     with_element(owner, id, |e| e.name().bytes_vec()).unwrap_or_default()
 }
 
-pub fn clone_message(owner: &dyn crate::world::game_hooks::GameWorld, m: &EESMDialogMessage) -> ScenarioMessageId {
-    let cloned = m.clone_of();
-    owner.update(|world| world.scenario_mut().insert_message(cloned))
-}
-
-pub fn remove_message(owner: &dyn crate::world::game_hooks::GameWorld, id: ScenarioMessageId) {
-    owner.update(|world| world.scenario_mut().remove_message(id));
-}
-
-pub fn with_message<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    id: ScenarioMessageId,
-    f: impl FnOnce(&EESMDialogMessage) -> R,
-) -> Option<R> {
-    owner.inspect(|world| world.scenario().message(id).map(f))
-}
-
-/// Resolve the dialog's class and its current player's portrait together.
-/// Callers can fetch the button's art after releasing the simulation borrow.
+/// The dialog carries a unit type. Its portrait follows the current player's
+/// live upgrade, even if the player changed after the dialog was posted.
 pub fn dialog_portrait_in(
     world: &crate::World,
-    message: Option<ScenarioMessageId>,
+    unit_type: u32,
 ) -> Option<crate::world::unit_class_fields::ButtonHandle> {
     let player = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-    dialog_portrait_for(world, message, player)
-}
-
-/// Resolve the dialog's class and its current player's portrait together.
-/// Callers can fetch the button's art after releasing the simulation borrow.
-pub fn dialog_portrait(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    message: Option<ScenarioMessageId>,
-) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    owner.inspect(|world| dialog_portrait_in(world, message))
+    dialog_portrait_for(world, unit_type, player)
 }
 
 fn dialog_portrait_for(
     world: &crate::World,
-    message: Option<ScenarioMessageId>,
+    unit_type: u32,
     player: u64,
 ) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    let kind = message.and_then(|id| world.scenario().message(id)).map_or(0, |m| m.mFields.mUnitType as usize);
+    let kind = unit_type as usize;
     world.unit_classes().handle_at(kind)?;
     let upgrade = *world.player_by_handle(player)?.objects.upgrades.get(kind)?;
     let button = world.upgrade(upgrade)?.links.mButton;
@@ -906,7 +842,6 @@ mod tests {
         use crate::world::unit_class_fields::ButtonHandle;
         use crate::world::{Player, UnitClass, UnitClassUpgrade};
         let mut world = crate::World::new();
-        let message = world.scenario_mut().new_message();
         let class = ClassId::new(2);
         world.unit_classes_mut().insert(class, UnitClass::new());
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
@@ -914,41 +849,17 @@ mod tests {
         let handle = player.as_handle();
         player.objects.upgrades = vec![upgrade; 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
-        let portrait =
-            |world: &crate::World| dialog_portrait_for(world, Some(message), handle).map(|button| button.raw());
-        world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = 2;
-        assert_eq!(portrait(&world), None);
+        let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());
+        assert_eq!(portrait(&world, 2), None);
         world.upgrade_mut(upgrade).unwrap().links.mButton = ButtonHandle::from_raw(123);
-        assert_eq!(portrait(&world), Some(123));
+        assert_eq!(portrait(&world, 2), Some(123));
         for invalid in [1, u32::MAX] {
-            world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = invalid;
-            assert_eq!(portrait(&world), None);
+            assert_eq!(portrait(&world, invalid), None);
         }
-        world.scenario_mut().message_mut(message).unwrap().mFields.mUnitType = 2;
         world.remove_upgrade(upgrade);
-        assert_eq!(portrait(&world), None);
+        assert_eq!(portrait(&world, 2), None);
     }
 
-    #[test]
-    fn queued_dialog_is_detached_and_stale_ids_are_ignored() {
-        let mut store = ScenarioStore::new();
-        let manager = store.new_manager();
-        let message = store.new_message();
-        store.message_mut(message).unwrap().mText.assign_bytes(b"first");
-        store.queue_message(manager, message);
-        store.message_mut(message).unwrap().mText.assign_bytes(b"second");
-        store.queue_message(manager, message);
-        store.remove_message(message);
-        let another = store.new_message();
-        store.queue_message(manager, message);
-        let dialogs = &store.manager(manager).unwrap().messages.items;
-        assert_eq!(dialogs.len(), 2);
-        assert_eq!(dialogs[0].mText.bytes_vec(), b"first");
-        assert_eq!(dialogs[1].mText.bytes_vec(), b"second");
-        store.remove_manager(manager);
-        store.queue_message(manager, another);
-        store.remove_message(another);
-    }
     #[test]
     fn nested_load_restores_the_outer_mode_after_failure() {
         let owner = crate::scenario::world_views::TestOwner::new();

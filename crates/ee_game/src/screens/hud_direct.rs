@@ -49,14 +49,13 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 
 // ---------------------------------------------------------------------------------------- the main game form
 
-/// One form action. Unit and scenario IDs survive callbacks without retaining
-/// pointers into either arena.
+/// One form action retains a posted dialog independently of its UI queue.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
     pub mPicked: Option<ee_sim::ids::UnitId>,
-    pub mMessage: Option<ee_sim::ids::ScenarioMessageId>,
+    pub mMessage: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
     pub mUnit: Option<ee_sim::ids::UnitId>,
     pub mCaster: Option<ee_sim::ids::UnitId>,

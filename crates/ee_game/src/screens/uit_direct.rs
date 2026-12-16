@@ -315,12 +315,7 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
 
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    rec.o
-        .mMessage
-        .and_then(|id| {
-            ee_sim::scenario::store::with_message(rec.owner.or(rec.scope.owner)?, id, |m| m.mFields.mDuration as i64)
-        })
-        .unwrap_or(0)
+    rec.o.mMessage.as_ref().map_or(0, |m| i64::from(m.mFields.mDuration))
 }
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;

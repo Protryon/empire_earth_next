@@ -6,7 +6,6 @@ use core::ptr::{addr_of, null_mut};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_render::ge::smallobj::ee_ge_win_size;
-use ee_sim::scenario::elements::ee_scenario_message_clone;
 
 use crate::app::camera::{EeAppCameraMove, EE_APP_CAMERA_NO_UNIT};
 use crate::gamecpp::app_direct;
@@ -63,26 +62,9 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
     }
 }
 
-enum ScCmd<'a> {
-    WinSize(usize, bool),
-    #[cfg(not(test))]
-    PostDialog(&'a dyn ee_sim::world::game_hooks::GameWorld, &'a ee_sim::scenario::elements::EESMDialogMessage),
-}
-
-fn exec_sc(cmd: ScCmd<'_>) -> i64 {
-    // SAFETY: the game owns the live window during the size query
-    unsafe {
-        match cmd {
-            ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
-            #[cfg(not(test))]
-            ScCmd::PostDialog(owner, msg) => {
-                crate::screens::ui_objects::ui_post_with(0x422, || {
-                    core::ptr::without_provenance_mut(ee_scenario_message_clone(owner, msg) as usize)
-                });
-                0
-            }
-        }
-    }
+fn window_size(win: usize, height: bool) -> u32 {
+    // SAFETY: the game owns the live window during the size query.
+    unsafe { ee_ge_win_size(super::cppobj_plain(win), height) }
 }
 
 pub(crate) struct Game;
@@ -175,15 +157,12 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
     }
     fn center_mouse() {
         let win = g::get!(gGameWindow) as usize;
-        let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
-        let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
+        let x = (window_size(win, false) / 2) as f32;
+        let y = (window_size(win, true) / 2) as f32;
         ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
     }
-    fn post_dialog(
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        msg: &ee_sim::scenario::elements::EESMDialogMessage,
-    ) {
-        exec_sc(ScCmd::PostDialog(owner, msg));
+    fn post_dialog(message: ee_sim::scenario::elements::EESMDialogMessage) {
+        crate::screens::ui_objects::post_dialog(message);
     }
     fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
         let u = unit as usize;

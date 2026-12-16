@@ -28,7 +28,7 @@ pub trait Cinematic: ManagerState {
     fn copy_selection(&mut self, index: u32);
     fn letterbox_in(&mut self);
     fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId);
-    fn post_dialog(&mut self, message: &super::elements::EESMDialogMessage);
+    fn post_dialog(&mut self, message: super::elements::EESMDialogMessage);
     fn message_scroll(&mut self, index: usize) -> Option<i32>;
     fn move_dialog(&mut self, index: usize, facing: bool);
 }
@@ -170,7 +170,7 @@ pub(super) fn show_message<H: Cinematic>(h: &mut H, index: usize, voiced: bool) 
     // Stopping an existing voice can change the queue. The UI gets a copy
     // of the message now at this position, never a borrowed queue entry.
     let copy = h.edit_manager(|m| m.messages.items[index].clone_of());
-    h.post_dialog(&copy);
+    h.post_dialog(copy);
     if let Some(speed) = h.message_scroll(index).filter(|s| *s >= 0) {
         h.move_dialog(index, speed == 0)
     }

@@ -129,7 +129,7 @@ pub mod game {
         fn cursor_lock(locked: bool);
         fn mouse_pointer(index: i32);
         fn center_mouse();
-        fn post_dialog(owner: &dyn crate::world::game_hooks::GameWorld, msg: &elements::EESMDialogMessage);
+        fn post_dialog(msg: elements::EESMDialogMessage);
         fn message_move(unit: u64, scroll_speed: i32, facing: bool);
         fn unload_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u32, unit_class: i32);
     }
@@ -385,8 +385,8 @@ pub mod game {
         fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId) {
             ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(effect), false);
         }
-        fn post_dialog(&mut self, message: &elements::EESMDialogMessage) {
-            G::post_dialog(self.scene.owner(), message);
+        fn post_dialog(&mut self, message: elements::EESMDialogMessage) {
+            G::post_dialog(message);
         }
         fn message_scroll(&mut self, index: usize) -> Option<i32> {
             let (unit, speed) = self.dialog_target(index)?;
