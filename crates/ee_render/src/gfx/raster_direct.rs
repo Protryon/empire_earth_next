@@ -17,6 +17,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
+use crate::gfx::ro_media::RoMedia;
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags};
 use crate::model_cache::cache;
 use crate::openformats::model_info::ModelInfo;
@@ -39,6 +40,7 @@ pub(crate) struct RasterTables<'a> {
     pub(crate) animated: &'a mut AnimatedTextures,
     pub(crate) scene: &'a mut SceneState,
     pub(crate) model_store: Option<&'a mut ModelStore>,
+    pub(crate) media: &'a mut RoMedia,
 }
 
 /// `f` on the renderer's tables (the graphics thread's renderer, under the system's lock).
@@ -60,6 +62,7 @@ pub struct TestTables {
     pub(crate) built: BuiltModels,
     pub(crate) animated: AnimatedTextures,
     pub(crate) scene: SceneState,
+    pub(crate) media: RoMedia,
 }
 
 #[cfg(test)]
@@ -72,7 +75,13 @@ impl std::fmt::Debug for TestTables {
 #[cfg(test)]
 impl TestTables {
     pub(crate) fn tables(&mut self) -> RasterTables<'_> {
-        RasterTables { built: &mut self.built, animated: &mut self.animated, scene: &mut self.scene, model_store: None }
+        RasterTables {
+            built: &mut self.built,
+            animated: &mut self.animated,
+            scene: &mut self.scene,
+            model_store: None,
+            media: &mut self.media,
+        }
     }
 }
 

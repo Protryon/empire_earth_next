@@ -532,6 +532,11 @@ impl DrawList {
         }
     }
 
+    /// `f` on the render objects' media (the tables' own: the renderer's live, the log's in the tests).
+    pub(crate) fn media<R>(&self, f: impl FnOnce(&mut crate::gfx::ro_media::RoMedia) -> R) -> R {
+        self.tables(|t| f(t.media))
+    }
+
     /// The list's items handed in order to the renderer's recorders: the 3D scene's draw state, the models' and
     /// textures' (`raster_direct`), the effect batches' ([`BatchRecorder`]) and the raster table's.
     pub fn replay(self, table: &EeGfxRaster) {
