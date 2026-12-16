@@ -1138,234 +1138,29 @@ fn roster(
     Roster { assignments, built, in_production, drops, food_drops, towers, enemy_soldiers }
 }
 
-fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mut NextState) -> View {
-    let me = g.me_ptr;
-    let tree = g.tree();
-    let now = g.world.game_time() as u32;
-    let mut v = View::default();
-    let town = g.town_tile();
-    v.time = now as i32;
-    let (town_x, town_y) = town.unwrap_or((-1, -1));
-    v.town_x = town_x;
-    v.town_y = town_y;
-    v.claim_range = next_value::CLAIM_RANGE;
-    let (
-        current,
-        epochs,
-        Roster { assignments, built, in_production, drops, food_drops, towers, enemy_soldiers },
-        Drops { regular: ready, food: ready_food },
-        centers,
-    ) = owner.inspect(|world| {
-        scan(world, g.world, g.me, s, now as i32);
-        s.update_threats(now as i32);
-        update_home(world, me, town, s);
-        let store = world.tech();
-        let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
-        let own = roster(world, g.world, g.me, town, s, &mut v);
-        let (drops, centers) = resources_in(world, g.me, me);
-        (current, store.epoch_count(), own, drops, centers)
-    });
-    trace_incidents(&g.session, me, g.id(), now as i32);
-    let epoch_end = g.world.game_options().get().mEpochEnd;
-    v.player = g.id() as i32;
-    v.epoch = current;
-    v.epoch_start = s.epoch_start as i32;
-    v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
-    v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
-    let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
-    for i in 0..5 {
-        v.stock[i] = caps[RESOURCE_FOOD as usize + i];
-        v.income[i] = s.income_last(i);
-        v.income_total[i] = s.income_total[i];
-    }
-    v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
-    v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
+use crate::ai::units_bind::tech_ops::Price;
 
-    // the resource centres
-    let limit = g.mining_limit();
-    use crate::ai::units_bind::tech_ops::Price;
-    use std::ops::ControlFlow::{Break, Continue};
-    // The placement query for an empty centre can capture a tile search.
-    // Resume that same centre before inspecting any later hull or price.
-    let mut fallback: Option<[i32; 2]> = None;
-    let prices = loop {
-        let step = owner.inspect(|world| {
-            while let Some(center) = centers.get(v.sites.len()) {
-                let k = v.sites.len();
-                let units: Vec<UnitView<'_>> =
-                    center.units.iter().filter_map(|&h| UnitView::from_world_handle(world, h)).collect();
-                let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
-                site.id = if let Some(u) = units.first() {
-                    u.id() as i32
-                } else if let Some(u) = UnitView::from_world_handle(world, center.main) {
-                    -(u.id() as i32)
-                } else {
-                    -(k as i32) - 1
-                };
-                let mut counts = [0 as i32; 5];
-                for u in &units {
-                    let r = u.resource_type() as i32 - RESOURCE_FOOD;
-                    if resource_left(world, u) && (0..5).contains(&r) {
-                        counts[r as usize] += 1;
-                        if s.is_home(u.id() as i32) {
-                            site.home = 1;
-                        }
-                    }
-                }
-                site.holds = counts;
-                for r in 0..5 {
-                    if counts[r] > 0 && (site.resource < 0 || counts[r] > counts[site.resource as usize]) {
-                        site.resource = r as i32;
-                    }
-                }
-                site.claimed = i32::from(center.active);
-                if site.resource >= 0 {
-                    for u in &units {
-                        if !resource_left(world, u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
-                            continue;
-                        }
-                        if site.units == 0 {
-                            (site.x, site.y) = xy(u);
-                            site.patch = (u.class_in(world).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
-                            (site.blocked, site.cause) = site_blocked(world, g, s, u);
-                        }
-                        site.units += 1;
-                        site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
-                        site.workers += assignments.count(u.handle());
-                    }
-                    site.capacity = site.units.wrapping_mul(limit);
-                    if site.patch != 0 && site.capacity > PATCH_PLACES {
-                        site.capacity = PATCH_PLACES;
-                    }
-                    site.room = (site.capacity - site.workers).max(0);
-                } else {
-                    let Some(t) = fallback.take() else { return Continue(k) };
-                    site.x = t[0];
-                    site.y = t[1];
-                }
-                if site.x >= 0 && site.y >= 0 {
-                    if let Some(map) = g.world.map() {
-                        site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as i32;
-                    }
-                }
-                for u in &units {
-                    let r = u.resource_type() as i32 - RESOURCE_FOOD;
-                    if !resource_left(world, u) || !(0..5).contains(&r) {
-                        continue;
-                    }
-                    let r = r as usize;
-                    let (ux, uy) = xy(u);
-                    if site.ready[r] == 0 && drop_in(if r == 0 { &ready_food } else { &ready }, ux, uy, DROP_SLACK) {
-                        site.ready[r] = 1;
-                    }
-                    let list = if r == 0 { &food_drops } else { &drops };
-                    for d in list {
-                        if site.drop[r] != 0 {
-                            break;
-                        }
-                        let reach = DROP_REACH + DROP_SLACK + d.reach;
-                        if d2(ux, uy, d.x, d.y) <= (reach as i64) * (reach as i64) {
-                            site.drop[r] = 1;
-                        }
-                    }
-                }
-                site.distance = if town.is_some() { isqrt(d2(site.x, site.y, town_x, town_y)) } else { 0 };
-                let list = if site.resource == 0 { &food_drops } else { &drops };
-                for d in list {
-                    if site.has_drop != 0 {
-                        break;
-                    }
-                    let reach = DROP_REACH + d.reach;
-                    site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
-                }
-                for t in &towers {
-                    if site.has_tower != 0 {
-                        break;
-                    }
-                    site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
-                }
-                for e in &enemy_soldiers {
-                    if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
-                        site.danger = site.danger.wrapping_add(e.strength);
-                    }
-                }
-                if g.in_danger(site.x, site.y) {
-                    site.danger += 1;
-                }
-                v.site_units.push(units.iter().filter(|u| resource_left(world, u)).map(|u| u.id() as i32).collect());
-                v.sites.push(site);
-            }
+/// Only owned roster facts survive a placement query or a TCST callback.
+/// Resolve live unit and technology handles afresh in each World edit.
+struct ViewInputs {
+    town: Option<(i32, i32)>,
+    tree: Option<crate::ids::TechTreeId>,
+    epochs: i32,
+    roster: Roster,
+    ready: Drops,
+    centers: Vec<crate::ai::next_resources::Center>,
+}
 
-            // Resolve the epoch and producer prices at the end of the last
-            // uninterrupted site scan. TCST output follows outside this borrow.
-            Break(tree.as_ref().map(|tr| {
-                let player = world.player_by_handle(me.0).expect("registered computer player");
-                let store = world.tech();
-                let tree = store.tree_fields(*tr);
-                let next = current + 1;
-                let count = tree.epochs().len() as i64;
-                let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
-                    let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
-                        tree.epoch(i64::from(next) + 1)
-                    } else {
-                        None
-                    };
-                    (tree.epoch(i64::from(next)), second)
-                } else {
-                    (None, None)
-                };
-                let price = |id| {
-                    let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
-                    let node = store.tree_get(*tr, tech)?;
-                    Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
-                };
-                let missing = first.map(|id| {
-                    let f = store.fields(id);
-                    ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
-                });
-                let first = first.and_then(price);
-                let second = second.and_then(price);
-                let mut candidates = Vec::new();
-                for (id, class) in world.classes() {
-                    let c = id.index() as i32;
-                    let class = ClassView::from_class(class);
-                    let Some(node) = store.tree_get(*tr, class.technology() as i32) else { continue };
-                    let Some(data) = store.node_data(node) else {
-                        continue;
-                    };
-                    if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
-                        continue;
-                    }
-                    let cf = &class.unit_class().fields;
-                    let producers = data.unit_classes();
-                    let cost = ClassCost {
-                        unit_type: c,
-                        building: is_building(&class) as i32,
-                        military: crate::ai::military::military_class(
-                            class.category(),
-                            class.unit_type(),
-                            cf.mMaxVelocity,
-                            cf.mIsProjectile,
-                        ) as i32,
-                        producer: producers.first().map_or(-1, |&p| p as i32),
-                        producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
-                        in_production: in_production.get(&c).copied().unwrap_or(0),
-                        counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
-                        ..Default::default()
-                    };
-                    if store.is_available(node) && !store.is_obsolete(node) {
-                        candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
-                    }
-                }
-                (first, second, missing, candidates)
-            }))
-        });
-        match step {
-            Continue(index) => fallback = Some(next_host::rc_center(owner, me, index)),
-            Break(prices) => break prices,
-        }
-    };
-    if let Some((first, second, missing, candidates)) = prices {
+struct ViewPrices {
+    first: Option<Price>,
+    second: Option<Price>,
+    missing: Option<i32>,
+    candidates: Vec<(Price, ClassCost)>,
+}
+
+impl ViewPrices {
+    fn record(self, v: &mut View) {
+        let Self { first, second, missing, candidates } = self;
         if let Some(p) = first {
             v.next_epoch_cost = p.paid();
         }
@@ -1380,11 +1175,207 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
             v.costs.push(cost);
         }
     }
+}
 
-    // §8.35: the game near the town, the hunters, and the forest edge the wood gatherers go to
-    v.wood_x = -1;
-    v.wood_y = -1;
-    owner.inspect(|world| {
+impl ViewInputs {
+    /// Return the unresolved centre index without visiting any later site.
+    fn sites_in(
+        &self,
+        world: &crate::World,
+        g: &G<'_>,
+        s: &NextState,
+        v: &mut View,
+        limit: i32,
+        mut fallback: Option<[i32; 2]>,
+    ) -> Option<usize> {
+        let town = self.town;
+        let (town_x, town_y) = (v.town_x, v.town_y);
+        let Roster { assignments, drops, food_drops, towers, enemy_soldiers, .. } = &self.roster;
+        let Drops { regular: ready, food: ready_food } = &self.ready;
+        let centers = &self.centers;
+        while let Some(center) = centers.get(v.sites.len()) {
+            let k = v.sites.len();
+            let units: Vec<UnitView<'_>> =
+                center.units.iter().filter_map(|&h| UnitView::from_world_handle(world, h)).collect();
+            let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
+            site.id = if let Some(u) = units.first() {
+                u.id() as i32
+            } else if let Some(u) = UnitView::from_world_handle(world, center.main) {
+                -(u.id() as i32)
+            } else {
+                -(k as i32) - 1
+            };
+            let mut counts = [0 as i32; 5];
+            for u in &units {
+                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                if resource_left(world, u) && (0..5).contains(&r) {
+                    counts[r as usize] += 1;
+                    if s.is_home(u.id() as i32) {
+                        site.home = 1;
+                    }
+                }
+            }
+            site.holds = counts;
+            for r in 0..5 {
+                if counts[r] > 0 && (site.resource < 0 || counts[r] > counts[site.resource as usize]) {
+                    site.resource = r as i32;
+                }
+            }
+            site.claimed = i32::from(center.active);
+            if site.resource >= 0 {
+                for u in &units {
+                    if !resource_left(world, u) || u.resource_type() as i32 != RESOURCE_FOOD + site.resource {
+                        continue;
+                    }
+                    if site.units == 0 {
+                        (site.x, site.y) = xy(u);
+                        site.patch = (u.class_in(world).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH)) as i32;
+                        (site.blocked, site.cause) = site_blocked(world, g, s, u);
+                    }
+                    site.units += 1;
+                    site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
+                    site.workers += assignments.count(u.handle());
+                }
+                site.capacity = site.units.wrapping_mul(limit);
+                if site.patch != 0 && site.capacity > PATCH_PLACES {
+                    site.capacity = PATCH_PLACES;
+                }
+                site.room = (site.capacity - site.workers).max(0);
+            } else {
+                let Some(t) = fallback.take() else { return Some(k) };
+                site.x = t[0];
+                site.y = t[1];
+            }
+            if site.x >= 0 && site.y >= 0 {
+                if let Some(map) = g.world.map() {
+                    site.explored = map.tile(site.x as i64, site.y as i64).is_some_and(|t| g.visible(&t)) as i32;
+                }
+            }
+            for u in &units {
+                let r = u.resource_type() as i32 - RESOURCE_FOOD;
+                if !resource_left(world, u) || !(0..5).contains(&r) {
+                    continue;
+                }
+                let r = r as usize;
+                let (ux, uy) = xy(u);
+                if site.ready[r] == 0 && drop_in(if r == 0 { ready_food } else { ready }, ux, uy, DROP_SLACK) {
+                    site.ready[r] = 1;
+                }
+                let list = if r == 0 { food_drops } else { drops };
+                for d in list {
+                    if site.drop[r] != 0 {
+                        break;
+                    }
+                    let reach = DROP_REACH + DROP_SLACK + d.reach;
+                    if d2(ux, uy, d.x, d.y) <= (reach as i64) * (reach as i64) {
+                        site.drop[r] = 1;
+                    }
+                }
+            }
+            site.distance = if town.is_some() { isqrt(d2(site.x, site.y, town_x, town_y)) } else { 0 };
+            let list = if site.resource == 0 { food_drops } else { drops };
+            for d in list {
+                if site.has_drop != 0 {
+                    break;
+                }
+                let reach = DROP_REACH + d.reach;
+                site.has_drop = (d2(site.x, site.y, d.x, d.y) <= (reach as i64) * (reach as i64)) as i32;
+            }
+            for t in towers {
+                if site.has_tower != 0 {
+                    break;
+                }
+                site.has_tower = (d2(site.x, site.y, t.x, t.y) <= (TOWER_RANGE * TOWER_RANGE) as i64) as i32;
+            }
+            for e in enemy_soldiers {
+                if d2(site.x, site.y, e.x, e.y) <= (SITE_DANGER_RANGE * SITE_DANGER_RANGE) as i64 {
+                    site.danger = site.danger.wrapping_add(e.strength);
+                }
+            }
+            if g.in_danger(site.x, site.y) {
+                site.danger += 1;
+            }
+            v.site_units.push(units.iter().filter(|u| resource_left(world, u)).map(|u| u.id() as i32).collect());
+            v.sites.push(site);
+        }
+
+        None
+    }
+
+    /// Resolve all producer and epoch prices after the final uninterrupted
+    /// site scan. The caller emits TCST records outside this borrow.
+    fn prices_in(&self, world: &crate::World, me: CpHandle, current: i32, epoch_end: i32) -> Option<ViewPrices> {
+        let tr = self.tree?;
+        let epochs = self.epochs;
+        let Roster { built, in_production, .. } = &self.roster;
+        let player = world.player_by_handle(me.0).expect("registered computer player");
+        let store = world.tech();
+        let tree = store.tree_fields(tr);
+        let next = current + 1;
+        let count = tree.epochs().len() as i64;
+        let (first, second) = if next < epochs && i64::from(next) < count && current < epoch_end {
+            let second = if next + 1 < epochs && i64::from(next + 1) < count && next < epoch_end {
+                tree.epoch(i64::from(next) + 1)
+            } else {
+                None
+            };
+            (tree.epoch(i64::from(next)), second)
+        } else {
+            (None, None)
+        };
+        let price = |id| {
+            let tech = store.node_data(id).map_or(-1, |d| d.fields.mID as i32);
+            let node = store.tree_get(tr, tech)?;
+            Some(Price::prepare(world, player, node, TYPE_TOWN_CENTER as i32))
+        };
+        let missing = first.map(|id| {
+            let f = store.fields(id);
+            ((i64::from(f.mRequiredSOL) - i64::from(f.mCurrentSOL)) as i32).max(0)
+        });
+        let first = first.and_then(price);
+        let second = second.and_then(price);
+        let mut candidates = Vec::new();
+        for (id, class) in world.classes() {
+            let c = id.index() as i32;
+            let class = ClassView::from_class(class);
+            let Some(node) = store.tree_get(tr, class.technology() as i32) else { continue };
+            let Some(data) = store.node_data(node) else {
+                continue;
+            };
+            if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
+                continue;
+            }
+            let cf = &class.unit_class().fields;
+            let producers = data.unit_classes();
+            let cost = ClassCost {
+                unit_type: c,
+                building: is_building(&class) as i32,
+                military: crate::ai::military::military_class(
+                    class.category(),
+                    class.unit_type(),
+                    cf.mMaxVelocity,
+                    cf.mIsProjectile,
+                ) as i32,
+                producer: producers.first().map_or(-1, |&p| p as i32),
+                producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
+                in_production: in_production.get(&c).copied().unwrap_or(0),
+                counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
+                ..Default::default()
+            };
+            if store.is_available(node) && !store.is_obsolete(node) {
+                candidates.push((Price::prepare(world, player, node, cost.unit_type), cost));
+            }
+        }
+
+        Some(ViewPrices { first, second, missing, candidates })
+    }
+
+    fn finish_in(&self, world: &crate::World, g: &G<'_>, s: &mut NextState, v: &mut View) {
+        let town = self.town;
+        let (town_x, town_y) = (v.town_x, v.town_y);
+        // §8.35: the game near the town, the hunters, and the forest edge the wood gatherers go to
+        v.wood_x = -1;
+        v.wood_y = -1;
         if let (Some(_), Some(gaia)) = (town, g.world.player(0)) {
             let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
             for a in gaia.units_in(world) {
@@ -1415,7 +1406,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 if t.tile_in(world).is_some() {
                     (v.wood_x, v.wood_y) = xy(&t);
                     v.wood_distance = isqrt(d2(v.wood_x, v.wood_y, town_x, town_y));
-                    for d in &drops {
+                    for d in &self.roster.drops {
                         if v.wood_drop != 0 {
                             break;
                         }
@@ -1428,12 +1419,101 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
 
         v.events =
             s.events.iter().map(|e| ViewEvent { kind: e.kind, unit_type: e.unit_type, count: e.count }).collect();
-        army_view(world, g.me, s, &mut v);
-    });
+        army_view(world, g.me, s, v);
+    }
+}
+
+/// The next-state handle is resolved again after every callback. In a
+/// quiet tick the epoch, zones and roster share the first World edit.
+fn build_view(g: &G<'_>, session: &Session, time: u32) -> (&'static str, View) {
+    let owner = g.world_owner();
+    let me = g.me_ptr;
+    let mut begin = true;
+    let mut v = View::default();
+    let (saved, inputs) = loop {
+        let next = owner.update(|world| {
+            let (_, state) = LiveNext::for_player(world, me);
+            state.apply(|s| {
+                if std::mem::take(&mut begin) {
+                    let zones = me.begin_strategy(world, s, time, g.world.game_time() as u32);
+                    if let Some(flight) = reflex::flight_in(world, g, zones) {
+                        return Err(flight);
+                    }
+                }
+                let saved = scope(session, "next");
+                let tree = g.tree();
+                let now = g.world.game_time() as u32;
+                let town = g.town_tile();
+                v.time = now as i32;
+                (v.town_x, v.town_y) = town.unwrap_or((-1, -1));
+                v.claim_range = next_value::CLAIM_RANGE;
+                scan(world, g.world, g.me, s, now as i32);
+                s.update_threats(now as i32);
+                update_home(world, me, town, s);
+                let store = world.tech();
+                let current = tree.and_then(|id| store.tree(id)).map_or(0, |t| t.mCurrentEpoch as i32);
+                let own = roster(world, g.world, g.me, town, s, &mut v);
+                let (drops, centers) = resources_in(world, g.me, me);
+                v.epoch_start = s.epoch_start as i32;
+                v.income = std::array::from_fn(|i| s.income_last(i));
+                v.income_total = s.income_total;
+                v.epoch = current;
+                Ok((saved, ViewInputs { town, tree, epochs: store.epoch_count(), roster: own, ready: drops, centers }))
+            })
+        });
+        match next {
+            Ok(facts) => break facts,
+            Err(flight) => flight.issue(g),
+        }
+    };
+    let now = v.time as u32;
+    let epochs = inputs.epochs;
+    trace_incidents(&g.session, me, g.id(), now as i32);
+    let epoch_end = g.world.game_options().get().mEpochEnd;
+    v.player = g.id() as i32;
+    v.last_epoch = if epoch_end < epochs - 1 { epoch_end } else { epochs - 1 };
+    v.advancing = (i64::from(crate::cp::player_game::pending_epoch_in(owner, me.0)) != TECH_NONE) as i32;
+    let caps: [i32; 7] = g.me.player().saved.mResourceCaps;
+    v.stock.copy_from_slice(&caps[RESOURCE_FOOD as usize..RESOURCE_FOOD as usize + 5]);
+    v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
+    v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
+
+    // the resource centres
+    let limit = g.mining_limit();
+    use std::ops::ControlFlow::{Break, Continue};
+    // The placement query for an empty centre can capture a tile search.
+    // Resume that same centre before inspecting any later hull or price.
+    let mut fallback: Option<[i32; 2]> = None;
+    let mut priced = false;
+    loop {
+        let step = owner.update(|world| {
+            let (_, state) = LiveNext::for_player(world, me);
+            state.apply(|s| {
+                if !priced {
+                    if let Some(index) = inputs.sites_in(world, g, s, &mut v, limit, fallback.take()) {
+                        return Continue(index);
+                    }
+                    if let Some(prices) = inputs.prices_in(world, me, v.epoch, epoch_end) {
+                        return Break(Some(prices));
+                    }
+                }
+                inputs.finish_in(world, g, s, &mut v);
+                Break(None)
+            })
+        });
+        match step {
+            Continue(index) => fallback = Some(next_host::rc_center(owner, me, index)),
+            Break(None) => break,
+            Break(Some(prices)) => {
+                prices.record(&mut v);
+                priced = true;
+            }
+        }
+    }
     if trace_on(&g.session) && now % 60000 < 1000 && experiment(&g.session, g.id(), c"sitetrace") {
         trace_sites(g, &v);
     }
-    v
+    (saved, v)
 }
 
 /// TEST ONLY (EE_AI_EXP sitetrace): one line a minute for each site the gatherers would pass over but for being out
@@ -2142,13 +2222,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
     let (saved, id, view) = {
         let Some(g) = G::new(scripts.owner, scripts.world, me) else { return };
         let id = g.id();
-        with_next_mut(scripts.owner, me, |s| s.note_epoch(g.me.epoch_for(g.world_owner()).unwrap_or(0), time));
-        let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
-        if can_gather {
-            reflex::flee_raids(&g);
-        }
-        let saved = scope(session, "next");
-        let view = with_next_mut(scripts.owner, me, |s| build_view(scripts.owner, &g, s));
+        let (saved, view) = build_view(&g, session, time);
         (saved, id, view)
     };
     if trace_on(session) {
