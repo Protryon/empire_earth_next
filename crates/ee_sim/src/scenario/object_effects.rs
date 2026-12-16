@@ -22,7 +22,7 @@ pub(super) fn evaluate<G: super::entry::ScenarioGame>(
     scene: super::world_views::ScenarioContext<'_>,
     id: crate::ids::ScenarioElementId,
 ) -> bool {
-    super::entry::ee_scenario_en_object_evaluate::<G>(scene, super::entry::elem_ptr(id), false)
+    super::entry::evaluate_object::<G>(scene, id, false)
 }
 
 #[cfg(not(test))]

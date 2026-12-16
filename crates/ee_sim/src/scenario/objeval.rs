@@ -54,8 +54,13 @@ fn players<H: ObjectHost>(h: &mut H, pick: fn(&EeScenarioObjectFields) -> u32) -
 
 /// `EESMObject::Evaluate(include_dead)`: whether a unit passes.
 pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
-    // the parent, the nearness target and the area as the original resolved them on entry
-    let f = h.fields();
+    let fields = h.fields();
+    evaluate_from(h, include_dead, fields)
+}
+
+/// Only the parent, nearness target, area and initial flags come from
+/// this snapshot. Filters still read live fields after nested evaluations.
+pub(super) fn evaluate_from<H: ObjectHost>(h: &mut H, include_dead: bool, f: EeScenarioObjectFields) -> bool {
     let (parent, target, area) = (f.mParent as i32, f.mNearObject as i32, f.mArea as i32);
     let include = include_dead || EE_SCENARIO_DEAD_STATES.contains(&f.mState);
     let mut rebuilt = false;

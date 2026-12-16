@@ -56,9 +56,6 @@ impl sm_capture::CaptureFiles for Files {
 }
 
 impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.scene.owner()
-    }
     fn commit(&mut self, record: crate::app::capture_record::Record) {
         if let Some(owner) = self.scene.recording {
             owner.commit(record.tag, &record.data);
@@ -66,7 +63,7 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     }
 
     type Files = Files;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
         (self.scene.owner(), &mut self.files)
     }
 
@@ -127,23 +124,15 @@ pub(crate) fn ee_scenario_cap_trigger<G: ScenarioGame>(
     sm_capture::trigger(&mut Game::<G>::new(scene), trigger.to_raw(), before, time, seed);
 }
 
-/// SMOB's state before (`object` an `EESMObject*`).
-pub(crate) fn ee_scenario_cap_object_begin<G: ScenarioGame>(
-    scene: ScenarioContext<'_>,
-    object: *const c_void,
-) -> EeScenarioCapObjectBefore {
-    sm_capture::object_begin(&mut Game::<G>::new(scene), h(object))
-}
-
 /// SMOB.
 pub(crate) fn ee_scenario_cap_object_end<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    object: *const c_void,
+    object: crate::ids::ScenarioElementId,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    sm_capture::object_end(&mut Game::<G>::new(scene), h(object), include_dead, result, before);
+    sm_capture::object_end(&mut Game::<G>::new(scene), object, include_dead, result, before);
 }
 
 /// SMCP. The caller owns the optional list throughout capture.

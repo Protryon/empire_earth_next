@@ -21,7 +21,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
     op: ScenarioRead,
 ) -> i64 {
     use crate::scenario::entry::current_element;
-    use crate::scenario::entry::{area_contains_tile, ee_scenario_en_object_evaluate};
+    use crate::scenario::entry::{area_contains_tile, evaluate_object};
     use crate::scenario::host::*;
 
     match op {
@@ -59,8 +59,8 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::ObjectPick(a) => pick_object_type::<G>(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
             let object = current_element(scene, ScenarioElementKind::Objects, a as u32 as usize)
-                .map_or(std::ptr::null_mut(), super::entry::elem_ptr);
-            i64::from(ee_scenario_en_object_evaluate::<G>(scene, object, b != 0))
+                .expect("live scenario element id");
+            i64::from(evaluate_object::<G>(scene, object, b != 0))
         }
         ScenarioRead::UnitAttribute(a, b, c) => scene
             .saved_unit(a, |world, unit| i64::from(super::unit_views::read_attribute(world, unit, b as u32, c != 0))),
