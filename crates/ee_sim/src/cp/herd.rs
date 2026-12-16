@@ -279,10 +279,22 @@ pub struct EeHerdUnit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitState<T = ()> {
+pub(super) enum ExitState {
     Outside,
     HeadingOut,
-    NeedsGoal(T),
+    NeedsGoal,
+}
+
+/// The original list is stable, but each goal may move later members.
+pub struct ExitWalk<'a> {
+    pub(super) members: std::iter::Rev<std::slice::Iter<'a, u32>>,
+    pub(super) all_outside: bool,
+}
+
+impl<'a> ExitWalk<'a> {
+    pub(super) fn new(members: &'a [u32]) -> Self {
+        Self { members: members.iter().rev(), all_outside: true }
+    }
 }
 
 /// An edge sample is expanded by ten tiles without clamping. Pick the
@@ -340,7 +352,7 @@ const CONTINENT_WATER: i64 = 2;
 /// `kHeightEpsilon`.
 const HEIGHT_EPSILON: f32 = 0.01;
 /// a unit off the map (`GetTileX()`).
-const OFF_MAP: i32 = -10000;
+pub(super) const OFF_MAP: i32 = -10000;
 
 /// Visit in reverse order. A zero distance resets the best comparison,
 /// and ties replace the previous choice.
@@ -408,8 +420,7 @@ pub trait HerdHost {
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
-    fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>>;
-    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint;
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool;
@@ -1422,24 +1433,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let mut off_map: usize = 0;
-        for i in (0..self.unit_count()).rev() {
-            let u = self.unit_at(i);
-            match self.h.exit_state(u) {
-                ExitState::Outside => off_map += 1,
-                ExitState::HeadingOut => {}
-                ExitState::NeedsGoal(edge) => {
-                    let exit = if let Some(point) = edge {
-                        self.h.exit_corner(point)
-                    } else {
-                        EeHerdPoint::new(OFF_MAP, OFF_MAP)
-                    };
-                    let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
-                    self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
-                }
-            }
+        let mut walk = ExitWalk::new(&self.f.mLists.units);
+        while let Some((u, exit)) = self.h.next_exit(&mut walk) {
+            let at = Ge3DPoint { x: exit.mX as f32 + 0.5, y: exit.mY as f32 + 0.5, z: 0.0 };
+            self.h.goal_move(u, at, MoveGoal { forced: true, face: false, heading: 0.0, keep: false });
         }
-        if off_map == self.unit_count() {
+        if walk.all_outside {
             self.f().mState = 0xb;
         }
         1000

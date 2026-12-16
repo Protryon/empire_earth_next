@@ -96,9 +96,6 @@ impl World {
             mBottom: ys.max().unwrap_or(0),
         }
     }
-    fn map_tile(&mut self, _: i32, _: i32) -> bool {
-        !self.off_map
-    }
 }
 impl HerdHost for World {
     fn random_long(&mut self, min: i32, max: i32) -> i32 {
@@ -228,15 +225,13 @@ impl HerdHost for World {
         }
         vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
-    fn exit_state(&mut self, _: u64) -> ExitState<Option<EeHerdPoint>> {
+    fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
-            ExitState::Outside
-        } else {
-            ExitState::NeedsGoal(None)
+            return None;
         }
-    }
-    fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
-        exit_tile(point, |x, y| self.map_tile(x, y))
+        let id = *walk.members.next()?;
+        walk.all_outside = false;
+        Some((self.lookup(id), EeHerdPoint::new(OFF_MAP, OFF_MAP)))
     }
     fn flags(&mut self) -> (bool, bool) {
         (self.loading, false)
