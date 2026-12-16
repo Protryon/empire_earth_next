@@ -261,7 +261,7 @@ pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
 /// corner tiles, less those off the map or under a unit that is no citizen and does not let the gatherer pass,
 /// capped by the player's mining limit (the counts unsigned, as the original's).
 pub fn has_gather_room(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
-    let (r, users) = h.work_target(resource);
+    let (r, users) = h.resource_site(resource);
     if r.unit_type == UNIT_TYPE_FARM {
         return users < 1;
     }

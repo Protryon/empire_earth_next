@@ -1714,6 +1714,10 @@ impl BuildHost for OpHost<'_> {
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         self.op(GoalOp::OtherGoalQueued, unit, goal) != 0
     }
+    fn resource_site(&mut self, unit: u64) -> (EeUnitsBuildUnit, u32) {
+        use super::goal_obj::GoalMutation;
+        super::build::ResourceSite(unit).commit_for(self.owner)
+    }
     fn work_target(&mut self, goal: u64) -> Option<(u64, EeUnitsBuildUnit, u32)> {
         use super::goal_obj::GoalMutation;
         super::build::NextWork(goal).commit_for(self.owner)
