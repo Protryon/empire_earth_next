@@ -536,67 +536,28 @@ fn a_primary_without_a_window_never_presents() {
     assert!(g.flip(p, 0).present.is_none());
 }
 
-fn present(g: &mut G, primary: SurfaceId, source: SurfaceId) {
-    g.present(&PresentRequest { primary, source, wait: true });
+fn prepare(g: &mut G, primary: SurfaceId, source: SurfaceId) -> Option<PresentFrame> {
+    g.prepare_present(&PresentRequest { primary, source, wait: true })
 }
 
 #[test]
-fn the_first_present_creates_the_swap_chain_and_prefers_bgra() {
+fn a_prepared_present_submits_the_frame_and_describes_the_window() {
     let mut g = gx();
     let (p, frame) = setup_present(&mut g);
     g.blit(frame, &Rect::new(0, 0, 1024, 768), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
     drained(&mut g);
-    present(&mut g, p, frame);
-    let calls = drained(&mut g);
-    assert!(calls.contains(&Call::SwapCreate(p)));
-    assert!(calls.contains(&Call::SwapConfigure(
-        p,
-        wgpu::TextureFormat::Bgra8Unorm,
-        1024,
-        768,
-        wgpu::PresentMode::Fifo
-    )));
-    assert!(calls.contains(&Call::SwapBeginPass(p)));
-    assert!(calls.contains(&Call::SwapPresent(p)));
+    let prepared = prepare(&mut g, p, frame).unwrap();
+    assert_eq!(prepared.client, (1024, 768));
+    assert_eq!(prepared.texture, Some(frame));
+    assert!(prepared.wait);
+    assert_eq!(prepared.frame_limit, 0);
+    assert_eq!(drained(&mut g).last(), Some(&Call::Submit), "the frame's draws go to the GPU before the present");
     assert_eq!(
         g.plat.logs.borrow().iter().filter(|l| l.contains("presenting 1024x768 frames into a 1024x768 window")).count(),
         1
     );
-    // the blit draws into the swap format at the window's size
-    let draw = calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    assert_eq!(draw.format, BlitTarget::Swap(wgpu::TextureFormat::Bgra8Unorm));
-    assert_eq!((draw.width, draw.height), (1024, 768));
-    assert_eq!(draw.source, Some(frame));
-    // a second present neither recreates nor reconfigures, and uses the same format
-    present(&mut g, p, frame);
-    let calls = drained(&mut g);
-    assert!(!calls.iter().any(|c| matches!(c, Call::SwapCreate(_) | Call::SwapConfigure(..) | Call::SwapCaps(_))));
-    assert!(calls.contains(&Call::SwapPresent(p)));
-}
-
-#[test]
-fn a_resized_window_reconfigures_the_swap_chain() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    present(&mut g, p, frame);
-    g.plat.client = (800, 600);
-    drained(&mut g);
-    present(&mut g, p, frame);
-    assert!(g.backend.calls.contains(&Call::SwapConfigure(
-        p,
-        wgpu::TextureFormat::Bgra8Unorm,
-        800,
-        600,
-        wgpu::PresentMode::Fifo
-    )));
-    let draw = g.backend.calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    // scaled to the window: linear filtering
-    assert_eq!(draw.sampler_key, keys_sampler(&g, true));
-}
-
-fn keys_sampler(g: &G, linear: bool) -> u32 {
-    let (min, mag) = if linear { (GXTFN_LINEAR, GXTFG_LINEAR) } else { (GXTFN_POINT, GXTFG_POINT) };
-    g.sampler_key(GXTADDRESS_CLAMP, min, mag, GXTFP_NONE)
+    prepare(&mut g, p, frame).unwrap();
+    assert_eq!(g.plat.logs.borrow().iter().filter(|l| l.contains("presenting")).count(), 1, "logged once a size");
 }
 
 #[test]
@@ -604,77 +565,28 @@ fn a_window_of_no_size_presents_nothing() {
     let mut g = gx();
     let (p, frame) = setup_present(&mut g);
     g.plat.client = (0, 768);
-    present(&mut g, p, frame);
-    assert!(!g.backend.calls.iter().any(|c| matches!(c, Call::SwapCreate(_))));
+    assert!(prepare(&mut g, p, frame).is_none());
 }
 
 #[test]
-fn a_frame_rate_setting_uses_the_last_immediate_or_mailbox_mode_and_the_first_format() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    g.set_frame_limit(-1);
-    present(&mut g, p, frame);
-    let calls = drained(&mut g);
-    // the frame-limit path takes formats[0] as is (no BGRA preference), as the C++ did
-    assert!(calls.contains(&Call::SwapConfigure(
-        p,
-        wgpu::TextureFormat::Rgba8Unorm,
-        1024,
-        768,
-        wgpu::PresentMode::Immediate
-    )));
-}
-
-#[test]
-fn a_failed_acquire_reconfigures_next_time() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    present(&mut g, p, frame);
-    g.backend.acquire_fails = true;
-    drained(&mut g);
-    present(&mut g, p, frame);
-    assert!(g.backend.calls.contains(&Call::SwapAcquire(p)));
-    assert!(!g.backend.calls.contains(&Call::SwapPresent(p)));
-    assert_eq!(g.s(p).swap_width, 0);
-    g.backend.acquire_fails = false;
-    drained(&mut g);
-    present(&mut g, p, frame);
-    assert!(g.backend.calls.iter().any(|c| matches!(c, Call::SwapConfigure(..))));
-}
-
-#[test]
-fn the_frame_limiter_sleeps_to_the_next_frame() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    g.set_frame_limit(10);
-    g.plat.now_us.set(1_000_000);
-    present(&mut g, p, frame);
-    assert!(g.plat.slept_us.borrow().is_empty(), "the first frame only sets the clock");
-    g.plat.now_us.set(1_050_000);
-    present(&mut g, p, frame);
-    assert_eq!(*g.plat.slept_us.borrow(), vec![50_000]);
-    // too far behind: the schedule restarts instead of bursting
-    g.plat.slept_us.borrow_mut().clear();
-    g.plat.now_us.set(9_000_000);
-    present(&mut g, p, frame);
-    assert!(g.plat.slept_us.borrow().is_empty());
-}
-
-#[test]
-fn the_brightness_goes_to_the_present_uniform_only() {
+fn the_brightness_and_frame_limit_go_to_the_presenter() {
     let mut g = gx();
     let (p, frame) = setup_present(&mut g);
     g.set_brightness(2.0);
-    present(&mut g, p, frame);
-    let uniform = g.backend.rings[&(2, 0)].clone();
-    assert_eq!(f32::from_le_bytes(uniform[84..88].try_into().unwrap()), 2.0);
-    assert_eq!(u32::from_le_bytes(uniform[68..72].try_into().unwrap()), 1, "presentation is opaque");
+    g.set_frame_limit(-1);
+    let prepared = prepare(&mut g, p, frame).unwrap();
+    assert_eq!((prepared.gamma, prepared.frame_limit), (2.0, -1));
     // out of range: ignored
     g.set_brightness(9.0);
-    let (p2, frame2) = setup_present(&mut g);
-    present(&mut g, p2, frame2);
-    let uniform = g.backend.rings[&(2, 0)].clone();
-    assert_eq!(f32::from_le_bytes(uniform[84..88].try_into().unwrap()), 1.0);
+    assert_eq!(prepare(&mut g, p, frame).unwrap().gamma, 1.0);
+}
+
+#[test]
+fn the_presenter_counts_go_to_the_stats() {
+    let mut g = gx();
+    g.presented(true);
+    g.presented(false);
+    assert_eq!((g.presents, g.acquire_failures), (1, 1));
 }
 
 #[test]
@@ -702,17 +614,6 @@ fn test_read_frame_reads_back_a_gpu_frame() {
     assert_eq!(g.test_read_frame(s, Some(&mut out), 4), (0, 1, 1));
     assert!(g.s(s).cpu_valid, "a read-back; the GPU copy stays valid");
     assert!(g.s(s).gpu_valid);
-}
-
-#[test]
-fn the_hook_gets_the_presented_frame() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    fn hook(_: PresentedFrame) {}
-    assert!(g.hook_arguments(&PresentRequest { primary: p, source: frame, wait: true }).is_none());
-    g.set_test_present_hook(Some(hook));
-    let (_, presented) = g.hook_arguments(&PresentRequest { primary: p, source: frame, wait: true }).unwrap();
-    assert_eq!(presented, PresentedFrame(frame));
 }
 
 // ---- primary blits
@@ -1250,29 +1151,4 @@ fn render_scale_env_override_is_cached() {
     assert_eq!(g.render_scale(100), 3.0);
     g.plat.env_vars.insert("EE_GX_RENDER_SCALE".into(), "1".into());
     assert_eq!(g.render_scale(100), 3.0, "read once");
-}
-
-#[test]
-fn present_mode_selection_picks_the_last_of_immediate_and_mailbox() {
-    let caps = |modes: Vec<wgpu::PresentMode>| SwapCaps { formats: vec![], present_modes: modes };
-    assert_eq!(select_present_mode(&caps(vec![wgpu::PresentMode::Fifo])), wgpu::PresentMode::Fifo);
-    assert_eq!(
-        select_present_mode(&caps(vec![wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate])),
-        wgpu::PresentMode::Immediate
-    );
-    assert_eq!(
-        select_present_mode(&caps(vec![wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox])),
-        wgpu::PresentMode::Mailbox
-    );
-}
-
-#[test]
-fn swap_format_selection_prefers_bgra_else_the_first() {
-    let caps = |formats: Vec<wgpu::TextureFormat>| SwapCaps { formats, present_modes: vec![] };
-    assert_eq!(
-        select_swap_format(&caps(vec![wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Bgra8Unorm])),
-        wgpu::TextureFormat::Bgra8Unorm
-    );
-    assert_eq!(select_swap_format(&caps(vec![wgpu::TextureFormat::Rgba8Unorm])), wgpu::TextureFormat::Rgba8Unorm);
-    assert_eq!(select_swap_format(&caps(vec![])), wgpu::TextureFormat::Bgra8Unorm);
 }

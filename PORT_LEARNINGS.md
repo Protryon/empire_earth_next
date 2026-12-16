@@ -47875,6 +47875,33 @@ bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources fr
 Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
 in the lane's worktree picks up the lane's edits as cargo reaches each crate.
 
+## The present out of GX; typed calls on a shared trait (r4-gx round 2, 2026-12-16)
+
+When a swap chain is keyed by one pointer and forgotten by another, the old chain leaks silently and the window
+gets a second surface. Here the present used the native window's handle and the release used the `GEWindow`.
+Key both by one typed value: `Presenter::forget` now takes the `NativeWindow` itself.
+
+To type the calls of a trait that another lane also implements (`dx7::api::Gx`: RawGx, the Recorder, r4-dx7's
+ReplayGx), add the typed methods with default bodies that call the old untyped ones. Override them only in your own
+impl, and list the old methods for the owning lane to delete. If the typed id wraps the same number as the old
+handle (GX id + 1), the recorders' golden traces stay byte-identical.
+
+Global state that the golden replays observe (the screens' capture count) can move to its owner through the trait:
+the real impl stores it in the display, and the test recorders keep a `#[cfg(test)]` static. No trace changes.
+
+The census counts any fn with a parameter named `code`, `op`, `kind`, `call` or `which` of integer type as
+"int dispatch". An HRESULT-to-`Result` helper with a `code: i32` parameter tripped the ratchet. Name such
+parameters for what they are (`status`).
+
+A `ScreenRef`-style view over a C++-owned object needs one `unsafe` accessor (`fn screen(&mut self) -> &mut T`)
+rather than a block per call: `&mut self` keeps the borrows one at a time, and the census drops by one block per
+former call site.
+
+render_compare and the fixture sessions need the test-profile exe (`build/game-test`, windowed-software). The
+release exe plays full display size: the window is 1728x1084 instead of 1382x867, the game frames are 1224 rather
+than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
+is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
+
 ## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
 
 The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
