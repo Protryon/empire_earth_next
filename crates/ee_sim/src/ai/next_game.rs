@@ -2499,17 +2499,11 @@ fn micro_script(
 
 // ---------------------------------------------------------------------------------------------------------------
 /// Placement uses the player's publication even during reload.
-pub(crate) fn next_site_threat(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    [x, y]: [i32; 2],
-) -> bool {
-    owner.update(|world| {
-        let (_, state) = LiveNext::for_player(world, me);
-        let player = PlayerView::from_world_handle(world, me.0);
-        let published = crate::world::view::WorldPublication::for_player(player).read();
-        published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
-    })
+pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [i32; 2]) -> bool {
+    let (_, state) = LiveNext::for_player(world, me);
+    let player = PlayerView::from_world_handle(world, me.0);
+    let published = crate::world::view::WorldPublication::for_player(player).read();
+    published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }
 
 pub(super) enum SiteTarget {
