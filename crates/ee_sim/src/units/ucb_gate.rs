@@ -54,8 +54,7 @@ pub trait GateConstruction: GateHost {
     fn created(&mut self, class: u64, unit: u64);
     fn close_head(&mut self, class: u64, unit: u64);
     fn complete_space(&mut self, unit: u64);
-    fn post(&mut self, piece: u64) -> [f32; 3];
-    fn height(&mut self, x: f32, y: f32) -> f32;
+    fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2];
     fn place_post(&mut self, piece: u64, point: [f32; 3]);
     fn set_health(&mut self, piece: u64, health: f32);
     fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
@@ -78,9 +77,7 @@ pub trait GateHost {
     fn all_built_alive(&mut self, units: &[u64]) -> bool;
     fn tile(&mut self, unit: u64) -> [i32; 2];
     fn face(&mut self, unit: u64, facing: WallFacing);
-    fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64>;
     fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32>;
-    fn targetable(&mut self, unit: u64) -> bool;
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
     fn append_part(&mut self, class: u64, unit: u64, corners: i32, out: &mut Vec<[i32; 2]>);
@@ -88,7 +85,7 @@ pub trait GateHost {
     fn waypoint(&mut self, unit: u64) -> [f32; 3];
 
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
-    fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]>;
+    fn nearest_target(&mut self, unit: u64) -> u64;
 }
 
 /// The five pieces linked post 4, post 0, door 3, door 1, gate 2
@@ -134,10 +131,7 @@ fn build_gate<H: GateConstruction + ?Sized>(
         h.rotate(piece, direction, j as i32);
         gate.push(piece);
     }
-    let mut post4 = h.post(gate[4]);
-    let mut post0 = h.post(gate[0]);
-    let z4 = h.height(post4[0], post4[1]);
-    let z0 = h.height(post0[0], post0[1]);
+    let [(mut post4, z4), (mut post0, z0)] = h.posts([gate[4], gate[0]]);
     // `min(a, b)`: the macro's `a < b ? a : b`
     let z = if z4 < z0 { z4 } else { z0 };
     post4[2] = z;
@@ -267,16 +261,19 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option
 /// `FindNearestTargetBuilding(unit)`: the first living targetable land building in rings 1..19 around the unit's
 /// tile.
 pub fn nearest_target_building<H: GateHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> u64 {
-    for ring in 1..0x14 {
-        for tile in h.ring(unit, ring) {
-            for u in h.occupants(tile) {
-                if u != 0 && h.targetable(u) {
-                    return u;
-                }
-            }
-        }
-    }
-    0
+    h.nearest_target(unit)
+}
+
+fn search_rings(find: impl FnMut(i32) -> Option<u64>) -> u64 {
+    (1..0x14).find_map(find).unwrap_or_default()
+}
+
+fn targetable_building(world: &crate::World, unit: u64) -> bool {
+    let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    let Some(class) = view.class_in(world) else { return false };
+    view.hit_points() > 0
+        && super::cls_dispatch::is_land_building(class.category() as usize)
+        && crate::combat::leaves::targetable(&super::uh_body::targetable_input(world, 0, class))
 }
 
 /// `GateGetSurroundingTiles(unit, out, corners, append)`: the footprint tiles of every gate piece not left out,
@@ -383,7 +380,13 @@ pub mod game {
         };
         use crate::units::player::PlayerQuery;
         let space_gates = |phase: tech_cases::GateResearch| {
-            owner.inspect(|w| phase.read(w, player).map(|node| tech_cases::space_gates(w, node, class)))
+            owner.inspect(|world| {
+                let node = phase.read(world, player)?;
+                Some(
+                    tech_cases::space_gates(world, node, class)
+                        .then(|| rec::UnitKey::ComplexOf(gate).resolve(world).map_or(0, |(_, unit)| unit.as_handle())),
+                )
+            })
         };
         let space = space_gates(tech_cases::GateResearch::BeforePlacement).unwrap_or_else(|| {
             crate::units::placement::flush_in(owner);
@@ -391,10 +394,10 @@ pub mod game {
             crate::units::player_roster::remove_killed_units(owner, player);
             space_gates(tech_cases::GateResearch::AfterPlacement).expect("gate research after placement")
         });
-        if space {
+        if let Some(complex) = space {
             crate::units::uu_body::space_energy_wall(
                 &mut crate::units::uu_body::game::Game::for_owner(owner),
-                owner.inspect(|w| rec::UnitKey::ComplexOf(gate).resolve(w).map_or(0, |(_, unit)| unit.as_handle())),
+                complex,
                 true,
             );
         }
@@ -446,11 +449,12 @@ pub mod game {
         fn complete_space(&mut self, unit: u64) {
             cu_body::game::complete_building(self.0, unit, false, true);
         }
-        fn post(&mut self, piece: u64) -> [f32; 3] {
-            unit_geom::position_of_for(self.0, rec::UnitKey::ComplexOf(piece))
-        }
-        fn height(&mut self, x: f32, y: f32) -> f32 {
-            self.0.inspect(|w| rec::MapSource::terrain(0).select(w).expect("terrain map").terrain.mesh_z(x, y))
+        fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2] {
+            self.inspect_world(|world| {
+                let points = pieces.map(|piece| unit_geom::position_of_in(world, rec::UnitKey::ComplexOf(piece)));
+                let map = rec::MapSource::terrain(0).select(world).expect("terrain map");
+                points.map(|p| (p, map.terrain.mesh_z(p[0], p[1])))
+            })
         }
         fn place_post(&mut self, piece: u64, point: [f32; 3]) {
             let complex = self.complex(piece);
@@ -563,16 +567,6 @@ pub mod game {
         fn face(&mut self, unit: u64, facing: WallFacing) {
             crate::units::step::UnitStep::for_owner(self.0, unit, |step| facing.apply(step));
         }
-        fn occupants(&mut self, tile: [i32; 2]) -> Vec<u64> {
-            self.0
-                .inspect(|w| {
-                    rec::MapSource::Active(0)
-                        .select(w)?
-                        .tile(tile[0].into(), tile[1].into())
-                        .map(crate::world::Tile::unit_snapshot)
-                })
-                .unwrap_or_default()
-        }
         fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
             use crate::units::uu::PlacementReader;
             self.inspect_world(|world| {
@@ -587,14 +581,6 @@ pub mod game {
                     c.complex_fields().mIsTinted.then_some(c.complex_fields().mGateDirection)
                 })
             })
-        }
-        fn targetable(&mut self, unit: u64) -> bool {
-            let Some((class, true)) =
-                self.inspect_unit(unit, |w, u| (u.class_in(w).map_or(0, |k| k.handle()), u.hit_points() > 0))
-            else {
-                return false;
-            };
-            crate::units::cls_dispatch::class_is_land_building(class) && uu_ffi::targetable_in(self.0, 0, class)
         }
         fn previous(&mut self, unit: u64) -> u64 {
             self.inspect_unit(unit, |_, u| u.previous_part_handle()).unwrap_or_default()
@@ -622,12 +608,20 @@ pub mod game {
             self.inspect_world(|world| crate::units::ucn_noted::wall_gate_tiles_into(world, x, y, direction, &mut out));
             out
         }
-        fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {
-            let (recording, [x, y]) = self.inspect_world(|w| {
-                let tile = rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-                (w.shared.recording.clone(), tile)
-            });
-            crate::units::uu_ffi::square_ring_tiles(&recording, x, y, radius)
+        fn nearest_target(&mut self, unit: u64) -> u64 {
+            self.inspect_world(|world| {
+                let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                let map = rec::MapSource::Active(0).select(world);
+                search_rings(|radius| {
+                    let tiles = uu_ffi::square_ring_tiles(&world.shared.recording, x, y, radius);
+                    tiles.into_iter().find_map(|[i, j]| {
+                        map?.tile(i.into(), j.into())?
+                            .unit_snapshot()
+                            .into_iter()
+                            .find(|&u| u != 0 && targetable_building(world, u))
+                    })
+                })
+            })
         }
     }
 }

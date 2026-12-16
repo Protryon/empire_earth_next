@@ -53,11 +53,8 @@ impl GateConstruction for Mock {
     fn complete_space(&mut self, _: u64) {
         self.events.push("space")
     }
-    fn post(&mut self, p: u64) -> [f32; 3] {
-        [p as f32, 0., 0.]
-    }
-    fn height(&mut self, x: f32, _: f32) -> f32 {
-        x
+    fn posts(&mut self, pieces: [u64; 2]) -> [([f32; 3], f32); 2] {
+        pieces.map(|piece| ([piece as f32, 0., 0.], piece as f32))
     }
     fn place_post(&mut self, p: u64, at: [f32; 3]) {
         self.posts.push((p, at[2]))
@@ -135,14 +132,8 @@ impl GateHost for Mock {
         };
         self.colors.push((u, d))
     }
-    fn occupants(&mut self, _: [i32; 2]) -> Vec<u64> {
-        self.occupants.clone()
-    }
-    fn highlighted_on(&mut self, tile: [i32; 2]) -> Option<u32> {
-        self.occupants(tile).into_iter().find_map(|u| (u == 8).then_some(3))
-    }
-    fn targetable(&mut self, u: u64) -> bool {
-        u == 8
+    fn highlighted_on(&mut self, _: [i32; 2]) -> Option<u32> {
+        self.occupants.contains(&8).then_some(3)
     }
     fn previous(&mut self, u: u64) -> u64 {
         if u == 3 {
@@ -175,13 +166,11 @@ impl GateHost for Mock {
         self.gate = Some((tile, direction));
         vec![tile]
     }
-    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
-        self.rings.push(radius);
-        if radius == 2 {
-            vec![[3, 4]]
-        } else {
-            Vec::new()
-        }
+    fn nearest_target(&mut self, _: u64) -> u64 {
+        search_rings(|radius| {
+            self.rings.push(radius);
+            self.occupants.iter().copied().find(|&u| radius == 2 && u == 8)
+        })
     }
 }
 
@@ -332,4 +321,22 @@ fn highlighting_follows_the_link_but_turning_updates_the_addressed_piece() {
     let (next, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     assert_eq!(WallFacing::Highlight(3).apply(UnitStep::new(&mut w, handle, false)), None);
     assert!(!w.units().get(next).unwrap().complex.mIsTinted);
+}
+
+#[test]
+fn target_search_uses_the_live_unit_and_class_in_the_supplied_world() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(4);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 2;
+    class.fields.mUnitType = 1;
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(id);
+    unit.unit.mHitPoints = 1;
+    let (key, handle) = world.units_mut().insert(unit, true);
+    assert!(targetable_building(&world, handle));
+    assert!(!targetable_building(&crate::World::new(), handle));
+    world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert!(!targetable_building(&world, handle));
 }
