@@ -463,12 +463,38 @@ fn repair_loaded_player(
     let computer = ee_sim::units::player_kind::is_computer(owner, player)
         .then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
-    let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
-    #[cfg(not(test))]
-    let blink = repair.needs_blink().then(|| crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true));
-    #[cfg(test)]
-    let blink = repair.needs_blink().then_some(0);
-    let result = repair.finish(&mut groups, blink);
+    use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
+    let mut repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    let mut blink = None;
+    let mut result = None;
+    loop {
+        match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                unit,
+                group,
+            ),
+            RepairCallback::AddBuilding(unit) => {
+                if player != 0 {
+                    ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
+                }
+            }
+            RepairCallback::Refresh(town) => ee_sim::cp::town_game::refresh_patrol_group_in(owner, town),
+            RepairCallback::Diagnostic(text) => {
+                ee_base::error::debug_out(text.as_bytes());
+            }
+            RepairCallback::Blink => {
+                #[cfg(not(test))]
+                let status = crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);
+                #[cfg(test)]
+                let status = 0;
+                blink = Some(status);
+            }
+            RepairCallback::Groups => result = Some(repair.repair_groups(&mut groups, blink)),
+            RepairCallback::Done => break,
+        }
+    }
+    let result = result.expect("group repair precedes manager repair");
     if let Some(ctx) = computer {
         ee_sim::cp::player_game::repair_managers_in(owner, ctx, version, result, pending);
     }
