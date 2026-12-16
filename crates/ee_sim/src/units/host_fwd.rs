@@ -25,13 +25,6 @@ pub(crate) fn class_fields_in(
     crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
 }
 
-/// Resolve an active-map tile before copying the unit list for a callback.
-pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::world::Tile> {
-    let map = crate::units::rec::MapSource::Active(0).select(world)?;
-    let index = map.array_index_of_handle(tile)?;
-    map.tile_by_array_index(index as usize)
-}
-
 /// Resolve the tool style against the same session as the unit's technology tree.
 pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
     let epoch = crate::world::UnitView::from_world_handle(world, unit)

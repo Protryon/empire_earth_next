@@ -27,6 +27,7 @@ fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
     h.leveled = Some(2.5);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0);
     assert_eq!(made, 80);
+    assert_eq!(h.ground_calls, [(1, [3.5, 4.5, 2.])]);
     assert_eq!(h.pitch_maps, [9]);
     assert!(h.roll_maps.is_empty());
     assert_eq!(h.levels, [2.25]);
@@ -474,4 +475,16 @@ fn farm_plan_reads_the_requested_slot_and_signed_plot_position() {
     let p = FarmPlot::read(&world, (unit, 0), 42).unwrap();
     assert_eq!((p.kind, p.class, p.center, p.size, p.owner, p.technology), (42, handle, [-3, 7], 5, 0, 98));
     assert!(FarmPlot::read(&world, (unit, 0), 43).is_none());
+}
+
+#[test]
+fn tile_creation_projects_only_units_that_need_a_transform() {
+    let mut simple = Mock::default().allocating(79);
+    base_create_unit(&mut simple, 1, 2, 3, 2, false, 0);
+    assert!(simple.projections.is_empty());
+    let mut path = Mock::default().allocating(80).unit_type(UNIT_TYPE_PATH_POINT);
+    path.projected = Some([2.5, 3.5, 6.25]);
+    base_create_unit(&mut path, 1, 2, 3, 2, false, 0);
+    assert_eq!(path.projections, [[2.5, 3.5, 0.]]);
+    assert_eq!(path.levels, [6.25]);
 }
