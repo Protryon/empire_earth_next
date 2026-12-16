@@ -173,6 +173,26 @@ fn garrison_and_kill_cargo_count_the_dead() {
 }
 
 #[test]
+fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (first, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (second, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(first).unwrap().rts.mPlayer = Some(slot);
+    world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
+    let start = CargoLoss::Passengers { killed: None };
+    assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(passenger));
+    world.units_mut().get_mut(key).unwrap().complex.mCargo[0] = Some(second);
+    let resume = CargoLoss::Passengers { killed: Some(passenger) };
+    assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(replacement));
+    assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
+    assert_eq!(CargoLoss::Garrison(passenger).advance(UnitStep::for_tick(&mut world, unit)), None);
+    assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
+}
+
+#[test]
 fn release_and_replace_cargo() {
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
         Trace::Read(Query::Cargo(0)),
