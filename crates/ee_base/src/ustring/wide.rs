@@ -1,4 +1,4 @@
-//! `UWideString`'s storage and members (LLE lane round 4): the record the class holds by value (`EeUWideString`:
+//! `UWideString`'s storage and members (LLE lane round 4): the record the class holds by value (`WideRecord`:
 //! the buffer, its byte length, its character length and its capacity, the original's four members in their
 //! order) and every member's work on it, on UTF-8 multibyte operations (`plat_core::utf8`, decision D6).
 //!
@@ -7,7 +7,6 @@
 //! default-sized blocks, `operator+=` tests against the free space plus 2, `GetIndexedSubstring` truncates its
 //! result without measuring it again (its lengths are the whole tail's), `Import` measures the input's characters.
 
-use std::borrow::Cow;
 use std::ffi::{c_char, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,10 +14,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::plat_core::utf8;
 use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded};
 
-/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
-/// opaque to C++.
+
+/// A [`crate::ustring::UWideString`]'s storage.
 #[derive(Debug)]
-pub struct EeUWideString {
+pub(crate) struct WideRecord {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
     pub(super) string: Box<[u8]>,
     /// The bytes of the characters (`mByteLength`, `GetTCHARLength`).
@@ -53,13 +52,18 @@ fn mbsncpy(dst: &mut [u8], src: &[u8], characters: usize) {
     }
 }
 
-impl Default for EeUWideString {
+impl Default for WideRecord {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl EeUWideString {
+impl WideRecord {
+    /// A record with no buffer and no lengths: what an unallocated string reads as.
+    pub(crate) fn blank() -> Self {
+        Self { string: Box::default(), byte_length: 0, length: 0, capacity: 0 }
+    }
+
     /// `UWideString()`: empty, the default capacity.
     pub fn new() -> Self {
         let capacity = default_allocation();
@@ -90,6 +94,7 @@ impl EeUWideString {
     }
 
     /// `UWideString` from a Rust `&str`.
+    #[cfg(test)]
     pub fn from_str_bytes(source: &str) -> Self {
         Self::from_bytes(source.as_bytes())
     }
@@ -131,6 +136,7 @@ impl EeUWideString {
     }
 
     /// Release the buffer early, retaining the legacy length and capacity.
+    #[cfg(test)]
     pub fn free_buffer(&mut self) {
         self.string = Box::default();
     }
@@ -146,10 +152,6 @@ impl EeUWideString {
         CStr::from_bytes_until_nul(self.buf()).unwrap_or(c"")
     }
 
-    /// Lossy UTF-8 view of the text up to the first NUL terminator.
-    pub fn as_str_lossy(&self) -> Cow<'_, str> {
-        String::from_utf8_lossy(self.as_bytes())
-    }
 
     /// The lengths of what the buffer holds now.
     fn measure(&mut self) {
@@ -196,7 +198,7 @@ impl EeUWideString {
     }
 
     /// `operator=(const UWideString&)`.
-    pub fn assign_from(&mut self, source: &EeUWideString) {
+    pub fn assign_from(&mut self, source: &WideRecord) {
         if source.length == 0 {
             self.clear();
             return;
@@ -221,10 +223,6 @@ impl EeUWideString {
         self.measure();
     }
 
-    /// `operator=(const char*)` from a Rust `&str`.
-    pub fn assign_str(&mut self, source: &str) {
-        self.assign_bytes(source.as_bytes());
-    }
 
     fn copy_characters(&mut self, src: &[u8], count: u32) {
         let buf = self.buf_mut();
@@ -235,7 +233,7 @@ impl EeUWideString {
     }
 
     /// `CopyString(const UWideString&, count)`.
-    pub fn copy_from(&mut self, source: &EeUWideString, count: u32) {
+    pub fn copy_from(&mut self, source: &WideRecord, count: u32) {
         if source.length == 0 {
             self.clear();
             return;
@@ -274,10 +272,6 @@ impl EeUWideString {
         self.measure();
     }
 
-    /// `operator+=` from a Rust `&str`.
-    pub fn append_str(&mut self, source: &str) {
-        self.append_bytes(source.as_bytes());
-    }
 
     /// `InsertString`: inserts `source` at character `position`, keeping the old tail unless `replace`.
     pub fn insert_bytes(&mut self, source: &[u8], position: u32, replace: bool) {
@@ -340,7 +334,7 @@ impl EeUWideString {
     }
 
     /// `Find(const UWideString&, start)`.
-    pub fn find_wide(&self, needle: &EeUWideString, start: u32) -> u32 {
+    pub fn find_wide(&self, needle: &WideRecord, start: u32) -> u32 {
         self.find_impl(needle.as_bytes(), Some(needle.length), start)
     }
 
@@ -406,7 +400,7 @@ impl EeUWideString {
     }
 
     /// `Tokenize`: the tokens between separator characters as `(first, last)` character pairs (empty ones skipped).
-    pub fn tokenize(&self, separators: &EeUWideString) -> Vec<(u32, u32)> {
+    pub fn tokenize(&self, separators: &WideRecord) -> Vec<(u32, u32)> {
         let not_found = separators.length;
         let hay = self.as_bytes();
         let (mut start, mut between) = (0u32, true);
@@ -481,7 +475,7 @@ mod tests {
 
     #[test]
     fn clone_owns_its_buffer_and_preserves_wire_size() {
-        let mut s = EeUWideString::from_str_bytes("a€");
+        let mut s = WideRecord::from_str_bytes("a€");
         let copy = s.clone_record();
         assert_ne!(s.as_ptr(), copy.as_ptr());
         s.free_buffer();
@@ -492,7 +486,7 @@ mod tests {
 
     #[test]
     fn lengths_are_characters_and_bytes() {
-        let mut s = EeUWideString::from_bytes("a\u{e9}\u{20ac}".as_bytes());
+        let mut s = WideRecord::from_bytes("a\u{e9}\u{20ac}".as_bytes());
         assert_eq!((s.length, s.byte_length, s.capacity), (3, 6, 8));
         s.append_bytes(b"xy");
         assert_eq!((s.length, s.byte_length), (5, 8));
@@ -504,10 +498,10 @@ mod tests {
     #[test]
     fn tokenize_takes_four_byte_characters() {
         // U+1F600 is 4 bytes: the original's 3-byte character buffer overflowed on it
-        let mut s = EeUWideString::from_bytes("a\u{1F600}b c".as_bytes());
-        let mut sep = EeUWideString::from_bytes(b" ");
+        let mut s = WideRecord::from_bytes("a\u{1F600}b c".as_bytes());
+        let mut sep = WideRecord::from_bytes(b" ");
         assert_eq!(s.tokenize(&sep), [(0, 2), (4, 4)]);
-        let mut sep4 = EeUWideString::from_bytes("\u{1F600}".as_bytes());
+        let mut sep4 = WideRecord::from_bytes("\u{1F600}".as_bytes());
         assert_eq!(s.tokenize(&sep4), [(0, 0), (2, 4)]);
         sep4.free_buffer();
         s.free_buffer();
@@ -516,7 +510,7 @@ mod tests {
 
     #[test]
     fn indexed_substring_keeps_the_tails_lengths() {
-        let mut s = EeUWideString::from_bytes(b"abcdef");
+        let mut s = WideRecord::from_bytes(b"abcdef");
         let mut out = s.indexed_substring(1, 2);
         assert_eq!((out.as_bytes(), out.length), (&b"bc"[..], 5));
         out.free_buffer();
@@ -525,11 +519,11 @@ mod tests {
 
     #[test]
     fn export_import_round_trip() {
-        let mut s = EeUWideString::from_bytes("x\u{e9}".as_bytes());
+        let mut s = WideRecord::from_bytes("x\u{e9}".as_bytes());
         let mut data = vec![0u8; s.export_size() as usize];
         s.export(&mut data);
         assert_eq!(data, [5, 0, 0, 0, b'x', 0xc3, 0xa9, 0, 0]);
-        let mut t = EeUWideString::from_bytes(b"");
+        let mut t = WideRecord::from_bytes(b"");
         assert_eq!(t.import_bytes(&data), 9);
         assert_eq!((t.as_bytes(), t.length, t.capacity), ("x\u{e9}".as_bytes(), 2, 6));
         t.free_buffer();

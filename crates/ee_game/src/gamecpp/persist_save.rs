@@ -118,11 +118,9 @@ fn fill_header(name: &[u8], header: P, list: &[P]) {
     f.mDescription.assign_str("No game description provided.");
     f.mMajorVersion = major() as u32;
     f.mMinorVersion = minor() as u32;
-    let mut empty = us::EeUString::new();
-    if let Some(r) = f.mPlayerNames.as_record_mut() {
-        r.assign_from(&empty);
+    if f.mPlayerNames.is_allocated() {
+        f.mPlayerNames.assign(&us::UString::new());
     }
-    empty.free_buffer();
     for i in 1..players {
         f.mPlayerNames.append_bytes(&super::player_name(super::records::g_player(i as usize)));
         if i + 1 < players {
@@ -180,7 +178,7 @@ pub fn ee_gamecpp_ps_trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32)
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, volume, start) as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start) as i64;
     while r == PF_OK {
         files.push(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
@@ -367,7 +365,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::EeFsSpec, loading: bool, name: &
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LOAD_SAVE_ERROR_MSG
-        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::EeUWideStringObj::from_bytes(b""))) as usize)
+        .get_or_init(|| Box::into_raw(Box::new(ee_base::ustring::UWideString::from_bytes(b""))) as usize)
 }
 
 /// The tests have no C++ objects: a call is a bug of the test.
@@ -754,12 +752,12 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
         );
         let tags = header_tags(header.0);
         // port (decision D6): the chunks of a save older than 0.255 hold Windows-1252 text, converted as it loads
-        ee_base::ustring::ee_ustring_set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin));
+        ee_base::ustring::set_legacy_text_load(!ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin));
         if restore_persistents(st, &tags, file) == PF_OK {
             result = true;
         }
         // (EEGameState::FinishLoad(hmaj, hmin): empty)
-        ee_base::ustring::ee_ustring_set_legacy_text_load(false);
+        ee_base::ustring::set_legacy_text_load(false);
     }
     if !result {
         super::utilities::ee_gamecpp_report_load_failure(c"Load game file is corrupt.", false, std::ptr::null_mut());
@@ -938,7 +936,7 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
     let header = super::persist_parts::Header::new();
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let name = ee_base::ustring::OwnedUString::from_bytes(if name.contains(&0) { &[] } else { name });
+    let name = ee_base::ustring::UString::from_bytes(if name.contains(&0) { &[] } else { name });
     let mut spec = std::ptr::null_mut();
     let mut directory = ee_base::fs::spec::TempSpec::startup();
     let mut r = i64::from(
@@ -956,7 +954,7 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
             let (hmaj, hmin) = hdr_versions(header.0);
             // port (decision D6): a chunk of a save older than 0.255 holds Windows-1252 text
             let legacy = r == PF_OK && !ee_sim::save_versions::EESaveTextIsUtf8(hmaj, hmin);
-            ee_base::ustring::ee_ustring_set_legacy_text_load(legacy);
+            ee_base::ustring::set_legacy_text_load(legacy);
             for &t in &tags {
                 let mut chunk = Chunk::new();
                 if i64::from(t) == PS_TAG_SCENARIO {
@@ -976,7 +974,7 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
                 }
                 chunk.0.skip(&mut ee_base::fs::CppFile(memory.0 as *mut c_void));
             }
-            ee_base::ustring::ee_ustring_set_legacy_text_load(false);
+            ee_base::ustring::set_legacy_text_load(false);
         }
         super::file_spec_delete(found);
     }

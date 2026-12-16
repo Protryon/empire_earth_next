@@ -92,7 +92,7 @@ mod imp {
 
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-    use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
+    use ee_base::ustring::{startup_path, UString};
     use ee_render::dx7::gx::{RawGx, RawHost};
     use ee_render::ge::cppobj;
     use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
@@ -126,8 +126,8 @@ mod imp {
         core::ptr::with_exposed_provenance(h)
     }
 
-    fn startup(directory: bool) -> *const EeFsString {
-        ee_ustring_startup_path(directory) as *const EeFsString
+    fn startup(directory: bool) -> EeFsString {
+        startup_path(directory)
     }
 
     fn path_of(path: usize) -> *mut EeFsPath {
@@ -184,7 +184,7 @@ mod imp {
         unsafe {
             match cmd {
                 AppCmd::DataPathFindFile(name_h, out) => {
-                    let name = ee_base::ustring::OwnedUString::from_bytes(&wstr::bytes(name_h));
+                    let name = ee_base::ustring::UString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
                     let mut spec: *mut EeFsSpec = core::ptr::null_mut();
                     let r = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut dir.0))
@@ -234,8 +234,8 @@ mod imp {
                     0
                 }
                 AppCmd::DataArchivePresent => {
-                    let mut path = (*startup(false)).bytes().to_vec();
-                    path.extend_from_slice((*startup(true)).bytes());
+                    let mut path = startup(false).bytes().to_vec();
+                    path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
                     path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
                     path.push(0);
@@ -349,20 +349,20 @@ mod imp {
                 AppCmd::PrefSetRasterizerName => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                     let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                        as *const UString;
                     let dst =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
+                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut UString;
                     (*dst).assign_bytes((*rname).bytes());
                     0
                 }
                 AppCmd::RasterizerIsPreferred => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                     let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
+                        as *const UString;
                     let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
-                    let a_ptr = (*rname).string();
-                    let b_ptr = (*pref).string();
+                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const UString;
+                    let a_ptr = (*rname).as_ptr();
+                    let b_ptr = (*pref).as_ptr();
                     let eq = if a_ptr.is_null() || b_ptr.is_null() {
                         a_ptr.is_null() && b_ptr.is_null()
                     } else {

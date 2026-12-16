@@ -416,7 +416,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
         Ffi.civf_strings_clear();
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
         let names =
             [crate::gamecpp::player_name(self.player), self.name.to_vec(), crate::gamecpp::player_name(current())];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};

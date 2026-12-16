@@ -245,7 +245,7 @@ impl Description {
     }
 
     /// The goal's debug callback may reenter the simulation.
-    pub fn append_to(self, text: &mut ee_base::ustring::EeUWideStringObj) {
+    pub fn append_to(self, text: &mut ee_base::ustring::UWideString) {
         for line in self.lines() {
             text.append_str(&line);
         }

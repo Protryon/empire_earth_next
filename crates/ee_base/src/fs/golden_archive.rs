@@ -42,10 +42,10 @@ fn digest(data: &[u8]) -> u32 {
 }
 
 #[repr(transparent)]
-struct Str(crate::ustring::OwnedUString);
+struct Str(crate::ustring::UString);
 impl Str {
     fn new(text: &[u8]) -> Str {
-        Str(crate::ustring::OwnedUString::from_bytes(text))
+        Str(crate::ustring::UString::from_bytes(text))
     }
 }
 

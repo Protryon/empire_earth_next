@@ -73,7 +73,7 @@ pub fn own_can_produce(
     count: i32,
     check: bool,
     wonder: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(p)
@@ -220,7 +220,7 @@ pub fn can_produce(
     tech_cls_cnt: (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     let (tech, class, count) = tech_cls_cnt;
     match kind_of(p) {

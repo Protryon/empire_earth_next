@@ -343,7 +343,7 @@ pub fn ee_preload_construct(priority: i32) -> *mut c_void {
     };
     verify(loader.thread.set_priority(&PlatHost, priority) == 0, 66);
     loader.created.wait(&PlatHost, WAIT_INFINITE);
-    let name: &ee_base::ustring::EeUStringObj = crate::gamecpp::records::at_head_mut(
+    let name: &ee_base::ustring::UString = crate::gamecpp::records::at_head_mut(
         core::ptr::addr_of!(crate::gamecpp::global_objects::gDataPreLoadingThreadName) as usize,
         0,
     );

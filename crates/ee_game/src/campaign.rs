@@ -4,7 +4,7 @@
 
 use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
-use ee_base::ustring::OwnedUString;
+use ee_base::ustring::UString;
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 use std::sync::Mutex;
@@ -189,7 +189,7 @@ fn add_user_directory(path: &mut EeFsPath, user: &[u8]) {
 }
 
 pub(crate) fn path_find_file(path: &EeFsPath, name: &CStr, out: &mut P) -> i32 {
-    let name = OwnedUString::from_bytes(name.to_bytes());
+    let name = UString::from_bytes(name.to_bytes());
     let mut file = std::ptr::null_mut();
     let status = path.find_file(&name, &mut file, &mut TempSpec::startup().0);
     *out = file as usize;
@@ -199,7 +199,7 @@ pub(crate) fn path_find_file(path: &EeFsPath, name: &CStr, out: &mut P) -> i32 {
 /// Match FSArchive::FindFile's case conversion. The returned file owns
 /// the decompressed bytes, even after the archive is closed.
 fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::EeFsMemFile, i32> {
-    let mut lower = OwnedUString::from_bytes(name.to_bytes());
+    let mut lower = UString::from_bytes(name.to_bytes());
     lower.change_case(false);
     let (result, member) = crate::screens::file_archive::with(archive, |a| a.find_member(lower.bytes()));
     if result != ERROR_OK {
@@ -210,25 +210,24 @@ fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::EeFsMemFile, i
 
 /// Hold each record through archive creation. Only the path up to the first
 /// NUL was part of the old name. Ordering and duplicates are significant.
-fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<OwnedUString> {
-    names.into_iter().map(|s| OwnedUString::from_bytes(list_name(s))).collect()
+fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<UString> {
+    names.into_iter().map(|s| UString::from_bytes(list_name(s))).collect()
 }
 
 fn create_archive<'a>(archive: P, directory: &EeFsSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
     let owners = archive_names(names);
-    let files: Vec<_> = owners.iter().map(|s| ee_base::fs::spec::EeFsString { rec: s.rec }).collect();
-    crate::screens::file_archive::with(archive, |a| a.create_list(directory, &files, 0x1000))
+    crate::screens::file_archive::with(archive, |a| a.create_list(directory, &owners, 0x1000))
 }
 
 fn read_scenario_line(file: &mut dyn ee_base::fs::FsFile) -> Option<Vec<u8>> {
-    let mut line = OwnedUString::from_bytes(b"");
-    let status = ee_base::ustring::fileio::ustring_load(line.as_record_mut()?, file);
+    let mut line = UString::from_bytes(b"");
+    let status = line.load(file);
     (status == ERROR_OK).then(|| line.bytes().to_vec())
 }
 
 fn write_scenario_line(file: &mut dyn ee_base::fs::FsWrite, name: &[u8]) -> i32 {
-    let line = OwnedUString::from_bytes(list_name(name));
-    ee_base::ustring::fileio::ustring_save(line.as_record().expect("new scenario line"), file)
+    let line = UString::from_bytes(list_name(name));
+    line.save(file)
 }
 
 fn user_file(user: &[u8], tail: &[&[u8]]) -> Vec<u8> {
@@ -1126,7 +1125,7 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
     };
     let mut directory = ee_base::fs::CppFile(spec as *mut c_void);
     directory.as_file_mut().as_spec_mut().file.assign_bytes(b"");
-    let pattern = OwnedUString::from_bytes(list_name(&name));
+    let pattern = UString::from_bytes(list_name(&name));
     let checksum = crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr());
     h(O::SpecDelete, spec);
     checksum

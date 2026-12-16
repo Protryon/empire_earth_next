@@ -83,7 +83,7 @@ impl EconHost for Econ {
     fn unit_type(&mut self, unit: u64) -> u32 {
         unit as u32 + 1
     }
-    fn reason_text(&mut self, _: &mut EeUWideStringObj, _: Option<Rejection>) -> i32 {
+    fn reason_text(&mut self, _: &mut UWideString, _: Option<Rejection>) -> i32 {
         12
     }
     fn player_record(&mut self) -> (i32, [i32; 5], i32) {
@@ -172,7 +172,7 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut EeUWideStringObj::null()));
+        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut UWideString::unallocated()));
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);

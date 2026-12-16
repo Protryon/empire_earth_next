@@ -115,7 +115,7 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
 }
 
 pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume.assign(startup_path(false)));
+    with_global_spec(|spec| spec.volume.assign(&startup_path(false)));
 }
 
 pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
@@ -418,11 +418,10 @@ pub(crate) fn cbh_close_form() -> i32 {
 
 fn print_builder_label(value: super::civ_whole::LabelValue<'_>) {
     use crate::screens::scratch::WideSlot as S;
-    use ee_base::ustring::EeUWideStringObj;
-    let format = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBFormat) };
+    use crate::gamecpp::records::{ref_mut, ref_of};
+    let format = ref_of(super::str_direct::scratch(S::kScratchCBFormat));
     let bytes = super::civ_whole::format_label(format.bytes(), value);
-    let mut output = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBString) };
-    output.assign_bytes(&bytes);
+    ref_mut(super::str_direct::scratch(S::kScratchCBString)).assign_bytes(&bytes);
 }
 
 pub(crate) fn cbh_print_float(value: f32) {

@@ -540,7 +540,7 @@ pub fn ee_cp_pl_can_produce(
     count: i32,
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
+    reason: Option<&mut ee_base::ustring::UWideString>,
 ) -> bool {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::CAN_PRODUCE);

@@ -1,6 +1,5 @@
-//! `UString`'s storage (LLE lane round 4): the record (`EeUString`: the buffer, its length and its capacity, the
-//! original's three members) and every member's work on it. Since LLE/UI round 5 the C++ class holds only the
-//! record's pointer (`handle.rs`) and the record is opaque to C++.
+//! `UString`'s storage (LLE lane round 4): the record (`Record`: the buffer, its length and its capacity, the
+//! original's three members) and every member's work on it; [`crate::ustring::UString`] (`handle.rs`) owns one.
 //!
 //! Each function preserves the original member's steps in its order: a source record is read through its
 //! pointer at the point the original read it, so a string copied from itself sees what the original saw (`Copy`
@@ -16,17 +15,15 @@
 //! - a C string copied (`Copy`) from inside the string's own buffer while it is replaced is read before the old
 //!   buffer is freed.
 
-use std::borrow::Cow;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::plat_core::utf8;
 
-/// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
-/// C++.
+/// A [`crate::ustring::UString`]'s storage.
 #[derive(Debug)]
-pub struct EeUString {
+pub(crate) struct Record {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
     pub(super) string: Box<[u8]>,
     /// The bytes before the terminator (`mLength`).
@@ -85,13 +82,18 @@ pub struct CopySpan {
     pub destination: u32,
 }
 
-impl Default for EeUString {
+impl Default for Record {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl EeUString {
+impl Record {
+    /// A record with no buffer, length 0 and capacity 0: what an unallocated string reads as.
+    pub(crate) fn blank() -> Self {
+        Self { string: Box::default(), length: 0, capacity: 0 }
+    }
+
     /// `UString()`: empty, the default capacity.
     pub fn new() -> Self {
         Self::with_capacity(DEFAULT_ALLOCATION.load(Ordering::Relaxed) as u32)
@@ -109,6 +111,7 @@ impl EeUString {
     }
 
     /// `UString` from a Rust `&str`.
+    #[cfg(test)]
     pub fn from_str_bytes(source: &str) -> Self {
         Self::from_bytes(source.as_bytes())
     }
@@ -147,6 +150,7 @@ impl EeUString {
     }
 
     /// Release the buffer early, retaining the legacy length and capacity.
+    #[cfg(test)]
     pub fn free_buffer(&mut self) {
         self.string = Box::default();
     }
@@ -168,10 +172,6 @@ impl EeUString {
         CStr::from_bytes_until_nul(self.buf()).unwrap_or(c"")
     }
 
-    /// Lossy UTF-8 view of the text up to the NUL terminator.
-    pub fn as_str_lossy(&self) -> Cow<'_, str> {
-        String::from_utf8_lossy(self.as_bytes())
-    }
 
     /// `mLength = strlen(mString)`.
     pub(crate) fn measure(&mut self) {
@@ -188,7 +188,7 @@ impl EeUString {
 
     /// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's
     /// whole buffer and measures.
-    pub fn assign_from(&mut self, source: &EeUString) {
+    pub fn assign_from(&mut self, source: &Record) {
         let size = source.capacity;
         if size > self.capacity {
             self.replace_buf(allocate(size), size);
@@ -200,6 +200,7 @@ impl EeUString {
     }
 
     /// Self-assignment remeasures the buffer after restoring the trailing NUL.
+    #[cfg(test)]
     pub fn assign_self(&mut self) {
         self.finish_assignment(self.capacity);
     }
@@ -226,10 +227,6 @@ impl EeUString {
         }
     }
 
-    /// `operator=(const char*)` from a Rust `&str`.
-    pub fn assign_str(&mut self, source: &str) {
-        self.assign_bytes(source.as_bytes());
-    }
 
     /// `operator+=(const char*)` from a byte slice (truncates to remaining capacity).
     pub fn append_bytes(&mut self, source: &[u8]) {
@@ -244,13 +241,9 @@ impl EeUString {
         }
     }
 
-    /// `operator+=(const char*)` from a Rust `&str` (truncates to remaining capacity).
-    pub fn append_str(&mut self, source: &str) {
-        self.append_bytes(source.as_bytes());
-    }
 
     /// `operator+=(const UString&)` (truncates to remaining capacity).
-    pub fn append_from(&mut self, source: &EeUString) {
+    pub fn append_from(&mut self, source: &Record) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
         if space != 0 && !source.string.is_empty() {
             let n = source.length.min(space) as usize;
@@ -330,7 +323,7 @@ impl EeUString {
     }
 
     /// `Copy(const UString&, start, count, destination, resize)` from another record.
-    pub fn copy_from(&mut self, source: &EeUString, span: CopySpan, resize: bool) {
+    pub fn copy_from(&mut self, source: &Record, span: CopySpan, resize: bool) {
         let CopySpan { start, mut count, destination } = span;
         if start < source.capacity {
             self.resize_for_copy(count, resize);
@@ -411,7 +404,7 @@ impl EeUString {
     }
 
     /// `operator+(const UString&, const UString&)`.
-    pub fn concat(&self, right: &EeUString) -> Self {
+    pub fn concat(&self, right: &Record) -> Self {
         let mut out = Self::with_capacity(self.length + right.length + 1);
         out.assign_from(self);
         out.append_from(right);
@@ -461,7 +454,7 @@ pub(crate) fn set_default_allocation(length: u32) {
 // ------------------------------------------------------------------------------------------- Load
 
 /// `USetLegacyTextLoad` (decision D6).
-pub fn ee_ustring_set_legacy_text_load(legacy: bool) {
+pub fn set_legacy_text_load(legacy: bool) {
     LEGACY_TEXT_LOAD.store(legacy, Ordering::Relaxed);
 }
 
@@ -476,7 +469,7 @@ mod tests {
 
     #[test]
     fn self_assignment_restores_the_terminator_and_length() {
-        let mut s = EeUString::from_bytes(b"abc");
+        let mut s = Record::from_bytes(b"abc");
         s.buf_mut().copy_from_slice(b"a\0cx");
         s.assign_self();
         assert_eq!(s.buf(), b"a\0c\0");
@@ -486,7 +479,7 @@ mod tests {
 
     #[test]
     fn zero_capacity_has_a_terminator_until_released() {
-        let mut s = EeUString::with_capacity(0);
+        let mut s = Record::with_capacity(0);
         assert_eq!(s.buf(), &[0]);
         assert_eq!(s.size_of_record(), 12);
         assert_eq!(s.bytes_to_save(), 5);
@@ -499,12 +492,12 @@ mod tests {
 
     #[test]
     fn append_never_grows_and_copy_reads_stale_bytes() {
-        let mut s = EeUString::from_bytes(b"hello");
+        let mut s = Record::from_bytes(b"hello");
         s.append_bytes(b"xyz");
         assert_eq!((s.length, s.capacity), (5, 6));
         s.assign_bytes(b"hi");
         assert_eq!(s.buf(), b"hi\0lo\0");
-        let mut t = EeUString::from_bytes(b"");
+        let mut t = Record::from_bytes(b"");
         t.copy_from(&s, CopySpan { start: 3, count: 2, destination: 0 }, true);
         assert_eq!((t.length, t.capacity, t.buf()), (2, 3, &b"lo\0"[..]));
         s.free_buffer();
@@ -513,7 +506,7 @@ mod tests {
 
     #[test]
     fn format_grows_and_keeps_the_arguments() {
-        let mut s = EeUString::from_bytes(b"ab");
+        let mut s = Record::from_bytes(b"ab");
         let old_ptr = s.as_ptr();
         s.format_bytes(b"ab-ab");
         assert_ne!(s.as_ptr(), old_ptr);
@@ -523,7 +516,7 @@ mod tests {
 
     #[test]
     fn load_converts_old_text() {
-        let mut s = EeUString::from_bytes(b"");
+        let mut s = Record::from_bytes(b"");
         s.load_buffer(3).copy_from_slice(&b"caf\xe9"[..3]);
         s.load_end(true, 3);
         assert_eq!(s.as_bytes(), b"caf");
@@ -537,7 +530,7 @@ mod tests {
 
     #[test]
     fn case_and_comparisons() {
-        let mut s = EeUString::from_bytes("Ab\u{e9}".as_bytes());
+        let mut s = Record::from_bytes("Ab\u{e9}".as_bytes());
         s.change_case(true);
         assert_eq!(s.as_bytes(), "AB\u{c9}".as_bytes());
         assert_eq!(compare(b"a", b"b"), -1);

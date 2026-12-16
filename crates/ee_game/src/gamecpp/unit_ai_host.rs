@@ -5,7 +5,7 @@
 use core::ffi::CStr;
 
 use ee_base::fs::path_obj::FoundFile;
-use ee_base::ustring::EeUWideStringObj;
+use ee_base::ustring::UWideString;
 use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::rust_goal::{run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, GoalService};
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
@@ -71,8 +71,8 @@ impl ScriptSource for UnitScript {
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
 fn wonder_started_chat(unit: usize, target: usize) {
     use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
-    let mut fmt = EeUWideStringObj::new();
-    let mut name = EeUWideStringObj::new();
+    let mut fmt = UWideString::new();
+    let mut name = UWideString::new();
     wstr::resource(&mut fmt as *mut _ as P, IDS_HAS_STARTED_CONSTRUCTING_WONDER);
     let target_class = rec::unit_class(target);
     wstr::resource(&mut name as *mut _ as P, rec::uc(target_class).mNameStringID as i64);

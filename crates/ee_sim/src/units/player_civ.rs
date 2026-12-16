@@ -121,10 +121,9 @@ impl EeGameCivFields {
         r = f.read_bool(&mut self.mUnchanged);
         if r == 0 {
             if major == 0 && minor < 0xd8 {
-                let mut old = ee_base::ustring::EeUString::new();
-                r = ee_base::ustring::ustring_load(&mut old, f);
-                self.mName.assign_bytes(old.as_bytes());
-                old.free_buffer();
+                let mut old = ee_base::ustring::UString::new();
+                r = old.load(f);
+                self.mName.assign_bytes(old.bytes());
             } else {
                 r = self.mName.load(f);
             }

@@ -15,7 +15,7 @@ use crate::world::unit_fields::{
     EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
-use ee_base::ustring::{ustring_load, ustring_save, EeUString};
+use ee_base::ustring::UString;
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -66,20 +66,16 @@ impl CivilizationFile {
 
     pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> i32 {
         let Some(text) = self.0.as_mut() else { return 0 };
-        let mut record = EeUString::new();
-        let status = ustring_load(&mut record, file);
+        let mut record = UString::new();
+        let status = record.load(file);
         text.clear();
-        text.extend_from_slice(record.as_bytes());
-        record.free_buffer();
+        text.extend_from_slice(record.bytes());
         status
     }
 
     pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
         let Some(text) = self.0.as_ref() else { return 0 };
-        let mut record = EeUString::from_bytes(text);
-        let status = ustring_save(&record, file);
-        record.free_buffer();
-        status
+        UString::from_bytes(text).save(file)
     }
 }
 

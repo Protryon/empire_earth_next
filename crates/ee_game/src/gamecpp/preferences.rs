@@ -286,7 +286,7 @@ pub fn load_g_prefs() -> i32 {
     // the game's own location is where it runs from (the data root), never a stored path: a play folder can move
     for (directory, to) in [(false, gobj::SET_INSTALLED_VOLUME), (true, gobj::SET_INSTALLED_DIRECTORY)] {
         let m = s + to;
-        narrow::assign(m, &narrow::bytes(ee_base::ustring::ee_ustring_startup_path(directory) as P));
+        narrow::assign(m, ee_base::ustring::startup_path(directory).bytes());
         narrow::upper(m);
     }
     apply_port_g_prefs();

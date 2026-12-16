@@ -36,10 +36,8 @@ pub fn path_find(
             return status::OK;
         }
     }
-    let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
-    if let Some(r) = lowered.as_record_mut() {
-        r.change_case(false);
-    }
+    let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
+    lowered.change_case(false);
     for (i, archive) in archives.iter().enumerate() {
         let (result, member) = archive.find_member(lowered.bytes());
         if result == status::OK {

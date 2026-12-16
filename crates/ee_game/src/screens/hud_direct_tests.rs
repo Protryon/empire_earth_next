@@ -48,7 +48,7 @@ fn wide_strings_read_and_assign_in_place() {
         assert_eq!(wide.length(), 3);
     });
     assert_eq!(text.bytes(), b"bye");
-    assert!(CppWide::null().bytes().is_empty());
+    assert!(CppWide::unallocated().bytes().is_empty());
 }
 
 fn head<'a>(scope: &'a crate::sim_world::WorldScope, text: &str) -> FormCallHead<'a> {

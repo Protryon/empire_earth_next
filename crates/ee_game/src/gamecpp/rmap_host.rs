@@ -6,7 +6,7 @@
 use core::ffi::c_void;
 
 use ee_base::fs::spec::{EeFsString, TempSpec};
-use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
+use ee_base::ustring::{startup_path, UString};
 use ee_sim::rmap::object::EeRmapCpp as O;
 use ee_sim::rmap::rmv::EeRmapScriptBytes;
 
@@ -28,8 +28,8 @@ struct RmapFind {
     file: TempSpec,
 }
 
-fn startup(directory: bool) -> *const EeFsString {
-    ee_ustring_startup_path(directory) as *const EeFsString
+fn startup(directory: bool) -> EeFsString {
+    startup_path(directory)
 }
 
 fn push_bytes(sink: i64, bytes: &[u8]) {
@@ -37,11 +37,9 @@ fn push_bytes(sink: i64, bytes: &[u8]) {
     super::records::at_head_mut::<EeRmapScriptBytes>(sink as usize, 0).push(bytes);
 }
 
-fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
-    if let Some(r) = s.as_record() {
-        if !r.as_ptr().is_null() {
-            push_bytes(sink, r.text_bytes());
-        }
+fn push_ustring_obj(sink: i64, s: &UString) {
+    if !s.as_ptr().is_null() {
+        push_bytes(sink, s.text_bytes());
     }
 }
 
@@ -189,8 +187,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         }
         O::CxAnimation => rec::cx(p).mAnimation as u32 as i64,
         O::ScriptDirectory => {
-            let mut path = super::records::ref_of(startup(false)).bytes().to_vec();
-            path.extend_from_slice(super::records::ref_of(startup(true)).bytes());
+            let mut path = startup(false).bytes().to_vec();
+            path.extend_from_slice(startup(true).bytes());
             path.extend_from_slice(b"Data\\Random Map Scripts\\");
             push_bytes(a[0], &path);
             0
@@ -198,8 +196,8 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::FindNew => {
             let mut directory = TempSpec::startup();
             let file = TempSpec::startup();
-            let (vol, dir) = (super::records::ref_of(startup(false)), super::records::ref_of(startup(true)));
-            directory.0.volume.assign(vol);
+            let (vol, dir) = (startup(false), startup(true));
+            directory.0.volume.assign(&vol);
             let mut d = dir.bytes().to_vec();
             d.extend_from_slice(b"Data\\Random Map Scripts\\");
             directory.0.directory.assign_bytes(&d);
@@ -212,10 +210,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::FindFirst => {
             let (find, vol, dir) = (
                 super::records::at_head_mut::<RmapFind>(p, 0),
-                super::records::ref_of(startup(false)),
-                super::records::ref_of(startup(true)),
+                startup(false),
+                startup(true),
             );
-            find.directory.0.first_file(c"*.rmv", &mut find.file.0, vol, dir) as i64
+            find.directory.0.first_file(c"*.rmv", &mut find.file.0, &vol, &dir) as i64
         }
         O::FindNext => {
             let find = super::records::at_head_mut::<RmapFind>(p, 0);

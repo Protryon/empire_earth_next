@@ -15,7 +15,7 @@ use crate::screens::main_form::*;
 
 /// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; User Interface.cpp asserts
 /// `sizeof(UWideString) == sizeof(void*)`).
-pub(crate) type CppWide = ee_base::ustring::EeUWideStringObj;
+pub(crate) type CppWide = ee_base::ustring::UWideString;
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
@@ -236,24 +236,18 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
 
 /// The action owns the string buffer. Native operations borrow it for the length of one call.
 #[derive(Default)]
-pub(crate) struct CallText(ee_base::ustring::EeUWideString);
+pub(crate) struct CallText(ee_base::ustring::UWideString);
 
 impl CallText {
     pub(crate) fn bytes(&self) -> &[u8] {
-        self.0.as_bytes()
+        self.0.bytes()
     }
     pub(crate) fn assign_bytes(&mut self, source: &[u8]) {
         self.0.assign_bytes(source);
     }
 
     pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut CppWide) -> T) -> T {
-        f(&mut CppWide { rec: &mut self.0 })
-    }
-}
-
-impl Drop for CallText {
-    fn drop(&mut self) {
-        self.0.free_buffer();
+        f(&mut self.0)
     }
 }
 

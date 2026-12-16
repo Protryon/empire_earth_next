@@ -1,7 +1,6 @@
-//! `UString` and `UWideString` (`wide.rs`) whole in Rust (LLE lane rounds 3-4). Round 3 moved its searches (`Find`, `FindBackwards`) and splits
-//! (`Tokenize`, `NestedTokenize`); round 4 its storage (`record.rs`); round 5 made the C++ `UString` a handle, one
-//! pointer to its Rust-owned [`EeUString`] (`handle.rs`), and every member forwards here. C++ keeps what touches C++: the
-//! token vectors and `sprintf`'s varargs formatting (`Load`/`Save` are `fileio.rs`, over the C++ `FSFile`'s calls).
+//! The game's strings: [`UString`] (bytes) and [`UWideString`] (UTF-8 measured in characters), owned values
+//! (`handle.rs`) over their storage (`record.rs`, `wide.rs`), with their searches and splits here and `Load`/`Save`
+//! in `fileio.rs`.
 //!
 //! A string is searched as its bytes up to its length (`mLength`); the comparisons are the original's `strncmp`, so
 //! a NUL inside the length ends a comparison as it did. Arithmetic is the build's `unsigned long` (32 bits on
@@ -20,7 +19,7 @@ mod golden;
 /// Serialises the golden replays (they set the process-wide legacy flag and default capacities).
 #[cfg(test)]
 static GOLDEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-pub mod fileio;
+mod fileio;
 #[cfg(test)]
 mod golden_store;
 #[cfg(test)]
@@ -29,10 +28,14 @@ mod handle;
 mod record;
 mod wide;
 
-pub use fileio::*;
+#[cfg(test)]
+use record::set_default_allocation;
+#[cfg(test)]
+use wide::set_wide_default_allocation;
 pub use handle::*;
-pub use record::*;
-pub use wide::*;
+pub use record::{compare, compare_count, set_legacy_text_load, CopySpan};
+use record::Record;
+use wide::WideRecord;
 
 /// `strncmp(a, b, n) == 0` over strings whose bytes past their slices read as the terminator.
 fn strneq(a: &[u8], b: &[u8], n: u32) -> bool {
