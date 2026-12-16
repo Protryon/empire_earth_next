@@ -15,6 +15,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_sim::geom::model_handle::ModelHandle;
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{
@@ -22,7 +23,7 @@ use crate::gfx::mesh::{
 };
 use crate::gfx::models::{area_effect_ring, selection_model, selection_segments};
 use crate::gfx::raster::{
-    BuiltSlot, EeGfxModel, EeGfxObject, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
+    BuiltSlot, EeGfxModel, EeGfxScreenLine, EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA,
     BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS, COMPARE_LESS_EQUAL, CULL_CW, STAGE_OP_MODULATE,
     ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
 };
@@ -77,7 +78,7 @@ pub struct EeGfxRenderUnit<'a> {
     pub tint_color: EeGfxColor,
     /// `mSource` (`EEGraphicObject*`), its model and texture of `mAnimation`, that model's centre, its bar tag,
     /// `mIsDrawn`, `mAlphaReference` and `mOpacity`
-    pub object: EeGfxObject,
+    pub object: Option<Gobj>,
     pub model: EeGfxModel,
     pub texture: EeGfxTexture,
     pub center: Ge3DPoint,
@@ -85,8 +86,8 @@ pub struct EeGfxRenderUnit<'a> {
     pub drawn: bool,
     pub alpha_ref: f32,
     pub object_opacity: f32,
-    /// `mSource2` (null: none), its `mModel`, `mTexture`, `mIsDrawn`
-    pub object2: EeGfxObject,
+    /// `mSource2` (None: none), its `mModel`, `mTexture`, `mIsDrawn`
+    pub object2: Option<Gobj>,
     pub model2: EeGfxModel,
     pub texture2: EeGfxTexture,
     pub drawn2: bool,
@@ -574,7 +575,7 @@ fn draw_unit_model(x: &mut DrawList, s: &EeGfxUnitsScene, u: &EeGfxRenderUnit) {
         _ => 1.0,
     };
     x.model_draw(model, opacity);
-    if u.object2.is_null() || !u.drawn2 || u.model2.is_null() {
+    if u.object2.is_none() || !u.drawn2 || u.model2.is_null() {
         return;
     }
     let model2 = u.model2;

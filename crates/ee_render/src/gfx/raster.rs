@@ -6,7 +6,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 
@@ -154,9 +153,6 @@ impl EeGfxTexture {
         self.0.map_or(0, |m| m.texture.index() as usize)
     }
 }
-
-/// A graphic object (`EEGraphicObject*`: its tag store's colour groups, `group_color`), opaque to Rust.
-pub type EeGfxObject = *mut c_void;
 
 /// `kStageOpModulate` (a texture stage's colour and alpha operations).
 pub(crate) const STAGE_OP_MODULATE: u32 = 2;

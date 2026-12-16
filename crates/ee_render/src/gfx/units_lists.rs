@@ -11,7 +11,7 @@ use ee_data::tables::EeDataGraphicObjectFields;
 use crate::gfx::effect_reads::{layout, Gobj};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
-use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
@@ -52,7 +52,7 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
-        object: object as EeGfxObject,
+        object: (object != 0).then_some(Gobj(object)),
         model: EeGfxModel::loaded(model),
         texture: EeGfxTexture::loaded(Gobj(object).texture(animation)),
         center,
@@ -60,7 +60,7 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
         drawn: fields.mIsDrawn,
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,
-        object2: std::ptr::null_mut(),
+        object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
         drawn2: false,
@@ -95,7 +95,7 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
     };
     let object2 = u.source2 as usize;
     if object2 != 0 {
-        r.object2 = object2 as EeGfxObject;
+        r.object2 = Some(Gobj(object2));
         r.model2 = EeGfxModel::loaded(object_model(object2, g.gobj_model, 0));
         r.texture2 = EeGfxTexture::loaded(Gobj(object2).shared_texture());
         r.drawn2 = object_fields(object2).mIsDrawn;

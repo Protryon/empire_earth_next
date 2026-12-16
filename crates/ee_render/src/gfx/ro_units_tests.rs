@@ -18,7 +18,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: 0x10 as EeGfxObject,
+        object: Some(Gobj(0x10)),
         model: EeGfxModel::test_loaded(0x20),
         texture: EeGfxTexture::for_test(0x30),
         center: Ge3DPoint::default(),
@@ -26,7 +26,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         drawn: true,
         alpha_ref: 0.5,
         object_opacity: 0.8,
-        object2: std::ptr::null_mut(),
+        object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
         drawn2: false,
@@ -185,7 +185,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = 0x40 as EeGfxObject;
+    u.object2 = Some(Gobj(0x40));
     u.model2 = EeGfxModel::test_loaded(0x50);
     u.drawn2 = true;
     u.second_full_opacity = true;
