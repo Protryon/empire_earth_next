@@ -86,46 +86,44 @@ fn hit_sources(class: u64, launcher: u64, special: Option<u64>) -> (u64, u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn hit_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> HitClass {
+pub(super) fn hit_class(w: &crate::World, class: u64, unit: u64) -> HitClass {
     use crate::world::view::{ClassView, UnitView};
-    owner.inspect(|w| {
-        let source = UnitView::from_world_handle(w, unit);
-        let launcher = source
+    let source = UnitView::from_world_handle(w, unit);
+    let launcher = source
+        .as_ref()
+        .and_then(|u| u.launcher_class_id())
+        .and_then(|id| w.unit_classes().handle_at(id.index()))
+        .unwrap_or(0);
+    let special = source
+        .as_ref()
+        .is_some_and(|u| u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack);
+    let (hit, splash) = hit_sources(class, launcher, special.then(|| w.unit_classes().handle_at(777).unwrap_or(0)));
+    let mut result = HitClass {
+        dead_food_share: w.data.rules.combat.dead_food_share,
+        shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
+        ..Default::default()
+    };
+    if let Some(s) = ClassView::from_world_handle(w, splash) {
+        result.friendly_factor = s.unit_class().fields.mFriendlyDamageFactor;
+        result.splash_category = s.category() as u32;
+    }
+    if let Some(k) = ClassView::from_world_handle(w, hit) {
+        let fields = &k.unit_class().fields;
+        let upgrade = source
             .as_ref()
-            .and_then(|u| u.launcher_class_id())
-            .and_then(|id| w.unit_classes().handle_at(id.index()))
+            .and_then(|u| u.player_in(w))
+            .and_then(|p| p.player().objects.upgrades.get(fields.mUnitType as usize).copied())
             .unwrap_or(0);
-        let special = source.as_ref().is_some_and(|u| {
-            u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack
-        });
-        let (hit, splash) = hit_sources(class, launcher, special.then(|| w.unit_classes().handle_at(777).unwrap_or(0)));
-        let mut result = HitClass {
-            dead_food_share: w.data.rules.combat.dead_food_share,
-            shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),
-            ..Default::default()
+        (result.attack, result.radius) = if upgrade == 0 {
+            (fields.mAttack as f32, fields.mAreaEffect)
+        } else {
+            w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect))
         };
-        if let Some(s) = ClassView::from_world_handle(w, splash) {
-            result.friendly_factor = s.unit_class().fields.mFriendlyDamageFactor;
-            result.splash_category = s.category() as u32;
-        }
-        if let Some(k) = ClassView::from_world_handle(w, hit) {
-            let fields = &k.unit_class().fields;
-            let upgrade = source
-                .as_ref()
-                .and_then(|u| u.player_in(w))
-                .and_then(|p| p.player().objects.upgrades.get(fields.mUnitType as usize).copied())
-                .unwrap_or(0);
-            (result.attack, result.radius) = if upgrade == 0 {
-                (fields.mAttack as f32, fields.mAreaEffect)
-            } else {
-                w.upgrade(upgrade).map_or((0., 0.), |s| (s.fields.mAttack, s.fields.mAreaEffect))
-            };
-            result.ammo = fields.mAmmoType;
-            result.weapon = fields.mWeapon;
-            result.category = k.category() as u32;
-        }
-        result
-    })
+        result.ammo = fields.mAmmoType;
+        result.weapon = fields.mWeapon;
+        result.category = k.category() as u32;
+    }
+    result
 }
 
 /// The volcano projectile's hit only plays the victim's effect 3 (when it has one).
