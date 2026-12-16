@@ -30,7 +30,6 @@ use ee_render::gfx::scene::{self, EeGfxSceneClocks, EeGfxSceneFade};
 use ee_render::gfx::walk::DrawnHost;
 use ee_render::renderer::textures::AnimatedTextureId;
 
-
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
 use super::records::{dop, read_unit_in, UnitKey};
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};

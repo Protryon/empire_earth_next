@@ -262,7 +262,7 @@ pub(crate) fn load_png(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) ->
     let format = surface.format();
     let no_alpha = surface.no_alpha();
     let picture = decode_png(file)?;
-    let (width, height) = (picture.width as u32, picture.height as u32);
+    let (width, height) = (picture.width, picture.height);
     if width > surface.pixel_width() || height > surface.pixel_height() {
         return Err(FAILED);
     }
@@ -270,13 +270,26 @@ pub(crate) fn load_png(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile) ->
     surface.with_pixels(&mut |memory, bytes_per_row| {
         let total = height as usize * bytes_per_row as usize;
         if total > 0 {
-            ee_ge_surf_png_store(format, depth, no_alpha, &picture.bgra, width, height, &mut memory[..total], bytes_per_row);
+            ee_ge_surf_png_store(
+                format,
+                depth,
+                no_alpha,
+                &picture.bgra,
+                width,
+                height,
+                &mut memory[..total],
+                bytes_per_row,
+            );
         }
     })
 }
 
 /// `GESurface::Save(file, type)` of a screenshot.
-pub(crate) fn save_surface(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile, format: ScreenshotFormat) -> FileResult {
+pub(crate) fn save_surface(
+    surface: &mut dyn SurfTarget,
+    file: &mut dyn SurfFile,
+    format: ScreenshotFormat,
+) -> FileResult {
     match format {
         ScreenshotFormat::Bmp => save_bmp(surface, file),
         ScreenshotFormat::Jpeg => save_jpg(surface, file),
@@ -285,12 +298,15 @@ pub(crate) fn save_surface(surface: &mut dyn SurfTarget, file: &mut dyn SurfFile
 
 /// A PNG's width and height (the file read whole from its start).
 pub(crate) fn png_size(file: &mut dyn SurfFile) -> FileResult<[u32; 2]> {
-    decode_png(file).map(|p| [p.width as u32, p.height as u32])
+    decode_png(file).map(|p| [p.width, p.height])
 }
 
 /// Loads a PNG into the surface (`GESurface::Load(file, kImageFilePNG)`).
 #[cfg(not(test))]
-pub fn load_surface_png(surface: &mut crate::dx7::surfobj::EeDx7Surface, file: &mut ee_base::fs::CppFile) -> FileResult {
+pub fn load_surface_png(
+    surface: &mut crate::dx7::surfobj::EeDx7Surface,
+    file: &mut ee_base::fs::CppFile,
+) -> FileResult {
     load_png(surface, file)
 }
 

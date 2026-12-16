@@ -138,8 +138,6 @@ impl StandardVertexArray {
         let v = &mut self.vertices[index as usize];
         (v.tu, v.tv) = (uv[0], uv[1]);
     }
-
-
 }
 
 /// A `GEVertexArray` of [`Dx7StdColorVertex`].
@@ -246,7 +244,6 @@ impl StdColorVertexArray {
             tv: uv[1],
         };
     }
-
 }
 
 // ---- the C++ GEVertexArray's object (R4.3 part 17: the renderer's DX7StandardVertexArray and

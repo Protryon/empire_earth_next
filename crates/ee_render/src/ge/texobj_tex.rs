@@ -18,8 +18,8 @@ use std::ffi::c_void;
 use crate::ge::pixel;
 use crate::ge::texobj::EeGeSurfaceDescription;
 use crate::ge::texture;
-use ee_base::png::PngTexture;
 use ee_base::math::types::GeRectangle;
+use ee_base::png::PngTexture;
 
 /// A decoded texture file's size and frame count (`FileInfo`'s answer).
 pub struct EeOfTextureInfo {
