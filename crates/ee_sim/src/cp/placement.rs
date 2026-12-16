@@ -12,7 +12,9 @@ use std::collections::BTreeSet;
 
 use ee_base::random::float_to_long;
 
-use super::place_host::{distance_squared, shuffle, sort_by_key, within, PlaceHost, Rect, SiteShore, Tile, CP_NO_TILE};
+use super::place_host::{
+    distance_squared, shuffle, sort_by_key, within, CitizenTarget, PlaceHost, Rect, SiteShore, Tile, CP_NO_TILE,
+};
 use super::resource_center as rc;
 
 // the unit types, categories and constants the searches name (ee/EEUnitTypes.h and friends; kept out of the C
@@ -382,14 +384,7 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     };
     if result && !is_site_class(class) && !is_anti_air(class) {
         if h.has_pathfinding() && (from[0] != -1 || from[1] != -1) {
-            let start = h.continent_at(from);
-            if start != 0 {
-                let to = h.continent_at(t);
-                let flags = h.passability();
-                result = h.are_connected(start, to, flags);
-            } else {
-                result = h.tile_continent(t) == continent;
-            }
+            result = h.citizen_connected(from, CitizenTarget::Site { tile: t, land_mass: continent });
         } else {
             result = h.tile_continent(t) == continent;
         }
@@ -559,11 +554,7 @@ pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) ->
         let epoch = h.epoch();
         if is_site_class(class) || class == tower_class(epoch) {
             let size = h.class_tile_size(class);
-            let continent = h.continent_at(i.complex_tile);
-            if continent == 0 {
-                continue;
-            }
-            let shore = h.shore_tiles(continent);
+            let shore = h.shore_at(i.complex_tile);
             for x in t[0]..t[0] + size {
                 for y in t[1]..t[1] + size {
                     if shore.contains(&[x, y]) {
@@ -603,10 +594,7 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                 if h.tile_terrain(t).is_none() {
                     continue;
                 }
-                let from = h.continent_at(center);
-                let to = h.continent_at(t);
-                let flags = h.passability();
-                if !h.are_connected(from, to, flags) {
+                if !h.citizen_connected(center, CitizenTarget::Tile(t)) {
                     continue;
                 }
                 match h.facing_quarter(t) {
@@ -988,8 +976,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
                 sites.extend(tiles);
             }
         } else {
-            let c = h.continent_at(town);
-            let mut tiles = h.shore_tiles(c);
+            let mut tiles = h.shore_at(town);
             sort_by_key(h, &mut tiles, |t| distance_squared(town, *t));
             let mut own = Vec::new();
             for i in h.owned_placements() {

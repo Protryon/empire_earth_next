@@ -119,20 +119,10 @@ pub trait Queries {
     /// `EECombatCaptureHostRead(func, unit, target, result, extra0, extra1)` (`which` 0) or `EECombatCaptureXRead`
     /// (1)
     fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]);
-    /// a unit's `mHitPoints`
-    fn hit_points(&mut self, unit: u64) -> i32;
-    /// `candidate->DistanceSquaredTo(target)` (two complex units)
-    fn distance_squared_to(&mut self, candidate: u64, target: u64) -> f32;
-    /// `EECombatCapture(tag, in, out)`: the record of the bytes when the capture runs
-    fn capture(&mut self, tag: u32, bytes: &[u8]);
-    /// the unit's class's facts the reach tests read
-    fn class_facts(&mut self, unit: u64) -> ClassFacts;
     /// the unit's `mIgnoredTargets` (each entry's tile, from tile, unit id, time)
     fn ignored_targets(&mut self, unit: u64, target: u64) -> Option<([u32; 2], Vec<crate::combat::world::Ignored>)>;
     /// `ee_combat_capture_fold(which, bytes)`
     fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]);
-    /// the unit's `mGoalState` and its `mKind` (0, 0 for none)
-    fn goal_state(&mut self, unit: u64) -> (u64, u8);
 }
 
 /// `EECombatCaptureIgnored(func, unit, target, result, checkLocation)`: the X-reads fold of the call (CBXR) with
@@ -193,21 +183,43 @@ pub fn faces_point<F: Facing + ?Sized>(f: &mut F, class: u64, unit: u64, x: f32,
 }
 
 /// `EECombatShotTarget(unit)`: the attack goal's target (0 without an attack-unit goal).
-pub fn shot_target<Q: Queries + ?Sized>(q: &mut Q, unit: u64) -> u64 {
-    match q.goal_state(unit) {
-        (goal, GOAL_ATTACK_UNIT) if goal != 0 => q.attack_target(goal),
-        _ => 0,
+fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
+    let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return 0 };
+    if world.goals().get(goal).is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
+        super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target
+    } else {
+        0
     }
 }
 
-/// A unit class's members the reach tests read.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ClassFacts {
-    pub inner_sphere: f32,
-    pub is_wall: bool,
-    pub is_tree: bool,
-    pub unit_type: u32,
-    pub category: u32,
+struct Measurement {
+    accepted: bool,
+    tag: u32,
+    bytes: Vec<u8>,
+}
+
+#[cfg(not(test))]
+fn measure_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    measure: impl FnOnce(&crate::World) -> Measurement,
+) -> bool {
+    let (recording, result) = owner.inspect(|world| {
+        let recording = world.shared.recording.active().then(|| world.shared.recording.clone());
+        (recording, measure(world))
+    });
+    if let Some(rec) = recording {
+        rec.commit(result.tag, &result.bytes);
+    }
+    result.accepted
+}
+
+fn distance_squared(world: &crate::World, pair: [u64; 2]) -> f32 {
+    let [from, to] = pair.map(|unit| {
+        crate::world::UnitView::from_world_handle(world, unit)
+            .and_then(|view| view.complex_unit_in(world))
+            .expect("live units")
+    });
+    crate::units::unit_geom::distance_squared_to(&from, &to)
 }
 
 /// "CBRW", "CBRT"
@@ -231,37 +243,30 @@ fn reach_bytes(i: &crate::combat::EeCombatReachIn, out: i32) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// `EEIsInWorkReach(unit, target)`: ee_combat's work reach over the two classes and the units' squared distance, its
-/// CBRW record.
-pub fn in_work_reach<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64) -> bool {
-    let (u, t) = (q.class_facts(unit), q.class_facts(target));
-    let i = crate::combat::EeCombatReachIn {
-        distance_squared: q.distance_squared_to(unit, target),
-        radius: u.inner_sphere,
-        other_radius: t.inner_sphere,
-        scale: 0.0,
-        flag_a: i32::from(t.is_wall),
-        flag_b: i32::from(t.unit_type == UNIT_TYPE_ROBOTIC_FARM),
+/// Gathering receives the caller's distance. Work reach computes it from
+/// the same arena that supplied both classes.
+fn reach_in(world: &crate::World, pair: [u64; 2], gather_distance: Option<f32>) -> Measurement {
+    let [unit, target] = pair.map(|unit| {
+        let unit = world.units().get_by_handle(unit).expect("a live unit");
+        &unit.unit.mUnitClass.and_then(|id| world.class(id)).expect("a unit's class").fields
+    });
+    let mut input = crate::combat::EeCombatReachIn {
+        radius: unit.mInnerCollisionSphere,
+        other_radius: target.mInnerCollisionSphere,
+        ..Default::default()
     };
-    let out = crate::combat::work_reach(&i);
-    q.capture(CBRW, &reach_bytes(&i, out));
-    out != 0
-}
-
-/// `EEIsInGatherReach(distance, unit, target)`: ee_combat's gather reach, its CBRT record.
-pub fn in_gather_reach<Q: Queries + ?Sized>(q: &mut Q, distance_squared: f32, unit: u64, target: u64) -> bool {
-    let (u, t) = (q.class_facts(unit), q.class_facts(target));
-    let i = crate::combat::EeCombatReachIn {
-        distance_squared,
-        radius: u.inner_sphere,
-        other_radius: t.inner_sphere,
-        scale: 0.0,
-        flag_a: i32::from(t.is_tree),
-        flag_b: i32::from(u.category == CATEGORY_NAVAL_CITIZEN),
+    let (tag, result) = if let Some(distance) = gather_distance {
+        input.distance_squared = distance;
+        input.flag_a = i32::from(target.mIsTree);
+        input.flag_b = i32::from(unit.mCategory == CATEGORY_NAVAL_CITIZEN);
+        (CBRT, crate::combat::gather_reach(&input))
+    } else {
+        input.distance_squared = distance_squared(world, pair);
+        input.flag_a = i32::from(target.mIsWall);
+        input.flag_b = i32::from(target.mUnitType == UNIT_TYPE_ROBOTIC_FARM);
+        (CBRW, crate::combat::work_reach(&input))
     };
-    let out = crate::combat::gather_reach(&i);
-    q.capture(CBRT, &reach_bytes(&i, out));
-    out != 0
+    Measurement { accepted: result != 0, tag, bytes: reach_bytes(&input, result) }
 }
 
 /// "CBFS", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
@@ -269,10 +274,9 @@ const CBFS: u32 = u32::from_le_bytes(*b"CBFS");
 
 /// `EEFOFindNewTargetNearOldTarget::Virtual04/08` (EENearOldScreen): ee_combat's screen of a living candidate
 /// within `range` (squared) of the old target, its CBFS record (the screen record, the result).
-pub fn near_old_screen<Q: Queries + ?Sized>(q: &mut Q, candidate: u64, target: u64, range: f32) -> bool {
-    let hit_points = q.hit_points(candidate);
-    let (accepted, read) =
-        crate::combat::screen::screen_accepts(hit_points, range, || q.distance_squared_to(candidate, target));
+fn near_old_in(world: &crate::World, pair: [u64; 2], range: f32) -> Measurement {
+    let hit_points = world.units().get_by_handle(pair[0]).expect("a live unit").unit.mHitPoints;
+    let (accepted, read) = crate::combat::screen::screen_accepts(hit_points, range, || distance_squared(world, pair));
     let words = [
         crate::combat::screen::EE_COMBAT_SCREEN_KIND_NEAR_OLD as u32,
         hit_points as u32,
@@ -282,8 +286,7 @@ pub fn near_old_screen<Q: Queries + ?Sized>(q: &mut Q, candidate: u64, target: u
         u32::from(accepted),
     ];
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    q.capture(CBFS, &bytes);
-    accepted
+    Measurement { accepted, tag: CBFS, bytes }
 }
 
 /// `EECombatComputeDamage`: the amount written only when the call answers true.
@@ -505,40 +508,10 @@ mod game {
             crate::combat::goal_attack::attack_of_for(self.world, goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
-            self.world.inspect(|w| crate::units::goal_obj::goal_path_attempts_in(w, goal) as u32)
+            crate::combat::goal_objects::read_goal(self.world, goal, |r| r.attempts as u32)
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
             read_unit_for(self.world, unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
-        }
-        fn hit_points(&mut self, unit: u64) -> i32 {
-            self.world.inspect(|w| {
-                self.owner = w.shared.recording.active().then(|| w.shared.recording.clone());
-                w.units().get_by_handle(unit).expect("a live unit").unit.mHitPoints
-            })
-        }
-        fn distance_squared_to(&mut self, candidate: u64, target: u64) -> f32 {
-            self.world
-                .inspect(|w| {
-                    let a = crate::world::UnitView::from_world_handle(w, candidate)?.complex_unit_in(w)?;
-                    let b = crate::world::UnitView::from_world_handle(w, target)?.complex_unit_in(w)?;
-                    Some(crate::units::unit_geom::distance_squared_to(&a, &b))
-                })
-                .expect("live units")
-        }
-        fn class_facts(&mut self, unit: u64) -> ClassFacts {
-            self.world.inspect(|w| {
-                self.owner = w.shared.recording.active().then(|| w.shared.recording.clone());
-                let u = crate::world::UnitView::from_world_handle(w, unit).expect("a live unit");
-                let class = u.class_in(w).expect("a unit's class");
-                let cf = &class.unit_class().fields;
-                ClassFacts {
-                    inner_sphere: cf.mInnerCollisionSphere,
-                    is_wall: cf.mIsWall,
-                    is_tree: cf.mIsTree,
-                    unit_type: cf.mUnitType as u32,
-                    category: cf.mCategory as u32,
-                }
-            })
         }
         fn ignored_targets(
             &mut self,
@@ -559,17 +532,6 @@ mod game {
         fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
             if let Some(owner) = &self.owner {
                 owner.fold_combat(which, bytes);
-            }
-        }
-        fn goal_state(&mut self, unit: u64) -> (u64, u8) {
-            self.world.inspect(|w| {
-                crate::world::UnitView::from_world_handle(w, unit)
-                    .map_or((0, 0), |u| (u.goal_handle(), u.goal_in(w).map_or(0, |(k, _)| k)))
-            })
-        }
-        fn capture(&mut self, tag: u32, bytes: &[u8]) {
-            if let Some(owner) = &self.owner {
-                owner.commit(tag, bytes);
             }
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
@@ -698,13 +660,13 @@ pub fn cgq_near_old_screen(
     target: u64,
     range: f32,
 ) -> bool {
-    near_old_screen(&mut game::Game::for_owner(owner), candidate, target, range)
+    measure_for(owner, |w| near_old_in(w, [candidate, target], range))
 }
 
 /// `EEIsInWorkReach(unit, target)` with its CBRW record
 #[cfg(not(test))]
 pub fn cgq_in_work_reach(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-    in_work_reach(&mut game::Game::for_owner(owner), unit, target)
+    measure_for(owner, |w| reach_in(w, [unit, target], None))
 }
 
 /// `EEIsInGatherReach(distance, unit, target)` with its CBRT record
@@ -715,7 +677,7 @@ pub fn cgq_in_gather_reach(
     unit: u64,
     target: u64,
 ) -> bool {
-    in_gather_reach(&mut game::Game::for_owner(owner), distance_squared, unit, target)
+    measure_for(owner, |w| reach_in(w, [unit, target], Some(distance_squared)))
 }
 
 #[cfg(not(test))]
@@ -745,7 +707,7 @@ pub fn cgq_capture_ignored(
 
 #[cfg(not(test))]
 pub(crate) fn shot_target_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-    shot_target(&mut game::Game::for_owner(owner), unit)
+    owner.inspect(|world| shot_target_in(world, unit))
 }
 
 #[cfg(not(test))]
@@ -774,8 +736,6 @@ mod tests {
         answer: bool,
         ignored: u32,
         damage: Option<i32>,
-        hp: i32,
-        captured: Vec<(u32, Vec<u8>)>,
         folded: Vec<(crate::combat::capture_fold::Batch, Vec<u8>)>,
     }
 
@@ -837,17 +797,6 @@ mod tests {
             self.log.push(format!("timer {unit}"));
             250
         }
-        fn hit_points(&mut self, unit: u64) -> i32 {
-            self.log.push(format!("hp {unit}"));
-            self.hp
-        }
-        fn distance_squared_to(&mut self, candidate: u64, target: u64) -> f32 {
-            self.log.push(format!("distance {candidate} {target}"));
-            9.0
-        }
-        fn capture(&mut self, tag: u32, bytes: &[u8]) {
-            self.captured.push((tag, bytes.to_vec()));
-        }
         fn ignored_targets(
             &mut self,
             unit: u64,
@@ -869,17 +818,6 @@ mod tests {
         }
         fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
             self.folded.push((which, bytes.to_vec()));
-        }
-        fn goal_state(&mut self, unit: u64) -> (u64, u8) {
-            (unit + 50, if unit == 1 { 2 } else { 4 })
-        }
-        fn class_facts(&mut self, unit: u64) -> ClassFacts {
-            self.log.push(format!("class {unit}"));
-            if unit == 1 {
-                ClassFacts { inner_sphere: 0.5, category: 0x16, ..Default::default() }
-            } else {
-                ClassFacts { inner_sphere: 1.0, is_wall: true, is_tree: true, unit_type: 0x33a, ..Default::default() }
-            }
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             let w = if which == 0 { "capture" } else { "xcapture" };
@@ -943,19 +881,30 @@ mod tests {
         assert_eq!(m.log, ["reachable 8 9", "xcapture 4 8 9 true [12, 13]"]);
     }
 
-    #[test]
-    fn the_near_old_screen_reads_the_distance_of_a_living_candidate_only() {
-        let mut m = Mock { hp: 10, ..Default::default() };
-        assert!(near_old_screen(&mut m, 1, 2, 25.0));
-        assert_eq!(m.log, ["hp 1", "distance 1 2"]);
-        let w: Vec<u32> = m.captured[0].1.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-        assert_eq!(m.captured[0].0, 0x5346_4243);
-        assert_eq!(w, [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
-        let mut m = Mock { hp: 0, ..Default::default() };
-        assert!(!near_old_screen(&mut m, 1, 2, 25.0));
-        assert_eq!(m.log, ["hp 1"]);
-        let w: Vec<u32> = m.captured[0].1.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-        assert_eq!(w, [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
+    fn measured_units() -> (crate::World, [u64; 2]) {
+        let mut w = crate::World::new();
+        let handles = [1, 2].map(|n| {
+            let id = crate::ids::ClassId::new(n);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mInnerCollisionSphere = f32::from(n) * 0.5;
+            if n == 1 {
+                class.fields.mCategory = 0x16;
+            } else {
+                class.fields.mUnitType = 0x33a;
+                class.fields.mIsTree = true;
+                class.fields.mIsWall = true;
+            }
+            w.unit_classes_mut().insert(id, class);
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.unit.mHitPoints = 10;
+            unit.unit.mUnitClass = Some(id);
+            unit.physical_model.location.m[0][3] = f32::from(n) * 3.;
+            let (key, handle) = w.units_mut().insert(unit, false);
+            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            handle
+        });
+        (w, handles)
     }
 
     fn words(b: &[u8]) -> Vec<u32> {
@@ -963,19 +912,34 @@ mod tests {
     }
 
     #[test]
+    fn the_near_old_screen_reads_the_distance_of_a_living_candidate_only() {
+        let (mut world, pair) = measured_units();
+        let result = near_old_in(&world, pair, 25.);
+        assert!(result.accepted);
+        assert_eq!(result.tag, 0x5346_4243);
+        assert_eq!(words(&result.bytes), [1, 10, 25.0f32.to_bits(), 1, 9.0f32.to_bits(), 1]);
+        world.units_mut().get_by_handle_mut(pair[0]).unwrap().unit.mHitPoints = 0;
+        let result = near_old_in(&world, [pair[0], 0], 25.);
+        assert!(!result.accepted);
+        assert_eq!(words(&result.bytes), [1, 0, 25.0f32.to_bits(), 0, 0, 0]);
+    }
+
+    #[test]
     fn the_reach_tests_record_their_inputs_and_result() {
-        let mut m = Mock::default();
-        let r = in_work_reach(&mut m, 1, 2);
-        assert_eq!(m.log, ["class 1", "class 2", "distance 1 2"]);
-        let (tag, b) = &m.captured[0];
-        assert_eq!(*tag, CBRW);
-        assert_eq!(words(b), [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(r)]);
-        let mut m = Mock::default();
-        let r = in_gather_reach(&mut m, 100.0, 1, 2);
-        let (tag, b) = &m.captured[0];
-        assert_eq!(*tag, CBRT);
-        assert_eq!(words(b)[..6], [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1]);
-        assert_eq!(words(b)[6], u32::from(r));
+        let (mut world, pair) = measured_units();
+        let work = reach_in(&world, pair, None);
+        assert_eq!(work.tag, CBRW);
+        assert_eq!(
+            words(&work.bytes),
+            [9.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(work.accepted)]
+        );
+        world.units_mut().get_by_handle_mut(pair[1]).unwrap().unit.mComplexUnit = None;
+        let gather = reach_in(&world, pair, Some(100.));
+        assert_eq!(gather.tag, CBRT);
+        assert_eq!(
+            words(&gather.bytes),
+            [100.0f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits(), 0, 1, 1, u32::from(gather.accepted)]
+        );
     }
 
     #[test]
@@ -995,9 +959,21 @@ mod tests {
 
     #[test]
     fn the_shot_target_is_an_attack_unit_goals_target() {
-        let mut m = Mock::default();
-        assert_eq!(shot_target(&mut m, 1), 151);
-        assert_eq!(shot_target(&mut m, 2), 0);
+        let (mut world, [unit, target]) = measured_units();
+        let goal = world.goals_mut().alloc(2, false, 0);
+        world.units_mut().get_by_handle_mut(unit).unwrap().complex.mGoalState = Some(goal);
+        world.goals_mut().set_kind_state(
+            goal.to_raw(),
+            crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                target,
+                ..Default::default()
+            }),
+        );
+        assert_eq!(shot_target_in(&world, unit), target);
+        world.goals_mut().get_mut(goal).unwrap().kind = 4;
+        assert_eq!(shot_target_in(&world, unit), 0);
+        world.goals_mut().remove(goal);
+        assert_eq!(shot_target_in(&world, unit), 0);
     }
 
     struct FacingMock {

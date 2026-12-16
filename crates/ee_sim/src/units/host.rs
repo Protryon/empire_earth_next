@@ -435,7 +435,7 @@ pub mod game {
         crate::world::UnitView::from_world_id(world, unit)
     }
 
-    use crate::units::uh_body::{self as uh, game::UhGame, UnitProperties};
+    use crate::units::uh_body::{self as uh, game::UhGame};
 
     impl Host for GameHost<&dyn GameWorld> {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
@@ -549,11 +549,11 @@ pub mod game {
             crate::units::selection::play_acknowledgement(
                 &mut GameGroups::for_owner(self.owner),
                 player.0 as u64,
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
             )
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            let object = UhGame(self.owner).resolve_unit(unit);
+            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
             if object == 0 {
                 return None;
             }
@@ -590,7 +590,7 @@ pub mod game {
             });
         }
         fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            let target = UhGame(self.owner).resolve_unit(target);
+            let target = UhGame(self.owner).inspect_order(target, |order| order.handle);
             crate::units::ag::spread_around_resource(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
@@ -647,7 +647,7 @@ pub mod game {
             )
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            let target = UhGame(self.owner).resolve_unit(target);
+            let target = UhGame(self.owner).inspect_order(target, |order| order.handle);
             crate::units::ag::spread_around_unit(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
@@ -779,7 +779,7 @@ pub mod game {
         fn unit_drop_gathered(&mut self, unit: u32) {
             crate::units::cu_misc::set_gathered_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 0,
             )
         }
@@ -791,7 +791,7 @@ pub mod game {
         }
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            let object = UhGame(self.owner).resolve_unit(unit);
+            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
             crate::units::goals::unit_set_goal_in(
                 self.owner,
                 object,
@@ -851,7 +851,7 @@ pub mod game {
         fn unit_clear_goals(&mut self, unit: u32) {
             crate::units::cu_life::clear_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 0,
             )
         }
@@ -869,7 +869,7 @@ pub mod game {
             // SAFETY: a registered unit and a live player
             crate::combat::cg_query::is_seen_by_for(
                 self.owner,
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 player.0 as u64,
                 true,
             )
@@ -916,21 +916,21 @@ pub mod game {
             // (the queue an `unsigned long`)
             crate::units::cu_misc::clear_goal_queue(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 queue as u32 as i64,
             )
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
             crate::units::cu_small::clear_all_goal_queues(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
             // SAFETY: the unit takes the goal the host created
             crate::units::ag_host::queue_goal(
                 self.owner,
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 goal.as_ptr() as usize as u64,
                 queue as i32,
             )
@@ -939,7 +939,7 @@ pub mod game {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
             crate::units::goals::change_timer_in(
                 self.owner,
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
                 queue as usize,
                 crate::units::goals::TimerUpdate::Restart { delay: ms as i32 },
             );
@@ -964,7 +964,11 @@ pub mod game {
                 .unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue_in(self.owner, UhGame(self.owner).resolve_unit(unit), queue as usize);
+            crate::units::goals::clear_queue_in(
+                self.owner,
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
+                queue as usize,
+            );
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             use crate::units::host_fwd::p;
@@ -985,13 +989,13 @@ pub mod game {
         }
         fn unit_refresh_goals(&mut self, unit: u32) {
             // RefreshGoals, then RefreshActiveGoal (goals.rs)
-            let object = UhGame(self.owner).resolve_unit(unit);
+            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
             crate::units::goals::refresh_both_for(self.owner, object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
             crate::units::cu_world::clear_build_targets(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
             )
         }
         fn unit_action_changed(&mut self, unit: u32) {
@@ -1002,7 +1006,7 @@ pub mod game {
         fn unit_halt(&mut self, unit: u32) {
             crate::units::cu_misc::halt(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UhGame(self.owner).resolve_unit(unit),
+                UhGame(self.owner).inspect_order(unit, |order| order.handle),
             )
         }
         fn unit_load_traits(&mut self, unit: u32) -> u8 {
@@ -1025,7 +1029,7 @@ pub mod game {
             goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            let object = UhGame(self.owner).resolve_unit(unit);
+            let object = UhGame(self.owner).inspect_order(unit, |order| order.handle);
             crate::units::goals::unit_set_goal_in(
                 self.owner,
                 object,
@@ -1038,7 +1042,7 @@ pub mod game {
             add_event(self.owner, player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            let complex = UhGame(self.owner).resolve_unit(unit);
+            let complex = UhGame(self.owner).inspect_order(unit, |order| order.handle);
             go::add_member(&mut GameGroups::for_owner(self.owner), grp(group), complex, true)
         }
         fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {

@@ -17,8 +17,6 @@ use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
 
-use crate::units::rec::with_unit_and_class_in;
-
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
@@ -262,31 +260,45 @@ pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
     super::player_civ::power_in(owner, super::player_units::Roster::OwnerOf(unit), id)
 }
 
-/// Camouflage can outlast a cloak aura. Visibility is sampled before
-/// restoring the class default, but the tile is resolved after the chain.
-fn restore_cloak(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    if has_power(owner, unit, POWER_CAMOUFLAGE)
-        && with_unit_and_class_in(owner, unit, |world, unit, class| {
-            let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
-            let index = power.mUnitSet as u32 as usize;
-            let cx = &unit.complex;
-            crate::tech::area_effect::camouflage_active(
-                crate::units::script::command_kind(world, cx.mCommand) == 5000,
-                cx.mCamouflageTimer,
-                cx.mU32C > 0,
-            ) && crate::app::unit_sets::contains_in(world, index, class.map_or(0, |c| c.fields.mUnitType))
-        })
-        .unwrap_or(false)
-    {
-        return;
-    }
-    let (visible, cloakable) = with_unit_and_class_in(owner, unit, |world, unit, class| {
-        (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
-    })
-    .unwrap_or_default();
-    crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply_for(owner, unit);
-    if visible {
-        move_unit(owner, unit, Movement::Show);
+/// Scan until the next minimap callback. The unit can change during that
+/// callback, so only carry the next effect index across the boundary.
+fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Option<usize> {
+    use crate::units::rec;
+    loop {
+        let (record, class) = rec::unit_and_class_in(world, unit)?;
+        let effects = record.complex.mAffectingAreaEffects.items();
+        index = effects
+            .iter()
+            .enumerate()
+            .skip(index)
+            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.shared.areas.fields(effect.raw())))?
+            .0
+            + 1;
+
+        // Camouflage can outlast a cloak aura.
+        let player = super::player_units::Roster::OwnerOf(unit);
+        if super::player_civ::has_power_in(world, player, POWER_CAMOUFLAGE)
+            && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
+                let cx = &record.complex;
+                crate::tech::area_effect::camouflage_active(
+                    crate::units::script::command_kind(world, cx.mCommand) == 5000,
+                    cx.mCamouflageTimer,
+                    cx.mU32C > 0,
+                ) && crate::app::unit_sets::contains_in(
+                    world,
+                    power.mUnitSet as u32 as usize,
+                    class.map_or(0, |c| c.fields.mUnitType),
+                )
+            })
+        {
+            continue;
+        }
+        let show = crate::units::uu_reads::cloaked_from_viewer(world, record);
+        let cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
+        crate::units::player_rest::CloakChange::Cloakable(cloakable).apply_in(world.units_mut(), unit);
+        if show {
+            return Some(index);
+        }
     }
 }
 
@@ -630,24 +642,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             audio.catalog.referenced(self.world_owner(), sound as usize, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
-    fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let cloak = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-            let u = target.unit().expect("live effect owner");
-            let item = u.complex.mAffectingAreaEffects.items()[index];
-            crate::tech::area_effect::affects_cloak(&target.world.shared.areas.fields(item.raw()))
-        });
-        if cloak {
-            restore_cloak(owner, unit);
+    fn detach_affecting_effects(&mut self, unit: u64) {
+        let owner = self.world_owner();
+        let mut index = 0;
+        while let Some(next) = owner.update(|world| restore_cloaks(world, unit, index)) {
+            move_unit(owner, unit, Movement::Show);
+            index = next;
         }
-    }
-    fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Affecting, index)
-            .live_in(self.world_owner(), unit)
-    }
-    fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index)
-            .live_in(self.world_owner(), unit)
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32)

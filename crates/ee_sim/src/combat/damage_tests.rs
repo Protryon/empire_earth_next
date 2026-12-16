@@ -120,9 +120,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         0
     }
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
-    }
     fn mark_firing_high(&mut self, _object: u64) {}
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
     fn ignore_target(&mut self, _object: u64) {}

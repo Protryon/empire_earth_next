@@ -24,34 +24,16 @@ use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    fn object_id(&mut self, unit: u64) -> u32 {
-        self.0.inspect(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+    type Records<'a> = &'a crate::World;
+
+    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
+        self.0.inspect(read)
     }
     fn set_shift_queued(&mut self, unit: u32) {
         self.0.update(|w| {
             let actor = w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
             UnitEdit::QueueShiftBuild.apply_in(w, actor);
         });
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.0.inspect(|w| w.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID))
-    }
-    fn resolve_unit(&mut self, unit: u32) -> u64 {
-        self.0.inspect(|w| w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64)
-    }
-    fn max_velocity(&mut self, unit: u32) -> f32 {
-        self.inspect_order(unit, |order| {
-            order
-                .unit()
-                .and_then(|u| order.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .map_or(0., |stats| stats.fields.mMaxVelocity)
-        })
-    }
-    fn placed_building(&mut self, unit: u64) -> Option<u64> {
-        self.0.inspect(|world| {
-            world.units().get_by_handle(unit)?.rts.mTileNode?;
-            Some(rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle()))
-        })
     }
 }
 

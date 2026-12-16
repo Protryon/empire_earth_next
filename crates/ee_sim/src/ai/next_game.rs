@@ -424,7 +424,7 @@ impl<'t> Game<'t> {
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         UnitView::of(self.t, crate::world::unit::UnitKey::PlayerBucket(id as u32))
     }
-    fn mining_limit(&self) -> i32 {
+    pub(super) fn mining_limit(&self) -> i32 {
         let m: i32 = self.me.player().fields.mMiningLimit;
         if m > 0 {
             m
@@ -634,44 +634,54 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
     })
 }
 
-/// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
-pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
-    let mut n = 0;
-    visit_living(g, &g.me, |world, u, c| {
-        if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
-            return;
-        }
-        if c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
-            && crate::units::gather::resource_of_in(world, c.active_goal_handle()) == resource
-            && world.units().get_by_handle(resource).is_some()
-        {
-            n += 1;
-        }
-    });
-    n
-}
+/// Count each living land citizen once per roster, keyed by its live gather target.
+/// The counts are discarded before the next script order can change the goals.
+#[derive(Default)]
+pub(super) struct Assignments(BTreeMap<u64, i32>);
 
-/// `EECPNextHasRoom`
-pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
-    let limit = g.mining_limit();
-    let (users, kind) = crate::units::gather_world::workers_and_type(g.world_owner(), resource.handle());
-    if users >= limit || assigned(g, resource.handle()) >= limit {
-        return false;
-    }
-    if kind != Some(TYPE_FORAGE_BUSH) {
-        return true;
-    }
-    // Stop at the first resource centre holding this patch.
-    let center =
-        g.world_owner().inspect(|world| g.me_ptr.centers(world).find(|c| c.units.contains(&resource.handle())));
-    let Some(center) = center else { return true };
-    let mut patch = 0;
-    for h in center.units {
-        if g.unit(h).and_then(|u| u.class()).map(|c| c.unit_type()) == Some(TYPE_FORAGE_BUSH) {
-            patch += assigned(g, h);
+impl Assignments {
+    pub(super) fn collect(world: &crate::World, me: PlayerView<'_>) -> Self {
+        let mut counts = Self::default();
+        for (u, c) in living(world, me) {
+            if u.class_in(world).is_some_and(|k| k.category() == CAT_LAND_CITIZEN)
+                && c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
+            {
+                let resource = crate::units::gather::resource_of_in(world, c.active_goal_handle());
+                if world.units().get_by_handle(resource).is_some() {
+                    counts.add(resource);
+                }
+            }
         }
+        counts
     }
-    patch < PATCH_PLACES
+
+    fn add(&mut self, handle: u64) {
+        *self.0.entry(handle).or_default() += 1;
+    }
+
+    pub(super) fn count(&self, resource: u64) -> i32 {
+        self.0.get(&resource).copied().unwrap_or(0)
+    }
+
+    pub(super) fn has_room(&self, world: &mut crate::World, me: CpHandle, limit: i32, resource: u64) -> bool {
+        let (users, kind) = crate::units::gather_world::workers_and_type(world, resource);
+        if users >= limit || self.count(resource) >= limit {
+            return false;
+        }
+        if kind != Some(TYPE_FORAGE_BUSH) {
+            return true;
+        }
+        // Only the first resource centre holding this patch counts.
+        let Some(center) = me.centers(world).find(|c| c.units.contains(&resource)) else { return true };
+        let mut patch = 0;
+        for handle in center.units {
+            let class = UnitView::from_world_handle(world, handle).and_then(|u| u.class_in(world));
+            if class.is_some_and(|k| k.unit_type() == TYPE_FORAGE_BUSH) {
+                patch += self.count(handle);
+            }
+        }
+        patch < PATCH_PLACES
+    }
 }
 
 /// `EECPNextReadyDrops`: the player's finished drop sites (food: granaries too), x, y (the centre tile) and half
@@ -986,6 +996,7 @@ struct Place {
 
 /// Owned inputs needed after the player lists have been released.
 struct Roster {
+    assignments: Assignments,
     built: BTreeMap<i32, i32>,
     in_production: BTreeMap<i32, i32>,
     drops: Vec<Place>,
@@ -1009,6 +1020,7 @@ fn roster(
     let now = v.time as u32;
     let (town_x, town_y) = (v.town_x, v.town_y);
     // the player's own units: citizens, boats, buildings, soldiers, drop sites and towers
+    let mut assignments = Assignments::default();
     let mut buildings: BTreeMap<i32, next_value::Buildings> = BTreeMap::new();
     let mut soldiers: BTreeMap<i32, Soldiers> = BTreeMap::new();
     let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
@@ -1040,6 +1052,9 @@ fn roster(
             let target = super::next_scan::citizen_target(world, &c);
             let hunting = target.and_then(|t| t.class_in(world)).is_some_and(|k| k.family() == FAMILY_ANIMAL);
             let resource = target.filter(|_| goal.is_some_and(|g| g.0 == GOAL_GATHER));
+            if let Some(target) = resource {
+                assignments.add(target.handle());
+            }
             let r = match &resource {
                 Some(r) => r.resource_type() as i32 - RESOURCE_FOOD,
                 None if hunting => 0,
@@ -1166,7 +1181,7 @@ fn roster(
         v.threats.push(th);
     }
 
-    Roster { built, in_production, drops, food_drops, towers, enemy_soldiers }
+    Roster { assignments, built, in_production, drops, food_drops, towers, enemy_soldiers }
 }
 
 fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mut NextState) -> View {
@@ -1183,7 +1198,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
     let (
         current,
         epochs,
-        Roster { built, in_production, drops, food_drops, towers, enemy_soldiers },
+        Roster { assignments, built, in_production, drops, food_drops, towers, enemy_soldiers },
         Drops { regular: ready, food: ready_food },
         centers,
     ) = owner.inspect(|world| {
@@ -1254,7 +1269,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 }
                 site.units += 1;
                 site.amount = site.amount.wrapping_add(u.resource_amount() as i32);
-                site.workers += assigned(g, u.handle());
+                site.workers += assignments.count(u.handle());
             }
             site.capacity = site.units.wrapping_mul(limit);
             if site.patch != 0 && site.capacity > PATCH_PLACES {

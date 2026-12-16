@@ -177,12 +177,6 @@ impl PlaceHost for Game<'_> {
     fn set_town(&mut self, t: Tile) {
         self.town_slot(Some(t));
     }
-    fn passability(&mut self) -> i32 {
-        crate::units::player_body::citizen_passability(
-            &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.ctx.player,
-        ) as i32
-    }
     fn range(&mut self, class: i32) -> f32 {
         self.select(players::Upgrade(Owner::Player(self.ctx.player), class), |_, u| u.fields.mRange).unwrap_or_default()
     }
@@ -413,14 +407,21 @@ impl PlaceHost for Game<'_> {
     fn site_shore(&mut self, center: Tile, kind: i32) -> super::place_host::SiteShore {
         self.manager(|w, r| pw::site_shore_in(w, r, center, kind))
     }
-    fn continent_at(&mut self, t: Tile) -> u64 {
-        self.manager(|w, r| r.continent_at_in(w, EePoint { x: t[0], y: t[1] }))
+    fn shore_at(&mut self, [x, y]: Tile) -> Vec<Tile> {
+        self.manager(|w, r| {
+            let coast = r.continent_at_in(w, EePoint { x, y });
+            if coast == 0 {
+                Vec::new()
+            } else {
+                pw::Terrain::from_world(w).shore_tiles(coast)
+            }
+        })
     }
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile> {
-        self.owner.inspect(|w| pw::shore_tiles_in(w, continent))
+        self.select(pw::Grid, |_, terrain| terrain.shore_tiles(continent)).unwrap_or_default()
     }
-    fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool {
-        self.owner.inspect(|w| crate::astar::cm_queries::are_connected(w, a, b, flags))
+    fn citizen_connected(&mut self, from: Tile, target: super::place_host::CitizenTarget) -> bool {
+        self.manager(|w, r| pw::citizen_connected(w, r, self.ctx.player, from, target))
     }
     fn tile_continent(&mut self, t: Tile) -> u16 {
         self.manager(|w, r| r.region_id_in(w, EePoint { x: t[0], y: t[1] }, 2))
@@ -623,12 +624,6 @@ impl PlayerHost for Game<'_> {
     }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         self.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
-    }
-    fn unit_continent_at(&mut self, unit: u64) -> u64 {
-        self.manager(|w, r| {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, unit);
-            r.continent_at_in(w, EePoint { x, y })
-        })
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);

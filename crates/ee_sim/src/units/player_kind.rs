@@ -10,9 +10,6 @@
 #![cfg_attr(test, allow(dead_code, unused_variables, unused_imports))] // the bodies are the game's (not(test))
 
 #[cfg(not(test))]
-use crate::units::player_native::PlayerMutation;
-
-#[cfg(not(test))]
 use crate::cp::player_game as cp;
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
@@ -168,7 +165,7 @@ pub fn take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
 #[cfg(not(test))]
 pub fn detach_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    owner.update(|w| super::player_native::PlayerEdit::Detach { player, unit }.apply_in(w));
+    owner.update(|w| detach_in(w, player, unit));
 }
 
 pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
@@ -279,10 +276,8 @@ pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
 /// Keep the initial ally order across reentrant event callbacks.
 #[cfg(not(test))]
 pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
-    use super::player_lists::{with_player_lists_in, PlayerList};
-    owner
-        .inspect(|world| with_player_lists_in(world, sender, |lists| lists[PlayerList::Allies].clone()))
-        .unwrap_or_default()
+    use super::player_lists::{player_list, PlayerList};
+    player_list(owner, sender, PlayerList::Allies)
 }
 
 /// Resolve the current player again after the flare has been shown.

@@ -951,13 +951,8 @@ pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64)
 
 /// `RemoveAffectingAreaEffects()`: the unit taken out of every area effect acting on it, the list emptied.
 pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    let mut k = 0;
-    while k < s.h.affecting_count(s.unit) {
-        s.h.affecting_removed_from(s.unit, k);
-        k += 1;
-    }
-    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
+    h.detach_affecting_effects(unit);
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
 /// Each graphic uses its own sentinel. Emit the destruction request
