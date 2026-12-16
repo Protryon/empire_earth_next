@@ -39,3 +39,24 @@ The caller still controls any subsequent clear, replacement or new order.
 1. Exercise the live host with records in the owning world. Check queue 0 at lengths zero, one and two. Cover the current goal alone, automatic and ordinary location waypoints, and another non-location goal. Check queue 1 absent, empty, garrison first and garrison behind another goal. Verify the queries leave both queues unchanged.
 2. Run the location, build and load tests and `cargo test -p ee_sim`. Tests with mocked goal hosts can exercise the decision branches even if production dispatch is missing. Use the real queue records to cover the wiring too.
 3. Rebuild EE-SIM for each candidate. Run and check the units and scenario profiles first, then the full capture and save/load matrix in `docs/PORTING.md`. Compare the first differing tick and records against the C++ goldens and the baseline build. Preserve the existing goldens. A changed outcome needs a review of the triggering queue contents and resulting orders before integration.
+
+## Resolution in Round 99
+
+Commit `90c527e0b8` handles the three queries against the current World.
+It also removes the last four `GoalOp` variants. The live-record tests
+`shift_queue_skips_current_and_automatic_waypoints_but_facing_counts_every_slot`
+and `replacement_reads_only_the_front_of_the_requested_queue` check the
+different interpretations of the same queue and verify the queue is unchanged.
+
+The isolated correction at `d48f08e932` matched all 2,462 checked-in
+digests. All 1,204 additional records matched Round 80, including stream,
+seed, record count and digest. No reference files changed. Coverage included
+seeds 2–7 for units, scenario, effects, calamity and space, seeds 2, 4 and 6
+for late, seeds 2 and 3 for transport, and seed 2 for app, oracle, missile,
+placement and groups. All 16 save/load cases continued identically, as did
+the 686 ticks following the 2,100-second reload.
+
+These captures establish parity on the tested inputs. The unit tests
+exercise the nonempty queue cases that give different answers from the
+old fallback. Future changes should preserve the distinct rules for facing,
+shift-building and garrison replacement.
