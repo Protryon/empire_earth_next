@@ -445,7 +445,7 @@ fn repair_loaded_player(
     version: (u32, u32),
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
-    crate::civilization::reapply_purchased(player);
+    crate::civilization::reapply_purchased(owner, player);
     let computer =
         ee_sim::units::player_kind::is_computer(player).then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
@@ -750,9 +750,9 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::graphics_release_scene();
     super::app_direct_ops::w_set_effect_manager(w, sf(st).mEffectManager as P);
     if sf(st).mInScenarioEditor == true {
-        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
+        ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, false, 17);
     } else {
-        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as u32);
+        ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, false, super::state::players_len() as u32);
     }
     progress(16);
     wf(w).mInCinematic = false;
@@ -790,7 +790,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     }
     wf(w).mCurrentPlayer = local as i32;
     crate::gamecpp::net::global().set(ee_net::net::ffi_comms::EeNetCommsField::PlayerNumber, local as u32);
-    ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
+    ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, true, state_options(st).mUnitLimit as u32);
     progress(18);
     super::app_direct::continents_clear(owner, map(w));
     progress(19);
@@ -802,12 +802,12 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     world_create_players(owner, w, st);
     progress(21);
     if sf(st).mInScenarioEditor == true {
-        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
+        ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, false, 17);
     } else {
-        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as u32);
+        ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, false, super::state::players_len() as u32);
     }
     for i in 0..num_players(w) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(player(w, i) as u64);
+        crate::civilization::ee_gamecpp_civ_apply_deferred(owner, player(w, i) as u64);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(owner, w);
@@ -972,7 +972,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             let scenario = super::wstr::bytes(opts + super::global_objects::OPT_SCENARIO_NAME);
             let checksum = state_options(st).mCampaignChecksum;
             crate::campaign::EeCampaignProgress::default()
-                .restore_civilization(b"default", &campaign, &scenario, checksum);
+                .restore_civilization(owner, b"default", &campaign, &scenario, checksum);
         }
     }
     let civ_name = super::str_new();
@@ -991,7 +991,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     progress(29);
     rebuild_active(owner);
     if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
-        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as u32);
+        ee_gamecpp_world_set_count(owner, w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as u32);
     }
     if sf(st).mIsLoadedGame == true {
         world_notify_loaded(owner, w, sf(st).mMajorVersion as u32, sf(st).mMinorVersion);
@@ -1245,7 +1245,12 @@ fn world_notify_loaded(owner: &crate::sim_world::WorldCell, w: P, major: u32, mi
 
 /// EEWorld::SetPopulationLimit (`limit`) and SetNumPlayers: the RTSWorld's, then every player's share bonus and
 /// civilization population bonus again.
-pub fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: u32) {
+pub fn ee_gamecpp_world_set_count(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: *mut c_void,
+    population: bool,
+    value: u32,
+) {
     let w = w as P;
     if population {
         // RTSWorld::SetPopulationLimit
@@ -1257,7 +1262,7 @@ pub fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: u32) 
         let pl = player(w, i);
         if pl != 0 {
             pfields(pl).mShareBonus = 0;
-            crate::civilization::ee_gamecpp_civ_apply_level21(pl as u64);
+            crate::civilization::ee_gamecpp_civ_apply_level21(owner, pl as u64);
         }
     }
     super::player_hosts::share_bonus(false);

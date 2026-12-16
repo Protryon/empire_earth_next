@@ -1208,15 +1208,19 @@ pub(crate) mod tests {
     #[test]
     fn construction_routes_replants_to_the_active_sender() {
         use crate::units::uu_body::UnitAction;
+        let id = |action: UnitAction<'_>| {
+            let UnitAction::Replant { unit_id } = action else { panic!("expected replant") };
+            unit_id
+        };
         let mut sent = Vec::new();
-        let mut first = GameHost::orders((), |action| sent.push(action), |_| unreachable!());
+        let mut first = GameHost::orders((), |action: UnitAction<'_>| sent.push(id(action)), |_| unreachable!());
         let mut other = Vec::new();
-        let mut second = GameHost::orders((), |action| other.push(action), |_| unreachable!());
+        let mut second = GameHost::orders((), |action: UnitAction<'_>| other.push(id(action)), |_| unreachable!());
         first.replant(17);
         second.replant(9);
         first.replant(42);
-        assert!(matches!(other[..], [UnitAction::Replant { unit_id: 9 }]));
-        assert!(matches!(sent[..], [UnitAction::Replant { unit_id: 17 }, UnitAction::Replant { unit_id: 42 }]));
+        assert_eq!(other, [9]);
+        assert_eq!(sent, [17, 42]);
     }
 
     /// A host call as the mock saw it (goals by kind)

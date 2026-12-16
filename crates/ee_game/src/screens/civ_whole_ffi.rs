@@ -79,12 +79,15 @@ fn delete_selected_file(form: i64) -> i64 {
 /// `EEApplyCivilizationFile(name, player)`: gives a player (the `EEPlayer*`) the civilization of a file (the
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
 /// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
-pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
+pub(crate) fn apply_civilization_file(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    name: &[u8],
+    player: usize,
+) -> i32 {
     use crate::screens::civ_file_calls::{Application, CivFileContext};
-    let host = Host::default();
-    let files = host.files();
+    let mut ctx = CivFileContext::new(owner, player, name);
+    let files = ctx.files.clone();
     let result = {
-        let mut ctx = CivFileContext::new(player, name, files.clone());
         let mut app = Application { c: &mut crate::screens::game_cpp::Ffi, ctx: &mut ctx };
         ee_sim::tech::civ_file::apply_file(&mut app, name, files.tables())
     };
@@ -95,13 +98,13 @@ pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
 }
 
 /// Copy the player's file name before loading can change its civilization.
-pub(crate) fn apply_player_civilization(player: usize) {
+pub(crate) fn apply_player_civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: usize) {
     if player == 0 {
         return;
     }
     let names = ee_sim::units::player_objects::names_of(player as u64);
     let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
-    apply_civilization_file(&name, player);
+    apply_civilization_file(owner, &name, player);
 }
 
 use super::area_effect_lists::EffectList;

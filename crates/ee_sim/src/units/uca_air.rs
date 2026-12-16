@@ -465,12 +465,13 @@ impl DeparturePlan {
 /// `FlyOffMap(unit)`: the leaving plane handed to player 0, fuelled for 1000 s and flown out 1000 tiles along its
 /// direction from the map origin.
 fn fly_off_map<H: UcaRust + ?Sized>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut H,
     class: u64,
     unit: u64,
     DeparturePlan { tile: [x, y], instruction }: DeparturePlan,
 ) {
-    let plane = (instruction.transfer_to_neutral)(unit);
+    let plane = (instruction.transfer_to_neutral)(owner, unit);
     h.edit_unit(plane, UnitEdit::FlightTime(instruction.flight_time_ms as i32));
     let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
     let goal = UcaRust::new_location(h, [fx, fy, 0.], true);
@@ -645,7 +646,7 @@ pub(crate) mod game {
             .inspect(|w| crate::units::player_units::UnitQuery::Unit(unit).read_in(w, DeparturePlan::read))
             .flatten();
         if let Some(plan) = flight {
-            fly_off_map(&mut Game::for_owner(owner), class, unit, plan);
+            fly_off_map(owner, &mut Game::for_owner(owner), class, unit, plan);
         }
     }
 }

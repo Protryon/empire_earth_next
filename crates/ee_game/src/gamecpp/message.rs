@@ -244,8 +244,9 @@ pub(super) fn num_players() -> u32 {
 }
 
 /// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
-fn replace_unit(unit: P, player: i64, class: P) -> P {
-    ee_sim::units::uu_body::game::replace_for_player(
+fn replace_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, player: i64, class: P) -> P {
+    ee_sim::units::uu_body::game::replace_for_owner(
+        owner,
         ee_sim::units::uu_body::Replacement { unit: unit as u64, class: class as u64, player: player as u32 as i64 },
         super::unit_ai_host::apply_unit_action,
     ) as P
@@ -315,7 +316,7 @@ fn change_formation(m: P) {
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
 /// are bought; the choice locked for players other than the local one.
-fn civ_upgrades_purchased(m: P) {
+fn civ_upgrades_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let name = new_str();
     let index = get_byte(m, 1) as i64;
     let pl = world_player(index);
@@ -329,7 +330,7 @@ fn civ_upgrades_purchased(m: P) {
         super::pl_civ_set_name(pl, name.0);
         // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
         let upgrades = civ_upgrades(m);
-        crate::civilization::ee_gamecpp_civ_add_upgrades(pl as u64, &upgrades, index as i32, true);
+        crate::civilization::ee_gamecpp_civ_add_upgrades(owner, pl as u64, &upgrades, index as i32, true);
         psaved(pl).mCivUpgradesPurchased = true;
         if pl != current() {
             psaved(pl).mCivilizationChosen = true;
@@ -361,6 +362,7 @@ pub(crate) fn execute_local_civ_request(m: P) {
 pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let index = get_byte(m, 1);
     let mut request = CivRequest {
+        owner,
         index,
         player: world_player(i64::from(index)),
         name: super::mrecord::string(m),
@@ -370,7 +372,8 @@ pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::Game
 }
 
 #[cfg(not(test))]
-struct CivRequest {
+struct CivRequest<'a> {
+    owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     index: u8,
     player: P,
     name: std::sync::Arc<[u8]>,
@@ -378,7 +381,7 @@ struct CivRequest {
 }
 
 #[cfg(not(test))]
-impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
+impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
     fn can_buy(&mut self) -> bool {
         Ffi.civf_can_buy()
     }
@@ -404,7 +407,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest {
         if Ffi.civf_multiplayer() {
             Ffi.civf_send(message);
         } else {
-            civ_upgrades_purchased(message);
+            civ_upgrades_purchased(self.owner, message);
             Ffi.civf_release(message);
         }
     }
@@ -771,7 +774,7 @@ pub fn msg_body(
     shared: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     match index {
-        GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
+        GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(owner, m),
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
         GameMessage::ImproveUnit => improve_unit(owner, m),
@@ -1224,17 +1227,17 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             queue_add_time(u, 1, 1000);
         }
         UnitCommand::Pack { class, player_id } => {
-            let new = replace_unit(u, player_id, class as P);
+            let new = replace_unit(owner, u, player_id, class as P);
             cf(new).mIsPacked = true;
         }
-        UnitCommand::Unpack { class, player_id, owner } => {
-            let new = replace_unit(u, player_id, class as P);
+        UnitCommand::Unpack { class, player_id, owner: player } => {
+            let new = replace_unit(owner, u, player_id, class as P);
             let (x, y) = (rts(u).mTileX, rts(u).mTileY);
             // EEPlaceUnit(new, its class, player i2, the tile, true)
             ee_sim::units::uu_ffi::ee_units_uu_step_aside(
                 new as u64,
                 unit_class(new) as u64,
-                owner,
+                player,
                 x as i32,
                 y as i32,
                 1,

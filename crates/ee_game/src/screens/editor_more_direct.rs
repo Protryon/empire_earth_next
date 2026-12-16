@@ -46,7 +46,6 @@ pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
 /// Player color, civilization and technology updates.
 pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
-    use crate::screens::editor_seplx::*;
     match op {
         EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
             let mut rgb = [0.0; 3];
@@ -67,10 +66,6 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
             });
             let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
             crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
-        }
-        EE_SCREENS_SEPX_PLAYER_APPLY_CIV => {
-            let pl = crate::gamecpp::records::g_player(i[0] as usize);
-            crate::screens::civ_whole_ffi::apply_player_civilization(pl);
         }
         // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
         EE_SCREENS_SEPX_POST_403 => {

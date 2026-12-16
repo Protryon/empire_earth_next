@@ -213,13 +213,9 @@ pub(crate) fn file_stem(index: usize) -> Vec<u8> {
 
 /// The player tab's scalar operations.
 pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
-    use crate::screens::editor_players::*;
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
     match op {
-        x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
-            crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
-        }
         // the branch's AI choice (the player tab's engine box): the options slot is the id less one
         EE_SCREENS_SEPX_OPTIONS_ENGINE | EE_SCREENS_SEPX_SET_OPTIONS_ENGINE => {
             return Some(crate::gamecpp::global_objects::with_world_options(|options| {

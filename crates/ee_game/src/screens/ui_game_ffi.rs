@@ -75,6 +75,10 @@ impl UiHost for GameHost<'_> {
             }
             return 0;
         }
+        if op == ui_game::EE_SCREENS_UG_OP_MAX_PLAYERS {
+            super::cpp_direct::ug_max_players(self.0.owner);
+            return 0;
+        }
         if op == ui_game::EE_SCREENS_UG_OP_APPLY_ENGINES {
             super::cpp_direct::ug_apply_engines(self.0.owner);
             return 0;

@@ -26,12 +26,12 @@ pub use ee_sim::units::player_civ::EeGameCivFields;
 use ee_sim::units::player_objects::{with_player_civ, with_player_civ_mut};
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
-fn apply(upgrade: u32, player: i32) -> bool {
+fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, upgrade: u32, player: i32) -> bool {
     #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player);
+    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(owner, upgrade, player);
     #[cfg(test)]
     {
-        let _ = (upgrade, player);
+        let _ = (owner, upgrade, player);
         false
     }
 }
@@ -74,8 +74,14 @@ pub(crate) fn price(player: u64, upgrade: u32) -> (bool, u32) {
     budget.quote(upgrade, allow_custom())
 }
 
-fn buy(player: u64, upgrade: u32, target: Option<i32>, purchase_rules: Option<bool>) -> bool {
-    let owner = if let Some(allow) = purchase_rules {
+fn buy(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    upgrade: u32,
+    target: Option<i32>,
+    purchase_rules: Option<bool>,
+) -> bool {
+    let player_id = if let Some(allow) = purchase_rules {
         let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
         let (affordable, cost) = budget.quote(upgrade, allow);
         if !affordable {
@@ -85,52 +91,58 @@ fn buy(player: u64, upgrade: u32, target: Option<i32>, purchase_rules: Option<bo
     } else {
         with_player_civ(player, |id, _| id)
     };
-    let Some(id) = owner else { return false };
-    apply(upgrade, target.unwrap_or(id as i32));
+    let Some(id) = player_id else { return false };
+    apply(owner, upgrade, target.unwrap_or(id as i32));
     with_player_civ_mut(player, |_, civ| civ.mUnchanged = false);
     true
 }
 
-pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
-    buy(player, upgrade, None, Some(allow_custom()));
+pub(crate) fn buy_for_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) {
+    buy(owner, player, upgrade, None, Some(allow_custom()));
 }
 
 /// Refresh the editor player's purchased upgrades after the class reset.
 /// Snapshot before applying effects, which can access the player again.
 #[cfg(not(test))]
-pub(crate) fn refresh_purchased(player: u64) {
+pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     if let Some((target, items)) =
         with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     {
-        ee_gamecpp_civ_add_upgrades(player, &items, target, false);
+        ee_gamecpp_civ_add_upgrades(owner, player, &items, target, false);
     }
 }
 
 /// The caller snapshots upgrades before this loop, including for staged players.
-pub fn ee_gamecpp_civ_add_upgrades(player: u64, items: &[u32], target: i32, charge: bool) {
+pub fn ee_gamecpp_civ_add_upgrades(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    items: &[u32],
+    target: i32,
+    charge: bool,
+) {
     for &upgrade in items {
-        if !buy(player, upgrade, Some(target), charge.then(allow_custom)) {
+        if !buy(owner, player, upgrade, Some(target), charge.then(allow_custom)) {
             break;
         }
     }
 }
 
-pub fn ee_gamecpp_civ_apply_level21(player: u64) {
+pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     let items = with_player_civ(player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
     for u in items {
         if u & CIV_LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
-            apply(u, 0);
+            apply(owner, u, 0);
         }
     }
 }
 
 /// Reapply purchased upgrades after a load. Defer level 21 until every player exists.
-pub(crate) fn reapply_purchased(player: u64) {
+pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     let Some((id, items)) = with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     else {
         return;
     };
-    let (_, deferred) = reapply(&items, |u| apply(u, id));
+    let (_, deferred) = reapply(&items, |u| apply(owner, u, id));
     with_player_civ_mut(player, |_, civ| {
         for u in deferred {
             civ.mDeferredUpgrades.push(u);
@@ -138,13 +150,13 @@ pub(crate) fn reapply_purchased(player: u64) {
     });
 }
 
-pub fn ee_gamecpp_civ_apply_deferred(player: u64) -> i32 {
+pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> i32 {
     let Some((id, deferred)) =
         with_player_civ(player, |id, civ| (id as i32, civ.mDeferredUpgrades.as_slice().to_vec()))
     else {
         return CIV_FAILED;
     };
-    if !apply_all(&deferred, |u| apply(u, id)) {
+    if !apply_all(&deferred, |u| apply(owner, u, id)) {
         return CIV_FAILED;
     }
     with_player_civ_mut(player, |_, civ| civ.mDeferredUpgrades.clear());
@@ -259,7 +271,7 @@ mod tests {
             assert!(budget.affords_all(&[1, 2], true));
         })
         .unwrap();
-        assert!(buy(player, 1, None, Some(true)));
+        assert!(buy(&crate::sim_world::WorldCell::isolated(), player, 1, None, Some(true)));
         with_player_civ_mut(player, |_, civ| {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
             assert!(!civ.mUnchanged);

@@ -239,6 +239,7 @@ mod live {
         fn convert_unit(&mut self, id: u32, player: i32) {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
+                    self.scene.owner(),
                     self.scene.saved_unit(id as i32, |_, unit| unit),
                     player.into(),
                     false,
