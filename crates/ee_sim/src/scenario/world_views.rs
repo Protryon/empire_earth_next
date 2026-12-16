@@ -802,6 +802,10 @@ impl ScenarioEdit<'_, '_> {
             .clone()
     }
 
+    pub(super) fn favorite(&self, slot: super::effect_types::Favorite, class: i32) -> Option<u32> {
+        can_favor(self.world, slot, class).then_some(class as u32)
+    }
+
     pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {
         for id in self.member_ids(object) {
             let handle = ScenarioUnit::PlayerBucket(id).handle(self.world);
@@ -887,10 +891,6 @@ impl ScenarioEdit<'_, '_> {
 impl Catalog<'_> {
     pub(super) fn query(&self, op: ScenarioRead) -> Option<i64> {
         super::unit_views::class_read(self.0, op)
-    }
-
-    pub(super) fn can_favor(&self, slot: super::effect_types::Favorite, class: i32) -> bool {
-        can_favor(self.0, slot, class)
     }
 }
 
