@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 74, 2026-12-16. Code checkpoint `8784316ab3`. Fetch `origin/rust`
+Round 75, 2026-12-16. Code checkpoint `e54369481e`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -71,6 +71,7 @@ removed from the count before measuring round 65.
 | 72 (`1b09c89aa2`) | 0 | 0 | 0 | 0 | 0 |
 | 73 (`02690965ae`) | 0 | 0 | 0 | 0 | 0 |
 | 74 (`8784316ab3`) | 0 | 0 | 0 | 0 | 0 |
+| 75 (`e54369481e`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -87,7 +88,7 @@ The production `GameHooks` registry, free World lookup functions and
 [sim_world.rs](../../crates/ee_game/src/sim_world.rs) and
 [game_hooks.rs](../../crates/ee_sim/src/world/game_hooks.rs).
 The two remaining measured `ee_game` sites are game-side cell reads and
-writes. The shared-session census there reports 16 direct and 38 wrapped
+writes. The shared-session census there reports 16 direct and 36 wrapped
 sites. These numbers omit many other `sim_world::cell()` callers.
 
 Live [read tokens](../../crates/ee_sim/src/world/view.rs) carry the owner
@@ -309,6 +310,36 @@ ticks. Save 0.285 appends one f32 to each complex ghost. Simple ghosts
 and earlier versions keep their old layouts. The old format cannot
 reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/world_save_tests.rs).
 
+## Round 75 store access and contagion decisions
+
+[GameWorld](../../crates/ee_sim/src/world/game_hooks.rs) selects a concrete
+WorldStore. Production reads and edits execute inside the simulation.
+The game can check frame access and select the store. It no longer receives
+a closure to execute. The old read and write methods exist only in fixtures.
+Connected edits publish team presence and take pending outputs in the same
+borrow. After that borrow ends, the game binds the network destination under
+the store lock. Consuming the batch releases the lock before dispatch.
+The game still implements access and output delivery. Neither method is
+a guarantee of deterministic inputs or a complete standalone session.
+
+[Contagion sessions](../../crates/ee_sim/src/tech/contagion_store.rs) resolve
+area queries, immunity, flags, relations, distance and unit holders from the
+issuing arena. The [six contagion kinds](../../crates/ee_sim/src/tech/contagion_functor.rs)
+use copied class and cast data for infection, cure and damage. The simulation
+also decides eligibility and advances the timers. The game owns the backing
+records, file operations and checksum and dump support. CONT events now
+follow the same output path as effect requests. The game still collects them
+inside its capture scope. Graphic media loading now consumes a depth-first
+iterator, including repeated siblings and excluding active cycles.
+
+The [standalone tests](../../crates/ee_sim/tests/standalone_world.rs) compare
+tick and RNG state and ordered events with a connected store, including
+replacing the standalone store and restoring its tick and seed midstream.
+This covers selected inputs. A full match still needs equivalent host
+responses for media, effect handles and AI plus identical scheduling of
+effect steps. Compare a complete headless match and a standalone run with
+the same ordered answers before changing those dependencies.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -369,6 +400,21 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 75 evidence.** The final Rust gate passed with 8,656 tests and
+eight ignored. All 18 standalone World tests and four contagion integration
+tests passed. A carried unit kept the same health and deletion flags with
+or without a synchronous fire handle. Only the connected session needed
+to finish that handle. Both Linux builds, Linux and Windows x64 MSVC
+cross-target Clippy, the globals and unsafe checks, 21 guard tests and WON
+coverage passed. The UI tour, two-AI game and LAN game passed. The editor
+matched 9,358 lines and all 28 scenarios passed.
+
+The same 13 capture runs as round 74 matched all 1,684 reference digests,
+including all six CONT streams. Another 1,094 had no reference. All 16 saves
+matched to the end with the stricter expectations, as did all 686 remaining
+ticks from the 2,100-second reload. No references or expectations changed
+in this round. Native Windows execution and resource packaging remain untested.
 
 **Round 74 evidence.** The Rust gate passed with 8,648 tests and eight
 ignored. All 16 standalone tests passed. Both Linux builds, Linux and

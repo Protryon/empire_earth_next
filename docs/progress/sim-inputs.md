@@ -2,7 +2,7 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 73. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 75. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
@@ -20,6 +20,30 @@ Keep a decision in the simulation when it affects a future gameplay tick. Move d
 ## Rendering plan
 
 Keep renderer reads short while separating gameplay decisions from presentation. Measure lock wait times and identify the fields each render pass needs before choosing the snapshot layout. The proposed next step is to publish an immutable subset at a completed tick, keyed by stable IDs. Keep interpolation and frame pacing in the renderer. A skipped or delayed frame must leave the next simulation tick unchanged. Compare state and events with rendering disabled and with frames consumed at different rates. This snapshot path is planned work.
+
+## Immediate answers in round 75
+
+Six production sites read a reply immediately after a World edit. These
+are source locations, independent of invocation counts. A plain WorldStore
+queues requests. Consuming its queue later cannot change a return value the
+simulation already used. A connected store delivers outputs after releasing
+the World borrow, so a synchronous answer can affect that same operation.
+
+| Request | Read site in ee_sim | No immediate answer |
+| --- | --- | --- |
+| AI submission | [llm.rs](../../crates/ee_sim/src/ai/llm.rs) | Clear the matching in-flight request and return zero |
+| Create a retained effect | [create_effect](../../crates/ee_sim/src/world/effects.rs) | Return EFFECT_NOT_MADE and no handle |
+| Graphic media | [GraphicRow::load_media](../../crates/ee_sim/src/geom/graphic_store.rs) | Return 9 for load or 0 for unload |
+| Sound media | [Sounds::try_load](../../crates/ee_sim/src/units/audio.rs) | Return None, with 9 or 0 in load_media |
+| Referenced sound | [Sounds::referenced](../../crates/ee_sim/src/units/audio.rs) | Return no voice |
+| Voice state | [property](../../crates/ee_sim/src/units/audio.rs) | Return no property value |
+
+For a replay, distinguish an unanswered request from a returned failure.
+Record creation and cancellation order and remap session-local handles.
+Match AI submissions by request ID and keep credentials out of traces.
+The eventual AI reply is a separate input. This inventory excludes other
+ways the game can affect execution, including effect step scheduling, content
+loading, frame access and the backing records used by contagion sessions.
 
 ## Changes in round 53
 

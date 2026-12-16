@@ -113,3 +113,73 @@ fn area_effect_uses_water_level_and_the_cast_target() {
         }]
     );
 }
+
+#[test]
+fn a_fire_receipt_changes_presentation_but_not_the_carried_units_gameplay_state() {
+    use ee_sim::world::effects::EffectCreated;
+    use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    struct Session {
+        store: WorldStore,
+        teams: AtomicBool,
+        unit: u64,
+        events: Mutex<Vec<EffectHandle>>,
+    }
+    impl GameWorld for Session {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, has_teams: &self.teams, sink: self }
+        }
+    }
+    impl OutputSink for Session {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                match output {
+                    Output::Effect { request, reply: Some(reply) } => {
+                        assert_eq!(request.graphic_effect, 11);
+                        assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit));
+                        assert_eq!(state(&self.store, self.unit), (100, false, 0));
+                        self.events.lock().unwrap().push(EffectHandle::NONE);
+                        reply.set(EffectCreated { result: 0, handle: EffectHandle(23) }).unwrap();
+                    }
+                    Output::FinishFire(handle) => self.events.lock().unwrap().push(handle),
+                    _ => panic!("unexpected fire output"),
+                }
+            }
+        }
+    }
+    fn carried() -> (WorldStore, u64) {
+        let (store, unit) = setup();
+        store.update(|world| {
+            let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+            world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPreviousPart = Some(carrier);
+        });
+        (store, unit)
+    }
+    fn state(store: &WorldStore, unit: u64) -> (i32, bool, u32) {
+        store.inspect(|world| {
+            let u = world.units().get_by_handle(unit).unwrap();
+            (u.unit.mHitPoints, u.complex.mIsDeletable, u.complex.mFireEffect.mValue)
+        })
+    }
+
+    let (store, unit) = carried();
+    let live = Session { store, unit, teams: AtomicBool::default(), events: Mutex::default() };
+    let (headless, other) = carried();
+    let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
+    fire.fields.mUpdates = 1;
+    for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
+        fire.infect(owner, handle, Cast::default());
+        fire.apply(owner, handle, Cast::default());
+    }
+    assert_eq!(state(&live.store, unit), (100, false, 23));
+    assert_eq!(state(&headless, other), (100, false, 0));
+    fire.cure(&headless, other);
+    fire.cure(&live, unit);
+    assert_eq!(state(&live.store, unit), (100, true, 0));
+    assert_eq!(state(&live.store, unit), state(&headless, other));
+    assert_eq!(*live.events.lock().unwrap(), [EffectHandle::NONE, EffectHandle(23)]);
+    let pending = headless.update(World::take_outputs).unwrap();
+    assert!(matches!(pending.as_slice(), [Output::Effect { reply: Some(reply), .. }] if reply.get().is_none()));
+}
