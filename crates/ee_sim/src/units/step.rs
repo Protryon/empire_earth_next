@@ -12,6 +12,7 @@
 //! from either width's limit, so 32 and 64-bit `long` agree); the heal timer's one `f32` subtraction and division in
 //! the C++ order; no random draw.
 
+pub(crate) use super::cu_records::FinalRelease;
 use crate::units::store::EeUnitRecord;
 
 /// `UpdateReloadTimer` / `UpdateTargetSearchTimer`: a timer above 0 counted down by the tick, not below 0; `None`

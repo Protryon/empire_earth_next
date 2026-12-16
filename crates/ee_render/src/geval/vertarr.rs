@@ -2,7 +2,8 @@
 //! type 1 [`StdColorVertexArray`]) and `GEPolygonArray` ([`PolygonArray`]), whose objects these are. The layouts are
 //! the GPU's: `Dx7Vertex` is `GXVERTEX` (stride 0x20), `Dx7StdColorVertex` is `GXVERTEX_STD_COLOR` (stride 0x24).
 //! Moved from ee_dx7 in R4.3 part 17, when the renderer's DX7StandardVertexArray, DX7StdColorVertexArray and
-//! DX7PolygonArray trampolines were merged into the two GE classes (ee_dx7 re-exports this module as `vertex`).
+//! DX7PolygonArray trampolines were merged into the two GE classes (ee_dx7 re-exports this module as `vertex`). The
+//! two vertex records keep `repr(C)`: GX and the 2D draws read and write them in place as the GPU's vertex buffers.
 
 use std::ffi::c_void;
 
@@ -137,17 +138,6 @@ impl StandardVertexArray {
         let v = &mut self.vertices[index as usize];
         (v.tu, v.tv) = (uv[0], uv[1]);
     }
-
-    /// `SetVertex`: colour and opacity are ignored by this array.
-    pub fn set_vertex(&mut self, p: [f32; 3], n: [f32; 3], uv: [f32; 2], index: u32) {
-        self.vertices[index as usize] =
-            Dx7Vertex { x: p[0], y: p[1], z: p[2], nx: n[0], ny: n[1], nz: n[2], tu: uv[0], tv: uv[1] };
-    }
-
-    /// `SizeOf`: the vertex data plus 8.
-    pub fn size_of(&self) -> u32 {
-        (self.vertices.len() as u32).wrapping_mul(0x20).wrapping_add(8)
-    }
 }
 
 /// A `GEVertexArray` of [`Dx7StdColorVertex`].
@@ -254,141 +244,153 @@ impl StdColorVertexArray {
             tv: uv[1],
         };
     }
-
-    /// `SizeOf`: the vertex data plus 8.
-    pub fn size_of(&self) -> u32 {
-        (self.vertices.len() as u32).wrapping_mul(0x24).wrapping_add(8)
-    }
 }
 
 // ---- the C++ GEVertexArray's object (R4.3 part 17: the renderer's DX7StandardVertexArray and
 // DX7StdColorVertexArray trampolines merged into the GE class; the polygon arrays went with the GE models, R4.5b step 6)
 
-/// A `GEVertexArray`'s Rust array: type 0 standard (`GXVERTEX`), 1 coloured (`GXVERTEX_STD_COLOR`).
-pub enum EeGeVertexArray {
+/// A `GEVertexArray`'s vertex layout (`GetType()`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VertexKind {
+    /// Type 0: `GXVERTEX`, no colour.
+    Standard,
+    /// Type 1: `GXVERTEX_STD_COLOR`.
+    Color,
+}
+
+impl VertexKind {
+    /// The C++ type number: 0 standard, 1 coloured; None for any other (the rasterizer makes only these).
+    pub fn from_type(number: u32) -> Option<VertexKind> {
+        match number {
+            0 => Some(VertexKind::Standard),
+            1 => Some(VertexKind::Color),
+            _ => None,
+        }
+    }
+}
+
+/// A `GEVertexArray`: its vertices in the GPU layout of its kind. A standard array reads white, opacity 1, and
+/// ignores colour and opacity writes.
+pub enum VertexArray {
     Standard(StandardVertexArray),
     Color(StdColorVertexArray),
 }
 
-/// A vertex field of `ee_ge_va_get` / `ee_ge_va_set` (three floats, two for `Uv`, one for `Opacity`).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGeVaField {
-    Color = 1,
-    Normal,
-    Opacity,
-    Point,
-    Uv,
-}
-
-/// `new GEVertexArray(type, count)`: type 1 coloured, any other standard (the rasterizer makes only 0 and 1).
-pub fn ee_ge_va_new(kind: u32, size: u32) -> *mut EeGeVertexArray {
-    Box::into_raw(Box::new(if kind == 1 {
-        EeGeVertexArray::Color(StdColorVertexArray::new(size))
-    } else {
-        EeGeVertexArray::Standard(StandardVertexArray::new(size))
-    }))
-}
-
-/// # Safety
-/// `a` is from `ee_ge_va_new` and not used again.
-pub unsafe fn ee_ge_va_destroy(a: *mut EeGeVertexArray) {
-    // SAFETY: the caller's contract
-    drop(unsafe { Box::from_raw(a) });
-}
-
-/// The vertex memory (GX and the draws read it in place).
-pub fn ee_ge_va_vertices(a: &mut EeGeVertexArray) -> *mut c_void {
-    match a {
-        EeGeVertexArray::Standard(v) => v.as_mut_ptr() as *mut c_void,
-        EeGeVertexArray::Color(v) => v.as_mut_ptr() as *mut c_void,
-    }
-}
-
-/// `GetType()`.
-pub fn ee_ge_va_type(a: &EeGeVertexArray) -> u32 {
-    match a {
-        EeGeVertexArray::Standard(_) => 0,
-        EeGeVertexArray::Color(_) => 1,
-    }
-}
-
-/// `GetSize()`, or with `size_of` `SizeOf()`.
-pub fn ee_ge_va_size(a: &EeGeVertexArray, size_of: bool) -> u32 {
-    match a {
-        EeGeVertexArray::Standard(v) => {
-            if size_of {
-                v.size_of()
-            } else {
-                v.len()
-            }
-        }
-        EeGeVertexArray::Color(v) => {
-            if size_of {
-                v.size_of()
-            } else {
-                v.len()
-            }
+impl VertexArray {
+    /// `new GEVertexArray(type, count)`.
+    pub fn new(kind: VertexKind, size: u32) -> VertexArray {
+        match kind {
+            VertexKind::Standard => VertexArray::Standard(StandardVertexArray::new(size)),
+            VertexKind::Color => VertexArray::Color(StdColorVertexArray::new(size)),
         }
     }
-}
 
-/// `CopyFrom(b)`: as many vertices as both hold (the original cast `b` to its own class: arrays of two types
-/// copy nothing here, where the original misread the other's vertices).
-pub fn ee_ge_va_copy_from(a: &mut EeGeVertexArray, b: &EeGeVertexArray) {
-    match (a, b) {
-        (EeGeVertexArray::Standard(x), EeGeVertexArray::Standard(y)) => x.copy_from(y),
-        (EeGeVertexArray::Color(x), EeGeVertexArray::Color(y)) => x.copy_from(y),
-        _ => {}
+    /// `GetType()`.
+    pub fn kind(&self) -> VertexKind {
+        match self {
+            VertexArray::Standard(_) => VertexKind::Standard,
+            VertexArray::Color(_) => VertexKind::Color,
+        }
     }
-}
 
-/// `Get<field>(out, index)` into `out` (its floats).
-pub fn ee_ge_va_get(a: &EeGeVertexArray, field: EeGeVaField, index: u32, out: &mut [f32]) {
-    match (a, field) {
-        (EeGeVertexArray::Standard(v), EeGeVaField::Color) => out[..3].copy_from_slice(&v.color(index)),
-        (EeGeVertexArray::Color(v), EeGeVaField::Color) => out[..3].copy_from_slice(&v.color(index)),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Normal) => out[..3].copy_from_slice(&v.normal(index)),
-        (EeGeVertexArray::Color(v), EeGeVaField::Normal) => out[..3].copy_from_slice(&v.normal(index)),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Opacity) => out[0] = v.opacity(index),
-        (EeGeVertexArray::Color(v), EeGeVaField::Opacity) => out[0] = v.opacity(index),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Point) => out[..3].copy_from_slice(&v.point(index)),
-        (EeGeVertexArray::Color(v), EeGeVaField::Point) => out[..3].copy_from_slice(&v.point(index)),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Uv) => out[..2].copy_from_slice(&v.texture_coordinate(index)),
-        (EeGeVertexArray::Color(v), EeGeVaField::Uv) => out[..2].copy_from_slice(&v.texture_coordinate(index)),
+    /// `GetSize()`.
+    pub fn len(&self) -> u32 {
+        match self {
+            VertexArray::Standard(v) => v.len(),
+            VertexArray::Color(v) => v.len(),
+        }
     }
-}
 
-/// `Set<field>(value, index)` from `value` (its floats); a standard array ignores colour and opacity.
-pub fn ee_ge_va_set(a: &mut EeGeVertexArray, field: EeGeVaField, index: u32, value: &[f32]) {
-    let v3 = || [value[0], value[1], value[2]];
-    let v2 = || [value[0], value[1]];
-    match (a, field) {
-        (EeGeVertexArray::Standard(_), EeGeVaField::Color | EeGeVaField::Opacity) => {}
-        (EeGeVertexArray::Color(v), EeGeVaField::Color) => v.set_color(v3(), index),
-        (EeGeVertexArray::Color(v), EeGeVaField::Opacity) => v.set_opacity(value[0], index),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Normal) => v.set_normal(v3(), index),
-        (EeGeVertexArray::Color(v), EeGeVaField::Normal) => v.set_normal(v3(), index),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Point) => v.set_point(v3(), index),
-        (EeGeVertexArray::Color(v), EeGeVaField::Point) => v.set_point(v3(), index),
-        (EeGeVertexArray::Standard(v), EeGeVaField::Uv) => v.set_texture_coordinate(v2(), index),
-        (EeGeVertexArray::Color(v), EeGeVaField::Uv) => v.set_texture_coordinate(v2(), index),
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
-}
 
-/// `SetVertex(colour, point, normal, uv, opacity, index)` (three, three, three and two floats).
-pub fn ee_ge_va_set_vertex(
-    a: &mut EeGeVertexArray,
-    c: [f32; 3],
-    p: [f32; 3],
-    n: [f32; 3],
-    uv: [f32; 2],
-    opacity: f32,
-    index: u32,
-) {
-    match a {
-        EeGeVertexArray::Standard(v) => v.set_vertex(p, n, uv, index),
-        EeGeVertexArray::Color(v) => v.set_vertex(c, p, n, uv, opacity, index),
+    /// The vertex memory, which GX and the draws read in place (the C++ object keeps it beside the array).
+    pub fn as_mut_ptr(&mut self) -> *mut c_void {
+        match self {
+            VertexArray::Standard(v) => v.as_mut_ptr().cast(),
+            VertexArray::Color(v) => v.as_mut_ptr().cast(),
+        }
+    }
+
+    pub fn color(&self, index: u32) -> [f32; 3] {
+        match self {
+            VertexArray::Standard(v) => v.color(index),
+            VertexArray::Color(v) => v.color(index),
+        }
+    }
+
+    pub fn normal(&self, index: u32) -> [f32; 3] {
+        match self {
+            VertexArray::Standard(v) => v.normal(index),
+            VertexArray::Color(v) => v.normal(index),
+        }
+    }
+
+    pub fn opacity(&self, index: u32) -> f32 {
+        match self {
+            VertexArray::Standard(v) => v.opacity(index),
+            VertexArray::Color(v) => v.opacity(index),
+        }
+    }
+
+    pub fn point(&self, index: u32) -> [f32; 3] {
+        match self {
+            VertexArray::Standard(v) => v.point(index),
+            VertexArray::Color(v) => v.point(index),
+        }
+    }
+
+    pub fn texture_coordinate(&self, index: u32) -> [f32; 2] {
+        match self {
+            VertexArray::Standard(v) => v.texture_coordinate(index),
+            VertexArray::Color(v) => v.texture_coordinate(index),
+        }
+    }
+
+    /// `SetColor`: ignored by a standard array.
+    pub fn set_color(&mut self, color: [f32; 3], index: u32) {
+        if let VertexArray::Color(v) = self {
+            v.set_color(color, index);
+        }
+    }
+
+    pub fn set_normal(&mut self, normal: [f32; 3], index: u32) {
+        match self {
+            VertexArray::Standard(v) => v.set_normal(normal, index),
+            VertexArray::Color(v) => v.set_normal(normal, index),
+        }
+    }
+
+    /// `SetOpacity`: ignored by a standard array.
+    pub fn set_opacity(&mut self, opacity: f32, index: u32) {
+        if let VertexArray::Color(v) = self {
+            v.set_opacity(opacity, index);
+        }
+    }
+
+    pub fn set_point(&mut self, point: [f32; 3], index: u32) {
+        match self {
+            VertexArray::Standard(v) => v.set_point(point, index),
+            VertexArray::Color(v) => v.set_point(point, index),
+        }
+    }
+
+    pub fn set_texture_coordinate(&mut self, uv: [f32; 2], index: u32) {
+        match self {
+            VertexArray::Standard(v) => v.set_texture_coordinate(uv, index),
+            VertexArray::Color(v) => v.set_texture_coordinate(uv, index),
+        }
+    }
+
+    /// `CopyFrom(other)`: as many vertices as both hold (the original cast `other` to its own class: arrays of two
+    /// kinds copy nothing here, where the original misread the other's vertices).
+    pub fn copy_from(&mut self, other: &VertexArray) {
+        match (self, other) {
+            (VertexArray::Standard(x), VertexArray::Standard(y)) => x.copy_from(y),
+            (VertexArray::Color(x), VertexArray::Color(y)) => x.copy_from(y),
+            _ => {}
+        }
     }
 }
 
@@ -446,9 +448,6 @@ mod tests {
         assert_eq!(a.point(1), [1.0, 2.0, 3.0]);
         assert_eq!(a.normal(1), [4.0, 5.0, 6.0]);
         assert_eq!(a.texture_coordinate(1), [7.0, 8.0]);
-        a.set_vertex([9.0, 8.0, 7.0], [6.0, 5.0, 4.0], [3.0, 2.0], 2);
-        assert_eq!(a.point(2), [9.0, 8.0, 7.0]);
-        assert_eq!(a.size_of(), 3 * 32 + 8);
     }
 
     #[test]
@@ -484,6 +483,25 @@ mod tests {
         assert_eq!(a.vertices()[0].color, 0x8000_0000 | (510u32 << 16));
         a.set_opacity(0.0, 0);
         assert_eq!(a.vertices()[0].color, 0x00fe_0000, "the opacity write keeps only the low 24 bits");
-        assert_eq!(a.size_of(), 4 * 0x24 + 8);
+    }
+
+    #[test]
+    fn a_vertex_array_dispatches_by_kind() {
+        let mut color = VertexArray::new(VertexKind::Color, 4);
+        let mut standard = VertexArray::new(VertexKind::Standard, 4);
+        assert_eq!((color.kind(), standard.kind(), color.len()), (VertexKind::Color, VertexKind::Standard, 4));
+        assert_eq!(VertexKind::from_type(2), None);
+        color.set_color([1.0, 0.0, 1.0], 2);
+        color.set_opacity(1.0, 2);
+        standard.set_color([0.0, 0.0, 0.0], 2);
+        standard.set_opacity(0.0, 2);
+        assert_eq!((color.color(2), color.opacity(2)), ([1.0, 0.0, 1.0], 1.0));
+        assert_eq!((standard.color(2), standard.opacity(2)), ([1.0, 1.0, 1.0], 1.0));
+        color.set_point([4.0, 5.0, 6.0], 1);
+        let mut copy = VertexArray::new(VertexKind::Color, 2);
+        copy.copy_from(&color);
+        assert_eq!(copy.point(1), [4.0, 5.0, 6.0]);
+        standard.copy_from(&color);
+        assert_eq!(standard.point(1), [0.0, 0.0, 0.0], "arrays of two kinds copy nothing");
     }
 }

@@ -64,13 +64,6 @@ trait FootprintRecords {
 pub trait ListHost {
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`: length and entry
-    fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
-        self.list_op(p, list, ListOp::Len) as usize
-    }
-    fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
-        self.list_op(p, list, ListOp::At(i))
-    }
     fn pg_dereference(&mut self, g: u64);
 }
 pub trait MediaCheck {
@@ -213,38 +206,57 @@ pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
 
 /// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
 pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    let n = h.list_len(p, PlayerList::Patrols);
-    if let Some(i) = (0..n).find(|&i| h.list_at(p, PlayerList::Patrols, i) == group) {
-        h.list_op(p, PlayerList::Patrols, ListOp::EraseAt(i));
-    }
+    h.list_op(p, PlayerList::Patrols, ListOp::EraseFirst(group));
     h.pg_dereference(group);
 }
 
-/// Loading can unload media and re-enter the game. Re-read the list after each callback.
-pub trait UnitLoader {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64;
-    fn finish_load(&mut self, unit: u64, version: (i32, i32));
+/// Finish the player's roster in list order. Legacy foundations interrupt the
+/// walk between complex and base repair while their media is reloaded.
+pub struct LoadUnits {
+    player: u64,
+    previous: Option<u64>,
+    legacy: bool,
+}
+
+pub struct FoundationReload {
+    unit: u64,
+    media: super::dop_records::FoundationMedia,
+}
+
+impl LoadUnits {
+    pub fn new(player: u64, version: (u32, u32)) -> Self {
+        Self { player, previous: Some(0), legacy: matches!(version, (0, 0..=200)) }
+    }
+
+    /// After a callback both the base stats and the next link may have changed.
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<FoundationReload> {
+        use super::dop_records::{RecordEdit, RecordUpdate};
+        loop {
+            let previous = self.previous?;
+            if previous != 0 {
+                super::step::UnitStep::for_tick(world, previous).finish_load();
+            }
+            self.previous = super::player_units::next_unit_in(world, self.player, previous).filter(|&unit| unit != 0);
+            let unit = self.previous?;
+            let row = world.units().get_by_handle(unit)?;
+            if row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                let edit = RecordEdit::FinishFractions { legacy: self.legacy };
+                if let Some(media) = edit.apply(world, unit) {
+                    return Some(FoundationReload { unit, media });
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(test))]
-pub struct LoadUnits<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
-#[cfg(not(test))]
-impl UnitLoader for LoadUnits<'_> {
-    fn next_unit(&mut self, player: u64, previous: u64) -> u64 {
-        super::player_units::next(self.0, player, previous)
-    }
-    fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
-        crate::units::unit_calls::game::finish_load(self.0, unit, major, minor);
-    }
-}
-
-/// `FinishUnitsLoad(major, minor)`: each unit's `FinishLoad` in list order.
-pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, minor: i32) {
-    let mut u = h.next_unit(p, 0);
-    while u != 0 {
-        h.finish_load(u, (major, minor));
-        u = h.next_unit(p, u);
+impl FoundationReload {
+    pub fn reload(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use super::{host_fwd, upgrade_media};
+        let Self { unit, media } = self;
+        host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
+        // The unload can re-enter. Resolve the new owner and class together.
+        host_fwd::unit_media(owner, unit, true, true);
     }
 }
 
@@ -453,7 +465,8 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
 
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
-struct GameResult {
+pub struct GameResult {
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     player: u64,
     state: u32,
     announcement: Vec<u8>,
@@ -485,7 +498,7 @@ impl GameResult {
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
-        Some(Self { player, state, announcement })
+        Some(Self { shared: world.shared.clone(), player, state, announcement })
     }
 
     fn store(self, world: &mut crate::World) {
@@ -493,18 +506,31 @@ impl GameResult {
     }
 }
 
-/// Post the result before committing it. String lookup and the chat queue
-/// run outside both the read of the old result and the following write.
-#[cfg(not(test))]
-pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
-    let Some((change, shared)) =
-        game.0.update(|world| GameResult::prepare(world, player, state).map(|change| (change, world.shared.clone())))
-    else {
-        return;
-    };
-    {
-        let name = &change.announcement;
-        let id = if change.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
+/// Resolve the allocation once before posting, then recheck that allocation
+/// in a fresh borrow for the commit. Silent changes need only the first edit.
+pub enum ResultChange {
+    Request { player: u64, state: i32 },
+    Announced(GameResult),
+}
+impl ResultChange {
+    pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
+        match self {
+            Self::Request { player, state } => GameResult::prepare(world, player, state),
+            Self::Announced(change) => {
+                change.store(world);
+                None
+            }
+        }
+    }
+}
+
+impl GameResult {
+    /// String lookup and posting both run without a World borrow.
+    #[cfg(not(test))]
+    pub fn post(self) -> ResultChange {
+        let name = &self.announcement;
+        let shared = &self.shared;
+        let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
         let resource = |id: i64| {
             let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
             text.pop();
@@ -514,8 +540,8 @@ pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
         let line = format_s(&reason, name);
         let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
         shared.ui.post_chat(message);
+        ResultChange::Announced(self)
     }
-    game.0.update(|world| change.store(world));
 }
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
@@ -625,6 +651,7 @@ trait ReloadHost {
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
 
+#[derive(Clone, Copy)]
 enum ReloadStep {
     Capture,
     Reset,
@@ -633,7 +660,8 @@ enum ReloadStep {
     Restore,
 }
 
-enum ReloadWork {
+/// Work that can call back into the editor. Run it after releasing the arena.
+pub enum ReloadWork {
     Save(crate::ids::TechTreeId),
     Copy(crate::ids::TechTreeId),
     Refresh,
@@ -645,11 +673,31 @@ enum ReloadWork {
 /// callbacks. The player's installed tree can change at every boundary.
 pub struct TechTreeReload {
     player: u64,
+    skip_research: bool,
+    file: MemoryFile,
+    step: ReloadStep,
     epoch_range: (i32, i32),
     media: Vec<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReloadProgress {
+    Continue,
+    RefreshPurchased,
+    Finished,
+}
 impl TechTreeReload {
+    pub fn new(player: u64, skip_research: bool) -> Self {
+        Self {
+            player,
+            skip_research,
+            epoch_range: (0, 0),
+            media: Vec::new(),
+            file: MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)),
+            step: ReloadStep::Capture,
+        }
+    }
+
     fn capture(&mut self, world: &crate::World) {
         // Media belongs to this allocation, even if a different player
         // currently occupies its slot and supplies the serialized tree.
@@ -665,7 +713,8 @@ impl TechTreeReload {
             .collect();
     }
 
-    fn advance(&mut self, world: &mut crate::World, mut step: ReloadStep) -> ReloadWork {
+    pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
+        let mut step = self.step;
         use crate::tech::nodes::active_tree;
         loop {
             step = match step {
@@ -688,6 +737,7 @@ impl TechTreeReload {
                     return ReloadWork::Refresh;
                 }
                 ReloadStep::Load => {
+                    self.file.state_mut().set_position(0, 0);
                     if let Some(tree) = active_tree(world, self.player) {
                         return ReloadWork::Load(tree);
                     }
@@ -705,59 +755,46 @@ impl TechTreeReload {
     }
 
     #[cfg(not(test))]
-    pub fn run(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        Self::run_with(owner, &mut game::Reload(owner), player, skip_research, refresh)
+    pub fn apply(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, work: ReloadWork) -> ReloadProgress {
+        self.apply_with(&mut game::Reload(owner), work)
     }
 
-    fn run_with(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        host: &mut impl ReloadHost,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        let mut reload = Self { player, epoch_range: (0, 0), media: Vec::new() };
-        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
-        let mut step = ReloadStep::Capture;
-        let mut refresh = Some(refresh);
-        loop {
-            step = match owner.update(|world| reload.advance(world, step)) {
-                ReloadWork::Save(tree) => {
-                    host.save_tree(tree, &mut file);
-                    ReloadStep::Reset
+    fn apply_with(&mut self, host: &mut impl ReloadHost, work: ReloadWork) -> ReloadProgress {
+        self.step = match work {
+            ReloadWork::Save(tree) => {
+                host.save_tree(tree, &mut self.file);
+                ReloadStep::Reset
+            }
+            ReloadWork::Copy(tree) => {
+                host.copy_database(tree);
+                ReloadStep::Bind
+            }
+            ReloadWork::Refresh => {
+                host.refresh_upgrades(self.player);
+                self.step = ReloadStep::Load;
+                return ReloadProgress::RefreshPurchased;
+            }
+            ReloadWork::Load(tree) => {
+                if host.load_tree(tree, &mut self.file) != 0 {
+                    return self.finish(host);
                 }
-                ReloadWork::Copy(tree) => {
-                    host.copy_database(tree);
-                    ReloadStep::Bind
+                ReloadStep::Restore
+            }
+            ReloadWork::Apply(tree) => {
+                if let Some(tree) = tree {
+                    host.apply_research(tree, !self.skip_research);
                 }
-                ReloadWork::Refresh => {
-                    host.refresh_upgrades(player);
-                    refresh.take().expect("single editor refresh")(player);
-                    file.state_mut().set_position(0, 0);
-                    ReloadStep::Load
-                }
-                ReloadWork::Load(tree) => {
-                    if host.load_tree(tree, &mut file) != 0 {
-                        break;
-                    }
-                    ReloadStep::Restore
-                }
-                ReloadWork::Apply(tree) => {
-                    if let Some(tree) = tree {
-                        host.apply_research(tree, !skip_research);
-                    }
-                    break;
-                }
-            };
+                return self.finish(host);
+            }
+        };
+        ReloadProgress::Continue
+    }
+
+    fn finish(&mut self, host: &mut impl ReloadHost) -> ReloadProgress {
+        for class in self.media.drain(..) {
+            host.unload_player_class(self.player, class);
         }
-        for class in reload.media {
-            host.unload_player_class(player, class);
-        }
+        ReloadProgress::Finished
     }
 }
 
@@ -840,7 +877,17 @@ pub enum CloakChange {
     Cloaked(bool),
 }
 impl CloakChange {
-    pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
+    /// Editor actions address a source unit, possibly a building part.
+    pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
+        let units = world.units_mut();
+        let Some(complex) =
+            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.handle_of(id))
+        else {
+            return;
+        };
+        self.apply_in(units, complex);
+    }
+    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
             Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
@@ -933,17 +980,13 @@ impl PlayerMedia {
     }
 }
 
-struct CaptureMedia<'a> {
-    players: &'a [u64],
-    leaks: bool,
-}
-
-impl super::player::PlayerQuery for CaptureMedia<'_> {
-    type Output = MediaReport;
-    fn read(self, w: &crate::World, _: u64) -> MediaReport {
-        let players = self.players.iter().map(|&handle| PlayerMedia::capture(w, handle)).collect();
+impl MediaReport {
+    /// Read the roster in header order, including empty player slots, and
+    /// snapshot pooled units in the same world before the driver writes files.
+    pub fn capture(w: &crate::World, players: impl IntoIterator<Item = u64>, include_leaks: bool) -> Self {
+        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle)).collect();
         let mut leaks = Vec::new();
-        if self.leaks {
+        if include_leaks {
             for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {
                 let unit = &entry.unit;
                 let class_name = unit
@@ -964,13 +1007,6 @@ impl super::player::PlayerQuery for CaptureMedia<'_> {
             leaks.reverse();
         }
         MediaReport { players, leaks }
-    }
-}
-
-impl MediaReport {
-    pub fn capture(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64], leaks: bool) -> Self {
-        use super::player::PlayerQuery;
-        owner.inspect(|w| CaptureMedia { players, leaks }.read(w, 0))
     }
 }
 
@@ -1283,23 +1319,6 @@ pub mod game {
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);
-        }
-    }
-
-    /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
-    pub fn ee_units_dead_unit_statistic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-        crate::world::RecordRead::scope_for(owner, |t| {
-            let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-            let Some(c) = u.class() else { return 0 };
-            let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
-            dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
-        })
-    }
-
-    pub use super::CloakChange;
-    impl CloakChange {
-        pub fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-            owner.update(|world| self.apply_in(world.units_mut(), unit));
         }
     }
 }

@@ -3,7 +3,10 @@
 //! Never hold the publication lock across a renderer or filesystem callback.
 
 use ee_base::fs::{spec::EeFsSpec, status, FileHandle};
-use ee_render::ge::texobj::{self, EeGeTextureDescription, EeGeTextureManager};
+use ee_render::ge::{
+    texobj::{EeGeTextureDescription, EeGeTextureManager},
+    texobj_tex,
+};
 use std::{
     ffi::{c_void, CStr},
     ptr,
@@ -27,14 +30,12 @@ impl Manager {
         let manager = Arc::new(Self { slot: AtomicPtr::new(ptr::null_mut()), access: Mutex::new(()) });
         let path = super::startup::data_path();
         let handle = path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
-        // SAFETY: the address is stable for the lifetime of the manager and
+        // The address is stable for the lifetime of the manager and
         // GE takes its own reference to the startup path (alive here), if present.
-        let renderer = unsafe {
-            ee_render::ge::game_hosts::ee_ge_game_texman_new(
-                manager.address(),
-                std::ptr::with_exposed_provenance_mut(handle),
-            )
-        };
+        let renderer = ee_render::ge::game_hosts::new_texture_manager(
+            manager.address(),
+            std::ptr::with_exposed_provenance_mut(handle),
+        );
         manager.slot.store(renderer, Ordering::Release);
         manager
     }
@@ -58,48 +59,44 @@ impl Manager {
         let _access = self.access.lock().unwrap();
         // The game's path, kept alive while the manager takes its own reference to it (SetTexturePath).
         let data_path = matches!(update, Update::Path).then(super::startup::data_path).flatten();
-        let manager = self.slot.load(Ordering::Acquire);
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
-        // File names and descriptions remain borrowed through each call.
-        unsafe {
-            match update {
-                Update::Dump(file) => {
-                    FileHandle::lend_spec(file, |file| texobj::ee_ge_texman_dump(manager, file.raw() as *mut _));
-                    status::OK
+        let manager = unsafe { &mut *self.slot.load(Ordering::Acquire) };
+        let code = |result: Result<(), i32>| result.err().unwrap_or(texobj_tex::OK);
+        match update {
+            Update::Dump(file) => {
+                FileHandle::lend_spec(file, |file| manager.dump(file.raw()));
+                status::OK
+            }
+            Update::Clear => code(manager.remove_all()),
+            Update::Refresh => code(manager.refresh_all()),
+            Update::Filter(mode) => {
+                manager.update_mip_filter(mode);
+                status::OK
+            }
+            Update::Path => {
+                manager.set_path(data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle));
+                status::OK
+            }
+            Update::Load(name, desc, texture) => {
+                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0);
+                status::OK
+            }
+            Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
+            Update::Find(name, spec) => {
+                let path = manager.texture_path();
+                if path.is_null() {
+                    return status::NOT_FOUND;
                 }
-                Update::Clear => texobj::ee_ge_texman_remove_all(manager),
-                Update::Refresh => texobj::ee_ge_texman_refresh_all(manager),
-                Update::Filter(mode) => {
-                    texobj::ee_ge_texman_update_mip_filter(manager, mode);
-                    status::OK
-                }
-                Update::Path => {
-                    let handle = data_path.as_ref().map_or(0, ee_base::fs::path_obj::shared_handle);
-                    texobj::ee_ge_texman_set_path(manager, std::ptr::with_exposed_provenance_mut(handle));
-                    status::OK
-                }
-                Update::Load(name, desc, texture) => {
-                    *texture = texobj::ee_ge_texman_load(manager, name.as_ptr(), desc);
-                    status::OK
-                }
-                Update::Reload(name, desc) => texobj::ee_ge_texman_reload(manager, name.as_ptr(), desc),
-                Update::Find(name, spec) => {
-                    let path = (*manager).texture_path();
-                    if path.is_null() {
-                        return status::NOT_FOUND;
+                // SAFETY: the manager holds its reference to the path through this call
+                let path = unsafe { ee_base::fs::path_obj::from_handle(path.expose_provenance()) };
+                let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
+                match found {
+                    Ok(found) => {
+                        *spec = found.into_handle();
+                        status::OK
                     }
-                    // the manager holds its reference to the path through this call
-                    let path = ee_base::fs::path_obj::from_handle(path.expose_provenance());
-                    let found =
-                        path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
-                    match found {
-                        Ok(found) => {
-                            *spec = found.into_handle();
-                            status::OK
-                        }
-                        Err(status) => status,
-                    }
+                    Err(status) => status,
                 }
             }
         }
@@ -116,7 +113,7 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { texobj::ee_ge_texman_free(renderer) };
+            unsafe { drop(Box::from_raw(renderer)) };
         }
     }
 }
@@ -148,7 +145,7 @@ enum Update<'a> {
     Refresh,
     Filter(u32),
     Path,
-    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut *mut c_void),
+    Load(&'a CStr, &'a EeGeTextureDescription, &'a mut usize),
     Reload(&'a CStr, &'a EeGeTextureDescription),
     Find(&'a CStr, &'a mut FileHandle),
 }
@@ -177,11 +174,11 @@ pub(super) fn set_data_path() {
 }
 
 pub(super) fn load(name: &CStr, desc: &EeGeTextureDescription) -> usize {
-    let mut texture = ptr::null_mut();
+    let mut texture = 0;
     if let Some(manager) = current() {
         manager.apply(Update::Load(name, desc, &mut texture));
     }
-    texture as usize
+    texture
 }
 
 pub(super) fn reload(name: &CStr, desc: &EeGeTextureDescription) -> i32 {

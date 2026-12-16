@@ -28,14 +28,14 @@ use ee_data::tables::{
 };
 use ee_render::ge::cppobj::surface_logical_size;
 use ee_render::ge::texobj::EeGeTextureDescription;
-use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
+use ee_render::ge::texobj_tex::EeGeTexture;
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
 use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
+use super::rast::{set_texture_stages, tex_reference, StageSetting, TexStage};
 use super::P;
 
 /// `kErrorOK`.
@@ -45,7 +45,7 @@ const DB_NO_TEXTURE: i32 = 3;
 /// The texture stages' values (rust/render/gestate.h).
 const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
-const DB_MIP_NONE: i64 = 0;
+const DB_MIP_NONE: u32 = 0;
 const DB_MIP_POINT: i64 = 1;
 const DB_MIP_LINEAR: i64 = 2;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
@@ -199,48 +199,15 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 
 // ---- the textures and surfaces (their C++ objects' Rust parts)
 
-enum DbGeCmd {
-    TexOp(P, Option<EeGeTexVal>, bool),
-    SurfaceSize(P, bool),
-}
-
-fn exec_ge(cmd: DbGeCmd) -> isize {
-    // SAFETY: live GE texture and surface objects managed by the database media tables
-    unsafe {
-        match cmd {
-            DbGeCmd::TexOp(texture, val, set_frame_zero) => {
-                let t = tex(texture);
-                if let Some(v) = val {
-                    ee_ge_tex_get(t, v)
-                } else if set_frame_zero {
-                    ee_ge_tex_set_frame(t, 0);
-                    0
-                } else {
-                    ee_render::ge::texobj_tex::ee_ge_tex_dereference(t);
-                    0
-                }
-            }
-            DbGeCmd::SurfaceSize(surface, height) => surface_logical_size(surface, height) as isize,
-        }
-    }
-}
-
-fn tex_op(texture: P, val: Option<EeGeTexVal>, set_frame_zero: bool) -> isize {
-    exec_ge(DbGeCmd::TexOp(texture, val, set_frame_zero))
-}
-
 /// `texture->Dereference()` (its manager's count; LLE/UI round 12's GETexture::Dereference).
 pub(crate) fn tex_dereference(texture: P) {
-    tex_op(texture, None, false);
-}
-
-/// A texture's Rust object.
-fn tex(texture: P) -> *mut EeGeTexture {
-    super::cppobj_counted::<EeGeTexture>(texture)
+    // SAFETY: a live GE texture held by the database media tables
+    unsafe { EeGeTexture::dereference(super::cppobj_counted::<EeGeTexture>(texture)) }
 }
 
 fn surface_size(surface: P, height: bool) -> u32 {
-    exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
+    // SAFETY: a live GE surface
+    unsafe { surface_logical_size(surface, height) }
 }
 
 /// `gTexturePixelDepth`.
@@ -831,10 +798,15 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
         return DB_NO_TEXTURE;
     }
     tex_reference(texture);
-    tex_stage(texture, TexStage::MinFilterMode, 0);
-    tex_stage(texture, TexStage::MagFilterMode, 0);
-    tex_stage(texture, TexStage::MipFilterMode, DB_MIP_NONE);
-    tex_mip_bias(texture, 0.0);
+    set_texture_stages(
+        texture,
+        &[
+            TexStage::MinFilterMode.with(0),
+            TexStage::MagFilterMode.with(0),
+            TexStage::MipFilterMode.with(DB_MIP_NONE),
+            StageSetting::MipMapBias(0.0),
+        ],
+    );
     DB_OK as i32
 }
 

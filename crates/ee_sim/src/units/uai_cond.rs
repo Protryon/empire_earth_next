@@ -10,6 +10,28 @@
 use crate::units::cls_condition::{MapCheck, Member, Owner};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
+impl super::step::UnitStep<'_> {
+    /// NoticeForeignUnit is one ownership check followed by the observer's combat-state change.
+    /// Re-resolve both unit owners after the search and leave existing combat states alone.
+    pub(super) fn notice_foreign(self, target: u64) {
+        let player_for = |handle| {
+            super::rec::player_handle_in(
+                self.world,
+                super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer),
+            )
+        };
+        let observer = player_for(self.handle);
+        let other = player_for(target);
+        if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
+            super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
+                if player.saved.mCombatState == 0 {
+                    player.saved.mCombatState = 1;
+                }
+            });
+        }
+    }
+}
+
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
 
 /// `kUnitAINoHeading`

@@ -300,7 +300,15 @@ pub trait GoalHost {
         })
     }
     fn restore_target(&mut self, id: u32) -> u64 {
-        crate::units::gather::GatherHost::restore_target(&mut self.unit_host(), id, false)
+        #[cfg(not(test))]
+        {
+            crate::units::world_save::restore_attack_target(self.session(), id)
+        }
+        #[cfg(test)]
+        {
+            let _ = id;
+            0
+        }
     }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
@@ -453,7 +461,7 @@ impl GoalObservation {
 pub(super) use crate::units::goal_obj::{read_goal, GoalRecord};
 
 impl GoalRecord<'_> {
-    pub(super) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
+    pub(crate) fn attack(self) -> super::goal_attack::EeCombatAttackGoal {
         match self.kind {
             Some(GoalKind::AttackUnit(x)) => *x,
             _ => Default::default(),
@@ -527,7 +535,7 @@ impl GoalRecord<'_> {
             })
     }
 
-    pub(super) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
+    pub(crate) fn heal(self) -> super::goal_heal::EeCombatHealGoal {
         match self.kind {
             Some(GoalKind::Heal(x)) => *x,
             _ => Default::default(),

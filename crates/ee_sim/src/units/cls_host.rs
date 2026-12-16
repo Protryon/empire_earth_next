@@ -79,11 +79,6 @@ impl<'a> ClsGame<'a> {
     }
 }
 
-/// The naval building's `HasSunk` (the dock): the trigger's sunk test ([`cond::sunk`]) over the same statements.
-pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    cond::sunk(&mut ClsGame::new(owner), unit)
-}
-
 /// Registered terrain, continent and unit records for one uninterrupted search.
 pub struct TransportView<'w> {
     world: &'w crate::World,
@@ -93,11 +88,15 @@ pub struct TransportView<'w> {
 
 impl<'w> TransportView<'w> {
     pub(super) fn new(world: &'w crate::World) -> Self {
+        Self::from_records(&mut super::uu_cases::View(world))
+    }
+    fn from_records(records: &mut super::uu_cases::View<'w>) -> Self {
         use super::uu::PlacementReader;
+        let world = records.0;
         Self {
             world,
             manager: crate::astar::world_view::RegisteredManager::in_world(world).record(),
-            map: super::uu_cases::View(world).map_handle(),
+            map: records.map_handle(),
         }
     }
     pub(super) fn class(&self, handle: u64) -> Cls {
@@ -256,9 +255,19 @@ impl tr::TransportMap for TransportView<'_> {
 }
 
 impl TrHost for ClsGame<'_> {
-    type Map<'w> = TransportView<'w>;
-    fn survey<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-        self.owner.inspect(|world| read(&mut TransportView::new(world)))
+    fn retry_load(&mut self, plan: &tr::Boarding) -> tr::LoadCheck {
+        super::uu_cases::read_records_in(self.owner, |v| plan.recheck(&mut TransportView::from_records(v)))
+    }
+    fn next_open(&mut self, ring: &mut tr::LandingRing) -> Option<Tile> {
+        super::uu_cases::read_records_in(self.owner, |v| ring.next(&mut TransportView::from_records(v)))
+    }
+    fn finish_meeting(&mut self, cls: Cls, (transport, first): (u64, u64), a: &mut Tile, b: &mut Tile) {
+        super::uu_cases::read_records_in(self.owner, |v| {
+            tr::meeting_tiles(&mut TransportView::from_records(v), cls, transport, first, a, b)
+        })
+    }
+    fn cargo_trial(&mut self, route: &mut tr::Route, line: bool) -> Option<tr::Trial> {
+        super::uu_cases::read_records_in(self.owner, |v| route.trial(&mut TransportView::from_records(v), line))
     }
     fn line_blocked(&mut self, [x1, y1]: Tile, [x2, y2]: Tile) -> bool {
         self.queries.line_blocked(x1, y1, x2, y2)
@@ -303,11 +312,14 @@ impl AirHost for ClsGame<'_> {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|reader| {
+            let map = reader.map_handle();
+            reader.tile_handle(map, [x, y])
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.queries.tile_height(tile)
+        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
     }
 }
 
@@ -627,7 +639,9 @@ impl CondHost for ClsGame<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
-        crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
+        UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)
+            .top_z()
     }
     fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))

@@ -65,12 +65,6 @@ impl QueryHost for World {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
     }
-    fn previous_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
-    fn next_on_tile(&mut self, _object: u64) -> u64 {
-        0
-    }
     fn attack_target(&mut self) -> u64 {
         0
     }

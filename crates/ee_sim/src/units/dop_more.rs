@@ -93,7 +93,7 @@ pub(super) fn old_foundation(unit: &mut crate::world::Unit, land: bool, kind: u3
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::{dm_body, dm_body::game::Game, dm_dop, host_fwd, upgrade_media};
+    use crate::units::{dm_body, dm_body::game::Game, dm_dop};
 
     pub fn repair_pointers_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -123,20 +123,6 @@ pub(crate) mod game {
             } else {
                 dm_body::free(&mut host, self.dop);
             }
-        }
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn finish_load_in(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        (major, minor): (u32, u32),
-    ) {
-        let edit = RecordEdit::FinishFractions { legacy: major == 0 && minor <= 200 };
-        if let Some(media) = edit.commit_in(owner, unit) {
-            host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
-            // Unloading media can re-enter. Resolve the new owner and class together.
-            host_fwd::unit_media(owner, unit, true, true);
         }
     }
 }

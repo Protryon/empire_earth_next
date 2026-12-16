@@ -45,14 +45,6 @@ impl ClassProfile {
         let record = class.into().resolve(world)?;
         Some(Self::from_class(record, world.unit_classes()))
     }
-    pub(crate) fn read_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: impl Into<super::rec::ClassRef>,
-    ) -> Option<Self> {
-        let key = class.into();
-        (super::unit_queries::UnitQueries { unit: 0, class: 0 })
-            .inspect_target_for(owner, |target| Self::in_world(target.world, key))
-    }
     #[cfg(test)]
     pub(crate) fn read(class: impl Into<super::rec::ClassRef>) -> Option<Self> {
         let key = class.into();
@@ -89,6 +81,10 @@ impl ClassProfile {
     pub fn signed_type(self) -> i64 {
         i64::from(self.unit_type as i32)
     }
+    pub(super) fn needs_transform(self) -> bool {
+        self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
+    }
+
     fn reaches_planet(self) -> bool {
         reaches_planet(i64::from(self.domains), self.unit_type)
     }
@@ -347,7 +343,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     heading: f32,
 ) -> u64 {
     let unit;
-    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if !kind.needs_transform() {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         if map != 0 {
             h.created(class, CreationEvent::SimpleCreated(unit));
@@ -357,8 +353,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         set_position(&mut t, point);
         if map != 0 {
             let mut ground = point;
-            ground = h.project_ground(map, ground);
-            h.ground_location(class, &mut ground);
+            h.ground_location(class, Some(map), &mut ground);
             set_position(&mut t, ground);
             if !is_building_category(kind.category) {
                 orient(h, kind, &mut t, map, heading);
@@ -442,7 +437,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let placement = h.placement_world(class, player_id as usize);
+    let placement = h.placement_world(class, player_id as usize, None);
     let player = placement.player;
     let unit;
     let kind = placement.profile;
@@ -483,25 +478,23 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let placement = h.placement_world(class, player_id as usize);
-    let player = placement.player;
-    let map = placement.map;
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
+    let placement = h.placement_world(class, player_id as usize, Some(&mut point));
+    let player = placement.player;
+    let map = placement.map;
     let unit;
     let kind = placement.profile;
-    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if !kind.needs_transform() {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
         let mut t = GeTransformation::IDENTITY;
-        let mut ground = point;
-        ground = h.project_ground(map, ground);
-        set_position(&mut t, ground);
+        set_position(&mut t, point);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
         if !is_building_category(kind.category) {
@@ -897,16 +890,12 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     let index = launch_index(&input);
     let out = chained_launch(h, unit, &mut input, index, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
-    let mut x = i64::from(out.tile[0]);
-    let mut y = i64::from(out.tile[1]);
-    if h.tile_at([x as i32, y as i32]) == 0 {
-        [x, y] = h.closest_launch_tile(position(&t)).map(i64::from);
-    }
+    let tile = h.launch_tile(out.tile, position(&t));
     let special = h.special_shot(unit, out.flaming != 0);
     if special != SpecialShot::Ordinary {
         if let SpecialShot::Flaming { class, player } = special {
             shot_class = class;
-            created = h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], player);
+            created = h.spawn_on_tile(shot_class, Some(unit), tile, player);
         }
         if !h.can_attack_target(unit, target) {
             h.start_unit_action(unit, ACTION_IDLE);
@@ -915,11 +904,11 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = h.move_unit_to(cargo, [x as i32, y as i32]);
+        shot_class = h.move_unit_to(cargo, tile);
     }
     if created == 0 {
         let (projectile, id) = h.projectile_spawn(class, unit);
-        created = h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
+        created = h.spawn_on_tile(projectile, Some(unit), tile, id);
         shot_class = h.projectile_class(class);
     }
     if h.paratrooper_bomber(unit) {

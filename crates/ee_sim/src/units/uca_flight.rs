@@ -6,8 +6,6 @@ use crate::units::cu_records::{FloatField, RecordQuery};
 
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
-use crate::units::uu::UuHost;
-use crate::units::uu_host::Session as WorldUnits;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
 pub(super) fn patrol_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
@@ -120,14 +118,15 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn landing_point(&mut self, unit: u64, target: &mut [f32; 3]) {
         crate::units::landing::find_landing_point_in(self.records.owner, unit, target);
     }
-    fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        crate::units::uc_body::UcHost::tile_at(self, xy)
-    }
-    fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
-        crate::terrain::ground::closest_tile(self.records.owner, at).0
-    }
-    fn tile_height(&mut self, tile: u64) -> f32 {
-        WorldUnits(self.records.owner).tile_height(tile)
+    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
+        self.map_records(|world| {
+            if let Some((_, tile)) = crate::units::uc_body::placement_tile(world, xy) {
+                return tile.height();
+            }
+            let map = rec::MapSource::Published.select(world).expect("terrain map");
+            let (tile, _, _) = crate::terrain::ground::closest_tile_in(map, point);
+            rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
+        })
     }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
@@ -179,12 +178,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         .is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.records.owner),
-            unit,
-            tile,
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near(tile, radius).run(self.records.owner, unit)
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         set_attack_target_in(self.records.owner, goal, enemy);
@@ -266,24 +260,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn transform(&mut self, unit: u64) -> GeTransformation {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
     }
-    fn bomb_launch(&mut self, class: u64, unit: u64) -> BombLaunch {
-        let (mut launch, model) = self.map_records(|world| {
-            let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
-            (BombLaunch::read(world, class, unit), model)
-        });
-        // Resolve graphic tags after releasing the arena borrow.
-        let resources = &model.assets;
-        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.tag_count.is_some() && !part.points.is_empty() {
-            let pt = part
-                .points
-                .get(model.weapon_tag)
-                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
-                .unwrap_or_default();
-            launch.offset = [pt.x, pt.y, pt.z];
-        }
-        launch
-    }
     fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32) {
         self.map_records(|world| {
             let reach = FloatField::AreaEffect.resolve(world, unit);
@@ -297,7 +273,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::units::waypoints::drop_path(self.records.owner, unit);
     }
     fn ground_under(&mut self, unit: u64) -> f32 {
-        rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()
+        self.map_records(|world| rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height()))
     }
     fn spin_input(&mut self, class: u64, unit: u64) -> (Option<i32>, GeOrientation) {
         self.map_records(|world| {
@@ -337,5 +313,23 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
         crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
+    }
+}
+
+impl BombLaunch {
+    pub(in crate::units) fn with_weapon_tag(self, model: host_fwd::UnitModel) -> Self {
+        let mut launch = self;
+        // Resolve graphic tags after releasing the arena borrow.
+        let resources = &model.assets;
+        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+        if part.tag_count.is_some() && !part.points.is_empty() {
+            let pt = part
+                .points
+                .get(model.weapon_tag)
+                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
+                .unwrap_or_default();
+            launch.offset = [pt.x, pt.y, pt.z];
+        }
+        launch
     }
 }

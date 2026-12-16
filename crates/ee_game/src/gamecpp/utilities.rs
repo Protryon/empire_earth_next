@@ -194,13 +194,13 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
         ..EeGamecppVideoMode::default()
     };
-    use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
-    if !ee_ge_rast_active().is_null() {
+    use ee_render::ge::rastobj::{active, list};
+    if !active().is_null() {
         return;
     }
     display_clear();
-    for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
-        let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
+    for i in 0..list::count() as i64 {
+        let rasterizer = list::rasterizer(i as usize);
         if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
@@ -210,11 +210,9 @@ pub fn ee_gamecpp_enumerate_display_devices() {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let (r, mut memory) = on_screen.total_video_memory();
-            let known = r == 0;
-            if memory < VIDEO_MEMORY_MINIMUM {
-                memory = VIDEO_MEMORY_MINIMUM;
-            }
+            let memory = on_screen.total_video_memory();
+            let known = memory.is_some();
+            let memory = memory.unwrap_or(0).max(VIDEO_MEMORY_MINIMUM);
             for (k, mode) in modes {
                 if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
                     && mode_fits(&mode, known.then_some(memory))

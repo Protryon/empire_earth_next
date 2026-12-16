@@ -36,6 +36,7 @@ struct World {
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
+    terrain_reads: u32,
     sight: f32,
 }
 
@@ -95,6 +96,7 @@ fn tile_of(tile: u64) -> (i32, i32) {
 
 impl SearchHost for World {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R {
+        self.terrain_reads += 1;
         read(self)
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
@@ -328,15 +330,8 @@ impl UuHost for World {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
     }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-
-    fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
-        false
     }
     fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
         1
@@ -374,7 +369,7 @@ impl InteractionHost for World {
 
 impl WorldSearch for World {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
-        self.valid_tile(x as u32, y as u32)
+        self.tiles.contains_key(&(x, y))
     }
     fn placement_position(&mut self, unit: u64) -> [f32; 3] {
         self.position(unit)
@@ -876,7 +871,9 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     assert!(can_place(&mut w, 0x70, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x70, [0.5, 5.5, 0.0], [0, 5]));
     // a complex unit on open ground, then next to another unit
+    assert_eq!(w.terrain_reads, 0, "transport bypasses the terrain test");
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
+    assert_eq!(w.terrain_reads, 1, "terrain, elevation and occupants share the editor read");
     w.add(6, 5, 1, 2, |_| {});
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x50, [6.0, 5.5, 0.0], [5, 5]));

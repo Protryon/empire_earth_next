@@ -184,21 +184,21 @@ pub(crate) fn ring_corners(
     })
 }
 
-/// `EEGetSortedRingTiles` (6), noted: the tiles.
-pub(crate) fn sorted_ring_tiles(
-    owner: &dyn GameWorld,
-    from: [f32; 3],
-    x: i32,
-    y: i32,
-    size: i32,
-    range: i32,
-    corners: i32,
-) -> Vec<Tile> {
-    let n = note_in(owner, 6);
-    n.p(from).i(x.into()).i(y.into()).i(size.into()).i(range.into()).i(corners.into());
-    let tiles = uu::sorted_ring_tiles(&mut Scoped(owner), from, x, y, size, range, corners);
-    n.t(&tiles);
-    tiles
+/// Two EEGetSortedRingTiles records, emitted inner ring first. Their
+/// combined distance sort starts with the outer ring for equal distances.
+fn firing_tiles(reader: &mut super::uu_cases::View<'_>, from: [f32; 3], target: u64, range: i32) -> Vec<Tile> {
+    let square = super::rec::unit_and_class_in(reader.0, target)
+        .map(|(u, class)| [u.rts.mTileX, u.rts.mTileY, class.map_or(0, |c| c.fields.mTileSize)])
+        .unwrap_or_default();
+    let [x, y, size] = square;
+    let [inner, outer] = [range, range.wrapping_add(1)].map(|radius| {
+        let n = Note::for_session(6, Some(Session::from_world(reader.0)));
+        n.p(from).i(x.into()).i(y.into()).i(size.into()).i(radius.into()).i(0);
+        let tiles = uu::sorted_ring_tiles_in(reader, from, square, radius, 0);
+        n.t(&tiles);
+        tiles
+    });
+    uu::combine_rings(from, inner, outer)
 }
 
 /// Capture the existing prefix and appended occupants under the same borrow.
@@ -614,41 +614,43 @@ pub fn find_place_on_tile_in(
     })
 }
 
-pub(crate) fn tiles_around_in(
-    owner: &dyn GameWorld,
-    (unit, target): (u64, u64),
-    (range, corners): (i32, i32),
-    virtual_call: bool,
-) -> Vec<Tile> {
-    super::uu_cases::read_records_in(owner, |reader| {
-        let world = reader.0;
-        let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
-        let dst = UnitView::from_world_handle(world, target);
-        let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
-        let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
-        let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
-        let n = Note::for_session(5, Some(Session::from_world(world)));
-        n.i(actor).i(destination).i(range.into()).i(corners.into()).b(virtual_call);
-        let tiles = uu::surrounding(reader, (unit, target), [x as i32, y as i32], size, (range, corners), virtual_call);
-        n.t(&tiles);
-        tiles
-    })
+pub(crate) enum Approach {
+    Adjacent,
+    Firing { origin: [f32; 3], range: i32 },
+}
+
+fn adjacent_tiles(reader: &mut super::uu_cases::View<'_>, actors: (u64, u64)) -> Vec<Tile> {
+    let (unit, target) = actors;
+    let world = reader.0;
+    let actor = UnitView::from_world_handle(world, unit).map_or(-2, |u| i64::from(u.id()));
+    let dst = UnitView::from_world_handle(world, target);
+    let destination = dst.as_ref().map_or(-2, |u| i64::from(u.id()));
+    let (x, y) = dst.as_ref().map_or((0, 0), UnitView::tile_xy);
+    let size = dst.and_then(|u| u.class_in(world)).map_or(0, |c| c.unit_class().fields.mTileSize);
+    let n = Note::for_session(5, Some(Session::from_world(world)));
+    n.i(actor).i(destination).i(1).i(0).b(false);
+    let tiles = uu::surrounding(reader, actors, [x as i32, y as i32], size, (1, 0), false);
+    n.t(&tiles);
+    tiles
 }
 
 pub(crate) fn pick_tile_near_in(
     owner: &dyn GameWorld,
-    tiles: &[Tile],
     (unit, container): (u64, u64),
-    ignore_blocked_line: bool,
+    approach: Approach,
     io: &mut [f32; 3],
 ) -> bool {
-    let (actors, session) = super::uu_cases::read_records_in(owner, |reader| {
-        ((reader.record(unit), reader.record(container)), Session::from_world(reader.0))
+    let (tiles, actors, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let tiles = match approach {
+            Approach::Adjacent => adjacent_tiles(reader, (unit, container)),
+            Approach::Firing { origin, range } => firing_tiles(reader, origin, container, range),
+        };
+        (tiles, (reader.record(unit), reader.record(container)), Session::from_world(reader.0))
     });
     let n = Note::for_session(7, Some(session));
-    n.t(tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(ignore_blocked_line);
+    n.t(&tiles).i(recorded_id(&actors.0)).i(recorded_id(&actors.1)).b(false);
     let mut p = *io;
-    let found = uu::pick_near(&mut Scoped(owner), tiles, unit, container, actors, ignore_blocked_line, &mut p);
+    let found = uu::pick_near(&mut Scoped(owner), &tiles, unit, container, actors, false, &mut p);
     io[0] = p[0];
     io[1] = p[1];
     n.b(found).p(*io);
@@ -1083,9 +1085,12 @@ pub fn plan_wall_in(
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
-pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corners): (i32, i32)) {
-    super::uu_cases::read_records_in(owner, |reader| WallShape::read(reader.0, complex, raised_corners))
-        .apply(owner, corner);
+pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, map: u64, ([x, y], corner): (Tile, i32)) {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let raised = reader.0.map_by_handle(map).map_or(0, |m| m.raised_corners(x as u32, y as u32));
+        WallShape::read(reader.0, complex, raised)
+    })
+    .apply(owner, corner);
 }
 
 /// The wall and its geometry are selected after creation, before animation

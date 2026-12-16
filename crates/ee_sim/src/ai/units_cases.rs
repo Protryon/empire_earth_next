@@ -85,7 +85,7 @@ struct Command<'a, 't> {
     orders: Orders,
 }
 
-impl Change for &mut Command<'_, '_> {
+impl PlayerMutation for &mut Command<'_, '_> {
     type Output = ControlFlow<Option<SelectedGroupHandle>, Action>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(selection) = &mut self.selection {
@@ -135,7 +135,7 @@ pub(super) fn exec(g: &Game<'_>, state: StateRef, m: &EeAiUnitsMessage, selectio
         orders: Orders::default(),
     };
     loop {
-        match state.change(&mut cmd) {
+        match state.notify(&mut cmd) {
             Continue(action) => cmd.orders.apply(owner, action),
             Break(group) => {
                 if let Some(group) = group {

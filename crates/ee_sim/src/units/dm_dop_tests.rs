@@ -1,17 +1,15 @@
 use super::super::dm_body::{Image, Source, Viewer};
 use super::*;
+use ee_base::fs::field_io::{BufferIo, END_OF_FILE, FAILED};
 
 #[derive(Debug, PartialEq, Eq)]
 enum Event {
-    Bind(u64),
     Reference(u64),
     Release(u64),
     Media(u64, bool),
     Change(Links),
     Link(u64, u64),
     Dispose(u64),
-    Flag(bool),
-    Id(u32),
 }
 use Event::*;
 const D: u64 = 0x100;
@@ -23,8 +21,6 @@ struct Rec {
     unit: u64,
     player: u64,
     valid_id: Option<u32>,
-    fail_id: Option<u32>,
-    flag_status: i64,
 }
 impl Rec {
     fn repair(&mut self, d: u64) -> i64 {
@@ -92,20 +88,6 @@ impl DmHost for Rec {
     fn read<R>(&self, f: impl FnOnce(&Self) -> R) -> R {
         f(self)
     }
-    fn set_file(&mut self, file: u64) -> i64 {
-        self.log.push(Bind(file));
-        if file == 0 {
-            9
-        } else {
-            0
-        }
-    }
-    fn read_value(&mut self) -> u32 {
-        17
-    }
-    fn read_coordinate(&mut self) -> (i64, i32) {
-        (5, 3)
-    }
     fn dispose(&mut self, d: u64) {
         clear(self, d, |_| ());
         self.log.push(Dispose(d))
@@ -148,18 +130,6 @@ impl ImageRecord for Rec {
             self.log.push(Link(self.image.tile, image));
         }
         (linked, self.image)
-    }
-    fn write_flag(&mut self, flag: bool) -> i64 {
-        self.log.push(Flag(flag));
-        self.flag_status
-    }
-    fn write_id(&mut self, id: u32) -> i64 {
-        self.log.push(Id(id));
-        if Some(id) == self.fail_id {
-            4
-        } else {
-            0
-        }
     }
 }
 
@@ -213,16 +183,13 @@ fn initialize_copy_takes_the_other_ones_unit_and_tile() {
 }
 #[test]
 fn load_keeps_the_ids_and_returns_the_second_read() {
-    let mut r = Rec::default();
-    assert_eq!(load(&mut r, D, 0x900).0, 5);
-    assert_eq!(
-        r.log,
-        [
-            Bind(0x900),
-            Change(Links { unit: Some(17), ..Default::default() }),
-            Change(Links { player: Some(3), ..Default::default() })
-        ]
-    );
+    let mut world = crate::World::new();
+    let image = world.register_doppelganger(Default::default());
+    let mut file = BufferIo::reader(17u32.to_le_bytes().to_vec());
+    let (status, links) = load(&mut world, image.to_raw(), &mut file);
+    assert_eq!(status, END_OF_FILE);
+    assert_eq!(links.unit, 17);
+    assert_eq!(world.doppelganger(image).unwrap().base.mPlayer.raw(), 0);
 }
 #[test]
 fn repair_pointers_puts_a_found_simple_doppelganger_back_on_its_tile() {
@@ -261,49 +228,36 @@ fn missing_viewer_balances_media_and_reference_before_disposal() {
 #[test]
 fn save_writes_flag_unit_and_player_while_each_succeeds() {
     let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
-    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
-    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
-    r.flag_status = 3;
-    r.log.clear();
-    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(3));
-    assert_eq!(r.log, [Bind(0x900), Flag(true)]);
-    r.flag_status = 0;
-    r.fail_id = Some(42);
-    r.log.clear();
-    assert_eq!(save(r.save_record(D), &mut r, 0x900), Err(4));
-    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42)]);
-    r.valid_id = None;
-    r.log.clear();
-    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(Some(Default::default())));
-    assert_eq!(r.log, [Bind(0x900)]);
-    r.image.complex = false;
-    assert_eq!(save(r.save_record(D), &mut r, 0x900), Ok(None));
-}
-#[test]
-fn image_snapshot_retains_the_captured_ids_and_kind_until_written() {
-    let mut r = Rec { valid_id: Some(42), image: Image { complex: true, ..Default::default() }, ..Default::default() };
+    let bytes = [1, 42, 0, 0, 0, 2, 0, 0, 0];
+    for write_limit in [0, 1, 5] {
+        let mut file = BufferIo { write_limit, ..BufferIo::writer() };
+        assert_eq!(save(r.save_record(D), &mut file), Err(FAILED));
+        assert_eq!(file.bytes, bytes[..write_limit]);
+    }
     let snapshot = r.save_record(D);
-    r.valid_id = Some(43);
+    r.valid_id = None;
+    let mut file = BufferIo::writer();
+    assert_eq!(save(r.save_record(D), &mut file), Ok(Some(Default::default())));
     r.image.complex = false;
-    assert_eq!(save(snapshot, &mut r, 0x900), Ok(Some(Default::default())));
-    assert_eq!(r.log, [Bind(0x900), Flag(true), Id(42), Id(2)]);
-}
-#[test]
-fn failed_file_binding_stops_before_transferring_fields() {
-    let mut r = Rec::default();
-    assert_eq!(load(&mut r, D, 0).0, 9);
-    assert_eq!(save(r.save_record(D), &mut r, 0), Err(9));
-    assert_eq!(r.log, [Bind(0), Bind(0)]);
+    assert_eq!(save(r.save_record(D), &mut file), Ok(None));
+    assert!(file.bytes.is_empty());
+    assert_eq!(save(snapshot, &mut file), Ok(Some(Default::default())));
+    assert_eq!(file.bytes, bytes);
 }
 
 #[test]
 fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
+    let mut world = crate::World::new();
+    let id = world.register_doppelganger(Default::default());
+    let image = world.doppelganger_mut(id).unwrap();
+    image.base.mIsComplex = true;
+    image.complex.mFrame = 112;
+    let (status, after) = load(&mut world, id.to_raw(), &mut BufferIo::reader(17u32.to_le_bytes().to_vec()));
+    assert_eq!(status, END_OF_FILE);
+    assert_eq!(after.unit, 17);
+    assert_eq!(after.complex.unwrap().mFrame, 112);
     let mut r = Rec::default();
     r.image.complex = true;
-    let (status, after) = load(&mut r, D, 0x900);
-    assert_eq!(status, 5);
-    assert_eq!(after.unit, 17);
-    assert!(after.complex.is_some());
     assert!(clear(&mut r, D, |_| ()).1.unwrap().is_null());
     r.image.complex = false;
     assert!(clear(&mut r, D, |_| ()).1.is_none());

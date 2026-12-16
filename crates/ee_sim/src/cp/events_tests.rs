@@ -59,7 +59,7 @@ impl PlayerHost for Fake {
     fn center_set_active(&mut self, _center: u64, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
     fn favorite_candidates(&mut self, _kind: i32, _epoch: i32) -> Vec<(i32, i32)> {
-        let count = self.class_count() as usize;
+        let count = self.layout().class_count as usize;
         self.candidates.iter().take(count).flatten().copied().collect()
     }
     fn history_push(&mut self, unit_type: u32, epoch: i32) {

@@ -76,6 +76,10 @@ impl Mock {
     }
 }
 impl Records for Mock {
+    type Model = u64;
+    fn model(&mut self, unit: u64) -> Self::Model {
+        unit
+    }
     fn tile_visibility(&mut self, unit: u64, _player: u64) -> u32 {
         self.record(TileVisibility, unit, 0) as u32
     }
@@ -177,7 +181,8 @@ impl Records for Mock {
     }
 }
 impl UuOps for Mock {
-    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records) -> R) -> R {
+    type Model = u64;
+    fn read<R>(&mut self, f: impl FnOnce(&mut dyn Records<Model = u64>) -> R) -> R {
         self.reads += 1;
         f(self)
     }

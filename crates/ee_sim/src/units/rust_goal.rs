@@ -898,20 +898,13 @@ impl CalamityHost for OpHost<'_> {
             order.issue(step.world)
         })
     }
-    fn reset_saved_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            super::player_stats::series(super::player_units::Roster::OwnerOf(unit), 6).raise(self.owner, 1);
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-        }
-    }
-    fn spend_power(&mut self, unit: u64, cost: i32) {
+    fn finish_cast(&mut self, source: u64, unit: u64, cost: Option<i32>) {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
-            if let Some(unit) = step.goal_unit() {
-                unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+            super::player_stats::series(super::player_units::Roster::OwnerOf(source), 6).raise_in(step.world, 1);
+            if let Some(cost) = cost {
+                if let Some(unit) = step.goal_unit() {
+                    unit.complex.mPower = unit.complex.mPower.wrapping_sub(cost);
+                }
             }
         });
     }
@@ -1100,10 +1093,9 @@ impl ExploreHost for OpHost<'_> {
     fn notice_foreign(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let target = super::uu_body::game::Search(self.owner).exploration_target(unit);
+            let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
             if target != 0 {
-                let player = super::cu_fwd_view::owner_in(self.owner, unit);
-                super::uai_fwd_view::notice_foreign(self.owner, player, target);
+                super::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
             }
         }
         #[cfg(test)]
@@ -1562,8 +1554,7 @@ impl LoadHost for OpHost<'_> {
         let _ = (unit, container, location, out);
     }
     fn pick_tile_near(&mut self, unit: u64, container: u64, out: &mut [f32; 3]) -> bool {
-        let tiles = crate::units::uu_direct::tiles_around(self.owner, unit, container, 1, 0, false);
-        crate::units::uu_direct::pick_tile_near(self.owner, &tiles, unit, container, false, out)
+        crate::units::uu_direct::pick_adjacent(self.owner, (unit, container), out)
     }
     fn rendezvous_tiles(&mut self, container: u64, units: &[u64], base: bool, tiles: &mut [(i32, i32); 2]) {
         if base {
@@ -2313,17 +2304,6 @@ impl GatherHost for OpHost<'_> {
     }
     fn set_active(&mut self, goal: u64, active: bool) {
         GoalUpdate::Active(active).apply_for(self.owner, goal);
-    }
-    fn restore_target(&mut self, id: u32, complex: bool) -> u64 {
-        #[cfg(not(test))]
-        {
-            super::world_save::restore_goal_target(self.owner, id, complex)
-        }
-        #[cfg(test)]
-        {
-            let _ = (id, complex);
-            0
-        }
     }
     fn at_resource(&mut self, unit: u64, resource: u64) -> bool {
         // IsAtResource: on its farm's tile or within reach of another resource; a land gatherer faces it

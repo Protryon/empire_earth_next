@@ -159,10 +159,8 @@ pub fn start_placed(world: &mut crate::World) {
     }
 }
 
-/// Active lists use the caller's session or an already borrowed World.
+/// Active lists borrow a World or an isolated pair of lists for tests.
 pub enum Lists<'a> {
-    /// A sequence of short borrows from the game session, separated by callbacks.
-    Session(&'a dyn crate::world::game_hooks::GameWorld),
     /// Borrowed directly from an already-locked [`crate::World`].
     InWorld(&'a RefCell<&'a mut crate::World>),
     /// A test's own lists (no global `World` touched).
@@ -181,7 +179,7 @@ pub(crate) fn player_limit(world: &crate::World) -> usize {
         .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
 }
 
-fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
     if let Some(view) = crate::world::WorldView::from_world(world) {
         return view.player(index).map(|p| p.handle());
     }
@@ -193,31 +191,21 @@ fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    use crate::units::{placement, player_kind, player_roster, player_units};
+    use crate::units::{player_kind, player_roster::RosterWalk};
 
-    let players = placement::flush_physics(owner);
-    let player = |index| owner.inspect(|world| player_at(world, index));
-    for slot in 0..players {
-        if let Some(handle) = player(slot) {
-            player_units::add_pending_units(owner, handle, false, true);
-        }
-    }
-    let mut births = Transfers::default();
-    let (after_births, swaps) = drain(owner, |world| births.births(world, true).into(), swap_notifications);
+    let players = flush_placements(owner, true);
+    drain_roster(owner, RosterWalk::additions(players));
+    let mut notifications = Default::default();
+    Phase::Births(Transfers::default(), &mut notifications).run(owner);
+    let (after_births, swaps) = notifications;
     if !swaps.is_empty() {
+        let pairs: Vec<_> = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
         for slot in 1..after_births {
-            if let Some(handle) = player(slot) {
-                player_kind::units_swapped(owner, handle, &swaps);
-            }
+            player_kind::notify_swaps(owner, slot, &pairs);
         }
-        let mut cursor = SwapCursor::default();
-        drain(owner, |world| cursor.resume(world), |_| ());
+        Phase::Swaps(SwapCursor::default()).run(owner);
     }
-    for slot in 0..players {
-        if let Some(handle) = player(slot) {
-            player_roster::remove_killed_units(owner, handle);
-        }
-    }
+    drain_roster(owner, RosterWalk::removals(players));
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -413,7 +401,32 @@ impl ClearLists {
     }
 }
 
+/// Release the detached queue in order. Only a final holder can trigger
+/// destruction, and placements queued by that destructor belong to a later batch.
+fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item = (u64, u64)>) -> DrainStep {
+    queued.find_map(|(unit, _)| release(world, unit, 1)).into()
+}
+
+#[cfg(not(test))]
+pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld, physics: bool) -> usize {
+    let mut players = 0;
+    Phase::Placement { physics, players: &mut players, batch: None, releasing: None }.run(owner);
+    players
+}
+
+#[cfg(not(test))]
+pub(crate) fn drain_roster(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    walk: crate::units::player_roster::RosterWalk,
+) {
+    Phase::Roster(walk).run(owner);
+}
+
 enum DrainStep {
+    #[cfg(not(test))]
+    NotifyRoster,
+    #[cfg(not(test))]
+    Place(crate::units::placement::PlacedUnit),
     Deliver,
     Destroy(LastHolder),
     Done,
@@ -426,35 +439,80 @@ impl From<Option<LastHolder>> for DrainStep {
 }
 
 #[cfg(not(test))]
-fn drain<T>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    mut resume: impl FnMut(&mut crate::World) -> DrainStep,
-    finish: impl Fn(&crate::World) -> T,
-) -> T {
-    use std::ops::ControlFlow::{Break, Continue};
-    loop {
-        match owner.update(|world| match resume(world) {
-            DrainStep::Destroy(last) => Continue(Some(last)),
-            DrainStep::Deliver => Continue(None),
-            DrainStep::Done => Break(finish(world)),
-        }) {
-            Continue(Some(last)) => owner.release_generation(last.handle, last.generation),
-            Continue(None) => continue,
-            Break(result) => return result,
+enum Phase<'a> {
+    Placement {
+        physics: bool,
+        players: &'a mut usize,
+        batch: Option<crate::units::placement::PlacementBatch>,
+        releasing: Option<std::vec::IntoIter<(u64, u64)>>,
+    },
+    Roster(crate::units::player_roster::RosterWalk),
+    Births(Transfers, &'a mut (usize, Vec<[usize; 2]>)),
+    Swaps(SwapCursor),
+    Tick(Transfers),
+    Clear(ClearLists),
+}
+
+#[cfg(not(test))]
+impl Phase<'_> {
+    fn advance(&mut self, world: &mut crate::World) -> DrainStep {
+        use crate::units::placement::{take_queued, PlacementBatch};
+        match self {
+            Self::Placement { physics, players, batch, releasing } => {
+                if let Some(queue) = releasing {
+                    return release_placements(world, queue);
+                }
+                let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, *physics));
+                if let Some(entry) = batch.place_next(world) {
+                    return DrainStep::Place(entry);
+                }
+                **players = batch.players;
+                let queue = releasing.insert(take_queued(world).into_iter());
+                release_placements(world, queue)
+            }
+            Self::Roster(walk) => {
+                if walk.advance(world) {
+                    DrainStep::NotifyRoster
+                } else {
+                    DrainStep::Done
+                }
+            }
+            Self::Births(pending, notifications) => {
+                if let Some(last) = pending.births(world, true) {
+                    return DrainStep::Destroy(last);
+                }
+                **notifications = swap_notifications(world);
+                DrainStep::Done
+            }
+            Self::Swaps(cursor) => cursor.resume(world),
+            Self::Tick(pending) => pending.tick(world).into(),
+            Self::Clear(clear) => clear.resume(world).into(),
+        }
+    }
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        loop {
+            match owner.update(|world| self.advance(world)) {
+                DrainStep::NotifyRoster => {
+                    let Self::Roster(walk) = &mut self else { unreachable!() };
+                    walk.deliver(owner);
+                }
+                DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
+                DrainStep::Destroy(last) => owner.release_generation(last.handle, last.generation),
+                DrainStep::Deliver => continue,
+                DrainStep::Done => return,
+            }
         }
     }
 }
 
 #[cfg(not(test))]
 pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    let mut pending = Transfers::default();
-    drain(owner, |world| pending.tick(world).into(), |_| ());
+    Phase::Tick(Transfers::default()).run(owner);
 }
 
 #[cfg(not(test))]
 pub fn clear_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    let mut clear = ClearLists::default();
-    drain(owner, |world| clear.resume(world).into(), |_| ());
+    Phase::Clear(ClearLists::default()).run(owner);
 }
 
 impl<'a> Lists<'a> {
@@ -476,7 +534,6 @@ impl<'a> Lists<'a> {
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::Session(owner) => owner.update(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }
@@ -512,10 +569,6 @@ impl<'a> Lists<'a> {
                 roster.units.add_holder(key);
             }
         });
-    }
-
-    pub fn take_placements(&self) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, _| std::mem::take(&mut l.placements))
     }
 
     /// Drain in insertion order, releasing the list borrow before any final dereference.
@@ -633,6 +686,25 @@ mod swap_tests {
         world.unit_ids.register(id, handle as usize);
         assert!(world.units_mut().set_holders(key, holders));
         key
+    }
+
+    #[test]
+    fn placement_release_stops_at_the_last_holder_and_leaves_reentrant_work_queued() {
+        let mut world = crate::World::new();
+        let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
+        let [first, last, next] = [a, b, c].map(|id| world.units().handle_of(id).unwrap());
+        world.active_lists.placements = vec![(first, 0), (last, 0), (last, first), (next, 0)];
+        let mut batch = crate::units::placement::take_queued(&mut world).into_iter();
+        let DrainStep::Destroy(held) = release_placements(&mut world, &mut batch) else {
+            panic!("missing final release")
+        };
+        assert_eq!(held.generation, b);
+        assert_eq!(world.units().holders(a), Some(1));
+        assert_eq!(world.units().holders(c), Some(2));
+        world.active_lists.placements.push((first, next));
+        assert!(matches!(release_placements(&mut world, &mut batch), DrainStep::Done));
+        assert_eq!(world.units().holders(c), Some(1));
+        assert_eq!(world.active_lists.placements, [(first, next)]);
     }
 
     #[test]

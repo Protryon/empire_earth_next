@@ -370,7 +370,7 @@ impl PmHost for Game<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
-        crate::units::rec::TileSource::Unit(obj).handle(self.owner)
+        rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
     }
     fn goal_kind(&mut self, unit: u64) -> u8 {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| t.current_goal().record.map_or(0, |g| g.kind))
@@ -605,7 +605,8 @@ impl PmHost for Game<'_> {
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
         rec::TileSource::Handle(tile)
-            .read(self.owner, |v| EeUnitsPmTile { terrain_type: v.terrain_type(), height: v.height() })
+            .sample(self.owner)
+            .map(|v| EeUnitsPmTile { terrain_type: v.terrain, height: v.height })
             .unwrap_or_default()
     }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {

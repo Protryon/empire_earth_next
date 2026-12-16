@@ -57,7 +57,8 @@ fn note(world: &crate::World, kind: CaptureTag) -> Note {
 
 /// Take the operands and capture inputs from the same world generation.
 fn prepare<R>(owner: &dyn GameWorld, kind: CaptureTag, read: impl FnOnce(&mut Note, &crate::World) -> R) -> (Note, R) {
-    owner.inspect(|world| {
+    use super::uc_body::UcHost;
+    super::uc_body::game::Game::for_owner(owner).map_records(|world| {
         let mut n = note(world, kind);
         let value = read(&mut n, world);
         (n, value)
@@ -73,35 +74,35 @@ fn begin(owner: &dyn GameWorld, kind: CaptureTag, inputs: impl FnOnce(&mut Note,
     .0
 }
 
-/// The transport bodies may reenter. Copy the class only for
-/// those calls and release the borrow before pathfinding or moving units.
-fn class_input(
+/// Record the inputs and plan the first transport step in the same map view.
+/// Release it before pathfinding, moving cargo or checking a line.
+fn transport_input<R>(
     owner: &dyn GameWorld,
     kind: CaptureTag,
     class: u64,
     inputs: impl FnOnce(&mut Note, &crate::World),
-) -> (Note, Cls) {
+    body: impl FnOnce(&mut TransportView<'_>, Cls) -> R,
+) -> (Note, R) {
     prepare(owner, kind, |n, w| {
         if n.is_on() {
             inputs(n, w);
         }
-        Cls(super::host_fwd::class_fields_in(w, class).unwrap_or_default())
+        let mut map = TransportView::new(w);
+        let cls = map.class(class);
+        body(&mut map, cls)
     })
 }
 
 enum ResultNote {
     State(u64),
     Takeoff(u64),
-    Resource(u64),
-    Storage { worker: u64, result: u64 },
 }
 
 impl ResultNote {
     fn commit(self, owner: &dyn GameWorld, mut n: Note) {
         if n.is_on() {
             let unit = match self {
-                Self::State(unit) | Self::Takeoff(unit) | Self::Resource(unit) => unit,
-                Self::Storage { worker, .. } => worker,
+                Self::State(unit) | Self::Takeoff(unit) => unit,
             };
             UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
                 let w = target.world;
@@ -112,12 +113,6 @@ impl ResultNote {
                     Self::Takeoff(unit) => {
                         let scale = target.view().map_or(0.0, |u| u.model_scale());
                         n.s(w, unit).f(scale);
-                    }
-                    Self::Resource(result) => {
-                        n.u(w, result);
-                    }
-                    Self::Storage { worker, result } => {
-                        n.u(w, result).resource(w, worker);
                     }
                 }
             });
@@ -210,10 +205,18 @@ pub fn ee_units_ucn_rendezvous_tiles(
     out_transport: &mut [i32; 2],
     out_unit: &mut [i32; 2],
 ) {
-    let (mut n, cls) = class_input(owner, CaptureTag::FindRendezvousTiles, class, |n, w| {
-        n.c(w, class).ul(w, units).u(w, transport);
-    });
-    tr::rendezvous_tiles(&mut ClsGame::new(owner), cls, units, transport, out_transport, out_unit);
+    let (mut n, meeting) = transport_input(
+        owner,
+        CaptureTag::FindRendezvousTiles,
+        class,
+        |n, w| {
+            n.c(w, class).ul(w, units).u(w, transport);
+        },
+        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, out_transport, out_unit),
+    );
+    if let Some(meeting) = meeting {
+        meeting.finish(&mut ClsGame::new(owner), out_transport, out_unit);
+    }
     n.t(*out_transport).t(*out_unit);
     n.commit();
 }
@@ -228,11 +231,18 @@ pub fn ee_units_ucn_unload_tiles(
     out_first: &mut [i32; 2],
     out_tile: &mut [i32; 2],
 ) {
-    let (mut n, cls) = class_input(owner, CaptureTag::FindUnloadTiles, class, |n, w| {
-        n.c(w, class).u(w, transport).t(destination);
-    });
     let mut out = [*out_unload, *out_first, *out_tile];
-    if tr::unload_tiles(&mut ClsGame::new(owner), cls, transport, destination, &mut out) {
+    let (mut n, plan) = transport_input(
+        owner,
+        CaptureTag::FindUnloadTiles,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).t(destination);
+        },
+        |map, cls| tr::Unload::read(map, cls, transport, destination, &mut out),
+    );
+    if let Some(plan) = plan {
+        plan.finish(&mut ClsGame::new(owner), &mut out);
         [*out_unload, *out_first, *out_tile] = out;
     }
     n.t(*out_unload).t(*out_first).t(*out_tile);
@@ -344,11 +354,15 @@ pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn GameWorld, class: u64, unit:
 
 /// `IsBombOnTarget` (note 17).
 pub fn ee_units_ucn_bomb_on_target(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::IsBombOnTarget, |n, w| {
-        n.c(w, class).s(w, unit);
+    let (mut n, (launch, model)) = prepare(owner, CaptureTag::IsBombOnTarget, |n, world| {
+        if n.is_on() {
+            n.c(world, class).s(world, unit);
+        }
+        let model = super::host_fwd::UnitModel::linked(world, super::rec::unit_in(world, unit));
+        (super::uca_air::BombLaunch::read(world, class, unit), model)
     });
-    let r =
-        crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
+    let launch = launch.with_weapon_tag(model);
+    let r = super::uca_air::bomb_on_target(&mut super::uc_body::game::Game::for_owner(owner), unit, launch);
     n.i(i64::from(r));
     n.commit();
     r
@@ -434,33 +448,108 @@ pub fn ee_units_ucn_resource_of_kind(
     units: &[u64],
     farms: bool,
 ) -> u64 {
-    let n = begin(owner, CaptureTag::FindResourceOfKind, |n, w| {
-        n.c(w, class).u(w, unit).u(w, center).u(w, wanted).i(i64::from(range)).i(i64::from(kind));
-        n.ul(w, units).i(i64::from(farms));
+    use super::{
+        citizen::{ResourceRequest, ResourceSearch},
+        citizen_host::Arena,
+    };
+    use crate::astar::cm_unit::ReachCheck;
+    let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken: units, farms };
+    let (mut note, (mut search, mut more)) = prepare(owner, CaptureTag::FindResourceOfKind, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, center).u(w, wanted).i(i64::from(range)).i(i64::from(kind));
+            n.ul(w, units).i(i64::from(farms));
+        }
+        let mut arena = Arena(w);
+        let mut search = ResourceSearch::start(&mut arena, request);
+        let more = search.next_ring(&mut arena);
+        if !more {
+            n.u(w, search.result);
+        }
+        (search, more)
     });
-    let r = crate::units::citizen_host::find_resource_of_kind_in(
-        owner, category, unit, center, wanted, range, kind, units, farms,
-    );
-    ResultNote::Resource(r).commit(owner, n);
-    r
+    while more {
+        // Random traces and footprint publication can reenter. Keep the
+        // cursor, but release all map and unit borrows for both operations.
+        search.shuffle();
+        let mut reached = None;
+        loop {
+            let next = super::uu_cases::read_records_in(owner, |view| {
+                let mut arena = Arena(view.0);
+                if let Some(candidate) = reached.take() {
+                    search.rank(&mut arena, candidate);
+                }
+                if let Some(candidate) = search.candidate(&mut arena) {
+                    let check = ReachCheck::read(view.0, unit, candidate.destination());
+                    return Some((candidate, check));
+                }
+                more = search.next_ring(&mut arena);
+                if !more {
+                    note.u(view.0, search.result);
+                }
+                None
+            });
+            let Some((candidate, check)) = next else { break };
+            if check.finish(owner) {
+                reached = Some(candidate);
+            }
+        }
+    }
+    note.commit();
+    search.result
 }
 
 /// `FindStorage` (note 43).
 pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
-    let n = begin(owner, CaptureTag::FindStorage, |n, w| {
-        n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+    use super::{
+        citizen::{storage_search, StoragePhase},
+        citizen_host::Arena,
+    };
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut notes = super::gather_world::FarmNotes::default();
+    let (mut n, phase) = prepare(owner, CaptureTag::FindStorage, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+        }
+        match storage_search(&mut Arena(w), unit, any_storage) {
+            StoragePhase::Found(result) => {
+                if n.is_on() {
+                    n.u(w, result).resource(w, unit);
+                }
+                Break(result)
+            }
+            StoragePhase::Farm(search) => {
+                let sites = notes.drop_sites(w, search.farm);
+                Continue((search, sites))
+            }
+        }
     });
-    let r = crate::units::citizen_host::find_storage_in(owner, unit, any_storage);
-    ResultNote::Storage { worker: unit, result: r }.commit(owner, n);
-    r
+    let result = match phase {
+        Break(result) => result,
+        Continue((search, sites)) => {
+            // Publish UUTL before changing the load. The drop sites and
+            // worker can change while the arena is released.
+            notes.publish();
+            super::step::UnitStep::for_owner(owner, unit, |step| {
+                let result = search.finish(&mut Arena(&mut *step.world), sites);
+                if n.is_on() {
+                    n.u(step.world, result).resource(step.world, unit);
+                }
+                result
+            })
+        }
+    };
+    n.commit();
+    result
 }
 
 /// `HasGatherPoint` (note 45).
 pub fn ee_units_ucn_has_gather_point(owner: &dyn GameWorld, class: u64, unit: u64, resource: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::HasGatherPoint, |n, w| {
-        n.c(w, class).u(w, unit).u(w, resource);
+    let (mut n, r) = prepare(owner, CaptureTag::HasGatherPoint, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, resource);
+        }
+        super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), unit, resource)
     });
-    let r = crate::units::citizen_host::has_gather_point_in(owner, unit, resource);
     n.i(i64::from(r));
     n.commit();
     r
@@ -470,10 +559,16 @@ pub fn ee_units_ucn_has_gather_point(owner: &dyn GameWorld, class: u64, unit: u6
 
 /// `CanLoad` (note 8).
 pub fn ee_units_ucn_can_load(owner: &dyn GameWorld, class: u64, transport: u64, unit: u64) -> bool {
-    let (mut n, cls) = class_input(owner, CaptureTag::CanLoad, class, |n, w| {
-        n.c(w, class).u(w, transport).u(w, unit);
-    });
-    let r = tr::can_load(&mut ClsGame::new(owner), cls, transport, unit);
+    let (mut n, boarding) = transport_input(
+        owner,
+        CaptureTag::CanLoad,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).u(w, unit);
+        },
+        |map, cls| tr::Boarding::read(map, cls, transport, unit),
+    );
+    let r = boarding.finish(&mut ClsGame::new(owner));
     n.i(i64::from(r));
     n.commit();
     r
@@ -489,10 +584,16 @@ pub fn ee_units_ucn_can_unload_near(
     first: [i32; 2],
     destination: [i32; 2],
 ) -> bool {
-    let (mut n, cls) = class_input(owner, CaptureTag::CanUnloadNear, class, |n, w| {
-        n.c(w, class).u(w, transport).u(w, cargo).t(unload).t(first).t(destination);
-    });
-    let r = tr::can_unload_near(&mut ClsGame::new(owner), cls, transport, cargo, unload, first, destination);
+    let (mut n, trial) = transport_input(
+        owner,
+        CaptureTag::CanUnloadNear,
+        class,
+        |n, w| {
+            n.c(w, class).u(w, transport).u(w, cargo).t(unload).t(first).t(destination);
+        },
+        |map, cls| tr::Trial::read(map, cls, transport, cargo, unload, first, destination),
+    );
+    let r = trial.is_some_and(|trial| trial.run(&mut ClsGame::new(owner)));
     n.i(i64::from(r));
     ResultNote::State(cargo).commit(owner, n);
     r
@@ -686,14 +787,4 @@ pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
     use crate::combat::capture_units::game::capture_x_action_for;
     capture_x_action_for(owner, unit, (q::EE_COMBAT_XA_FIRE_SHOT, 0), |w| q::shot_target_in(w, unit));
-}
-
-/// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
-/// from before it (0: none).
-pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
-    use crate::combat::capture_units::game::capture_x_action_for;
-    let before = crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| {
-        crate::combat::world::attacked(h, unit)
-    });
-    capture_x_action_for(owner, unit, (crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, before), |_| 0);
 }

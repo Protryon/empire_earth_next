@@ -531,8 +531,8 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
 }
 
 #[test]
-fn names_and_object_casts_resolve_only_current_members() {
-    use super::calamity_effects::{CalamityIndex, MemberTarget};
+fn names_graphics_and_casts_resolve_only_current_members() {
+    use super::calamity_effects::{CalamityIndex, CastScan, MemberTarget};
     use super::lists::ScenarioElementKind::{Effects, Objects};
     use super::world_views::{ScenarioContext, TestOwner};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
@@ -547,6 +547,7 @@ fn names_and_object_casts_resolve_only_current_members() {
         let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
         let mut unit = Box::new(crate::world::Unit::new(false));
         unit.rts.mUnitID = saved;
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
         unit.unit.mHitPoints = 0;
         let (id, handle) = world.units_mut().insert(unit, false);
@@ -564,7 +565,7 @@ fn names_and_object_casts_resolve_only_current_members() {
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout");
         let object = store.new_element(Objects);
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
-        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved]);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved, saved]);
         header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
         GameSession::publish(world, WorldView::fixture(&header).fixture_records());
         (effect, object, id, upgrade)
@@ -577,16 +578,39 @@ fn names_and_object_casts_resolve_only_current_members() {
     owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 12);
     rename(RenameTarget::LivingUnit(saved));
     assert_eq!(name(), b"Scout");
+    use super::effect::{GraphicKind, GraphicPlacement, GraphicTarget};
+    let mut index = 0;
+    let placement = GraphicPlacement::Object { object: 0, kind: GraphicKind::Marching };
+    let mut next = || scene.records(|records| placement.next(&records, &mut index));
+    let Some(GraphicTarget::Between([first, second])) = next() else { panic!("expected adjacent units") };
+    assert_eq!(first, second);
+    assert_ne!(first, 0);
+    let mut single = 0;
+    let pair = GraphicPlacement::Object { object: 0, kind: GraphicKind::Pair };
+    let Some(GraphicTarget::Unit(target)) = scene.records(|records| pair.next(&records, &mut single)) else {
+        panic!("plain unit cannot start a pair")
+    };
+    assert_eq!(target, first);
+    let mut tile = 0;
+    let Some(GraphicTarget::Point(point)) =
+        scene.records(|records| GraphicPlacement::Tile(0, 0).next(&records, &mut tile))
+    else {
+        panic!("missing tile fallback")
+    };
+    assert_eq!((point.x, point.y, point.z), (0.5, 0.5, 0.));
+
     let state = super::run_state::EeScenarioRunState::default();
-    let cast = |index| scene.edit(|edit| edit.cast_member(&state, CalamityIndex(1), 0, index, MemberTarget::Unit));
-    assert!(cast(0));
-    assert!(cast(1));
+    let mut scan = CastScan::Object { object: 0, index: 0, mode: MemberTarget::Unit };
+    let mut cast = || owner.update(|world| scan.step(world, &state, CalamityIndex(1)));
+    assert_eq!(cast(), Some(false));
+    assert_eq!(cast(), Some(false));
     owner.update(|w| {
         let store = w.scenario_mut();
         store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
         store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
     });
-    assert!(!cast(1));
+    assert_eq!(cast(), None);
+    assert!(next().is_none());
     rename(RenameTarget::Class { slot: 1, class: 0 });
     assert_eq!(name(), b"Scout class");
 }

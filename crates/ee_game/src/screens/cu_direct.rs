@@ -159,20 +159,15 @@ pub(crate) fn cu_point_at(x: f32, y: f32) -> bool {
 pub(crate) fn cu_bounds_reset() {
     state(|s| s.bounds = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 })
 }
-/// `ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, bounds)`.
+/// The selected units' bounds for the current player.
 pub(crate) fn cu_group_bounds() {
-    let group = crate::gamecpp::message::selected_group(
-        crate::gamecpp::records::user_interface().owner,
-        crate::screens::es_direct::current_player() as _,
-    ) as usize;
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
-    // SAFETY: the current player's live selected group
-    ee_sim::units::group_host::ee_units_group_bounds(
-        crate::gamecpp::records::user_interface().owner,
-        group as *mut _,
-        &mut out,
-    );
+    crate::gamecpp::records::user_interface().owner.inspect(std::panic::Location::caller(), |world| {
+        let player =
+            ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
+        ee_sim::units::group_obj::selected_bounds(world, player, &mut out);
+    });
     state(|s| s.bounds = GeRectangle { bottom: out[0], left: out[1], right: out[2], top: out[3] })
 }
 pub(crate) fn cu_bounds_center() {

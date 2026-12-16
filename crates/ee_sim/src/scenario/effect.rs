@@ -12,7 +12,7 @@ use crate::scenario::fields::EeScenarioEffectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
-use crate::scenario::player::PlayerChange;
+use crate::scenario::player::SetAttribute;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
 
@@ -68,6 +68,56 @@ pub enum GraphicKind {
     Marching,
     Single,
 }
+/// Each object member is resolved after the preceding graphic has been delivered.
+#[derive(Clone, Copy)]
+pub enum GraphicPlacement {
+    Tile(i32, i32),
+    Object { object: u32, kind: GraphicKind },
+}
+
+pub(super) enum GraphicTarget {
+    Point(ee_base::math::types::Ge3DPoint),
+    Unit(u64),
+    Between([u64; 2]),
+}
+
+impl GraphicPlacement {
+    pub(super) fn next(
+        self,
+        records: &super::world_views::ScenarioRecords<'_>,
+        index: &mut usize,
+    ) -> Option<GraphicTarget> {
+        use super::world_views::placement_point;
+        match self {
+            Self::Tile(x, y) => {
+                let point = records.geography().tile(x, y).map_or_else(
+                    || placement_point(x, y, 0., 0),
+                    |tile| placement_point(x, y, tile.height(), tile.terrain_type()),
+                );
+                Some(GraphicTarget::Point(point))
+            }
+            Self::Object { object, kind } => {
+                let members = &records.current_lists().object(object as usize).expect("live object").mUnits.items;
+                while let Some(&id) = members.get(*index) {
+                    *index += 1;
+                    let Some((unit, complex)) = records.saved(id).graphic_source() else { continue };
+                    if kind == GraphicKind::Marching || (kind == GraphicKind::Pair && complex) {
+                        // Pair only adjacent live entries. The second member is also the
+                        // first candidate after the callback, even if the list changed.
+                        if let Some(&next) = members.get(*index) {
+                            if let Some((next, _)) = records.saved(next).graphic_source() {
+                                return Some(GraphicTarget::Between([unit, next]));
+                            }
+                        }
+                    }
+                    return Some(GraphicTarget::Unit(unit));
+                }
+                None
+            }
+        }
+    }
+}
+
 impl GraphicKind {
     pub(super) fn from_id(effect_id: i32) -> Self {
         match effect_id {
@@ -270,13 +320,13 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     h.fade_screen(false);
                 }
             }
-            4 => h.change_player(
-                p as i32,
-                PlayerChange::SetAttribute(
-                    e.mPlayerAttribute,
-                    e.mPlayerAttributeMode as i32,
-                    e.mPlayerAttributeAmount as i32,
-                ),
+            4 => h.set_player_attribute(
+                p,
+                SetAttribute {
+                    attribute: e.mPlayerAttribute,
+                    mode: e.mPlayerAttributeMode as i32,
+                    amount: e.mPlayerAttributeAmount as i32,
+                },
             ),
             5 => {
                 if exists(h) {
@@ -412,7 +462,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         EE_CALAMITY_TARGET_GLOBAL => {
-            h.try_cast(kind, ImmediateCast::At { tile: [0, 0], target: None, destination: CastTarget::Global });
+            h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global });
         }
         EE_CALAMITY_TARGET_LOCATION => {
             let area = area_state(h, e.mPlaceArea);
@@ -421,30 +471,23 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     let mut tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
                     shuffle(h, &mut tiles);
                     if let Some(&(x, y)) = tiles.first() {
-                        h.try_cast(
+                        h.cast_immediate(
                             kind,
-                            ImmediateCast::At { tile: [x, y], target: None, destination: CastTarget::Location(x, y) },
+                            ImmediateCast::At { tile: [x, y], destination: CastTarget::Location(x, y) },
                         );
                     }
                 }
             } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Location);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Location });
             }
         }
         EE_CALAMITY_TARGET_UNIT => {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
-                h.cast_object(kind, object, MemberTarget::Unit);
+                h.cast_immediate(kind, ImmediateCast::Object { object, mode: MemberTarget::Unit });
             }
             if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
                 let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
-                let mut seen = std::collections::BTreeSet::new();
-                for (x, y) in tiles {
-                    for unit in h.tile_units(x, y) {
-                        if unit != 0 && !seen.contains(&unit) && h.try_cast(kind, ImmediateCast::Handle(unit)) {
-                            seen.insert(unit);
-                        }
-                    }
-                }
+                h.cast_immediate(kind, ImmediateCast::Area(tiles));
             }
         }
         _ => {}
@@ -465,7 +508,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
                     if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
-                        h.place_graphic(graphic, (x, y));
+                        h.place_graphic(graphic, GraphicPlacement::Tile(x, y));
                     }
                 }
             }
@@ -473,30 +516,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     } else {
         let object = e.mPlaceObject;
         if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) {
-            let mut i = 0;
-            while i < count(h, object) {
-                let id = unit_at(h, object, i);
-                if !exists(h, id) {
-                    i += 1;
-                    continue;
-                }
-                let next = if i + 1 < count(h, object) {
-                    let n = unit_at(h, object, i + 1);
-                    exists(h, n).then_some(n)
-                } else {
-                    None
-                };
-                let pair = kind == GraphicKind::Pair && unit(h, id).complex();
-                match next {
-                    Some(n) if pair || kind == GraphicKind::Marching => {
-                        h.graphic_between(graphic, [id as u32, n as u32]);
-                    }
-                    _ => {
-                        h.graphic_on_unit(graphic, id as u32);
-                    }
-                }
-                i += 1;
-            }
+            h.place_graphic(graphic, GraphicPlacement::Object { object, kind });
         }
     }
     h.unload_graphic(graphic);

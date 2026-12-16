@@ -107,14 +107,10 @@ pub trait Queries {
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     /// `ee_combat_still_reachable` over a host of `unit` and `goal`; then the unit's `mIgnoredTargets.size()`
     fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32);
-    fn heal_in_range(&mut self, healer: u64, target: u64) -> bool;
-    fn enemy_in_range(&mut self, unit: u64) -> bool;
     /// the attack goal's `GetAttackTarget()`
     fn attack_target(&mut self, goal: u64) -> u64;
     /// the goal's `mPathAttempts`
     fn path_attempts(&mut self, goal: u64) -> u32;
-    /// the unit's `mTargetSearchTimer`
-    fn search_timer(&mut self, unit: u64) -> u32;
     /// `EECombatCaptureHostRead(func, unit, target, result, extra0, extra1)` (`which` 0) or `EECombatCaptureXRead`
     /// (1)
     fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]);
@@ -308,17 +304,6 @@ pub(crate) fn still_reachable<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut 
     reachable
 }
 
-/// `EEIsEnemyWithinRange(unit)` (EEFOFindNewTargetNearOldTarget.cpp): its CBQR record (the search timer after)
-/// when the outermost host read.
-pub(crate) fn is_enemy_within_range<Q: Queries + ?Sized>(scope: CaptureScope, q: &mut Q, unit: u64) -> bool {
-    let in_range = q.enemy_in_range(unit);
-    if !scope.query {
-        let timer = q.search_timer(unit);
-        q.capture_read(0, EE_COMBAT_HR_ENEMY_IN_RANGE, unit, 0, in_range, [timer, 0]);
-    }
-    in_range
-}
-
 /// `EEIsAttackReachable(unit, target, outTile)` (EEFOFindNewTargetNearOldTarget.cpp): the world's attack-reachable
 /// test from the tile and into it, its CBXR record (the tile after).
 pub fn is_attack_reachable<Q: Queries + ?Sized>(q: &mut Q, unit: u64, target: u64, x: &mut i32, y: &mut i32) -> bool {
@@ -493,27 +478,11 @@ mod game {
                 (r, crate::combat::query_views::QueryReads::ignored_count(&mut q, unit))
             })
         }
-        fn heal_in_range(&mut self, healer: u64, target: u64) -> bool {
-            with(self.world, (healer, 0), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_heal_in_range(healer, target, &mut q)
-            })
-        }
-        fn enemy_in_range(&mut self, unit: u64) -> bool {
-            with(self.world, (unit, 0), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_enemy_in_range(unit, &mut q)
-            })
-        }
         fn attack_target(&mut self, goal: u64) -> u64 {
             crate::combat::goal_attack::attack_of_for(self.world, goal).target
         }
         fn path_attempts(&mut self, goal: u64) -> u32 {
             crate::combat::goal_objects::read_goal(self.world, goal, |r| r.attempts as u32)
-        }
-        fn search_timer(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_unit_in(self.world, unit, |u| u.complex.mTargetSearchTimer as u32)
-                .expect("a live unit")
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
@@ -609,7 +578,8 @@ pub(crate) fn still_reachable_for(owner: &dyn crate::world::game_hooks::GameWorl
 
 #[cfg(not(test))]
 pub(crate) fn enemy_within_range_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    is_enemy_within_range(CaptureScope::default(), &mut game::Game::for_owner(owner), unit)
+    crate::units::rec::with_world_unit_in(owner, unit, |world, _, source| super::reads::search_enemies(world, source))
+        .expect("a live unit")
 }
 
 #[cfg(not(test))]
@@ -672,11 +642,6 @@ pub(crate) fn attack_reachable_from_zero_for(
     is_attack_reachable_for(owner, unit, target, (&mut x, &mut y))
 }
 
-#[cfg(not(test))]
-pub(crate) fn heal_in_range_for(owner: &dyn crate::world::game_hooks::GameWorld, healer: u64, target: u64) -> bool {
-    game::Game::for_owner(owner).heal_in_range(healer, target)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,13 +687,6 @@ mod tests {
             self.log.push(format!("still {unit} {goal}"));
             (self.answer, self.ignored)
         }
-        fn heal_in_range(&mut self, _: u64, _: u64) -> bool {
-            false
-        }
-        fn enemy_in_range(&mut self, unit: u64) -> bool {
-            self.log.push(format!("enemy {unit}"));
-            self.answer
-        }
         fn attack_target(&mut self, goal: u64) -> u64 {
             self.log.push(format!("target {goal}"));
             goal + 100
@@ -736,10 +694,6 @@ mod tests {
         fn path_attempts(&mut self, goal: u64) -> u32 {
             self.log.push(format!("attempts {goal}"));
             3
-        }
-        fn search_timer(&mut self, unit: u64) -> u32 {
-            self.log.push(format!("timer {unit}"));
-            250
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             let w = if which == 0 { "capture" } else { "xcapture" };
@@ -778,13 +732,6 @@ mod tests {
         let nested = CaptureScope::default().in_query();
         assert!(!still_reachable(nested, &mut m, 5, 6));
         assert_eq!(m.log, ["target 6", "still 5 6"]);
-    }
-
-    #[test]
-    fn the_enemy_test_records_the_timer_after() {
-        let mut m = Mock { answer: true, ..Default::default() };
-        assert!(is_enemy_within_range(CaptureScope::default(), &mut m, 8));
-        assert_eq!(m.log, ["enemy 8", "timer 8", "capture 4 8 0 true [250, 0]"]);
     }
 
     #[test]
@@ -954,8 +901,11 @@ mod tests {
     fn nested_queries_execute_without_emitting_or_suppressing_the_next_record() {
         let mut m = Mock { answer: true, ..Default::default() };
         let scope = CaptureScope::default();
-        assert!(is_enemy_within_range(scope.in_query(), &mut m, 8));
-        assert!(is_enemy_within_range(scope, &mut m, 8));
-        assert_eq!(m.log, ["enemy 8", "enemy 8", "timer 8", "capture 4 8 0 true [250, 0]"]);
+        assert!(still_reachable(scope.in_query(), &mut m, 8, 6));
+        assert!(still_reachable(scope, &mut m, 8, 6));
+        assert_eq!(
+            m.log,
+            ["target 6", "still 8 6", "target 6", "still 8 6", "attempts 6", "capture 2 8 106 true [3, 0]"]
+        );
     }
 }

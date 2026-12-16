@@ -59,9 +59,6 @@ pub(super) enum UnitEdit {
     Orientation(GeOrientation),
     Pair([f32; 2]),
     Color([f32; 3]),
-    ContactX(f32),
-    ContactY(f32),
-    ContactZ(f32),
 }
 
 impl UnitEdit {
@@ -151,9 +148,6 @@ impl UnitEdit {
                 x.mColor.green = g;
                 x.mColor.blue = b;
             }
-            Self::ContactX(v) => x.mInitialContactLocation.x = v,
-            Self::ContactY(v) => x.mInitialContactLocation.y = v,
-            Self::ContactZ(v) => x.mInitialContactLocation.z = v,
         }
     }
 }
@@ -253,12 +247,13 @@ pub(super) enum RecordEdit {
     ClassDeletability,
 }
 
-/// A repair phase owns its inputs and returns only data independent of the
-/// borrowed arena. Media and goal calls belong between phases.
-pub(super) trait RecordUpdate: Sized {
+/// Ordinary edits target a handle. Sight updates use the published map
+/// view so an editor map remains distinct from the active map. Return
+/// only owned work for callbacks after releasing the arena.
+pub(super) trait RecordUpdate<Target = u64>: Sized {
     type Output;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output;
-    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
+    fn apply(self, world: &mut World, target: Target) -> Self::Output;
+    fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: Target) -> Self::Output {
         owner.update(|world| self.apply(world, target))
     }
 }
@@ -331,17 +326,11 @@ impl RecordUpdate for NewImage {
 /// Register an image after its nested load and before attaching its tile.
 /// The queue only appends an ID here. Actual repair runs later, outside
 /// both the queue lock and the arena borrow.
-pub(super) struct QueueImage {
-    pub tile: u64,
-}
-
-impl RecordUpdate for QueueImage {
-    type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
-        let Some(id) = doppelganger_id(target) else { return };
-        world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
-        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, target);
-    }
+pub(super) fn queue_loaded_image(world: &mut World, target: u64, tile: u64) -> Option<crate::ids::DoppelgangerId> {
+    let id = doppelganger_id(target)?;
+    world.shared.restorables.push(crate::world::restore::Restorable::Doppelganger(id));
+    super::dm_dop::Links { tile: Some(tile), ..Default::default() }.apply(world, target);
+    Some(id)
 }
 
 impl RecordUpdate for super::dm_dop::Links {
@@ -472,8 +461,8 @@ mod tests {
         let image = NewImage::Saved(true).apply(&mut w, 0);
         let id = doppelganger_id(image.id).unwrap();
         w.shared.restorables.push(Restorable::Effects(3));
-        QueueImage { tile }.apply(&mut w, 0);
-        QueueImage { tile }.apply(&mut w, image.id);
+        assert_eq!(queue_loaded_image(&mut w, 0, tile), None);
+        assert_eq!(queue_loaded_image(&mut w, image.id, tile), Some(id));
         assert_eq!(w.doppelganger(id).unwrap().base.mTile, Some(index));
         assert_eq!(w.shared.restorables.at(0), Some(Restorable::Effects(3)));
         assert_eq!(w.shared.restorables.at(1), Some(Restorable::Doppelganger(id)));
@@ -747,10 +736,6 @@ mod tests {
             LastMapPosition(Ge3DPoint { y: 8.0, ..Default::default() }),
             AngularVelocity(GeOrientation { roll: -1.0, ..Default::default() }),
             Orientation(GeOrientation { pitch: 1.0, ..Default::default() }),
-            ContactX(1.0),
-            ContactY(2.0),
-            ContactZ(3.0),
-            ContactY(-2.0),
         ] {
             edit.apply(&mut u);
         }
@@ -762,6 +747,5 @@ mod tests {
             (x.mProjectileStart.x, x.mLastMapPosition.y, x.mAngularVelocity.roll, x.mOrientation.pitch),
             (7.0, 8.0, -1.0, 1.0)
         );
-        assert_eq!(x.mInitialContactLocation, Ge3DPoint { x: 1.0, y: -2.0, z: 3.0 });
     }
 }

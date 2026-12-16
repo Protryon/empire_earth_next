@@ -13,6 +13,12 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     if can(target[0] as i32, target[1] as i32) {
         return;
     }
+    fallback_landing(can, at, target)
+}
+
+/// Keep the location from the first reach check. Every fallback query runs
+/// after the previous check has published its note.
+fn fallback_landing(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], target: &mut [f32; 3]) {
     let (mut x, mut y) = (at[0], at[1]);
     let (mut tx, mut ty) = (target[0], target[1]);
     let mut found = false;
@@ -55,16 +61,38 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     target[1] = y;
 }
 
+/// The original tile is queried unconditionally. Candidates are tested
+/// against the same continent grid that supplies their land mass.
+#[derive(Clone, Copy)]
+pub enum AheadTile {
+    Origin(i32, i32),
+    Candidate(i32, i32),
+}
+
+impl AheadTile {
+    pub(crate) fn read(self, world: &crate::World) -> Option<u16> {
+        let grid = crate::astar::cm_unit::RegionGrid::in_world(world).expect("the continent manager's record");
+        let (width, height) = grid.dimensions();
+        self.resolve(width, height, |x, y| grid.region((x, y), LAND_MASS))
+    }
+
+    fn resolve(self, width: u32, height: u32, land: impl FnOnce(i32, i32) -> u16) -> Option<u16> {
+        match self {
+            Self::Origin(x, y) => Some(land(x, y)),
+            Self::Candidate(x, y) if (x as u32) < width && (y as u32) < height => Some(land(x, y)),
+            Self::Candidate(..) => None,
+        }
+    }
+}
+
 /// What `EEGetRandomPointAhead` asks of the world, in the original's order.
 pub trait AheadWorld {
     /// `EEHeadingBetween(from, to)` then `EEJitterHeading(heading, -20, 20)` (the unit utilities', noted)
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`
-    fn land_mass(&mut self, x: i32, y: i32) -> u16;
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;
     /// `gPhysics->GetRandom(4.0f, 12.0f)`
     fn radius(&mut self) -> f32;
-    /// `gMapWidth`, `gMapHeight`
-    fn map_size(&mut self) -> (u32, u32);
 }
 
 /// `kAIPathLandMass`
@@ -80,15 +108,14 @@ pub fn point_ahead(
 ) -> (bool, [f32; 2]) {
     let Some(goal) = goal else { return (false, [0.0, 0.0]) };
     let angle = w.heading(goal, position);
-    let continent = w.land_mass(tile.0, tile.1);
+    let continent = w.land_mass(AheadTile::Origin(tile.0, tile.1)).expect("the origin tile");
     let mut out = [0.0f32; 2];
     for _ in 0..13 {
         let radius = w.radius();
         out[0] = um_cos(angle) * radius + position[0];
         out[1] = um_cos(1.570_796_4 - angle) * radius + position[1];
         let (x, y) = (out[0] as i32, out[1] as i32);
-        let (width, height) = w.map_size();
-        if (x as u32) < width && (y as u32) < height && w.land_mass(x, y) == continent {
+        if w.land_mass(AheadTile::Candidate(x, y)) == Some(continent) {
             return (true, out);
         }
     }
@@ -104,11 +131,39 @@ fn abs(v: f32) -> f32 {
     }
 }
 
-/// `EEFindLandingPoint(unit, ioTarget)` in `owner`.
+/// Retain the original position across reachability callbacks. The first
+/// query can start in the same borrow that discarded an unusable route.
+#[cfg(not(test))]
+pub(super) struct Landing {
+    unit: u64,
+    at: [f32; 2],
+    target: [f32; 3],
+    initial: crate::astar::cm_unit::ReachCheck,
+}
+
+#[cfg(not(test))]
+impl Landing {
+    pub(super) fn begin(world: &crate::World, unit: u64, target: [f32; 3]) -> Self {
+        let [x, y, _] = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit").location();
+        let to = (target[0] as i32, target[1] as i32);
+        let initial = crate::astar::cm_unit::ReachCheck::read(world, unit, to);
+        Self { unit, at: [x, y], target, initial }
+    }
+
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) -> [f32; 3] {
+        let Self { unit, at, mut target, initial } = self;
+        if !initial.finish(owner) {
+            fallback_landing(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), at, &mut target);
+        }
+        target
+    }
+}
+
 #[cfg(not(test))]
 pub fn find_landing_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: &mut [f32; 3]) {
-    let l = crate::units::unit_geom::geometry_for(owner, unit, |_, u| Some(u.location())).expect("a live unit");
-    find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_unit(owner, unit, x, y), [l[0], l[1]], target);
+    let landing = super::rec::with_world_unit_in(owner, unit, |world, _, _| Landing::begin(world, unit, *target))
+        .expect("a live unit");
+    *target = landing.finish(owner);
 }
 
 #[cfg(not(test))]
@@ -123,24 +178,11 @@ impl AheadWorld for Ahead<'_> {
         use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
         ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
     }
-    fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-        self.owner.inspect(|w| {
-            let r = crate::astar::world_view::RegisteredManager::in_world(w)
-                .record()
-                .expect("the continent manager's record");
-            r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, LAND_MASS)
-        })
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+        super::uu_cases::read_records_in(self.owner, |view| tile.read(view.0))
     }
     fn radius(&mut self) -> f32 {
         self.shared.random.generate() * 8.0 + 4.0
-    }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
-    fn map_size(&mut self) -> (u32, u32) {
-        let r = self
-            .owner
-            .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-            .expect("the continent manager's record");
-        (r.width as u32, r.height as u32)
     }
 }
 
@@ -220,16 +262,25 @@ mod tests {
         fn heading(&mut self, _from: [f32; 3], _to: [f32; 3]) -> f32 {
             self.heading
         }
-        fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-            self.asked.push((x, y));
-            self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+        fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+            tile.resolve(64, 64, |x, y| {
+                self.asked.push((x, y));
+                self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+            })
         }
         fn radius(&mut self) -> f32 {
             self.radii.remove(0)
         }
-        fn map_size(&mut self) -> (u32, u32) {
-            (64, 64)
-        }
+    }
+
+    #[test]
+    fn off_map_candidates_never_match_a_zero_land_mass() {
+        let mut w = Ahead { heading: 0.0, radii: vec![5.0, 4.0], land: vec![], asked: vec![] };
+        let (found, p) = point_ahead(&mut w, Some([0.0; 3]), [59.0, 1.5, 0.0], (59, 1));
+        assert!(found);
+        assert_eq!(p[0], 63.0);
+        assert_eq!(w.asked, [(59, 1), (63, 1)]);
+        assert_eq!(AheadTile::Candidate(-1, 0).resolve(64, 64, |_, _| panic!("off map")), None);
     }
 
     #[test]

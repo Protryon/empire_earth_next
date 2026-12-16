@@ -462,25 +462,27 @@ pub(crate) mod game {
             crate::units::cls_dispatch::class_flies_over(class)
         }
         fn cloak_at_spawn(&mut self, created: u64) {
-            let check = crate::units::unit_geom::geometry_for(self.records.owner, created, |world, unit| {
+            crate::units::step::UnitStep::for_owner(self.records.owner, created, |step| {
+                let world = step.world;
+                let Some(unit) = step.key.and_then(|key| crate::world::UnitView::from_world_id(world, key)) else {
+                    return;
+                };
                 let (x, y) = unit.tile_xy();
                 let player = unit.player_in(world).map_or(0, |p| p.id());
-                Some(
-                    world
-                        .shared
-                        .areas
-                        .spawn_cloak_in(
-                            world,
-                            created,
-                            player,
-                            ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                        )
-                        .covered_in(world),
-                )
+                if world
+                    .shared
+                    .areas
+                    .spawn_cloak_in(
+                        world,
+                        created,
+                        player,
+                        ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                    )
+                    .covered_in(world)
+                {
+                    crate::units::player_rest::CloakChange::Cloakable(true).apply_in(world.units_mut(), created);
+                }
             });
-            if check == Some(true) {
-                crate::units::player_rest::game::CloakChange::Cloakable(true).apply_for(self.records.owner, created);
-            }
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {
             use crate::units::audio::{self, Playback};

@@ -77,7 +77,7 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     from: [f32; 3],
     to: [f32; 3],
 ) -> (bool, f32) {
-    let (i, recording) = h.records(|w| (ballistic_input(w, unit, stats, from, to), h.active_capture(w)));
+    let (i, recording) = h.read_line(|w| (ballistic_input(w, unit, stats, from, to), h.active_capture(w)));
     resolve_ballistic(h, i, recording)
 }
 
@@ -125,7 +125,7 @@ pub(super) fn resolve_ballistic<H: LfHost + ?Sized>(
 /// `EECanHeal(unit, target)`: wounded enough, not an enemy, in the healer's set (looked up only for a set in the
 /// manager's range); CBCH records it.
 pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let (i, recording) = h.records(|w| {
+    let (i, recording) = h.read_line(|w| {
         let healer = unit_in(w, unit);
         let other = unit_in(w, target);
         let set = stats(w, healer).map_or(0, |s| s.fields.mWonderUnitSet as usize);
@@ -164,10 +164,10 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
 /// chain, the unit's frame), scaled by its size; false (and the point half a tile up) when the part has none.
 /// CBAP records it.
 pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool, [f32; 3]) {
-    let model = h.model(unit);
-    let (slot, mut i, recording) = h.records(|w| {
+    let (model, slot, mut i, recording) = h.read_line(|w| {
         let u = unit_in(w, unit);
         (
+            h.model(w, u),
             u.map_or(0, |u| u.complex.mAnimation as usize),
             EeCombatLaunchIn {
                 kind: EE_COMBAT_LAUNCH_KIND_ATTACH,
@@ -185,7 +185,7 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     }
     let mut chain = Vec::new();
     if i.point_count != 0 {
-        let frame = h.sound_frame(unit);
+        let frame = h.sound_frame(&model);
         if let Some(&tag) = part.points.get(i.weapon_index as usize) {
             let data = h.tag_chain(&model, tag, frame);
             i.point = data.point;

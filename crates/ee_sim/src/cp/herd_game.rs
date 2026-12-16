@@ -14,23 +14,19 @@ use crate::world::game_hooks::GameWorld;
 fn edit_herd_in<'a, R>(
     owner: &'a dyn GameWorld,
     edit: AreaEdit<EeHerdFields>,
-    body: impl FnOnce(&mut Herd<'_, Game<&'a dyn GameWorld>>) -> R,
+    body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R,
 ) -> (u64, R) {
     edit.run_with_in(
         owner,
         |world| world.shared.clone(),
         |herd, fields, runtime, assets| {
-            let mut game = Game { tick: owner, herd, runtime, assets };
+            let mut game = Game::for_herd(owner, herd, runtime, assets);
             (herd, body(&mut Herd::new(&mut game, fields)))
         },
     )
 }
 
-fn with_herd_in<'a, R>(
-    owner: &'a dyn GameWorld,
-    h: u64,
-    body: impl FnOnce(&mut Herd<'_, Game<&'a dyn GameWorld>>) -> R,
-) -> R {
+fn with_herd_in<'a, R>(owner: &'a dyn GameWorld, h: u64, body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R) -> R {
     edit_herd_in(owner, AreaEdit::Update(h), body).1
 }
 
@@ -38,7 +34,7 @@ fn with_herd_in<'a, R>(
 const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
-pub(crate) fn new_default(owner: &dyn GameWorld) -> u64 {
+pub fn new_default(owner: &dyn GameWorld) -> u64 {
     edit_herd_in(owner, AreaEdit::Create(AREA_KIND_HERD), |h| {
         h.reset_handles();
         h.clear();
@@ -84,11 +80,11 @@ pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,
     step: crate::astar::objects::HerdSnapshot,
     time: u32,
-) {
-    step.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { tick: owner, herd, runtime, assets };
+) -> Option<Box<crate::astar::objects::HerdWrite>> {
+    step.tick(|herd, fields, runtime, assets| {
+        let mut game = Game::for_herd(owner, herd, runtime, assets);
         Herd::new(&mut game, fields).update(time);
-    });
+    })
 }
 
 /// `Create` (the area's override) over `tiles` in `owner`.
@@ -97,7 +93,7 @@ pub fn herd_create_in(owner: &dyn GameWorld, herd: u64, tiles: &[EeHerdPoint]) {
 }
 
 /// Release the roster borrow before touching the archive or invoking game callbacks.
-pub(crate) fn transfer(
+pub fn transfer(
     owner: &dyn GameWorld,
     snapshot: HerdSnapshot,
     major: u32,
@@ -107,7 +103,7 @@ pub(crate) fn transfer(
 ) -> i32 {
     let mut file = SaveFile::new(&mut stream);
     snapshot.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { tick: owner, herd, runtime, assets };
+        let mut game = Game::for_herd(owner, herd, runtime, assets);
         let mut h = Herd::new(&mut game, fields);
         if save {
             h.save(major, minor, &mut file)

@@ -325,11 +325,12 @@ impl World2dPass {
         let mut i = 0;
         while i < lines.len() {
             let depth_zero = lines[i].depth_test_zero && targets.depth.is_some();
-            let tex = lines[i].texture;
+            let (tex, blended) = (lines[i].texture, lines[i].blended);
             let mut j = i + 1;
             while j < lines.len()
                 && (lines[j].depth_test_zero && targets.depth.is_some()) == depth_zero
                 && lines[j].texture == tex
+                && lines[j].blended == blended
             {
                 j += 1;
             }
@@ -346,9 +347,10 @@ impl World2dPass {
             let verts = build_line_vertices(&lines[i..j], coord_size);
             if !verts.is_empty() {
                 let depth_kind = if depth_zero { DepthKind::TestZeroLess } else { DepthKind::None };
+                let blend = if blended { BlendKind::Alpha } else { BlendKind::Opaque };
                 let pipeline = self.pipeline(
                     targets.device,
-                    (targets.color_format, wgpu::PrimitiveTopology::LineList, BlendKind::Opaque, depth_kind),
+                    (targets.color_format, wgpu::PrimitiveTopology::LineList, blend, depth_kind),
                 );
                 let view_owned = tex.and_then(|id| textures.view(targets.device, targets.queue, id));
                 let view = view_owned.unwrap_or_else(|| self.white.as_ref().expect("white initialized"));

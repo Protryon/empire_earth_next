@@ -236,3 +236,39 @@ disabled, including dead targets and targets retired during the step.
 Passing captures through the game driver alone leaves standalone parity
 unproven. Rendering snapshots can be introduced independently once these
 gameplay inputs are explicit.
+
+## Measuring the last shared helpers
+
+At Round 112 (`9ce976ee87`) the production Linux library has 19 direct
+reads and 20 direct edits. One acquisition can serve many callers. Count
+the source locations that still ask each shared helper for a borrow as
+well. The new probe runs against a committed tree and excludes test code.
+
+```sh
+python3 -I tools/port/sim_owner_calls.py --boundaries 9ce976ee87 > build/boundaries.txt
+```
+
+| Selected helper | Production uses at Round 112 |
+| --- | ---: |
+| UnitStep::for_owner | 278 |
+| rec::with_unit_in / with_world_unit_in | 88 / 38 |
+| rec::with_unit_and_class_in / with_unit_class_in | 54 / 11 |
+| MapSource::read / edit / edit_surface | 25 / 2 / 2 |
+| Scenario records / edit | 68 / 24 |
+| Computer player select / notify | 56 / 51 |
+| Player read | 41 |
+| Tech with_in / edit_in | 13 / 21 |
+| MediaRequest::submit | 13 |
+
+Keep the rows separate. A helper can call another measured helper.
+Compare the same methods on both revisions and check the callers of
+any retired method. A decline counts as progress when the initiating
+phase owns the work or a previously necessary access disappears.
+
+Review concrete access separately. The live record view uses one
+`WorldStore::inspect`. Standalone upgrade media uses one `read_at` and
+one `write_at` to drive the same loading sequence as the game. The
+other two uses of each are in the owner and store implementations.
+The connected owner also has one `commit_at` to detach ordered output.
+Neither the view nor the standalone driver is a borrowed simulation
+phase. Keep both visible until the driver can supply all required data.

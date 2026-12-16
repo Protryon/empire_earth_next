@@ -455,15 +455,8 @@ impl UuHost for Mock {
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x + 0.5, y + 0.5)
     }
-    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
         self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn space_tile(&mut self, x: u32, y: u32) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-
-    fn shore_tile(&mut self, _x: i32, _y: i32) -> bool {
-        false
     }
     fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
         1
@@ -558,6 +551,13 @@ fn the_rings_drop_edge_tiles_and_keep_their_orders() {
     let sorted = sorted_ring_tiles(&mut m, [6.9, 4.2, 0.0], 4, 4, 1, 1, 1);
     // nearest (6, 4) first: (5, 4), then (5, 3) and (5, 5) at 2 (in the ring's order: a stable insertion sort)
     assert_eq!(&sorted[..3], &[[5, 4], [5, 3], [5, 5]]);
+    let before = m.reads;
+    m.read_placement(|reader| {
+        let origin = [6.9, 4.2, 0.];
+        assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 1, 1), sorted);
+        assert_eq!(sorted_ring_tiles_in(reader, origin, [4, 4, 1], 0, 0), [[4, 4]]);
+    });
+    assert_eq!(m.reads - before, 1);
 }
 
 #[test]
@@ -1155,4 +1155,12 @@ fn nearby_candidates_resume_after_a_blocked_line_on_fresh_terrain() {
     assert_eq!(out, [5.25, 5.25, 7.]);
     assert_eq!(map.scans, 2);
     assert_eq!(map.reads, 1, "only the initial actor pair precedes the scans");
+}
+
+#[test]
+fn firing_ring_joins_the_rings_and_sorts_by_distance() {
+    let tiles = combine_rings([10., 10., 0.], vec![[20, 20], [11, 10]], vec![[30, 30], [10, 12]]);
+    assert_eq!(tiles, [[11, 10], [10, 12], [20, 20], [30, 30]]);
+    let tied = combine_rings([10., 10., 0.], vec![[9, 10]], vec![[10, 11]]);
+    assert_eq!(tied, [[10, 11], [9, 10]]);
 }

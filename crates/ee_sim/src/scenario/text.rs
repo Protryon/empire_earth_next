@@ -281,11 +281,12 @@ fn take(parsed: (i32, Option<Vec<u8>>), name: &mut Vec<u8>) -> i32 {
     parsed.0
 }
 
-pub(super) struct ValidationError {
-    pub kind: u32,
-    pub id: i32,
-    pub line: Vec<u8>,
-    pub name: Vec<u8>,
+#[derive(Debug)]
+pub struct ValidationError {
+    pub(super) kind: u32,
+    pub(super) id: i32,
+    pub(super) line: Vec<u8>,
+    pub(super) name: Vec<u8>,
 }
 
 /// Validation preserves the previous name across lines, including names

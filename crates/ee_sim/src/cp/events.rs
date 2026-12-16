@@ -92,7 +92,7 @@ pub trait PlayerHost: PlaceHost {
     fn cheat_on(&mut self, cheat: i32) -> bool;
     /// Loading a saved game skips unit retirement, including the cheat check.
     fn retirement_epoch(&mut self) -> Option<i32> {
-        Some(self.epoch())
+        Some(self.layout().epoch)
     }
     fn human_players(&mut self) -> Vec<u64>;
     fn player_population(&mut self, player: u64) -> i32;
@@ -186,8 +186,9 @@ pub(super) fn dominant_region(ids: impl IntoIterator<Item = u16>) -> u16 {
 /// `GetObjectsToGroup`: nature's stone, gold, iron and forage reachable from the town centre (all on island and planet
 /// maps), and the number of fish.
 pub fn objects_to_group<H: PlayerHost + ?Sized>(h: &mut H) -> (Vec<u64>, i32) {
-    let flags = h.map_flags().unwrap_or_default();
-    let town = h.town();
+    let layout = h.layout();
+    let flags = layout.map_flags.unwrap_or_default();
+    let town = layout.town();
     resources_near_town(h, town, water_map(flags))
 }
 
@@ -226,10 +227,11 @@ fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool)
 /// first capitol's centre first, those in range (and connected on island and planet maps) active; whether the player
 /// fishes.
 pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
-    let range = h.drop_off_distance();
-    let flags = h.map_flags().unwrap_or_default();
+    let layout = h.layout();
+    let range = layout.drop_off_distance;
+    let flags = layout.map_flags.unwrap_or_default();
     let water = water_map(flags);
-    let town = h.town();
+    let town = layout.town();
     if !h.has_player0() || town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return;
     }
@@ -289,7 +291,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
 /// rest; with a new centre the centres sorted again, those before the first active one and the gaps between active
 /// ones activated.
 pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
-    let town = h.town();
+    let town = h.layout().town();
     if town[0] == CP_NO_TILE || town[1] == CP_NO_TILE {
         return;
     }
@@ -375,7 +377,7 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
 /// `ChooseFavorite*Type`: a random unit type of a random line (AI kind) of the epoch's favourites of the kind, then the
 /// history's entry (the type as it is when none passes).
 pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
-    let epoch = h.epoch();
+    let epoch = h.layout().epoch;
     let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
     for (ai_kind, unit_type) in h.favorite_candidates(kind, epoch) {
         if let Some(list) = lines.get_mut(&ai_kind) {
@@ -402,7 +404,7 @@ pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
         EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
         _ => f.mFavoriteSpaceType,
     });
-    let now = h.epoch();
+    let now = h.layout().epoch;
     h.history_push(favorite as u32, now);
 }
 
@@ -419,12 +421,12 @@ pub fn restore_favorites<H: PlayerHost + ?Sized>(h: &mut H) {
             _ => f.mFavoriteSpaceType,
         };
         let fav = rec(h, get) as u32;
-        if h.class_exists(fav as i32) {
+        if h.building(fav as i32).size.is_some() {
             continue;
         }
         choose_favorite(h, kind);
         let fav = rec(h, get) as u32;
-        if !h.class_exists(fav as i32) {
+        if h.building(fav as i32).size.is_none() {
             rec_mut(h, |f| match kind {
                 EE_CP_FAVORITE_LAND => f.mFavoriteLandType = default,
                 EE_CP_FAVORITE_SEA => f.mFavoriteSeaType = default,

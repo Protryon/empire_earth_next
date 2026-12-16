@@ -17,12 +17,7 @@ use crate::screens::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 use super::host::*;
 use super::sim_ops::{h, hd, hf, EeSimDriverSim as O, UiLock};
 
-/// cbindgen:ignore
-mod sys {
-    pub(crate) use ee_sim::netmsg::decisions::capture_unit_sweeps;
-}
-
-use crate::gamecpp::{calamity_capture, stats_capture, tech_capture};
+use crate::gamecpp::{stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
 
 /// `kSightSnapshot` (ee/EESightCapture.h): the minute's whole-map sight record.
@@ -728,12 +723,16 @@ pub(super) fn capture_five_minutes(
         combat_capture_sweep(owner, token, view, shared);
     }
     tech_capture::capture_sweep(owner, token); // the tech trees' sweep (ee/EETechCapture.h)
-    if let Some(env) = token
+    let environment = token
         .view()
-        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize))
-    {
-        calamity_capture::ee_gamecpp_capture_calamity_sweep(&env.calamities);
-    }
+        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
+    let sweep = owner.inspect(|world| {
+        if let Some(env) = environment.as_ref() {
+            ee_sim::tech::calamity_cast_world::capture_sweep(world, &env.calamities);
+        }
+        ee_sim::netmsg::decisions::UnitSweep::read(world)
+    });
+    let Some(sweep) = sweep else { return };
     // Read trade rates in resource order for the decision sweep.
     let rates = [
         1.0f32,
@@ -744,7 +743,7 @@ pub(super) fn capture_five_minutes(
         1.0,
         world(WORLD_TRADE_RATE_STONE_IRON).mFloatValue2,
     ];
-    crate::sim_world::check_capture(&shared.recording, sys::capture_unit_sweeps(owner, &rates));
+    crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates));
 }
 
 pub(super) fn capture_minute(token: &ee_sim::world::WorldRead, shared: &ee_sim::world::game_hooks::SharedWorld) {

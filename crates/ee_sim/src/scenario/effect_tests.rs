@@ -108,8 +108,9 @@ impl Host for World {
         self.log.push(format!("tiles {a}"));
         self.tiles.clone()
     }
-    fn change_player(&mut self, player: i32, change: crate::scenario::player::PlayerChange) {
-        self.log.push(format!("player {player} {change:?}"));
+    fn set_player_attribute(&mut self, player: i32, change: crate::scenario::player::SetAttribute) {
+        self.log
+            .push(format!("player {player} SetAttribute({}, {}, {})", change.attribute, change.mode, change.amount));
     }
     fn object(&mut self, index: i32) -> Option<EeScenarioObjectFields> {
         self.objects.get(&index).map(|o| o.0)

@@ -19,7 +19,9 @@ enum Trace {
     UpgradeDummyNew,
     UpgradeLoad,
     WonderPush,
+    WondersDetached,
     WondersClear,
+    WondersForgotten,
     QueuePublished,
 }
 
@@ -187,9 +189,6 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("tech", 0));
         OK
     }
-    fn clear_patrols(&mut self) {
-        self.log.push((Trace::PatrolClear, 0, 0));
-    }
     fn load_patrol(&mut self) -> i32 {
         self.obj("patrol", -1)
     }
@@ -198,11 +197,21 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("patrol", -1));
         OK
     }
-    fn clear_wonders(&mut self) {
+    fn release_wonders(&mut self, _: WonderReleases) {
         self.log.push((Trace::WondersClear, 0, 0));
     }
 }
 impl PlayerRecords for Mock {
+    fn clear_patrols(&mut self) {
+        self.log.push((Trace::PatrolClear, 0, 0));
+    }
+    fn take_wonders(&mut self) -> WonderReleases {
+        self.log.push((Trace::WondersDetached, 0, 0));
+        WonderReleases::default()
+    }
+    fn forget_wonders(&mut self) {
+        self.log.push((Trace::WondersForgotten, 0, 0));
+    }
     type Herd = u32;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
         self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
@@ -533,6 +542,13 @@ fn each_era_stops_where_its_body_ended() {
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
         assert_eq!(h.log.last().unwrap().0, Trace::QueuePublished);
+        if clear {
+            let tail = &h.log[h.log.len() - 4..];
+            assert_eq!(
+                tail.iter().map(|item| item.0).collect::<Vec<_>>(),
+                [Trace::WondersDetached, Trace::WondersClear, Trace::WondersForgotten, Trace::QueuePublished,]
+            );
+        }
         assert_eq!(h.log.iter().filter(|e| e.0 == Trace::QueuePublished).count(), 1);
         assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
@@ -661,8 +677,8 @@ impl PlayerSaveHost for UnitIo {
     }
 }
 impl UnitArchive for UnitIo {
-    fn write_unit(&mut self, _: u64) -> i32 {
-        self.log.push((Trace::UnitSave, 0, 0));
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
+        self.log.push((Trace::UnitSave, unit.handle as i64, unit.snapshot.depth() as u8));
         7
     }
 }
@@ -677,17 +693,18 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
 }
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
-    let unit = SavedUnit { handle: 1, unit_type: 5, complex: true };
+    let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
+    let unit = SavedUnit { snapshot: snapshot(), handle: 1, unit_type: 5, complex: true };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, unit, 0, 0xe0), 7);
+    assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
-    let path = SavedUnit { handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
+    let path = SavedUnit { snapshot: snapshot(), handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
     let mut h = UnitIo::default();
-    assert_eq!(save_unit(&mut h, path, 0, 0xe0), 0);
+    assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
     assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
     assert!(h.log.is_empty());
     let mut h = UnitIo::default();
-    save_unit(&mut h, path, 0, 0x110);
+    save_unit(&mut h, &path, 0, 0x110);
     assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
 }
 

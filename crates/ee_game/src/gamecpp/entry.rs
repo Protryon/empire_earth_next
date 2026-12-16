@@ -571,7 +571,7 @@ pub fn run(command_line: &str) -> i32 {
         {
             // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
-            ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
+            gobj::gViewport.as_mut_ptr().cast::<ee_render::geval::viewport::GeViewport>().write(Default::default());
             crate::won_glue::init_won_glue();
             crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
         }

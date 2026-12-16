@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use super::place_host::{
-    corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, CitizenTarget,
-    EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
+    corner_tiles_all, distance_squared, distance_to, shuffle, square_block_ring_all, within, Building, CitizenTarget,
+    EeCpUnitInfo, Layout, PlaceHost, Rect, RectFilter, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
 
@@ -120,20 +120,19 @@ impl PlaceHost for Fake {
     fn player_handle(&mut self) -> u64 {
         0x77
     }
-    fn epoch(&mut self) -> i32 {
-        self.epoch
+    fn layout(&mut self) -> Layout {
+        Layout {
+            epoch: self.epoch,
+            drop_off_distance: 6,
+            tower_spacing: 1.0,
+            center: Some(self.town),
+            map_flags: Some(0),
+            class_count: 0x400,
+        }
     }
-    fn drop_off_distance(&mut self) -> i32 {
-        6
-    }
-    fn tower_spacing(&mut self) -> f32 {
-        1.0
-    }
-    fn town(&mut self) -> Tile {
-        self.town
-    }
-    fn range(&mut self, class: i32) -> f32 {
-        self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1)
+    fn building(&mut self, class: i32) -> Building {
+        let range = self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1);
+        Building { size: Some(self.class_size), range, kind: None }
     }
     fn wonders(&mut self) -> Vec<u64> {
         Vec::new()
@@ -231,26 +230,11 @@ impl PlaceHost for Fake {
             (distance_squared(a, self.unit(b).tile) as f32) < area
         })
     }
-    fn class_count(&mut self) -> u32 {
-        0x400
-    }
-    fn class_exists(&mut self, _class: i32) -> bool {
-        true
-    }
-    fn class_tile_size(&mut self, _class: i32) -> i32 {
-        self.class_size
-    }
     fn can_stand(&mut self, _class: i32, tile: Tile) -> bool {
         self.tile_terrain(tile) == Some(0)
     }
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.can_stand(builder, t))
-    }
-    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
-        self.class_exists(class).then(|| (self.class_tile_size(class), None))
-    }
-    fn map_flags(&mut self) -> Option<u32> {
-        Some(0)
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         Fake::on_map(t).then(|| self.terrain[(t[1] * SIZE + t[0]) as usize])
@@ -344,7 +328,7 @@ impl PlaceHost for Fake {
         if self.threats.contains(&t) {
             SiteSafety::Blocked
         } else if strict {
-            strict_site(self.map_flags().unwrap_or_default(), |_| false)
+            strict_site(self.layout().map_flags.unwrap_or_default(), |_| false)
         } else {
             SiteSafety::Clear
         }
@@ -375,7 +359,7 @@ impl PlaceHost for Fake {
         use super::place_host::AreaSite;
         let (tile, size) = match site {
             AreaSite::Unit(u) => (self.unit(u).tile, 1),
-            AreaSite::Footprint(class, t) => (t, self.class_tile_size(class)),
+            AreaSite::Footprint(class, t) => (t, self.building(class).size.unwrap_or_default()),
         };
         super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
     }

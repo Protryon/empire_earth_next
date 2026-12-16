@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::units::citizen::{self, CitizenRecords, CzHost, CzTile, EeUnitsCzUnit, StorageRecords};
+use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
 use crate::units::{unit_geom, uu_direct};
@@ -14,9 +14,7 @@ fn tile_of(world: &crate::World, u: u64) -> (i32, i32) {
     (x as i32, y as i32)
 }
 
-struct Game<'a>(&'a dyn crate::world::game_hooks::GameWorld);
-
-struct Arena<W>(W);
+pub(super) struct Arena<W>(pub(super) W);
 impl<W: Deref<Target = crate::World>> Arena<W> {
     fn tile_record(&self, handle: u64) -> Option<&crate::world::Tile> {
         let map = self.0.map_for_tile(handle)?;
@@ -113,55 +111,6 @@ impl StorageRecords for Arena<&mut crate::World> {
         }
     }
 }
-impl CzHost for Game<'_> {
-    type Records<'w> = Arena<&'w crate::World>;
-    type Storage<'w> = Arena<&'w mut crate::World>;
-    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        self.0.inspect(|w| f(&mut Arena(w)))
-    }
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
-        self.0.update(|w| f(&mut Arena(w)))
-    }
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
-        uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
-    }
-    fn can_reach(&mut self, u: u64, [x, y]: CzTile) -> bool {
-        crate::astar::cm_unit::can_get_to_unit(self.0, u, x, y)
-    }
-    fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64> {
-        crate::units::uu_ffi::farm_drop_sites_in(self.0, farm).1
-    }
-}
-
-// ---- the entry points (the `EEUnitClass` members; units and goals as their addresses)
-
-/// `EEUnitClass::FindResourceOfKind` of a class of `category` (its `mCategory`); `taken` the units of `ioUnits`.
-#[allow(clippy::too_many_arguments)] // the member's arguments
-pub fn find_resource_of_kind_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    category: u32,
-    unit: u64,
-    center: u64,
-    wanted: u64,
-    range: i32,
-    kind: u32,
-    taken: &[u64],
-    farms: bool,
-) -> u64 {
-    let mut host = Game(owner);
-    citizen::find_resource_of_kind(&mut host, category, unit, center, wanted, range, kind, taken, farms)
-}
-
-/// `EEUnitClass::FindStorage(unit, any storage)` in `owner`.
-pub fn find_storage_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, any_storage: bool) -> u64 {
-    citizen::find_storage(&mut Game(owner), unit, any_storage)
-}
-
-/// `EEUnitClass::HasGatherPoint(unit, resource)` in `owner`.
-pub fn has_gather_point_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
-    citizen::has_gather_point(&mut Game(owner), unit, resource)
-}
-
 /// The citizen bodies' reads of a unit (`EE_UNITS_CZ_UNIT`, once a C++ fill) over the views: the unit's, its
 /// complex unit's (`mComplexUnit`) and its class's.
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)

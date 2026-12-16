@@ -243,7 +243,8 @@ fn player_decisions<'a>(w: &'a crate::World, world: WorldView<'a>) -> Vec<Player
     players
 }
 
-struct UnitSweep {
+/// Decisions, box selections and group commands from one five-minute roster snapshot.
+pub struct UnitSweep {
     owner: std::sync::Arc<capture::Recording>,
     players: Vec<PlayerDecisions>,
     selection: Vec<(u32, Vec<u8>)>,
@@ -251,7 +252,7 @@ struct UnitSweep {
 }
 
 impl UnitSweep {
-    fn read(w: &crate::World) -> Option<Self> {
+    pub fn read(w: &crate::World) -> Option<Self> {
         if !w.shared.recording.active() {
             return None;
         }
@@ -264,36 +265,34 @@ impl UnitSweep {
         }
         Some(sweep)
     }
-}
 
-/// The five-minute sweep samples decisions, box selection, group fill and dry commands
-/// against one roster snapshot. Release the borrow before emitting any records.
-pub fn capture_unit_sweeps(
-    arena: &dyn crate::world::game_hooks::GameWorld,
-    rates: &[f32; 7],
-) -> Result<(), capture::Divergence> {
-    let sweep = arena.inspect(UnitSweep::read);
-    let Some(UnitSweep { owner, players, selection, commands }) = sweep else {
-        return Ok(());
-    };
-    let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
-    let mut d = Decisions { out: &mut out };
-    if owner.claim_decision_tables() {
-        d.tables();
+    /// Emit the records after releasing the roster borrow. Dry commands
+    /// can perform further simulation reads.
+    pub fn capture(
+        self,
+        _arena: &dyn crate::world::game_hooks::GameWorld,
+        rates: &[f32; 7],
+    ) -> Result<(), capture::Divergence> {
+        let Self { owner, players, selection, commands } = self;
+        let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
+        let mut d = Decisions { out: &mut out };
+        if owner.claim_decision_tables() {
+            d.tables();
+        }
+        for p in players {
+            d.player(p.index, &p.trade, &p.caps, rates, &p.units);
+        }
+        for (tag, bytes) in selection {
+            owner.commit(tag, &bytes);
+        }
+        if let Some(commands) = commands.filter(|_| owner.active()) {
+            #[cfg(not(test))]
+            commands.run(_arena, &owner)?;
+            #[cfg(test)]
+            commands.visit(|_, _, _, _| Ok(()))?;
+        }
+        Ok(())
     }
-    for p in players {
-        d.player(p.index, &p.trade, &p.caps, rates, &p.units);
-    }
-    for (tag, bytes) in selection {
-        owner.commit(tag, &bytes);
-    }
-    if let Some(commands) = commands.filter(|_| owner.active()) {
-        #[cfg(not(test))]
-        commands.run(arena, &owner)?;
-        #[cfg(test)]
-        commands.visit(|_, _, _, _| Ok(()))?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

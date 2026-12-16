@@ -57,15 +57,10 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.owner),
-            unit,
-            [x, y],
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near([x, y], radius).run(self.owner, unit)
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
+        crate::units::uu_body::game::Search::Nearby.run(self.owner, unit)
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
@@ -77,7 +72,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(self.owner, LocalOwnership.live_in(self.owner, unit).owner, target);
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
     }
     fn restart_search(&mut self, unit: u64) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
@@ -363,10 +358,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
         crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
-    fn patrol_dereference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::game_dereference(self.world_owner(), group);
-    }
-
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
     }
@@ -401,18 +392,11 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_player(&mut self, unit: u64) -> u64 {
         LocalOwnership.live_in(self.world_owner(), unit).owner
     }
-    fn location_x(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[0][3]).unwrap_or(0.0)
-    }
-    fn location_y(&mut self, unit: u64) -> f32 {
-        rec::with_unit_in(self.world_owner(), unit, |u| u.physical_model.location.m[1][3]).unwrap_or(0.0)
-    }
-
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.world_owner(), unit)
+        crate::units::uu_reads::CloakedFromViewer.live_in(self.world_owner(), unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);
@@ -428,11 +412,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
-        rec::TileSource::Unit(unit)
-            .read(self.world_owner(), |tile| {
-                crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
-            })
-            .flatten()
+        let tile = rec::TileSource::Unit(unit).sample(self.world_owner())?;
+        crate::units::cu_misc::water_or_space(tile.terrain).then_some(tile.ai)
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)

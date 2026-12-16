@@ -503,5 +503,5 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.
 fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
-    h.valid_tile(ux, uy) && h.space_tile(ux, uy) && !h.shore_tile(floor(x), floor(y))
+    h.open_water_tile([ux, uy], [floor(x), floor(y)])
 }

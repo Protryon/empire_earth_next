@@ -80,9 +80,25 @@ pub fn take_completed(world: &mut crate::World, handle: u64) -> Option<Vec<[i32;
 
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
+#[cfg(test)]
 pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
+    new_graph(owner, id, player, from, to, flags).0
+}
+
+/// Bind the new request to the current generation of the sub-sector table.
+pub(super) fn new_graph(
+    owner: &dyn GameWorld,
+    id: i32,
+    player: i32,
+    from: [i32; 2],
+    to: [i32; 2],
+    flags: &[bool; 17],
+) -> (u64, i32) {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    from_record(owner, &RequestRecord { r, path: Vec::new() })
+    release_then(owner, [], |world| {
+        let handle = from_record_in(world, &RequestRecord { r, path: Vec::new() });
+        (handle, (super::pm_host::sub_sectors_in(world).len() + 1) as i32)
+    })
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
@@ -114,7 +130,7 @@ pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
 
 /// Retire one queue generation in order and publish its replacement in
 /// the same edit. Duplicate handles represent independent references.
-fn release_then<R>(
+pub(super) fn release_then<R>(
     owner: &dyn GameWorld,
     previous: impl IntoIterator<Item = u64>,
     publish: impl FnOnce(&mut crate::World) -> R,
@@ -278,7 +294,7 @@ pub fn request_path(
     flags: &EePathAsgFlags,
     kind: i64,
     revs: i64,
-    modifier: u64,
+    modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
 ) -> u64 {
     crate::astar::pm::call(
@@ -304,8 +320,11 @@ pub fn cancel(owner: &dyn GameWorld, h: u64) {
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
 pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
-    cancel(owner, h);
-    dereference(owner, h);
+    super::pm::call_then(
+        owner,
+        |_| (super::pm::PathCall::CancelAutoPathRequest { request: h }, ()),
+        |world, _| release_in(world, h),
+    );
 }
 
 /// The goal host's reach test (EEUGRust.cpp's `PATH_REACHABLE`): unit `unit`'s player's request from `from` to `to`
@@ -315,40 +334,43 @@ pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
 #[cfg(not(test))]
 pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
-    let (path, flags) = super::pm::call_with_inputs(owner, |world| {
-        let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
-        let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
-        let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
-        (
-            super::pm::PathCall::RequestPath {
-                player,
-                from,
-                to,
+    super::pm::call_then(
+        owner,
+        |world| {
+            let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
+            let flags =
+                EePathAsgFlags { player: 0, flags: crate::units::gather_spot::unit_terrain_flags_in(world, unit) };
+            let player = u.player_in(world).map_or(0, |p| i64::from(p.id()));
+            (
+                super::pm::PathCall::RequestPath {
+                    player,
+                    from,
+                    to,
+                    flags,
+                    kind: 1,
+                    revs: 10,
+                    modifier: None,
+                    unlimited: true,
+                },
                 flags,
-                kind: 1,
-                revs: 10,
-                modifier: 0,
-                unlimited: true,
-            },
-            flags,
-        )
-    })
-    .map(|(reply, flags)| (reply.request(), flags))
-    .unwrap_or_default();
-    owner.update(|w| {
-        let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
-        let reachable = last.is_some_and(|last| {
-            let first = sub_sector_at(w, (last[0], last[1]));
-            let second = sub_sector_at(w, to);
-            first == second
-                || (first != 0
-                    && second != 0
-                    && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
-                    && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
-        });
-        release_in(w, path);
-        reachable || crate::units::explore::same_area(w, from, to)
-    })
+            )
+        },
+        |w, result| {
+            let (path, flags) = result.map(|(reply, flags)| (reply.request(), flags)).unwrap_or_default();
+            let last = id_of(path).and_then(|id| w.path_requests.get(id)).and_then(|r| r.path.last()).copied();
+            let reachable = last.is_some_and(|last| {
+                let first = sub_sector_at(w, (last[0], last[1]));
+                let second = sub_sector_at(w, to);
+                first == second
+                    || (first != 0
+                        && second != 0
+                        && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
+                        && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
+            });
+            release_in(w, path);
+            reachable || crate::units::explore::same_area(w, from, to)
+        },
+    )
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ use super::fields::EeCpFields;
 use super::file::SaveFile;
 use super::lists;
 use super::place_capture as pc;
-use super::place_host::AreaSite;
+use super::place_host::{AreaSite, Building, Layout};
 use super::place_host::{EeCpUnitInfo, PlaceHost, Rect, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
@@ -113,37 +113,34 @@ impl PlaceHost for Game<'_> {
     fn player_handle(&mut self) -> u64 {
         self.cp.me()
     }
-    fn epoch(&mut self) -> i32 {
+    fn layout(&mut self) -> Layout {
+        self.cp.select(Owner::Player(self.cp.me()), pw::layout_in).expect("registered player")
+    }
+    fn building(&mut self, class: i32) -> Building {
         self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| {
-                p.objects.mTechnologies.and_then(|id| w.tech().tree(id)).map_or(0, |tree| tree.mCurrentEpoch as i32)
+            .select(Owner::Player(self.cp.me()), |world, player| {
+                let record = pw::SiteClass(class).select_in(world);
+                let range = player
+                    .objects
+                    .upgrades
+                    .get(class as usize)
+                    .and_then(|&id| world.upgrade(id))
+                    .map_or(0.0, |u| u.fields.mRange);
+                let kind = record.and_then(|c| players::tech_kind(world, player, c.fields.mTechnology));
+                Building { size: record.map(|c| c.fields.mTileSize), range, kind }
             })
-            .unwrap_or_default()
-    }
-    fn drop_off_distance(&mut self) -> i32 {
-        self.cp.read_fields(|r| r.mDropOffDistance) as i32
-    }
-    fn tower_spacing(&mut self) -> f32 {
-        self.cp.read_fields(|r| r.mTowerSpacing)
-    }
-    fn town(&mut self) -> Tile {
-        self.cp
-            .select(Owner::Player(self.cp.me()), |_, p| p.computer()?.objects.placement.as_ref().map(|p| p.town))
-            .flatten()
-            .expect("ee_sim::cp: placement town tile")
-    }
-    fn range(&mut self, class: i32) -> f32 {
-        self.cp.select(players::Upgrade(Owner::Player(self.cp.me()), class), |_, u| u.fields.mRange).unwrap_or_default()
+            .expect("registered player")
     }
     fn wonders(&mut self) -> Vec<u64> {
         self.cp.select(Owner::Player(self.cp.me()), players::wonders).unwrap_or_default()
     }
     fn has_pathfinding(&mut self) -> bool {
-        crate::units::player_civ::has_power(
-            self.cp.owner,
-            self.cp.me() as usize,
-            crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
-        )
+        let power = crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32;
+        self.cp
+            .select(Owner::Player(self.cp.me()), |world, player| {
+                crate::units::player_civ::has_power(world.data(), player, power)
+            })
+            .unwrap_or(false)
     }
     fn claim_range_on(&mut self) -> bool {
         self.cp.session().switches().claim_range_on(self.cp.ctx.player_id as u64)
@@ -330,31 +327,11 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or(false)
     }
-    fn class_count(&mut self) -> u32 {
-        self.cp.select(pw::Grid, |_, grid| grid.classes.len() as u32).unwrap_or_default()
-    }
-    fn class_exists(&mut self, class: i32) -> bool {
-        self.cp.select(pw::SiteClass(class), |_, _| ()).is_some()
-    }
-    fn class_tile_size(&mut self, class: i32) -> i32 {
-        self.cp.select(pw::SiteClass(class), |_, c| c.fields.mTileSize).unwrap_or_default()
-    }
     fn can_stand(&mut self, class: i32, tile: Tile) -> bool {
         self.cp.select(pw::Grid, |_, grid| grid.walkable(class)(tile)).unwrap_or_default()
     }
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         self.cp.select(pw::Grid, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder))).unwrap_or_default()
-    }
-    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
-        self.cp.select(pw::SiteClass(class), |world, class| {
-            let kind = world
-                .player_by_handle(self.cp.me())
-                .and_then(|p| players::tech_kind(world, p, class.fields.mTechnology));
-            (class.fields.mTileSize, kind)
-        })
-    }
-    fn map_flags(&mut self) -> Option<u32> {
-        self.cp.select(pw::Grid, |_, grid| grid.map.map(|m| m.fields.mMapCharacteristics)).flatten()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         self.cp.select(pw::Grid, |_, grid| grid.terrain(t)).flatten()
