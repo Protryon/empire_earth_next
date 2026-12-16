@@ -143,19 +143,31 @@ impl TrHost for ClsGame<'_> {
         self.queries.continent_link(row, column)
     }
     fn next_to_area(&mut self, x: i32, y: i32, id: u16) -> bool {
-        crate::astar::world_view::cm().is_some_and(|r| crate::astar::cm_queries::is_next_to_area(r, x, y, id))
+        self.owner.inspect(|world| {
+            crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .is_some_and(|r| crate::astar::cm_queries::is_next_to_area(world, r, x, y, id))
+        })
     }
     fn adjacent_ids(&mut self, id: u16) -> Vec<u16> {
-        crate::astar::world_view::cm().map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false)).unwrap_or_default()
+        self.owner.inspect(|world| {
+            crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .map(|r| crate::astar::cm_queries::adjacent_ids(r, id, false))
+                .unwrap_or_default()
+        })
     }
     fn shore_in_region(&mut self, continent: u64, id: u16, kind: i32) -> Vec<Tile> {
-        crate::astar::area_shore::ee_astar_continent_shore_in_regions(continent, &[id], kind)
+        use crate::astar::area_shore::continent_shore_in_regions_in;
+        self.owner
+            .inspect(|world| continent_shore_in_regions_in(world, continent, &[id], kind))
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::ee_astar_continent_shore_next_to(continent, id)
+        self.owner
+            .inspect(|world| crate::astar::area_shore::continent_shore_next_to(world, continent, id))
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
