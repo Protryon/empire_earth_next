@@ -148,11 +148,6 @@ impl HerdHost for World {
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
-        let u = self.units[&unit];
-        let area = if self.graze_checks.is_some() { 77 } else { 0 };
-        (u.holder == 0).then_some((area, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
-    }
     fn ship_targets(&mut self, _: ShipSearch, _: u16, _: u32) -> Option<Vec<u64>> {
         None
     }
@@ -215,9 +210,6 @@ impl HerdHost for World {
     fn distance_squared(&mut self, _: u64, _: u64) -> f32 {
         0.
     }
-    fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
-        None
-    }
     fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
             return None;
@@ -275,7 +267,22 @@ impl HerdTickHost for World {
         assert_eq!(self.units[&u].holder, holder);
         self.units.get_mut(&u).unwrap().holder = 0
     }
-    fn birth(&mut self, _: u64, _: u64) {}
+    fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
+        walk.check = None;
+        while let Some(id) = walk.next_id(fields) {
+            let unit = self.lookup(id);
+            let u = self.units[&unit];
+            if walk.due(fields, &u) {
+                let area = if self.graze_checks.is_some() { 77 } else { 0 };
+                return Some(Grazing::Sample { unit, area, tile: EeHerdPoint::new(u.tile_x, u.tile_y), continent: 1 });
+            }
+        }
+        walk.birth_due(fields).then_some(if walk.prefer_young.is_some() {
+            Grazing::ResetBirthTimer
+        } else {
+            Grazing::ChooseMother
+        })
+    }
 }
 
 fn record() -> EeHerdFields {
@@ -495,12 +502,27 @@ fn a_shuffle_draws_once_a_position_from_the_second() {
 }
 
 #[test]
+fn birth_keeps_reverse_priority_and_the_original_held_count_rule() {
+    let adult = |held| EeHerdUnit { growth: 1.0, held, ..Default::default() };
+    let young = EeHerdUnit { growth: 0.2, ..adult(1) };
+    let roster = [(3, adult(0)), (2, young), (1, adult(0))];
+    assert_eq!(find_mother(roster.into_iter(), true), 2);
+    assert_eq!(find_mother(roster.into_iter(), false), 3);
+    assert_eq!(find_mother([(2, adult(2)), (1, adult(3))].into_iter(), false), 1);
+    assert_eq!(find_mother([(2, adult(4)), (1, adult(3))].into_iter(), false), 0);
+    assert_eq!(find_mother([(1, adult(0))].into_iter(), true), 1);
+}
+
+#[test]
 fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
     let mut w = World::new();
     w.unit(0x100, 11, 10, 10, 40);
     let mut f = herd_of(&mut w, &[0x100]);
     w.graze_checks = Some(Vec::new());
-    Herd::new(&mut w, &mut f).graze(0x100, 5000);
+    f.mIsActive = true;
+    f.mBreeds = false;
+    w.units.get_mut(&0x100).unwrap().command = 5000;
+    Herd::new(&mut w, &mut f).update(5000);
     assert_eq!(w.graze_checks.unwrap(), (10..25).collect::<Vec<_>>());
     assert_eq!(w.graze_retries, 14);
     free(&f);

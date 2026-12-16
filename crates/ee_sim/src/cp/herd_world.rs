@@ -861,21 +861,6 @@ pub mod game {
         fn game_time(&mut self) -> i32 {
             self.ctx.runtime.time.unwrap_or(-1)
         }
-        fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
-            let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
-                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
-                let area = manager.map_or(0, |r| r.tables().area(area));
-                if world.units().handle_of_opt(u.complex.mHolder) != 0 {
-                    return None;
-                }
-                let (x, y) = (u.rts.mTileX, u.rts.mTileY);
-                let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                let first = (area != 0).then(|| AreaSample::at(area).read(world));
-                Some((area, EeHerdPoint::new(x, y), continent, first))
-            })??;
-            let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
-            Some((area, start, continent))
-        }
         fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>> {
             use std::ops::ControlFlow::{Break, Continue};
             let mut released = None;
@@ -1015,9 +1000,6 @@ pub mod game {
             .flatten()
             .map_or(0., |(ma, mb)| crate::units::u12a_small::game::cu_distance_squared(&ma, &mb))
         }
-        fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32> {
-            Grid.read_for(self.owner, |w, _| destination(w, [x, y], continent)).flatten()
-        }
         fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
             // Scan in the current world until an animal needs a draw. Check
             // corners only after the draw, against the then-live terrain.
@@ -1068,6 +1050,60 @@ pub mod game {
         }
     }
 
+    enum GrazingWork {
+        Sample {
+            unit: u64,
+            area: u64,
+            origin: EeHerdPoint,
+            continent: u16,
+            first: Option<crate::astar::cm_inline::PointDraw>,
+        },
+        Move {
+            unit: u64,
+            tile: EeHerdPoint,
+            side: i32,
+        },
+        ChooseMother,
+        Birth(Option<(u64, BirthPlan)>),
+    }
+
+    fn grazing_member(world: &crate::World, id: u32) -> (u64, EeHerdUnit) {
+        let handle = SavedMember(id).select_in(world).unwrap_or_default();
+        let mut info = EeHerdUnit::default();
+        crate::cp::read_unit_in(world, handle, |w, u| unit_record(w, u, &mut info));
+        (handle, info)
+    }
+
+    impl GrazingWalk {
+        fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
+            if let Some((unit, tile, continent)) = self.check.take() {
+                if let Some(side) = destination(world, [tile.mX, tile.mY], continent) {
+                    return Some(GrazingWork::Move { unit, tile, side });
+                }
+            }
+            while let Some(id) = self.next_id(fields) {
+                let (unit, u) = grazing_member(world, id);
+                if !self.due(fields, &u) {
+                    continue;
+                }
+                let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
+                let area = manager.map_or(0, |r| r.tables().area(fields.mGrazeAreaID));
+                let (x, y) = (u.tile_x, u.tile_y);
+                let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
+                let first = (area != 0).then(|| crate::astar::cm_inline::AreaSample::at(area).read(world));
+                return Some(GrazingWork::Sample { unit, area, origin: EeHerdPoint::new(x, y), continent, first });
+            }
+            if !self.birth_due(fields) {
+                return None;
+            }
+            let Some(prefer) = self.prefer_young else { return Some(GrazingWork::ChooseMother) };
+            let animals = fields.mLists.units.iter().rev().map(|&id| grazing_member(world, id));
+            let parent = find_mother(animals, prefer);
+            let plan = Birth { parent, animal: fields.mAnimal }.select_in(world).map(|p| (parent, p));
+            Some(GrazingWork::Birth(plan))
+        }
+    }
+
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
             self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
@@ -1098,9 +1134,28 @@ pub mod game {
                 self.dereference(holder)
             }
         }
-        fn birth(&mut self, parent: u64, animal: u64) {
+        fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
+            let work = Grid.read_for(self.owner, |world, _| walk.advance(world, fields)).flatten()?;
+            Some(match work {
+                GrazingWork::Sample { unit, area, origin, continent, first } => {
+                    let tile =
+                        first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+                    Grazing::Sample { unit, area, tile, continent }
+                }
+                GrazingWork::Move { unit, tile, side } => Grazing::Move { unit, tile, side },
+                GrazingWork::ChooseMother => Grazing::ChooseMother,
+                GrazingWork::Birth(plan) => {
+                    if let Some((parent, plan)) = plan {
+                        self.birth(parent, plan);
+                    }
+                    Grazing::ResetBirthTimer
+                }
+            })
+        }
+    }
+    impl Game<'_> {
+        fn birth(&mut self, parent: u64, plan: BirthPlan) {
             let now = self.ctx.runtime.time.unwrap_or(0) as u32;
-            let Some(plan) = (Birth { parent, animal }).read_for(self.owner, |_, plan| plan) else { return };
             let created =
                 crate::units::uck_dispatch::game::create_unit(self.owner, plan.class, 0, plan.tile, plan.player, false)
                     as u64;
