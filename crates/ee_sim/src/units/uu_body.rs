@@ -510,10 +510,43 @@ pub struct UtilityResult {
     hp: i32,
 }
 
+/// Unit facts for one creation or replacement decision. Only values can
+/// leave this borrow, so a copy or payment callback always gets fresh inputs.
+pub trait SiteData {
+    fn health(&self, unit: u64) -> Health;
+    fn placement(&self, unit: u64) -> Placement;
+    fn player_id(&self, player: u64) -> u32;
+    fn unit_class(&self, unit: u64) -> ClassSummary;
+    fn class_at(&self, unit_type: i64) -> ClassSummary;
+}
+
+impl SiteData for crate::World {
+    fn health(&self, unit: u64) -> Health {
+        Health::read(self, unit)
+    }
+    fn placement(&self, unit: u64) -> Placement {
+        Placement::read(self, unit)
+    }
+    fn player_id(&self, player: u64) -> u32 {
+        self.player_by_handle(player).map_or(0, crate::world::Player::raw_id)
+    }
+    fn unit_class(&self, unit: u64) -> ClassSummary {
+        crate::units::rec::unit_in(self, unit)
+            .and_then(|u| self.class(u.unit.mUnitClass?))
+            .map(ClassSummary::read)
+            .unwrap_or_default()
+    }
+    fn class_at(&self, unit_type: i64) -> ClassSummary {
+        ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(self, slot)).unwrap_or_default()
+    }
+}
+
 pub trait UbHost {
+    type Site: SiteData;
+    fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R;
+
     fn utility_input(&self, unit: u64) -> UtilityInput;
     fn utility_result(&self, unit: u64) -> UtilityResult;
-    fn health(&self, unit: u64) -> Health;
     fn set_hit_points(&mut self, unit: u64, value: i32);
     fn deselect(&mut self, unit: u64);
     fn update_group(&mut self, slot: usize, owner_and_unit: (u64, u64), replacement: Option<u64>);
@@ -540,8 +573,6 @@ pub trait UbHost {
     fn target_site(&self, unit: u64) -> TargetSite;
     fn can_target_part(&mut self, unit: u64, part: u64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
-    fn placement(&self, unit: u64) -> Placement;
-    fn player_id(&self, player: u64) -> u32;
     fn visibility(&self, unit: u64, player: u64) -> u32;
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)>;
@@ -553,9 +584,7 @@ pub trait UbHost {
     fn clear_garrison(&mut self, unit: u64);
     fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect>;
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle);
-    fn unit_class(&self, unit: u64) -> ClassSummary;
     fn class(&self, handle: u64) -> ClassSummary;
-    fn class_at(&self, unit_type: i64) -> ClassSummary;
 
     /// Read the next list link and its complex unit together. Only handles leave the read.
     fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)>;
@@ -599,44 +628,46 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     let class_type = class.kind;
     if (class_type == UNIT_TYPE_SETTLEMENT || class_type == UNIT_TYPE_TOWN_CENTER)
         && purchases.has(CIV_POWER_ADAPTATION)
-        && h.health(unit).built
+        && h.read_site(|r| r.health(unit)).built
     {
         if adaptation(h, unit, player, &purchases) {
             purchases = h.purchases(player);
         }
         if class_type == UNIT_TYPE_TOWN_CENTER {
-            class = h.class_at(UNIT_TYPE_SETTLEMENT);
+            class = h.read_site(|r| r.class_at(UNIT_TYPE_SETTLEMENT));
         }
     }
-    if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
-        let plain = match class.kind {
-            UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
-            UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
-            UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
-            _ => None,
-        };
-        if let Some(t) = plain {
-            class = h.class_at(t);
+    let fraction = h.read_site(|r| {
+        if !purchases.has(CIV_POWER_FLAMING_ARROWS) {
+            let plain = match class.kind {
+                UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING => Some(UNIT_TYPE_ARCH03_SIMPLE_BOWMAN),
+                UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING => Some(UNIT_TYPE_ARCH05_COMPOSITE_BOW),
+                UNIT_TYPE_ARCH06_LONG_BOW_FLAMING => Some(UNIT_TYPE_ARCH06_LONG_BOW),
+                _ => None,
+            };
+            if let Some(t) = plain {
+                class = r.class_at(t);
+            }
         }
-    }
-    if !purchases.has(CIV_POWER_CRUSADERS) {
-        let plain = match class.kind {
-            UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
-            UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
-            UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
-            UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
-            _ => None,
-        };
-        if let Some(t) = plain {
-            class = h.class_at(t);
+        if !purchases.has(CIV_POWER_CRUSADERS) {
+            let plain = match class.kind {
+                UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER => Some(UNIT_TYPE_INF04_SHORT_SWORD),
+                UNIT_TYPE_INF06_LONG_SWORD_CRUSADER => Some(UNIT_TYPE_INF06_LONG_SWORD),
+                UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER => Some(UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY),
+                UNIT_TYPE_CAV06_KNIGHT_CRUSADER => Some(UNIT_TYPE_CAV06_KNIGHT),
+                _ => None,
+            };
+            if let Some(t) = plain {
+                class = r.class_at(t);
+            }
         }
-    }
-    if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
-        class = h.class_at(UNIT_TYPE_PRIEST);
-    }
-    let fraction = h.health(unit).fraction();
+        if !purchases.has(CIV_POWER_EMISSARIES) && class.kind == UNIT_TYPE_EMISSARY {
+            class = r.class_at(UNIT_TYPE_PRIEST);
+        }
+        r.health(unit).fraction()
+    });
     h.deselect(unit);
-    let source = h.placement(unit);
+    let source = h.read_site(|r| r.placement(unit));
     for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
         h.update_group(slot, (source.player, source.complex), None);
     }
@@ -646,14 +677,19 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
     h.class_media(player, media_type, MediaRequest::Load(0x7f));
     let new_unit = make_unit_copy(h, unit, player_index, class.handle);
     h.class_media(player, media_type, MediaRequest::Unload);
-    if h.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT {
-        let c = h.placement(new_unit).complex;
+    if let Some(c) = h.read_site(|r| {
+        (r.unit_class(unit).handle != class.handle && class.kind == UNIT_TYPE_SETTLEMENT)
+            .then(|| r.placement(new_unit).complex)
+    }) {
         h.clear_garrison(c);
     }
-    let new = h.placement(new_unit).complex;
+    let (new, building) = h.read_site(|r| {
+        let new = r.placement(new_unit).complex;
+        let building = (new != 0).then(|| r.unit_class(new)).filter(|c| c.land_building() && r.health(new).built);
+        (new, building)
+    });
     if new != 0 {
-        let new_class = h.unit_class(new);
-        if new_class.land_building() && h.health(new).built {
+        if let Some(new_class) = building {
             if !new_class.wall || new_class.tower {
                 h.start_action(new, ACTION_IDLE);
             }
@@ -673,7 +709,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
             h.replace_children(unit, new);
         }
         h.reset_production(new);
-        let new_class = h.unit_class(new);
+        let new_class = h.read_site(|r| r.unit_class(new));
         if !new_class.wall {
             h.action_changed(class.handle, new);
         }
@@ -684,18 +720,17 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         if let Some(series) = h.lower_death_stat(unit) {
             h.reset_stats(player, series);
         }
-        let unit_class = h.unit_class(unit);
-        if unit_class.kind != UNIT_TYPE_PATH_POINT {
-            let category = unit_class.category;
-            let series =
-                if [CATEGORY_BUILDING, CATEGORY_BUILDING19, CATEGORY_GATE, CATEGORY_MINING_BUILDING, CATEGORY_FORTRESS]
-                    .contains(&category)
-                {
-                    1
-                } else {
-                    4
-                };
-            h.reset_stats(h.placement(unit).player, series);
+        if let Some((owner, series)) = h.read_site(|r| {
+            let unit_class = r.unit_class(unit);
+            if unit_class.kind == UNIT_TYPE_PATH_POINT {
+                return None;
+            }
+            let building =
+                [CATEGORY_BUILDING, CATEGORY_BUILDING19, CATEGORY_GATE, CATEGORY_MINING_BUILDING, CATEGORY_FORTRESS]
+                    .contains(&unit_class.category);
+            Some((r.placement(unit).player, if building { 1 } else { 4 }))
+        }) {
+            h.reset_stats(owner, series);
         }
     }
     damage_effect(h, unit, new, old, fraction);
@@ -775,19 +810,18 @@ fn adaptation<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: u64, r
 /// `EEMakeUnitCopy(unit, player, class)`: a copy of the unit (or a unit of `class`) for the player on its tile, in
 /// its state (a built land building set built again); the new `EEUnit*`.
 pub fn make_unit_copy<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
-    let class = if class == 0 { h.unit_class(unit).handle } else { class };
-    let source = h.placement(unit);
-    let new = h.create(Creation { class, tile: source.tile, player: player as i32, foundation: source.foundation });
+    let request = h.read_site(|r| {
+        let class = if class == 0 { r.unit_class(unit).handle } else { class };
+        let source = r.placement(unit);
+        Creation { class, tile: source.tile, player: player as i32, foundation: source.foundation }
+    });
+    let new = h.create(request);
     h.copy_from(new, unit);
-    let copy = h.placement(new);
-    if copy.placed {
-        let new_class = h.unit_class(new);
-        if new_class.land_building() {
-            let complex = copy.complex;
-            if h.health(complex).built {
-                h.rebuild(complex);
-            }
-        }
+    if let Some(complex) = h.read_site(|r| {
+        let copy = r.placement(new);
+        (copy.placed && r.unit_class(new).land_building() && r.health(copy.complex).built).then_some(copy.complex)
+    }) {
+        h.rebuild(complex);
     }
     new
 }
@@ -812,9 +846,10 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
         note.i(source_id).i(player).i(if class == 0 { -2 } else { h.class(class).kind });
     }
     let new_unit = make_unit_copy(h, unit, player, class);
-    let new = h.placement(new_unit).complex;
-    let fraction = h.health(unit).fraction();
-    let max = h.health(new).maximum;
+    let (new, fraction, max) = h.read_site(|r| {
+        let new = r.placement(new_unit).complex;
+        (new, r.health(unit).fraction(), r.health(new).maximum)
+    });
     let scaled = ee_base::math::um::lrintf(max as f32 * fraction);
     let hit_points = if scaled > 1 { scaled } else { 1 };
     h.set_hit_points(new, hit_points);
@@ -822,8 +857,10 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     if replace_children && first_part {
         h.replace_children(unit, new);
     }
-    let new_player = h.placement(new).player;
-    if h.placement(old).player == new_player {
+    if let Some(new_player) = h.read_site(|r| {
+        let player = r.placement(new).player;
+        (r.placement(old).player == player).then_some(player)
+    }) {
         for slot in 0..crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS {
             h.update_group(slot, (new_player, old), Some(new));
         }
@@ -831,8 +868,7 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     h.remove(unit, Removal::Replaced);
     h.drop_unsuited_goals(new);
     damage_effect(h, unit, new, old, fraction);
-    let new_class = h.unit_class(new);
-    let site = h.placement(new);
+    let (new_class, site) = h.read_site(|r| (r.unit_class(new), r.placement(new)));
     if new_class.kind == UNIT_TYPE_WALL_SPACE && !site.foundation && h.tech_available(site.player, TECH_WALL_SPACE) {
         space_energy_wall(h, new, false);
     } else if new_class.category == CATEGORY_GATE
@@ -867,9 +903,14 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     pay: impl FnOnce(&mut H, u64, u64),
     place_pending: impl FnOnce(&mut H, u64),
 ) -> u64 {
-    let class = h.class_at(unit_type).handle;
-    let unit =
-        h.create(Creation { class, tile: [x as i32, y as i32], player: h.player_id(player) as i32, foundation: true });
+    let request = h.read_site(|r| Creation {
+        class: r.class_at(unit_type).handle,
+        tile: [x as i32, y as i32],
+        player: r.player_id(player) as i32,
+        foundation: true,
+    });
+    let class = request.class;
+    let unit = h.create(request);
     h.set_hit_points(unit, 1);
     if h.visibility(unit, player) == 1 {
         h.add_unseen(unit);
@@ -878,21 +919,21 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
         // `dynamic_cast<EEComplexUnit*>`: the created unit itself (a complex unit, at the same address)
         let mut link = unit;
         loop {
-            link = h.placement(link).next;
+            link = h.read_site(|r| r.placement(link)).next;
             if link == 0 {
                 break;
             }
             h.set_hit_points(link, 1);
         }
     }
-    let unit_class = h.unit_class(unit);
+    let unit_class = h.read_site(|r| r.unit_class(unit));
     let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
         pay(h, player, class);
         h.pay_placed_site(unit);
     }
     place_pending(h, player);
-    let unit_class = h.unit_class(unit);
+    let unit_class = h.read_site(|r| r.unit_class(unit));
     let t = unit_class.kind;
     if t == UNIT_TYPE_GRANARY_IMPROVED || t == UNIT_TYPE_GRANARY {
         h.replant(unit);
@@ -918,11 +959,11 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(h: &mut H, player: u64, cla
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
 pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, target: u64, unit: u64) {
-    let health = h.health(target);
+    let health = h.read_site(|r| r.health(target));
     let complete = health.built && health.current == health.maximum;
     h.assign_farm(unit, target, complete);
     h.start_action(unit, if complete { ACTION_MOVE_TO_RESOURCE } else { ACTION_MOVE_TO_REPAIR_SITE });
-    let class = h.unit_class(unit);
+    let class = h.read_site(|r| r.unit_class(unit));
     h.action_changed(class.handle, unit);
 }
 
@@ -934,7 +975,7 @@ pub fn retarget_attack<H: UbHost + ?Sized>(h: &mut H, unit: u64, goal: u64, targ
     }
     h.reset_path(unit);
     h.start_action(unit, ACTION_CHECK_RANGE);
-    let class = h.unit_class(unit);
+    let class = h.read_site(|r| r.unit_class(unit));
     h.action_changed(class.handle, unit);
 }
 
@@ -949,13 +990,13 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
         }
         TargetSite::Linked(next) => next,
     };
-    while h.placement(link).next != 0 {
+    while h.read_site(|r| r.placement(link)).next != 0 {
         if h.can_target_part(unit, link) {
             let goal = h.attack_goal(unit);
             retarget_attack(h, unit, goal, link);
             return;
         }
-        link = h.placement(link).next;
+        link = h.read_site(|r| r.placement(link)).next;
     }
     h.search_near_old(unit, target, TargetSite::Linked(link));
 }
@@ -1428,7 +1469,7 @@ pub mod game {
                 let mut child = Game::for_owner(owner);
                 move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
-                        let id = i64::from(h.player_id(player));
+                        let id = i64::from(h.read_site(|r| r.player_id(player)));
                         cargo = convert_unit(h, cargo, id, true);
                     }
                     board(owner, unit, cargo, conversion);
@@ -1456,7 +1497,7 @@ pub mod game {
         }
         fn replace_children(&mut self, unit: u64, new: u64) {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
-            let class = self.unit_class(unit);
+            let class = self.read_site(|r| r.unit_class(unit));
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
                 let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(self.owner, gate, new, |request| {
@@ -1504,6 +1545,11 @@ pub mod game {
     }
 
     impl UbHost for Game<'_> {
+        type Site = crate::World;
+        fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R) -> R {
+            self.inspect_world(read)
+        }
+
         fn utility_input(&self, unit: u64) -> UtilityInput {
             self.inspect_world(|w| UtilityInput {
                 session: crate::units::uu_note::Session::from_world(w),
@@ -1522,16 +1568,13 @@ pub mod game {
                 }
             })
         }
-        fn health(&self, unit: u64) -> Health {
-            self.inspect_world(|w| Health::read(w, unit))
-        }
 
         fn set_hit_points(&mut self, unit: u64, value: i32) {
             crate::units::eu_body::game::set_hit_points_in(self.owner, unit, value.into())
         }
 
         fn deselect(&mut self, unit: u64) {
-            let source = self.placement(unit);
+            let source = self.read_site(|r| r.placement(unit));
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
                 source.player,
@@ -1603,7 +1646,8 @@ pub mod game {
             if series == 0 {
                 return None;
             }
-            crate::units::player_stats::series(self.placement(unit).player, series).lower(self.owner, 1);
+            crate::units::player_stats::series(self.read_site(|r| r.placement(unit)).player, series)
+                .lower(self.owner, 1);
             Some(series)
         }
 
@@ -1642,7 +1686,7 @@ pub mod game {
             let goal = if gather {
                 goal_calls::gather_in(self.owner, false, farm, 0)
             } else {
-                goal_calls::build_in(self.owner, false, self.placement(farm).player, farm)
+                goal_calls::build_in(self.owner, false, self.read_site(|r| r.placement(farm)).player, farm)
             };
             goals::unit_set_goal_in(self.owner, worker, goals::QueueEntry { index: 0, goal }, false);
         }
@@ -1701,7 +1745,7 @@ pub mod game {
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
             use crate::units::{cu_body, cu_small, uck_dispatch};
-            let class = self.unit_class(part).handle;
+            let class = self.read_site(|r| r.unit_class(part)).handle;
             let mut game = cu_body::game::Game::for_owner(self.owner);
             !uck_dispatch::game::part_left_out(self.owner, class, part)
                 && !cu_small::is_target_ignored(&mut game, unit, part, false)
@@ -1715,12 +1759,6 @@ pub mod game {
             })
             .flatten()
             .unwrap_or(0)
-        }
-        fn placement(&self, unit: u64) -> Placement {
-            self.inspect_world(|w| Placement::read(w, unit))
-        }
-        fn player_id(&self, player: u64) -> u32 {
-            self.inspect_world(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
@@ -1831,21 +1869,8 @@ pub mod game {
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
             crate::units::host_fwd::emit_unit_effect(self.owner, unit, effect.raw() as u64, false);
         }
-        fn unit_class(&self, unit: u64) -> ClassSummary {
-            self.inspect_world(|w| {
-                crate::units::rec::unit_in(w, unit)
-                    .and_then(|u| w.class(u.unit.mUnitClass?))
-                    .map(ClassSummary::read)
-                    .unwrap_or_default()
-            })
-        }
         fn class(&self, handle: u64) -> ClassSummary {
             self.inspect_world(|w| ClassSummary::in_world(w, handle))
-        }
-        fn class_at(&self, unit_type: i64) -> ClassSummary {
-            self.inspect_world(|w| {
-                ClassSummary::slot(unit_type).map(|slot| ClassSummary::in_world(w, slot)).unwrap_or_default()
-            })
         }
         fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
             self.query_unit(crate::units::player_units::UnitQuery::Next { player, previous }, |w, unit| {
