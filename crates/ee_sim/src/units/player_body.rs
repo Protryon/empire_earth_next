@@ -1364,10 +1364,10 @@ pub mod game {
                     assets.graphic_effects.get(id as u32) as u64
                 }
                 fn media_load(&mut self, assets: &Self::MediaOwner, media: u64) {
-                    assets.object_media(media as usize, true);
+                    assets.object_media(self.world_owner(), media as usize, true);
                 }
                 fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64) {
-                    assets.object_media(media as usize, false);
+                    assets.object_media(self.world_owner(), media as usize, false);
                 }
                 fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
                     player_units::repair_pointers(self.world_owner(),player, version);

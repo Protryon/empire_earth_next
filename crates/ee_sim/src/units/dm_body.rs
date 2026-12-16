@@ -574,7 +574,7 @@ pub mod game {
             if let Some(model) = model {
                 crate::units::dop_more::release_model_in(self.owner, image, model, |model| {
                     #[cfg(not(test))]
-                    assets.object_media(model.raw(), false);
+                    assets.object_media(self.owner, model.raw(), false);
                     #[cfg(test)]
                     let _ = (&assets, model);
                 });
@@ -585,7 +585,7 @@ pub mod game {
                 crate::units::dm_dop::release_references(self, image, |_| ());
                 if let Some(model) = RetireImage::Unlink.commit_in(self.owner, image) {
                     #[cfg(not(test))]
-                    assets.object_media(model.raw(), false);
+                    assets.object_media(self.owner, model.raw(), false);
                     #[cfg(test)]
                     let _ = (&assets, model);
                     RetireImage::AfterUnload.commit_in(self.owner, image);
@@ -633,7 +633,7 @@ pub mod game {
             });
             if let Some((assets, model)) = media {
                 #[cfg(not(test))]
-                assets.object_media(model as usize, load);
+                assets.object_media(self.owner, model as usize, load);
                 #[cfg(test)]
                 let _ = (assets, model, load);
             }

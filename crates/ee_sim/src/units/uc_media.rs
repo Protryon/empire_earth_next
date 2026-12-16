@@ -56,8 +56,8 @@ pub(super) fn class_media(owner: &dyn crate::world::game_hooks::GameWorld, sourc
     let Some((shared, links)) = owner.inspect(|w| source.read(w, 0)) else { return };
     assets(&links, load, |asset, load| {
         match asset {
-            Asset::Sound(sound) => shared.sounds.load_media(sound.raw(), load),
-            Asset::Model(model) => shared.object_media(model.raw(), load),
+            Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
+            Asset::Model(model) => shared.object_media(owner, model.raw(), load),
             Asset::Button(button) => button.load_media(&shared.data(), load),
         };
     })
@@ -177,7 +177,7 @@ impl ClassMedia {
                 let fx = shared
                     .graphic_effects
                     .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-                shared.graphic_effects.load(&shared.graphics, fx, load, false);
+                shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
                 if let Some(Self::Base(base)) = owner.inspect(|w| ClassAssets::AfterPriest { class }.read(w, player)) {
                     base_media(owner, shared, base, player, load);
                 }
@@ -245,10 +245,10 @@ fn calamity_media(
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    shared.graphic_effects.load(&shared.graphics, effect as usize, load, false);
+                    shared.graphic_effects.load(owner, &shared.graphics, effect as usize, load, false);
                 }
                 ClassAsset::Sound(sound) => {
-                    shared.object_media(sound as usize, load);
+                    shared.object_media(owner, sound as usize, load);
                 }
                 ClassAsset::Unit(index) => player_class_media(
                     owner,
@@ -318,7 +318,7 @@ fn base_media(
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let graphic = |id| {
         let fx = shared.graphic_effects.get(id);
-        shared.graphic_effects.load(&shared.graphics, fx, load, false);
+        shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
     };
     dependencies(
         base.unit_type,
@@ -336,7 +336,7 @@ fn base_media(
                 if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
             ),
             Dependency::Graphic(id) => graphic(id),
-            Dependency::Effect(effect) => shared.graphic_effects.load(&shared.graphics, effect, load, false),
+            Dependency::Effect(effect) => shared.graphic_effects.load(owner, &shared.graphics, effect, load, false),
         },
     );
 }
