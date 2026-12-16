@@ -106,18 +106,14 @@ impl PlayerFile<'_> {
                 .player_by_handle_mut(self.player)
                 .and_then(|p| p.lists.as_deref_mut())
                 .expect("live player for mLists");
-            lists.off_map_file(
-                OffMapFile::Load(index),
-                SaveCtx(self.file.file).as_ptr(),
-                &mut EeUnitsPlayerSaveIo::default(),
-            )
+            lists.off_map.get_mut(index as usize).map_or(OK, |r| off_map_load(r, &mut SaveCtx(self.file.file)))
         })
     }
     fn save_off_map(&self, index: u32) -> i32 {
         let record = self
             .owner
             .inspect(|w| w.player_by_handle(self.player)?.lists.as_ref()?.off_map.get(index as usize).copied());
-        record.map_or(OK, |r| off_map_save_one(&r, SaveCtx(self.file.file).as_ptr()))
+        record.map_or(OK, |r| off_map_save_one(self.owner, &r, &mut SaveCtx(self.file.file)))
     }
     fn unit_file(&self, unit: u64, reading: bool) -> i32 {
         let kind = self.owner.inspect(|w| w.units().get_by_handle(unit).expect("unit file").rts.mObjectKind.mValue);
@@ -255,14 +251,14 @@ impl PlayerArchive for PlayerFile<'_> {
         });
     }
     fn clear_patrols(&mut self) {
-        player_op(self.player, PlayerList::Patrols, ListOp::Clear(false));
+        player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
         let (g, result) = patrol_group::game_load(self.file.major, self.file.minor, self.file.file as u64);
         finish_patrol(
             result,
             || {
-                player_op(self.player, PlayerList::Patrols, ListOp::Add(g));
+                player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Add(g));
             },
             || patrol_group::game_dereference(g),
         )
@@ -307,8 +303,8 @@ impl PlayerArchive for PlayerFile<'_> {
         });
     }
     fn clear_wonders(&mut self) {
-        player_op(self.player, PlayerList::Wonders, ListOp::Clear(true));
-        player_op(self.player, PlayerList::Wonders, ListOp::Clear(false));
+        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(true));
+        player_op_in(self.owner, self.player, PlayerList::Wonders, ListOp::Clear(false));
     }
     fn resize_herds(&mut self, value: u32) {
         self.owner.update(|w| {

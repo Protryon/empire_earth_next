@@ -638,7 +638,7 @@ pub(super) fn deposit_resource(container: u64, carrier: u64, amount: i32, carrie
     }
 }
 
-impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
+impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(unit, ModelChange::Scaled);
     }

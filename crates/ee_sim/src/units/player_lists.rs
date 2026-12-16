@@ -18,9 +18,7 @@
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
 use crate::units::player_objects::RtsUnitHandle;
-use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveCtx};
 use crate::units::save_prim::SaveIo;
-use std::ffi::c_void;
 
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `mReason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -349,62 +347,28 @@ pub fn off_map_save(r: &EeUnitsOffMapInfo, h: &mut dyn UnitLookup, f: &mut dyn S
     result
 }
 
+#[cfg(not(test))]
 struct OwnedGame<'a>(&'a dyn crate::world::game_hooks::GameWorld);
 
+#[cfg(not(test))]
 impl ListReferences for OwnedGame<'_> {
     fn change(&mut self, change: RefChange) {
-        #[cfg(not(test))]
         match change {
             RefChange::Retain(ListReference::Unit(unit)) => super::cu_fwd_view::add_unit_ref_in(self.0, unit),
             RefChange::Release(ListReference::Unit(unit)) => super::cu_fwd_view::release_unit_ref_in(self.0, unit),
             RefChange::Retain(ListReference::Patrol(group)) => super::patrol_group::reference(group),
             RefChange::Release(ListReference::Patrol(group)) => super::patrol_group::game_dereference(group),
         }
-        #[cfg(test)]
-        {
-            let _ = (self.0, change);
-        }
     }
 }
 
+#[cfg(not(test))]
 impl UnitLookup for OwnedGame<'_> {
     fn unit_id(&mut self, unit: u64) -> u32 {
-        #[cfg(not(test))]
-        {
-            self.0.inspect(|w| super::rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID))
-        }
-        #[cfg(test)]
-        {
-            let _ = unit;
-            0
-        }
+        self.0.inspect(|w| super::rec::unit_in(w, unit).map_or(0, |u| u.rts.mUnitID))
     }
     fn unit_by_id(&mut self, id: u32) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.0.inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).resolve(w)).unwrap_or_default()
-        }
-        #[cfg(test)]
-        {
-            let _ = id;
-            0
-        }
-    }
-}
-
-struct Game;
-impl ListReferences for Game {
-    fn change(&mut self, change: RefChange) {
-        OwnedGame(&crate::astar::world_view::RegisteredWorld).change(change);
-    }
-}
-
-impl UnitLookup for Game {
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        OwnedGame(&crate::astar::world_view::RegisteredWorld).unit_id(unit)
-    }
-    fn unit_by_id(&mut self, id: u32) -> u64 {
-        OwnedGame(&crate::astar::world_view::RegisteredWorld).unit_by_id(id)
+        self.0.inspect(|w| super::uu_cases::world_unit_in(w, id))
     }
 }
 
@@ -662,12 +626,6 @@ pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
     flush_in(owner, host);
 }
 
-/// Runs an off-map operation on player `p`'s lists, deferring reference/dereference calls outside the `World` borrow.
-#[cfg(not(test))]
-pub fn player_off_map(p: u64, op: OffMapOp) {
-    player_off_map_in(&crate::astar::world_view::RegisteredWorld, p, op);
-}
-
 /// Register a construction site only once, even if multiple builders start on it.
 /// Apply the holder change after releasing the player's list.
 #[cfg(not(test))]
@@ -722,12 +680,6 @@ pub fn unit_id_in(world: &crate::World, unit: u64) -> u64 {
     u64::from(super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID))
 }
 
-/// The unit ID written by the player archive.
-#[cfg(not(test))]
-pub fn unit_id(unit: u64) -> u64 {
-    u64::from(Game.unit_id(unit))
-}
-
 /// One [`ListOp`] on a lone list `v` (kind `list`; the references' calls dropped): the test hosts'.
 #[cfg(test)]
 pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
@@ -775,57 +727,15 @@ pub enum OffMapOp {
     Repair,
 }
 
-/// The player's save and load of the off-map records.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OffMapFile {
-    /// the count (into `io.i`)
-    Count,
-    /// record `index`'s Save
-    Save(u32),
-    /// the load's records made (`io.i` of them, empty)
-    Resize,
-    /// record `index`'s Load
-    Load(u32),
-}
-
-impl EeUnitsPlayerLists {
-    /// One off-map operation with the game's host (`unit` a live unit for add and remove; the world loaded for
-    /// the repair). The host's calls never reach the lists.
-    pub fn off_map(&mut self, op: OffMapOp) {
-        let mut host = Game;
-        match op {
-            OffMapOp::Add { unit, x, y, time } => self.off_map_add(&mut host, unit, x, y, time),
-            OffMapOp::Remove { unit } => self.off_map_remove(&mut host, unit),
-            OffMapOp::Clear => self.off_map_clear(&mut host),
-            OffMapOp::Repair => self.off_map_repair(&mut host),
-        }
-    }
-
-    /// Read or write the selected off-map record using the active save file.
-    pub fn off_map_file(&mut self, op: OffMapFile, ctx: *mut c_void, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        let mut file = SaveCtx::from_ptr(ctx);
-        match op {
-            OffMapFile::Count => {
-                io.i = self.off_map.len() as i64;
-                0
-            }
-            OffMapFile::Save(index) => {
-                self.off_map.get(index as usize).map_or(0, |r| off_map_save(r, &mut Game, &mut file))
-            }
-            OffMapFile::Resize => {
-                self.off_map.clear();
-                self.off_map.resize_with(io.i.max(0) as usize, Default::default);
-                0
-            }
-            OffMapFile::Load(index) => self.off_map.get_mut(index as usize).map_or(0, |r| off_map_load(r, &mut file)),
-        }
-    }
-}
-
-/// Saves a single copied [`EeUnitsOffMapInfo`] record outside any `World` borrow.
-pub fn off_map_save_one(r: &EeUnitsOffMapInfo, ctx: *mut c_void) -> i32 {
-    let mut file = SaveCtx::from_ptr(ctx);
-    off_map_save(r, &mut Game, &mut file)
+/// Resolve the copied off-map entry in the archive's own session. No World
+/// borrow survives into the file callbacks.
+#[cfg(not(test))]
+pub(super) fn off_map_save_one(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    r: &EeUnitsOffMapInfo,
+    file: &mut dyn SaveIo,
+) -> i32 {
+    off_map_save(r, &mut OwnedGame(owner), file)
 }
 
 #[cfg(test)]

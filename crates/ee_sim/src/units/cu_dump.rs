@@ -108,11 +108,6 @@ impl UnitDump {
             generated: record.complex.mAreaEffects.items().to_vec(),
         })
     }
-    /// Call after releasing the world borrow that produced this snapshot.
-    pub fn render(self, format_goal: impl Fn(usize) -> String) -> String {
-        self.render_in(&crate::astar::world_view::RegisteredWorld, format_goal)
-    }
-
     /// Call after releasing the world borrow that produced this snapshot, resolving live queues in `owner`.
     pub fn render_in(
         self,
@@ -307,8 +302,18 @@ mod tests {
 
     #[test]
     fn the_dump_reloads_goals_after_reentrant_callbacks_and_writes_them_twice() {
-        use crate::world::game_hooks::with_world_mut;
-        let (id, unit, group, a, b, areas) = with_world_mut(|w| {
+        use crate::world::game_hooks::GameWorld;
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("non-reentrant World read"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("non-reentrant World write"));
+            }
+        }
+        let owner: &dyn GameWorld = &Owner(std::sync::Mutex::new(crate::World::new()));
+        let (id, unit, a, b, areas) = owner.update(|w| {
             let a = w.goals_mut().alloc(1, true, 0);
             let b = w.goals_mut().alloc(1, true, 0);
             w.goals_mut().set_kind_state(
@@ -318,7 +323,6 @@ mod tests {
                     ..Default::default()
                 }),
             );
-            let group = w.groups_mut().alloc(Default::default());
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.push_owned_goal_queue(Box::new(goals::EeUnitsGoalQueue {
@@ -326,7 +330,7 @@ mod tests {
                 ..Default::default()
             }));
             let (id, unit) = w.units_mut().insert(u, false);
-            (id, unit, group, a, b, w.shared.areas.clone())
+            (id, unit, a, b, w.shared.areas.clone())
         });
         let report = UnitDump {
             id,
@@ -340,10 +344,12 @@ mod tests {
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
-        let text = report.render(|goal| {
+        let text = report.render_in(owner, |goal| {
             calls.borrow_mut().push(goal as u64);
             if calls.borrow().len() == 1 {
-                goals::fixture_queue(unit, 0, |q| q.goals[0] = b.to_raw());
+                owner.update(|w| {
+                    w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals[0] = b.to_raw()
+                });
             }
             "detail\n".to_owned()
         });
@@ -356,12 +362,6 @@ mod tests {
         assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
         assert!(!text.contains("Unit Area Effects Generated"));
-        with_world_mut(|w| {
-            w.units_mut().remove(id);
-            w.groups_mut().remove(group);
-            w.goals_mut().remove(a);
-            w.goals_mut().remove(b);
-        });
     }
 
     #[test]

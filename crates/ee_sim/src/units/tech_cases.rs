@@ -281,7 +281,7 @@ pub(crate) fn unload_research_media_in(owner: &dyn crate::world::game_hooks::Gam
 }
 
 #[cfg(not(test))]
-impl ResearchHost for crate::units::cu_body::game::Game {
+impl ResearchHost for crate::units::cu_body::game::Game<'_> {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
         crate::tech::nodes::PlayerTechnology(technology as i32)
             .query(Roster::OwnerOf(unit))

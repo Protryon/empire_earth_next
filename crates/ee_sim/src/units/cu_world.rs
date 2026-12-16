@@ -442,7 +442,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
 /// `SetGrowth(scale)`: the growth scale, scaling the model and the collision radius (at least 0.05).
 #[cfg(not(test))]
 pub fn set_growth<H: CuHost + ?Sized>(h: &mut H, unit: u64, scale: f32) {
-    super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.grow(scale));
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.grow(scale));
 }
 
 impl super::step::UnitStep<'_> {
@@ -513,7 +513,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut slots = 0..4;
     #[cfg(not(test))]
     while let Some(template) =
-        super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
+        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
     {
         h.install_area_effect(unit, template);
     }
@@ -643,7 +643,7 @@ pub(crate) fn immunity_effect(unit: u64) -> Option<(crate::world::effects::Provi
 pub fn pop_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
     loop {
         #[cfg(not(test))]
-        let next = super::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.pop_target());
+        let next = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.pop_target());
         #[cfg(test)]
         let next = (h.read_record(unit, Query::TargetCount) > 0).then(|| {
             let target = h.read_record(unit, Query::BuildTarget(0)) as u64;
@@ -757,12 +757,7 @@ impl HeldRelease {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run(self, unit: u64, reset: bool) {
-        self.run_in(&crate::astar::world_view::RegisteredWorld, unit, reset);
-    }
-
-    #[cfg(not(test))]
-    fn run_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
+    pub(super) fn run_in(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, reset: bool) {
         use super::{cu_fwd_view::release_unit_ref_in, step::UnitStep};
         loop {
             if self.reciprocal.is_some() {
@@ -785,7 +780,7 @@ impl HeldRelease {
 /// `ReleaseHeldUnits()`: every held unit released, those this unit holds detached.
 #[cfg(not(test))]
 pub fn release_held_units<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let owner = h.world_owner().unwrap_or(&crate::astar::world_view::RegisteredWorld);
+    let owner = h.world_owner();
     let first = super::step::UnitStep::for_owner(owner, unit, |step| {
         HeldRelease::next(step.world, step.key?, usize::MAX, false)
     });
@@ -891,7 +886,7 @@ impl crate::units::step::UnitStep<'_> {
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    let drain = crate::units::step::UnitStep::for_optional_owner(h.world_owner(), unit, |step| step.detach_contacts());
+    let drain = crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |step| step.detach_contacts());
     #[cfg(test)]
     let drain = ContactDrain::begin(h.take_contacts(unit), |peer| {
         unit != 0 && h.write_record(peer, Change::Field(Field::RemoveContact(unit)))
