@@ -900,7 +900,7 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
     use ScenarioRead::*;
     match op {
         ClassTileSize(_) if scene.view.is_none() => Some(0),
-        ObjectExists(_) | ObjectSelectedByCheck(_) | UnitClassType(_) | UnitPlayer(_) if scene.view.is_none() => None,
+        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() => None,
         ClassCount
         | ClassExists(_)
         | ClassSelectable(_)
@@ -915,8 +915,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | UnitSetHas(..)
         | ObjectExists(_)
         | ObjectSelectedByCheck(_)
-        | UnitClassType(_)
-        | UnitPlayer(_)
         | UnitSelectedBy(..)
         | UnitSeenBy(..)
         | MapTileDry(..)
@@ -949,8 +947,9 @@ impl ScenarioRecords<'_> {
             MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
                 self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
             )),
-            ObjectExists(_) | ObjectSelectedByCheck(_) | UnitClassType(_) | UnitPlayer(_) => {
-                read_records(self, self.view?, op)
+            ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
+            ObjectSelectedByCheck(index) => {
+                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
             }
             _ => return self.catalog().query(op),
         })
@@ -1033,21 +1032,26 @@ impl ScenarioRecords<'_> {
     }
 }
 
-fn read_records(records: &ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
-    let world = records.world;
-    let id = match op {
-        ScenarioRead::ObjectExists(a) => return i64::from(records.lists().object(a as u32 as usize).is_some()),
-        ScenarioRead::ObjectSelectedByCheck(a) => {
-            return records.lists().object(a as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
-        }
-        ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) => a as u32,
-        _ => unreachable!("not an arena read"),
-    };
-    let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
-    let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
-    match op {
-        ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
-        _ => u.class_in(world).map_or(0, |class| class.unit_type() as i64),
+impl ScenarioRecords<'_> {
+    fn retained_unit(&self, id: u32) -> Option<UnitView<'_>> {
+        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view?, id);
+        UnitView::from_world_handle(self.world, handle)
+    }
+
+    /// Existence and hit points come from the installed bucket. The class
+    /// and owner follow the scenario publication, including its zero defaults.
+    pub(super) fn copy_source(&self, id: u32) -> Option<super::create::Source> {
+        let saved = UnitView::from_world_handle(self.world, self.saved(id).handle)?;
+        let retained = self.retained_unit(id);
+        Some(super::create::Source {
+            player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
+            class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
+            alive: saved.hit_points() as i32 > 0,
+        })
+    }
+
+    pub(super) fn copy_player(&self, slot: i32) -> bool {
+        slot >= 0 && self.view.and_then(|w| w.player(slot as usize)).is_some()
     }
 }
 

@@ -238,8 +238,13 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::EvaluateObject(1, 0)), None);
     let rd = |op| read_from(fixture_scene(world), op);
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
+    let class = |id| {
+        fixture_scene(world).records(|records| {
+            records.retained_unit(id).and_then(|unit| unit.class_in(records.world)).map_or(0, |class| class.unit_type())
+        })
+    };
+    assert_eq!(class(u32::MAX), 0);
+    assert_eq!(class(SOLDIER as u32 + 128), 0);
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
@@ -269,7 +274,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     });
     assert_eq!(read_world(|world| line_of_sight(world, 0)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier as u64)), (1, 1));
-    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
+    assert_eq!(class(SOLDIER as u32), 0x2e7);
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
         assert_eq!(placement_source(arena, w, SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));

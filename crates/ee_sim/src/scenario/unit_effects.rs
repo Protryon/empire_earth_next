@@ -731,4 +731,18 @@ fn names_graphics_and_casts_resolve_only_current_members() {
     assert_eq!(rename(RenameTarget::Members(0)), RenameResult::EmptySelection);
     rename(RenameTarget::Class { slot: 1, class: 0 });
     assert_eq!(name(), b"Scout class");
+
+    use super::create::{Creation, Step};
+    owner.update(|world| {
+        world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap().mFields.mIsSelectOnMap = false;
+    });
+    let (target, step) = scene.records(|records| Creation::new(effect).advance(&records)).unwrap();
+    assert_eq!(target, object);
+    match step {
+        Step::Create { index, fields } => {
+            assert_eq!(index, 0);
+            assert!(!fields.mIsSelectOnMap);
+        }
+        Step::Copy(copy) => panic!("unexpected copy {copy:?}"),
+    }
 }

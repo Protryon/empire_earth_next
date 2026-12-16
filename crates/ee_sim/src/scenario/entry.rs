@@ -547,20 +547,22 @@ pub mod game {
     /// become the object's units when it made any.
     pub(crate) fn ee_scenario_en_effect_create_units<G: ScenarioGame>(scene: v::ScenarioContext<'_>, e: *mut c_void) {
         with_run::<G>(e, scene, |h| {
-            let Some((index, object, fields)) = scene.records(|records| {
-                let lists = records.current_lists();
-                let index = lists.by_id(elem_id(e)).and_then(|e| e.as_effect()).expect("live effect").mFields.mObject;
-                let object = *lists.list(lists::ScenarioElementKind::Objects).get(index as usize)?;
-                let fields = lists.object_by_id(object).expect("live object").mFields;
-                Some((index, object, fields))
-            }) else {
-                return;
-            };
-            h.ctx.host_mut().object = elem_ptr(object);
-            if crate::scenario::create::create_units(h, index as i32, &fields) {
-                let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
-                if !created.is_empty() {
-                    edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+            use crate::scenario::create::{create_new, Creation, Step};
+            let mut creation = Creation::new(elem_id(e));
+            while let Some((object, step)) = scene.records(|records| creation.advance(&records)) {
+                h.ctx.host_mut().object = elem_ptr(object);
+                match step {
+                    Step::Create { index, fields } => {
+                        create_new(h, index, &fields);
+                        let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
+                        if !created.is_empty() {
+                            edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+                        }
+                        break;
+                    }
+                    Step::Copy(unit) => {
+                        crate::scenario::placement_effects::create_unit(h, unit.player, unit.class, Some(unit.index))
+                    }
                 }
             }
         });
