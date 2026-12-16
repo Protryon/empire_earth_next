@@ -104,7 +104,7 @@ impl ChangePhase {
             Self::GarrisonAdded(capacity) => {
                 let complex = complex_handle_in(world, part);
                 let unit = world.units().get_by_handle(complex)?;
-                (unit.complex.mGarrisonCount as i32 == capacity).then_some(FollowUp::QueueLoad(complex))
+                (unit.complex.mGarrisonCount == capacity).then_some(FollowUp::QueueLoad(complex))
             }
             Self::LoadQueued => Some(FollowUp::WaitForCost(complex_handle_in(world, part))),
             Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, part))),
