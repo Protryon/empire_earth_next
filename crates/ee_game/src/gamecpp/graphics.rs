@@ -191,7 +191,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     let t = super::time_of_day();
     let now = [t.mMonth, t.mDay, t.mYear, t.mHour, t.mMinute, t.mSecond];
     let post_game = capture.post_game;
-    let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || post_game;
+    let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
     loop {
@@ -210,7 +210,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
     super::render_to::ee_gamecpp_gfx_render_to(owner, g, &mut capture, session);
     #[cfg(not(test))]
     {
-        let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;
+        let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
         crate::rts::ge_direct::save_capture(&mut capture, &mut ee_base::fs::CppFile(file.0 as *mut _), jpg);
     }
     capture.complete(id);

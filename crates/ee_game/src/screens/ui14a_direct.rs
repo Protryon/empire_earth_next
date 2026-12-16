@@ -681,7 +681,7 @@ pub(crate) fn sh_post_select_tab(tab: u8, page: i32) {
 }
 /// `ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, a, b)`.
 fn resize_game(a: bool, b: bool) {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     uic::ee_screens_ui_resize_game_screen(s.mGameWindowWidth as u32, s.mGameWindowHeight as u32, a, b)
 }
 pub(crate) fn uim_resize_game(_ui: usize) {
@@ -695,7 +695,7 @@ pub(crate) fn uim_resize_menu(_ui: usize) {
 }
 /// `ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), a, b)`.
 pub(crate) fn ug_resize_menu(_ui: usize, a: bool, b: bool) {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     let width = crate::gamecpp::posix_main::ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight);
     uic::ee_screens_ui_resize_game_screen(width as u32, menu_height(), a, b)
 }

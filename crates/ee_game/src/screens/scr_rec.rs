@@ -205,15 +205,15 @@ fn camera_mode() -> i32 {
 }
 
 pub(crate) fn gv_settings_zoom() -> bool {
-    global_objects::with_pref(|s| s.mZoomEnabled)
+    global_objects::with_settings(|s| s.mZoomEnabled)
 }
 /// `mZoomStyle = gWorld.mCameraControl.mMode`.
 pub(crate) fn sc_mg_zoom_style() {
     let mode = camera_mode();
-    global_objects::with_pref(|s| s.mZoomStyle = mode);
+    global_objects::with_settings_mut(|s| s.mZoomStyle = mode);
 }
 pub(crate) fn sc_pgs_set_page(page: i32) {
-    global_objects::with_pref(|s| s.mLastOpenPostGameStatsPage = page);
+    global_objects::with_settings_mut(|s| s.mLastOpenPostGameStatsPage = page);
 }
 /// `(int32_t)gWorld.mCameraControl.mMode`.
 pub(crate) fn gv_camera_mode() -> i32 {

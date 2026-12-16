@@ -339,7 +339,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
     let owner = crate::sim_world::cell();
     let (id, recording) =
         create_session(owner, comms, Role::Server(Box::new(server_record()), LoadingReplies::default()));
-    let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
+    let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
         (
             p.mMaxPTsPerSecond as u32,
             p.mMinPTsPerSecond as u32,
@@ -700,7 +700,7 @@ fn client_game_host(
         // a server migration in progress
         C::IsPlaybackRecordingSession => with_client_tail(client, |t| t.mIsMigrating) as isize,
         // the network adapter preference (gNetworkAdapter)
-        C::ConnectTimeout => super::global_objects::with_pref(|p| p.mNetworkAdapter as u32 as isize),
+        C::ConnectTimeout => super::global_objects::with_settings(|p| p.mNetworkAdapter as u32 as isize),
         // 0xff until the server accepts it
         C::ClientSlot => with_client_tail(client, |t| t.mUISlotNumber) as isize,
         // set once booted

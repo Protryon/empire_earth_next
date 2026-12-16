@@ -125,7 +125,7 @@ fn draw_model(m: EeGfxModel, tex: ee_render::gfx::raster::EeGfxTexture) {
 
 /// `gOrthographicView`.
 fn cu_ortho() -> bool {
-    crate::gamecpp::records::settings().mB5D6
+    crate::gamecpp::records::with_settings(|s| s.mB5D6)
 }
 pub(crate) fn cu_target_x() -> f32 {
     state(|s| s.target.x)

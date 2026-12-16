@@ -118,7 +118,7 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         [s.x, s.y]
     }
     fn side_scroll_speed() -> f32 {
-        gobj::with_pref(|p| p.mSideScrollSpeed)
+        gobj::with_settings(|p| p.mSideScrollSpeed)
     }
     fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
         camera_io::scenario_controls()

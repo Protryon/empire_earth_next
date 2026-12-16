@@ -193,7 +193,7 @@ impl Host for MusicHost {
         Some(crate::tech_tree::objects::current_epoch(tree) as i32)
     }
     fn music_volume(&self) -> f32 {
-        super::records::settings().mMusicVolume
+        super::records::with_settings(|s| s.mMusicVolume)
     }
     fn sleep(&mut self, ms: u32) {
         ee_base::plat_core::time::PlatSleep(ms);

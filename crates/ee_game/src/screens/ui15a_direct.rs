@@ -1608,7 +1608,7 @@ pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: usize) {
 
 /// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
 pub(crate) fn um_music() {
-    let s = r::settings();
+    let s = r::settings_snapshot();
     super::scr_direct::rc_ui_music_volume(if s.mMusicEnabled { s.mMusicVolume } else { 0.0 });
 }
 

@@ -226,7 +226,7 @@ fn screen() -> i64 {
 fn render_states(screen: i64, projection: bool) {
     use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
     let r = super::rast::rast_on(screen as u32);
-    let settings = super::records::settings();
+    let settings = super::records::settings_snapshot();
     r.set_fog(0);
     r.set_fog_color(&[0.0, 0.0, 0.0]);
     r.set_fog_type(0);
@@ -419,7 +419,12 @@ pub fn ee_gamecpp_startup_part1(
 pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::CameraTargets) {
     super::texture_manager::start();
     verify(super::texture_manager::current().is_some(), 1332);
-    ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
+    ee_gamecpp_startup_video_mode(
+        640,
+        480,
+        (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
+        true,
+    );
     super::app_direct_ops::window_resize(640, 480);
     // kPixelFormatZPrefer16
     let r = super::app_direct_ops::rast_activate_screen(false, PIXEL_FORMAT_Z_PREFER_16 as u32);
@@ -591,7 +596,7 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
     let r = if camera.free() {
         input
     } else {
-        let settings = super::records::settings();
+        let settings = super::records::settings_snapshot();
         scaled_game_view(
             input,
             settings.mGameWindowWidth as i64 as u32 as f32,
@@ -751,7 +756,7 @@ pub fn ee_gamecpp_startup_menu_screen(
     ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false);
     ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
     ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
-    r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
+    r.set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
 }
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
@@ -868,17 +873,17 @@ pub fn ee_gamecpp_startup_change_screen(
     ee_gamecpp_startup_video_mode(
         width,
         height,
-        (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32,
+        (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) as u32,
         true,
     );
     super::app_direct_ops::window_resize(width as u32, height as u32);
-    let format = if (crate::gamecpp::records::settings().mGameBitDepth as i64) == 16 { 12 } else { 13 };
+    let format = if (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) == 16 { 12 } else { 13 };
     let r = super::app_direct_ops::rast_activate_screen(full_screen, format as u32);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
         #[cfg(not(test))]
         {
-            let sid = super::global_objects::with_pref(|p| p.mScreenID as u32);
+            let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
             let surf = super::rast::rast_on(sid).secondary_surface();
             crate::rts::graphics::set_surface_direct(super::globals::get!(gGraphics) as usize, surf as usize);
         }
@@ -946,44 +951,45 @@ pub fn ee_gamecpp_startup_display() -> bool {
     }
     let r = super::rast::rast().activate();
     verify(r == KESE_OK, 3402);
-    let settings = crate::gamecpp::records::settings();
-    if super::rast::rast().screen_count() as i64 <= settings.mScreenID as i64 {
-        settings.mScreenID = 0; // gScreenIndex = 0
-    }
-    super::rast::rast().set_screen_id(settings.mScreenID as u32);
+    let screens = super::rast::rast().screen_count() as i64;
+    let screen_id = crate::gamecpp::records::with_settings_mut(|s| {
+        if screens <= s.mScreenID as i64 {
+            s.mScreenID = 0; // gScreenIndex = 0
+        }
+        s.mScreenID
+    });
+    super::rast::rast().set_screen_id(screen_id as u32);
     // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
     // where 16 is)
     const OTHER_DEPTH: i32 = if cfg!(feature = "test_profile") { 32 } else { 16 };
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
-    let s = crate::gamecpp::records::settings();
+    let s = crate::gamecpp::records::settings_snapshot();
     if !valid(s.mGameBitDepth)
         || (s.mGameBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Display, s.mScreenID as u32))
     {
-        s.mGameBitDepth = OTHER_DEPTH;
+        crate::gamecpp::records::with_settings_mut(|s| s.mGameBitDepth = OTHER_DEPTH);
     }
-    let s = crate::gamecpp::records::settings();
+    let s = crate::gamecpp::records::settings_snapshot();
     if !valid(s.mTextureBitDepth)
         || (s.mTextureBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Texture, s.mScreenID as u32))
     {
-        s.mTextureBitDepth = OTHER_DEPTH;
+        crate::gamecpp::records::with_settings_mut(|s| s.mTextureBitDepth = OTHER_DEPTH);
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels. An explicit windowed size override
     // (display.window_width / display.window_height > 0) pins both the game mode and the window's client area.
-    let pinned_window = super::global_objects::with_pref(|p| crate::app::settings::pinned_window_size(p));
+    let pinned_window = super::global_objects::with_settings(crate::app::settings::pinned_window_size);
     if let Some((pw, ph)) = pinned_window {
-        let s = super::records::settings();
-        s.mGameWindowWidth = pw;
-        s.mGameWindowHeight = ph;
+        super::records::with_settings_mut(|s| {
+            s.mGameWindowWidth = pw;
+            s.mGameWindowHeight = ph;
+        });
     } else {
         super::app_direct_ops::game_size_from_preferences();
     }
     let modes = super::app_direct_ops::screen_mode_count(screen() as u32);
-    let (w, hgt, bits) = (
-        (super::records::settings().mGameWindowWidth as i64) as u32,
-        (super::records::settings().mGameWindowHeight as i64) as u32,
-        (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32,
-    );
+    let (w, hgt, bits) =
+        super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight, (s.mGameBitDepth as i64) as u32));
     let mut index: u32 = 0;
     while index < modes {
         let mode = super::app_direct_ops::screen_mode(screen() as u32, Some(index));
@@ -993,16 +999,18 @@ pub fn ee_gamecpp_startup_display() -> bool {
         index += 1;
     }
     if modes <= index {
-        let s = super::records::settings(); // gGameWindowWidth = 800, gGameWindowHeight = 600
-        s.mGameWindowWidth = 800;
-        s.mGameWindowHeight = 600;
-        // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
-        s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
+        super::records::with_settings_mut(|s| {
+            // gGameWindowWidth = 800, gGameWindowHeight = 600
+            s.mGameWindowWidth = 800;
+            s.mGameWindowHeight = 600;
+            // TEST ONLY: the test profile's fallback is 32-bit (the renderer runs on wgpu: tools/build.py RUST_FEATURES)
+            s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
+        });
     }
     super::preferences::save_g_prefs();
     let desktop = super::app_direct_ops::screen_desktop_rect();
     let origin = [desktop.left, desktop.top];
-    let r = if !super::global_objects::with_pref(|p| p.mFullScreen) {
+    let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
         // windowed: either the pinned client size (display.window_width/height) or 80% of the display
         let (ww, wh) = if let Some((pw, ph)) = pinned_window {
             (pw, ph)
@@ -1049,7 +1057,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(conductor);
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, 8) as i64;
     verify(r == KESE_OK, 0x775);
-    if (crate::gamecpp::records::settings().mMusicEnabled as i64) != 0 {
+    if (crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64) != 0 {
         let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_state(c, 1) as i64;
         verify(r == KESE_OK || r == 2, 0x77a);
     } else {
@@ -1058,11 +1066,11 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     }
     ee_audio::sound::conductorobj::ee_sound_conductor_set_reverb(
         c,
-        ((crate::gamecpp::records::settings().mReverbEnabled as i64) != 0) as u32,
+        ((crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64) != 0) as u32,
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_volume(
         c,
-        super::global_objects::with_pref(|p| p.mMusicVolume),
+        super::global_objects::with_settings(|p| p.mMusicVolume),
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
@@ -1091,12 +1099,12 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     super::globals::set!(gSoundManager, sm as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
     let channels = ee_audio::sound::managerobj::ee_sound_manager_mixer_value(sm, 0) as f32
-        * crate::gamecpp::records::settings().mMaxNumberOfSounds;
+        * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
     let maximum = ee_base::math::um::lrintf(channels) as u32;
     ee_audio::sound::managerobj::ee_sound_manager_set_max_channels(sm, maximum.max(8));
     ee_audio::sound::managerobj::ee_sound_manager_set_master_volume(
         sm,
-        super::global_objects::with_pref(|p| p.mSoundVolume),
+        super::global_objects::with_settings(|p| p.mSoundVolume),
     );
     ee_audio::sound::managerobj::ee_sound_manager_set_category_priority(sm, 0x31, 0);
     ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
@@ -1118,7 +1126,7 @@ fn ee_gamecpp_startup_delete_sound_manager(voices: &crate::preload_media::Voices
 fn mouse_load_current_screen() -> i64 {
     #[cfg(not(test))]
     {
-        let sid = super::global_objects::with_pref(|p| p.mScreenID as u32);
+        let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
         let screen = crate::rts::ge_direct::rs(super::globals::get!(gRasterizer) as usize, sid).screen_object();
         super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse), screen) as i64
     }
@@ -1485,7 +1493,7 @@ pub fn ee_gamecpp_startup_game_objects(
     verify(r == KESE_OK, 0x4f2);
     super::app_direct_ops::mouse_set_window_bounds();
     super::mouse_set_position_xy(512.0, 384.0);
-    ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_pref(|p| p.mMouseSensitivity));
+    ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity));
     ee_render::gfx::input_views::set_mouse_pointer(0);
     crate::gamecpp::sim_calls::create_unit_classes(cell);
     // dbtechtree was compiled in startup_database and dbobjects in
@@ -1493,7 +1501,7 @@ pub fn ee_gamecpp_startup_game_objects(
     super::db_text::capture_ai_names(&session.ai);
     super::new_ui_manager(cell, session.shared.clone());
     verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
-    ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_pref(|p| {
+    ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));
     super::globals::set!(gArtificialIntelligence, Box::into_raw(Box::new(0u8)).cast());

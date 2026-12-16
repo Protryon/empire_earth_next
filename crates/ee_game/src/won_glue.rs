@@ -494,7 +494,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::ServerNew => {
             #[cfg(not(test))]
             {
-                let adapter = crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+                let adapter = crate::gamecpp::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
                 crate::gamecpp::session_objs::server_new(b"TestGame", adapter, 0, 0, false, false);
             }
             0
@@ -1032,7 +1032,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             0
         }
         Op::SetNetworkAdapter => {
-            crate::gamecpp::global_objects::with_pref(|p| p.mNetworkAdapter = a as i32);
+            crate::gamecpp::global_objects::with_settings_mut(|p| p.mNetworkAdapter = a as i32);
             0
         }
         Op::IsMultiplayerGame => lobby().mIsMultiplayer as isize,
@@ -1056,7 +1056,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             crate::frame::leave();
             0
         }
-        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
+        Op::MusicVolumeRestore => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         // the communications and the user interface (their pointers)
         Op::CommExists => have!(gCommunications) as isize,
         Op::CommClear => {
@@ -1121,7 +1121,7 @@ fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, nam
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
     let m = || get!(gSoundManager) as usize;
     match op {
-        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_pref(|p| p.mMusicVolume)),
+        S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {

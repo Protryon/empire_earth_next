@@ -91,7 +91,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         EE_SCREENS_SEFMX_CAMERA_MODE => crate::gamecpp::camera_io::set_mode(i[0] as i32),
         EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED => {
-            crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::settings().mZoomStyle)
+            crate::gamecpp::camera_io::set_mode(crate::gamecpp::records::with_settings(|s| s.mZoomStyle))
         }
         EE_SCREENS_SEFMX_CAMERA_CHANGED => crate::gamecpp::camera_io::set_changed(),
         EE_SCREENS_SEFMX_VIEW_LEFT

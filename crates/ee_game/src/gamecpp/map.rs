@@ -302,7 +302,7 @@ fn screen_line(at: Ge2DPoint) -> Ge3DLine {
     let yc = super::rast::game_viewport_ref().y_center;
     let point = Ge3DPoint::new((at.x - xc) * scale, -((at.y - yc) * scale), 0.0);
     let far_point = Ge3DPoint::new(point.x, point.y, 1.0);
-    let ortho = super::global_objects::with_pref(|p| p.mB5D6);
+    let ortho = super::global_objects::with_settings(|p| p.mB5D6);
     // SAFETY: live game viewport
     let vp = super::rast::game_viewport_ref();
     let (near, far) = if !ortho {
@@ -327,7 +327,7 @@ pub fn ee_gamecpp_map_tile_at(map: *mut c_void, at: *const Ge2DPoint, x: *mut i3
     let m = map as P;
     // SAFETY: `at`, `x`, and `y` are valid caller pointers
     let line = screen_line(*super::records::ref_of(at));
-    let (tx, ty) = if super::global_objects::with_pref(|p| p.mB5D6) {
+    let (tx, ty) = if super::global_objects::with_settings(|p| p.mB5D6) {
         let point = line.solve_for_z_point(0.0).map_or(line.start, |(_, pt)| pt);
         super::rast::terrain_of(m).closest_tile_to_point(point)
     } else {

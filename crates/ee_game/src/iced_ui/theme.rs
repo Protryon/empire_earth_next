@@ -536,7 +536,7 @@ pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Re
 /// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
     #[cfg(not(test))]
-    let resolution = crate::gamecpp::records::settings().mTextureResolution;
+    let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
     #[cfg(test)]
     let resolution = 0;
     texture_from_root(Path::new("."), name, resolution)

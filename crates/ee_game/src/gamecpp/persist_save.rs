@@ -165,7 +165,7 @@ pub fn trim_auto_saves_now() {
     let extension = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gSavedGameExtension) as P);
     let mut pattern = b"AutoSave*".to_vec();
     pattern.extend_from_slice(&extension);
-    let max = super::records::settings().mNumberOfAutoSaves as u32;
+    let max = super::records::with_settings(|s| s.mNumberOfAutoSaves) as u32;
     ee_gamecpp_ps_trim_auto_saves(&pattern, b"data\\Saved Games\\", max);
 }
 

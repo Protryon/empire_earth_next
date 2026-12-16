@@ -386,7 +386,7 @@ pub fn game_set_enabled(enabled: bool) {
 
 /// `gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled)` (the preferences' check box).
 pub fn game_set_enabled_by_preference() {
-    game_set_enabled(super::global_objects::with_pref(|p| p.mAmbientSounds));
+    game_set_enabled(super::global_objects::with_settings(|p| p.mAmbientSounds));
 }
 
 /// `gAmbientSoundManager.StopSounds()`.
