@@ -1120,14 +1120,15 @@ pub struct StartingResources {
     pub caps: [i32; 5],
 }
 
-struct StagePlayer {
-    index: usize,
-    handle: u64,
-    initial: Option<StartingResources>,
+/// Stage a game-state player without replacing a still-installed player in the same slot.
+pub struct StagePlayer {
+    pub index: usize,
+    pub handle: u64,
+    pub initial: Option<StartingResources>,
 }
 
 impl StagePlayer {
-    fn stage(self, world: &mut crate::World) {
+    pub fn stage(self, world: &mut crate::World) {
         // A previous game may still occupy this slot. Always initialize the
         // exact new allocation, independently of which player is visible.
         if let Some(initial) = self.initial {
@@ -1153,14 +1154,19 @@ pub enum TreeBinding {
     Bind,
 }
 
-struct InstallPlayer {
-    slot: Option<crate::ids::PlayerId>,
-    handle: u64,
-    binding: TreeBinding,
+/// Publish a new RTS slot or rebind an unchanged player to its technology tree.
+pub struct InstallPlayer {
+    pub slot: Option<crate::ids::PlayerId>,
+    pub handle: u64,
+    pub binding: TreeBinding,
 }
 
 impl InstallPlayer {
-    fn install(self, world: &mut crate::World) -> (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>) {
+    /// Keep the returned allocation alive until the caller has released the world borrow.
+    pub fn install(
+        self,
+        world: &mut crate::World,
+    ) -> (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>) {
         // None rebinds an unchanged RTS slot without replacing its owner.
         let old = self.slot.and_then(|slot| {
             if self.handle == 0 {
@@ -1326,26 +1332,6 @@ pub mod game {
         player_events, player_lists, player_native as native, player_rest, player_units, unit_calls as vc,
         upgrade_media,
     };
-
-    pub fn stage_player(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        index: usize,
-        handle: u64,
-        initial: Option<StartingResources>,
-    ) {
-        owner.update(|w| StagePlayer { index, handle, initial }.stage(w));
-    }
-
-    pub fn install_player(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        slot: Option<crate::ids::PlayerId>,
-        handle: u64,
-        binding: TreeBinding,
-    ) -> Option<crate::ids::TechTreeId> {
-        // Drop the previous allocation after releasing the World borrow.
-        let (_old, tree) = owner.update(|world| InstallPlayer { slot, handle, binding }.install(world));
-        tree
-    }
 
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
@@ -1799,6 +1785,28 @@ mod selection_transaction_tests {
         assert_eq!(staged.civilization.mAvailablePoints, 55);
         assert_eq!(staged.fields.mMaxStartingCitizens, 8);
         assert_eq!(staged.saved.mResourceCaps, [10, 20, -1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn replacing_an_installed_player_returns_the_old_allocation_and_keeps_staged_resources() {
+        let mut world = crate::World::new();
+        let slot = crate::ids::PlayerId::new(2).unwrap();
+        let old = Box::new(crate::world::Player::new());
+        let old_handle = old.as_handle();
+        world.set_player(slot, old);
+        let handle = RegisterPlayer(Box::new(crate::world::Player::new())).install(&mut world);
+        StagePlayer {
+            index: slot.index(),
+            handle,
+            initial: Some(StartingResources { citizens: 4, civ_points: None, caps: [1, 2, 3, 4, 5] }),
+        }
+        .stage(&mut world);
+        assert_eq!(world.player_handle(slot), old_handle);
+        let (old, tree) = InstallPlayer { slot: Some(slot), handle, binding: TreeBinding::Keep }.install(&mut world);
+        assert_eq!(old.unwrap().as_handle(), old_handle);
+        assert!(tree.is_none());
+        assert_eq!(world.player_handle(slot), handle);
+        assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[2..], [1, 2, 3, 4, 5]);
     }
 
     #[test]
