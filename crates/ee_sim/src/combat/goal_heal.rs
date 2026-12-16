@@ -143,6 +143,9 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
 pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
     let target = heal_of(goal).target;
     let mut input = crate::combat::store::read_records(
+        #[cfg(not(test))]
+        h.session(),
+        #[cfg(test)]
         h.world_owner(),
         #[cfg(test)]
         h.records_world(),

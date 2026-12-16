@@ -86,10 +86,10 @@ fn hit_sources(class: u64, launcher: u64, special: Option<u64>) -> (u64, u64) {
 }
 
 #[cfg(not(test))]
-pub(super) fn hit_class(owner: Option<&dyn crate::world::game_hooks::GameWorld>, class: u64, unit: u64) -> HitClass {
+pub(super) fn hit_class(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> HitClass {
     use crate::world::view::{ClassView, UnitView};
     let dead_food_share = crate::tech::civ::rules().combat.dead_food_share;
-    crate::combat::world_views::inspect_or_global(owner, |w| {
+    owner.inspect(|w| {
         let source = UnitView::from_world_handle(w, unit);
         let launcher = source
             .as_ref()

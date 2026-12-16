@@ -159,8 +159,8 @@ pub(crate) mod game {
             match self.kind {
                 CombatGoal::Heal => i32::from(heal_location_condition(
                     self.event,
-                    || GeTransformation { m: cg_view::cg_location_for(Some(self.owner), self.unit) },
-                    |m| cg_view::cg_set_transformation(self.unit, m),
+                    || GeTransformation { m: cg_view::cg_location_for(self.owner, self.unit) },
+                    |m| cg_view::cg_set_transformation(self.owner, self.unit, m),
                 )),
                 CombatGoal::Torpedo => condition_for_owner(
                     self.owner,

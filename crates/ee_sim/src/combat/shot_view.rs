@@ -349,7 +349,11 @@ impl Shot<'_> {
         let mut m =
             self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or([[0.0; 4]; 4], |u| u.transform_in(w)));
         m[2][3] = 0.;
-        crate::combat::cg_view::cg_set_transformation(self.unit, &ee_base::math::types::GeTransformation { m });
+        crate::combat::cg_view::cg_set_transformation(
+            self.owner,
+            self.unit,
+            &ee_base::math::types::GeTransformation { m },
+        );
     }
 }
 
