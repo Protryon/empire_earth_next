@@ -1394,7 +1394,8 @@ pub mod game {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
             let class = self.unit_class(unit);
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
-                crate::units::ucb_gate::game::on_replaced(self.owner, class.handle, unit, new, |request| {
+                let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
+                crate::units::ucb_gate::game::on_replaced(self.owner, gate, new, |request| {
                     replace(self, request, false)
                 });
             }
