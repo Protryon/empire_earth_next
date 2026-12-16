@@ -823,6 +823,7 @@ pub enum Field {
     Built(bool),
     Paid,
     NewTurrets(usize),
+    #[cfg(test)]
     ResetTurret(usize),
     RemoveHeld(usize),
     RemoveTarget(usize),
@@ -1075,6 +1076,7 @@ impl Field {
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
             Self::NewTurrets(value) => cx.mTurretAngles = vec![0.0; value],
+            #[cfg(test)]
             Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);

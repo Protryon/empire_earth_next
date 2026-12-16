@@ -204,6 +204,24 @@ fn placing_on_the_ground() {
 }
 
 #[test]
+fn pitch_and_roll_observe_the_same_projected_pose_in_capture_order() {
+    let mut samples = Vec::new();
+    let g = Geometry { point: [3., 4., 8.], ..Geometry::default() };
+    let t = g.settle(|loc, axis| {
+        samples.push((matches!(axis, SlopeAxis::Roll), loc.m));
+        if matches!(axis, SlopeAxis::Roll) {
+            0.5
+        } else {
+            0.125
+        }
+    });
+    assert_eq!(samples.len(), 2);
+    assert!(!samples[0].0 && samples[1].0);
+    assert_eq!(samples[0].1, samples[1].1);
+    assert_eq!(t.m.map(|r| r[3]), [3., 4., 8., 1.]);
+}
+
+#[test]
 fn nested_placement_keeps_the_outer_point_transform_and_up_vector() {
     let mut outer = Geometry { point: [1.0, 2.0, 3.0], ..Geometry::default() };
     outer.position_at_point();
