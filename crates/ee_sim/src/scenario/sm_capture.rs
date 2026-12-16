@@ -97,11 +97,6 @@ pub trait CaptureWorld {
     fn last_checksum(&mut self) -> u32;
     fn checksum(&mut self, flags: u32) -> u32;
     fn restore_checksum(&mut self, sum: u32);
-    /// Read the head or resume after each unit callback. At the end sample
-    /// the computer player checksum from the arena containing the last link.
-    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64>;
-    fn unit_checksum(&mut self, unit: u64) -> u32;
-    fn find_unit(&mut self, id: u32) -> u64;
     fn clock(&mut self) -> CaptureClock;
 }
 
@@ -200,22 +195,6 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     ) -> T {
         let (owner, files) = self.w.files();
         owner.update(|world| write(&mut Archive { world, files, version, record: &mut self.r }))
-    }
-
-    /// A checksum can replace the unit. Both SMEW and SMCU must sample its
-    /// state only after that callback has returned.
-    fn checked_unit(&mut self, unit: u64) -> (super::world_views::CaptureUnit, i32) {
-        let sum = self.w.unit_checksum(unit);
-        self.i32(sum as i32);
-        self.w.owner().inspect(|world| {
-            let state = capture_unit(world, unit);
-            let index = state
-                .complex
-                .as_ref()
-                .and_then(|c| world.data.behavior_index(c.behavior as usize))
-                .map_or(-1, |index| index as i32);
-            (state, index)
-        })
     }
 }
 
@@ -549,14 +528,19 @@ pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u3
 }
 
 /// A unit of an effect's objects as SMEW reads it: its checksum and the state the effects write.
-fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
-    let u = r.w.find_unit(id);
+fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
+    let unit = crate::units::uu_cases::world_unit_in(world, id);
     r.u32(id);
-    r.u32((u != 0) as u32);
-    if u == 0 {
+    r.u32(u32::from(unit != 0));
+    if unit == 0 {
         return;
     }
-    let (state, index) = r.checked_unit(u);
+    let state = checked_unit(r, world, unit);
+    let index = state
+        .complex
+        .as_ref()
+        .and_then(|c| world.data.behavior_index(c.behavior as usize))
+        .map_or(-1, |index| index as i32);
     r.i32(state.player);
     r.i32(state.hp);
     r.i32(state.x);
@@ -585,20 +569,46 @@ fn effect_unit<W: CaptureWorld>(r: &mut R<'_, W>, id: u32) {
     }
 }
 
-fn effect_object<W: CaptureWorld>(r: &mut R<'_, W>, m: u64, index: u32) {
-    // Each checksum can mutate the next object. Snapshot only this object's IDs.
-    let ids = r.w.owner().inspect(|world| {
-        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
-        let id = *lists.list(ScenarioElementKind::Objects).get(index as usize)?;
-        Some(lists.object_by_id(id).map(|o| o.mUnits.items.clone()).unwrap_or_default())
-    });
-    let Some(ids) = ids else {
-        r.u32(u32::MAX);
-        return;
+fn checked_unit(r: &mut Record, world: &crate::World, unit: u64) -> super::world_views::CaptureUnit {
+    r.u32(crate::units::cu_life::tile_physics_checksum(world, unit));
+    capture_unit(world, unit)
+}
+
+/// The full physics checksum callback has returned. SMEW requests only the
+/// tile and physics sums for individual units, so this walk has no callbacks.
+fn effect_units(
+    r: &mut Record,
+    world: &crate::World,
+    lists: &ScenarioLists<'_>,
+    e: &super::fields::EeScenarioEffectFields,
+) {
+    use std::ops::ControlFlow;
+    let (mut units, mut count) = (0u32, 0u32);
+    let mut previous = None;
+    let cp = loop {
+        match super::world_views::capture_placed_after(world, previous) {
+            ControlFlow::Continue(unit) => {
+                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(world, unit));
+                count = count.wrapping_add(1);
+                previous = Some(unit);
+            }
+            ControlFlow::Break(sum) => break sum,
+        }
     };
-    r.u32(ids.len() as u32);
-    for id in ids {
-        effect_unit(r, id);
+    r.u32(count);
+    r.u32(units);
+    r.u32(cp);
+    let objects = lists.list(ScenarioElementKind::Objects);
+    for index in [e.mObject, e.mTaskObject, e.mPlaceObject, e.mTargetObject, e.mLocationObject] {
+        let Some(&id) = objects.get(index as usize) else {
+            r.u32(u32::MAX);
+            continue;
+        };
+        let ids = lists.object_by_id(id).map(|o| o.mUnits.items.as_slice()).unwrap_or_default();
+        r.u32(ids.len() as u32);
+        for &id in ids {
+            effect_unit(r, world, id);
+        }
     }
 }
 
@@ -622,30 +632,12 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     let sum = r.w.checksum(0x1 | 0x2 | 0x10 | 0x40 | 0x100);
     r.u32(sum as u32);
     r.w.restore_checksum(saved);
-    let (mut units, mut count) = (0u32, 0u32);
-    let mut previous = None;
-    let cp = loop {
-        match r.w.placed_after(previous) {
-            std::ops::ControlFlow::Continue(unit) => {
-                units = units.wrapping_add(r.w.unit_checksum(unit) as u32);
-                count = count.wrapping_add(1);
-                previous = Some(unit);
-            }
-            std::ops::ControlFlow::Break(sum) => break sum,
-        }
-    };
-    r.u32(count);
-    r.u32(units);
-    r.u32(cp);
-    // the units of the objects an effect names
-    for index in [e.mObject, e.mTaskObject, e.mPlaceObject, e.mTargetObject, e.mLocationObject] {
-        effect_object(&mut r, m, index);
-    }
     // Collect only the published handles before borrowing the live records.
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
     r.w.owner().inspect(|world| {
         let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
+        effect_units(&mut r.r, world, &lists, &e);
         effect_players(&mut r.r, world, &players);
         effect_manager(&mut r.r, &lists);
     });
@@ -896,68 +888,82 @@ pub fn unit_change<W: CaptureWorld>(
     r.u32(seed);
     let now = r.seed();
     r.u32(now);
-    match target {
-        ChangeTarget::Unit(UnitIdentity { handle: unit, id }) => {
-            r.u32((unit != 0) as u32);
-            if unit != 0 {
-                r.u32(id as u32);
-                let (state, _) = r.checked_unit(unit);
-                r.i32(state.hp);
-                r.i32(state.amount);
-                r.i32(state.resource);
-                r.u32(b(state.tile));
-                r.u32(b(state.complex.is_some()));
-                if let Some(c) = state.complex {
-                    r.u32(c.flight);
-                    r.u32(c.garrison);
-                    r.u32(c.ammunition);
-                    r.f32(c.scale);
-                    r.i32(c.reload);
-                    r.i32(c.power);
-                    r.i32(c.rotting);
-                    r.u32(b(c.built) | (b(c.paused) << 1));
-                    for v in c.variables {
-                        r.i32(v as i32);
-                    }
-                    r.u32(c.command);
-                    r.u32(c.queues.len() as u32);
-                    for queue in c.queues {
-                        r.u32(queue.len() as u32);
-                    }
-                }
-            }
+    let unit = match target {
+        ChangeTarget::Unit(unit) => {
+            r.u32(u32::from(unit.handle != 0));
+            (unit.handle != 0).then_some(unit)
         }
         ChangeTarget::Class { player_id, upgrade } => {
-            r.i32(player_id);
-            r.u32(u32::from(upgrade.is_some()));
-            if let Some(u) = upgrade {
-                for a in u.mArmor {
-                    r.f32(a);
-                }
-                r.i32(u.mReloadTime as i32);
-                r.f32(u.mAttack);
-                r.i32(u.mWorkRate as i32);
-                r.i32(u.mFlightTime as i32);
-                r.f32(u.mLeadership);
-                r.i32(u.mMaxObjectCarry as i32);
-                r.i32(u.mRepairRate as i32);
-                r.i32(u.mMaxHitPoints as i32);
-                r.i32(u.mCarryAmount as i32);
-                r.i32(u.mHealingPoints as i32);
-                r.f32(u.mRange);
-                r.f32(u.mLineOfSight);
-                r.f32(u.mMaxVelocity);
-                r.i32(u.mPower as i32);
-                r.u32(b(u.mIsInitialized));
-                r.f32(u.mCameraFocus);
-            }
+            class_change(&mut r.r, player_id, upgrade);
+            None
         }
-    }
-    let m = r.manager();
-    if let Some(manager) = ScenarioManagerId::from_raw(m) {
-        r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending));
+    };
+    let manager = ScenarioManagerId::from_raw(r.manager());
+    if manager.is_some() || unit.is_some() {
+        r.serialize(version, |archive| {
+            if let Some(unit) = unit {
+                change_fields(archive.record, archive.world, unit);
+            }
+            if let Some(manager) = manager {
+                archive.saved_list(manager, ScenarioElementKind::Pending);
+            }
+        });
     }
     r.commit();
+}
+
+fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
+    r.u32(identity.id as u32);
+    let state = checked_unit(r, world, identity.handle);
+    r.i32(state.hp);
+    r.i32(state.amount);
+    r.i32(state.resource);
+    r.u32(b(state.tile));
+    r.u32(b(state.complex.is_some()));
+    if let Some(c) = state.complex {
+        r.u32(c.flight);
+        r.u32(c.garrison);
+        r.u32(c.ammunition);
+        r.f32(c.scale);
+        r.i32(c.reload);
+        r.i32(c.power);
+        r.i32(c.rotting);
+        r.u32(b(c.built) | (b(c.paused) << 1));
+        for v in c.variables {
+            r.i32(v as i32);
+        }
+        r.u32(c.command);
+        r.u32(c.queues.len() as u32);
+        for queue in c.queues {
+            r.u32(queue.len() as u32);
+        }
+    }
+}
+
+fn class_change(r: &mut Record, player_id: i32, upgrade: Option<&EeUnitsUnitClassUpgradeFields>) {
+    r.i32(player_id);
+    r.u32(u32::from(upgrade.is_some()));
+    if let Some(u) = upgrade {
+        for a in u.mArmor {
+            r.f32(a);
+        }
+        r.i32(u.mReloadTime as i32);
+        r.f32(u.mAttack);
+        r.i32(u.mWorkRate as i32);
+        r.i32(u.mFlightTime as i32);
+        r.f32(u.mLeadership);
+        r.i32(u.mMaxObjectCarry as i32);
+        r.i32(u.mRepairRate as i32);
+        r.i32(u.mMaxHitPoints as i32);
+        r.i32(u.mCarryAmount as i32);
+        r.i32(u.mHealingPoints as i32);
+        r.f32(u.mRange);
+        r.f32(u.mLineOfSight);
+        r.f32(u.mMaxVelocity);
+        r.i32(u.mPower as i32);
+        r.u32(b(u.mIsInitialized));
+        r.f32(u.mCameraFocus);
+    }
 }
 
 #[cfg(test)]

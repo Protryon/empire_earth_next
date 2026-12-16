@@ -1,7 +1,5 @@
 //! The scenario capture records over a table world: each record's bytes as the C++ wrote them.
 
-use std::collections::HashMap;
-
 use super::*;
 use crate::app::capture_record::Record;
 use crate::scenario::fields::{
@@ -18,8 +16,6 @@ struct Table {
     seed: u32,
     players: usize,
     files: Files,
-    links: HashMap<u64, (u32, u64)>,
-    first: u64,
     clock: CaptureClock,
     last: u32,
     checksums: Vec<u32>,
@@ -111,18 +107,6 @@ impl CaptureWorld for Table {
     fn restore_checksum(&mut self, sum: u32) {
         self.checksums.push(sum);
         self.last = sum;
-    }
-    fn placed_after(&mut self, previous: Option<u64>) -> std::ops::ControlFlow<u32, u64> {
-        match previous.map_or(self.first, |unit| self.links[&unit].1) {
-            0 => std::ops::ControlFlow::Break(0),
-            next => std::ops::ControlFlow::Continue(next),
-        }
-    }
-    fn unit_checksum(&mut self, unit: u64) -> u32 {
-        self.links[&unit].0
-    }
-    fn find_unit(&mut self, _: u32) -> u64 {
-        0
     }
     fn clock(&mut self) -> CaptureClock {
         self.clock
@@ -291,6 +275,26 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     assert_eq!((w.files.made, w.files.freed), (7, 7));
 }
 
+/// Fixture HP, tile coordinates, command and position/height bits.
+fn soldier_checksum() -> u32 {
+    [90u32, 1, 1, 5000, 10f32.to_bits(), 20f32.to_bits(), 30f32.to_bits(), 1.5f32.to_bits()]
+        .into_iter()
+        .fold(0, u32::wrapping_add)
+}
+
+#[test]
+fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
+    use crate::units::cu_life::tile_physics_checksum;
+    let f = crate::world::view_tests::fixture();
+    crate::scenario::world_views::write_world(|world| {
+        let handle = f.soldier_addr as u64;
+        assert_eq!(tile_physics_checksum(world, 0), 0);
+        assert_eq!(tile_physics_checksum(world, handle), soldier_checksum());
+        world.units_mut().get_mut(f.soldier_id).unwrap().rts.mObjectKind.mValue = 1;
+        assert_eq!(tile_physics_checksum(world, handle), 0);
+    });
+}
+
 #[test]
 fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
@@ -302,9 +306,12 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     w.manager = 0x200;
 
     w.last = 1234;
-    w.first = 0x60;
-    w.links.insert(0x60, (10, 0x61));
-    w.links.insert(0x61, (20, 0));
+    let f = crate::world::view_tests::fixture();
+    owner.update(|world| {
+        world.units_mut().chain_first = Some(f.soldier_id);
+        let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
+        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+    });
     w.clock.speed = 2.0;
     effect_world(&mut w, eid.to_raw(), (0, 0));
     let r = &w.committed;
@@ -314,7 +321,10 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     assert_eq!(w.last, 1234);
     let v = words(&r[0]);
     // id, save result, hash (2 words), the sum, the count and the units' sum
-    assert_eq!((v[0], v[5], v[6]), (6, 2, 30));
+    // The tree is not a complex unit and contributes zero.
+    assert_eq!((v[0], v[5], v[6]), (6, 2, soldier_checksum()));
+    owner.update(|world| world.units_mut().chain_first = None);
+    store::remove_element(owner, eid);
     // five objects missing, no players, then three media hashes, the counts, the triggers, the time of day
     assert_eq!(&v[8..13], &[0xffff_ffff; 5]);
     let speed_at = 13 + 1 + 6 + 2 + 1 + 1;
@@ -480,6 +490,7 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     let unit = f.soldier_addr as u64;
     crate::scenario::world_views::write_world(|world| {
         let u = world.units_mut().get_mut(f.soldier_id).unwrap();
+        u.complex.mTimesUpdated = 0xfabcde01u32.wrapping_sub(soldier_checksum());
         u.unit.mResourceAmount = 300;
         u.unit.mResourceType = 4;
         u.complex.mFlightTime = 43;
@@ -498,7 +509,6 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         }));
     });
     let mut w = Table { seed: 13, ..Default::default() };
-    w.links.insert(unit, (0xfabcde01, 0));
     let identity = w.owner().inspect(|world| UnitIdentity::read(world, unit));
     unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
