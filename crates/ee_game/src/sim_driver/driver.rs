@@ -366,19 +366,19 @@ impl Driver {
 
     /// Flush the driver files before the recording and host streams. The
     /// recording has its own stream lock, so release the output lock first.
-    fn flush_outputs(&self, mut code: i32) -> i32 {
+    fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         let recording = {
             let mut guard = lock(&self.out);
             let out = &mut *guard;
             for f in [out.trace.as_mut(), out.log.as_mut(), out.checksum.as_mut()].into_iter().flatten() {
-                code = trace_status(code, "simulation trace", f.flush());
+                exit_status = trace_status(exit_status, "simulation trace", f.flush());
             }
             out.recording.upgrade()
         };
         if let Some(recording) = recording {
-            code = trace_status(code, "simulation capture", recording.flush());
+            exit_status = trace_status(exit_status, "simulation capture", recording.flush());
         }
-        code
+        exit_status
     }
 
     pub fn quit(&self, code: i32) -> ! {
@@ -386,9 +386,9 @@ impl Driver {
     }
 
     /// Finalize the trace before publishing the run status to JSON.
-    fn report_outcome(&self, code: i32) -> i32 {
-        let status = self.flush_outputs(code);
-        self.write_report(status, if status != code { "simulation trace or capture write failed" } else { "" });
+    fn report_outcome(&self, exit_status: i32) -> i32 {
+        let status = self.flush_outputs(exit_status);
+        self.write_report(status, if status != exit_status { "simulation trace or capture write failed" } else { "" });
         status
     }
 
