@@ -242,14 +242,14 @@ impl EeAStarFlood {
     }
 
     /// `Run()` from `start` towards `goal` (the flood goals' goal tile: the map's size), with the capture's record.
-    pub fn run(
+    pub(super) fn run_in(
         &mut self,
         start: (i32, i32),
         goal: (i32, i32),
         view: &EeAStarWorldView,
-        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim: &crate::World,
         sector: Option<u64>,
-    ) {
+    ) -> CaptureRun {
         self.start = start;
         self.goal = goal;
         let mut cap = CaptureRun::begin(&view.notes);
@@ -279,8 +279,8 @@ impl EeAStarFlood {
                 self.state.choke.height = self.map_size;
             }
         }
-        // Keep preparation and ASRN delivery outside the expansion borrow.
-        owner.inspect(|sim| {
+        // Return the ASRN record for delivery after the caller releases the world.
+        {
             // Sector bounds and terrain must describe the same fill.
             if let Some(handle) = sector {
                 self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(sim, handle);
@@ -299,7 +299,7 @@ impl EeAStarFlood {
                 machine::start(&mut self.st, &mut host);
             }
             machine::expand(&mut self.st, &mut host);
-        });
+        }
         if cap.on() {
             cap.bool(self.m.found);
             cap.bool(self.m.check_corners);
@@ -316,7 +316,7 @@ impl EeAStarFlood {
             cap.i32(goal.1);
             capture_storage(&mut cap, &self.st);
         }
-        cap.commit(TAG_TILE_RUN, &view.notes);
+        cap
     }
 
     /// `CollectTiles()`: every closed, then open, node's tile gets `id` (and the continent's kind or the hill's
@@ -680,7 +680,7 @@ mod tests {
     use super::*;
 
     fn continents(view: &EeAStarWorldView) -> (EeAStarFlood, Vec<(u32, u8, Vec<TilePoint>)>) {
-        let owner = crate::world::game_hooks::TestOwner::default();
+        let world = crate::World::new();
         let n = view.terrain_rows.len() as i32;
         let mut f = EeAStarFlood::new(EeAStarFloodKind::Continent, 6, n);
         f.init(n, n);
@@ -690,7 +690,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), view, &owner, None);
+                f.run_in((x, y), (n, n), view, &world, None).commit(TAG_TILE_RUN, &view.notes);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();

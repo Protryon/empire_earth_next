@@ -1418,23 +1418,6 @@ pub(super) fn read_regions(world: &mut crate::World, r: &mut EeAStarCmRecord, by
     (i.at == bytes.len()).then_some(loaded)
 }
 
-impl EeAStarCmRecord {
-    /// TEST ONLY: `EEAIContinentCapture(tag)`: one record of the manager's state under `tag` (CNTB, CNTR); nothing
-    /// unless the capture is on.
-    pub(super) fn capture_in(
-        &self,
-        session: super::cm_passes::RegionOwner<'_>,
-        tag: u32,
-        recording: &crate::app::capture::Recording,
-    ) {
-        if !recording.active() {
-            return;
-        }
-        let bytes = session.inspect(|world| capture_fill_in(world, self));
-        recording.commit(tag, &bytes);
-    }
-}
-
 /// `EEWriteAreaBytes`: one area (`h` an `EEAIArea*`) as the save writes it.
 pub fn area_bytes(world: &crate::World, h: u64) -> Vec<u8> {
     let mut o = Out { bytes: Vec::new(), capture: false };
