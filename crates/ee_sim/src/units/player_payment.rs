@@ -15,6 +15,18 @@ pub(super) enum Afford {
     Either,
 }
 
+pub(super) struct PriceCheck {
+    pub price: Price,
+    pub check: Afford,
+    pub count: i32,
+}
+impl PlayerQuery for PriceCheck {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        self.check.test(&mut Account::new(world, player, self.price), self.count)
+    }
+}
+
 impl Afford {
     pub(super) fn test(self, account: &mut impl Funds, count: i32) -> bool {
         match self {
