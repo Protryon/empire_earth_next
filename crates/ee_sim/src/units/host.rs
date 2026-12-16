@@ -356,17 +356,17 @@ pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 pub(super) struct GameHost<A = ()> {
     pub(super) owner: A,
     /// Only a live order host can present markers. Dry sweeps record the orders themselves.
-    pub(super) markers: Option<super::ag::MarkerSender>,
+    pub(super) markers: bool,
     pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
 }
 
 impl GameHost {
-    pub(super) fn orders<A>(owner: A, send: super::ag::MarkerSender) -> GameHost<A> {
-        GameHost { owner, markers: Some(send), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+    pub(super) fn orders<A>(owner: A) -> GameHost<A> {
+        GameHost { owner, markers: true, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     pub(super) fn for_sweep<A>(owner: A) -> GameHost<A> {
-        GameHost { owner, markers: None, town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
+        GameHost { owner, markers: false, town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
     }
 }
 
@@ -519,13 +519,18 @@ pub mod game {
             go::keep(&mut GameGroups::for_owner(self.owner), grp(group), 1)
         }
         fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            if let Some(send) = self.markers {
-                send(crate::units::ag::GroupMarker {
-                    group: group.0 as u64,
-                    target: self.by_id(target),
-                    player_id: self.player_id(player),
-                    command,
-                    queue,
+            if self.markers {
+                self.owner.update(|world| {
+                    let target = crate::units::ffi::UnitLookup::Live.resolve_in(world, target) as u64;
+                    let player_id = crate::world::PlayerView::from_world_handle(world, player.0 as u64)
+                        .map_or(0, |player| player.id());
+                    world.show_group_marker(crate::units::ag::GroupMarker {
+                        group: group.0 as u64,
+                        target,
+                        player_id,
+                        command,
+                        queue,
+                    });
                 });
             }
         }

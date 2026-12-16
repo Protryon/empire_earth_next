@@ -146,15 +146,15 @@ fn a_record_holds_its_bodys_fields() {
 }
 
 #[test]
-fn only_dry_town_probes_suppress_their_hull_records() {
+fn dry_order_probes_suppress_markers_and_town_hull_records() {
     use crate::astar::area_ops::GeometryCapture;
     use crate::units::host::GameHost;
 
-    let live = GameHost::orders(1, |_| unreachable!());
+    let live = GameHost::orders(1);
     let sweep = GameHost::for_sweep(2);
     assert_eq!((live.owner, sweep.owner), (1, 2));
-    assert!(sweep.markers.is_none());
-    assert!(live.markers.is_some());
+    assert!(!sweep.markers);
+    assert!(live.markers);
     assert_eq!(sweep.town_capture, GeometryCapture::Suppressed);
     assert_eq!(live.town_capture, GeometryCapture::TopLevel);
 }
