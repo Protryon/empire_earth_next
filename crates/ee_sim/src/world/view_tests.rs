@@ -583,8 +583,9 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
 /// The HUD's reads (the UI thread lane): a selected group's units in place, the stats' own class and button.
 #[test]
 fn group_and_stats_links() {
-    let g = crate::units::group_obj::detached(&[0x1000, 0x2000]);
-    let empty = crate::units::group_obj::detached(&[]);
+    let (g, empty) = crate::world::game_hooks::with_world_mut(|w| {
+        (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
+    });
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
     let mut world = crate::World::new();
@@ -612,8 +613,10 @@ fn group_and_stats_links() {
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
     assert!(player.selected_group(&t).is_none());
-    crate::units::group_obj::free_detached(g);
-    crate::units::group_obj::free_detached(empty);
+    crate::world::game_hooks::with_world_mut(|w| {
+        crate::units::group_obj::free_detached(w, g);
+        crate::units::group_obj::free_detached(w, empty);
+    });
 }
 
 #[test]

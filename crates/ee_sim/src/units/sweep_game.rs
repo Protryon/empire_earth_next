@@ -94,7 +94,7 @@ impl ActiveGroups for UnitSweepHost<'_> {
         go::add_member(&mut GameGroups::for_owner(self.0), group as go::G, unit, true);
     }
     fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource) {
-        go::set_formation(group, source);
+        go::set_formation_in(&GameGroups::for_owner(self.0), group, source);
     }
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool) {
         go::set_goal(&mut GameGroups::for_owner(self.0), group as go::G, goal, queued);

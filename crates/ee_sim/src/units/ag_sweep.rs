@@ -116,7 +116,9 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
         let g = self.h.create_group(self.player);
         for &u in units {
             // SAFETY: the sweep runs on the physics thread inside its hold of the world
-            if crate::units::rec::with_unit(u, |v| v.unit.mHitPoints > 0 && v.rts.mIsValid).unwrap_or(false) {
+            if self.groups.inspect(|w, _| {
+                crate::units::rec::unit_in(w, u).is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
+            }) {
                 self.h.add_member(g, u);
             }
         }
@@ -127,12 +129,15 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     /// `mIsSpecialAttack` first
     fn run(&mut self, g: u64, goal: u64, action: i64, queued: bool, special: bool) {
         if special {
-            GroupOrder { group: g, special_attack: true, ..Default::default() }.apply();
+            self.groups
+                .update_world(|w| GroupOrder { group: g, special_attack: true, ..Default::default() }.apply_in(w));
         }
         self.h.set_goal(g, goal, queued);
         if action >= 0 {
             // the commands' way: the action, into the pending groups, Plan
-            GroupOrder { group: g, action: Some(action as i32), ..Default::default() }.apply();
+            self.groups.update_world(|w| {
+                GroupOrder { group: g, action: Some(action as i32), ..Default::default() }.apply_in(w)
+            });
             self.h.enqueue_and_plan(g, self.markers);
         }
     }

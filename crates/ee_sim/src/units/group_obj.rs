@@ -109,9 +109,9 @@ impl super::player::PlayerQuery for SelectedFormation {
 }
 
 /// The local menu displays the player's selection, not the network selection.
-pub fn selected_formation_type(player: u64) -> i32 {
+pub fn selected_formation_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
     use super::player::PlayerQuery;
-    SelectedFormation.query(player)
+    owner.inspect(|w| SelectedFormation.read(w, player))
 }
 
 /// Returns `mKindFlags` of group `g` (0 if none/stale).
@@ -125,8 +125,8 @@ pub fn goal_of(world: &World, g: u64) -> u64 {
 }
 
 #[cfg(test)]
-pub(crate) fn set_goal_raw(g: u64, goal: u64) {
-    GroupOrder { group: g, goal: Some(goal), ..Default::default() }.apply();
+pub(crate) fn set_goal_raw(h: &impl GroupHost, g: u64, goal: u64) {
+    apply_group_mutation(h, GroupOrder { group: g, goal: Some(goal), ..Default::default() });
 }
 
 /// Returns a selection's saved-group handle (0 if none/stale).
@@ -137,11 +137,6 @@ pub fn saved_group_of(world: &World, g: u64) -> u64 {
 /// Sets a selection's saved-group handle via `h`.
 pub fn set_saved_group_in<H: GroupHost>(h: &H, g: u64, saved: u64) {
     apply_group_mutation(h, SelectionChange { group: g, saved: Some(saved), ..Default::default() });
-}
-
-/// Sets a selection's saved-group handle.
-pub fn set_saved_group(g: u64, saved: u64) {
-    SelectionChange { group: g, saved: Some(saved), ..Default::default() }.apply();
 }
 
 /// Returns a selection's last change timestamp (0 if none/stale).
@@ -385,10 +380,7 @@ impl super::step::UnitStep<'_> {
 pub trait GroupHost {
     type Records: GroupRecords;
     fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
-    fn try_update_world(&self, f: &mut dyn FnMut(&mut World)) -> bool {
-        let _ = f;
-        false
-    }
+    fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
     fn unit(&mut self, unit: u64) -> GroupUnit {
         self.inspect(|_, records| records.snapshot(unit))
     }
@@ -478,16 +470,7 @@ const MOVEMENT_AIR: u8 = 1;
 const WOUNDED: f32 = 0.1;
 
 fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Output {
-    let mut slot = Some(m);
-    let mut out = None;
-    if h.try_update_world(&mut |world| {
-        if let Some(m) = slot.take() {
-            out = Some(m.apply_in(world));
-        }
-    }) {
-        return out.expect("update_world ran closure");
-    }
-    slot.expect("unconsumed mutation").apply()
+    h.update_world(|w| m.apply_in(w))
 }
 
 // ---- life
@@ -530,11 +513,6 @@ impl PlayerMutation for ReleaseGroup {
 /// `Reference()` via `h`.
 pub fn reference_in<H: GroupHost>(h: &H, g: G) {
     apply_group_mutation(h, HoldGroup { group: g, finished: false });
-}
-
-/// `Reference()`.
-pub fn reference(g: G) {
-    HoldGroup { group: g, finished: false }.apply();
 }
 
 /// `Dereference()`: the last one destroys the group.
@@ -1133,11 +1111,6 @@ pub fn set_formation_in<H: GroupHost>(h: &H, group: u64, source: FormationSource
     apply_group_mutation(h, GroupSetup::Assign { group, source });
 }
 
-/// `SetFormation(formation)`: the reference moves.
-pub fn set_formation(group: u64, source: FormationSource) {
-    GroupSetup::Assign { group, source }.apply();
-}
-
 pub enum FormationOrder {
     /// Take the reference created before posting. Resolve the selection only
     /// after posting and closing the menu, since both may reenter UI code.
@@ -1148,10 +1121,6 @@ pub enum FormationOrder {
 
 pub fn set_player_formation_in<H: GroupHost>(h: &H, player: u64, order: FormationOrder) {
     apply_group_mutation(h, GroupSetup::Order { player, order });
-}
-
-pub fn set_player_formation(player: u64, order: FormationOrder) {
-    GroupSetup::Order { player, order }.apply();
 }
 
 /// Resolve players, groups and formation references in one generation.
@@ -2902,13 +2871,13 @@ fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
 }
 
 /// A plain group for GroupView tests. It owns no references.
-pub fn detached(units: &[u64]) -> G {
-    NewGroup::Detached(units).apply() as usize as G
+pub fn detached(world: &mut World, units: &[u64]) -> G {
+    NewGroup::Detached(units).apply_in(world) as usize as G
 }
 
 /// Release the arena slot once all group-owned references have been dropped.
-pub fn free_detached(g: G) {
-    RetireGroup::Release { group: raw_of(g), formation: 0 }.apply();
+pub fn free_detached(world: &mut World, g: G) {
+    RetireGroup::Release { group: raw_of(g), formation: 0 }.apply_in(world);
 }
 
 #[test]

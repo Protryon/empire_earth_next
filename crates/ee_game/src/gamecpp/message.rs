@@ -312,9 +312,13 @@ fn chat_game_line(text: P) {
 // ---- the Execute bodies the C++ kept (kNetMsgBodies' order; ee_sim netmsg's GameMessage)
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
-fn change_formation(m: P) {
-    use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
-    set_player_formation(sender(m) as u64, FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) });
+fn change_formation(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+    use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
+    set_player_formation_in(
+        &ee_sim::units::group_host::GameGroups::for_owner(owner),
+        sender(m) as u64,
+        FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) },
+    );
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -795,7 +799,7 @@ pub fn msg_body(
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
         }
-        GameMessage::ChangeFormation => change_formation(m),
+        GameMessage::ChangeFormation => change_formation(owner, m),
     }
 }
 

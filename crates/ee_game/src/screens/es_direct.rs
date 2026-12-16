@@ -661,7 +661,7 @@ pub fn current_player() -> usize {
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
-    ee_sim::units::group_obj::selected_formation_type(current_player() as u64) as i64
+    ee_sim::units::group_obj::selected_formation_type(crate::sim_world::cell(), current_player() as u64) as i64
 }
 
 /// `gWorld.GetUnit(id)`.
