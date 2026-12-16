@@ -75,6 +75,10 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
+        super::event::EventMutation::new(self.world)
+    }
+
     pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
         Self { world, view }
     }

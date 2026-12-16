@@ -147,8 +147,8 @@ impl EvHost for Fake {
     fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self>) -> R) -> R {
         read(EventTargets::new(self))
     }
-    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self) -> R) -> R {
-        edit(self)
+    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self>) -> R) -> R {
+        edit(EventMutation::new(self))
     }
 }
 impl Fake {
@@ -460,7 +460,7 @@ fn reentrant_research_uses_the_replacement_tree_for_the_next_event_slot() {
     let key = EventKey { event: 0, id: 0 };
     let mut actor = EventActor { player, player_index: 1, unit: 0, unit_number: -1 };
     let mut read = |index| {
-        let (count, step) = owner.update(|world| actor.begin_slot(world, key, index));
+        let (count, step) = owner.scene().edit(|edit| edit.event().slot(&mut actor, key, index));
         assert_eq!(count, 2);
         let EventAction::Research(target) = step.unwrap().action else { panic!("expected research") };
         let mut walk = target.tree.walk_in(&owner);
@@ -490,11 +490,16 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     world.tech_mut().tree_fields_mut(tree).mPlayer =
         crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
-    let actor = EventActor::from_tree(&world, tree, Some(id));
-    assert_eq!((actor.player_index, actor.player, actor.unit), (2, player, handle));
+    let pending = PendingEvent::prepare(&mut world, tree, 12, 17, Some(id));
+    assert_eq!((pending.key.event, pending.key.id), (12, 17));
+    assert_eq!((pending.actor.player_index, pending.actor.player, pending.actor.unit), (2, player, handle));
+    assert_eq!(pending.first.0, 0);
+    assert!(pending.first.1.is_none());
+    assert!(Arc::ptr_eq(&pending.owner, &world.shared));
+    assert!(pending.publication.read().view().is_none());
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
-    assert_eq!(EventActor::from_tree(&world, tree, Some(id)).unit, 0);
+    assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);
 }
 
 #[test]
