@@ -52,7 +52,7 @@ pub(super) fn transfer_external(
     section: External,
     save: bool,
 ) -> i32 {
-    let f = file.file as *mut c_void;
+    let f = super::player_save::SaveCtx(file.file).as_ptr::<c_void>();
     if p == 0 || f.is_null() {
         return 0;
     }
@@ -81,7 +81,7 @@ pub(super) fn transfer_external(
 
 /// These records use only file primitives and the borrowed World.
 pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
-    let (f, major, minor) = (file.file as *mut c_void, file.major, file.minor);
+    let (f, major, minor) = (super::player_save::SaveCtx(file.file).as_ptr::<c_void>(), file.major, file.minor);
     if p == 0 || f.is_null() {
         return 0;
     }
