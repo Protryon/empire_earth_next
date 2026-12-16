@@ -202,8 +202,8 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
     joiner echoes, every byte checked);
   - `--with-game` (off by default): `game-signin`, `game-chat`, `game-host`, `game-join`, `game-launch`, `game-play`
     (two ends as `lan_game.py`'s, `config.yaml` `lobby.server` = the local service and
-    `lobby.allow_insecure_loopback: true`, 60 s of play, physics advancing on both). These wait for the Internet
-    screens on the new client (P3/P4) and the relay `Host` adapter (P5).
+    `lobby.allow_insecure_loopback: true`, 60 s of play, physics advancing on both). They pass (2026-12-16,
+    Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay.
 
 **What the game stages need from the game's fixture** (`crates/ee_game/src/fixture/`, written as the screens are
 wired; `internet_game.py` already drives these names):
