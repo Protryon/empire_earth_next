@@ -135,17 +135,85 @@ fn behavior(
     restored.or(class).or_else(|| lookup(5))
 }
 
+/// Repair may replace a goal in place or change its kind. Inspect the
+/// resulting record only after the dispatch returns. None of these link
+/// fixes invokes media, goal destruction, or unit callbacks.
+#[derive(Clone, Copy)]
+struct Repaired {
+    goal: u64,
+    version: Version,
+    classed: bool,
+    primary: bool,
+    success: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum FollowUp {
+    RestoreAttacker,
+    Repatrol,
+    CheckWaypoint,
+    ResumeBuild,
+    None,
+}
+
+impl Repaired {
+    fn follow_up(self, kind: u8) -> FollowUp {
+        if self.success && kind == Goal::kGoalAttackUnit as u8 && self.version.major == 0 && self.version.minor < 0xe0 {
+            FollowUp::RestoreAttacker
+        } else if !self.classed {
+            FollowUp::None
+        } else if !self.success && kind == Goal::kGoalPatrol as u8 {
+            FollowUp::Repatrol
+        } else if kind == Goal::kGoalLocation as u8 {
+            FollowUp::CheckWaypoint
+        } else if self.success && self.primary && kind == Goal::kGoalBuildRepair as u8 {
+            FollowUp::ResumeBuild
+        } else {
+            FollowUp::None
+        }
+    }
+}
+
+impl super::dop_records::RecordUpdate for Repaired {
+    type Output = bool;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        use crate::world::GoalKind;
+        let goal = self.goal;
+        let Some(record) = world.goals().get_raw(goal) else {
+            return false;
+        };
+        match self.follow_up(record.kind) {
+            FollowUp::RestoreAttacker => {
+                let mut attack = match &record.state {
+                    GoalKind::AttackUnit(a) => *a,
+                    _ => Default::default(),
+                };
+                if attack.attacker != unit {
+                    attack.attacker = unit;
+                    world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
+                }
+            }
+            FollowUp::Repatrol => super::player_rest::add_to_repatrol(world, unit),
+            FollowUp::CheckWaypoint => return super::goal_calls::location_goal_of_in(world, goal).auto_waypoint,
+            FollowUp::ResumeBuild => {
+                let tech = super::build::technology_in(world, goal);
+                if let Some(u) = super::rec::unit_mut_in(world, unit) {
+                    UnitEdit::CurrentResearch(tech).apply(u);
+                }
+            }
+            FollowUp::None => {}
+        }
+        false
+    }
+}
+
 /// Every queue lookup is made again after dispatch: a goal can change its
 /// queue as part of repair. Return the last status, even after an earlier failure.
 trait GoalRepair {
     fn queues(&self) -> usize;
-    fn goal(&self, queue: usize, index: usize) -> Option<u64>;
-    fn repair(&mut self, goal: u64) -> i32;
-    fn kind(&self, goal: u64) -> u8;
-    fn restore_attacker(&mut self, goal: u64);
-    fn repatrol(&mut self);
-    fn auto(&self, goal: u64) -> bool;
-    fn resume_build(&mut self, goal: u64);
+    fn repair(&mut self, queue: usize, index: usize) -> Option<(u64, i32)>;
+    fn finish(&mut self, repaired: Repaired) -> bool;
     fn clear(&mut self, queue: usize);
     fn idle_after_failure(&mut self);
 }
@@ -156,22 +224,10 @@ fn repair_goals(host: &mut impl GoalRepair, version: Version, classed: bool) -> 
     while queue < host.queues() {
         let mut failed = false;
         let mut index = 0;
-        while let Some(goal) = host.goal(queue, index) {
-            result = host.repair(goal);
+        while let Some((goal, status)) = host.repair(queue, index) {
+            result = status;
             failed |= result != 0;
-            if result == 0 {
-                if host.kind(goal) == Goal::kGoalAttackUnit as u8 && version.major == 0 && version.minor < 0xe0 {
-                    host.restore_attacker(goal);
-                }
-            } else if classed && host.kind(goal) == Goal::kGoalPatrol as u8 {
-                host.repatrol();
-            }
-            if classed {
-                auto = host.kind(goal) == Goal::kGoalLocation as u8 && host.auto(goal);
-                if result == 0 && queue == 0 && host.kind(goal) == Goal::kGoalBuildRepair as u8 {
-                    host.resume_build(goal);
-                }
-            }
+            auto = host.finish(Repaired { goal, version, classed, primary: queue == 0, success: result == 0 });
             index += 1;
         }
         if failed {

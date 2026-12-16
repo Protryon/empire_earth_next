@@ -497,38 +497,37 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
     if unit == 0 {
         return EeGfxConfirmGoal::NoUnit;
     }
-    let cx = complex_of_in(ask.owner, unit);
-    if cx == 0 {
+    let selection = read_unit_in(ask.owner, super::records::UnitKey::Handle(unit), |world, source| {
+        let cx = world.units().get(source.unit.mComplexUnit?)?;
+        let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
+        let goal = queue.goals.last().copied().unwrap_or(0);
+        let location = world.goals().get_raw(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
+        let unloading = cx
+            .complex
+            .mActiveGoal
+            .and_then(|id| world.goals().get(id))
+            .is_some_and(|g| i64::from(g.kind) == FX_GOAL_UNLOAD_TRANSPORT);
+        Some((cx.as_handle(), location.then_some(goal), unloading))
+    });
+    let Some((cx, goal, unloading)) = selection else {
         return EeGfxConfirmGoal::NoUnit;
-    }
-    let goals = super::with_goal_queue(ask.owner, cx, queue as usize, |queue| queue.len()) as i64;
-    let goal = if goals == 0 {
-        0
-    } else {
-        super::goal_cast(
-            ask.owner,
-            super::with_goal_queue(ask.owner, cx, queue as usize, |queue| queue.goal((goals - 1) as usize).unwrap_or(0))
-                as P,
-            1,
-        )
     };
-    if goal != 0 {
+    if let Some(goal) = goal {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
-        if !can_stand_on_in(ask.owner, [tx, ty], cx as u64)
+        if !can_stand_on_in(ask.owner, [tx, ty], cx)
             && tile != 0
             && super::map::tile_visible_to(tile, unit_player_in(ask.owner, unit))
         {
             return EeGfxConfirmGoal::Blocked;
         }
-        return if ee_sim::units::goal_calls::location_goal_of_for(ask.owner, goal as u64).forced_move {
+        // The placement query can reenter. Recheck the original goal generation.
+        return if ask.owner.inspect(|world| ee_sim::units::goal_calls::location_goal_of_in(world, goal).forced_move) {
             EeGfxConfirmGoal::Forced
         } else {
             EeGfxConfirmGoal::Move
         };
     }
-    let active =
-        with_unit_in(ask.owner, cx, |unit| unit.complex.mActiveGoal.map_or(0, ee_sim::ids::GoalId::to_raw) as usize);
-    if active != 0 && (super::goal_kind(ask.owner, active) as i64) == FX_GOAL_UNLOAD_TRANSPORT {
+    if unloading {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -647,9 +646,17 @@ pub fn ee_gamecpp_fx_damaged_tick(
 
 // ---- the goal markers' questions
 
-fn goal_unit(owner: &dyn GameWorld, group: Option<ee_sim::ids::GroupId>, unit: u32) -> P {
-    owner.inspect(|w| {
-        group.and_then(|id| w.groups().get(id)).and_then(|g| g.units.get(unit as usize)).copied().unwrap_or(0) as P
+/// Resolve the selected member again for each question. A location
+/// callback can alter both its group membership and the queue.
+fn goal_unit<R>(
+    owner: &dyn GameWorld,
+    group: Option<ee_sim::ids::GroupId>,
+    unit: u32,
+    read: impl FnOnce(&ee_sim::World, &ee_sim::world::Unit) -> Option<R>,
+) -> Option<R> {
+    owner.inspect(|world| {
+        let handle = *world.groups().get(group?)?.units.get(unit as usize)?;
+        read(world, world.units().get_by_handle(handle)?)
     })
 }
 
@@ -679,8 +686,7 @@ pub fn ee_gamecpp_fx_goal_facts(
     group: Option<ee_sim::ids::GroupId>,
     unit: u32,
 ) -> EeGfxGoalUnit {
-    let cx = goal_unit(owner, group, unit);
-    read_unit_in(owner, super::records::UnitKey::Handle(cx), |world, unit| {
+    goal_unit(owner, group, unit, |world, unit| {
         let class = &world.class(unit.unit.mUnitClass?)?.fields;
         let on_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
         Some(EeGfxGoalUnit {
@@ -705,7 +711,8 @@ pub fn ee_gamecpp_fx_goal_count(
     unit: u32,
     queue: u32,
 ) -> u32 {
-    super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| queue.len()) as u32
+    goal_unit(owner, group, unit, |_, u| Some(u.owned_goal_queue(queue as usize)?.len() as u32))
+        .expect("live unit goal queue")
 }
 
 /// A goal's kind, automatic waypoint, garrison container or attack target, and location.
@@ -716,18 +723,16 @@ pub fn ee_gamecpp_fx_goal_step(
     queue: u32,
     goal: u32,
 ) -> EeGfxGoalStep {
-    let g = super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| {
-        queue.goal(goal as usize).unwrap_or(0)
-    }) as P;
-    let mut step = EeGfxGoalStep::default();
-    let kind = super::goal_kind(owner, g) as i64;
-    step.kind = kind as u32;
-    if kind == FX_GOAL_LOCATION {
-        step.auto_waypoint =
-            ee_sim::units::goal_calls::location_goal_of_for(owner, super::goal_cast(owner, g, 1) as u64).auto_waypoint;
-        if step.auto_waypoint {
-            return step;
-        }
+    let (g, kind, auto_waypoint) = goal_unit(owner, group, unit, |world, u| {
+        let g = u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0);
+        let kind = world.goals().get_raw(g).map_or(0, |r| i64::from(r.kind));
+        let auto = kind == FX_GOAL_LOCATION && ee_sim::units::goal_calls::location_goal_of_in(world, g).auto_waypoint;
+        Some((g as P, kind, auto))
+    })
+    .expect("live unit goal queue");
+    let mut step = EeGfxGoalStep { kind: kind as u32, auto_waypoint, ..Default::default() };
+    if auto_waypoint {
+        return step;
     }
     let to = super::goal_location(owner, g);
     step.to = to;
@@ -762,9 +767,10 @@ pub fn ee_gamecpp_fx_goal_location(
     goal: u32,
     out: *mut Ge3DPoint,
 ) -> bool {
-    let previous = super::with_goal_queue(owner, goal_unit(owner, group, unit), queue as usize, |queue| {
-        queue.goal(goal as usize).unwrap_or(0)
-    }) as P;
+    let previous = goal_unit(owner, group, unit, |_, u| {
+        Some(u.owned_goal_queue(queue as usize)?.goal(goal as usize).unwrap_or(0) as P)
+    })
+    .expect("live unit goal queue");
     if previous == 0 {
         return false;
     }
@@ -780,8 +786,7 @@ pub fn ee_gamecpp_fx_goal_unit_location(
     unit: u32,
     on_tile: bool,
 ) -> Ge3DPoint {
-    let cx = goal_unit(owner, group, unit);
-    read_unit_in(owner, super::records::UnitKey::Handle(cx), |world, unit| {
+    goal_unit(owner, group, unit, |world, unit| {
         let at = if on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
         Some(position(&at.physical_model.location))
     })

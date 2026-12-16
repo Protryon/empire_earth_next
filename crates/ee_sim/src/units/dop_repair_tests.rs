@@ -91,34 +91,23 @@ impl GoalRepair for Goals {
     fn queues(&self) -> usize {
         self.queues.len()
     }
-    fn goal(&self, q: usize, i: usize) -> Option<u64> {
-        self.queues[q].get(i).copied()
-    }
-    fn kind(&self, g: u64) -> u8 {
-        g as u8
-    }
-    fn repair(&mut self, g: u64) -> i32 {
+    fn repair(&mut self, q: usize, i: usize) -> Option<(u64, i32)> {
+        let g = self.queues[q].get(i).copied()?;
         self.log.push("repair");
         if let Some(extra) = self.append.take() {
             self.queues[0].push(extra);
         }
-        if g == Goal::kGoalPatrol as u64 {
-            3
-        } else {
-            0
+        Some((g, if g == Goal::kGoalPatrol as u64 { 3 } else { 0 }))
+    }
+    fn finish(&mut self, repaired: Repaired) -> bool {
+        match repaired.follow_up(repaired.goal as u8) {
+            FollowUp::RestoreAttacker => self.log.push("restore"),
+            FollowUp::Repatrol => self.log.push("repatrol"),
+            FollowUp::CheckWaypoint => return true,
+            FollowUp::ResumeBuild => self.log.push("build"),
+            FollowUp::None => {}
         }
-    }
-    fn restore_attacker(&mut self, _: u64) {
-        self.log.push("restore")
-    }
-    fn repatrol(&mut self) {
-        self.log.push("repatrol")
-    }
-    fn auto(&self, _: u64) -> bool {
-        true
-    }
-    fn resume_build(&mut self, _: u64) {
-        self.log.push("build")
+        false
     }
     fn clear(&mut self, q: usize) {
         self.log.push("clear");
@@ -167,4 +156,52 @@ fn only_trailing_auto_waypoints_are_popped() {
         true
     });
     assert_eq!(auto, [true, false]);
+}
+
+#[test]
+fn repaired_records_follow_the_post_callback_goal_generation() {
+    use crate::units::dop_records::RecordUpdate;
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let goal = world.goals_mut().alloc(Goal::kGoalAttackUnit as u8, false, 0);
+    let fix = Repaired { goal: goal.to_raw(), version: OLD, classed: false, primary: true, success: true };
+    assert!(!fix.apply(&mut world, unit));
+    let Some(GoalKind::AttackUnit(attack)) = world.goals().kind_state(goal.to_raw()) else {
+        panic!("missing restored attacker")
+    };
+    assert_eq!(attack.attacker, unit);
+    world.goals_mut().remove(goal);
+    let next = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0);
+    world.goals_mut().set_kind_state(
+        next.to_raw(),
+        GoalKind::Location(crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() }),
+    );
+    let fix = Repaired { classed: true, ..fix };
+    assert!(!fix.apply(&mut world, unit));
+    assert!(Repaired { goal: next.to_raw(), ..fix }.apply(&mut world, unit));
+}
+
+#[test]
+fn only_a_successful_primary_build_restores_current_research() {
+    use crate::units::dop_records::RecordUpdate;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().get_mut(id).unwrap().complex.mCurrentResearch = 37;
+    let goal = world.goals_mut().alloc(Goal::kGoalBuildRepair as u8, false, 0).to_raw();
+    world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(crate::units::build::Build::empty()));
+    let restored = Repaired { goal, version: NEW, classed: true, primary: true, success: true };
+    for skip in [
+        Repaired { primary: false, ..restored },
+        Repaired { success: false, ..restored },
+        Repaired { classed: false, ..restored },
+    ] {
+        assert!(!skip.apply(&mut world, unit));
+        assert_eq!(world.units().get(id).unwrap().complex.mCurrentResearch, 37);
+    }
+    assert!(!restored.apply(&mut world, unit));
+    assert_eq!(
+        world.units().get(id).unwrap().complex.mCurrentResearch,
+        crate::units::build::technology_in(&world, goal)
+    );
 }
