@@ -44,7 +44,6 @@ mod golden_model_geom;
 #[cfg(test)]
 mod golden_visible;
 pub mod light;
-pub mod manager_ffi;
 /// cbindgen:ignore
 pub mod managers;
 pub mod model_geom;
@@ -63,6 +62,5 @@ pub mod texobj;
 pub mod texobj_tex;
 /// cbindgen:ignore
 pub mod texture;
-pub mod texture_ffi;
 // the value types' modules (lle/GERust.h's C ABI), under their old paths
 pub use crate::geval::{io, values, vertarr, viewport};

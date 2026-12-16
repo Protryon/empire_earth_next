@@ -41,8 +41,6 @@ pub struct EeDx7Screen {
     pub can_min_filter: bool,
     pub device32: bool,
     pub texture32: bool,
-    /// The store gate's screen (`surfstore.rs`): no device; its surfaces are memory surfaces.
-    pub store: bool,
 }
 
 /// `sScreens`: the C++ screens (`DX7Screen*`) in creation order.
@@ -221,7 +219,6 @@ impl EeDx7Screen {
             can_min_filter: false,
             device32: false,
             texture32: false,
-            store: crate::dx7::surfstore::on(),
         }
     }
 
@@ -233,9 +230,6 @@ impl EeDx7Screen {
     /// `p` is live.
     pub unsafe fn start<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O) {
         let (dd, owner) = (sc(p).dd, sc(p).owner);
-        if sc(p).store {
-            return;
-        }
         let mut probe = ScreenRef { state: p, host: sc(p).host, owner };
         screen::initialize(gx, &mut probe, dd);
         if cfg!(target_os = "macos") {
@@ -259,9 +253,7 @@ impl EeDx7Screen {
                 screens.remove(i);
             }
         }
-        if !self.store {
-            gx.dd_release(dd);
-        }
+        gx.dd_release(dd);
     }
 
     /// `Capture`: takes the screen for `window` (a `GEWindow*`), full-screen exclusive or windowed.
@@ -269,9 +261,6 @@ impl EeDx7Screen {
     /// # Safety
     /// `p` is live; `window` is a live `GEWindow`.
     pub unsafe fn capture<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
-        if sc(p).store {
-            return K_OK;
-        }
         let os = sc(p).callbacks().op(EeDx7ObjOp::WindowOs, window, 0, 0) as H;
         let mut state = capture_state();
         let (dd, attached) = (sc(p).dd, sc(p).attached_to_desktop);
@@ -287,9 +276,6 @@ impl EeDx7Screen {
     /// # Safety
     /// `p` is live; `window` is a live `GEWindow`.
     pub unsafe fn release<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H) -> i32 {
-        if sc(p).store {
-            return K_OK;
-        }
         let os = sc(p).callbacks().op(EeDx7ObjOp::WindowOs, window, 0, 0) as H;
         let mut state = capture_state();
         let mut full = sc(p).full_screen;
@@ -308,25 +294,11 @@ impl EeDx7Screen {
         out: &mut H,
     ) -> i32 {
         let mut surfaces = self.callbacks();
-        if self.store {
-            // a memory surface of the description (sizes past 65,536 refused)
-            let d = *description;
-            if d.mWidth == 0 || d.mHeight == 0 || d.mWidth > 65536 || d.mHeight > 65536 {
-                *out = NULL;
-                return K_FAILED;
-            }
-            *out = surfaces.new_surface(NULL, &d);
-            return K_OK;
-        }
         screen::create_surface(gx, host, &mut surfaces, self.dd, description, out)
     }
 
-    /// The memory-backed screen has no physical video mode. A stale
-    /// index after display reconfiguration also yields an empty mode.
+    /// The display mode at `index`; a stale index after display reconfiguration yields an empty mode.
     pub fn video_mode(&self, index: u32) -> VideoMode {
-        if self.store {
-            return VideoMode::default();
-        }
         self.modes.get(index as usize).copied().unwrap_or_default()
     }
 
@@ -340,9 +312,6 @@ impl EeDx7Screen {
 
     /// `GetDesktopRectangle`: 0, 0 to the current mode's size.
     pub fn desktop_rectangle(&mut self) -> &[f32; 4] {
-        if self.store {
-            return &self.desktop;
-        }
         let mode = self.current_video_mode();
         self.desktop = [mode.mHeight as f32, 0.0, mode.mWidth as f32, 0.0];
         &self.desktop
@@ -350,9 +319,6 @@ impl EeDx7Screen {
 
     /// `SetMode`: a full-screen screen's display mode; records the index (even on failure).
     pub fn set_mode<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, index: u32) -> i32 {
-        if self.store {
-            return K_OK;
-        }
         let Some(mode) = self.modes.get(index as usize) else {
             return K_FAILED;
         };

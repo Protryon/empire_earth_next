@@ -61,7 +61,7 @@ impl Surfaces for &EeGfxMouseSurfaces {
         // SAFETY: as above
         unsafe { crate::ge::cppobj::surface_logical_size(s as usize, true) }
     }
-    // (the surfaces are the frame's live ones: `ee_gfx_mouse_frame_call`'s contract)
+    // (the surfaces are the frame's live ones: the owner's contract)
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     fn copy(
         &mut self,
@@ -263,72 +263,6 @@ impl EeGfxMouseFrame {
                 *p = std::ptr::null_mut();
             }
         }
-    }
-}
-
-/// A new frame (the constructors').
-pub fn ee_gfx_mouse_frame_new() -> *mut EeGfxMouseFrame {
-    Box::into_raw(Box::new(EeGfxMouseFrame::new()))
-}
-
-/// The frame freed (the destructor's; its surfaces are released by `Release`).
-///
-/// # Safety
-/// `frame` came from [`ee_gfx_mouse_frame_new`] (or is null) and is not used again.
-pub unsafe fn ee_gfx_mouse_frame_free(frame: *mut EeGfxMouseFrame) {
-    if !frame.is_null() {
-        // SAFETY: the function's contract
-        drop(unsafe { Box::from_raw(frame) });
-    }
-}
-
-/// Pointer slot `index` (0..24), for `LoadPointer` to fill in place; save-under record `24 + k`'s surface slot.
-///
-/// # Safety
-/// `frame` is valid; the slot lives as long as the frame.
-pub unsafe fn ee_gfx_mouse_frame_slot(frame: *mut EeGfxMouseFrame, index: u32) -> *mut *mut c_void {
-    // SAFETY: the function's contract
-    let f = unsafe { &mut *frame };
-    let i = index as usize;
-    if i < EE_GFX_MOUSE_POINTERS {
-        &mut f.pointers[i]
-    } else {
-        &mut f.saves[i - EE_GFX_MOUSE_POINTERS].surface
-    }
-}
-
-/// The frame's calls (`op`): 0 `BeginFrame` (`position`, `pointer`, `overlay`, `shift`), 1 `SaveUnder`, 2 `Draw`,
-/// 3 `RestoreUnder` (`shift`: windowed; its copy's result), 4 `EndFrame`, 5 `EEMouse::Release`'s own, 6
-/// `RTSMouse::Release`, 7 a load done (the next restore skipped). `target` and `origin` for 1..3.
-///
-/// # Safety
-/// `frame` and `surfaces` are valid; `origin` is valid for 0..3 (`position` for 0); the surfaces are live.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_gfx_mouse_frame_call(
-    frame: *mut EeGfxMouseFrame,
-    surfaces: *const EeGfxMouseSurfaces,
-    op: u32,
-    target: *mut c_void,
-    origin: *const Ge2DPoint,
-    pointer: u32,
-    overlay: u32,
-    shift: bool,
-) -> i32 {
-    // SAFETY: the function's contract; the frame's state is Rust's own, the callbacks touch only surfaces
-    unsafe {
-        let f = &mut *frame;
-        let mut s = &*surfaces;
-        match op {
-            0 => f.begin(&mut s, *origin, pointer, overlay, shift),
-            1 => f.save_under(&mut s, target, *origin),
-            2 => f.draw(&mut s, target, *origin),
-            3 => return f.restore_under(&mut s, target, *origin, shift),
-            4 => f.end(&mut s),
-            5 => f.release_extra(&mut s),
-            6 => f.release(&mut s),
-            _ => f.just_loaded = true,
-        }
-        0
     }
 }
 

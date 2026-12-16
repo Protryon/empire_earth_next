@@ -180,8 +180,6 @@ pub struct EeDx7Surface {
     pub locked: bool,
     /// `mIsTextLocked`.
     pub text_locked: bool,
-    /// The store gate's memory (`surfstore.rs`; None in the game).
-    pub store: Option<Box<crate::dx7::surfstore::StoreMem>>,
 }
 
 /// # Safety
@@ -225,9 +223,6 @@ impl EeDx7Surface {
         }
         let copy =
             |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        if let Some(store) = &self.store {
-            return copy(&store.pixels);
-        }
         crate::gx::ffi::with_surface_bytes(self.gx, copy)
     }
 }
@@ -257,29 +252,6 @@ impl EeDx7Surface {
         unsafe { Self::op(p, EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut Self }
     }
 
-    /// A host call made by surface `p` (the store gate's surfaces, `surfstore.rs`).
-    ///
-    /// # Safety
-    /// As [`Self::op`].
-    pub(crate) unsafe fn host_op(p: *mut Self, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract
-        unsafe { Self::op(p, op, obj, a, b) }
-    }
-
-    /// The logical shift of the C++ surface `surface` (its member, read in place: `cppobj.rs` CppSurface).
-    ///
-    /// # Safety
-    /// `surface` is a live C++ `GESurface`.
-    pub(crate) unsafe fn shift_of(surface: H) -> u32 {
-        // SAFETY: the caller's contract
-        unsafe { (*(surface as *const crate::ge::cppobj::CppSurface)).logical_shift }
-    }
-
-    /// Whether this surface is one of the store gate's memory surfaces.
-    fn is_store(&self) -> bool {
-        self.store.is_some()
-    }
-
     /// `GESurface`'s logical members and the pixel size of `surface` (`DX7Metrics`).
     ///
     /// # Safety
@@ -305,7 +277,6 @@ impl EeDx7Surface {
             bytes_per_row: 0,
             locked: false,
             text_locked: false,
-            store: None,
         }))
     }
 
@@ -320,7 +291,7 @@ impl EeDx7Surface {
         for surface in attached {
             Self::op(p, EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
         }
-        if sf(p).desc.mType != 7 && !sf(p).is_store() {
+        if sf(p).desc.mType != 7 {
             gx.surface_release(sf(p).gx);
         }
         drop(Box::from_raw(p));
@@ -331,9 +302,6 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live `DX7Surface`.
     pub unsafe fn attach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, surface: H) -> i32 {
-        if sf(p).is_store() {
-            return K_FAILED;
-        }
         let other = sf(Self::object_of(p, surface)).gx;
         let result = surface::attach(gx, host, sf(p).gx, other);
         if result == K_OK {
@@ -351,9 +319,6 @@ impl EeDx7Surface {
 
     /// Clearing the whole surface needs no logical rectangle or host metrics.
     pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
-        if self.is_store() {
-            return K_OK;
-        }
         let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
         surface::clear(gx, host, self.gx, None, fill)
     }
@@ -373,9 +338,6 @@ impl EeDx7Surface {
         let Some(rect) = rect else {
             return sf(p).clear_full(gx, host, color, alpha);
         };
-        if sf(p).is_store() {
-            return K_OK;
-        }
         let fill = pixel::pack_float(sf(p).desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
         let m = Self::metrics(p, sf(p).owner);
         let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&m))));
@@ -395,9 +357,6 @@ impl EeDx7Surface {
         destination: GeRectangle,
         transparent: bool,
     ) -> i32 {
-        if sf(p).is_store() {
-            return crate::dx7::surfstore::copy(p, target, source, destination, false);
-        }
         let source_metrics = Self::metrics(p, sf(p).owner);
         let target_metrics = Self::metrics(p, target);
         let s = surface::to_irect(surface::pixel_rect(source.into(), Some(&source_metrics)));
@@ -419,9 +378,6 @@ impl EeDx7Surface {
         source: GeRectangle,
         destination: GeRectangle,
     ) -> i32 {
-        if sf(p).is_store() {
-            return crate::dx7::surfstore::copy(p, target, source, destination, true);
-        }
         let source_metrics = Self::metrics(p, sf(p).owner);
         let s = surface::pixel_rect(source.into(), Some(&source_metrics));
         let target_metrics = Self::metrics(p, target);
@@ -487,9 +443,6 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `index` is one of its attached surfaces.
     pub unsafe fn detach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: usize) -> i32 {
-        if sf(p).is_store() {
-            return K_FAILED;
-        }
         let surface = sf(p).attached[index];
         let other = sf(Self::object_of(p, surface)).gx;
         let result = surface::detach(gx, host, sf(p).gx, other);
@@ -502,9 +455,6 @@ impl EeDx7Surface {
 
     /// `Flip`.
     pub fn flip<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, wait: bool) -> i32 {
-        if self.is_store() {
-            return K_OK;
-        }
         surface::flip(gx, host, self.gx, wait)
     }
 
@@ -514,10 +464,7 @@ impl EeDx7Surface {
     /// `p` is live.
     pub unsafe fn allocated_size(p: *mut Self) -> u32 {
         let d = sf(p).desc;
-        let mut size = match &sf(p).store {
-            Some(m) => m.pixels.len() as u32,
-            None => surface::own_size(d.mPixelDepth as u32, d.mHeight as u32, d.mWidth as u32) as u32,
-        };
+        let mut size = surface::own_size(d.mPixelDepth as u32, d.mHeight as u32, d.mWidth as u32) as u32;
         let mut i = 0;
         while i < sf(p).attached.len() {
             let child = sf(p).attached[i];
@@ -529,12 +476,6 @@ impl EeDx7Surface {
 
     /// `Lock`: records the memory address and row pitch.
     pub fn lock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
-        if let Some(m) = self.store.as_mut() {
-            m.lock_count += 1;
-            self.memory = m.pixels.as_mut_ptr().cast();
-            self.locked = true;
-            return K_OK;
-        }
         let outcome = surface::lock(gx, host, self.gx);
         if outcome.locked {
             self.memory = outcome.memory;
@@ -546,27 +487,18 @@ impl EeDx7Surface {
 
     /// `RestoreSurface`.
     pub fn restore<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O) -> i32 {
-        if self.is_store() {
-            return K_OK;
-        }
         surface::restore(gx, host, self.gx)
     }
 
     /// `SetTransparencyColor`: the source colour key of transparent blits.
     pub fn set_transparency_color<G: Gx>(&mut self, gx: &mut G, color: [f32; 3]) {
         self.transparency = color;
-        if self.is_store() {
-            return;
-        }
         let key = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], 1.0) as u32;
         surface::set_transparency_color(gx, self.gx, key);
     }
 
     /// `TextLock`.
     pub fn text_lock(&mut self) -> i32 {
-        if self.store.is_some() {
-            return K_OK;
-        }
         let (next, result) = surface::text_lock(self.text_locked);
         self.text_locked = next;
         result
@@ -574,9 +506,6 @@ impl EeDx7Surface {
 
     /// `TextUnlock`.
     pub fn text_unlock(&mut self) -> i32 {
-        if self.store.is_some() {
-            return K_OK;
-        }
         let (next, result) = surface::text_unlock(self.text_locked);
         self.text_locked = next;
         result
@@ -584,12 +513,6 @@ impl EeDx7Surface {
 
     /// `Unlock` (an unlocked surface is not an error).
     pub fn unlock<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) -> i32 {
-        if self.is_store() {
-            // the memory is the lock's alone
-            self.locked = false;
-            self.memory = NULL;
-            return K_OK;
-        }
         let (result, cleared) = surface::unlock(gx, host, self.gx);
         if cleared {
             self.locked = false;
@@ -600,12 +523,8 @@ impl EeDx7Surface {
     /// `GetWidth`/`GetHeight`: the explicit logical size when set, else the pixels shifted by the logical shift (never
     /// below 1).
     pub fn logical_size(&self, set: u32, shift: u32, height: bool) -> u32 {
-        let (d, store) = (self.desc, self.store.is_some());
+        let d = self.desc;
         let pixels = if height { d.mHeight } else { d.mWidth };
-        if store {
-            // the store gate's: the pixels shifted, as its memory surfaces answered
-            return pixels.wrapping_shr(shift as u32);
-        }
         if set != 0 {
             set
         } else if shift == 0 || pixels.wrapping_shr(shift as u32) == 0 {
@@ -631,11 +550,7 @@ mod ffi {
         description: *const SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut EeDx7Surface {
-        let p = EeDx7Surface::create(host, owner, gx, *description, parent);
-        if crate::dx7::surfstore::on() {
-            crate::dx7::surfstore::init(p);
-        }
-        p
+        EeDx7Surface::create(host, owner, gx, *description, parent)
     }
 
     pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {

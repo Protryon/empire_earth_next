@@ -66,11 +66,7 @@ const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
-    let (store, dd) =
-        rs(rasterizer, screen).with_display(|display| (display.store, display.dd)).expect("screen initialized");
-    if store {
-        return 0;
-    }
+    let dd = rs(rasterizer, screen).with_display(|display| display.dd).expect("screen initialized");
     ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.

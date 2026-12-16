@@ -121,16 +121,6 @@ pub unsafe fn vertices(array: usize) -> *mut c_void {
     (*(array as *const CppArray)).data
 }
 
-/// A `GEVertexArray*`'s `GetType()` (of its Rust array).
-///
-/// # Safety
-/// `array` is a live vertex array over a Rust array.
-pub unsafe fn vertex_type(array: usize) -> u32 {
-    crate::ge::vertarr::ee_ge_va_type(
-        &*(*(array as *const CppArray)).rust.cast::<crate::ge::vertarr::EeGeVertexArray>(),
-    )
-}
-
 /// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
 pub type CppUString = ee_base::ustring::EeUStringObj;
 

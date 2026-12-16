@@ -1014,17 +1014,3 @@ pub unsafe fn ee_dx7r_video_memory(p: *mut EeDx7Rasterizer, screen: u32, total: 
     }
     result
 }
-
-/// `GetDirtyRectangleSupport` (`dirty`) or `GetCanModulateTextureAlpha`.
-pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: u32, dirty: bool) -> bool {
-    let (modulate, dirty_rectangles) = (&*p).card_flags(screen);
-    if dirty {
-        dirty_rectangles
-    } else {
-        modulate
-    }
-}
-
-pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: u32, destination: u32, screen: u32) {
-    (&mut *p).set_blending(source, destination, screen)
-}

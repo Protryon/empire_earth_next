@@ -282,7 +282,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     UiEditorClearSelection,
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
-    TexpackSet(*const std::ffi::c_char, u32, u32),
     #[cfg(not(test))]
     CurrentThreadId,
     CppObjCounted(usize),
@@ -343,10 +342,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::PlatMessageShow(title, text, flags);
                 0
             }
-            HostCmd::TexpackSet(dir, shift, drop) => {
-                ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
-                0
-            }
             #[cfg(not(test))]
             HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
             HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
@@ -363,9 +358,6 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
-}
-pub(crate) fn texpack_set(dir: *const std::ffi::c_char, shift: i32, drop: i32) {
-    exec_host(HostCmd::TexpackSet(dir, shift as u32, drop as u32));
 }
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)

@@ -181,16 +181,6 @@ pub unsafe fn ee_ge_prim_destroy(p: *mut EeGePrim) {
     }
 }
 
-/// One vertex array call on vertex `i` (`op` one of the `Vertex*` operations with a pointer argument: the colours,
-/// points, normals and texture coordinates the headers read and write).
-///
-/// # Safety
-/// `p` is live; `arg` points at what `op` reads or writes.
-pub unsafe fn ee_ge_prim_vertex(p: *mut EeGePrim, op: EeGeBmpOp, i: u32, arg: *mut c_void) {
-    let prim = &*p;
-    prim.op(op, prim.vertices, i as isize, arg as isize);
-}
-
 /// `GetOpacity(i)` of the vertex array.
 ///
 /// # Safety
@@ -198,15 +188,6 @@ pub unsafe fn ee_ge_prim_vertex(p: *mut EeGePrim, op: EeGeBmpOp, i: u32, arg: *m
 pub unsafe fn ee_ge_prim_opacity(p: *mut EeGePrim, i: u32) -> f32 {
     let prim = &*p;
     f32::from_bits(prim.op(EeGeBmpOp::VertexGetOpacity, prim.vertices, i as isize, 0) as u32)
-}
-
-/// `SetOpacity(opacity, i)` of the vertex array.
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_ge_prim_set_opacity(p: *mut EeGePrim, i: u32, opacity: f32) {
-    let prim = &*p;
-    prim.op(EeGeBmpOp::VertexSetOpacity, prim.vertices, i as isize, opacity.to_bits() as isize);
 }
 
 /// `SetStartPoint`/`SetEndPoint`/`SetPoint`: vertex `i` at (x, y, 0).

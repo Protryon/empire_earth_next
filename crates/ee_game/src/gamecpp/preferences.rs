@@ -228,8 +228,8 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
 /// `EESetTextureResolution`.
 pub fn ee_gamecpp_prefs_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
-    let directory = directory.map_or(std::ptr::null(), |d| d.as_ptr());
-    super::texpack_set(directory, shift, drop);
+    let directory = directory.map_or(&[][..], CStr::to_bytes);
+    ee_render::renderer::texture_files::with_pack(|pack| pack.set(directory, shift, drop));
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.
