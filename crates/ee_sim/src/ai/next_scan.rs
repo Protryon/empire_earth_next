@@ -51,6 +51,24 @@ pub(super) fn living<'w>(
     })
 }
 
+/// Tower memory and Lua target ids address the published player's hash
+/// bucket. The save-id table can contain a different unit during reload.
+pub(super) fn published_unit(world: &crate::World, id: i32) -> Option<UnitView<'_>> {
+    let (uid, _) = crate::world::unit::UnitKey::PlayerBucket(id as u32).resolve(world)?;
+    UnitView::from_world_id(world, uid)
+}
+
+#[test]
+fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
+    let mut world = crate::World::new();
+    let saved = 0x0100_0007;
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = saved;
+    world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
+    assert_eq!(UnitView::from_world_saved_id(&world, saved).unwrap().unit_id(), Some(key));
+    assert!(published_unit(&world, saved as i32).is_none());
+}
+
 /// Citizens can hunt by attacking an animal directly or gathering it.
 /// Only follow the live target in this World's current goal record.
 pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>) -> Option<UnitView<'w>> {
