@@ -75,9 +75,6 @@ impl ag::AgRecords for crate::World {
     fn can_attack_class(&self, u: u64, class: u64) -> bool {
         attack_class(self, u, class)
     }
-    fn command_type(&self, u: u64) -> i32 {
-        crate::world::UnitView::from_world_handle(self, u).map_or(0, |v| v.command_type() as i32)
-    }
     fn num_cargo(&self, u: u64) -> u32 {
         super::rec::UnitKey::ComplexOf(u).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
@@ -272,6 +269,9 @@ impl AgHost for AgGame<'_> {
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         queue_goal(self.owner, u, goal, q as i32);
+    }
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32 {
+        goals::QueuePass::flight(goal).run(self.owner, unit).command() as i32
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         goals::unit_set_goal_in(self.owner, u, goals::QueueEntry { index: q as usize, goal }, false);

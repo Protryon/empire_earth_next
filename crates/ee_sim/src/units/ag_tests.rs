@@ -140,9 +140,6 @@ impl AgRecords for Mock {
     fn can_attack_class(&self, _u: u64, _c: u64) -> bool {
         self.can_attack
     }
-    fn command_type(&self, _u: u64) -> i32 {
-        ACTION_IDLE
-    }
     fn num_cargo(&self, _u: u64) -> u32 {
         1
     }
@@ -287,6 +284,10 @@ impl AgHost for Mock {
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.say(format!("queue {u} {goal} {q}"));
+    }
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32 {
+        self.set_goal(unit, goal, 0);
+        ACTION_IDLE
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.say(format!("set goal {u} {goal} {q}"));
