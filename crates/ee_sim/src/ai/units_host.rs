@@ -487,6 +487,7 @@ pub(super) fn gate_side(player: CpHandle, state: StateRef, published: u64, x: i3
     // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
     for side in 1..=4 {
         if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+            state.owner,
             wall_x as i32,
             wall_y as i32,
             side as i32,

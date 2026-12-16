@@ -1402,7 +1402,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EvHost for EeScenarioE
         crate::tech::capture_rec::ee_tech_capture_rescale(&self.recording, what, unit, value, old, new, amount);
     }
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
-        crate::units::uu_direct::player_units_of_type(unit_type, index)
+        crate::units::uu_direct::player_units_of_type(Some(self.scene.owner()), unit_type, index)
     }
     fn classes_in_set(&mut self, set: u32) -> Vec<u64> {
         self.scene.owner().inspect(|w| {

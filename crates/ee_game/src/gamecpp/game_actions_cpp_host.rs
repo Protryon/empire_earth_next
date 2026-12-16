@@ -392,7 +392,10 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FILL => {
             #[cfg(not(test))]
             {
-                let (_, v) = ee_sim::units::uu_ffi::farm_drop_sites(p as u64);
+                let (_, v) = ee_sim::units::uu_direct::farm_drop_sites(
+                    owner.map(|cell| cell as &dyn ee_sim::world::game_hooks::GameWorld),
+                    p as u64,
+                );
                 GA_FARMERS.with(|s| s.borrow_mut().extend(v));
             }
             0

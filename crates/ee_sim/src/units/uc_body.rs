@@ -1150,6 +1150,16 @@ pub trait UcHost {
         panic!("unexpected edge read at {x},{y}")
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return owner.inspect(|world| {
+                world
+                    .units()
+                    .get_by_handle(unit)
+                    .and_then(|u| world.map()?.tile_at_pos(u.rts.mTile?))
+                    .map_or(0, |t| t.as_handle())
+            });
+        }
         crate::units::rec::TileSource::Unit(unit).handle()
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
@@ -1186,6 +1196,16 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::{uu::UuHost, uu_host::Game};
+            if let Some(owner) = self.session_owner() {
+                return owner.inspect(|world| {
+                    use crate::units::rec::MapSource;
+                    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+                    MapSource::Active(handle)
+                        .select(world)
+                        .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
+                        .map_or(0, |t| t.as_handle())
+                });
+            }
             let map = Game.map();
             Game.map_tile(map, xy[0], xy[1])
         }
@@ -1329,6 +1349,10 @@ pub trait UcHost {
         panic!("unexpected goal clear for unit {unit}");
     }
     fn complex_handle(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return owner.inspect(|world| crate::units::rec::complex_handle_in(world, unit));
+        }
         crate::units::rec::complex_handle(unit)
     }
     fn current_goal(&mut self, unit: u64) -> u64 {
@@ -1602,6 +1626,10 @@ pub trait UcHost {
     }
 
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        #[cfg(not(test))]
+        if let Some(owner) = self.session_owner() {
+            return crate::units::uc_create::ClassProfile::read_for(owner, class).unwrap_or_default();
+        }
         crate::units::uc_create::ClassProfile::read(class).unwrap_or_default()
     }
 

@@ -457,10 +457,17 @@ pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
 }
 
 /// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
-pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: &mut Vec<u64>) -> bool {
+pub fn ee_units_ucn_wall_gate_fit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    x: i32,
+    y: i32,
+    direction: i32,
+    unit_type: u32,
+    units: &mut Vec<u64>,
+) -> bool {
     let mut n = note(25);
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
-    let r = crate::units::ucb_gate::game::fit([x, y], direction, unit_type, units);
+    let r = crate::units::ucb_gate::game::fit(owner, [x, y], direction, unit_type, units);
     n.i(i64::from(r));
     n.i(units.len() as i64);
     for &u in units.iter() {

@@ -80,12 +80,16 @@ pub trait GateHost {
     fn sinking(&mut self, unit: u64) -> bool;
     fn waypoint(&mut self, unit: u64) -> [f32; 3];
 
+    fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]>;
+}
+
+/// Gate plans and highlights must query the same session as the editor or AI.
+pub trait GatePlacement: GateHost {
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
     fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>);
     fn level(&mut self, tiles: &[[i32; 2]]) -> bool;
     fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64>;
     fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool;
-    fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]>;
 }
 
 /// The five pieces linked post 4, post 0, door 3, door 1, gate 2
@@ -101,7 +105,7 @@ fn link<H: GateHost + ?Sized>(h: &mut H, p: &[u64]) {
 /// `EEBuildGate(tile, player, technology, direction)`: the five wall pieces across a tile turned into a closed gate
 /// of the technology's class for a player (the weakest wall's health, the posts on the lower ground); the energy
 /// wall once space gates are available.
-fn build_gate<H: GateHost + ?Sized>(
+fn build_gate<H: GatePlacement + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     player: i32,
@@ -207,7 +211,7 @@ fn gate_replaced<H: GateHost + ?Sized>(
 
 /// `EEDoesWallGateFit(tile, direction, unit type, out)`: five built, living walls of the type on level tiles across
 /// the tile (else `out` emptied).
-pub fn wall_gate_fit<H: GateHost + ?Sized>(
+pub fn wall_gate_fit<H: GatePlacement + ?Sized>(
     h: &mut H,
     tile: [i32; 2],
     direction: i32,
@@ -227,7 +231,7 @@ pub fn wall_gate_fit<H: GateHost + ?Sized>(
 
 /// `EEClearGateHighlights(player, unit type)`: the normal colour back on the player's walls of a type, their gate
 /// direction cleared.
-pub fn clear_gate_highlights<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: i64) {
+pub fn clear_gate_highlights<H: GatePlacement + ?Sized>(h: &mut H, player: u64, kind: i64) {
     let id = h.player_id(player);
     for u in h.player_walls(kind as i32, id as i32) {
         h.face(u, WallFacing::Clear);
@@ -236,7 +240,7 @@ pub fn clear_gate_highlights<H: GateHost + ?Sized>(h: &mut H, player: u64, kind:
 
 /// `EEHighlightGateWalls(player, unit type)`: the middle wall of a gate line through each of the player's walls of a
 /// type highlighted when one or three of the four directions fit (the first fitting direction's).
-pub fn highlight_gate_walls<H: GateHost + ?Sized>(h: &mut H, player: u64, kind: i64) {
+pub fn highlight_gate_walls<H: GatePlacement + ?Sized>(h: &mut H, player: u64, kind: i64) {
     clear_gate_highlights(&mut *h, player, kind);
     let id = h.player_id(player);
     for u in h.player_walls(kind as i32, id as i32) {
@@ -367,7 +371,7 @@ pub mod game {
 
     impl GateOwner for GameG {}
 
-    struct OwnedGate<'a>(&'a dyn crate::world::game_hooks::GameWorld);
+    pub struct OwnedGate<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl GateOwner for OwnedGate<'_> {
         fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
             Some(self.0)
@@ -441,8 +445,14 @@ pub mod game {
 
     /// The nested fit body has its own tile lists. Only the selected walls
     /// cross the call boundary, including any incoming contents for tracing.
-    pub(crate) fn fit(tile: [i32; 2], direction: i32, kind: u32, walls: &mut Vec<u64>) -> bool {
-        wall_gate_fit(&mut GameG, tile, direction, kind as i32, walls)
+    pub(crate) fn fit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        tile: [i32; 2],
+        direction: i32,
+        kind: u32,
+        walls: &mut Vec<u64>,
+    ) -> bool {
+        wall_gate_fit(&mut OwnedGate(owner), tile, direction, kind as i32, walls)
     }
 
     impl<T: GateOwner> GateHost for T {
@@ -645,6 +655,16 @@ pub mod game {
             .unwrap_or_default()
         }
 
+        fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {
+            let (recording, [x, y]) = self.inspect_world(|w| {
+                let tile = rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+                (w.shared.recording.clone(), tile)
+            });
+            crate::units::uu_ffi::square_ring_tiles(Some(&recording), x, y, radius)
+        }
+    }
+
+    impl GatePlacement for OwnedGate<'_> {
         fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut out = Vec::new();
             crate::units::ucn_noted::wall_gate_tiles_into(x, y, direction, &mut out);
@@ -652,9 +672,9 @@ pub mod game {
         }
         fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
             if let Some(kind) = kind {
-                crate::units::uu_ffi::units_of_type_on_tiles(tiles, kind, units);
+                crate::units::uu_ffi::units_of_type_on_tiles_in(self.0, tiles, kind, units);
             } else {
-                crate::units::uu_ffi::units_on(tiles, units);
+                crate::units::uu_ffi::units_on_in(self.0, tiles, units);
             }
         }
         fn level(&mut self, tiles: &[[i32; 2]]) -> bool {
@@ -662,18 +682,11 @@ pub mod game {
         }
         fn player_walls(&mut self, kind: i32, player: i32) -> Vec<u64> {
             let mut out = Vec::new();
-            crate::units::uu_ffi::player_units_of_type(kind, player, &mut out);
+            crate::units::uu_ffi::player_units_of_type_in(self.0, kind, player, &mut out);
             out
         }
         fn fits(&mut self, [x, y]: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
-            crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(x, y, direction, kind, units)
-        }
-        fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {
-            let (recording, [x, y]) = self.inspect_world(|w| {
-                let tile = rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
-                (w.shared.recording.clone(), tile)
-            });
-            crate::units::uu_ffi::square_ring_tiles(Some(&recording), x, y, radius)
+            crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(self.0, x, y, direction, kind, units)
         }
     }
 }

@@ -304,10 +304,6 @@ pub(crate) fn units_of_type_on_tiles_in(
     count
 }
 
-pub(crate) fn units_of_type_on_tiles(tiles: &[Tile], unit_type: i32, units: &mut Vec<u64>) -> i32 {
-    units_of_type_on_tiles_in(&crate::astar::world_view::RegisteredWorld, tiles, unit_type, units)
-}
-
 /// `EEGetTileUnitOfType` (39).
 pub fn tile_unit_of_type_in(owner: &dyn GameWorld, [x, y]: Tile, unit_type: u32) -> u64 {
     let (r, recording) = super::uu_cases::read_records_in(owner, |reader| {
@@ -1037,10 +1033,6 @@ pub fn footprint_link_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     note_footprint(&n, &record);
 }
 
-pub fn footprint_link(unit: u64, add: bool) {
-    footprint_link_in(&crate::astar::world_view::RegisteredWorld, unit, add);
-}
-
 pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     let (record, session) = recorded_actor_in(owner, unit);
     let n = Note::for_session(if add { 69 } else { 70 }, Some(session));
@@ -1110,11 +1102,6 @@ pub fn shape_wall_in(owner: &dyn GameWorld, complex: u64, (corner, raised_corner
     if n.on() {
         n.m(&with_unit_in(owner, complex, |w, u| u.transform_in(w)));
     }
-}
-
-/// `EEShapeWall` (76) (its raised corners unused but noted).
-pub fn ee_units_uu_shape_wall(complex: u64, corner: i32, raised_corners: i32) {
-    shape_wall_in(&crate::astar::world_view::RegisteredWorld, complex, (corner, raised_corners));
 }
 
 /// `EEIsTileTopAbove` (77) (`wall`: the wall found, 0 for none).

@@ -130,7 +130,7 @@ fn record(
         }
         EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT => {
             let id = crate::screens::editor_tech::owner_id(p[2]);
-            crate::screens::placement_ffi::ee_screens_gate_initialize(&gate(), id);
+            crate::screens::placement_ffi::ee_screens_gate_initialize(owner, &gate(), id);
             0
         }
         // the placement action p1 (passed through to `sew` which reads its `mAction`) into the out slot p0
@@ -184,7 +184,7 @@ fn record(
             0
         }
         EE_SCREENS_SEUNX_GATE_INITIALIZE => {
-            crate::screens::placement_ffi::ee_screens_gate_initialize(&gate(), i[0]);
+            crate::screens::placement_ffi::ee_screens_gate_initialize(owner, &gate(), i[0]);
             0
         }
         EE_SCREENS_SEUNX_NODE_KIND => node().mKind as i32,

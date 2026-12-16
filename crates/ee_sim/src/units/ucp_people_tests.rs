@@ -277,6 +277,29 @@ impl UcHost for Priest {
     }
 }
 impl ConversionHost for Priest {
+    fn conversion_effects(&self, _: u64) -> ConversionEffects {
+        ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
+    }
+    fn temple(&self, _: u64) -> bool {
+        self.temple
+    }
+    fn smoke(&self, _: u64) -> u32 {
+        self.smoke
+    }
+    fn destroy(&mut self, _: Provider, handle: u32) {
+        self.events.push(Destroy(handle));
+        if let Some(replacement) = self.replace_smoke.take() {
+            self.smoke = replacement;
+        }
+    }
+    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
+        assert_eq!(priest, 2);
+        self.conversion_checks.push(target);
+        (EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }, Default::default())
+    }
+}
+
+impl ConversionTick for Priest {
     fn power(&self, _: u64) -> i32 {
         5
     }
@@ -291,9 +314,6 @@ impl ConversionHost for Priest {
     }
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
-    }
-    fn conversion_effects(&self, _: u64) -> ConversionEffects {
-        ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
     }
     fn create_effect(&mut self, _: &EffectSource, unit: u64, effect: u32, handle: &mut u32) -> bool {
         self.events.push(Effect(unit, effect));
@@ -350,28 +370,11 @@ impl ConversionHost for Priest {
     fn play_full(&mut self, sound: crate::units::audio::Cue) {
         self.events.push(Play(sound.handle))
     }
-    fn temple(&self, _: u64) -> bool {
-        self.temple
-    }
-    fn smoke(&self, _: u64) -> u32 {
-        self.smoke
-    }
     fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
         (self.world_position(unit), Default::default())
     }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
         self.events.push(Tower)
-    }
-    fn destroy(&mut self, _: Provider, handle: u32) {
-        self.events.push(Destroy(handle));
-        if let Some(replacement) = self.replace_smoke.take() {
-            self.smoke = replacement;
-        }
-    }
-    fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
-        assert_eq!(priest, 2);
-        self.conversion_checks.push(target);
-        (EeCombatCanConvertIn { target_hit_points: target as i32, ..Default::default() }, Default::default())
     }
 }
 fn convert(h: &mut Priest, target: u64) -> u64 {

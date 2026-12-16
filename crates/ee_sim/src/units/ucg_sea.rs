@@ -208,7 +208,7 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
-pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let complex = h.complex_handle(unit);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x as i32, y as i32]);

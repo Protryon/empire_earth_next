@@ -98,13 +98,17 @@ pub fn ee_screens_gate_clear_ghosts(
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
-    crate::screens::ui14a_direct::pl_gate_unhighlight(player, wall_type);
+    crate::screens::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type);
     let _ghosts = session.ghost_units.section.lock();
     crate::gamecpp::world::clear_ghosts(owner);
 }
 
-pub fn ee_screens_gate_initialize(gate: &Placement<EeScreensBuildGateFields>, player: i32) {
-    crate::screens::ui14a_direct::pl_gate_highlight(player, gate.get(|g| g.wall_type));
+pub fn ee_screens_gate_initialize(
+    owner: &crate::sim_world::WorldCell,
+    gate: &Placement<EeScreensBuildGateFields>,
+    player: i32,
+) {
+    crate::screens::ui14a_direct::pl_gate_highlight(owner, player, gate.get(|g| g.wall_type));
     gate.set(|g| {
         g.tile_x = -99;
         g.tile_y = -99;

@@ -647,12 +647,12 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
         let catalog = interface.generators.clone();
         drop(interface);
         super::rmap_host::create_random_map(
+            owner,
             opts(opt).mEpochStart,
             &rmap_players,
             local_index as u32,
             catalog.script(generator.as_ref().map_or(&[][..], |name| name.as_bytes())),
-            seed as u32,
-            map,
+            (seed as u32, map),
             &mut place,
         );
         *center(st) = Ge3DPoint { x: place[0], y: place[1], z: place[2] };

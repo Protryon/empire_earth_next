@@ -14,13 +14,16 @@ pub(crate) struct Ground {
     pub path: Option<(u64, bool)>,
 }
 
-impl UcgRust for Mock {
+impl TileHost for Mock {
     fn tile_status(&self, _: u64) -> ([i32; 2], bool) {
         (self.ground.at, self.ground.queued)
     }
     fn tile_membership(&mut self, tile: u64, unit: u64, add: bool) {
         self.ground.tiles.push((tile, unit, add))
     }
+}
+
+impl UcgRust for Mock {
     fn initialize_health(&mut self, unit: u64) {
         self.ground.health = Some(unit)
     }

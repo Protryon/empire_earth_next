@@ -617,7 +617,9 @@ pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
     let player = super::hud_views::local_player_id();
-    placement::ee_screens_gate_initialize(&form_gate(call_form(rec)), player)
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_gate_initialize(owner, &form_gate(call_form(rec)), player)
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead) {

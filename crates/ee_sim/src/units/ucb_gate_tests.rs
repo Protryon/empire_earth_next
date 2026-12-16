@@ -146,6 +146,17 @@ impl GateHost for Mock {
     fn waypoint(&mut self, _: u64) -> [f32; 3] {
         self.point
     }
+    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
+        self.rings.push(radius);
+        if radius == 2 {
+            vec![[3, 4]]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+impl GatePlacement for Mock {
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
         self.gate = Some((tile, direction));
         vec![tile]
@@ -169,14 +180,6 @@ impl GateHost for Mock {
             true
         } else {
             false
-        }
-    }
-    fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
-        self.rings.push(radius);
-        if radius == 2 {
-            vec![[3, 4]]
-        } else {
-            Vec::new()
         }
     }
 }

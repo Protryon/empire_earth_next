@@ -628,7 +628,7 @@ pub(crate) mod game {
             pieces
         }
         fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-            crate::units::uu_ffi::farm_drop_sites(farm)
+            crate::units::uu_ffi::farm_drop_sites_in(self.0, farm)
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
             self.0

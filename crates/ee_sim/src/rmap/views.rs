@@ -126,19 +126,18 @@ pub(super) struct Occupant {
 
 /// An occupied tile is never a free wall site, even if the first unit has
 /// gone stale. Resolve owner and class without releasing the tile's world.
-pub(super) fn wall_site(map: usize, x: i64, y: i64) -> Option<(i32, Option<Occupant>)> {
-    MapSource::Installed(map as u64).read(|world, m| {
-        let tile = m.tile(x, y)?;
-        let occupied = tile.units().first().map(|&handle| {
-            let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
-            Occupant {
-                complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
-                player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
-                ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
-            }
-        });
-        Some((tile.terrain_type(), occupied))
-    })?
+pub(super) fn wall_site(world: &crate::World, map: usize, x: i64, y: i64) -> Option<(i32, Option<Occupant>)> {
+    let m = world.map_by_handle(map as u64)?;
+    let tile = m.tile(x, y)?;
+    let occupied = tile.units().first().map(|&handle| {
+        let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
+        Occupant {
+            complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
+            player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
+            ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),
+        }
+    });
+    Some((tile.terrain_type(), occupied))
 }
 
 #[cfg(test)]
@@ -170,10 +169,10 @@ mod tests {
             crate::units::uc_create::ClassProfile::read(rec::ClassRef::at(0).unwrap()).unwrap().handle,
             f.class_addr as u64
         );
-        let (_, tree_site) = wall_site(map, 0, 0).unwrap();
-        assert!(tree_site.is_some());
-        assert_eq!(wall_site(map, 1, 1), Some((3, None)));
         crate::world::game_hooks::with_world(|world| {
+            let (_, tree_site) = wall_site(world, map, 0, 0).unwrap();
+            assert!(tree_site.is_some());
+            assert_eq!(wall_site(world, map, 1, 1), Some((3, None)));
             let units = world.units();
             let soldier = units.get_by_handle(f.soldier_addr as u64).unwrap();
             assert_eq!(Placement::read(units, soldier).complex, f.soldier_addr);

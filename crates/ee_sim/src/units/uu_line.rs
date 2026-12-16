@@ -321,7 +321,10 @@ pub(crate) mod game {
             model.assets.models.tag_chain(tag, frame)
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
-            crate::units::uu_ffi::tile_top_above(x, y, height, bare)
+            match self.owner {
+                Some(owner) => crate::units::uu_ffi::tile_top_above_in(owner, [x, y], height, bare),
+                None => crate::units::uu_ffi::tile_top_above(x, y, height, bare),
+            }
         }
         fn commit(&mut self, record: &Record) {
             record.commit();

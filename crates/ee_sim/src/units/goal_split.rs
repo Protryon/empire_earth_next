@@ -696,7 +696,7 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
     }
     fn deposit_load(&mut self, unit: u64, container: u64) {
         #[cfg(not(test))]
-        crate::units::uu_ffi::ee_units_uu_deposit_load(unit, container);
+        crate::units::uu_direct::deposit_load(self.owner, unit, container);
         #[cfg(test)]
         let _ = (unit, container);
     }
