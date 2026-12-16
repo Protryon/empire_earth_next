@@ -21,9 +21,6 @@ pub enum ScenarioRead {
     Tribute(i32, i32),
     Statistic(i32, i32),
     MiningLimit(i32),
-    Object(i32),
-    Difficulty,
-    ChatContains,
     Condition(i32),
     ClassCount,
     ClassExists(i32),
@@ -71,12 +68,6 @@ pub struct ObjectUnit {
     pub part: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct TriggerState {
-    pub fired: bool,
-    pub on: bool,
-}
-
 /// Only running effects can issue orders. Object queries need just `Host`.
 pub trait EffectHost:
     Host
@@ -104,20 +95,11 @@ pub trait Host {
     {
         super::object::eligible_classes(self, family)
     }
-    fn trigger_state(&mut self, _index: u32) -> Option<TriggerState> {
-        panic!("unexpected trigger query")
-    }
     fn technology_available(&mut self, _player: i32, _technology: i32) -> bool {
         panic!("unexpected technology query")
     }
     fn object_unit(&mut self, _id: i32) -> Option<ObjectUnit> {
         panic!("unexpected object unit query")
-    }
-    fn scenario_time_ms(&mut self) -> f32 {
-        panic!("unexpected scenario_time_ms query")
-    }
-    fn time_of_day(&mut self) -> f32 {
-        panic!("unexpected time_of_day query")
     }
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
@@ -232,21 +214,6 @@ pub struct EeScenarioHost<'a, G> {
 
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
-    fn scenario_time_ms(&mut self) -> f32 {
-        self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
-    }
-
-    fn time_of_day(&mut self) -> f32 {
-        self.scene.time_of_day()
-    }
-
-    fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        self.scene.records(|records| {
-            let lists = records.current_lists();
-            let r = lists.trigger(index as usize)?;
-            Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
-        })
-    }
     fn technology_available(&mut self, player: i32, technology: i32) -> bool {
         self.scene.records(|records| records.technology_available(player, technology))
     }
@@ -292,10 +259,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = super::world_views::read_from(self.scene, op, object) {
             return value;
         }
-        if let Some(value) = super::read_compose::compose::<G>(self.scene, op, ctx.difficulty) {
-            return value;
+        if let ScenarioRead::Condition(index) = op {
+            return super::entry::evaluate_condition::<G>(self.scene, index as u32, ctx.difficulty)
+                .map_or(-1, i64::from);
         }
-        super::host_native::read::<G>(self.scene, ctx, op)
+        super::host_native::read::<G>(self.scene, op)
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {

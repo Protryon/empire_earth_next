@@ -323,17 +323,28 @@ pub mod game {
     /// `EESMCondition::Evaluate` (with the SMCE record).
     pub(crate) fn evaluate_condition<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        id: crate::ids::ScenarioElementId,
-        test: &crate::scenario::condition::EeScenarioCondition,
+        index: u32,
         difficulty: i32,
-    ) -> bool {
-        let mut run = || {
-            let mut ctx = EeScenarioHostContext { condition: elem_ptr(id), difficulty, ..Default::default() };
-            crate::scenario::condition::evaluate(&mut host::<G>(&mut ctx, scene), test)
-        };
-        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |r, s| {
-            cap::ee_scenario_cap_condition::<G>(scene, id, r, s)
-        })
+    ) -> Option<bool> {
+        let (id, seed, evaluation) = scene.records(|records| {
+            let lists = records.current_lists();
+            let (id, test) = lists.condition_test(index as usize)?;
+            let seed = scene.capturing().then(|| scene.seed());
+            let day = if test.kind == crate::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour
+            {
+                scene.time_of_day()
+            } else {
+                0.
+            };
+            let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
+            Some((id, seed, evaluation))
+        })?;
+        let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
+        let result = evaluation.resolve(&mut host::<G>(&mut ctx, scene));
+        if let Some(seed) = seed {
+            cap::ee_scenario_cap_condition::<G>(scene, id, result, seed);
+        }
+        Some(result)
     }
 
     // ------------------------------------------------------------------------------------------ the object
