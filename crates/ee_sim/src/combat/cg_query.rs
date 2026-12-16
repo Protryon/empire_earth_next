@@ -969,6 +969,13 @@ mod tests {
                 ..Default::default()
             }),
         );
+        use crate::combat::goal_objects::GoalRecord;
+        use crate::combat::goals::CombatGoal;
+        let class_call = GoalRecord::in_world(&world, 0);
+        for kind in [CombatGoal::Missile, CombatGoal::Projectile, CombatGoal::Torpedo] {
+            assert_eq!(class_call.target(kind, unit), target);
+        }
+        assert_eq!(class_call.target(CombatGoal::AttackGround, unit), 0);
         assert_eq!(shot_target_in(&world, unit), target);
         world.goals_mut().get_mut(goal).unwrap().kind = 4;
         assert_eq!(shot_target_in(&world, unit), 0);

@@ -161,8 +161,11 @@ pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
     if out.heal != 0 {
         h.set_hit_points(target, out.hit_points);
     }
-    let x = heal_of_for(h.session(), goal);
-    h.capture(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed });
+    super::goal_objects::read_goal(h.session(), goal, |record| {
+        let x = record.heal();
+        record.observe(unit, x.target, GoalCapture::HealWork { elapsed: x.elapsed })
+    })
+    .commit(h);
 }
 
 /// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.

@@ -32,17 +32,6 @@ pub(crate) fn write_unit_for<R>(
     owner.update(|w| w.units_mut().get_by_handle_mut(handle).map(f))
 }
 
-pub(crate) fn read_player_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&crate::world::Player) -> R,
-) -> Option<R> {
-    if handle == 0 {
-        return None;
-    }
-    owner.inspect(|w| w.player_id_of_addr(handle as usize).and_then(|id| w.player(id)).map(f))
-}
-
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
 #[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;

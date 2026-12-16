@@ -6,12 +6,11 @@ use crate::units::goal_obj::GoalFile;
 use std::collections::BTreeMap;
 
 /// A mock world of units by handle: tile, location tile, complex unit, parts, flags, family, category, hit points,
-/// id, player; the players' ids and enemies; a file and the last group notification.
+/// id, a file and the last group notification.
 #[derive(Default)]
 struct World {
     session: crate::world::game_hooks::TestOwner,
     units: BTreeMap<u64, Unit>,
-    players: BTreeMap<u64, (u32, Vec<u8>)>,
     file: File<3>,
     told: Option<(u64, [u32; 3])>,
     attacks: BTreeMap<u64, (u32, i32)>,
@@ -30,9 +29,6 @@ struct Unit {
     id: u32,
     attackers: u32,
     refs: i32,
-    player: u64,
-    ammo: i32,
-    attackable: bool,
     velocity: f32,
 }
 
@@ -131,22 +127,6 @@ impl GoalHost for World {
     fn tell_group(&mut self, u: u64, point: [u32; 3]) {
         self.told = Some((u, point));
     }
-    fn player(&mut self, u: u64) -> u64 {
-        self.unit(u).player
-    }
-    fn player_id(&mut self, p: u64) -> u32 {
-        self.players.get(&p).map_or(0, |entry| entry.0)
-    }
-    fn is_enemy(&mut self, p: u64, other: u32) -> bool {
-        self.players.get(&p).and_then(|e| e.1.get(other as usize)).is_some_and(|v| *v != 0)
-    }
-    fn ammo_type(&mut self, u: u64) -> i32 {
-        self.unit(u).ammo
-    }
-    fn can_damage(&mut self, u: u64, ammo: i32) -> bool {
-        assert_eq!(ammo, 0);
-        self.unit(u).attackable
-    }
 }
 
 const ATTACKER: u64 = 0x100;
@@ -155,20 +135,10 @@ const COMPLEX: u64 = 0x300;
 
 fn world() -> World {
     let mut w = World::default();
-    *w.unit(ATTACKER) = Unit { id: 11, tile: [3, 4], player: 0x9000, ammo: -1, ..Default::default() };
-    *w.unit(TARGET) = Unit {
-        on_tile: true,
-        complex: COMPLEX,
-        id: 22,
-        hp: 50,
-        family: 1,
-        tile: [5, 6],
-        player: 0x9100,
-        ..Default::default()
-    };
+    *w.unit(ATTACKER) = Unit { id: 11, tile: [3, 4], ..Default::default() };
+    *w.unit(TARGET) =
+        Unit { on_tile: true, complex: COMPLEX, id: 22, hp: 50, family: 1, tile: [5, 6], ..Default::default() };
     *w.unit(COMPLEX) = Unit { id: 22, ..Default::default() };
-    w.players.insert(0x9000, (1, vec![0, 0, 1]));
-    w.players.insert(0x9100, (2, vec![0, 1, 0]));
     w
 }
 
@@ -257,20 +227,57 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
 fn suits_an_enemy_target() {
     let goal = 0x7005;
     let mut w = world();
-    create(&mut w, goal, ATTACKER, TARGET, false);
-    assert!(suits(&mut w, goal, ATTACKER), "no ammunition type: any enemy");
-    w.unit(ATTACKER).player = 0x9100;
-    assert!(!suits(&mut w, goal, ATTACKER), "the same player");
-    w.unit(ATTACKER).player = 0x9200;
-    w.players.insert(0x9200, (3, vec![0; 17]));
-    assert!(!suits(&mut w, goal, ATTACKER), "not at war");
-    w.unit(ATTACKER).player = 0x9000;
-    w.unit(ATTACKER).ammo = 0;
-    assert!(!suits(&mut w, goal, ATTACKER), "cannot be attacked");
-    w.unit(TARGET).attackable = true;
-    assert!(suits(&mut w, goal, ATTACKER));
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, UnitClass};
+    let one = PlayerId::new(1).unwrap();
+    let two = PlayerId::new(2).unwrap();
+    let shooter = ClassId::new(0);
+    let victim = ClassId::new(1);
+    let (attacker, target) = w.session().update(|world| {
+        let mut own = Box::new(Player::new());
+        own.rts.mPlayerID = 1;
+        own.saved.mEnemies[3] = 1;
+        let mut other = Box::new(Player::new());
+        other.rts.mPlayerID = 3;
+        world.set_player(one, own);
+        world.set_player(two, other);
+        let mut class = UnitClass::new();
+        class.fields.mAmmoType = -1;
+        world.unit_classes_mut().insert(shooter, class);
+        world.unit_classes_mut().insert(victim, UnitClass::new());
+        let mut add = |player, class| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mPlayer = Some(player);
+            unit.unit.mUnitClass = Some(class);
+            world.units_mut().insert(unit, false).1
+        };
+        (add(one, shooter), add(two, victim))
+    });
+    put(w.session(), goal, EeCombatAttackGoal { attacker, target, ..Default::default() });
+    assert!(suits(&mut w, goal, attacker), "enemy is identified by saved player ID");
+    w.session().update(|world| world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(two));
+    assert!(!suits(&mut w, goal, attacker), "same player");
+    w.session().update(|world| {
+        world.units_mut().get_by_handle_mut(attacker).unwrap().rts.mPlayer = Some(one);
+        world.player_mut(one).unwrap().saved.mEnemies[3] = 0;
+    });
+    assert!(!suits(&mut w, goal, attacker), "not at war");
+    w.session().update(|world| {
+        world.player_mut(one).unwrap().saved.mEnemies[3] = 1;
+        world.class_mut(shooter).unwrap().fields.mAmmoType = 0;
+        world.class_mut(victim).unwrap().fields.mFamily = 0;
+    });
+    assert!(!suits(&mut w, goal, attacker), "missing damage row");
+    w.session().update(|world| {
+        world.unit_classes_mut().damage =
+            crate::combat::damage_table::DamageTables::build(&[[100; crate::combat::DAMAGE_COLUMNS]], 1., 1., 1.);
+    });
+    assert!(suits(&mut w, goal, attacker));
+    w.session().update(|world| world.class_mut(victim).unwrap().fields.mIsFlare = true);
+    assert!(!suits(&mut w, goal, attacker), "flare");
     goal_drop(&w.session, goal);
-    assert!(!suits(&mut w, goal, ATTACKER), "no target");
+    assert!(!suits(&mut w, goal, attacker), "no target");
 }
 
 #[test]
