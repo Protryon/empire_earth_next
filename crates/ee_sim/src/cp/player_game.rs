@@ -242,33 +242,24 @@ pub(crate) fn release_lists_in(owner: &dyn crate::world::game_hooks::GameWorld, 
     }
 }
 
-pub fn construct_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    // Read the seat inputs before evaluating switches, which may report
-    // configuration warnings. Install only a fully initialized player.
-    let (session, player_id, difficulty) = super::Owner::Player(player)
-        .read_for(owner, |world, p| {
-            (
-                p.ai_session().clone(),
-                p.raw_id(),
-                WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty),
-            )
-        })
-        .expect("registered player");
+/// Install the controller in the same edit as its reset and technology-tree binding.
+pub(crate) fn construct_in(world: &mut crate::World, player: u64, warnings: &mut crate::ai::personality::Warnings) {
+    let difficulty = WorldView::from_world(world).map_or(0, |v| v.lobby_options().get().mDifficulty);
+    let pl = world.player_by_handle_mut(player).expect("registered player");
+    let player_id = pl.raw_id();
+    let session = pl.ai_session();
     let data = session.data();
     let level =
         data.rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32);
-    crate::ai::personality::initialize_trace(&session);
-    let cheat = session.switches().cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
+    crate::ai::personality::initialize_trace(session);
+    let cheat = session.resolve_switches(warnings).cheat_on(player_id as u64, difficulty, ops::CHEAT_COST as i32);
     let mut computer = Box::new(crate::world::player::ComputerPlayer::new());
     super::init::init(&mut computer.fields, &data.cp_behaviors, level, player_id, cheat);
     computer.fields.mLists = Some(Box::default());
     computer.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
-    owner.update(|world| {
-        let pl = world.player_by_handle_mut(player).expect("registered player");
-        pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        pl.computer = Some(computer);
-        pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
-    });
+    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    pl.computer = Some(computer);
+    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

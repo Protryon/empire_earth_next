@@ -1197,10 +1197,14 @@ pub mod game {
         });
         let h = &mut GameGroups::for_owner(owner);
         reset_after_groups(h, p);
-        owner.update(|w| FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.finish(w));
-        if kind == NewKind::Computer {
-            crate::cp::player_game::construct_in(owner, p);
-        }
+        let mut warnings = crate::ai::personality::Warnings::default();
+        owner.update(|w| {
+            FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.finish(w);
+            if kind == NewKind::Computer {
+                crate::cp::player_game::construct_in(w, p, &mut warnings);
+            }
+        });
+        warnings.report();
         p
     }
 
