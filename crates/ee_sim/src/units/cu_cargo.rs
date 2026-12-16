@@ -1217,7 +1217,7 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
             Self::At(i) => i,
             Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.handle_of_opt(slots[i]))?,
         };
-        let cargo = units.handle_of_opt(slots[index]);
+        let cargo = units.handle_of_opt(*slots.get(index)?);
         let check =
             carrier.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
                 |class| RoomCheck {
@@ -1359,29 +1359,97 @@ impl super::cu_records::RecordQuery for UnloadSearch {
     }
 }
 
+/// Unloading can replace the carrier. Only a live teleporter needs an
+/// effect callback before the next slot or final manifest check.
+#[derive(Clone, Copy)]
+struct UnloadWalk {
+    index: Option<i64>,
+    arrival: Option<u64>,
+}
+
+enum UnloadAction {
+    #[cfg(not(test))]
+    Arrival(super::uu_cases::Attachment),
+    #[cfg(test)]
+    Arrival(u64),
+    Passenger(Passenger),
+    Done,
+}
+
+impl super::cu_records::RecordQuery for UnloadWalk {
+    type Value = UnloadAction;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if let Some(cargo) = self.arrival {
+            if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
+                #[cfg(not(test))]
+                let cargo = super::uu_cases::Attachment::capture(world, cargo);
+                return UnloadAction::Arrival(cargo);
+            }
+        }
+        let index = self.index.unwrap_or_else(|| Query::CargoCount.get(world, unit) - 1);
+        if index >= 0 {
+            if let Some(passenger) = UnloadSlot::At(index as usize).resolve(world, unit) {
+                return UnloadAction::Passenger(passenger);
+            }
+        }
+        UnloadAction::Done
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        if let Some(cargo) = self.arrival {
+            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == UNIT_TYPE_TELEPORTER {
+                return UnloadAction::Arrival(cargo);
+            }
+        }
+        let index = self.index.unwrap_or_else(|| Query::CargoCount.recorded(None, &mut read) - 1);
+        if index >= 0 {
+            if let Some(passenger) = UnloadSlot::At(index as usize).recorded(None, &mut read) {
+                return UnloadAction::Passenger(passenger);
+            }
+        }
+        UnloadAction::Done
+    }
+}
+
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
     let mut m = identity();
     let transport = h.read_record(unit, UnloadStart);
-    let mut i = h.read_record(unit, Query::CargoCount) - 1;
-    while i >= 0 {
-        let Some(passenger) = h.read_record(unit, UnloadSlot::At(i as usize)) else { break };
+    let mut walk = UnloadWalk { index: None, arrival: None };
+    loop {
+        let action = h.read_record(unit, walk);
+        walk.arrival = None;
+        let passenger = match action {
+            UnloadAction::Arrival(target) => {
+                #[cfg(not(test))]
+                target.emit(
+                    h.world_owner(),
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
+                    false,
+                );
+                #[cfg(test)]
+                h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4]);
+                continue;
+            }
+            UnloadAction::Done => break,
+            UnloadAction::Passenger(p) => p,
+        };
         let cargo = passenger.cargo;
+        let i = passenger.index;
+        walk.index = Some(i - 1);
         if !passenger.can_unload(h, unit, transport) {
-            i -= 1;
             continue;
         }
         let search = UnloadSearch { cargo, transport, at: Some((x, y, corners)) };
         if let Some(p) = h.read_record(unit, search) {
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
-                h.show_teleport_arrival(unit, cargo);
+                walk.arrival = Some(cargo);
             }
         } else {
             h.release_cargo(unit, cargo);
         }
-        i -= 1;
     }
     h.report_unload_failure(unit, transport);
 }
