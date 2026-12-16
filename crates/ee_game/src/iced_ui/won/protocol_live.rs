@@ -16,12 +16,27 @@ fn session() -> MutexGuard<'static, Option<Session>> {
     SESSION.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The lobby service the screens talk to (the client's `LobbyService`, once it is built in); without one the
-/// screens show no server.
-#[allow(dead_code)] // the service (lane J's `LobbyService`) installs itself here
+/// The lobby service the screens talk to; without one the screens show no server.
 pub fn install_backend(backend: Box<dyn LobbyBackend + Send>) {
     let lookup = |r: &str, n: &str| lobbystrings::strings().get(r, n).map(str::to_owned);
     *session() = Some(ProtocolLobby::new(backend, super::fonts::installed_language(), lookup));
+}
+
+/// Makes the lobby service (`config.yaml`'s `lobby` block; an empty `server`: LAN only, the screens show no
+/// server) on the game's network runtime and puts it behind the screens. Once, after the network start-up summed
+/// the identity. Never blocks: the server info and a remembered sign-in load on the runtime.
+pub fn start_service(handle: &ee_net::runtime::NetHandle) {
+    // `gGameVersion` ("v1.00.1234": the version and the lobby checksum's low bits) as dotted numbers, which the
+    // server compares with its minimum client version
+    let text = String::from_utf8_lossy(&crate::gamecpp::server_direct::game_version()).into_owned();
+    let version = text.trim_end_matches('\0').trim_start_matches('v').to_owned();
+    // the profile folder of the game's one player (`Users\default`, made at start-up); the game runs in its data
+    // root
+    let profile = std::env::current_dir().unwrap_or_default().join("Users").join("default");
+    let remember = ee_net::lobby::RememberStore::in_profile(profile);
+    let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
+    let identity = crate::gamecpp::entry::lobby_identity();
+    install_backend(Box::new(super::service_backend::ServiceBackend::new(service, Some(identity))));
 }
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.
