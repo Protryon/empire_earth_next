@@ -1063,6 +1063,7 @@ mod tests {
 
         let mut world = crate::World::new();
         let sectors = install_row(&mut world, 4);
+        world.goals_mut().enable_fixture_orders();
         let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         let mut order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
         world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
