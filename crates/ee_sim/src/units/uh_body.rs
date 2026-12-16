@@ -95,7 +95,6 @@ pub trait UnitOrders {
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
@@ -167,12 +166,24 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
     h.mesh_height([x, y])
 }
 
-/// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
-pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 {
-        return None;
+impl super::unit_queries::Target<'_> {
+    /// Look up the owning town and its closest patrol point on the same tile snapshot.
+    pub(super) fn town_patrol_point(&self, capture: crate::astar::area_ops::GeometryCapture) -> Option<u32> {
+        use super::cu_records::RecordQuery;
+        let unit = self.unit()?;
+        let town = super::cu_world::NearestTown(capture).resolve(self.world, self.handle);
+        if town == 0 {
+            return None;
+        }
+        let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
+        let units = self.world.units();
+        let point = self
+            .world
+            .patrol_groups()
+            .get(patrol)
+            .map_or(0, |route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
+        Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
     }
-    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.

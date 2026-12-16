@@ -856,12 +856,23 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
     let (key, handle) = world.units_mut().insert(source, true);
+    use crate::units::{patrol_group::EeUnitsPatrolGroup, unit_queries::UnitQueries};
+    let mut point = Box::new(crate::world::Unit::new(true));
+    point.rts.mUnitID = 77;
+    let point = world.units_mut().insert(point, false).1;
+    let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
+    world.towns_mut().get_mut(first).unwrap().town.mPatrolGroup = Some(route);
+    world.unit_ids.register(5, handle as usize);
     for (x, y, expected) in [(7, 2, first), (8, 2, second), (11, 2, second), (0, 0, 999)] {
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mTileX = x;
         unit.rts.mTileY = y;
         for capture in [GeometryCapture::Suppressed, GeometryCapture::TopLevel] {
             assert_eq!(NearestTown(capture).resolve(&world, handle), expected);
+            assert_eq!(
+                UnitQueries::order(5).resolve(&world).town_patrol_point(capture),
+                (expected == first).then_some(77)
+            );
         }
     }
 }

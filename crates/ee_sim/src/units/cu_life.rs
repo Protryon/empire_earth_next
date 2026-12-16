@@ -901,6 +901,18 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, progress: AnimationProgress, 
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
+#[cfg(not(test))]
+pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
+    clear_actor_goals(h, super::step::StepUnit::Handle(unit), index as u32 as usize);
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_actor_goals<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit, index: usize) {
+    let unit = super::cu_misc::release_resource(h, source);
+    super::goals::QueuePass::cancel(h.world_owner(), unit, index);
+}
+
+#[cfg(test)]
 pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let s = &mut S { h, unit };
     s.h.clear_gathered_resource(s.unit);

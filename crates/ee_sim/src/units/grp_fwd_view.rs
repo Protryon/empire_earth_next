@@ -88,15 +88,6 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn load_valid(&mut self, goal: u64) -> bool {
         crate::units::load::is_valid(self.0, goal)
     }
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
-        UnitQueries::order(unit).inspect_target_for(self.0, |order| {
-            let patrol = order.world.towns().get(town)?.town.mPatrolGroup?;
-            let tile = order.unit().map_or([0, 0], |unit| [unit.rts.mTileX, unit.rts.mTileY]);
-            let units = order.world.units();
-            let point = order.world.patrol_groups().get(patrol).map_or(0, |route| route.closest(units, tile));
-            Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
-        })
-    }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal_in(self.0, goal);
     }
