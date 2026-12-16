@@ -43,6 +43,9 @@ fn threw(r: isize) -> Result<isize, Threw> {
 /// `a` its `ByteBuffer*`, `c` its bytes, `d` their length.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Some calls were only the Internet routing logic's (removed with the WON Internet stack); they keep their
+// numbers for the goldens until those are regenerated.
+#[allow(dead_code)]
 pub enum EeWonStagingCall {
     /// The host (1), leave (2), logout (3) and start/ready (4) buttons (`c`).
     Control = 1,
@@ -660,21 +663,6 @@ impl EeWonStaging {
         cleanup.leave = !self.hosted_net(g);
     }
 
-    /// A pending host's network part over (`hosted` its result): the rest of the host as `host_with` runs it, the
-    /// game left when it failed. Nothing without a pending host.
-    pub(crate) fn net_host_finished(&self, hosted: bool) {
-        if !self.host_pending.swap(false, Ordering::Relaxed) {
-            return;
-        }
-        let g = self.game();
-        if g.is_null() {
-            return;
-        }
-        if !(hosted && self.hosted_net(g)) {
-            self.leave_game(false);
-        }
-    }
-
     /// The host after the network logic's (`NetHostGame`): this player the game's host and in its room; false
     /// when a step failed (the caller leaves the game).
     fn hosted_net(&self, g: *mut c_void) -> bool {
@@ -985,24 +973,6 @@ impl EeWonStaging {
             s.leave_now();
             then(s);
         });
-    }
-
-    /// `leave_game(confirm)` for a caller that goes on after it (the routing logic's connect and Quick Play, in the
-    /// game): its question asked, `then` gets whether the game was left (false on a No).
-    pub(crate) fn leave_game_asked(&self, confirm: bool, then: impl FnOnce(bool) + Send + 'static) {
-        if self.game().is_null() {
-            return then(true);
-        }
-        let Some(text) = self.leave_question(confirm) else { return then(self.leave_now()) };
-        crate::lobbyops::begin_yes_no(
-            crate::lobbyhost::lobby_text(text as isize),
-            Box::new(move |yes| {
-                if !yes {
-                    return then(false);
-                }
-                then(crate::lobbyprv::staging().is_none_or(|s| s.leave_now()));
-            }),
-        );
     }
 
     /// The lobby's Yes/No question `text` asked (P3-6 step 2): `then` runs on its Yes, in the game once the question

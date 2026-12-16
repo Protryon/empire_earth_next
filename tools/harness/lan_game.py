@@ -110,13 +110,6 @@ class End(fixture_game.Game):
             time.sleep(0.2)
         return None
 
-    def woninternet(self, mode, what):
-        seq = self.command(f'woninternet {mode} 0')
-        verdict = self.lobby_verdict(seq)
-        if verdict != 'lobby-clicked':
-            raise RuntimeError(f'[{self.label}] {what}: the lobby says {verdict!r} for woninternet {mode}')
-        self.note(f'LOBBY {what}: woninternet {mode}')
-
     def iced_widget(self, key, what, timeout=60):
         """Read the active form and widget index from one fixture snapshot."""
         end = time.monotonic() + timeout
@@ -598,76 +591,6 @@ def return_via_summary(g):
         raise RuntimeError(f'[{g.label}] missing resumed lobby frame')
 
 
-def capture_internet_screens(g):
-    """From LoginScreen, exercise Login, Create Account, TOU, Credits, Internet Lobby, and Add Friend."""
-    # 1. Simulate online init complete -> LoginCtrl enabled on LoginScreen
-    g.woninternet(1, 'init complete -> Login')
-    g.wait_lobby(lambda s: s.get('won_subview') == 'login' and s.get('won_dialog') == 'none',
-                 'Login sub-view', 30)
-    time.sleep(1)
-    g.capture('internet-login')
-
-    # 2. Switch LoginScreen right panel to CreateAccountCtrl
-    g.woninternet(2, 'Create Account')
-    g.wait_lobby(lambda s: s.get('won_subview') == 'create_account' and s.get('won_dialog') == 'none',
-                 'Create Account sub-view', 30)
-    time.sleep(1)
-    g.capture('internet-create-account')
-    g.woninternet(0, 'restore MOTD panel')
-    g.wait_lobby(lambda s: s.get('won_subview') == 'login', 'MOTD panel restored', 30)
-    time.sleep(0.5)
-
-    # 3. Modal Terms of Use dialog
-    g.woninternet(3, 'Terms of Use dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'tou',
-                 'TOU dialog open', 30)
-    time.sleep(1)
-    g.capture('internet-tou')
-    g.woninternet(7, 'close TOU dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
-                 'TOU dialog closed', 30)
-
-    # 4. Modal Credits dialog
-    g.woninternet(4, 'Credits dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'credits',
-                 'Credits dialog open', 30)
-    time.sleep(1)
-    g.capture('internet-credits')
-    g.woninternet(7, 'close Credits dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
-                 'Credits dialog closed', 30)
-
-    # 5. Internet Lobby & Rooms screen
-    g.woninternet(5, 'Internet Lobby screen')
-    g.wait_lobby(
-        lambda s: (s['lobby'] is not None and s['lobby']['screen'] == 2
-                   and s.get('won_subview') == 'internet_lobby' and s.get('won_dialog') == 'none'),
-        'Internet Lobby screen', 30,
-    )
-    time.sleep(1)
-    g.capture('internet-lobby')
-
-    # 6. Modal Add Friend dialog over Internet Lobby
-    g.woninternet(6, 'Add Friend dialog')
-    g.wait_lobby(
-        lambda s: s['lobby'] is not None and s['lobby']['modal'] == 1 and s.get('won_dialog') == 'add_friend',
-        'Add Friend dialog open', 30,
-    )
-    time.sleep(1)
-    g.capture('dialog-add-friend')
-    g.woninternet(7, 'close Add Friend dialog')
-    g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['modal'] == 0 and s.get('won_dialog') == 'none',
-                 'Add Friend dialog closed', 30)
-
-    # Return to LoginScreen so Other Multiplayer -> LAN proceeds identically
-    g.woninternet(8, 'return to LoginScreen')
-    g.wait_lobby(
-        lambda s: s['lobby'] is not None and s['lobby']['login'] == 1 and s.get('won_subview') == 'login',
-        'LoginScreen restored', 30,
-    )
-    time.sleep(0.5)
-
-
 def open_lobby(g):
     """Open the lobby from the main menu."""
     g.wait(lambda s: s['form'] == MAIN, 'the main menu', 180)
@@ -680,11 +603,9 @@ def open_lobby(g):
     g.capture('lobby-open')
 
 
-def open_lan_screen(g, visit_internet=False):
+def open_lan_screen(g):
     """Main menu -> MultiPlayer -> the lobby -> Other Multiplayer (the LAN screen)."""
     open_lobby(g)
-    if visit_internet:
-        capture_internet_screens(g)
     g.iclick('won_tab_lan', 'Other Multiplayer', 90)
     g.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['lan'] == 1, 'the LAN screen', 60)
     g.iced_widget('lan_host', 'LAN browser')
@@ -941,7 +862,7 @@ def exercise(a):
         time.sleep(3)   # the game log's name is the start second
         joiner = End(a, out, 'joiner')
         ends.append(joiner)
-        open_lan_screen(host, visit_internet=getattr(a, 'lobby_only', False))
+        open_lan_screen(host)
         capture_lobby_tabs(host)
         open_lan_screen(joiner)
         summary['switches'] = {g.label: fixture_game.switches_taken(g, a) for g in ends}   # the slot's port offset

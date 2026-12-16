@@ -22,7 +22,10 @@ pub mod relay;
 mod tagged;
 pub mod validate;
 
-pub use account::{Account, CreateAccount, PasswordGrant, RefreshGrant, Session, SignIn, UpdateAccount};
+pub use account::{
+    Account, CreateAccount, DeleteAccount, PasswordGrant, RefreshGrant, RequestPasswordReset, ResetPassword, Session,
+    SignIn, UpdateAccount, VerifyEmail,
+};
 pub use config::{ConfigError, LobbyConfig, LobbySettings};
 pub use event::Event;
 pub use game::{

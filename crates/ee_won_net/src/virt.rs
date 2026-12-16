@@ -12,7 +12,7 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
-use crate::cppcore::{object_of, ref_add, EeWonCoreObject as K};
+use crate::cppcore::{object_of, EeWonCoreObject as K};
 use crate::status::WS_NONE;
 
 /// The object's Rust object of the class `kind`, if the object is of that class.
@@ -35,8 +35,6 @@ pub unsafe fn ee_won_virt_op_run(o: *mut c_void) {
             (*x.cast::<crate::udpops::EeWonUdpRecvOp>()).run();
         } else if let Some(x) = of(o, K::UdpSendRecv) {
             (*x.cast::<crate::udpops::EeWonUdpSendRecvOp>()).run();
-        } else if let Some(x) = of(o, K::RouteOp) {
-            crate::routecpp::ee_won_routeop_run(x.cast(), o);
         } else if let Some(x) = of(o, K::HostOp) {
             crate::hostop::ee_won_hostop_run(x.cast());
         }
@@ -57,8 +55,6 @@ pub unsafe fn ee_won_virt_op_cleanup(o: *mut c_void) {
             (*x.cast::<crate::udpops::EeWonUdpRecvOp>()).cleanup();
         } else if let Some(x) = of(o, K::UdpSendRecv) {
             (*x.cast::<crate::udpops::EeWonUdpSendRecvOp>()).cleanup();
-        } else if let Some(x) = of(o, K::RouteOp) {
-            crate::routecpp::ee_won_routeop_cleanup(x.cast());
         } else if let Some(x) = of(o, K::HostOp) {
             crate::hostop::ee_won_hostop_cleanup(x.cast());
         }
@@ -119,31 +115,14 @@ pub unsafe extern "C" fn ee_won_virt_socketop_duplicate(o: *mut c_void) -> *mut 
     of(o, K::SocketOp).map_or(null_mut(), |x| unsafe { crate::sockops::ee_won_socketop_duplicate(x.cast()) })
 }
 
-/// A socket's `OpenHook()` (0), `CloseHook()` (1) or `KillHook()` (2): a routing connection's close and kill, a
-/// server connection's, else the queue socket's (whose open hook the connections inherit); a plain
-/// `AsyncSocket`'s are empty.
+/// A socket's `OpenHook()` (0), `CloseHook()` (1) or `KillHook()` (2): the queue socket's; a plain `AsyncSocket`'s
+/// are empty.
 ///
 /// # Safety
 /// `s` is a live C++ socket (its `RefCount*`).
 pub unsafe extern "C" fn ee_won_virt_socket_hook(s: *mut c_void, which: i32) {
     // SAFETY (each arm): the socket's live Rust object of the class
     unsafe {
-        if which != 0 {
-            if let Some(x) = of(s, K::RouteConn) {
-                return if which == 1 {
-                    crate::routeconn::ee_won_routeconn_close_hook(x.cast())
-                } else {
-                    crate::routeconn::ee_won_routeconn_kill_hook(x.cast())
-                };
-            }
-            if let Some(x) = of(s, K::ServerConn) {
-                return if which == 1 {
-                    (*x.cast::<crate::servconn::EeWonServerConn>()).close_hook()
-                } else {
-                    (*x.cast::<crate::servconn::EeWonServerConn>()).kill_hook()
-                };
-            }
-        }
         if let Some(x) = of(s, K::Queue) {
             let q = &*x.cast::<crate::qsock::EeWonQueueSocket>();
             match which {
@@ -153,19 +132,4 @@ pub unsafe extern "C" fn ee_won_virt_socket_hook(s: *mut c_void, which: i32) {
             }
         }
     }
-}
-
-/// A routing connection's `RoutingOpCompleteHook(op)` (`which` 0: empty, null) or `GetUnsolicitedDerivedOp(type)`
-/// (1): a new derived-server op (`RoutingOp_DerivedServerOp`, 60) on the connection with one reference for the
-/// caller.
-///
-/// # Safety
-/// `conn` is a live C++ routing connection.
-pub unsafe extern "C" fn ee_won_virt_route(conn: *mut c_void, which: i32, _op: *mut c_void, _ty: u8) -> *mut c_void {
-    if which == 0 {
-        return null_mut();
-    }
-    let o = crate::cppnet::new_route_op(conn, 60);
-    ref_add(o);
-    o
 }

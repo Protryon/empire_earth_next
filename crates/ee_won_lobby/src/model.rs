@@ -264,28 +264,6 @@ pub(crate) fn all_ready(members: &[EeWonMemberReady]) -> bool {
     members.iter().all(|m| !m.has_player || m.game_captain || m.ready)
 }
 
-/// A directory entry's data object as `LobbyServer::ReadDirEntity` reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DirObject {
-    /// `_C` with two bytes: the server's population (little-endian).
-    Population(u16),
-    /// `_L`: the server's address names (a StringParser list).
-    Addresses,
-    /// Anything else, a `_C` of another length or without data.
-    Other,
-}
-
-pub(crate) fn dir_object(kind: &[u8], data: Option<&[u8]>) -> DirObject {
-    match kind {
-        b"_C" => match data {
-            Some(&[lo, hi]) => DirObject::Population(u16::from_le_bytes([lo, hi])),
-            _ => DirObject::Other,
-        },
-        b"_L" => DirObject::Addresses,
-        _ => DirObject::Other,
-    }
-}
-
 // ---- the C ABI
 
 #[cfg(test)]
@@ -388,14 +366,5 @@ mod tests {
         assert!(all_ready(&[]));
         assert!(all_ready(&[m(true, true, false), m(false, false, false), m(true, false, true)]));
         assert!(!all_ready(&[m(true, false, false)]));
-    }
-
-    #[test]
-    fn directory_objects() {
-        assert_eq!(dir_object(b"_C", Some(&[0x34, 0x12])), DirObject::Population(0x1234));
-        assert_eq!(dir_object(b"_C", Some(&[1])), DirObject::Other);
-        assert_eq!(dir_object(b"_C", None), DirObject::Other);
-        assert_eq!(dir_object(b"_L", None), DirObject::Addresses);
-        assert_eq!(dir_object(b"_c", Some(&[1, 2])), DirObject::Other);
     }
 }

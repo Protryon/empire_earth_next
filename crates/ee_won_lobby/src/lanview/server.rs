@@ -1,6 +1,6 @@
 //! Browser details live on the game's model. Resolve each action against the same
 //! list that supplied the displayed row, including for a shared LAN/direct address.
-use super::{internet_route, modelobj, text, GameKey, GameOptions, ModelText, G, MC, MF};
+use super::{modelobj, text, GameKey, GameOptions, ModelText, G, MF};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Server {
@@ -64,12 +64,8 @@ pub(super) fn find(server: Server) -> Option<isize> {
                 .into_iter()
                 .find(|&g| modelobj::game_address(g).is_some_and(|a| a.six() == key.0))
         }
-        Server::Internet(id) => {
-            let id = u16::try_from(id).ok().filter(|id| *id != u16::MAX)?;
-            let (_, games) = internet_route()?.current_games()?;
-            let game = modelobj::call(games, MC::GameListGetId, id as isize, 0, 0);
-            (game != 0).then_some(game)
-        }
+        // the Internet game lists went with the WON Internet stack
+        Server::Internet(_) => None,
     }
 }
 

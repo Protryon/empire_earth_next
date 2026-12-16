@@ -311,11 +311,7 @@ impl<P: Plan> Host<P> {
                 num(0)
             }
             // another Rust op
-            EE_WON_HOST_HOSTOP_NUM
-            | EE_WON_HOST_HOSTOP_BYTES
-            | EE_WON_HOST_HOSTOP_SET
-            | EE_WON_HOST_PEER_AUTH_CERT
-            | EE_WON_HOST_HTTP_MODIFIED => {
+            EE_WON_HOST_HOSTOP_NUM | EE_WON_HOST_HOSTOP_BYTES | EE_WON_HOST_HOSTOP_SET | EE_WON_HOST_PEER_AUTH_CERT => {
                 let h = core(EE_WON_HOST_CORE_HOSTOP, o[0]) as *const EeWonHostOp;
                 if h.is_null() {
                     return num(0);
@@ -334,7 +330,7 @@ impl<P: Plan> Host<P> {
                     EE_WON_HOST_PEER_AUTH_CERT => {
                         num(i64::from(h.num(crate::peerop::EE_WON_PEEROP_GET_CERT_STATUS, 0) as i32))
                     }
-                    _ => num(http_modified(h)),
+                    _ => num(0),
                 }
             }
             // a server context's list
@@ -362,23 +358,6 @@ impl<P: Plan> Host<P> {
             _ => None,
         }
     }
-}
-
-/// `RustServerOp::GetHttpLastModifiedTime`: the reply's time, else the local file's (kept for next time), else 0.
-fn http_modified(h: &EeWonHostOp) -> i64 {
-    use crate::httpget::{EE_WON_HTTPGET_LAST_MODIFIED, EE_WON_HTTPGET_LOCAL_PATH};
-    let t = h.num(EE_WON_HTTPGET_LAST_MODIFIED, 0);
-    if t != 0 {
-        return t;
-    }
-    let local = h.bytes(EE_WON_HTTPGET_LOCAL_PATH, 0).unwrap_or_default();
-    if local.is_empty() {
-        return 0;
-    }
-    // `WONFile(aLocal).GetModifyTime()` (`time_t`)
-    let t = crate::hostnative::won_file_modify_time(&local);
-    h.set(EE_WON_HTTPGET_LAST_MODIFIED, &SetValue { num: t, data: &[], addr: [0; 6], obj: Obj::none() });
-    t
 }
 
 /// The op's member by number (`ServerOp`'s accessors).

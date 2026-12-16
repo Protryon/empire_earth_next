@@ -175,6 +175,50 @@ menu|random-game|ai-game` reuses ai_game.py's lobby options and dismiss table, p
 lobby's Very Fast speed), writes the game's settings to its own config.yaml (`EE_CONFIG`) and, on macOS, captures the
 game window (`macos_window.swift` + `screencapture -l`). See its docstring.
 
+## The Internet game gate (`internet_game.py`)
+
+The lobby service's gate (docs/progress/lobby-protocol-plan.md, "Gates"). Linux, macOS and Windows; needs Docker
+(the PostgreSQL of `tools/lobby_test_db.sh`, started if needed and left running) and cargo.
+
+```
+python -I tools/harness/internet_game.py                 # server + bots + relay (no game): runs now
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/internet_game.py --with-game --data TREE
+python -I tools/lobby_server.py [--slot K]               # just the throwaway service, until Ctrl+C
+build/rust/debug/ee-lobby-bot --help                     # the bot (also against a deployed server)
+```
+
+- **`tools/lobby_server.py`** (`LobbyServer`, a context manager): a fresh database in the test container (dropped at
+  the end), `ee-lobby-server` on `127.0.0.1:37080 + 16 (K + 1)` in slot K (37080 unslotted) with `EE_LOBBY_*`
+  (public URL `http://127.0.0.1:<port>/`, files and `lobby-server.log` in the evidence folder), ready when
+  `/healthz` answers. The binaries are built into `CARGO_TARGET_DIR`, else `build/rust` (`--no-build` skips it).
+- **`ee-lobby-bot`** (`crates/ee_lobby_bot`, only `ee_lobby_client`): a headless player scripted by flags
+  (`--sign-up`, `--room`, `--say`, `--expect-chat`, `--host`/`--join`, `--ready`, `--launch`, `--relay`); one
+  `BOT <step> ok ...` / `BOT <step> fail <why>` line per step, exit 0 when all passed.
+- **The stages**, a `STAGE <name> PASS|FAIL` line each, then `RESULT PASS internet-game` or
+  `RESULT FAIL internet-game <stage>`; evidence `build/internet_game/<time>[-s<K>]/` (`summary.json`, the bots'
+  logs, the server's log):
+  - now: `server`, then two bots: `signup`, `chat` (a room, both lines delivered), `host-join`, `ready`, `launch`
+    (both receive their relay ticket), `relay` (the host sends `--relay-bytes` on the game and transfer streams, the
+    joiner echoes, every byte checked);
+  - `--with-game` (off by default): `game-signin`, `game-chat`, `game-host`, `game-join`, `game-launch`, `game-play`
+    (two ends as `lan_game.py`'s, `config.yaml` `lobby.server` = the local service and
+    `lobby.allow_insecure_loopback: true`, 60 s of play, physics advancing on both). They pass (2026-12-16,
+    Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay.
+
+**What the game stages need from the game's fixture** (`crates/ee_game/src/fixture/`, written as the screens are
+wired; `internet_game.py` already drives these names):
+- a snapshot line `lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n>
+  launched <0/1>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines received,
+  games in the list, humans in this player's staging, of them ready, the launch event received;
+- `iclick`/`itype` on these iced keys (all on the WON screens): `won_tab_internet`, `won_login_username`,
+  `won_login_password`, `won_login_submit`, `won_chat_input`, `won_chat_send`, `won_tab_game`, `won_game_refresh`,
+  `won_game_host`, the create-game dialog's `won_create_name` / `won_create_ok`, a game list row `won_game_<i>`,
+  `won_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
+  host's `ws_launch`;
+- after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's
+  lobby did;
+- the telemetry the LAN gate reads (`comm ... multiplayer 1`, PTs) once the game runs over the relay.
+
 ## Status
 
 | Part | State |
