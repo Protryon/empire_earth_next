@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::ffi::UnitLookup;
-use crate::units::uai_fwd_view::{action_changed, start_action};
+use crate::units::uck_kinds::game::action_changed_in;
 use crate::units::uh_body::UnitProperties;
 
 /// Resolve a command's unit and its related records before issuing an action.
@@ -96,7 +96,11 @@ impl crate::units::uh_body::game::UhGame<'_> {
 impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'_> {
     fn start_linked_action(&mut self, id: u32, action: i64) {
         if let Some(actor) = self.inspect_order(id, |order| (order.handle != 0).then(|| order.complex())) {
-            start_action(actor, action);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                actor,
+                action as i32 as i64,
+            );
         }
     }
     fn linked_action_changed(&mut self, id: u32) {
@@ -104,20 +108,24 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
             let actor = order.complex();
             (order.handle != 0).then(|| (order.class(actor), actor))
         }) {
-            action_changed(class, actor);
+            action_changed_in(self.0, class, actor);
         }
     }
     fn start_unit_action(&mut self, id: u32, action: i64) {
         let unit = self.resolve_unit(id);
         if unit != 0 {
-            start_action(unit, action);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                unit,
+                action as i32 as i64,
+            );
         }
     }
     fn unit_action_changed(&mut self, id: u32) {
         if let Some((class, unit)) =
             self.inspect_order(id, |order| (order.handle != 0).then(|| (order.class(order.handle), order.handle)))
         {
-            action_changed(class, unit);
+            action_changed_in(self.0, class, unit);
         }
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {

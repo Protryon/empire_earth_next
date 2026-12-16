@@ -430,14 +430,25 @@ pub mod game {
                 .with_unit(handle, |_, u| u.unit.mHitPoints > 0 && !u.complex.mIsDisabled && u.rts.mTileX != -10000)
                 .unwrap_or(false);
             if ok {
-                crate::units::goals::ee_units_unit_set_goal(handle, goal, keep, 0);
-                crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), handle, action);
+                let owner = self.tick.owner();
+                crate::units::goals::set_goal(
+                    handle,
+                    goal,
+                    keep,
+                    0,
+                    &mut crate::units::goals::ScopedGoals(Some(owner)),
+                );
+                crate::units::cu_body::start_action(
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
+                    handle,
+                    action,
+                );
                 let class = self.tick.inspect_world(|w| crate::units::rec::unit_class_handle_in(w, handle));
-                crate::units::uck_kinds::game::action_changed(class, handle);
+                crate::units::uck_kinds::game::action_changed_in(owner, class, handle);
                 return true;
             }
             if goal != 0 {
-                crate::units::goal_obj::goal_delete(goal);
+                crate::units::goal_obj::goal_delete_in(self.tick.owner(), goal);
             }
             false
         }

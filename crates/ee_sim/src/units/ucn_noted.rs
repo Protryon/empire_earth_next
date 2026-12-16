@@ -161,9 +161,16 @@ pub fn ee_units_ucn_unload_tiles(
     done(n);
 }
 
-fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: u32, class: u64, unit: u64) -> Note {
+#[repr(u32)]
+enum ClassNote {
+    HeightAt = 11,
+    SurroundingTiles = 31,
+    NearestTargetBuilding = 35,
+}
+
+fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: ClassNote, class: u64, unit: u64) -> Note {
     owner.inspect(|w| {
-        let mut note = Note::for_session(kind, &w.unit_diagnostics, &w.shared.recording);
+        let mut note = Note::for_session(kind as u32, &w.unit_diagnostics, &w.shared.recording);
         if note.is_on() {
             let ty = if class == 0 {
                 -2
@@ -185,7 +192,7 @@ pub fn ee_units_ucn_height_at_in(
     y: f32,
     z: f32,
 ) -> f32 {
-    let mut n = class_unit_note(owner, 11, class, unit);
+    let mut n = class_unit_note(owner, ClassNote::HeightAt, class, unit);
     n.p([x, y, z]);
     let r = crate::units::cls_host::ee_units_cls_height_at(owner, class, unit, x, y, z);
     n.f(r);
@@ -202,7 +209,7 @@ pub fn ee_units_ucn_surrounding_tiles(
     corners: i32,
     append: bool,
 ) {
-    let mut n = class_unit_note(owner, 31, class, unit);
+    let mut n = class_unit_note(owner, ClassNote::SurroundingTiles, class, unit);
     n.i(i64::from(corners)).i(i64::from(append)).ts(tiles);
     k::game::collect_surrounding(owner, (class, unit), i64::from(corners), append, tiles);
     n.ts(tiles);
@@ -477,7 +484,7 @@ pub fn ee_units_ucn_nearest_target_building(
     class: u64,
     unit: u64,
 ) -> u64 {
-    let mut n = class_unit_note(owner, 35, class, unit);
+    let mut n = class_unit_note(owner, ClassNote::NearestTargetBuilding, class, unit);
     let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::OwnedGate(owner), class, unit);
     n.u(&mut W, r);
     done(n);

@@ -136,7 +136,7 @@ impl AgHost for AgGame<'_> {
         super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action));
         let class = self.owner.inspect(|world| super::rec::unit_class_handle_in(world, u));
         if class != 0 {
-            super::uai_fwd_view::action_changed(class, u);
+            super::uck_kinds::game::action_changed_in(self.owner, class, u);
         }
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
