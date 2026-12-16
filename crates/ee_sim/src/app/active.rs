@@ -176,7 +176,7 @@ pub(crate) struct Roster<'a> {
 
 // The published roster can include staged players. A standalone simulation
 // uses its installed slots and can have gaps in that range.
-fn player_limit(world: &crate::World) -> usize {
+pub(crate) fn player_limit(world: &crate::World) -> usize {
     crate::world::WorldView::from_world(world)
         .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
 }
@@ -195,9 +195,8 @@ fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
     use crate::units::{cu_fwd_view::release_unit_ref_in, placement, player_kind, player_roster, player_units};
 
-    let players = owner.inspect(player_limit);
+    let players = placement::flush_physics(owner);
     let player = |index| owner.inspect(|world| player_at(world, index));
-    placement::flush_physics(owner);
     for slot in 0..players {
         if let Some(handle) = player(slot) {
             player_units::add_pending_units(owner, handle, false, true);
@@ -478,16 +477,6 @@ impl<'a> Lists<'a> {
                 roster.units.add_holder(key);
             }
         });
-    }
-
-    /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
-    pub(crate) fn placements(&self, check: impl FnOnce(&crate::world::unit::Units)) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, roster| {
-            if let Some(roster) = roster {
-                check(roster.units);
-            }
-            l.placements.clone()
-        })
     }
 
     pub fn take_placements(&self) -> Vec<(u64, u64)> {
