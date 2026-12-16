@@ -810,6 +810,19 @@ pub struct CreateAccountForm {
     pub newsletter: bool,
     pub tou_accepted: bool,
     pub error: Option<FormError>,
+    /// the rules the form is checked by (the snapshot's)
+    pub rules: AccountRules,
+}
+
+/// Which service's account rules the create account form checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccountRules {
+    /// WON's: 2 to 24 of `A-Z a-z 0-9 _ -`, a password of 4 to 32, a birth date and the newsletter.
+    #[default]
+    Won,
+    /// The lobby service's (`ee_lobby_api::validate`): 3 to 16 of `A-Z a-z 0-9 _ . - space`, a password of 8 to
+    /// 128, an email (required); no birth date, no newsletter.
+    Lobby,
 }
 
 /// Form state for Create Room modal.
@@ -868,6 +881,14 @@ pub fn validate_login(username: &str, password: &str) -> Result<(), FormError> {
 impl CreateAccountForm {
     fn username_error(&self) -> Option<FormError> {
         let user = self.username.trim();
+        if self.rules == AccountRules::Lobby {
+            use ee_lobby_api::validate::{check_account_name, Violation};
+            return match check_account_name("name", user) {
+                Ok(()) => None,
+                Err(e) if matches!(e.violation, Violation::Pattern(_)) => Some(FormError::UsernameCharacters),
+                Err(_) => Some(FormError::UsernameLength),
+            };
+        }
         if user.chars().count() < MIN_USERNAME || user.len() > 24 {
             Some(FormError::UsernameLength)
         } else if !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
@@ -878,16 +899,25 @@ impl CreateAccountForm {
     }
 
     fn valid_password_length(&self) -> bool {
+        if self.rules == AccountRules::Lobby {
+            return ee_lobby_api::validate::check_password("password", &self.password).is_ok();
+        }
         self.password.chars().count() >= MIN_PASSWORD && self.password.len() <= 32
     }
 
     fn valid_email(&self) -> bool {
+        if self.rules == AccountRules::Lobby {
+            return ee_lobby_api::validate::check_email("email", self.email.trim()).is_ok();
+        }
         self.email.trim().split_once('@').is_some_and(|(local, domain)| {
             !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
         })
     }
 
     fn valid_birth_date(&self) -> bool {
+        if self.rules == AccountRules::Lobby {
+            return true;
+        }
         ee_won_lobby::lanview::is_valid_birth_date(
             self.birth_month.parse().unwrap_or_default(),
             self.birth_day.parse().unwrap_or_default(),
@@ -1005,6 +1035,8 @@ pub struct WonInternetSnapshot {
     pub is_logged_in: bool,
     pub is_moderator: bool,
     pub tou_text: String,
+    /// the create account form's rules
+    pub account_rules: AccountRules,
     pub credits: Vec<ee_won_lobby::lanview::CreditLine>,
     pub rooms: Vec<WonRoomRow>,
     pub current_room: Option<ee_won_lobby::lanview::RoomId>,
@@ -1048,6 +1080,7 @@ impl Default for WonInternetSnapshot {
             is_logged_in: false,
             is_moderator: false,
             tou_text: String::new(),
+            account_rules: AccountRules::Won,
             credits: Vec::new(),
             rooms: Vec::new(),
             current_room: None,
@@ -1106,6 +1139,7 @@ impl WonInternetSnapshot {
             is_logged_in,
             is_moderator: host.is_moderator(),
             tou_text: host.tou_text(),
+            account_rules: AccountRules::Won,
             credits: host.credits(),
             rooms,
             current_room,
@@ -1460,6 +1494,7 @@ impl WonRootScreen {
     }
 
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
+        let rules = snapshot.account_rules;
         let login_form = LoginForm::for_session(&snapshot);
         let mut screen = WonRootScreen {
             game_menu: Default::default(),
@@ -1472,7 +1507,7 @@ impl WonRootScreen {
             login_names_open: None,
             help_input: String::new(),
             quick_play_skill: QuickPlaySkill::default(),
-            create_account_form: CreateAccountForm::default(),
+            create_account_form: CreateAccountForm { rules, ..Default::default() },
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
             friends: friends::Panel::default(),
@@ -1512,6 +1547,7 @@ impl WonRootScreen {
 
     /// Live refresh from the UI thread: preserves open modals, chat draft, and local selections where still valid.
     pub fn refresh_snapshot(&mut self, mut snapshot: WonInternetSnapshot) {
+        self.create_account_form.rules = snapshot.account_rules;
         if let Some(sv) = snapshot.host_sub_view {
             snapshot.sub_view = sv;
         } else {
@@ -3115,43 +3151,51 @@ impl<'a> WonLoginView<'a> {
             layers.push(place_design([537.0, 408.0, 847.0, 426.0], size, desc(t.email_desc.as_str())));
         }
 
-        // Row 5: Birthdate (MM / DD / YYYY)
-        layers.push(place_design([537.0, 434.0, 665.0, 456.0], size, lbl(t.birthdate.as_str())));
-        layers.push(place_design(
-            [671.0, 434.0, 704.0, 456.0],
-            size,
-            mk_input(&f.birth_month, false, "won_create_month", Message::CreateBirthMonthChanged),
-        ));
-        layers.push(place_design([707.0, 434.0, 715.0, 456.0], size, lbl("/")));
-        layers.push(place_design(
-            [718.0, 434.0, 750.0, 456.0],
-            size,
-            mk_input(&f.birth_day, false, "won_create_day", Message::CreateBirthDayChanged),
-        ));
-        layers.push(place_design([753.0, 434.0, 761.0, 456.0], size, lbl("/")));
-        layers.push(place_design(
-            [764.0, 434.0, 811.0, 456.0],
-            size,
-            mk_input(&f.birth_year, false, "won_create_year", Message::CreateBirthYearChanged),
-        ));
-        layers.push(place_design(
-            [672.0, 458.0, 704.0, 474.0],
-            size,
-            container(self.screen.label(&t.birth_month, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
-        ));
-        layers.push(place_design(
-            [718.0, 458.0, 750.0, 474.0],
-            size,
-            container(self.screen.label(&t.birth_day, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
-        ));
-        layers.push(place_design(
-            [764.0, 458.0, 811.0, 474.0],
-            size,
-            container(self.screen.label(&t.birth_year, LobbyFontId::Default, sy, Color::WHITE)).center_x(Length::Fill),
-        ));
+        // Row 5: Birthdate (MM / DD / YYYY); the lobby service asks for none
+        let won_rules = f.rules == AccountRules::Won;
+        if won_rules {
+            layers.push(place_design([537.0, 434.0, 665.0, 456.0], size, lbl(t.birthdate.as_str())));
+            layers.push(place_design(
+                [671.0, 434.0, 704.0, 456.0],
+                size,
+                mk_input(&f.birth_month, false, "won_create_month", Message::CreateBirthMonthChanged),
+            ));
+            layers.push(place_design([707.0, 434.0, 715.0, 456.0], size, lbl("/")));
+            layers.push(place_design(
+                [718.0, 434.0, 750.0, 456.0],
+                size,
+                mk_input(&f.birth_day, false, "won_create_day", Message::CreateBirthDayChanged),
+            ));
+            layers.push(place_design([753.0, 434.0, 761.0, 456.0], size, lbl("/")));
+            layers.push(place_design(
+                [764.0, 434.0, 811.0, 456.0],
+                size,
+                mk_input(&f.birth_year, false, "won_create_year", Message::CreateBirthYearChanged),
+            ));
+            layers.push(place_design(
+                [672.0, 458.0, 704.0, 474.0],
+                size,
+                container(self.screen.label(&t.birth_month, LobbyFontId::Default, sy, Color::WHITE))
+                    .center_x(Length::Fill),
+            ));
+            layers.push(place_design(
+                [718.0, 458.0, 750.0, 474.0],
+                size,
+                container(self.screen.label(&t.birth_day, LobbyFontId::Default, sy, Color::WHITE))
+                    .center_x(Length::Fill),
+            ));
+            layers.push(place_design(
+                [764.0, 458.0, 811.0, 474.0],
+                size,
+                container(self.screen.label(&t.birth_year, LobbyFontId::Default, sy, Color::WHITE))
+                    .center_x(Length::Fill),
+            ));
+        }
 
-        // Newsletter checkbox & centered Create button
-        layers.push(place_design([537.0, 481.0, 855.0, 515.0], size, newsletter_check));
+        // Newsletter checkbox (WON's only) & centered Create button
+        if won_rules {
+            layers.push(place_design([537.0, 481.0, 855.0, 515.0], size, newsletter_check));
+        }
         if let Some(err) = f.displayed_error() {
             layers.push(place_design(
                 [537.0, 520.0, 855.0, 534.0],
