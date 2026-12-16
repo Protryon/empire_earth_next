@@ -230,13 +230,21 @@ pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo
 
 /// `SelectUnitToRelease` (note 30).
 pub fn ee_units_ucn_select_to_release(owner: &dyn GameWorld, class: u64, unit: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::SelectUnitToRelease, |n, w| {
-        n.c(w, class).u(w, unit);
+    let (mut n, choice) = super::step::UnitStep::for_owner(owner, unit, |step| {
+        let mut n = note(step.world, CaptureTag::SelectUnitToRelease);
+        if n.is_on() {
+            n.c(step.world, class).u(step.world, unit);
+        }
+        let choice = k::game::select_to_release(step.world, class, unit);
+        (n, choice)
     });
-    let r = k::game::select_to_release(owner, class, unit);
-    n.i(i64::from(r));
+    let selected = choice.is_some();
+    if let Some(choice) = choice {
+        super::ucb_release::finish_selection(&mut super::uc_body::game::Game::for_owner(owner), unit, choice);
+    }
+    n.i(i64::from(selected));
     n.commit();
-    r
+    selected
 }
 
 // ---- EEUnitClassAir.cpp: the landable's flight

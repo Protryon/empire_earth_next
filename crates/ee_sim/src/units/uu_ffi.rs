@@ -1028,17 +1028,20 @@ pub fn footprint_visible_in(owner: &dyn GameWorld, unit: u64, player: u64) -> bo
     visible
 }
 
-/// `EEGetEscapePoint` (18) (`io` left alone without attackers).
-pub fn escape_point_in(owner: &dyn GameWorld, unit: u64, io: &mut [f32; 2]) -> bool {
-    let (unit_id, result, session) = super::uu_cases::read_records_in(owner, |reader| {
+/// `EEGetEscapePoint` (18) is only called, and recorded, for computer units.
+pub(super) fn computer_escape_point(owner: &dyn GameWorld, unit: u64) -> Option<[f32; 2]> {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let player = UnitView::from_world_handle(reader.0, unit)?.player_in(reader.0)?;
+        if player.computer_player_handle() == 0 {
+            return None;
+        }
+        let mut point = [0.; 2];
         let record = reader.record(unit);
-        let session = Session::from_world(reader.0);
-        let result = uu_world::escape_point(reader, unit, record.0.complex, io);
-        (recorded_id(&record), result, session)
-    });
-    let n = Note::for_session(18, Some(session));
-    n.i(unit_id).b(result).f(io[0]).f(io[1]);
-    result
+        let result = uu_world::escape_point(reader, unit, record.0.complex, &mut point);
+        let n = Note::for_session(18, Some(Session::borrowed(&reader.0.shared.recording)));
+        n.i(recorded_id(&record)).b(result).f(point[0]).f(point[1]);
+        result.then_some(point)
+    })
 }
 
 fn note_footprint(owner: &dyn GameWorld, note: &Note, record: &uu::UuView) {

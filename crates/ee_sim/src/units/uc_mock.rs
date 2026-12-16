@@ -426,9 +426,6 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::PhysicsAction(2));
         !self.wall
     }
-    fn computer_controlled(&mut self, _: u64) -> bool {
-        self.computer
-    }
     fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
         let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
         [x, y, self.flying.unwrap_or(self.elevation)]
@@ -907,7 +904,11 @@ impl UcRust for Mock {
 
 impl crate::units::uc_create::EscapeHost for Mock {
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
-        self.escape
+        if self.computer {
+            self.escape
+        } else {
+            None
+        }
     }
 }
 

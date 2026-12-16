@@ -1,6 +1,8 @@
 //! The live units used by a player's air traffic controls.
 //! Copy values out before changing a queue or invoking a unit action.
-use super::{atc::*, rec};
+use super::atc::*;
+#[cfg(test)]
+use super::rec;
 
 const CATEGORY_AIRPLANE: u64 = 3;
 const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
@@ -141,8 +143,7 @@ pub(super) fn reroute(owner: &dyn GameWorld, plane: Unit, target: Unit) {
     super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target as u64);
     super::cu_body::start_action(&mut super::cu_body::game::Game::for_owner(owner), u, ACTION_REQUEST_LANDING);
     // The action change can enqueue the plane at its new airport.
-    let class = owner.inspect(|world| rec::unit_class_handle_in(world, u));
-    crate::units::uck_kinds::game::action_changed_in(owner, class, u);
+    crate::units::uck_kinds::game::current_action(owner, u, false);
 }
 
 #[cfg(test)]

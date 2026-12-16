@@ -337,10 +337,30 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        let flags = owner.inspect(|world| {
-            crate::world::ClassView::from_world_handle(world, class).map_or(0, |c| class_kinds_of(c.category() as u32))
-        });
-        dispatch_action(scope, owner, class, unit, action_for(flags));
+        let change = action_change(owner, unit, Some(class));
+        dispatch_action(scope, owner, change.class, change.unit, change.action);
+    }
+
+    fn action_change(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        explicit: Option<u64>,
+    ) -> ActionChange {
+        owner.inspect(|world| {
+            let Some(class) = explicit else { return ActionChange::for_unit(world, unit) };
+            let flags = crate::world::ClassView::from_world_handle(world, class)
+                .map_or(0, |c| class_kinds_of(c.category() as u32));
+            ActionChange { class, unit, action: action_for(flags) }
+        })
+    }
+
+    /// Re-read the current action after a unit callback. Rerouted planes
+    /// still dispatch the base action when their class has disappeared.
+    pub(crate) fn current_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, require_class: bool) {
+        let change = action_change(owner, unit, None);
+        if !require_class || change.class != 0 {
+            change.deliver(owner);
+        }
     }
 
     impl ActionChange {
@@ -481,13 +501,13 @@ pub mod game {
             })
         })
     }
-    pub(crate) fn select_to_release(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
-        let k = crate::units::uck_dispatch::game::kinds_in(owner, class);
-        if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-            ucb_release::naval_select_to_release(&mut Game::for_owner(owner), class, unit)
-        } else {
-            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::for_owner(owner), class, unit)
+    pub(crate) fn select_to_release(world: &mut crate::World, class: u64, unit: u64) -> Option<ucb_release::Departure> {
+        let flags = world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory));
+        let naval = flags & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0;
+        if !naval && flags & EE_CLASS_KIND_BUILDING == 0 {
+            return None;
         }
+        ucb_release::reserve_departure(world, unit, naval)
     }
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
     pub(crate) fn boarding_location_at(

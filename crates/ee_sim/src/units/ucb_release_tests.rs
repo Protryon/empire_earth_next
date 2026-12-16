@@ -384,3 +384,39 @@ fn borrowed_selection_skips_damaged_cargo_and_refetches_rally_orders() {
     assert!((&world).choose(base, false).is_none());
     assert_eq!(RallyOrder::read(&world, plane, (1, 1)).unwrap().rally, Rally::Explore);
 }
+
+#[test]
+fn release_rechecks_goals_after_the_passenger_has_been_unloaded() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut plane = Box::new(Unit::new(true));
+    plane.rts.mUnitID = 52;
+    plane.unit.mHitPoints = 0;
+    let goal = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8, false, 0);
+    plane.complex.mGoalState = Some(goal);
+    crate::units::goals::grow_unit_goal_queues(&mut plane, 2);
+    let (key, cargo) = world.units_mut().insert(plane, true);
+    let mut base = Box::new(Unit::new(true));
+    base.complex.mCargo.push(Some(key));
+    let (base_key, unit) = world.units_mut().insert(base, true);
+    assert_eq!(reserve_departure(&mut world, unit, false).unwrap().cargo, cargo);
+    assert_eq!(world.units().get(base_key).unwrap().complex.mExitingUnitID, 52);
+    world.units_mut().get_mut(base_key).unwrap().complex.mCargo.clear();
+    assert!(matches!(ReleaseOrders::read(&world, unit, cargo), ReleaseOrders::Takeoff));
+    world.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
+    assert!(matches!(ReleaseOrders::read(&world, unit, cargo), ReleaseOrders::Return));
+    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(1).unwrap().goals.push(goal.to_raw());
+    assert!(matches!(
+        ReleaseOrders::read(&world, unit, cargo),
+        ReleaseOrders::Own(RallyOrder { rally: Rally::Explore, .. })
+    ));
+}
+
+#[test]
+fn mine_scan_uses_widened_bounds_and_skips_an_absent_map() {
+    assert_eq!(
+        mine_tiles([i32::MAX, -1], 2).collect::<Vec<_>>(),
+        [[i32::MAX, -1], [i32::MAX, 0], [i32::MIN, -1], [i32::MIN, 0]]
+    );
+    assert_eq!(mine_deposit(&crate::World::new(), 0, [0; 2], 2), None);
+}

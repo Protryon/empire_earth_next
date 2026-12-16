@@ -1,6 +1,5 @@
 //! Shared physics, effect and air traffic queries.
 #![cfg(not(test))]
-use crate::world::view::UnitView;
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
@@ -48,12 +47,7 @@ impl ClassEffect {
     }
 }
 
-/// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
-pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<crate::ids::AtcId> {
-    let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
-    let atc = u.player()?.player().objects.mAirTraffic;
-    usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
-}
+pub(crate) use super::atc::air_traffic;
 
 /// `player->mAirTraffic[kind - 1]` of a live player (its objects record; None for no control).
 pub(crate) fn player_atc(world: &crate::World, player: u64, kind: i64) -> Option<crate::ids::AtcId> {

@@ -739,3 +739,26 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
         assert!(controls.into_iter().flatten().all(|id| world.atcs().get(id).is_none()));
     });
 }
+
+#[test]
+fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_control() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    world.install_player_from_handle(id, player);
+    initialize_player(&mut world, player);
+    let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAirTrafficType = 1;
+    let slot = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(slot, class);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.unit.mUnitClass = Some(slot);
+    plane.rts.mPlayer = Some(id);
+    let (_, unit) = world.units_mut().insert(plane, true);
+    let mut request = Controller::Aircraft(unit);
+    assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
+    world.class_mut(slot).unwrap().fields.mAirTrafficType = 2;
+    assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
+    assert_eq!(Some(Controller::Aircraft(unit).resolve(&world).unwrap().id()), controls[1]);
+}
