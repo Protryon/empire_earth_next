@@ -87,31 +87,8 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         crate::gamecpp::records::physics_obj(physics as P).members.mLastOutOfSynchChecksum = value;
         value
     }
-    fn tick_seconds() -> f32 {
-        g_physics_saved().mTickSeconds
-    }
-    fn dialog_paused() -> bool {
-        !g::have!(gCommunications)
-            || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
-    }
-    fn line_start() -> [f32; 2] {
-        let s = g_rts().mLine.start;
-        [s.x, s.y]
-    }
-    fn side_scroll_speed() -> f32 {
-        gobj::with_settings(|p| p.mSideScrollSpeed)
-    }
     fn camera() -> Option<ee_sim::scenario::world_views::ScenarioCamera> {
         camera_io::scenario_controls()
-    }
-    fn camera_set_start(x: f32, y: f32) {
-        let mut s = g_rts().mLine.start;
-        s.x = x;
-        s.y = y;
-        camera_io::set_location(&s, false, true);
-    }
-    fn letterbox() -> f32 {
-        g::get!(gF4BE374)
     }
     fn latency(value: u32) {
         if let Some(m) = g::sound_manager() {
@@ -161,14 +138,116 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let y = (window_size(win, true) / 2) as f32;
         ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
     }
-    fn post_dialog(message: ee_sim::scenario::elements::EESMDialogMessage) {
-        crate::screens::ui_objects::post_dialog(message);
+}
+
+fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
+    let u = unit as usize;
+    let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
+    let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
+    camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
+}
+
+/// A manual request clears the flag even if the game is paused.
+pub(crate) fn show_dialog(
+    owner: &crate::sim_world::WorldCell,
+    view: ee_sim::world::WorldView<'_>,
+    manager: ee_sim::ids::ScenarioManagerId,
+) {
+    owner.update(std::panic::Location::caller(), |world| {
+        world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsShowingDialog = false;
+    });
+    present_dialog(owner, view, manager);
+}
+
+fn present_dialog(
+    owner: &crate::sim_world::WorldCell,
+    view: ee_sim::world::WorldView<'_>,
+    manager: ee_sim::ids::ScenarioManagerId,
+) {
+    use ee_sim::scenario::{
+        entry::ScenarioGame,
+        round::{Dialog, DialogAction::*},
+    };
+    if !g::have!(gCommunications)
+        || crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::IsGamePaused) != 0
+    {
+        return;
     }
-    fn message_move(unit: u64, scroll_speed: i32, facing: bool) {
-        let u = unit as usize;
-        let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-        let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
-        camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
+    let mut dialog = Dialog::Choose;
+    loop {
+        let action =
+            owner.update(std::panic::Location::caller(), |world| dialog.resume(world, manager, view.in_cinematic()));
+        match action {
+            Stop => Game::stop_sounds(),
+            Post(message) => crate::screens::ui_objects::post_dialog(message),
+            ClearCamera => {
+                if let Some(camera) = camera_io::scenario_controls() {
+                    camera.clear_dialog_camera()
+                }
+            }
+            Move { unit, speed, facing } => message_move(unit, speed, facing),
+            Hide => {
+                Game::hide_messages();
+                Game::stop_sounds();
+                break;
+            }
+            Finish(_) => break,
+        }
+    }
+}
+
+fn move_camera_to_start(owner: &crate::sim_world::WorldCell, manager: ee_sim::ids::ScenarioManagerId) {
+    let start = g_rts().mLine.start;
+    let zoom = camera_io::scenario_controls().map_or(0., |camera| camera.session.camera.zoom());
+    let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
+    let moved = owner.update(std::panic::Location::caller(), |world| {
+        let m = world.scenario_mut().manager_mut(manager).expect("live manager");
+        ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
+    });
+    if let Some([x, y]) = moved {
+        let mut location = g_rts().mLine.start;
+        location.x = x;
+        location.y = y;
+        camera_io::set_location(&location, false, true);
+    }
+}
+
+/// Borrow only for scheduling. Presentation, capture and trigger callbacks
+/// can all change the manager before the next step.
+pub(crate) fn update_manager(
+    manager: ee_sim::ids::ScenarioManagerId,
+    difficulty: i32,
+    view: ee_sim::world::WorldView<'_>,
+    owner: &crate::sim_world::WorldCell,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    use ee_sim::scenario::{
+        entry,
+        round::{Schedule, Work},
+    };
+    let mut host = entry::begin_round::<Game>(manager, difficulty, view, owner, shared);
+    let mut schedule = Schedule::new(view.game_speed(), g_physics_saved().mTickSeconds);
+    loop {
+        match owner.update(std::panic::Location::caller(), |world| host.resume(world, &mut schedule)) {
+            Work::Dialog => present_dialog(owner, view, manager),
+            Work::Camera => move_camera_to_start(owner, manager),
+            Work::Trigger(trigger) => host.evaluate_trigger(trigger),
+            Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
+            Work::Idle => break,
+            Work::CompletedRound => {
+                host.record_round();
+                break;
+            }
+        }
+    }
+    let ending = owner.inspect(std::panic::Location::caller(), |world| {
+        world.scenario().manager(manager).expect("live manager").fields.mIsEndingCinematic
+    });
+    if ending && g::get!(gF4BE374) == 1. {
+        owner.update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().manager_mut(manager).expect("live manager").fields.mIsEndingCinematic = false
+        });
+        ee_sim::scenario::cinematic::exit_cinematic(&mut host);
     }
 }
 

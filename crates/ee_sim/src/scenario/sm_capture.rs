@@ -292,12 +292,10 @@ pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed:
 
 /// The trigger's state before its Evaluate.
 pub(crate) fn trigger_before_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    trigger: u64,
+    store: &store::ScenarioStore,
+    trigger: ScenarioElementId,
 ) -> EeScenarioCapTriggerBefore {
-    let t = ScenarioElementId::from_raw(trigger)
-        .and_then(|id| store::with_trigger(owner, id, |t| t.mFields))
-        .unwrap_or_default();
+    let t = store.element(trigger).and_then(|e| e.as_trigger()).map(|t| t.mFields).unwrap_or_default();
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 

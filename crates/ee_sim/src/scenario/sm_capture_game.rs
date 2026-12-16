@@ -172,22 +172,15 @@ pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     sm_capture::condition(&mut Game::<Live<G>>::new(scene), condition.to_raw(), result, seed);
 }
 
-pub(crate) fn trigger_before_in(
-    scene: ScenarioContext<'_>,
-    trigger: crate::ids::ScenarioElementId,
-) -> EeScenarioCapTriggerBefore {
-    sm_capture::trigger_before_in(scene.owner(), trigger.to_raw())
-}
-
 /// SMTE.
 pub(crate) fn ee_scenario_cap_trigger<G: ScenarioGame>(
-    trigger: *const c_void,
+    trigger: crate::ids::ScenarioElementId,
     before: &EeScenarioCapTriggerBefore,
     scene: ScenarioContext<'_>,
     time: f32,
     seed: u32,
 ) {
-    sm_capture::trigger(&mut Game::<Live<G>>::new(scene), h(trigger), before, time, seed);
+    sm_capture::trigger(&mut Game::<Live<G>>::new(scene), trigger.to_raw(), before, time, seed);
 }
 
 /// SMOB's state before (`object` an `EESMObject*`).
