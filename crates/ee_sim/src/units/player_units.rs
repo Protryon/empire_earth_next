@@ -138,6 +138,7 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn camouflage(&mut self, on: bool);
+    #[cfg(test)]
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     #[cfg(test)]
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -146,23 +147,6 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
     fn hit_points(&mut self, unit: u64, value: i32);
-}
-
-/// The footprint callback may have replaced the building. Resolve both
-/// the house refresh and the wall check from its new record.
-#[cfg(not(test))]
-struct CompletedFootprint(u64);
-
-#[cfg(not(test))]
-impl super::player::PlayerQuery for CompletedFootprint {
-    type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
-        let unit = super::player_views::unit_info(world, self.0);
-        if unit.unit_type == TYPE_HOUSE {
-            super::player::PlayerQuery::read(super::uu_body::GeneratedEffects, world, player);
-        }
-        unit.wall
-    }
 }
 
 #[cfg(not(test))]
@@ -206,9 +190,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
             self.player as u64,
             on,
         );
-    }
-    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        super::player_rest::clear_footprint(&mut super::player_rest::game::ClearFootprint(owner), unit);
     }
     fn hit_points(&mut self, unit: u64, value: i32) {
         super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
@@ -1551,16 +1532,39 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             unit_type = self.unit(c).unit_type;
         }
         self.exploration_pulse(c, unit_type);
-        self.h.changes().clear_footprint(owner, c);
         #[cfg(test)]
         let wall = {
+            self.h.changes().clear_footprint(owner, c);
             if self.unit(c).unit_type == TYPE_HOUSE {
                 self.h.changes().recompute();
             }
             self.unit(c).wall
         };
         #[cfg(not(test))]
-        let wall = self.h.live().read(CompletedFootprint(c));
+        let wall = {
+            use super::player::PlayerQuery;
+            use std::ops::ControlFlow::{Break, Continue};
+            let player = self.h.live().player as u64;
+            let mut scan = super::player_rest::game::BuildingClearance::default();
+            loop {
+                let next = super::step::UnitStep::for_owner(owner, c, |mut step| {
+                    if let Some(movement) = scan.advance(&mut step) {
+                        return Continue(movement);
+                    }
+                    // A movement callback can replace the building. Read the
+                    // final class and house effects in the last building step.
+                    let unit = step.roster_info();
+                    if unit.unit_type == TYPE_HOUSE {
+                        super::uu_body::GeneratedEffects.read(step.world, player);
+                    }
+                    Break(unit.wall)
+                });
+                match next {
+                    Break(wall) => break wall,
+                    Continue(movement) => movement.run(owner),
+                }
+            }
+        };
         if wall {
             self.h.changes().remove_site(owner, c);
         }
