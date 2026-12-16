@@ -418,7 +418,6 @@ mod ffi {
     pub type EeDx7NewWindowFn = unsafe fn(window: *mut c_void, width: u32, height: u32, style: u32) -> *mut c_void;
     pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
 
-    use ee_base::plat_sys::thread::imp::PlatGetLastError;
     use ee_base::plat_winit::{self as plat, GameWindow, WindowOptions};
 
     struct PlatWindowCalls<'a> {
@@ -447,13 +446,13 @@ mod ffi {
                 std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
             unsafe {
                 (self.error)(message.as_ptr());
-                ee_base::error::ee_error_record_native(PlatGetLastError() as u32);
+                ee_base::error::ee_error_record_native(ee_base::plat_sys::thread::last_error());
             }
             ee_base::error::ee_error_native();
         }
         fn shown(&mut self) {
             plat::show_cursor(false);
-            ee_base::ts::ee_ts_dispatch_window_events();
+            ee_base::ts::dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
             unsafe { (self.new_window)(window, width, height, style) }

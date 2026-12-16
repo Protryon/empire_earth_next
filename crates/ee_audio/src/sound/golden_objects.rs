@@ -115,22 +115,22 @@ pub(crate) mod fakes {
         dm_performance_set_groove_level, dm_performance_set_reverb, dm_performance_set_volume, dm_performance_stop,
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
-        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new,
-        ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
-        ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn,
-        ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
-        next_module, read_plat_file, PlatGetLastError, PlatSleep,
+        ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set,
+        load_spim, module_is_valid, module_unload, next_module, read_plat_file, ts_event_clear, ts_event_free,
+        ts_event_new, ts_event_set, ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free,
+        ts_section_leave, ts_section_new, ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
+        PlatSleep,
     };
 }
 
 /// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
 pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
-pub(crate) fn ee_ts_section_new() -> usize {
+pub(crate) fn ts_section_new() -> usize {
     let id = next_ts();
     t(format!("cs+{id}"));
     w(|w| alloc(&mut w.sections, Section { id, depth: 0 }))
 }
-pub(crate) fn ee_ts_section_free(s: usize) {
+pub(crate) fn ts_section_free(s: usize) {
     if s == 0 {
         return;
     }
@@ -138,7 +138,7 @@ pub(crate) fn ee_ts_section_free(s: usize) {
         t(format!("cs-{}/{}", sec.id, sec.depth));
     }
 }
-pub(crate) fn ee_ts_section_enter(s: usize) {
+pub(crate) fn ts_section_enter(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth += 1;
@@ -146,7 +146,7 @@ pub(crate) fn ee_ts_section_enter(s: usize) {
     });
     t(format!("E{id}"));
 }
-pub(crate) fn ee_ts_section_leave(s: usize) {
+pub(crate) fn ts_section_leave(s: usize) {
     let id = w(|w| {
         let sec = w.sections[s - 1].as_mut().unwrap();
         sec.depth -= 1;
@@ -154,13 +154,13 @@ pub(crate) fn ee_ts_section_leave(s: usize) {
     });
     t(format!("L{id}"));
 }
-pub(crate) fn ee_ts_event_new(out: &mut usize, manual: bool) -> i32 {
+pub(crate) fn ts_event_new(out: &mut usize, manual: bool) -> i32 {
     let id = next_ts();
     t(format!("ev+{id}{}", if manual { "m" } else { "" }));
     *out = w(|w| alloc(&mut w.events, Event { id }));
     0
 }
-pub(crate) fn ee_ts_event_free(e: usize) {
+pub(crate) fn ts_event_free(e: usize) {
     if e == 0 {
         return;
     }
@@ -168,22 +168,22 @@ pub(crate) fn ee_ts_event_free(e: usize) {
         t(format!("ev-{}", ev.id));
     }
 }
-pub(crate) fn ee_ts_event_set(e: usize) -> i32 {
+pub(crate) fn ts_event_set(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("set{id}"));
     0
 }
-pub(crate) fn ee_ts_event_clear(e: usize) -> i32 {
+pub(crate) fn ts_event_clear(e: usize) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("clr{id}"));
     0
 }
-pub(crate) fn ee_ts_event_wait(e: usize, timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait(e: usize, timeout: u32) -> i32 {
     let id = w(|w| w.events[e - 1].as_ref().unwrap().id);
     t(format!("wait{id}/{timeout}"));
     0
 }
-pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
+pub(crate) fn ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     let count = events.len();
     let (r, id) = w(|w| {
         let r = if w.wait_script.is_empty() { 0 } else { w.wait_script.remove(0) };
@@ -193,12 +193,7 @@ pub(crate) fn ee_ts_event_wait_any(events: &[usize], timeout: u32) -> i32 {
     t(format!("any{id}/{count}/{timeout}>{r}"));
     r
 }
-pub(crate) fn ee_ts_thread_spawn(
-    out: &mut usize,
-    f: Box<dyn Fn() + Send + 'static>,
-    stack: u32,
-    suspended: bool,
-) -> i32 {
+pub(crate) fn ts_thread_spawn(out: &mut usize, f: Box<dyn Fn() + Send + 'static>, stack: u32, suspended: bool) -> i32 {
     let id = next_ts();
     t(format!("th+{id}/{stack}/{}", suspended as i32));
     let f = std::sync::Mutex::new(f);
@@ -206,7 +201,7 @@ pub(crate) fn ee_ts_thread_spawn(
     *out = w(|w| alloc(&mut w.threads, Thread { id }));
     0
 }
-pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
+pub(crate) fn ts_thread_free(th: usize) -> i32 {
     if th == 0 {
         return 0;
     }
@@ -215,7 +210,7 @@ pub(crate) fn ee_ts_thread_free(th: usize) -> i32 {
     }
     0
 }
-pub(crate) fn ee_ts_thread_set_name(th: usize, name: &str) {
+pub(crate) fn ts_thread_set_name(th: usize, name: &str) {
     let id = w(|w| w.threads[th - 1].as_ref().unwrap().id);
     t(format!("name{id}={name}"));
 }

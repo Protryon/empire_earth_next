@@ -367,8 +367,7 @@ pub fn ee_gamecpp_startup_part1(
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> bool {
     register_shutdown(super::entry::release_instance_mutex);
-    let r = i64::from(ee_base::ts::ee_ts_system_initialize());
-    verify(r == KESE_OK, 805);
+    ee_base::ts::initialize();
     ee_gamecpp_startup_thread_fp();
     let r = i64::from(ee_base::time::ee_time_system_initialize());
     verify(r == KESE_OK, 810);
@@ -786,14 +785,8 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
         || {
             let thread = rts.mThread.as_deref().expect("live physics thread");
             let done = rts.mThreadDone.as_deref().expect("physics completion event");
-            thread.post(
-                &ee_base::ts::PlatHost,
-                THREAD_MESSAGE_QUIT,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                true,
-            );
-            done.wait(&ee_base::ts::PlatHost, ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
+            thread.post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            done.wait();
         },
         || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
         || {

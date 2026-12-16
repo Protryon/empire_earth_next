@@ -341,18 +341,17 @@ pub mod entry {
     use super::*;
 
     /// `gEELobbyCriticalSection` (a recursive critical section, made at its first use).
-    fn section() -> &'static ee_base::ts::EeTsSection {
-        static SECTION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-        let raw = *SECTION.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize);
-        crate::gamecpp::records::at_head_mut(raw, 0)
+    fn section() -> &'static ee_base::ts::ReentrantMutex {
+        static SECTION: ee_base::ts::ReentrantMutex = ee_base::ts::ReentrantMutex::new();
+        &SECTION
     }
     /// `EELobbyLock()`: the lobby's lock (shared with the renderer).
     pub fn lobby_lock() {
-        section().enter(&ee_base::ts::PlatHost);
+        section().enter();
     }
     /// `EELobbyUnlock()`.
     pub fn lobby_unlock() {
-        section().leave(&ee_base::ts::PlatHost);
+        section().leave();
     }
     /// `EELobbyIsShown()`.
     pub fn lobby_shown() -> bool {
@@ -420,10 +419,10 @@ static MAP_INDEX: AtomicUsize = AtomicUsize::new(0);
 fn rw_lock(at: usize, how: u8) -> isize {
     let lock = crate::gamecpp::ts_lock(*crate::gamecpp::records::at_head_mut::<usize>(at, 0));
     match how {
-        0 => lock.read_lock(&ee_base::ts::PlatHost),
-        1 => lock.read_unlock(&ee_base::ts::PlatHost),
-        2 => lock.write_lock(&ee_base::ts::PlatHost),
-        _ => lock.write_unlock(&ee_base::ts::PlatHost),
+        0 => lock.read_lock(),
+        1 => lock.read_unlock(),
+        2 => lock.write_lock(),
+        _ => lock.write_unlock(),
     }
     0
 }

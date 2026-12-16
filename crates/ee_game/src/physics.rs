@@ -46,8 +46,8 @@ use ee_sim::world::view::WorldView;
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EePhysicsMembers {
-    /// the save and load requests' lock (an ee_base `EeTsSection`)
-    mSaveGameLock: Option<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
+    /// the save and load requests' lock (an ee_base `ReentrantMutex`)
+    mSaveGameLock: Option<std::sync::Arc<ee_base::ts::ReentrantMutex>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: i32,
     /// GetOutOfSynchChecksum's last result (written, never read)
@@ -209,12 +209,12 @@ mod answers {
         match op {
             // TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK
             O::CreateSaveLock => {
-                object(p).members.mSaveGameLock = Some(std::sync::Arc::new(ts::safe::OwnedSection::default()));
+                object(p).members.mSaveGameLock = Some(std::sync::Arc::new(ts::ReentrantMutex::default()));
                 1
             }
             // mStartThreadMainLoop->Set()
             O::StartMainLoop => {
-                object(p).rts.mStartThreadMainLoop.as_deref().expect("physics start event").set(&ts::PlatHost);
+                object(p).rts.mStartThreadMainLoop.as_deref().expect("physics start event").set();
                 0
             }
             O::InputMessages => object(p).members.mInputMessagesProcessed as i64,
@@ -227,9 +227,12 @@ mod answers {
                 0
             }
             // mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0
-            O::ThreadPost => object(p).rts.mThread.as_ref().map_or(0, |thread| {
-                i64::from(thread.post(&ts::PlatHost, a[0] as u32, std::ptr::null_mut(), std::ptr::null_mut(), true))
-            }),
+            O::ThreadPost => {
+                if let Some(thread) = &object(p).rts.mThread {
+                    thread.post(a[0] as u32, 0, 0, true);
+                }
+                0
+            }
             O::LoadSaveCount => lists(p).load_save.len() as i64,
             O::LoadSaveAt => lists(p).load_save[a[0] as usize] as i64,
             O::LoadSaveSetNull => {

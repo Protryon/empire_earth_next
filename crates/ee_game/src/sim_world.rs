@@ -70,7 +70,7 @@ struct GateState {
     writers_waiting: u32,
 }
 
-/// Cross-platform read-write gate matching `EeTsLock`'s reader-batch join semantics across Linux,
+/// Cross-platform read-write gate matching `ReadWriteLock`'s reader-batch join semantics across Linux,
 /// Windows, and macOS: waiting writers block *new* reader batches (`readers == 0`), while allowing
 /// readers to join an *already-active* reader batch (`readers > 0`) so Graphics Pass 0
 /// (`LOCK_UI -> WorldCell::read_lock`) and `UpdateInterface` (`WorldCell::read_lock -> LOCK_UI`)

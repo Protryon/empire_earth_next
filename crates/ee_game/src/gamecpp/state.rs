@@ -206,9 +206,7 @@ pub fn ee_gamecpp_state_init(st: *mut c_void) {
     let t = tail(st);
     if t.mLock.is_null() {
         // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-        if let Ok(lock) = ee_base::ts::EeTsLock::create(&ee_base::ts::PlatHost) {
-            t.mLock = Box::into_raw(lock).cast();
-        }
+        t.mLock = Box::into_raw(Box::new(ee_base::ts::ReadWriteLock::new())).cast();
     }
     t.mGameSpeed = 1.0;
     t.mMap = core::ptr::null_mut();

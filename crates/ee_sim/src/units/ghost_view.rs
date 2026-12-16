@@ -85,9 +85,9 @@ mod live {
         }
     }
     impl<C: PlacementQueries> GhostHost for Preview<'_, C> {
-        type Guard = ee_base::ts::safe::SectionGuard;
+        type Guard = ee_base::ts::ReentrantArcGuard;
         fn lock(&self) -> Self::Guard {
-            self.preview.section.lock()
+            self.preview.section.lock_arc()
         }
         fn changed(&mut self, on: bool) {
             self.preview.set_visible(on);

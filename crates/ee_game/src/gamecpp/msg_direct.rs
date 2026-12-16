@@ -150,12 +150,12 @@ fn lobby_lock() -> P {
 
 /// `gWorld.mLobbyOptions.mLock->ReadLock()`.
 pub(crate) fn lobby_read_lock() {
-    super::ts_lock(lobby_lock()).read_lock(&ee_base::ts::PlatHost);
+    super::ts_lock(lobby_lock()).read_lock();
 }
 
 /// `gWorld.mLobbyOptions.mLock->ReadUnlock()`.
 pub(crate) fn lobby_read_unlock() {
-    super::ts_lock(lobby_lock()).read_unlock(&ee_base::ts::PlatHost);
+    super::ts_lock(lobby_lock()).read_unlock();
 }
 
 /// The communications' `mFastSelectionLock` (the server's or the client's) entered or left.
@@ -168,7 +168,7 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
 pub(crate) fn physics_post(message: u32) {
     if let Some(thread) = records::g_physics_rts().mThread.as_deref() {
-        thread.post(&ee_base::ts::PlatHost, message, core::ptr::null_mut(), core::ptr::null_mut(), true);
+        thread.post(message, 0, 0, true);
     }
 }
 
@@ -189,7 +189,7 @@ pub(crate) fn physics_set_slow_playback(slow: bool) {
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).
 pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
+    let _ = crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
 }
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).

@@ -24,6 +24,28 @@ struct Platform {
     next_id: Cell<u32>,
     stop_ok: Cell<bool>,
     out: RefCell<Vec<String>>,
+    /// The trace's event numbers and the events standing in for them.
+    events: RefCell<Vec<(u64, Arc<crate::ts::Event>)>>,
+}
+
+impl Platform {
+    /// The event of the trace's number `n` (none for 0).
+    fn event(&self, n: u64) -> Option<Arc<crate::ts::Event>> {
+        if n == 0 {
+            return None;
+        }
+        let mut events = self.events.borrow_mut();
+        if let Some((_, e)) = events.iter().find(|(k, _)| *k == n) {
+            return Some(Arc::clone(e));
+        }
+        let e = Arc::new(crate::ts::Event::new(false));
+        events.push((n, Arc::clone(&e)));
+        Some(e)
+    }
+    /// The trace's number of the event at `address` (0 for none).
+    fn number(&self, address: usize) -> u64 {
+        self.events.borrow().iter().find(|(_, e)| Arc::as_ptr(e) as usize == address).map_or(0, |(n, _)| *n)
+    }
 }
 
 impl Clock for Platform {
@@ -46,8 +68,9 @@ impl TimerHost for Platform {
         self.out.borrow_mut().push(format!("plat startc {interval} {}", periodic as u8));
         self.next_id.get()
     }
-    fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32 {
-        self.out.borrow_mut().push(format!("plat starte {interval} {} {}", periodic as u8, event as usize));
+    fn start_event(&self, interval: u32, periodic: bool, event: Option<&Arc<crate::ts::Event>>) -> u32 {
+        let n = event.map_or(0, |e| self.number(Arc::as_ptr(e) as usize));
+        self.out.borrow_mut().push(format!("plat starte {interval} {} {n}", periodic as u8));
         self.next_id.get()
     }
     fn stop(&self, id: u32) -> bool {
@@ -101,7 +124,15 @@ impl Replay {
         };
         self.out(format!(
             "T {callback} {} {} {} {} {} {} {} {} {}",
-            f.1, f.2, f.3, f.4, f.5, f.6, f.7, f.8 as u8, f.9 as u8
+            f.1,
+            self.p.number(f.2),
+            f.3,
+            f.4,
+            f.5,
+            f.6,
+            f.7,
+            f.8 as u8,
+            f.9 as u8
         ));
     }
 
@@ -207,7 +238,7 @@ impl Replay {
                         };
                         format!("= {}", t.set_callback(cb, n(2) as usize as *mut c_void))
                     }
-                    "tev" => format!("= {}", t.set_event(n(1) as usize as *mut c_void)),
+                    "tev" => format!("= {}", t.set_event(self.p.event(n(1)))),
                     "tint" => format!("= {}", t.set_interval(n(1) as u32, n(2) as u32)),
                     "trep" => format!("= {}", t.set_repeating(n(1) != 0)),
                     "ttype" => format!("= {}", t.set_timer_type(n(1) as u32)),

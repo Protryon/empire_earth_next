@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// preview must not retain the world or affect the next session's draw flag.
 #[derive(Default, Debug)]
 pub struct GhostPreview {
-    pub section: Arc<ee_base::ts::safe::OwnedSection>,
+    pub section: Arc<ee_base::ts::ReentrantMutex>,
     visible: AtomicBool,
 }
 

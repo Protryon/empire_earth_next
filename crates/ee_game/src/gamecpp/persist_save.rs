@@ -762,7 +762,7 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
+    super::ts_lock(tail(st).mLock as P).write_lock();
     super::state::ee_gamecpp_state_init(st as *mut c_void);
     if crate::screens::ui_objects::in_scenario_editor() {
         tail(st).mInScenarioEditor = true;
@@ -789,7 +789,7 @@ fn load_game(
         ee_base::error::debug_out(b"EE load failure: Load game file is corrupt.\n");
     }
     tail(st).mIsLoadedGame = result.is_some();
-    super::ts_lock(tail(st).mLock as P).write_unlock(&ee_base::ts::PlatHost);
+    super::ts_lock(tail(st).mLock as P).write_unlock();
     result
 }
 

@@ -14,7 +14,7 @@ mod sys {
         reset_client_connection, reset_xfer, search_for_game, send, send_single, send_to, set_runtime, xfer_receive,
         xfer_send_to,
     };
-    /// Passes the safe `ee_base::ts::safe` event slot ID directly to `tokio_host` (no raw `PlatEvent` pointer).
+    /// Passes the event handle (`native::handles`) directly to `tokio_host` (no raw `PlatEvent` pointer).
     pub fn event_handle(event: usize) -> usize {
         event
     }

@@ -147,14 +147,14 @@ fn with_conn(f: impl FnOnce(&EeWonServerConn)) {
     take();
     *RUN_STATUS.lock().unwrap() = WS_SUCCESS;
     // SAFETY: a fresh platform mutex for the test (recursive, as the socket's)
-    let lock = unsafe { plat::PlatMutexCreate() };
+    let lock = crate::platlock::mutex_new();
     let c = Box::new(EeWonServerConn::new(null_mut(), &HOOKS, lock));
     *CONN.lock().unwrap() = &*c as *const EeWonServerConn as usize;
     f(&c);
     drop(c);
     *CONN.lock().unwrap() = 0;
     // SAFETY: created above, no longer used
-    unsafe { plat::PlatMutexDestroy(lock) };
+    unsafe { crate::platlock::mutex_free(lock) };
 }
 
 #[test]

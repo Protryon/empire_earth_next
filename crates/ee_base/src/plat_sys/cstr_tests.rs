@@ -16,11 +16,3 @@ fn strncpy_truncates_without_terminator() {
     strncpy(&mut empty, b"");
     assert_eq!(empty, [0, 0]);
 }
-
-#[test]
-fn try_box_holds_the_value() {
-    let p = try_box(0x1234_5678u64);
-    assert!(!p.is_null());
-    let b = unsafe { Box::from_raw(p) };
-    assert_eq!(*b, 0x1234_5678);
-}

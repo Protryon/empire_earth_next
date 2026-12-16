@@ -46,17 +46,13 @@ impl ui_game::UiQueue for GameHost<'_> {
         super::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session);
     }
 
-    fn dispatch(&mut self, message: ee_base::ts::EeTsPosted) {
+    fn dispatch(&mut self, message: ee_base::ts::Posted) {
         self.0.session.clock.set_presentation_ms(ee_base::time::ee_time_get());
         super::ui_thread_ffi::ee_screens_ui_message(self.0, message);
     }
 
-    fn receive(&mut self) -> Option<ee_base::ts::EeTsPosted> {
-        let (result, message) = self.0.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
-        if result != ee_base::ts::EE_TS_OK {
-            return None;
-        }
-        message
+    fn receive(&mut self) -> Option<ee_base::ts::Posted> {
+        self.0.mThread.as_ref()?.receive(&ee_base::ts::SCHEDULER).ok()
     }
 }
 

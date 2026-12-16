@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::ts::safe::OwnedSection;
+use ee_base::ts::ReentrantMutex;
 use ee_sim::netmsg::session::{self as logic, client_record, server_record};
 use ee_sim::world::game_hooks::SharedWorld;
 use std::sync::{Arc, Weak};
@@ -275,11 +275,11 @@ pub(super) enum SessionLock {
     Attempt,
 }
 
-static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<OwnedSection>>> = Mutex::new(BTreeMap::new());
+static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<ReentrantMutex>>> = Mutex::new(BTreeMap::new());
 
 fn install_locks(key: P, kinds: &[SessionLock]) {
     for &kind in kinds {
-        let section = Arc::new(OwnedSection::default());
+        let section = Arc::new(ReentrantMutex::new());
         let previous = LOCKS.lock().unwrap().insert((key, kind), section);
         assert!(previous.is_none());
     }

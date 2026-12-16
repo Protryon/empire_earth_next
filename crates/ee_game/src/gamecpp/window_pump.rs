@@ -38,37 +38,23 @@ pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> St
 /// The pump: one window event handled (true), or none waiting (false).
 #[cfg(not(test))]
 pub fn pump() -> bool {
-    struct Relock<'a>(Option<&'a ee_base::ts::EeTsSection>, u32);
+    struct Relock<'a>(Option<&'a ee_base::ts::ReentrantMutex>, u32);
     impl Drop for Relock<'_> {
         fn drop(&mut self) {
             let Some(section) = self.0.filter(|_| self.1 != 0) else { return };
-            // A shutdown callback can unregister the thread and destroy its
-            // native message lock even while the Rust allocation is retained.
-            let Some(current) = ee_base::ts::SCHEDULER.current_arc(&ee_base::ts::PlatHost) else { return };
+            // A shutdown callback can unregister the thread while its object is kept: relock only the
+            // registered thread's message lock.
+            let Some(current) = ee_base::ts::SCHEDULER.current() else { return };
             if std::ptr::eq(section, current.message_lock()) {
-                for _ in 0..self.1 {
-                    section.enter(&ee_base::ts::PlatHost);
-                }
+                section.reenter(self.1);
             }
         }
     }
     // Keep the registered thread alive across callbacks. Temporarily release
     // its message lock so the pump can acquire the world outside that lock.
-    let thread = ee_base::ts::SCHEDULER.current_arc(&ee_base::ts::PlatHost);
+    let thread = ee_base::ts::SCHEDULER.current();
     let section = thread.as_ref().map(|t| t.message_lock());
-    let depth = section.map_or(0, |s| {
-        let (_, owner, count) = s.state();
-        if count > 0 && owner == ee_base::ts::Host::current_thread_id(&ee_base::ts::PlatHost) {
-            count
-        } else {
-            0
-        }
-    });
-    if let Some(s) = section {
-        for _ in 0..depth {
-            s.leave(&ee_base::ts::PlatHost);
-        }
-    }
+    let depth = section.map_or(0, ee_base::ts::ReentrantMutex::leave_all);
     {
         let _relock = Relock(section, depth);
         if ee_won_lobby::lobbyrun::driving() {
@@ -124,7 +110,7 @@ pub fn pump() -> bool {
 /// Install the game thread's input pump after startup.
 #[cfg(not(test))]
 pub fn install() {
-    ee_base::ts::ee_ts_set_event_pump(Some(pump), super::current_thread_id());
+    ee_base::ts::set_event_pump(Some(pump));
 }
 
 /// The tests' set-up: no window.

@@ -6,7 +6,7 @@
 
 use super::dialog::request::Answer;
 use core::ffi::c_void;
-use ee_base::ts::{EeTsEvent, EeTsThread, PlatHost};
+use ee_base::ts::{Event, MessageThread};
 use ee_sim::world::ui_posts::UiPosts;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -51,8 +51,8 @@ impl EeScreensUiManagerFields {
 /// The scheduler owns the platform thread handles. The UI owns its event.
 #[repr(C)]
 pub struct EeScreensUserInterfaceFields {
-    pub(crate) mThread: Option<Arc<EeTsThread>>,
-    pub(crate) mMessageQueueDone: Option<Box<EeTsEvent>>,
+    pub(crate) mThread: Option<Arc<MessageThread>>,
+    pub(crate) mMessageQueueDone: Option<Box<Event>>,
     mRandomSeed: AtomicU32,
     pub(crate) mLocalPlayer: AtomicI32,
     pub mB05C: bool,
@@ -80,14 +80,6 @@ impl Default for EeScreensUserInterfaceFields {
         let mut ui = construct(crate::sim_world::cell(), None, 0, Default::default(), Default::default());
         ui.mIsUpdating = 0.into();
         ui
-    }
-}
-
-impl Drop for EeScreensUserInterfaceFields {
-    fn drop(&mut self) {
-        if let Some(event) = self.mMessageQueueDone.take() {
-            event.destroy(&PlatHost);
-        }
     }
 }
 
@@ -134,7 +126,10 @@ impl EeScreensUserInterfaceFields {
     }
 
     pub(crate) fn post(&self, message: u32, p1: *mut c_void, p2: *mut c_void, queue: bool) -> i32 {
-        self.mThread.as_ref().map_or(0, |thread| thread.post(&PlatHost, message, p1, p2, queue))
+        if let Some(thread) = &self.mThread {
+            thread.post(message, p1 as usize, p2 as usize, queue);
+        }
+        0
     }
 }
 
@@ -252,7 +247,8 @@ pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
 pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> i32 {
     let Some(rec) = ui() else { return 0 };
     let Some(thread) = &rec.mThread else { return 0 };
-    thread.post(&PlatHost, message, make(), core::ptr::null_mut(), true)
+    thread.post(message, make() as usize, 0, true);
+    0
 }
 
 pub(crate) fn ui_post_event(event: usize) -> i32 {
@@ -361,7 +357,7 @@ pub const EE_SCREENS_UI_POST_LOAD_PERCENT: u32 = 0x40a;
 /// (`TSScheduler::CreateEvent`).
 pub(crate) fn construct(
     owner: &'static crate::sim_world::WorldCell,
-    thread: Option<Arc<EeTsThread>>,
+    thread: Option<Arc<MessageThread>>,
     time: u32,
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -478,7 +474,7 @@ mod tests {
     fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
         let registry = UiRegistry(RwLock::new(None));
         let mut first = construct(crate::sim_world::cell(), None, 42, Default::default(), Default::default());
-        first.mMessageQueueDone = Some(EeTsEvent::create(&PlatHost, true).unwrap());
+        first.mMessageQueueDone = Some(Box::new(Event::new(true)));
         let identity = registry.register(first);
         let sender = registry.matching(identity).unwrap();
         let weak = Arc::downgrade(&sender);
@@ -491,8 +487,8 @@ mod tests {
         assert_eq!(registry.matching(next).unwrap().seed(), 43);
         std::thread::spawn(move || {
             let event = sender.mMessageQueueDone.as_ref().unwrap();
-            assert_eq!(event.set(&PlatHost), ee_base::ts::EE_TS_OK);
-            assert_eq!(event.wait(&PlatHost, 10), ee_base::ts::EE_TS_OK);
+            event.set();
+            assert!(event.wait_timeout(10));
         })
         .join()
         .unwrap();

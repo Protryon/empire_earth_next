@@ -2,13 +2,15 @@
 //! native thread, the worker owns its inbox, and the UI holds only a queue id.
 
 use super::editor_selt::queue::{self, Command, Inbox};
-use ee_base::ts::safe;
+use ee_base::ts::{priority, MessageThread, SCHEDULER};
+use std::sync::Arc;
 
-struct Worker(usize);
+/// The worker's registration, dropped (unregistered) when the worker ends.
+struct Worker(Arc<MessageThread>);
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        safe::thread_free(self.0);
+        let _ = SCHEDULER.unregister(Arc::as_ptr(&self.0));
     }
 }
 
@@ -23,19 +25,16 @@ pub(crate) fn new(
     let (start, ready) = std::sync::mpsc::sync_channel::<Worker>(0);
     let run = move || {
         let Ok(worker) = ready.recv() else { return };
-        safe::thread_set_priority(worker.0, ee_base::plat_sys::constants::PLAT_PRIORITY_ABOVE_NORMAL);
+        worker.0.set_priority(priority::ABOVE_NORMAL);
         super::editor_selt_ffi::run_worker(inbox, owner, &session);
     };
-    let thread = safe::thread_spawn(Box::new(run), 0, false);
-    const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
-    if thread == 0 {
+    let Ok(thread) = SCHEDULER.spawn(0, run) else {
+        const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
         ee_base::error::verify_bytes(SOURCE, 85, b"CreateThread(EESELoadThread::Main) == keseOK");
         return 0;
-    }
-    if safe::thread_set_priority(thread, 0) != 0 {
-        ee_base::error::verify_bytes(SOURCE, 86, b"SetPriority(0) == keseOK");
-    }
-    safe::thread_set_name(thread, "ScenEdit");
+    };
+    thread.set_priority(priority::NORMAL);
+    thread.set_name("ScenEdit");
     if start.send(Worker(thread)).is_err() {
         return 0;
     }

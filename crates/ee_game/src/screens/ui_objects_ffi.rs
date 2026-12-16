@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use std::sync::atomic::Ordering;
 
 use super::world_stack;
-use ee_base::ts::{EeTsEvent, PlatHost, SCHEDULER};
+use ee_base::ts::{Event, SCHEDULER};
 
 use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI};
 
@@ -13,10 +13,9 @@ pub fn ee_screens_ui_construct(
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
 ) -> *mut EeScreensUserInterfaceFields {
-    let thread = SCHEDULER.current_arc(&PlatHost);
+    let thread = SCHEDULER.current();
     let mut rec = ui_objects::construct(owner, thread, ee_base::time::ee_time_get(), generators, session.clone());
-    rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
-    debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
+    rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
     let posts = rec.posts.clone();
     let ptr = UI.register(rec);
     session.ui.register(&posts);
@@ -92,9 +91,9 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64) -> Option<i64> {
                 if let Some(thread) = &rec.mThread {
                     let lock = thread.message_lock();
                     if a != 0 {
-                        lock.enter(&PlatHost)
+                        lock.enter()
                     } else {
-                        lock.leave(&PlatHost)
+                        lock.leave()
                     }
                 }
             }
@@ -164,7 +163,7 @@ pub(crate) fn ui_message(owner: &EeScreensUserInterfaceFields, op: u32, a: i64, 
         EE_SCREENS_UI_OP_QUEUE_DONE => {
             if let Some(rec) = UI.matching(ui.cast()) {
                 if let Some(event) = &rec.mMessageQueueDone {
-                    event.set(&PlatHost);
+                    event.set();
                 }
             }
             0

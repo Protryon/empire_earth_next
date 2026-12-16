@@ -121,7 +121,7 @@ pub(crate) unsafe fn direct_op(host: EeDx7ObjHostFn, op: EeDx7ObjOp, obj: H, a: 
         }
         EeDx7ObjOp::WindowOs => crate::ge::smallobj::ee_ge_win_os(cppobj::plain(cpp)) as isize,
         EeDx7ObjOp::DispatchEvents => {
-            ee_base::ts::ee_ts_dispatch_window_events();
+            ee_base::ts::dispatch_window_events();
             0
         }
         _ => return None,

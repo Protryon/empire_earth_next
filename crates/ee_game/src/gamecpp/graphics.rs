@@ -34,14 +34,11 @@ fn engine_pass(g: P, which: u32) {
 }
 
 /// A message posted to the graphics object's thread.
-fn post(g: P, message: u32) -> i32 {
+fn post(g: P, message: u32) {
     #[cfg(not(test))]
-    return crate::rts::graphics::post_direct(g, message, (0, 0));
+    let _ = crate::rts::graphics::post_direct(g, message, (0, 0));
     #[cfg(test)]
-    {
-        let _ = (g, message);
-        0
-    }
+    let _ = (g, message);
 }
 
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
@@ -122,7 +119,7 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x50a => {
             if let Some(state) = signals(g) {
                 if let Some(done) = &state.queue_done {
-                    done.set(&ee_base::ts::PlatHost);
+                    done.set();
                 }
             }
         }

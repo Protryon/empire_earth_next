@@ -17,34 +17,34 @@ mod sys {
         ee_base::time::ee_time_get()
     }
     pub fn event_new(manual: bool) -> usize {
-        ee_base::ts::safe::event_new(manual)
+        super::handles::event_new(manual)
     }
     pub fn event_free(event: usize) {
-        ee_base::ts::safe::event_free(event)
+        super::handles::event_free(event)
     }
     pub fn event_set(event: usize) -> i32 {
-        ee_base::ts::safe::event_set(event)
+        super::handles::event_set(event)
     }
     pub fn event_clear(event: usize) -> i32 {
-        ee_base::ts::safe::event_clear(event)
+        super::handles::event_clear(event)
     }
     pub fn event_wait(event: usize, timeout: u32) -> i32 {
-        ee_base::ts::safe::event_wait(event, timeout)
+        super::handles::event_wait(event, timeout)
     }
     pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
-        ee_base::ts::safe::event_wait_any(events, timeout)
+        super::handles::event_wait_any(events, timeout)
     }
-    pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32, suspended: bool) -> usize {
-        ee_base::ts::safe::thread_spawn(f, stack, suspended)
+    pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32, _suspended: bool) -> usize {
+        super::handles::thread_spawn(f, stack)
     }
     pub fn thread_free(thread: usize) -> i32 {
-        ee_base::ts::safe::thread_free(thread)
+        super::handles::thread_free(thread)
     }
     pub fn thread_set_priority(thread: usize, priority: i32) -> i32 {
-        ee_base::ts::safe::thread_set_priority(thread, priority)
+        super::handles::thread_set_priority(thread, priority)
     }
     pub fn thread_set_name(thread: usize, name: &str) {
-        ee_base::ts::safe::thread_set_name(thread, name)
+        super::handles::thread_set_name(thread, name)
     }
     pub fn sleep_ms(milliseconds: u32) {
         ee_base::plat_core::time::PlatSleep(milliseconds)
@@ -60,6 +60,78 @@ mod sys {
     }
     pub fn fp_check() {
         ee_base::util::ee_util_fp_check()
+    }
+}
+
+/// The engine's events and threads by integer handle (the queues' `Ev` and `Thr`), over `ee_base::ts`.
+pub mod handles {
+    use ee_base::ts::{Event, HandleTable, MessageThread, SCHEDULER};
+    use std::sync::Arc;
+
+    static EVENTS: HandleTable<Event> = HandleTable::new();
+    static THREADS: HandleTable<MessageThread> = HandleTable::new();
+
+    /// A wait's time-out (`TSEvent::Wait`'s `keseTimeOut`).
+    pub const TIMEOUT: i32 = 0x11;
+    /// `PLAT_WAIT_TIMEOUT` / `PLAT_WAIT_FAILED` of a wait on any.
+    pub const WAIT_TIMEOUT: i32 = -1;
+    pub const WAIT_FAILED: i32 = -2;
+
+    /// A new event (manual reset when `manual`) -> its handle.
+    pub fn event_new(manual: bool) -> usize {
+        EVENTS.insert(Arc::new(Event::new(manual)))
+    }
+    pub fn event_free(event: usize) {
+        EVENTS.remove(event);
+    }
+    /// 0 (an unknown handle is ignored).
+    pub fn event_set(event: usize) -> i32 {
+        if let Some(e) = EVENTS.get(event) {
+            e.set();
+        }
+        0
+    }
+    pub fn event_clear(event: usize) -> i32 {
+        if let Some(e) = EVENTS.get(event) {
+            e.reset();
+        }
+        0
+    }
+    /// 0 when it was set, [`TIMEOUT`], or [`WAIT_FAILED`] for an unknown handle.
+    pub fn event_wait(event: usize, timeout: u32) -> i32 {
+        match EVENTS.get(event) {
+            Some(e) if e.wait_timeout(timeout) => 0,
+            Some(_) => TIMEOUT,
+            None => WAIT_FAILED,
+        }
+    }
+    /// The index of the event that was set, [`WAIT_TIMEOUT`], or [`WAIT_FAILED`] for an unknown handle.
+    pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
+        let Some(events) = EVENTS.get_all(events) else { return WAIT_FAILED };
+        let refs: Vec<&Event> = events.iter().map(|e| &**e).collect();
+        Event::wait_any(&refs, timeout).map_or(WAIT_TIMEOUT, |i| i as i32)
+    }
+    /// A scheduler thread running `f` -> its handle, 0 when it could not start.
+    pub fn thread_spawn(f: Box<dyn FnOnce() + Send + 'static>, stack: u32) -> usize {
+        SCHEDULER.spawn(stack, f).map_or(0, |thread| THREADS.insert(thread))
+    }
+    /// Unregisters the thread (it runs on) -> 0, or 3 when it was not registered.
+    pub fn thread_free(thread: usize) -> i32 {
+        match THREADS.remove(thread) {
+            Some(t) => SCHEDULER.unregister(Arc::as_ptr(&t)).map_or(3, |()| 0),
+            None => 0,
+        }
+    }
+    pub fn thread_set_priority(thread: usize, priority: i32) -> i32 {
+        if let Some(t) = THREADS.get(thread) {
+            t.set_priority(priority);
+        }
+        0
+    }
+    pub fn thread_set_name(thread: usize, name: &str) {
+        if let Some(t) = THREADS.get(thread) {
+            t.set_name(name);
+        }
     }
 }
 

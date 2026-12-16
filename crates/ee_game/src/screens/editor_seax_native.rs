@@ -440,7 +440,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_GRAPHICS_RESUME => {
-            crate::rts::graphics::request_pause(false);
+            let _ = crate::rts::graphics::request_pause(false);
             0
         }
         EE_SCREENS_SEAX_SEP_UNIT | EE_SCREENS_SEAX_SEP_COMPLEX => owner.map_or(0, |owner| {
