@@ -14,6 +14,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 
 #[derive(Default)]
 pub struct Host {
+    pub random: std::sync::Arc<crate::gfx::effect_state::EffectRandom>,
     pub calls: Vec<String>,
     pub base: i32,
     pub media: i32,
@@ -34,6 +35,9 @@ pub struct Host {
 }
 
 impl Effect2DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        self.random.clone()
+    }
     fn base_queue(&mut self) -> i32 {
         self.calls.push("base".into());
         self.base
