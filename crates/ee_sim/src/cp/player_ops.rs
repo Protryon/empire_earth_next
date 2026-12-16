@@ -47,7 +47,7 @@ impl TickTimers {
 
 /// Resume only after the previous operation has returned. The regroup
 /// callback may replace the player records or change either deadline.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tick {
     Begin,
     Regroup,
@@ -100,35 +100,75 @@ pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
 pub(super) enum TurnCursor {
     #[default]
     Start,
-    AfterUpdate,
+    Strategy(Tick),
+    Kills,
     AfterKill(usize),
     AfterRelease(usize),
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum TurnAction {
-    Update,
+pub(crate) enum TurnAction {
+    Civilization(u32),
+    Regroup,
+    Population,
+    Engine,
     Kill(u64),
     Release(u64),
 }
 
 impl TurnCursor {
-    pub fn next_in(&mut self, world: &crate::World, player: u64) -> Option<TurnAction> {
+    /// Initialize the strategy state only for an active non-observer.
+    /// Once a callback has run, never repeat the initial activity check.
+    pub fn begin_in<'w>(
+        &mut self,
+        world: &'w mut crate::World,
+        player: u64,
+        bonus: Option<bool>,
+    ) -> Option<&'w mut crate::world::Player> {
+        if !matches!(self, Self::Start) {
+            return None;
+        }
+        if let Some(extra) = bonus {
+            start_player(world.player_by_handle_mut(player).expect("registered player"), extra);
+        }
+        let p = world.player_by_handle(player).expect("registered player");
+        if p.rts.mObserverMode || crate::world::PlayerView::from_player(p).first_unit_in(world).is_none() {
+            *self = Self::Kills;
+            return None;
+        }
+        *self = Self::Strategy(Tick::Begin);
+        world.player_by_handle_mut(player)
+    }
+
+    pub fn next_in(&mut self, world: &mut crate::World, player: u64, time: u32) -> Option<TurnAction> {
         if matches!(self, Self::AfterRelease(0)) {
             return None;
         }
-        let p = world.player_by_handle(player).expect("registered player");
-        if matches!(self, Self::Start)
-            && !p.rts.mObserverMode
-            && crate::world::PlayerView::from_player(p).first_unit_in(world).is_some()
-        {
-            *self = Self::AfterUpdate;
-            return Some(TurnAction::Update);
+        if let Self::Strategy(phase) = *self {
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            match phase.resume(p, time) {
+                Tick::Regroup => {
+                    *self = Self::Strategy(Tick::Regroup);
+                    return Some(TurnAction::Regroup);
+                }
+                Tick::Population => {
+                    *self = Self::Strategy(Tick::Population);
+                    return Some(TurnAction::Population);
+                }
+                Tick::Engine => {
+                    *self = Self::Kills;
+                    return Some(TurnAction::Engine);
+                }
+                Tick::Skip => *self = Self::Kills,
+                Tick::Begin => unreachable!("strategy did not advance"),
+            }
         }
+        let p = world.player_by_handle(player).expect("registered player");
         let kills = &p.computer().expect("computer player").fields.lists().kill;
         let resolve = |index: usize| crate::units::ffi::UnitLookup::Live.resolve_in(world, kills[index]) as u64;
         let remaining = match *self {
-            Self::Start | Self::AfterUpdate => kills.len(),
+            Self::Start | Self::Strategy(_) => unreachable!(),
+            Self::Kills => kills.len(),
             Self::AfterKill(i) => {
                 *self = Self::AfterRelease(i);
                 return Some(TurnAction::Release(resolve(i)));
@@ -515,7 +555,33 @@ mod tests {
     }
 
     #[test]
-    fn turn_reads_kills_after_update_and_resolves_each_release_again() {
+    fn turn_resumes_on_the_live_player_and_visits_kills_only_after_the_engine() {
+        let mut w = crate::World::new();
+        let mut p = Box::new(crate::world::Player::new_computer());
+        let computer = p.computer_mut().unwrap();
+        computer.fields.mLists = Some(Box::default());
+        computer.fields.mRegroupPending = true;
+        computer.fields.mNextPopulationTime = 25;
+        computer.objects.placement = Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(0)));
+        p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
+        let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+        let player = w.register_unplaced_player(p);
+        let mut cursor = TurnCursor::default();
+        assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Regroup));
+        let fields = &mut w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields;
+        fields.mNextPopulationTime = 7;
+        fields.lists_mut().kill.push(2);
+        w.unit_ids.register(2, 202);
+        assert!(cursor.begin_in(&mut w, player, None).is_none());
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Population));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Engine));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
+    }
+
+    #[test]
+    fn skipped_strategy_still_drains_kills_and_resolves_each_release_again() {
         let mut w = crate::World::new();
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
@@ -523,19 +589,19 @@ mod tests {
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
-        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Update));
+        assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
         w.unit_ids.register(1, 101);
         w.unit_ids.register(2, 202);
-        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Kill(202)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(202)));
         w.unit_ids.unregister(2, 202);
         w.unit_ids.register(2, 222);
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.push(3);
-        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Release(222)));
-        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Kill(101)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(222)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Kill(101)));
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill[0] = 2;
-        assert_eq!(cursor.next_in(&w, player), Some(TurnAction::Release(222)));
-        assert_eq!(cursor.next_in(&w, player), None);
+        assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Release(222)));
+        assert_eq!(cursor.next_in(&mut w, player, 7), None);
     }
 
     #[test]

@@ -153,35 +153,45 @@ pub struct Turn<'a, T> {
     scripts: ScriptInputs<'a>,
 }
 
-pub(crate) struct FinishSeat {
-    pub(crate) clear_kills: Option<u64>,
-    pub(crate) time: u32,
-}
-
-impl PlayerMutation for FinishSeat {
-    type Output = ();
-    fn apply_in(self, w: &mut crate::World) {
-        let schedule = &w.ai_schedule;
-        let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
-        let active = self.clear_kills.map(|player| {
-            let p = w.player_by_handle_mut(player).expect("registered player");
-            &mut p.computer_mut().expect("computer player").fields
-        });
-        w.ai_schedule.cursor = crate::cp::player_ops::finish_turn(active, cursor, seats, interval, self.time);
-    }
-}
-
 impl<T: FnOnce() -> i64> Turn<'_, T> {
     pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
         self.update.as_ref()?.civilization_file()
     }
 
     pub fn finish(self) {
-        let Self { time, session, player, profile, update, scripts } = self;
-        if let Some(update) = update {
-            update.finish(time, scripts, profile.is_some());
-            // Unprofiled updates already committed their cursor with the kill list.
-            let Some(elapsed_us) = profile else { return };
+        let Self { time, session, player, mut profile, mut update, scripts } = self;
+        loop {
+            let bonus = update.as_mut().and_then(crate::cp::player_game::Update::start_bonus);
+            let action = scripts.owner.update(|w| {
+                let schedule = &w.ai_schedule;
+                let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
+                let active = if let Some(turn) = &mut update {
+                    if let Some(action) = turn.advance_in(w, time, bonus) {
+                        return Some(action);
+                    }
+                    let p = w.player_by_handle_mut(player.0).expect("registered player");
+                    let fields = &mut p.computer_mut().expect("computer player").fields;
+                    if profile.is_some() {
+                        // The profile handler observes an empty kill list but
+                        // still sees the current seat. Advance after it returns.
+                        fields.lists_mut().kill.clear();
+                        return None;
+                    }
+                    Some(fields)
+                } else {
+                    None
+                };
+                w.ai_schedule.cursor = crate::cp::player_ops::finish_turn(active, cursor, seats, interval, time);
+                None
+            });
+            if let Some(action) = action {
+                update.as_mut().expect("active seat").dispatch(action, time, scripts);
+                continue;
+            }
+            if let Some(turn) = update.take() {
+                turn.finish();
+            }
+            let Some(elapsed_us) = profile.take() else { return };
             let microseconds = elapsed_us();
             trace::ee_ai_trace_profile(
                 &session,
@@ -190,9 +200,6 @@ impl<T: FnOnce() -> i64> Turn<'_, T> {
                 microseconds,
             );
         }
-        scripts.owner.update(|world| {
-            FinishSeat { clear_kills: None, time }.apply_in(world);
-        });
     }
 }
 
