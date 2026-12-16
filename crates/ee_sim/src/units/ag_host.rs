@@ -20,6 +20,17 @@ pub(crate) struct AgGame<'a> {
 }
 
 impl ag::AgRecords for crate::World {
+    fn live_handle(&self, id: u32) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
+    }
+    fn cast_target(&self, order: ag::CastOrder) -> (u64, u64) {
+        super::player::PlayerQuery::read(
+            super::commands::SplitTarget { technology: order.technology, target: order.target },
+            self,
+            order.player,
+        )
+    }
+
     // (`c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there)
     #[allow(clippy::unnecessary_cast)]
     fn group(&self, g: u64) -> EeUnitsAgGroup {
@@ -502,7 +513,7 @@ pub fn ee_units_ag_spread_around_unit(
     x: i32,
     y: i32,
 ) {
-    ag::spread_around_unit(&mut AgGame { owner, markers: true }, group, target, x, y)
+    ag::spread_around_unit(&mut AgGame { owner, markers: true }, group, ag::SpreadTarget::Handle(target), x, y)
 }
 
 /// `EEActiveGroup::SpreadAroundResource(target)`.

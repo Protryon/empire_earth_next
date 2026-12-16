@@ -666,7 +666,7 @@ pub mod game {
             )
         }
         fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            let target = UnitQueries::order(target).inspect_target_for(self.owner, |order| order.handle);
+            let target = crate::units::ag::SpreadTarget::Live(target);
             crate::units::ag::spread_around_unit(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
@@ -853,14 +853,10 @@ pub mod game {
             technology: i32,
             target: u32,
         ) {
-            let (node, target) = crate::units::player::ee_units_player_refs(self.owner, player.0)
-                .read(crate::units::commands::SplitTarget { technology, target });
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.0 as u64,
-                class.0 as u64,
-                node,
-                target,
+                crate::units::ag::CastOrder { player: player.0 as u64, class: class.0 as u64, technology, target },
             );
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
