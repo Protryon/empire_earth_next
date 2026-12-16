@@ -72,12 +72,6 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
 }
 impl Production for Mock {
-    fn population_limit(&mut self, _: u64) -> i32 {
-        self.limit
-    }
-    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
-        self.standable.contains(&(x, y))
-    }
     fn dock_ship_placement(
         &mut self,
         _point: [f32; 3],
@@ -136,12 +130,6 @@ impl Production for Mock {
     fn add_created(&mut self, goal: u64, created: u64) {
         self.garrison.push((goal, created))
     }
-    fn collision_sphere(&mut self, _: u64) -> f32 {
-        0.25
-    }
-    fn is_citizen(&mut self, _: u64) -> bool {
-        true
-    }
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
         let target = self.attack_unit_target(attack);
         self.gather.push((created, target, attack));
@@ -151,15 +139,8 @@ impl Production for Mock {
         assert_eq!(goal, 1);
         11
     }
-    fn production_population(&mut self, _: u64) -> i32 {
-        self.population
-    }
-    fn production_route(
-        &mut self,
-        producer: UnitQueries,
-        made: u64,
-        (population, limit): (i32, i32),
-    ) -> Option<ProductionRoute> {
+    fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
+        let (population, limit) = (self.population, self.limit.wrapping_add(1));
         let unit = producer.unit;
         let product = self.class_profile(made);
         if population.wrapping_add(product.weight) > limit {
@@ -181,7 +162,7 @@ impl Production for Mock {
             });
         }
         let boarding = if product.traffic == 0 {
-            Boarding::Local { capacity: 8, room: self.cargo_room(unit) }
+            Boarding::Local { capacity: 8, room: 3 }
         } else {
             assert_eq!((unit, product.traffic), (1, 2));
             Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 })
@@ -200,9 +181,10 @@ impl Production for Mock {
     fn create_carrier_aircraft(&mut self, created: u64) {
         assert!(!self.paratrooper_bomber(created))
     }
-    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
+    fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
         self.lines.push((created, to));
-        vec![(1, 0), (3, 0), (4, 0)]
+        let at = order_tile(vec![(1, 0), (3, 0), (4, 0)], |[x, y]| self.standable.contains(&(x, y)))?;
+        Some(FindPlacement::for_order(created, self.physical_position(producer), 0.25, at))
     }
     fn set_goal_location(&mut self, goal: u64, at: [f32; 3]) {
         self.moved.push((goal, at));
@@ -249,10 +231,6 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed.push(unit)
-    }
-
-    fn cargo_room(&mut self, _: u64) -> i32 {
-        3
     }
 
     fn new_location(&mut self, at: [f32; 3]) -> u64 {
@@ -536,4 +514,16 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     assert_eq!(Orientation::read(&world, class, location), Orientation::Goal { first: location, face: false });
     let site = ProductionSite::read(&world, UnitQueries { unit: target, class }, 0);
     assert_eq!((site.tile[1], site.size), (7, 4));
+}
+
+#[test]
+fn inherited_order_checks_only_the_tiles_through_the_nearest_valid_destination() {
+    let mut visited = Vec::new();
+    let at = order_tile(vec![(3, 0), (4, 1), (5, 2)], |tile| {
+        visited.push(tile);
+        tile[0] <= 4
+    });
+    assert_eq!(at, Some([4, 1]));
+    assert_eq!(visited, [[5, 2], [4, 1]]);
+    assert_eq!(order_tile(vec![(3, 0)], |_| false), None);
 }

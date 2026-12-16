@@ -140,20 +140,47 @@ impl RecordUpdate for ObserveUnit {
     }
 }
 
+/// A simple image retains its source and sets the tile after media delivery.
+pub(super) struct PlaceImage {
+    unit: u64,
+    tile: u64,
+}
+
+impl RecordUpdate for PlaceImage {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, image: u64) {
+        let _ = super::step::UnitStep::for_tick(world, self.unit).retain();
+        super::dm_dop::Links { tile: Some(self.tile), ..Default::default() }.apply(world, image);
+    }
+}
+
+pub(super) enum PreparedImage {
+    Simple(super::dm_dop::ImageMedia, PlaceImage),
+    Complex((std::sync::Arc<crate::world::game_hooks::SharedWorld>, Option<GraphicObjectHandle>)),
+}
+
+impl super::dop_records::CreatedImage {
+    pub(super) fn initialize(self, world: &mut crate::World, unit: u64, player: u64) -> PreparedImage {
+        let image = self.id;
+        let bound = super::dm_dop::Links { unit: Some(unit), player: Some(player), tile: None }.apply(world, image);
+        let place = PlaceImage { unit, tile: self.tile };
+        if bound.complex.is_none() {
+            return PreparedImage::Simple(super::dm_dop::ImageMedia::read(world, bound.unit, false), place);
+        }
+        place.apply(world, image);
+        PreparedImage::Complex(ObserveUnit { unit, complex: self.complex }.apply(world, image))
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    #[cfg(not(test))]
-    use crate::units::dop_records::ModelView;
-    use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
-    use crate::world::game_hooks::GameWorld;
-    #[cfg(not(test))]
+    use crate::units::dm_dop;
     use ee_base::fs::{field_io::FileFieldIo, FileHandle};
 
     /// The save owns the image fields and graphics library until the tail is written.
-    #[cfg(not(test))]
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
 
-    #[cfg(not(test))]
     impl ImageSave {
         pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
             use dm_dop::SaveView;
@@ -173,39 +200,6 @@ pub(crate) mod game {
             ee_data::value_codecs::transform_io(&mut fields.mTransformation, &mut file, true);
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             write_tail(&mut file, &fields, media)
-        }
-    }
-
-    #[cfg(not(test))]
-    pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
-        use dm_dop::ImageRecord;
-        let mut game = Game::for_owner(owner);
-        let (complex, unit) = (dm_dop::BeginCopy { other, player }).commit_in(owner, dop);
-        game.reference(unit);
-        let (linked_complex, media) = dm_dop::CopyLinks(other).commit_in(owner, dop);
-        if !linked_complex {
-            game.media(media, true);
-        }
-        if complex {
-            RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
-        }
-    }
-
-    pub(crate) fn initialize_in(
-        owner: &dyn GameWorld,
-        dop: u64,
-        ImageSource { unit, player }: ImageSource,
-        (view_tile, complex): (u64, u64),
-    ) {
-        if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
-            return;
-        }
-        let (assets, graphic) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
-        if let Some(graphic) = graphic {
-            #[cfg(not(test))]
-            assets.object_media(owner, graphic.raw(), true);
-            #[cfg(test)]
-            let _ = (assets, graphic);
         }
     }
 }

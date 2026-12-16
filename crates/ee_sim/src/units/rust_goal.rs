@@ -834,7 +834,7 @@ impl StorageAction {
 }
 
 impl CastClass {
-    fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
+    pub(super) fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
         (class.handle != 0).then_some(Self {
@@ -947,35 +947,14 @@ impl CalamityHost for OpHost<'_> {
             false
         }
     }
-    fn unit_in_set(&mut self, unit: u64, set: i64) -> bool {
-        // gUnitSetManager.GetSet((long)set) != NULL && its Contains(the class's type) (the unit sets are Rust)
-        #[cfg(not(test))]
-        return read_unit_for(self.owner, unit, |world, u| {
-            let kind = u.class_in(world).map_or(0, |c| c.unit_type()) as u32;
-            crate::app::unit_sets::contains_in(world, set as i32 as u32 as usize, kind)
-        });
-        #[cfg(test)]
-        {
-            let _ = (unit, set);
-            false
-        }
-    }
-    fn stats_range(&mut self, unit: u64) -> f32 {
-        read_unit_for(self.owner, unit, |_, u| u.stats().expect("a unit's stats").range())
-    }
-    fn contact_range(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            false
-        }
-    }
-    fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of_for(self.owner, unit, target)
+    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
+        super::goal_obj::read_goal(self.owner, goal, |record| {
+            let cast = match record.kind {
+                Some(crate::world::GoalKind::Calamity(c)) => *c,
+                _ => super::calamity::EMPTY,
+            };
+            cast.in_range(record.world, unit)
+        })
     }
     fn unit_height(&mut self, unit: u64) -> f32 {
         read_unit_for(self.owner, unit, |_, u| u.height())
@@ -1098,7 +1077,7 @@ impl ExploreHost for OpHost<'_> {
         {
             let target = super::uu_body::game::Search::Explore.run(self.owner, unit);
             if target != 0 {
-                super::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
+                super::step::UnitStep::for_owner(self.owner, unit, |mut step| step.notice_foreign(target));
             }
         }
         #[cfg(test)]
@@ -1310,6 +1289,7 @@ fn carrier_in(world: &crate::World, unit: u64, u: &crate::world::UnitView<'_>) -
         unit,
         class: class.as_ref().map_or(0, |c| c.handle()),
         kind: transport_kind(class.as_ref()),
+        unloading: super::ucx_transports::UnloadPlan::read(u, class.as_ref()),
         teleporter: class.as_ref().is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_TELEPORTER),
         range: class.as_ref().map_or(0.0, |c| c.unload_range()),
         tile: (x as i32, y as i32),
@@ -1417,17 +1397,22 @@ impl UnloadHost for OpHost<'_> {
         #[cfg(test)]
         let _ = carrier;
     }
-    fn unload_at(&mut self, carrier: Carrier, tile: (i32, i32)) {
+    fn unload_at(&mut self, carrier: Carrier, tile: (i32, i32)) -> Carrier {
         #[cfg(not(test))]
-        super::uck_dispatch::game::unload_at(
-            self.owner,
-            carrier.class,
-            carrier.unit,
-            i64::from(tile.0),
-            i64::from(tile.1),
-        );
+        {
+            use super::eu_more::UnitRecords;
+            let mut host = super::uc_body::game::Game::for_owner(self.owner);
+            if let Some(charge) = carrier.unloading.run(&mut host, carrier.unit, [tile.0, tile.1]) {
+                return host.records.records(|world| {
+                    charge.apply_in(world);
+                    let view = crate::world::UnitView::from_world_handle(world, carrier.unit).expect("a unit handle");
+                    carrier_in(world, carrier.unit, &view)
+                });
+            }
+        }
         #[cfg(test)]
-        let _ = (carrier, tile);
+        let _ = tile;
+        self.carrier(carrier.unit)
     }
     fn unload_sound(&mut self, unit: u64, space: bool) {
         LoadHost::play_sound(self, unit, super::unload::sound_id(space));
@@ -2948,6 +2933,7 @@ mod work_site_tests {
         assert_eq!(host.owner.inspect(|w| w.units().holders(key)), Some(holders + 1));
         assert_eq!(host.transport_class(unit), Some(ship_class));
         let before = host.carrier(unit);
+        assert_eq!(before.unloading, super::super::ucx_transports::UnloadPlan::Transport { tower: false });
         assert_eq!((before.unit, before.class, before.first, before.count), (unit, ship_class, passenger, 1));
         assert_eq!(
             (before.range, before.kind, before.teleporter),

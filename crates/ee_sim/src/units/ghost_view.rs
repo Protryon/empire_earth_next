@@ -98,9 +98,9 @@ mod live {
         }
     }
     impl Placement {
-        pub fn space_site_open(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        pub fn space_site_open(self, mut world: &World) -> bool {
             let [x, y] = self.tile;
-            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(owner), x, y, self.player)
+            uu_cloak::space_dock_site_open(&mut world, x, y, self.player)
         }
 
         pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {

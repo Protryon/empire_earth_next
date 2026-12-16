@@ -88,18 +88,8 @@ fn through_walls(w: &crate::World, unit: u64) -> bool {
 
 /// `EEIsInRangeToHit(unit, target)`: within range (a crusader's heal range; half a land building's inner sphere
 /// off), on the same continent, and (unless the unit shoots high or over walls) a clear line.
-pub fn in_range_to_hit<H: WorldHost>(
-    #[cfg(not(test))] h: &mut Stored<'_, H>,
-    #[cfg(test)] h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> bool {
-    #[cfg(not(test))]
-    let input = {
-        let sample = h.read_records(|w| RangeSample::read(w, unit, target));
-        sample.resolve(h, target)
-    };
-    #[cfg(test)]
+#[cfg(test)]
+pub fn in_range_to_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
     let input = {
         let mut input = EeCombatRangeIn { range: h.range(unit), ..Default::default() };
         input.crusader = i32::from(h.is_crusader(unit));
@@ -177,13 +167,13 @@ pub fn in_contact_range<H: WorldHost>(h: &mut H, unit: u64, target: u64, distanc
     finish_contact(h, input)
 }
 
-#[cfg(not(test))]
-pub(super) fn goal_contact(h: &mut Stored<'_, impl WorldHost>, unit: u64, target: u64) -> bool {
-    let input = h.read_records(|w| {
-        let distance = crate::units::goal_split::contact_distance(w, unit, target);
-        contact_input(w, unit, target, distance, sphere(w, target))
-    });
-    finish_contact(h, input)
+/// Calamity goals already hold their world while testing the range.
+pub(crate) fn goal_contact(world: &crate::World, unit: u64, target: u64) -> bool {
+    let distance = crate::units::goal_split::contact_distance(world, unit, target);
+    let input = contact_input(world, unit, target, distance, sphere(world, target));
+    let out = can_reach(&input);
+    super::captured::FormulaTrace::for_session(&world.shared).record(b"CBRC", &input, &out);
+    out != 0
 }
 
 fn finish_contact(h: &mut impl WorldHost, input: EeCombatReachIn) -> bool {
@@ -335,7 +325,7 @@ pub(super) struct RangeSample {
     positions: (Ge3DPoint, HitAim),
 }
 impl RangeSample {
-    fn read(w: &crate::World, unit: u64, target: u64) -> Self {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64) -> Self {
         Self { input: range_input(w, unit, target), positions: hit_positions(w, unit, target) }
     }
 
@@ -412,6 +402,32 @@ impl ReachSample {
     }
 }
 
+/// Sample the origin and half-range with the two placement rings. The
+/// reachability query before this point may have changed the class.
+pub(crate) fn firing_ring_in(w: &crate::World, attacker: u64, target: u64) -> ([f32; 3], i32) {
+    let reach = super::store::unit_of_in(w, attacker)
+        .and_then(|r| super::store::stats_of_in(w, r.stats))
+        .map_or(0, |s| f32::from_bits(s.range) as i32);
+    let size = super::query_views::class_value(w, target, false, |_, c| c.tile_size() as i32).unwrap_or_default();
+    let origin = physical_position(w, attacker);
+    ([origin.x, origin.y, origin.z], reach.wrapping_sub(size).max(0) / 2)
+}
+
+fn physical_position(w: &crate::World, handle: u64) -> Ge3DPoint {
+    crate::units::rec::unit_in(w, handle)
+        .map_or_else(|| Ge3DPoint::new(0., 0., 0.), |u| translation(&u.physical_model.location))
+}
+
+fn fallback_position(w: &crate::World, target: u64, complex: u64, out: &mut Ge3DPoint) {
+    if complex != 0 {
+        *out = physical_position(w, complex);
+    } else {
+        let (x, y) = super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default();
+        out.x = x as f32 + 0.5;
+        out.y = y as f32 + 0.5;
+    }
+}
+
 /// `EEGetFiringPosition(attacker, target, out)`: where the attacker stands to fire: where it is when it already
 /// reaches (contact for melee, the ballistic reach for a projectile or bomb launcher, else the range to hit), a melee
 /// unit's wall spot (else it looks for a new target near the old one), else a tile of the ring at half its range
@@ -459,34 +475,22 @@ pub fn firing_position<H: WorldHost>(
             return;
         }
     }
-    // `(long)mStats->mRange - mTileSize`, at least 0, halved
     #[cfg(not(test))]
-    let mut range = h.read_records(|w| {
-        let reach = super::store::unit_of_in(w, attacker)
-            .and_then(|r| super::store::stats_of_in(w, r.stats))
-            .map_or(0, |s| f32::from_bits(s.range) as i32);
-        let size = super::query_views::class_value(w, target, false, |_, c| c.tile_size() as i32).unwrap_or_default();
-        reach.wrapping_sub(size)
-    });
+    if !super::cg_world::firing_ring(h.action_session(), attacker, target, out) {
+        h.read_records(|w| fallback_position(w, target, target_unit, out));
+    }
     #[cfg(test)]
-    let mut range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target));
-    if range < 0 {
-        range = 0;
-    }
-    range /= 2;
-    if h.firing_ring(attacker, target, range, out) {
-        return;
-    }
-    if target_unit != 0 {
-        *out = h.position(target_unit);
-    } else {
-        #[cfg(not(test))]
-        let (x, y) =
-            h.read_records(|w| super::store::unit_of_in(w, target).map(|r| (r.tile_x, r.tile_y)).unwrap_or_default());
-        #[cfg(test)]
-        let (x, y) = (h.tile_x(target), h.tile_y(target));
-        out.x = x as f32 + 0.5;
-        out.y = y as f32 + 0.5;
+    {
+        let range = (h.range(attacker) as i32).wrapping_sub(h.tile_size(target)).max(0) / 2;
+        if h.firing_ring(attacker, target, range, out) {
+            return;
+        }
+        if target_unit != 0 {
+            *out = h.position(target_unit);
+        } else {
+            out.x = h.tile_x(target) as f32 + 0.5;
+            out.y = h.tile_y(target) as f32 + 0.5;
+        }
     }
 }
 
@@ -503,15 +507,17 @@ pub fn host_attack_position(
     let mut out = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
     if firing {
         firing_position(h, attacker, target, &mut out);
-    } else if host.query.ctx.is_some() {
+    } else {
+        let lead = host.query.ctx.is_some();
         h.read_records(|world| {
             let complex = super::reads::stored_complex(world, target)
                 .unwrap_or_else(|| crate::units::rec::complex_handle_in(world, target));
-            lead_position(world, attacker, complex, &mut out);
+            if lead {
+                lead_position(world, attacker, complex, &mut out);
+            } else {
+                out = physical_position(world, complex);
+            }
         });
-    } else {
-        let complex = h.complex_unit(target);
-        out = translation(&h.location(complex));
     }
     *point = [out.x, out.y, out.z];
 }
@@ -658,7 +664,7 @@ pub(super) fn drop_input_in(
 /// A location goal can reenter the world. An attack target, its model,
 /// and its capture ID instead belong to the same borrowed prediction.
 #[derive(Clone, Copy)]
-pub(super) enum DropPlan {
+pub(crate) enum DropPlan {
     Goal(u64),
     Target { target: u64, id: i32, input: EeCombatDropIn },
 }
@@ -698,6 +704,36 @@ impl DropPlan {
         let offset = None;
         let input = drop_input_in(world, target, complex, offset);
         Self::Target { target, id: row.id as i32, input }
+    }
+
+    /// An explicit target and a unit attack goal are pure predictions. A
+    /// location goal can run gameplay, so defer reading the shooter's state.
+    fn predict<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl FnOnce(&crate::World) -> R,
+    ) -> (Self, Option<R>) {
+        h.read_records(|w| {
+            let plan = Self::read(w, unit, target);
+            let sample = match plan {
+                Self::Target { .. } => Some(source(w)),
+                Self::Goal(_) => None,
+            };
+            (plan, sample)
+        })
+    }
+
+    pub(crate) fn aim<R>(
+        h: &mut Stored<'_, impl WorldHost>,
+        unit: u64,
+        target: u64,
+        source: impl Fn(&crate::World) -> R,
+    ) -> (u64, [f32; 3], R) {
+        let (plan, sample) = Self::predict(h, unit, target, &source);
+        let (victim, point) = plan.resolve(h);
+        let sample = sample.unwrap_or_else(|| h.read_records(source));
+        (victim, [point.x, point.y, point.z], sample)
     }
 
     fn resolve(self, h: &mut impl WorldHost) -> (u64, Ge3DPoint) {
@@ -772,7 +808,7 @@ pub fn host_find_drop_location(
 ) -> u64 {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    let plan = h.read_records(|w| DropPlan::read(w, unit, target));
+    let (plan, _) = DropPlan::predict(h, unit, target, |_| ());
     let (target, location) = plan.resolve(h);
     *point = [location.x, location.y, location.z];
     target

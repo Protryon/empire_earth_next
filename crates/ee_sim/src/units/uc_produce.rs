@@ -38,6 +38,28 @@ pub struct FindPlacement {
     pub target: u64,
 }
 
+impl FindPlacement {
+    fn for_order(unit: u64, point: [f32; 3], sphere: f32, [x, y]: [i32; 2]) -> Self {
+        Self {
+            point,
+            unit,
+            class: 0,
+            x: x as u32,
+            y: y as u32,
+            size: 1,
+            rings: ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE),
+            flags: [true, true, true, false],
+            target: 0,
+        }
+    }
+}
+
+/// Probe from the requested destination back toward the spawned unit.
+/// Each probe emits a capture record, so stop at the first usable tile.
+fn order_tile(line: Vec<(i32, i32)>, mut stand: impl FnMut([i32; 2]) -> bool) -> Option<[i32; 2]> {
+    line.into_iter().rev().map(|(x, y)| [x, y]).find(|&tile| stand(tile))
+}
+
 /// The unit utilities' Rust the body calls (their FFI functions, as the C++ called them).
 pub trait UcRust: UcHost {
     fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool;
@@ -214,8 +236,6 @@ impl ProductionRoute {
 }
 
 pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
-    fn population_limit(&mut self, unit: u64) -> i32;
-    fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
     fn dock_ship_placement(
         &mut self,
         point: [f32; 3],
@@ -244,16 +264,13 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         }
         goal
     }
-    fn collision_sphere(&mut self, unit: u64) -> f32;
-    fn is_citizen(&mut self, unit: u64) -> bool;
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
-    fn production_population(&mut self, unit: u64) -> i32;
-    fn production_route(&mut self, producer: UnitQueries, made: u64, budget: (i32, i32)) -> Option<ProductionRoute>;
+    fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
-    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)>;
+    fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement>;
     fn set_goal_location(&mut self, goal: u64, [x, y, z]: [f32; 3]) {
         crate::units::goal_calls::location_goal_set_point_for(self.action_owner(), goal, [x, y, z]);
     }
@@ -264,11 +281,8 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut adjusted = identity();
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
-    // GetExtraPopulation grants one slot for every type.
-    let limit = h.population_limit(unit).wrapping_add(1);
-    let population = h.production_population(unit);
     let producer = UnitQueries { unit, class };
-    let Some(route) = h.production_route(producer, made, (population, limit)) else {
+    let Some(route) = h.production_route(producer, made) else {
         return false;
     };
     let created = if let ProductionRoute::Place { rings, orientation, .. } = route {
@@ -368,28 +382,15 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             }
             if h.goal_type(goal) == GOAL_LOCATION {
                 h.read_goal_location(goal, &mut goal_position);
-                let line = h.production_line(created, [floor(goal_position[0]), floor(goal_position[1])]);
-                if let Some((x, y)) = line.into_iter().rev().find(|&(x, y)| h.can_stand_on([x, y], created)) {
-                    let sphere = h.collision_sphere(created);
-                    let rings = ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE);
-                    let find = FindPlacement {
-                        point: h.physical_position(unit),
-                        unit: created,
-                        class: 0,
-                        x: x as u32,
-                        y: y as u32,
-                        size: 1,
-                        rings,
-                        flags: [true, true, true, false],
-                        target: 0,
-                    };
+                let to = [floor(goal_position[0]), floor(goal_position[1])];
+                if let Some(find) = h.order_placement(unit, created, to) {
                     if h.find_placement(&find, &mut adjusted) {
                         let at = [adjusted[0][3], adjusted[1][3], adjusted[2][3]];
                         h.set_goal_location(goal, at);
                     }
                 }
             }
-            if h.goal_type(goal) == GOAL_ATTACK_UNIT && h.is_citizen(created) {
+            if h.goal_type(goal) == GOAL_ATTACK_UNIT {
                 if let Some(gather) = h.gather_instead(created, goal) {
                     goal = gather;
                     h.edit_unit(created, UnitEdit::GatherBehavior);
@@ -418,12 +419,6 @@ pub(crate) mod game {
     use crate::units::rec;
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
-        fn population_limit(&mut self, unit: u64) -> i32 {
-            crate::units::player_econ::unit_population_limit(self.records.owner, unit)
-        }
-        fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
-            crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
-        }
         fn dock_ship_placement(
             &mut self,
             point: [f32; 3],
@@ -531,23 +526,13 @@ pub(crate) mod game {
         fn add_created(&mut self, goal: u64, created: u64) {
             goal_obj::invoke_in(self.records.owner, goal, GoalAction::AddCreatedUnit, (created, 0));
         }
-        fn collision_sphere(&mut self, unit: u64) -> f32 {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.map_or(0.0, |c| c.fields.mOuterCollisionSphere)
-            })
-            .unwrap_or_default()
-        }
-        fn is_citizen(&mut self, unit: u64) -> bool {
-            rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {
-                c.is_some_and(|c| {
-                    matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
-                })
-            })
-            .unwrap_or_default()
-        }
         fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
             let owner = self.records.owner;
             let target = self.map_records(|world| {
+                let (_, class) = rec::unit_and_class_in(world, created)?;
+                if !matches!(i64::from(class?.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
+                    return None;
+                }
                 let crate::world::GoalKind::AttackUnit(order) = world.goals().kind_state(attack)? else { return None };
                 let target = order.target;
                 let record = rec::unit_in(world, target)?;
@@ -562,21 +547,19 @@ pub(crate) mod game {
         fn goal_action(&mut self, goal: u64) -> u32 {
             goal_obj::invoke_in(self.records.owner, goal, GoalAction::StartAction, (0, 0)) as u32
         }
-        fn production_population(&mut self, unit: u64) -> i32 {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-                });
-            crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
-        }
-        fn production_route(
-            &mut self,
-            producer: UnitQueries,
-            made: u64,
-            budget: (i32, i32),
-        ) -> Option<ProductionRoute> {
-            self.map_records(|world| {
-                ProductionRoute::read(world, producer, made, budget, |control| {
+        fn production_route(&mut self, producer: UnitQueries, made: u64) -> Option<ProductionRoute> {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| {
+                let player = rec::player_handle_in(world, producer.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+                // Production records any computer cap recount before population.
+                // The original grants one extra slot for every product.
+                let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
+                let population = crate::units::player_econ::game::population_in(
+                    world,
+                    player,
+                    crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
+                );
+                ProductionRoute::read(world, producer, made, (population, limit), |control| {
                     control.map_or(0, |id| {
                         crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(producer.unit))
                     })
@@ -601,19 +584,33 @@ pub(crate) mod game {
                 crate::units::uca_air::carrier_aircraft(self, carrier, plan);
             }
         }
-        fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
-            let (from, capture) = crate::units::uu_cases::read_records_in(self.records.owner, |view| {
+        fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
+            use crate::units::uu::PlacementReader;
+            crate::units::uu_cases::read_records_in(self.records.owner, |view| {
                 let from = rec::unit_in(view.0, created).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
-                (from, crate::units::uu_line::CombatCapture::new(&view.0.shared.recording))
-            });
-            crate::units::uu_line::tile_line_recorded(
-                crate::app::capture_record::Record::commit,
-                &capture,
-                from,
-                [x, y],
-                true,
-                true,
-            )
+                let capture = crate::units::uu_line::CombatCapture::new(&view.0.shared.recording);
+                let line = crate::units::uu_line::tile_line_recorded(
+                    crate::app::capture_record::Record::commit,
+                    &capture,
+                    from,
+                    to,
+                    true,
+                    true,
+                );
+                let map = view.map_handle();
+                let at = order_tile(line, |point| {
+                    let tile = view.tile_handle(map, point);
+                    crate::units::uu_ffi::stand_check(view, point, created, tile)
+                })?;
+                let radius = rec::unit_and_class_in(view.0, created)
+                    .and_then(|(_, class)| class)
+                    .map_or(0., |class| class.fields.mOuterCollisionSphere);
+                let origin = rec::unit_in(view.0, producer).map_or([0.; 3], |u| {
+                    let m = &u.physical_model.location.m;
+                    [m[0][3], m[1][3], m[2][3]]
+                });
+                Some(FindPlacement::for_order(created, origin, radius, at))
+            })
         }
     }
     impl UcRust for crate::units::uc_body::game::SessionGame<'_> {

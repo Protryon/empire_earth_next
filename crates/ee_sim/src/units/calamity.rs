@@ -94,6 +94,53 @@ pub struct CastClass {
     pub volcano_unit: Option<i32>,
 }
 
+/// Missing class data uses the original long-range fallback. Read the
+/// weapon stats only for classes which actually use the weapon's range.
+fn cast_range(class: Option<CastClass>, adds_weapon: bool, weapon: impl FnOnce() -> f32) -> u32 {
+    match class {
+        None => 1000,
+        Some(c) if adds_weapon => c.range.wrapping_add(lrintf(weapon())) as u32,
+        Some(c) if c.index == CALAMITY_WEAPON_RANGE => lrintf(weapon()) as u32,
+        Some(c) => c.range as u32,
+    }
+}
+
+impl Cast {
+    pub(super) fn in_range(self, world: &crate::World, unit: u64) -> bool {
+        use super::unit_geom::{distance_squared_to_unit_of_in, position_of_in};
+        let class = CastClass::read_in(world, unit, self.technology);
+        let caster = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+        let adds = class.is_some()
+            && crate::app::unit_sets::contains_in(
+                world,
+                SET_RANGE_PLUS_WEAPON as usize,
+                caster.class_in(world).map_or(0, |c| c.unit_type()) as u32,
+            );
+        let range = cast_range(class, adds, || caster.stats().expect("a unit's stats").range());
+        let limit = range.wrapping_mul(range) as f32;
+        if let Held::Object(t) = self.target {
+            return if range == 0 {
+                crate::combat::leaves::goal_contact(world, unit, t)
+            } else {
+                distance_squared_to_unit_of_in(world, unit, t) <= limit
+            };
+        }
+        let from = position_of_in(world, unit);
+        let mut to = if matches!(self.technology, TECH_AT_SOURCE_A | TECH_AT_SOURCE_B) {
+            position_of_in(world, self.source.object())
+        } else {
+            self.goal_location_in(world)
+        };
+        if let Held::Object(source) = self.source {
+            let height = crate::world::UnitView::from_world_handle(world, source).expect("a unit handle").height();
+            if height > 0. {
+                to[2] = height;
+            }
+        }
+        distance_squared(from, to) <= limit
+    }
+}
+
 /// The calamity classes' and the units' calls (the FFI adapter; the tests' mock).
 pub trait CalamityHost: GoalHost {
     /// The node index and the class registered at that index, if both exist.
@@ -106,14 +153,8 @@ pub trait CalamityHost: GoalHost {
     /// the unit class's `FacesTarget(unit, target, false)`, `FacesPoint(unit, point, false)`
     fn faces_target(&mut self, unit: u64, target: u64) -> bool;
     fn faces_point(&mut self, unit: u64, point: [f32; 3]) -> bool;
-    /// whether the unit set exists and holds the unit's class type
-    fn unit_in_set(&mut self, unit: u64, set: i64) -> bool;
-    /// the unit's stats' `mRange`
-    fn stats_range(&mut self, unit: u64) -> f32;
-    /// `EEIsInContactRange(unit, target, distance)` over the two positions' squared distance
-    fn contact_range(&mut self, unit: u64, target: u64) -> bool;
-    /// `unit->DistanceSquaredToUnit(target)`
-    fn distance_to_unit(&mut self, unit: u64, target: u64) -> f32;
+    /// Resolve the class, range, target and any contact record together.
+    fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool;
     /// `mHeight`, `mHitPoints`
     fn unit_height(&mut self, unit: u64) -> f32;
     fn hit_points(&mut self, unit: u64) -> i32;
@@ -256,6 +297,9 @@ fn can_cast(c: &Cast, unit: u64, host: &mut dyn CalamityHost) -> bool {
 
 /// `EvaluateCondition`: the casting triggers; the others the base goal's.
 pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -> bool {
+    if event == TRIGGER_UNIT_IN_WEAPON_RANGE {
+        return host.in_cast_range(goal, unit);
+    }
     let c = state(host, goal);
     match event {
         TRIGGER_CALAMITY_TARGET_STILL_VALID => can_cast(&c, unit, host),
@@ -266,34 +310,6 @@ pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn CalamityHost) -
                 host.faces_point(unit, p)
             }
         },
-        TRIGGER_UNIT_IN_WEAPON_RANGE => {
-            let mut range: u32 = 1000;
-            if let Some(CastClass { range: class_range, index: calamity, .. }) = host.calamity_class(unit, c.technology)
-            {
-                range = if host.unit_in_set(unit, SET_RANGE_PLUS_WEAPON) {
-                    class_range.wrapping_add(lrintf(host.stats_range(unit))) as u32
-                } else if calamity == CALAMITY_WEAPON_RANGE {
-                    lrintf(host.stats_range(unit)) as u32
-                } else {
-                    class_range as u32
-                };
-            }
-            let limit = range.wrapping_mul(range) as f32;
-            match c.target {
-                Held::Object(t) => {
-                    if range < 1 {
-                        host.contact_range(unit, t)
-                    } else {
-                        host.distance_to_unit(unit, t) <= limit
-                    }
-                }
-                _ => {
-                    let from = host.unit_position(unit);
-                    let to = target_location(goal, host);
-                    distance_squared(from, to) <= limit
-                }
-            }
-        }
         TRIGGER_ENEMY_UNIT_DESTROYED | TRIGGER_ENEMY_UNIT_UNDETECTABLE => {
             let Held::Object(t) = c.target else { return false };
             if event == TRIGGER_ENEMY_UNIT_DESTROYED
@@ -703,19 +719,19 @@ mod tests {
             self.log.push(format!("faces {p:?}"));
             false
         }
-        fn unit_in_set(&mut self, _u: u64, s: i64) -> bool {
-            assert_eq!(s, 0x91);
-            self.in_set
-        }
-        fn stats_range(&mut self, _u: u64) -> f32 {
-            self.stats_range
-        }
-        fn contact_range(&mut self, _u: u64, _t: u64) -> bool {
-            self.log.push("contact".into());
-            true
-        }
-        fn distance_to_unit(&mut self, _u: u64, _t: u64) -> f32 {
-            self.distance
+        fn in_cast_range(&mut self, goal: u64, unit: u64) -> bool {
+            let c = state(self, goal);
+            let class = self.calamity_class(unit, c.technology);
+            let range = cast_range(class, self.in_set, || self.stats_range);
+            let limit = range.wrapping_mul(range) as f32;
+            match c.target {
+                Held::Object(_) if range == 0 => {
+                    self.log.push("contact".into());
+                    true
+                }
+                Held::Object(_) => self.distance <= limit,
+                _ => distance_squared(self.unit_position(unit), target_location_of(c, self)) <= limit,
+            }
         }
         fn unit_height(&mut self, _u: u64) -> f32 {
             self.height
@@ -794,6 +810,31 @@ mod tests {
         step(goal, SOURCE, &mut w);
         assert_eq!(w.log, ["physics 1100 1", "animation 1100 d", "drop path 1100"]);
         destroy(goal, &mut w);
+    }
+
+    #[test]
+    fn missing_cast_class_tests_the_current_target_position_at_default_range() {
+        let mut world = crate::World::new();
+        let [(source, _), (target, key)] = [0., 1000.].map(|x| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.physical_model.location.m[0][3] = x;
+            let (key, handle) = world.units_mut().insert(u, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            (handle, key)
+        });
+        let cast = Cast { source: Held::Object(source), target: Held::Object(target), ..EMPTY };
+        assert!(cast.in_range(&world, source));
+        world.units_mut().get_mut(key).unwrap().physical_model.location.m[0][3] = 1001.;
+        assert!(!cast.in_range(&world, source));
+    }
+
+    #[test]
+    fn cast_range_preserves_wrapping_and_skips_unneeded_weapon_reads() {
+        let class = CastClass { range: i32::MAX, ..Default::default() };
+        assert_eq!(cast_range(None, false, || panic!("no class")), 1000);
+        assert_eq!(cast_range(Some(class), false, || panic!("fixed range")), i32::MAX as u32);
+        assert_eq!(cast_range(Some(class), true, || 1.), i32::MIN as u32);
     }
 
     #[test]

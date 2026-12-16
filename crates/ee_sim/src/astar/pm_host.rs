@@ -300,7 +300,7 @@ pub(super) fn neighbors(world: &crate::World, obj: Obj) -> &[u64] {
 }
 
 /// Both sector lookups, including the no-grid fallback, share the map read.
-fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
+pub(super) fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
     tiles.map(|xy| {
         let tile = world.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
         let handle = sub_sector_at(world, tile) as Obj;
@@ -312,17 +312,6 @@ fn graph_ends(world: &crate::World, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
 impl GraphWorld for PathServices<'_> {
     fn reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
-    }
-    fn bind_target(&mut self, unit: u64, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
-        UnitStep::for_owner(self.owner, unit, |step| {
-            let ends = graph_ends(step.world, tiles);
-            #[cfg(not(test))]
-            if unit != 0 {
-                let mut step = step;
-                step.retain();
-            }
-            ends
-        })
     }
 }
 
@@ -460,13 +449,24 @@ impl TileRequest {
 impl UnitStart {
     /// Sample endpoints and the unit's search policy together. Only a graph
     /// callback can intervene before charging the tile request to the unit.
-    fn prepare(step: UnitStep<'_>, origin: PathOrigin, to: Tile) -> Option<(Self, MissingUnit)> {
-        let (from, graph) = match origin {
-            PathOrigin::Explicit { from, graph } => (from, graph),
-            PathOrigin::Pending => step
-                .key
-                .and_then(|id| PathRoute::for_unit(step.world, id))
-                .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none())),
+    fn prepare(mut step: UnitStep<'_>, origin: PathOrigin) -> Option<(Self, MissingUnit)> {
+        let (from, to, graph) = match origin {
+            PathOrigin::Explicit { from, to, graph } => (from, to, graph),
+            PathOrigin::Pending { to } => {
+                step.drop_path();
+                let (from, graph) = step
+                    .key
+                    .and_then(|id| PathRoute::for_unit(step.world, id))
+                    .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none()));
+                (from, to, graph)
+            }
+            PathOrigin::AutoWaypoint => {
+                let route = PathRoute::for_unit(step.world, step.key?)?;
+                let at = route.auto.filter(|_| route.on_tile)?;
+                let to = (ee_base::math::um::floor(at[0]), ee_base::math::um::floor(at[1]));
+                step.drop_path();
+                (route.from, to, false)
+            }
         };
         if from.0 == -10000 || from.1 == -10000 {
             return None;
@@ -485,8 +485,18 @@ impl UnitStart {
             let (request, missing) = TileRequest::for_step(step, endpoints.tiles[1], GraphAttempt::Skipped)?;
             (UnitSearch::Tile(request), missing)
         };
-        Some((Self { from, endpoints, search }, missing))
+        Some((Self { from, raw_to: to, endpoints, search }, missing))
     }
+}
+
+/// Bounded reset may release units and change their goals. A detour
+/// installs its points first and resolves the current goal only after reset.
+#[derive(Clone, Copy)]
+pub enum PathDelivery<'a> {
+    Found(&'a [EePathPoint]),
+    Failed(&'a [EePathPoint]),
+    Detour { points: &'a [EePathPoint], replace: bool },
+    AfterReset,
 }
 
 /// The manager's world reads and unit updates. Unit path callbacks may
@@ -503,10 +513,8 @@ pub trait PathUnits {
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
     fn drop_path(&mut self, unit: u64);
-    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
-    fn snap_path(&mut self, unit: u64, taken: bool);
-    fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)>;
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart>;
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>);
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart>;
     /// Complete the path and sample the waypoints for a possible detour.
     fn path_done(&mut self, unit: u64) -> PathPosition;
 }
@@ -554,39 +562,16 @@ impl PathUnits for PathServices<'_> {
             let _ = unit;
         }
     }
-    fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool) {
+    fn deliver_path(&mut self, unit: u64, delivery: PathDelivery<'_>) {
         #[cfg(not(test))]
-        {
-            let mut path: Vec<_> = points.iter().map(|p| [p.x, p.y, p.z]).collect();
-            crate::units::waypoints::take_path(self.owner, unit, &mut path, flag);
-        }
+        crate::units::waypoints::deliver_path(self.owner, unit, delivery);
         #[cfg(test)]
-        {
-            let _ = (unit, points, flag);
+        if matches!(delivery, PathDelivery::Found(_)) {
+            self.path_done(unit);
         }
     }
-    fn snap_path(&mut self, unit: u64, taken: bool) {
-        #[cfg(not(test))]
-        {
-            crate::units::waypoints::snap_and_take(self.owner, unit, taken);
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, taken);
-        }
-    }
-    fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)> {
-        let route = rec::with_world_unit_in(self.owner, unit, |w, id, _| PathRoute::for_unit(w, id))??;
-        let at = route.auto.filter(|_| route.on_tile)?;
-        let to = (ee_base::math::um::floor(at[0]), ee_base::math::um::floor(at[1]));
-        self.drop_path(unit);
-        Some((route.from, to))
-    }
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart> {
-        if matches!(origin, PathOrigin::Pending) {
-            self.drop_path(unit);
-        }
-        let (start, missing) = UnitStep::for_owner(self.owner, unit, |step| UnitStart::prepare(step, origin, to))?;
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
+        let (start, missing) = UnitStep::for_owner(self.owner, unit, |step| UnitStart::prepare(step, origin))?;
         missing.emit();
         Some(start)
     }

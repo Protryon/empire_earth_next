@@ -29,12 +29,6 @@ impl crate::units::uh_body::game::UhGame<'_> {
         })
     }
 
-    pub(super) fn rally_targetable(&mut self, id: u32, seen: bool) -> bool {
-        UnitQueries::order(id).inspect_target_for(self.0, |order| {
-            crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen)
-        })
-    }
-
     /// Resolve the goal and its live route while its owner is still borrowed.
     pub(super) fn unit_goal_patrol_route(&mut self, id: u32) -> u64 {
         UnitQueries::order(id).inspect_target_for(self.0, |order| {
@@ -67,7 +61,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
 }
 impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'_> {
     fn start_unit_action(&mut self, id: u32, action: OrderAction) {
-        super::cu_body::start_order_action(self.0, id, action);
+        super::cu_body::CommandChange::Order { id, request: action }.run(self.0);
     }
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
         let Ok(slot) = u16::try_from(kind) else { return 0 };

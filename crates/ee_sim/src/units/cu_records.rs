@@ -201,6 +201,7 @@ pub enum Query {
     Gathered,
     Blocking,
     LastResource,
+    #[cfg(test)]
     WeaponTag,
     #[cfg(test)]
     HasSound,
@@ -740,6 +741,7 @@ impl Query {
             Self::Gathered => linked(cx.mGatheredResource),
             Self::Blocking => linked(cx.mBlockingUnit),
             Self::LastResource => linked(cx.mLastResource),
+            #[cfg(test)]
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
             #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
@@ -1287,7 +1289,6 @@ mod recording {
         TransportUnloadRange,
         TCaptureInReach,
         SCaptureCanReach,
-        SCaptureBordering,
         SightOn,
         SightOff,
         KillPart,
@@ -1310,7 +1311,6 @@ mod recording {
         FanaticismPeriod,
         FanaticismParam,
         WorldCanReach,
-        WorldBordering,
         QueueUncaptured,
         KeepStrongest,
         ReleaseContainer,
@@ -2061,7 +2061,7 @@ mod tests {
         let (b, pb, second) = add(2);
         assert_eq!(Query::Stance(b).get(&world, a), 7);
         assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
-        assert!(!crate::units::uai_cond::OwnerState::read(&world, a).flags.human);
+        assert!(!crate::units::uai_cond::OwnerState::read(&world, world.units().get_by_handle(a)).flags.human);
         assert_eq!(Query::EnemyState(pa).get(&world, b), 7);
         assert_eq!(Query::Hostile(b).get(&world, a), 1);
         assert_eq!(Query::Hostile(a).get(&world, b), 0);

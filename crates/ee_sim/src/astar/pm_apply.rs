@@ -53,7 +53,7 @@ pub fn unit_goal_count(n: usize) -> usize {
     (n as i64 - 2).max(0) as usize
 }
 
-pub(super) fn complete_path(unit: &mut crate::world::Unit) {
+pub(crate) fn complete_path(unit: &mut crate::world::Unit) {
     unit.complex.mIsPathDone = true;
     unit.complex.mBoundedPathTiles.clear();
 }
@@ -166,7 +166,7 @@ impl RouteAction {
             Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true),
             Self::PrepareMove => {
                 #[cfg(not(test))]
-                wp::prepare_to_move_in(owner, unit);
+                crate::units::cu_body::prepare_to_move_in(owner, unit);
             }
         }
     }

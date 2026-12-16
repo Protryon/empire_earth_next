@@ -13,6 +13,26 @@ use super::place_capture;
 use crate::app::capture::Recording;
 use std::sync::Arc;
 
+/// After path cancellation, the event's unit ID and the retained kill-list
+/// entry must refer to the same owner and unit generation.
+pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
+    use super::Selection;
+    use crate::units::{
+        player::PlayerMutation,
+        player_kind::{Recipient, Stranded},
+    };
+    let Some((player, Some(controller))) = Recipient::Unit(unit).select_in(world) else { return };
+    let mut scope =
+        place_capture::event_in(world, &controller.ai_session().shared.recording, player, cpev::UNIT_STRANDED);
+    if let Some(note) = scope.as_mut() {
+        note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
+    }
+    Stranded { player, unit }.apply_in(world);
+    if let Some(note) = scope {
+        note.finish_event(world);
+    }
+}
+
 /// UnitAdded has no gameplay callbacks. Capture the input and the updated
 /// placement from the same borrow, even for an absent placement or unit.
 pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recording: &Arc<Recording>) {

@@ -1,7 +1,7 @@
 //! Shared physics, effect and air traffic queries.
-#![cfg(not(test))]
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
+#[cfg(not(test))]
 pub(crate) fn physics_model_kind(handle: usize) -> Option<i32> {
     if handle == 0 {
         return None;
@@ -20,20 +20,7 @@ impl ClassEffect {
         Self { catalog: world.shared.graphic_effects.clone(), handle }
     }
 
-    pub(super) fn trail(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> Option<Self> {
-        (crate::units::unit_queries::UnitQueries { class, unit: 0 }).inspect_target_for(owner, |target| {
-            let ctx = target.dispatch()?;
-            Some(Self::new(ctx.world, ctx.class.links.mTrailEffect.raw() as u64))
-        })
-    }
-
-    pub(super) fn ripple(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> Option<Self> {
-        (crate::units::unit_queries::UnitQueries { class, unit: 0 }).inspect_target_for(owner, |target| {
-            let ctx = target.dispatch()?;
-            Some(Self::new(ctx.world, ctx.class.links.mRippleEffect.raw() as u64))
-        })
-    }
-
+    #[cfg(not(test))]
     pub(super) fn linked(&self) -> bool {
         self.handle != 0
     }
@@ -47,9 +34,11 @@ impl ClassEffect {
     }
 }
 
+#[cfg(not(test))]
 pub(crate) use super::atc::air_traffic;
 
 /// `player->mAirTraffic[kind - 1]` of a live player (its objects record; None for no control).
+#[cfg(not(test))]
 pub(crate) fn player_atc(world: &crate::World, player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     let atc = world.player_by_handle(player)?.objects.mAirTraffic;
     usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).flatten()

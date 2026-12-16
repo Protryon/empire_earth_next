@@ -199,7 +199,6 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::Destroy => {
             heal::destroy(h, goal);
-            goal_drop(h.session(), goal);
             0
         }
         GoalAction::Clone => {
@@ -235,15 +234,7 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::MaxPathAttempts => 3,
-        GoalAction::Suits => {
-            let target = heal::heal_target_for(h.session(), goal);
-            let result = h.can_heal(a, target);
-            read_goal(h.session(), goal, |record| {
-                record.observe(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] })
-            })
-            .commit(h);
-            i64::from(result)
-        }
+        GoalAction::Suits => i64::from(heal::suits(h, goal, a)),
         GoalAction::Work => {
             heal::work(h, goal, a);
             0

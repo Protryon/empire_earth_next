@@ -1,7 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
+use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
@@ -78,7 +78,6 @@ pub struct Mock {
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
     pub human: bool,
-    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -106,7 +105,6 @@ pub struct Mock {
     pub transform_reads: Vec<(u64, usize, usize)>,
     pub queue_reads: Vec<(u64, usize)>,
     pub first_goal: u64,
-    pub target: u64,
     pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
     pub goal_handle: u64,
@@ -170,6 +168,14 @@ pub struct Mock {
 }
 
 impl Mock {
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        if self.tile_at(xy) == 0 {
+            0.
+        } else {
+            self.elevation
+        }
+    }
+
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
         self
@@ -246,10 +252,6 @@ impl Mock {
     }
     pub fn with_first_goal(mut self, goal: u64) -> Self {
         self.first_goal = goal;
-        self
-    }
-    pub fn with_target(mut self, target: u64) -> Self {
-        self.target = target;
         self
     }
     pub fn with_location(mut self, location: [f32; 3]) -> Self {
@@ -370,12 +372,19 @@ impl crate::units::uc_body::PlacementHost for Mock {
         &mut self,
         class: u64,
         _: usize,
-        tile_center: Option<&mut [f32; 3]>,
+        site: PlacementSite<'_>,
     ) -> crate::units::uc_body::PlacementWorld {
         self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
         let profile = self.class_profile(class);
-        if let Some(center) = tile_center.filter(|_| profile.needs_transform()) {
-            *center = self.project_ground(0, *center);
+        match site {
+            PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),
+            PlacementSite::Building(tile, point) => {
+                *point = crate::units::ucb_release::building_site(profile.unit_type, tile, |center| {
+                    (self.tile_at(tile) != 0).then(|| self.project_ground(0, center))
+                });
+            }
+            PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
+            PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
         }
         crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
     }
@@ -415,15 +424,16 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
     fn ripple_sample(
         &mut self,
+        class: u64,
         _: u64,
         model: &ee_base::math::types::GeTransformation,
         (_, index): crate::geom::graphic::Tag,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
         use ee_base::math::um::floor;
         let [x, y, z] = self.ripple_points[index as usize];
         let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
         let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
-        (location, ground)
+        Some((location, ground, class))
     }
 
     fn set_land_planet(&mut self, unit: u64) {
@@ -431,7 +441,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
 
     fn attack_unit_target(&mut self, _goal: u64) -> u64 {
-        self.target
+        0
     }
     fn sound_parameters(&mut self, _: crate::units::uc_body::UnitSound) -> [f32; 3] {
         self.sound_params
@@ -447,9 +457,18 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::PhysicsAction(2));
         !self.wall
     }
-    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
+    fn centre_move(&mut self, unit: u64) -> Option<ee_base::math::types::GeTransformation> {
+        if self.current_goal(unit) == 0 {
+            self.edit_unit(unit, UnitEdit::PhysicsAction(0));
+            return None;
+        }
+        let (edit, pose) = super::uc_create::centre_pose(self.tile_coords(unit), self.physical_position(unit), 0.25);
+        self.edit_unit(unit, edit);
+        Some(pose)
+    }
+    fn centre_goal(&mut self, unit: u64) -> u64 {
         let [x, y] = self.tile_coords(unit).map(|v| v as f32 + 0.5);
-        [x, y, self.flying.unwrap_or(self.elevation)]
+        self.new_location([x, y, self.flying.unwrap_or(self.elevation)])
     }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
@@ -540,12 +559,20 @@ impl UcHost for Mock {
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
-    fn launch_tile(&mut self, tile: [i32; 2], point: [f32; 3]) -> [i32; 2] {
-        if self.tile_at(tile) != 0 {
-            return tile;
-        }
-        self.projections_to_tile.push(point);
-        [0, 0]
+    fn launch_site(
+        &mut self,
+        _: u64,
+        tile: [i32; 2],
+        point: [f32; 3],
+        _: bool,
+    ) -> ([i32; 2], super::uc_create::SpecialShot) {
+        let tile = if self.tile_at(tile) != 0 {
+            tile
+        } else {
+            self.projections_to_tile.push(point);
+            [0, 0]
+        };
+        (tile, super::uc_create::SpecialShot::Ordinary)
     }
     fn turn_mounts(&mut self, unit: u64, mut input: super::turret::EeUnitsTurretsIn) {
         input.alive = self.living(unit);
@@ -583,12 +610,6 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
         self.edit_unit(unit, UnitEdit::Velocity(0.));
         self.edit_unit(unit, UnitEdit::LoadoutFrom(class));
-    }
-    fn stray_distance(&mut self) -> f32 {
-        0.25
-    }
-    fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
-        super::uc_create::SpecialShot::Ordinary
     }
     fn living(&mut self, unit: u64) -> bool {
         self.life_reads.push(unit);
@@ -634,17 +655,14 @@ impl UcHost for Mock {
         self.trail_emissions.push((class, unit, self.edits.len()));
         Some(self.trail_duration)
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        self.wake_reads.push(unit);
-        self.wake
-    }
-    fn ripple_step(&mut self, _: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, _: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         use crate::units::uc_anim::RippleStep;
-        if self.current_tile == 0 || !RippleStep::water(self.terrain) {
+        if projectile || self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
+        self.wake_reads.push(unit);
         Some(RippleStep {
-            timer: self.wake_timer(unit),
+            timer: self.wake,
             rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit),
             interval: self.ripple_interval,
             tick: self.clock.ms,
@@ -723,13 +741,6 @@ impl UcHost for Mock {
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
     }
-    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
-        if self.tile_at(xy) == 0 {
-            0.
-        } else {
-            self.elevation
-        }
-    }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation
     }
@@ -788,9 +799,6 @@ impl UcHost for Mock {
         false
     }
 
-    fn cargo_room(&mut self, _: u64) -> i32 {
-        self.cargo_rooms.remove(0)
-    }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0
     }

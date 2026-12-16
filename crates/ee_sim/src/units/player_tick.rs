@@ -240,6 +240,7 @@ enum PlayerResume {
     Validate(u64),
     HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
+    Growing { player: u64, index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
     Events(u64),
     Timers(u64, Resume),
 }
@@ -248,8 +249,19 @@ enum PlayerAction {
     Unview,
     Unselect,
     Group(super::group_obj::GroupAction),
-    UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
-    KillHerd { index: usize, members: Vec<u64> },
+    UpdateHerd {
+        index: usize,
+        herd: Box<crate::astar::objects::HerdSnapshot>,
+    },
+    KillHerd {
+        index: usize,
+        members: Vec<u64>,
+    },
+    ReleaseGrowth {
+        index: usize,
+        herd: Box<crate::astar::objects::HerdSnapshot>,
+        release: Box<super::cu_records::FinalRelease>,
+    },
     Traffic(Option<Box<super::atc::PendingTraffic>>),
     Event(Box<super::player_events::EventBoundary>),
     Timer(TimerAction),
@@ -280,6 +292,7 @@ impl<'a> PlayerSweep<'a> {
                 return Some((player, self.validate(world, player, unselect)));
             }
             PlayerResume::Validate(player) => return Some((player, self.validate(world, player, false))),
+            PlayerResume::Growing { player, index, herd } => return Some((player, self.grow(world, index, herd))),
             PlayerResume::HerdUpdated { player, index, write } => {
                 if let Some(change) = write {
                     change.publish(world);
@@ -333,8 +346,23 @@ impl<'a> PlayerSweep<'a> {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
         let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
         let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
-        self.herds(world, herds.unwrap_or_default(), end, recheck)
-            .unwrap_or_else(|| PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)))
+        match self.herds(world, herds.unwrap_or_default(), end, recheck) {
+            Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
+            Some(action) => action,
+            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)),
+        }
+    }
+
+    fn grow(
+        &self,
+        world: &mut crate::World,
+        index: usize,
+        mut herd: Box<crate::astar::objects::HerdSnapshot>,
+    ) -> PlayerAction {
+        match herd.grow(world, self.tick.game_time) {
+            Some(release) => PlayerAction::ReleaseGrowth { index, herd, release: Box::new(release) },
+            None => PlayerAction::UpdateHerd { index, herd },
+        }
     }
 
     /// Process the original slots backwards. A due herd can change its
@@ -377,6 +405,10 @@ impl PlayerTick {
             PlayerAction::Group(action) => {
                 action.deliver(&mut GameGroups::for_owner(owner));
                 PlayerResume::Validate(player)
+            }
+            PlayerAction::ReleaseGrowth { index, herd, release } => {
+                release.finish(owner);
+                PlayerResume::Growing { player, index, herd }
             }
             PlayerAction::UpdateHerd { index, herd } => {
                 let write = crate::cp::herd_game::update(owner, *herd, self.game_time);

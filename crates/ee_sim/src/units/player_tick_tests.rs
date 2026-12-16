@@ -375,3 +375,57 @@ fn expired_sight_precedes_the_live_improvement_queue() {
     assert!(!event.active);
     assert_eq!(event.time, 9999.5);
 }
+
+#[test]
+fn growth_releases_parent_before_reading_the_next_young_member() {
+    use super::super::player_lists::PlayerList;
+    use crate::world::Unit;
+    let mut world = World::new();
+    let player = install(&mut world, 1);
+    let mut data = ee_data::tables::SimulationData::default();
+    data.animals
+        .push((ee_data::tables::EeDataAnimalFields { mGrowthStep: 0.25, mGrowInterval: 50, ..Default::default() }, 0));
+    world.install_data(std::sync::Arc::new(data));
+    let (_, handle) = world.areas_mut().alloc_herd(9);
+    let fields = world.areas_mut().herd_fields_mut(handle).unwrap();
+    fields.mIsActive = true;
+    fields.mNextUpdateTime = 0;
+    fields.mNumYoung = 2;
+    fields.mAnimal = 1;
+    fields.mLists.units = vec![7, 8];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle];
+    let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    world.units_mut().set_holders(parent, 1);
+    world.units_mut().set_holders(child, 2);
+    world.units_mut().get_mut(parent).unwrap().complex.mHeldUnits.push(Some(child));
+    let cx = &mut world.units_mut().get_mut(child).unwrap().complex;
+    cx.mGrowth = 0.75;
+    cx.mGrowTime = 0;
+    cx.mHolder = Some(parent);
+    let cx = &mut world.units_mut().get_mut(other).unwrap().complex;
+    cx.mGrowth = 0.25;
+    cx.mGrowTime = 0;
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, b), (8, a)], false);
+    let mut sweep = PlayerSweep::new(TICK, None);
+    let Some((_, PlayerAction::ReleaseGrowth { index, herd, release })) =
+        sweep.advance(&mut world, PlayerResume::Validate(player))
+    else {
+        panic!("release parent")
+    };
+    assert_eq!(release.unit, p);
+    assert_eq!(world.units().get(child).unwrap().reference_count, 1);
+    let cx = &world.units().get(child).unwrap().complex;
+    assert!(cx.mHolder.is_none());
+    assert_eq!((cx.mGrowth, cx.mGrowTime), (1., 49));
+    assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.25);
+    world.units_mut().get_mut(other).unwrap().complex.mGrowth = 0.5;
+    let Some((_, PlayerAction::UpdateHerd { herd, .. })) =
+        sweep.advance(&mut world, PlayerResume::Growing { player, index, herd })
+    else {
+        panic!("finish growth")
+    };
+    assert_eq!(world.units().get(other).unwrap().complex.mGrowth, 0.75);
+    let _ = herd.tick(|_, fields, _, _| assert_eq!(fields.mNumYoung, 1));
+}

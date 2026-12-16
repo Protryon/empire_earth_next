@@ -110,7 +110,9 @@ fn release_in(world: &mut crate::World, id: SoundInstanceHandle) -> bool {
 /// Playback transfers the initial voice reference to the unit. A copy
 /// instead retains the source voice after the previous one has been freed.
 pub(super) enum VoiceChange<'a> {
-    Frame { handle: usize, params: [f32; 3] },
+    Frame(u64),
+    StopAnimation,
+    Repeat { id: SoundInstanceHandle, handle: usize, params: [f32; 3] },
     Animation { catalog: &'a Sounds, handle: usize, params: [f32; 3] },
     Copy(u64),
     Clear,
@@ -136,9 +138,21 @@ impl VoicePhase<'_> {
     /// the source before releasing the destination, even for self copies.
     fn advance(self, step: UnitStep<'_>) -> Option<Self> {
         let (next, retain) = match self {
-            Self::Start(VoiceChange::Frame { handle, params }) => {
+            Self::Start(VoiceChange::StopAnimation) => {
+                let id = step.sound()?;
+                step.world.request_audio(Audio::Voice { id, action: VoiceAction::Stop { unless_looping: true } });
+                // A stop may change the attached voice. Clear the current link after delivery.
+                return Some(Self::Start(VoiceChange::Clear));
+            }
+            Self::Start(VoiceChange::Repeat { id, handle, params }) => {
+                step.world.request_audio(Audio::Play { handle, params, looping: true, voice: Some(id) });
+                return None;
+            }
+            Self::Start(VoiceChange::Frame(sound)) => {
+                let params = super::uck_dispatch::SpatialSound::read(step.world, step.handle, None)
+                    .parameters(step.world, sound);
                 let catalog = step.world.shared.sounds.clone();
-                if let Some(id) = catalog.start_in(step.world, handle, params) {
+                if let Some(id) = catalog.start_in(step.world, sound as usize, params) {
                     return Some(Self::Played(id));
                 }
                 (None, false)
@@ -418,25 +432,13 @@ impl UnitAudio {
 
     /// A repeated loop frame updates its existing native voice or retries a
     /// previously declined request. Periodic spatial refreshes never restart it.
-    pub(super) fn repeat_loop(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) -> bool {
-        let Some(id) = self.current else { return false };
-        if !self.playing.is_some_and(|voice| voice.looping) {
-            return false;
+    pub(super) fn animation(&self, same: bool, handle: usize, params: [f32; 3]) -> VoiceChange<'_> {
+        if same && self.playing.is_some_and(|voice| voice.looping) {
+            if let Some(id) = self.current {
+                return VoiceChange::Repeat { id, handle, params };
+            }
         }
-        MediaRequest::audio(Audio::Play { handle, params, looping: true, voice: Some(id) }).submit(owner);
-        true
-    }
-}
-
-#[cfg(not(test))]
-#[derive(Clone, Copy)]
-pub(super) struct PlaybackSource;
-
-#[cfg(not(test))]
-impl crate::units::cu_records::RecordQuery for PlaybackSource {
-    type Value = UnitAudio;
-    fn resolve(self, world: &crate::World, unit: u64) -> UnitAudio {
-        UnitAudio::read(world, unit)
+        VoiceChange::Animation { catalog: &self.catalog, handle, params }
     }
 }
 
@@ -490,6 +492,32 @@ mod tests {
     }
 
     #[test]
+    fn animation_stop_clears_the_voice_attached_after_delivery() {
+        use crate::world::outputs::Output;
+        let mut world = crate::World::new();
+        let old = world.voices.start(1, true);
+        let next = world.voices.start(2, false);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mSound = Some(old);
+        let (key, unit) = world.units_mut().insert(unit, false);
+        let clear =
+            VoicePhase::Start(VoiceChange::StopAnimation).advance(UnitStep::for_tick(&mut world, unit)).unwrap();
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::Audio(Audio::Voice { id: old, action: VoiceAction::Stop { unless_looping: true } })]
+        );
+        world.units_mut().get_mut(key).unwrap().complex.mSound = Some(next);
+        let detach = clear.advance(UnitStep::for_tick(&mut world, unit)).unwrap();
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::Audio(Audio::Voice { id: next, action: VoiceAction::Release })]
+        );
+        assert_eq!(UnitAudio::read(&world, unit).current, Some(next));
+        assert!(detach.advance(UnitStep::for_tick(&mut world, unit)).is_none());
+        assert_eq!(UnitAudio::read(&world, unit).current, None);
+    }
+
+    #[test]
     fn logical_voices_survive_catalog_changes_and_release_only_the_last_reference() {
         use crate::world::game_hooks::WorldStore;
         use crate::world::outputs::Output;
@@ -513,7 +541,7 @@ mod tests {
         let snapshot = || first.inspect(|world| UnitAudio::read(world, a));
         assert_eq!(snapshot().sample(), Some(0));
         assert!(second.inspect(|world| UnitAudio::read(world, b).sample()).is_none());
-        assert!(snapshot().repeat_loop(&first, 7, params));
+        snapshot().animation(true, 7, params).apply(&first, a);
         drop(row);
         let _next = install(&sounds);
         assert_ne!(snapshot().sample(), sounds.sample_id(7));
@@ -560,7 +588,9 @@ mod tests {
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
         let params = [0.25, 0., 1.];
-        VoiceChange::Frame { handle: 7, params }.apply(&host, unit);
+        // Without a published viewer the first frame must play silently.
+        let frame_params = [0., 0., 1.];
+        VoiceChange::Frame(7).apply(&host, unit);
         let copy =
             host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
         VoiceChange::Copy(unit).apply(&host, copy);
@@ -586,7 +616,7 @@ mod tests {
         assert_eq!(
             *host.seen.lock().unwrap(),
             [
-                (play(old), None),
+                (Audio::Play { handle: 7, params: frame_params, looping: true, voice: Some(old) }, None),
                 (play(new), Some(old)),
                 (Audio::Voice { id: old, action: VoiceAction::Release }, Some(old)),
             ]

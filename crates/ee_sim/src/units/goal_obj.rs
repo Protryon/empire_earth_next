@@ -309,6 +309,9 @@ pub(crate) enum GoalSeed {
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
     Patrol,
+    PatrolRoute { group: u64, target: u64 },
+    TownPatrol(u64),
+    CopyPatrol(super::patrol::Patrol),
     Saved(u8),
 }
 
@@ -319,6 +322,27 @@ impl GoalSeed {
         let loading = matches!(self, Self::Saved(_));
         let (kind, state) = match self {
             Self::Bare(kind) => (kind, GoalKind::Empty),
+            Self::TownPatrol(group) => {
+                let target = world.patrol_groups().get_raw(group).and_then(|r| r.points().last().copied()).unwrap_or(0);
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::CopyPatrol(patrol) => {
+                let group = patrol.group_handle();
+                let target = world
+                    .patrol_groups()
+                    .get_raw(group)
+                    .map_or(0, |route| route.adjacent_to(world.units(), patrol.target_handle(), false));
+                return Self::PatrolRoute { group, target }.insert_in(world, arg);
+            }
+            Self::PatrolRoute { group, target } => {
+                let goal = Self::Bare(GOAL_PATROL).insert_in(world, arg)?;
+                #[cfg(test)]
+                if !world.goals().executes_orders() {
+                    return Some(goal);
+                }
+                super::patrol::install_in(world, goal, group, target);
+                return Some(goal);
+            }
             Self::Gather { resource, storage } => {
                 let goal = Self::Bare(super::gather::GOAL_GATHER).insert_in(world, arg)?;
                 #[cfg(test)]
@@ -434,18 +458,35 @@ impl GoalFile for ee_base::fs::FileHandle {
     }
 }
 
+/// Choose the actor from the same world that receives the new goal.
+struct GoalAllocation<U> {
+    kind: u8,
+    arg: bool,
+    actor: U,
+}
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for GoalAllocation<U> {
+    type Pending = (u64, u64);
+
+    fn prepare_in(self, world: &mut World) -> Self::Pending {
+        let actor = self.actor.handle(world);
+        let goal = GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("a resolved goal needs no targets");
+        (goal, actor)
+    }
+}
+
 /// No callback separates allocation from initialization. Dispatch with the
 /// allocated kind, leaving all world borrows behind before the constructor.
 pub(super) fn construct_goal_for_owner(
     owner: &dyn crate::world::game_hooks::GameWorld,
     spec: (u8, bool),
     action: GoalAction,
-    targets: (u64, u64),
+    (actor, target): (impl super::unit_queries::UnitAddress, u64),
     io: &mut EeUnitsGoalIo,
 ) -> u64 {
     let (kind, arg) = spec;
-    let goal = GoalSeed::Bare(kind).allocate_for(owner, arg).expect("a resolved goal needs no targets");
-    initialize_for_owner(owner, goal, kind, action, targets, io);
+    let (goal, actor) = GoalAllocation { kind, arg, actor }.commit_for(owner);
+    initialize_for_owner(owner, goal, kind, action, (actor, target), io);
     goal
 }
 
@@ -913,7 +954,7 @@ impl PendingDelete {
     }
 }
 
-/// Only orders with no external references can be copied directly during
+/// Orders that retain references without callbacks can be copied during
 /// allocation. Exploration starts a fresh search, whereas movement preserves
 /// all location flags (including formation and automatic waypoint).
 fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
@@ -921,6 +962,7 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
+        (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
         (crate::combat::goal_dispatch::GOAL_ATTACK_GROUND, GoalKind::AttackGround(g)) => {
             Some(GoalSeed::Ground(g.target.map(f32::from_bits)))
         }
@@ -1025,6 +1067,22 @@ pub(super) fn ee_units_goal_counter() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_allocation_distinguishes_saved_and_live_targets() {
+        use crate::units::unit_queries::{SavedComplex, UnitQueries};
+        let mut world = World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.unit_ids.register(7, unit as usize);
+        let kind = crate::units::rust_goal::GOAL_HEAL_UNIT;
+        let (first, saved) = GoalAllocation { kind, arg: true, actor: SavedComplex(7) }.prepare_in(&mut world);
+        let (second, live) =
+            GoalAllocation { kind, arg: true, actor: UnitQueries::order(7).unit }.prepare_in(&mut world);
+        assert_eq!((saved, live), (0, unit));
+        assert_ne!(first, second);
+        assert_eq!(world.goals().get_raw(first).unwrap().kind, kind);
+        assert_eq!(world.goals().get_raw(second).unwrap().kind, kind);
+    }
 
     #[test]
     fn prepared_locations_follow_the_arena_even_for_equal_goal_ids() {

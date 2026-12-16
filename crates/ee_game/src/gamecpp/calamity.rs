@@ -1055,7 +1055,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
-            r.owner,
             tech as u64,
             unit_type as i32,
             1,

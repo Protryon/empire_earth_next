@@ -6,6 +6,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::combat::launch::{launch, launch_index, EeCombatLaunchIn, EeCombatLaunchOut};
+#[cfg(not(test))]
 use crate::units::eu_more::UnitRecords;
 use crate::units::uc_body::*;
 use crate::units::uc_produce::*;
@@ -77,10 +78,6 @@ impl ClassProfile {
             death_effect: record.links.mDeathEffect.raw() as u64,
         }
     }
-    // The production and transport code reads the unsigned type field as a signed long.
-    pub fn signed_type(self) -> i64 {
-        i64::from(self.unit_type as i32)
-    }
     pub(super) fn needs_transform(self) -> bool {
         self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
     }
@@ -100,12 +97,7 @@ pub enum Placement {
 pub enum CreationEvent {
     SimpleCreated(u64),
     ComplexCreated(u64),
-    Pending {
-        player: u64,
-        unit: u64,
-        /// Some(0) queues placement from the head. None only registers the pending unit.
-        place_after: Option<u64>,
-    },
+    Publish(Publication),
     ClassMedia {
         player: u64,
         buttons: bool,
@@ -114,33 +106,67 @@ pub enum CreationEvent {
         unit: u64,
         foundation: bool,
     },
-    Runways {
-        unit: u64,
-        player: u64,
-        foundation: bool,
-    },
     #[cfg(test)]
     Attach {
         unit: u64,
         effect: u64,
         keep: bool,
     },
-    Count {
-        unlisted: Option<u64>,
-    },
     Release(u64),
 }
 
-/// Publish the unlisted record before releasing the temporary creation reference.
-fn count_unit(records: &mut impl UnitRecords, class: u64, unlisted: Option<u64>) {
-    records.records(|world| {
+/// A pending-only creation is counted immediately. Placed units are counted
+/// later, after any runway callbacks and the attached effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Publication {
+    Pending { player: u64, unit: u64 },
+    Place { player: u64, unit: u64, creator: u64, complex: u64, foundation: bool, keep: bool },
+    Count { unlisted: Option<u64> },
+}
+
+struct Airport {
+    plan: crate::units::cls_level::RunwayPlan,
+    player: i32,
+    foundation: bool,
+    unit: u64,
+    keep: bool,
+}
+
+impl Publication {
+    fn publish(self, world: &mut crate::World, class: u64) -> Option<Airport> {
+        let unlisted = match self {
+            Self::Pending { player, unit } => {
+                add_pending(world, player, unit, None);
+                None
+            }
+            Self::Count { unlisted } => unlisted,
+            Self::Place { player, unit, creator, complex, foundation, keep } => {
+                add_pending(world, player, unit, Some(creator));
+                let record = world.unit_classes().by_handle(class)?;
+                if i64::from(record.fields.mUnitType) == UNIT_TYPE_AIRPORT {
+                    let player = world.player_by_handle(player)?.raw_id() as i32;
+                    let plan = crate::units::cls_level::prepare_runways(world, class, complex);
+                    return Some(Airport { plan, player, foundation, unit, keep });
+                }
+                let effect = record.links.mAttachedEffect.raw() as u64;
+                if effect != 0 {
+                    use crate::world::effects::{EffectPlace, EffectRequest};
+                    world.emit_effect(EffectRequest {
+                        graphic_effect: effect,
+                        place: EffectPlace::Unit { unit, keeps_unit: keep, tag_point: 0, goal_index: 0 },
+                    });
+                }
+                return None;
+            }
+        };
         if let Some(c) = world.unit_classes_mut().by_handle_mut(class) {
             c.fields.mNumUnits += 1;
         }
         if let Some(unit) = unlisted {
             crate::units::us_fill::insert(world, unit, None);
         }
-    });
+        None
+    }
 }
 
 /// Each queue owns its own holder. Publish both before any class callback.
@@ -171,8 +197,18 @@ impl CreationEvent {
             Self::ComplexCreated(unit) => {
                 unit_created(host, class, unit);
             }
-            Self::Pending { player, unit, place_after } => {
-                records.records(|w| add_pending(w, player, unit, place_after))
+            Self::Publish(publication) => {
+                let Some(Airport { plan, player, foundation, unit, keep }) =
+                    records.records(|world| publication.publish(world, class))
+                else {
+                    return;
+                };
+                plan.create(&mut crate::units::cls_host::ClsGame::new(records.owner), i64::from(player), foundation);
+                // Creating runways can change the airport's class effects.
+                let effect = host.class_profile(class).attached_effect;
+                if effect != 0 {
+                    host.attach_effect(unit, effect, keep);
+                }
             }
             Self::ClassMedia { player, buttons } => {
                 records.records(|world| {
@@ -186,20 +222,6 @@ impl CreationEvent {
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
             }
-            Self::Runways { unit, player, foundation } => {
-                let plan = records.records(|world| {
-                    let player = world.player_by_handle(player)?.raw_id() as i32;
-                    Some((crate::units::cls_level::prepare_runways(world, class, unit), player))
-                });
-                if let Some((plan, player)) = plan {
-                    plan.create(
-                        &mut crate::units::cls_host::ClsGame::new(records.owner),
-                        i64::from(player),
-                        foundation,
-                    );
-                }
-            }
-            Self::Count { unlisted } => count_unit(records, class, unlisted),
             Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit),
         }
     }
@@ -369,8 +391,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
             h.created(class, CreationEvent::ComplexCreated(complex));
         }
     }
-    h.created(class, CreationEvent::Pending { player, unit, place_after: None });
-    h.created(class, CreationEvent::Count { unlisted: None });
+    h.created(class, CreationEvent::Publish(Publication::Pending { player, unit }));
     unit
 }
 
@@ -412,15 +433,7 @@ fn add_created<H: PlacementHost + ?Sized>(
         h.created(class, CreationEvent::ClassMedia { player, buttons: false });
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation });
-    h.created(class, CreationEvent::Pending { player, unit, place_after: Some(creator) });
-    let mut profile = h.class_profile(class);
-    if profile.unit_type == UNIT_TYPE_AIRPORT {
-        h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
-        profile = h.class_profile(class);
-    }
-    if profile.attached_effect != 0 {
-        h.attach_effect(unit, profile.attached_effect, keep);
-    }
+    h.created(class, CreationEvent::Publish(Publication::Place { player, unit, creator, complex, foundation, keep }));
 }
 
 /// `BaseCreateUnitAt(transformation, player, foundation, creator)`: a unit of the class at a transformation for a
@@ -433,9 +446,19 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut t = GeTransformation { m: transformation };
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::Matrix);
+    create_placed(h, class, GeTransformation { m: transformation }, placement, foundation, creator)
+}
+
+pub(super) fn create_placed<H: PlacementHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    mut t: GeTransformation,
+    placement: PlacementWorld,
+    foundation: bool,
+    creator: u64,
+) -> u64 {
     let mut complex = 0u64;
-    let placement = h.placement_world(class, player_id as usize, None);
     let player = placement.player;
     let unit;
     let kind = placement.profile;
@@ -460,7 +483,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
         }
     }
     add_created(h, class, player, unit, complex, foundation, creator, true);
-    h.created(class, CreationEvent::Count { unlisted: None });
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: None }));
     h.created(class, CreationEvent::Release(unit));
     unit
 }
@@ -482,7 +505,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let placement = h.placement_world(class, player_id as usize, Some(&mut point));
+    let placement = h.placement_world(class, player_id as usize, PlacementSite::TileCenter(&mut point));
     let player = placement.player;
     let map = placement.map;
     let unit;
@@ -511,7 +534,7 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
         h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(h, class, player, unit, complex, foundation, creator, false);
-    h.created(class, CreationEvent::Count { unlisted: Some(unit) });
+    h.created(class, CreationEvent::Publish(Publication::Count { unlisted: Some(unit) }));
     h.created(class, CreationEvent::Release(unit));
     unit
 }
@@ -906,8 +929,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
     input.target = location;
     let out = chained_launch(h, &mut input, chain, TAG_CBLS, trace);
     let t = unflatten(&out.launch);
-    let tile = h.launch_tile(out.tile, position(&t));
-    let special = h.special_shot(unit, out.flaming != 0);
+    let (tile, special) = h.launch_site(unit, out.tile, position(&t), out.flaming != 0);
     if special != SpecialShot::Ordinary {
         if let SpecialShot::Flaming { class, player } = special {
             shot_class = class;
@@ -1001,33 +1023,72 @@ pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
     h.unit_action_changed(unit);
 }
 
-/// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
-/// placed there (short of it by the stray distance).
+pub(super) fn centre_pose(tile: [i32; 2], here: [f32; 3], stray: f32) -> (UnitEdit, GeTransformation) {
+    let [x, y] = tile.map(|v| v as f32 + 0.5);
+    let heading = um_arctan2(-(x - here[0]), y - here[1]);
+    let mut t = GeTransformation::IDENTITY;
+    set_position(&mut t, [x, y, here[2]]);
+    t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
+    let p = t.apply_point(Ge3DPoint { x: 0.0, y: 1.0 - stray, z: 0.0 });
+    set_position(&mut t, [p.x, p.y, p.z]);
+    (UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }), t)
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn centre_move(self) -> Option<GeTransformation> {
+        let u = self.world.units().get(self.key?)?;
+        if u.complex.mGoalState.is_none() {
+            UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
+            return None;
+        }
+        let stray = self
+            .world
+            .data
+            .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
+            .mFloatValue;
+        let (edit, pose) = centre_pose([u.rts.mTileX, u.rts.mTileY], position(&u.physical_model.location), stray);
+        edit.apply_in(self.world, self.handle);
+        Some(pose)
+    }
+}
+
+/// Path release can move the unit. Allocate the destination goal from the
+/// new tile and altitude in the same world that receives the goal.
+pub(super) struct TileCentre(pub u64);
+
+impl TileCentre {
+    pub(super) fn point(&self, world: &crate::World) -> [f32; 3] {
+        let Some(u) = world.units().get_by_handle(self.0) else { return [0.5, 0.5, 0.] };
+        let z = if u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| c.fields.mCanFly) {
+            u.complex.mHeight
+        } else {
+            super::rec::TileSource::Unit(self.0).in_world(world).map_or(0., |t| t.height())
+        };
+        [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
+    }
+}
+
+impl super::goal_obj::GoalMutation for TileCentre {
+    type Pending = u64;
+    fn prepare_in(self, world: &mut crate::World) -> u64 {
+        super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+            location: self.point(world),
+            forced_move: true,
+            ..Default::default()
+        })
+        .insert_in(world, false)
+        .expect("a location needs no targets")
+    }
+}
+
+/// Move goalless units by path, otherwise face and step toward the centre.
 pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
-    if h.current_goal(unit) == 0 {
-        h.edit_unit(unit, UnitEdit::PhysicsAction(0));
-        h.drop_unit_path(unit);
-        let point = h.tile_centre(unit);
-        let goal = h.new_location(point);
-        h.assign_unit_goal(unit, goal);
-    } else {
-        let [tx, ty] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
-        let here = h.physical_position(unit);
-        let target = [tx, ty, here[2]];
-        let current = here;
-        let dx = target[0] - current[0];
-        let heading = um_arctan2(-dx, target[1] - current[1]);
-        let mut t = GeTransformation::IDENTITY;
-        set_position(&mut t, target);
-        t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-        h.edit_unit(
-            unit,
-            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
-        );
-        let depth = 1.0f32 - h.stray_distance();
-        let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
-        set_position(&mut t, [p.x, p.y, p.z]);
+    if let Some(t) = h.centre_move(unit) {
         h.update_unit_tile(unit, &t.m);
+    } else {
+        h.drop_unit_path(unit);
+        let goal = h.centre_goal(unit);
+        h.assign_unit_goal(unit, goal);
     }
 }
 

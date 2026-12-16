@@ -310,7 +310,7 @@ fn editor_transport_checks_in_order() {
     m.world_any.insert(TypeWeight, 5);
     m.world_any.insert(TypeCanEnter, 1);
     assert!(editor_transport_takes(&mut m, 9, 3));
-    assert_eq!(m.reads, 1);
+    assert_eq!(m.reads, 0, "all checks use the supplied records");
     assert_eq!(m.log[1], ('w', WorldUnit, 0, 4));
     assert_eq!(m.log.last().unwrap(), &('w', TypeCanEnter, 41, 3));
 }

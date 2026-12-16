@@ -114,7 +114,9 @@ pub mod game {
             Ok(Some(model)) => {
                 model.free(owner, unit, false);
             }
-            Err(key) => eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, key),
+            Err(key) => {
+                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, key, false);
+            }
             Ok(None) => {}
         }
     }

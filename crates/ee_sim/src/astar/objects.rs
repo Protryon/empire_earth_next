@@ -998,6 +998,7 @@ pub struct HerdSnapshot {
     before: EeHerdFields,
     runtime: AreaRuntime,
     inputs: HerdInputs,
+    growth: Option<crate::cp::herd_world::Growth>,
 }
 
 impl HerdSnapshot {
@@ -1010,6 +1011,7 @@ impl HerdSnapshot {
             before: current.map(|(_, f)| f.clone()).unwrap_or_default(),
             runtime: AreaRuntime::read(world, false),
             inputs: HerdInputs::read(world),
+            growth: None,
         }
     }
 
@@ -1027,6 +1029,7 @@ impl HerdSnapshot {
                 before: fields.clone(),
                 runtime: AreaRuntime::read(world, true),
                 inputs: HerdInputs::read(world),
+                growth: crate::cp::herd_world::Growth::new(fields),
             }),
             ended_members: (!due && fields.mState == 0xb).then(|| {
                 fields
@@ -1039,11 +1042,20 @@ impl HerdSnapshot {
         })
     }
 
+    pub(crate) fn grow(&mut self, world: &mut crate::World, time: u32) -> Option<crate::units::FinalRelease> {
+        let growth = self.growth.as_mut()?;
+        let animal = self.inputs.data.animal_fields(self.before.mAnimal).unwrap_or_default();
+        growth.advance(world, &self.before, animal, time, self.runtime.time)
+    }
+
     fn edit<R>(
         self,
         body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
     ) -> (R, AreaWrite<EeHerdFields>) {
         let mut fields = self.before.clone();
+        if let Some(growth) = self.growth {
+            fields.mNumYoung = growth.young;
+        }
         let result = body(self.handle, &mut fields, self.runtime, self.inputs);
         let write =
             AreaWrite { handle: self.handle, original: self.id.map(|id| (id, self.before)), fields, deleting: false };

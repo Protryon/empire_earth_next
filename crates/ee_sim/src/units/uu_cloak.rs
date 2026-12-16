@@ -40,9 +40,7 @@ pub trait DockTerrain {
     fn facing(&mut self, x: i32, y: i32) -> usize;
 }
 
-pub trait DockPlacement {
-    type Map<'w>: DockTerrain;
-    fn scan<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R;
+pub trait DockPlacement: DockTerrain {
     fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
 }
 
@@ -214,13 +212,7 @@ pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, an
 
 /// `EEIsSpaceDockSiteOpen(x, y, player)`: whether a space dock fits at (x, y): its inner tiles placeable, its border
 /// on the map with at least two land tiles, its inner land and space fitting a dock.
-pub fn space_dock_site_open<H: DockPlacement + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
-    enum Scan {
-        Closed,
-        Check([i32; 2], bool),
-        Done(bool),
-    }
-
+pub fn space_dock_site_open(h: &mut impl DockPlacement, x: i32, y: i32, player: u64) -> bool {
     let mut blocking = 0;
     let mut inner = 0u16;
     let left = trunc(x as f32 - 1.5);
@@ -228,39 +220,29 @@ pub fn space_dock_site_open<H: DockPlacement + ?Sized>(h: &mut H, x: i32, y: i32
     let right = trunc(x as f32 + 1.5);
     let top = trunc(y as f32 + 1.5);
     let point = [x as f32, y as f32, 0.0];
-    let mut tiles = (left..=right).flat_map(|tx| (bottom..=top).map(move |ty| [tx, ty]));
-    // Keep only the walk position across placement. The next tile and
-    // the final shoreline test must observe any changes made by can_place.
-    loop {
-        let next = h.scan(|terrain| {
-            for [tx, ty] in tiles.by_ref() {
-                let Some(tile) = terrain.dock_tile(tx, ty) else { return Scan::Closed };
-                if tx == left || ty == bottom || tx == right || ty == top {
-                    if tile.edge {
-                        return Scan::Closed;
-                    }
-                    if terrain.land(tile.kind) {
-                        blocking += 1;
-                    }
-                } else {
-                    if terrain.land(tile.kind) {
-                        inner = inner.wrapping_add(1);
-                    }
-                    return Scan::Check([tx, ty], tile.free_camera);
+    for tx in left..=right {
+        for ty in bottom..=top {
+            let Some(tile) = h.dock_tile(tx, ty) else {
+                return false;
+            };
+            if tx == left || ty == bottom || tx == right || ty == top {
+                if tile.edge {
+                    return false;
                 }
-            }
-            Scan::Done(dock_pattern(terrain, [left, bottom], [right, top], inner) && blocking >= 2)
-        });
-        match next {
-            Scan::Closed => return false,
-            Scan::Done(ok) => return ok,
-            Scan::Check(tile, free_camera) => {
-                if !h.can_place(free_camera, player, tile, point) {
+                if h.land(tile.kind) {
+                    blocking += 1;
+                }
+            } else {
+                if h.land(tile.kind) {
+                    inner = inner.wrapping_add(1);
+                }
+                if !h.can_place(tile.free_camera, player, [tx, ty], point) {
                     return false;
                 }
             }
         }
     }
+    dock_pattern(h, [left, bottom], [right, top], inner) && blocking >= 2
 }
 
 fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]: [i32; 2], inner: u16) -> bool {
@@ -392,8 +374,6 @@ pub mod game {
 
     pub struct Game;
 
-    pub(crate) struct Dock<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
-
     impl DockTerrain for &crate::World {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
             let (kind, edge) = dock_tile(self.map()?, x, y)?;
@@ -407,14 +387,10 @@ pub mod game {
         }
     }
 
-    impl DockPlacement for Dock<'_> {
-        type Map<'w> = &'w crate::World;
-        fn scan<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-            crate::units::uu_cases::read_records_in(self.0, |view| read(&mut view.0))
-        }
+    impl DockPlacement for &crate::World {
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
-                self.0,
+                self,
                 free_camera,
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
@@ -514,7 +490,6 @@ mod tests {
 
     #[derive(Default)]
     struct Mock {
-        scans: usize,
         erase_next: bool,
         tiles: BTreeMap<(i64, i64), i64>,
         facing: usize,
@@ -535,11 +510,6 @@ mod tests {
         }
     }
     impl DockPlacement for Mock {
-        type Map<'w> = Mock;
-        fn scan<R>(&mut self, read: impl FnOnce(&mut Mock) -> R) -> R {
-            self.scans += 1;
-            read(self)
-        }
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             assert!(!free_camera);
             self.placed.push((player, tile, point));
@@ -611,7 +581,6 @@ mod tests {
         h.erase_next = true;
         assert!(!space_dock_site_open(&mut h, 5, 5, 9));
         assert_eq!(h.placed, [(9, [4, 4], [5., 5., 0.])]);
-        assert_eq!(h.scans, 2);
     }
 
     #[test]
@@ -631,8 +600,7 @@ mod tests {
         });
         // a space inner tile's 3 x 3 has at least five land tiles
         assert!(space_dock_site_open(&mut h, 5, 5, 9));
-        assert_eq!(h.placed.len(), 4);
-        assert_eq!(h.scans, 5);
+        assert_eq!(h.placed.iter().map(|(_, tile, _)| *tile).collect::<Vec<_>>(), [[4, 4], [4, 5], [5, 4], [5, 5]]);
         assert_eq!(h.placed[0], (9, [4, 4], [5., 5., 0.]));
     }
 

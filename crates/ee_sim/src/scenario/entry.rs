@@ -423,21 +423,40 @@ pub mod game {
         maximum: u32,
         random: bool,
     ) {
-        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if scene.capturing() { scene.seed() } else { 0 };
-        use crate::scenario::unit_change::UnitIdentity;
-        let UnitIdentity { handle: unit, id } = target;
-        {
-            let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
-            crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        let seed = if scene.capturing() { scene.seed() } else { 0 };
+        let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+        crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        capture_change::<G>(scene, target.id, change, maximum, random, seed);
+    }
+
+    pub(in crate::scenario) fn apply_attributes<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        targets: crate::scenario::unit_effects::AttributeTargets,
+        change: crate::scenario::effect_types::AttributeChange,
+    ) {
+        let mut walk = crate::scenario::unit_effects::AttributeWalk::new(targets, change);
+        while !walk.finished() {
+            let recording = scene.capturing();
+            let seed = if recording { scene.seed() } else { 0 };
+            let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording)) else { break };
+            let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+            crate::scenario::unit_change::resume_change(&mut h, next);
+            capture_change::<G>(scene, target.id, change, 0, false, seed);
         }
+    }
+
+    fn capture_change<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        id: i32,
+        change: crate::scenario::effect_types::AttributeChange,
+        maximum: u32,
+        random: bool,
+        s: u32,
+    ) {
+        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 {
-                scene.records(|records| records.saved(id as u32).identity())
-            } else {
-                UnitIdentity::MISSING
-            };
+            let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),

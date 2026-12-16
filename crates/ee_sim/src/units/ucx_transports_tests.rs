@@ -11,7 +11,6 @@ pub(crate) struct Transport {
     resource_at_lift: bool,
     landing: Option<(u64, [f32; 3])>,
     cleared: Option<(u64, usize)>,
-    fortress: Fortress,
     event: Option<(u64, [i32; 2])>,
 }
 impl HelicopterPath for Mock {
@@ -32,9 +31,6 @@ impl TransportCargo for Mock {
     }
     fn unload(&mut self, unit: u64, tile: [i32; 2], tower: bool) {
         self.transport.unloaded = Some((unit, tile, tower))
-    }
-    fn fortress(&self, _: u64) -> Fortress {
-        self.transport.fortress
     }
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]) {
         self.transport.event = Some((unit, tile))
@@ -84,11 +80,38 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     assert_eq!(out, [4.5, 5.5, 0.25]);
 }
 
+fn transport_world(category: u32, kind: i64, power: i32) -> (crate::World, u64) {
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut c = UnitClass::new();
+    c.fields.mCategory = category;
+    c.fields.mUnitType = kind as u32;
+    c.fields.mTransportCapacity = 8;
+    world.unit_classes_mut().insert(class, c);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.mUnitClass = Some(class);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mCargoRoom = 2;
+    unit.complex.mPower = power;
+    let (_, handle) = world.units_mut().insert(unit, true);
+    (world, handle)
+}
+
+fn unload_plan(world: &crate::World, unit: u64) -> UnloadPlan {
+    let carrier = crate::world::UnitView::from_world_handle(world, unit).unwrap();
+    UnloadPlan::read(&carrier, carrier.class_in(world).as_ref())
+}
+
 #[test]
 fn siege_towers_unload_with_the_tower_flag() {
-    let mut h = Mock::default().unit_type(UNIT_TYPE_SIEGE06_HEAVY_TOWER);
-    unload_at(&mut h, 1, 2, 3, 4);
-    assert_eq!(h.transport.unloaded, Some((2, [3, 4], true)));
+    let (world, unit) = transport_world(0x10, UNIT_TYPE_SIEGE06_HEAVY_TOWER, 0);
+    let mut h = Mock::default();
+    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4]).is_none());
+    assert_eq!(h.transport.unloaded, Some((unit, [3, 4], true)));
+    let (world, unit) = transport_world(0x1d, 0, 0);
+    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4]).is_none());
+    assert_eq!(h.transport.unloaded, Some((unit, [3, 4], false)));
 }
 
 #[test]
@@ -133,7 +156,8 @@ fn a_transport_helicopter_lifts_off_after_its_set_up() {
 
 #[test]
 fn the_helicopter_paths_to_its_landing_point() {
-    let mut h = Mock::default().with_goal(5).with_goal_kind(GOAL_EXPLORE).cruise(3.0);
+    let mut h =
+        Mock::default().with_goal(5).with_goal_kind(crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8).cruise(3.0);
     helicopter_path(&mut h, 1, 2);
     assert_eq!(h.transport.landing, Some((2, [1.0, 2.0, 3.0])));
     assert_eq!(h.ground.path, Some((2, false)));
@@ -157,17 +181,21 @@ fn a_fortress_clears_built_before_setting_its_timer() {
 
 #[test]
 fn a_teleporter_spends_faith_by_the_cargo_unloaded() {
-    let mut h = Mock { cargo_rooms: vec![2, 6], ..Default::default() };
-    h.transport.fortress = Fortress { unit_type: UNIT_TYPE_TELEPORTER, power: 250, capacity: 8 };
-    fortress_unload_at(&mut h, 1, 2, 3, 4);
-    // 6 aboard, then 2: 4 / 8 of 100 faith
-    assert!(h.edited(2, UnitEdit::Power(200)));
+    let (mut world, unit) = transport_world(0x1d, UNIT_TYPE_TELEPORTER, 250);
     let mut h = Mock::default();
-    h.transport.fortress.unit_type = UNIT_TYPE_TELEPORTER;
-    fortress_unload_at(&mut h, 1, 2, 3, 4);
-    assert_eq!(h.transport.event, Some((2, [3, 4])));
+    let charge = unload_plan(&world, unit).run(&mut h, unit, [3, 4]).unwrap();
+    assert_eq!(h.transport.unloaded, Some((unit, [3, 4], false)));
+    // The unload callback can change power as well as room. Four of
+    // eight slots emptied, so subtract 50 from the refreshed balance.
+    let id = world.units().id_of_handle(unit).unwrap();
+    let cargo = &mut world.units_mut().get_mut(id).unwrap().complex;
+    cargo.mCargoRoom = 6;
+    cargo.mPower = 210;
+    charge.apply_in(&mut world);
+    assert_eq!(world.units().get(id).unwrap().complex.mPower, 160);
+    let (world, unit) = transport_world(0x1d, UNIT_TYPE_TELEPORTER, 99);
+    let mut h = Mock::default();
+    assert!(unload_plan(&world, unit).run(&mut h, unit, [3, 4]).is_none());
+    assert_eq!(h.transport.event, Some((unit, [3, 4])));
     assert!(h.transport.unloaded.is_none());
-    let mut h = Mock::default();
-    fortress_unload_at(&mut h, 1, 2, 3, 4);
-    assert_eq!(h.transport.unloaded, Some((2, [3, 4], false)));
 }

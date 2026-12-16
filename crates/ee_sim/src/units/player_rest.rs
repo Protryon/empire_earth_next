@@ -647,8 +647,8 @@ impl Clearance {
     }
 }
 
-/// The file loader can replace the tree. Bind the installed generation only
-/// when it succeeds, and use that tree's own player for the epoch statistic.
+/// The editor can replace the tree during upgrade refresh. Resolve the
+/// installed generation after refresh and use its owner for the statistic.
 fn restore_epochs(
     world: &mut crate::World,
     player: u64,
@@ -665,10 +665,8 @@ fn restore_epochs(
 
 /// Only these operations can reenter the simulation during editor reload.
 trait ReloadHost {
-    fn save_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile);
     fn copy_database(&mut self, tree: crate::ids::TechTreeId);
     fn refresh_upgrades(&mut self, player: u64);
-    fn load_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile) -> i32;
     fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool);
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
@@ -676,18 +674,14 @@ trait ReloadHost {
 #[derive(Clone, Copy)]
 enum ReloadStep {
     Capture,
-    Reset,
     Bind,
     Load,
-    Restore,
 }
 
 /// Work that can call back into the editor. Run it after releasing the arena.
 pub enum ReloadWork {
-    Save(crate::ids::TechTreeId),
     Copy(crate::ids::TechTreeId),
     Refresh,
-    Load(crate::ids::TechTreeId),
     Apply(Option<crate::tech::nodes::BoundTree>),
 }
 
@@ -736,44 +730,42 @@ impl TechTreeReload {
     }
 
     pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
-        let mut step = self.step;
-        use crate::tech::nodes::active_tree;
-        loop {
-            step = match step {
-                ReloadStep::Capture => {
-                    self.capture(world);
-                    if let Some(tree) = active_tree(world, self.player) {
-                        return ReloadWork::Save(tree);
-                    }
-                    ReloadStep::Reset
+        use crate::tech::nodes::{active_tree, load_player_tree_in, save_player_tree_in};
+        use crate::units::player_save::SaveCtx;
+        use ee_base::fs::FileHandle;
+        match self.step {
+            ReloadStep::Capture => {
+                self.capture(world);
+                if let Some(tree) = active_tree(world, self.player) {
+                    // Editor reload ignores the save status, and still resets
+                    // the database before testing the result of the load.
+                    FileHandle::lend_memory(&mut self.file, |file| save_player_tree_in(world, tree, SaveCtx::of(file)));
                 }
-                ReloadStep::Reset => {
-                    super::player_units::share_bonus_in(world, true);
-                    if let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) {
-                        return ReloadWork::Copy(tree);
-                    }
-                    ReloadStep::Bind
-                }
-                ReloadStep::Bind => {
-                    super::player_body::finish_editor_reset(world, self.player);
-                    return ReloadWork::Refresh;
-                }
-                ReloadStep::Load => {
-                    self.file.state_mut().set_position(0, 0);
-                    if let Some(tree) = active_tree(world, self.player) {
-                        return ReloadWork::Load(tree);
-                    }
-                    ReloadStep::Restore
-                }
-                ReloadStep::Restore => {
-                    let restored = restore_epochs(world, self.player, self.epoch_range).map(|(tree, player)| {
-                        super::player_stats::series(player, 0xc).set_in(world, self.epoch_range.0);
-                        tree
-                    });
-                    return ReloadWork::Apply(restored);
+                super::player_units::share_bonus_in(world, true);
+                if let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) {
+                    return ReloadWork::Copy(tree);
                 }
             }
+            ReloadStep::Bind => {}
+            ReloadStep::Load => {
+                self.file.state_mut().set_position(0, 0);
+                if let Some(tree) = active_tree(world, self.player) {
+                    let result = FileHandle::lend_memory(&mut self.file, |file| {
+                        load_player_tree_in(world, tree, SaveCtx::of(file), crate::save_versions::CURRENT)
+                    });
+                    if result != 0 {
+                        return ReloadWork::Apply(None);
+                    }
+                }
+                let restored = restore_epochs(world, self.player, self.epoch_range).map(|(tree, player)| {
+                    super::player_stats::series(player, 0xc).set_in(world, self.epoch_range.0);
+                    tree
+                });
+                return ReloadWork::Apply(restored);
+            }
         }
+        super::player_body::finish_editor_reset(world, self.player);
+        ReloadWork::Refresh
     }
 
     #[cfg(not(test))]
@@ -783,10 +775,6 @@ impl TechTreeReload {
 
     fn apply_with(&mut self, host: &mut impl ReloadHost, work: ReloadWork) -> ReloadProgress {
         self.step = match work {
-            ReloadWork::Save(tree) => {
-                host.save_tree(tree, &mut self.file);
-                ReloadStep::Reset
-            }
             ReloadWork::Copy(tree) => {
                 host.copy_database(tree);
                 ReloadStep::Bind
@@ -795,12 +783,6 @@ impl TechTreeReload {
                 host.refresh_upgrades(self.player);
                 self.step = ReloadStep::Load;
                 return ReloadProgress::RefreshPurchased;
-            }
-            ReloadWork::Load(tree) => {
-                if host.load_tree(tree, &mut self.file) != 0 {
-                    return self.finish(host);
-                }
-                ReloadStep::Restore
             }
             ReloadWork::Apply(tree) => {
                 if let Some(tree) = tree {
@@ -1113,23 +1095,8 @@ pub mod game {
     pub(super) struct Reload<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
 
     impl ReloadHost for Reload<'_> {
-        fn save_tree(&mut self, id: crate::ids::TechTreeId, file: &mut MemoryFile) {
-            ee_base::fs::FileHandle::lend_memory(file, |file| {
-                crate::tech::nodes::save_player_tree_in(self.0, id, crate::units::player_save::SaveCtx::of(file))
-            });
-        }
         fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
             crate::tech::tree_objects::copy_database_in(self.0, tree);
-        }
-        fn load_tree(&mut self, id: crate::ids::TechTreeId, file: &mut MemoryFile) -> i32 {
-            ee_base::fs::FileHandle::lend_memory(file, |file| {
-                crate::tech::nodes::load_player_tree_in(
-                    self.0,
-                    id,
-                    crate::units::player_save::SaveCtx::of(file),
-                    crate::save_versions::CURRENT,
-                )
-            })
         }
         fn apply_research(&mut self, tree: crate::tech::nodes::BoundTree, research: bool) {
             tree.walk_in(self.0).apply_saved_state(true, research);

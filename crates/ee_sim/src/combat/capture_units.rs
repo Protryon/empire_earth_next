@@ -370,7 +370,7 @@ pub(crate) mod game {
             self.commit();
         }
 
-        fn commit(self) {
+        pub(crate) fn commit(self) {
             let Self { recording, cap, ids: [unit, target] } = self;
             let [a, b, c] = cap.extra;
             let words = [cap.func, unit, target, cap.result as u32, a, b, c];

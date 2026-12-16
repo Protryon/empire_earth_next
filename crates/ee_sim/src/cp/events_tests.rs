@@ -46,14 +46,6 @@ impl PlayerHost for Fake {
     fn center_get_center(&mut self, _center: u64, _tile: &mut Tile) {}
     fn center_set_active(&mut self, _center: u64, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
-    fn favorite_candidates(&mut self, _kind: i32) -> Vec<(i32, i32)> {
-        let count = self.layout().class_count as usize;
-        self.candidates.iter().take(count).flatten().copied().collect()
-    }
-    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>) {
-        let favorite = apply_favorite(&mut self.rec, domain, selected);
-        self.history.push((favorite, self.epoch));
-    }
     fn retirement_targets(&mut self) -> Vec<u64> {
         if !self.cheat_on(CP_CHEAT_RETIRE) || self.epoch < CP_EPOCH_WW1 {
             return Vec::new();
@@ -182,24 +174,6 @@ fn civilizations_by_epoch() {
     assert_eq!(h.draws, vec![5]);
     assert_eq!(choose_civilization(&mut h, CP_TECH_NONE, false, false), None);
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
-}
-
-#[test]
-fn favorite_by_line() {
-    let mut h = Fake { epoch: 3, ..Default::default() };
-    h.candidates = vec![None, Some((5, 40)), Some((2, 41)), Some((5, 42)), Some((0, 43))];
-    h.rec.mFavoriteLandType = 9;
-    // the lines by AI kind: {2: [41], 5: [40, 42]}; kind 0 never makes a line
-    h.random_value = 1;
-    choose_favorite(&mut h, EE_CP_FAVORITE_LAND);
-    assert_eq!(h.rec.mFavoriteLandType, 42);
-    assert_eq!(h.draws, vec![1, 1]);
-    assert_eq!(h.history, vec![(42, 3)]);
-    // none passes: the type as it was, still a history entry
-    h.candidates.clear();
-    choose_favorite(&mut h, EE_CP_FAVORITE_SEA);
-    assert_eq!(h.rec.mFavoriteSeaType, 0);
-    assert_eq!(h.history, vec![(42, 3), (0, 3)]);
 }
 
 #[test]

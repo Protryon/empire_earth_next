@@ -70,18 +70,19 @@ impl File {
     }
 }
 impl Loader for File {
-    fn launcher_class(&mut self, _: u32) {}
-    fn scale(&mut self, v: f32) {
-        self.update(|u| u.physical_model.scale = v)
+    fn restore_pose(&mut self, pose: SavedPose) {
+        self.update(|u| {
+            u.physical_model.scale = pose.scale;
+            pose.install(u);
+        })
     }
-    fn start_action(&mut self, _: u32) {}
     fn release_attacker(&mut self) {
         self.update(|u| u.complex.mLastAttacker = None)
     }
     fn release_owner(&mut self) {
         self.update(|u| u.complex.mOwner = None)
     }
-    fn waypoints(&mut self) -> i32 {
+    fn waypoints(&mut self, _: &mut crate::units::waypoints::EeUnitsWaypoints) -> i32 {
         self.sections.push("waypoints");
         0
     }
@@ -153,7 +154,7 @@ impl Writer for File {
         self.data.push_back((0, 0, 0));
         0
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn save_goal_queues(&mut self, _count: usize) -> i32 {
         0
     }
     fn save_held_units(&mut self) -> i32 {
@@ -464,17 +465,34 @@ fn path_marker_partial_reads_and_early_failure() {
 fn queue_load_stops_before_overflow_after_failure() {
     let mut f = File::default();
     f.data.push_back((3, 0, 0));
-    let mut ids = Vec::new();
-    let status = load_queues(&mut f, |_, index| {
-        ids.push(index);
-        if index == 1 {
-            5
-        } else {
-            0
-        }
-    });
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    for id in [0, 1] {
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, goals: vec![id], ..Default::default() }));
+    }
+    let mut steps = Vec::new();
+    let status = load_queues(
+        &mut f,
+        |_, step| {
+            steps.push(step.next);
+            step.apply(&mut world, unit)
+        },
+        |_, queue| {
+            let q = queue.expect("no overflow reads after failure");
+            q.goals.push(9);
+            if q.goals[0] == 1 {
+                5
+            } else {
+                0
+            }
+        },
+    );
     assert_eq!(status, 5);
-    assert_eq!(ids, [0, 1]);
+    assert_eq!(steps, [Some(0), Some(1), None]);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!(u.owned_goal_queue(0).unwrap().goals, [0, 9]);
+    assert_eq!(u.owned_goal_queue(1).unwrap().goals, [1, 9]);
 }
 #[test]
 fn scenario_scale_and_action_resolution() {
@@ -492,7 +510,7 @@ fn unit_at_depth(depth: u8) -> Box<Unit> {
 }
 
 #[test]
-fn loading_the_arena_reacquires_blocks_between_reads() {
+fn arena_load_preserves_fields_across_complex_callbacks() {
     let h = crate::world::game_hooks::with_world_mut(|world| world.units_mut().insert(unit_at_depth(2), false).1);
     let mut f = saved(&NOW);
     assert_eq!(load_with(&mut f, &mut crate::units::eu_more::Game, h, &NOW).0, 0);
@@ -504,7 +522,6 @@ fn loading_the_arena_reacquires_blocks_between_reads() {
 
 #[test]
 fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
-    use crate::units::goals::EeUnitsGoalQueue;
     let mut world = crate::World::new();
     let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let u = world.units_mut().get_by_handle_mut(unit).unwrap();
@@ -516,6 +533,43 @@ fn queue_load_detaches_the_owner_and_distinguishes_an_extra_section() {
     assert_eq!(current.unit, unit);
     assert!(TakeSavedQueue(1).apply(&mut world, unit).is_none());
     assert!(TakeSavedQueue(0).apply(&mut world, 0).is_none());
+}
+
+#[test]
+fn base_fields_share_one_edit_and_stop_at_each_short_read() {
+    struct Header {
+        world: crate::World,
+        visits: usize,
+    }
+    impl crate::units::eu_more::UnitRecords for Header {
+        fn records<R>(&mut self, load: impl FnOnce(&mut crate::World) -> R) -> R {
+            self.visits += 1;
+            load(&mut self.world)
+        }
+    }
+
+    for failure in 1..=10 {
+        let mut stream = saved(&NOW);
+        stream.fail_at = Some(failure);
+        let mut arena = Header { world: crate::World::new(), visits: 0 };
+        let mut unit = unit_at_depth(1);
+        unit.rts.mIsEditorSelected = true;
+        unit.unit.mHitPoints = 91;
+        unit.unit.mResourceAmount = 43;
+        let (id, handle) = arena.world.units_mut().insert(unit, false);
+        let (status, pending) = load_with(&mut stream, &mut arena, handle, &NOW);
+        assert_eq!((status, stream.reads, arena.visits), (1, failure, 1));
+        assert!(pending.is_none());
+        let unit = arena.world.units().get(id).unwrap();
+        assert_eq!(unit.rts.mIsEditorSelected, failure < 5);
+        let hp = match failure {
+            1..=7 => 91,
+            8 => 0,
+            _ => held(0.5),
+        };
+        assert_eq!(unit.unit.mHitPoints, hp);
+        assert_eq!(unit.unit.mResourceAmount, if failure <= 9 { 43 } else { 300 });
+    }
 }
 
 #[test]
@@ -617,4 +671,33 @@ fn short_effect_read_seeds_from_the_record_after_reentry() {
     let mut cx = ArenaUnit { records: &mut records, handle };
     assert_eq!(load_effects(&mut Reader { unit: handle, first: true }, &mut cx), 4);
     assert_eq!(crate::units::rec::with_unit(handle, |u| u.complex.mHealEffect.mValue), Some(0xabcd_0013));
+}
+
+#[test]
+fn pose_short_reads_keep_the_carried_link_but_reset_the_action_word() {
+    fn read(words: &[i64]) -> SavedPose {
+        let mut f = File::default();
+        f.data.extend(words.iter().map(|&word| (word, 0, 0)));
+        let mut rd = R { host: &mut f, value: 13, fraction: 0., flag: 0, state: 0, minor: NOW.minor };
+        let (status, pose) = read_pose(&mut rd, &mut EeUnitsComplexUnitFields::default(), 2.);
+        assert_eq!(status, 1);
+        pose
+    }
+    let mut world = crate::World::new();
+    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = world.units_mut().get_by_handle_mut(unit).unwrap();
+    u.pending_load_refs_mut().next_part = 555;
+    let pose = read(&[7, -2, 3, 0, 42]);
+    assert_eq!(pose.action, None);
+    assert_eq!(pose.apply(&mut world, (unit, LoadSource::SavedGame)), None);
+    let u = world.units().get_by_handle(unit).unwrap();
+    assert_eq!((u.physical_model.scale, u.physical_model.frame), (2., 7));
+    assert_eq!((u.complex.mCollisionTile.mX, u.complex.mCollisionTile.mY), (-2, 3));
+    let links = u.pending_load_refs().unwrap();
+    assert_eq!((links.patrol_group, links.previous_part, links.next_part), (42, 42, 555));
+
+    assert_eq!(read(&[7, -2, 3, 0, 42, 43, 44, 45, 46]).action, Some(0));
+    let failed_frame = read(&[]);
+    assert_eq!(failed_frame.frame, 13);
+    assert_eq!(failed_frame.collision, None);
 }

@@ -145,9 +145,6 @@ pub trait GoalHost {
         0
     }
 
-    fn unit_id(&mut self, unit: u64) -> u32 {
-        rec::with_unit_in(self.session(), unit, |u| u.rts.mUnitID).unwrap_or_default()
-    }
     fn location(&mut self, unit: u64) -> [u32; 3] {
         rec::with_unit_in(self.session(), unit, |u| {
             let at = &u.physical_model.location;
@@ -175,12 +172,6 @@ pub trait GoalHost {
         #[cfg(test)]
         panic!("unexpected reach {unit} {tile:?}")
     }
-    fn can_heal(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        return crate::units::uu_fill::game::ee_units_lf_can_heal(self.session(), unit, target) != 0;
-        #[cfg(test)]
-        panic!("unexpected heal {unit} {target}")
-    }
     fn release_heal_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
         crate::units::cu_small::release_heal_effect(
@@ -196,33 +187,8 @@ pub trait GoalHost {
     fn unit_host(&self) -> OpHost<'_> {
         panic!("expected a live unit host")
     }
-    fn reference(&mut self, unit: u64) {
-        self.unit_host().reference(unit);
-    }
     fn dereference(&mut self, unit: u64) {
         self.unit_host().dereference(unit);
-    }
-    fn restore_heal_target(&mut self, id: u32) -> u64 {
-        use crate::units::step::{StepUnit, UnitStep};
-        UnitStep::for_owner(self.session(), StepUnit::Held(id), |step| {
-            let Some(complex) = step.key.and_then(|key| step.world.units().get(key)?.unit.mComplexUnit) else {
-                return 0;
-            };
-            let mut target = UnitStep::retained(step.world, complex);
-            target.retain();
-            target.handle
-        })
-    }
-    fn restore_target(&mut self, id: u32) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::units::world_save::restore_attack_target(self.session(), id)
-        }
-        #[cfg(test)]
-        {
-            let _ = id;
-            0
-        }
     }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
@@ -502,7 +468,11 @@ impl GoalMutation for GoalPatch {
                 let mut state = GoalRecord::in_world(world, goal).heal();
                 state.target = target;
                 state.elapsed = 0;
-                (goal, GoalKind::Heal(state))
+                world.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
+                if let Some(key) = world.units().id_of_handle(target) {
+                    crate::units::step::UnitStep::retained(world, key).retain();
+                }
+                return;
             }
         };
         world.goals_mut().set_kind_state(destination, state);

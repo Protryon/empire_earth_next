@@ -646,15 +646,21 @@ fn remembered_physics_uses_the_dispatch_class_and_requires_a_live_tile() {
     u.physical_model.frame = 6;
     u.unit.mHitPoints = 80;
     let (id, handle) = w.units_mut().insert(u, true);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((6, true)));
+    let u = w.units_mut().get_mut(id).unwrap();
+    assert_ne!(u.complex.mLastHitPoints, 80);
+    u.complex.mIsDisabled = true;
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, true)));
     let u = w.units_mut().get_mut(id).unwrap();
     assert_eq!(u.complex.mLastHitPoints, 80);
     u.rts.mTileX = -10000;
     u.unit.mHitPoints = 70;
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), Some((6, false)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((6, false)));
     assert_eq!(w.units().get(id).unwrap().complex.mLastHitPoints, 70);
     w.units_mut().remove(id);
-    assert_eq!(UnitStep::new(&mut w, handle, false).remember_frame(active), None);
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::RememberHealth), Some((0, true)));
+    assert_eq!(UnitStep::new(&mut w, handle, false).start_tick(active, TickStart::Armed), Some((0, true)));
 }
 
 #[test]
@@ -793,8 +799,24 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
     assert!(other.begin_dying_animation(unit));
     other.action_owner().update(|w| copy_rot_time(w, unit, 33));
     assert_eq!(linked_time(), 17);
-    assert_eq!(host.tile_centre(unit)[2], 2.5);
-    assert_eq!(other.tile_centre(unit)[2], 0.0);
+    let centre = crate::units::uc_create::TileCentre(unit);
+    assert_eq!(host.action_owner().inspect(|w| centre.point(w)[2]), 2.5);
+    assert_eq!(other.action_owner().inspect(|w| centre.point(w)[2]), 0.);
+    assert!(host.centre_move(unit).is_none());
+    host.action_owner().update(|w| {
+        w.goals_mut().enable_fixture_orders();
+        let u = w.units_mut().get_by_handle_mut(unit).unwrap();
+        assert_eq!(u.complex.mCurrentPhysicsAction, 0);
+        u.rts.mTileX = 9;
+        u.rts.mTileY = 4;
+        u.complex.mHeight = 8.;
+    });
+    let goal = host.centre_goal(unit);
+    host.action_owner().inspect(|w| {
+        let move_to = crate::units::location::movement_in(w, goal);
+        assert_eq!(move_to.location, [9.5, 4.5, 8.]);
+        assert!(move_to.forced_move);
+    });
 }
 
 #[test]
@@ -862,4 +884,29 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
     assert_eq!(placement_tile(&world, [1, 1]).unwrap().1.height(), -2.5);
     assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
     assert!(placement_tile(&world, [0, 0]).is_none());
+}
+
+#[test]
+fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let mut world = crate::World::new();
+    let row = EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    };
+    world.shared.graphic_effects.replace(vec![Some(row)]);
+    let effect = world.shared.graphic_effects.get(0);
+    let class = crate::world::UnitClass::new();
+    let handle = class.as_handle();
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert!(emit_trail_if_due(&mut world, handle, unit));
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
+    UnitEdit::ResetTrailFrom(handle).apply_in(&mut world, unit).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
+    assert!(!emit_trail_if_due(&mut world, handle, unit));
+    assert!(world.take_outputs().is_none());
 }

@@ -113,6 +113,17 @@ impl UnitMembership {
 #[derive(Clone, Copy)]
 pub(super) struct OrderId(u32);
 
+/// Resolve a scenario order through the player's saved-id bucket and then
+/// follow the part's complex link. The live command registry can disagree.
+#[derive(Clone, Copy)]
+pub(crate) struct SavedComplex(pub u32);
+
+impl UnitAddress for SavedComplex {
+    fn handle(self, world: &crate::World) -> u64 {
+        super::rec::complex_handle_in(world, super::uu_cases::world_unit_in(world, self.0))
+    }
+}
+
 pub trait UnitAddress: Copy {
     fn handle(self, world: &crate::World) -> u64;
 }
@@ -219,9 +230,6 @@ impl ActionQueries<'_> {
     }
     pub(crate) fn animation(&self) -> u32 {
         self.inspect_target(|target| target.animation())
-    }
-    pub(crate) fn swimming(&self) -> bool {
-        self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
     }
     pub(crate) fn is_wall(&self) -> bool {
         self.inspect(|_, _, class, _| Some(class.wall())).unwrap_or_default()

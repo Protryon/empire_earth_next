@@ -174,6 +174,20 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
 }
 
 #[test]
+fn repeating_a_disable_preserves_the_original_reason() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 28), None);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mIsDisabled);
+    assert_eq!(fields.mDisabledReason, 26);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(false, 0), Some((unit, 0)));
+    assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
+}
+
+#[test]
 fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
@@ -185,6 +199,21 @@ fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default();
     set_disabled(&mut h, 1, false, 0);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
+}
+
+#[test]
+fn revealing_a_unit_clears_both_cloak_flags_and_clocks() {
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let fields = &mut world.units_mut().get_mut(key).unwrap().complex;
+    fields.mIsCloakable = true;
+    fields.mIsCloaked = true;
+    fields.mCamouflageTimer = 8;
+    fields.mU32C = 3;
+    crate::units::step::UnitStep::for_tick(&mut world, handle).clear_camouflage();
+    let fields = &world.units().get(key).unwrap().complex;
+    assert!(!fields.mIsCloakable && !fields.mIsCloaked);
+    assert_eq!((fields.mCamouflageTimer, fields.mU32C), (0, 0));
 }
 
 #[test]

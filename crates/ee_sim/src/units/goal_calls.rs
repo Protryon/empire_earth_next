@@ -45,7 +45,12 @@ pub fn calamity_in(
         &mut io3([tile[0].into(), tile[1].into(), technology.into()]),
     )
 }
-pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, transport: u64, tile: [i32; 2]) -> u64 {
+pub fn unload_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    transport: impl super::unit_queries::UnitAddress,
+    tile: [i32; 2],
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, arg),
@@ -57,6 +62,32 @@ pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, tra
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
     GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
 }
+struct BuildByWorker(u64);
+impl GoalMutation for BuildByWorker {
+    type Pending = (u64, u64);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let player =
+            super::rec::player_handle_in(world, super::rec::unit_in(world, self.0).and_then(|u| u.rts.mPlayer));
+        let goal =
+            GoalSeed::Bare(super::build::GOAL_BUILD_REPAIR).insert_in(world, true).expect("build goal allocation");
+        (goal, player)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn build_by_worker(owner: &dyn crate::world::game_hooks::GameWorld, worker: u64, site: u64) -> u64 {
+    let (goal, player) = BuildByWorker(worker).commit_for(owner);
+    initialize_for_owner(
+        owner,
+        goal,
+        super::build::GOAL_BUILD_REPAIR,
+        GoalAction::NewBuild,
+        (player, site),
+        &mut EeUnitsGoalIo::default(),
+    );
+    goal
+}
+
 pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, player: u64, building: u64) -> u64 {
     construct_goal_for_owner(
         owner,
@@ -66,7 +97,11 @@ pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, play
         &mut EeUnitsGoalIo::default(),
     )
 }
-pub fn heal_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, healee: u64) -> u64 {
+pub fn heal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    healee: impl super::unit_queries::UnitAddress,
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_HEAL_UNIT, arg),
@@ -76,13 +111,7 @@ pub fn heal_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, heale
     )
 }
 pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, group: u64, target: u64) -> u64 {
-    construct_goal_for_owner(
-        owner,
-        (crate::units::rust_goal::GOAL_PATROL, arg),
-        GoalAction::NewPatrol,
-        (group, target),
-        &mut EeUnitsGoalIo::default(),
-    )
+    GoalSeed::PatrolRoute { group, target }.allocate_for(owner, arg).expect("a patrol accepts absent targets")
 }
 pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> u64 {
     GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")
@@ -335,6 +364,21 @@ pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_goal_records_the_workers_current_owner_during_allocation() {
+        let mut world = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(id, Box::new(crate::world::Player::new()));
+        let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, missing) = BuildByWorker(worker).prepare_in(&mut world);
+        assert_eq!(missing, 0);
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(id);
+        let (goal, owner) = BuildByWorker(worker).prepare_in(&mut world);
+        assert_eq!(owner, world.player_handle(id));
+        assert_ne!(owner, 0);
+        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
+    }
 
     #[test]
     fn loading_a_goal_preserves_the_next_id_across_wraparound() {
