@@ -366,7 +366,7 @@ impl Driver {
 
     /// Flush the driver files before the recording and host streams. The
     /// recording has its own stream lock, so release the output lock first.
-    pub fn quit(&self, mut code: i32) -> ! {
+    fn flush_outputs(&self, mut code: i32) -> i32 {
         let recording = {
             let mut guard = lock(&self.out);
             let out = &mut *guard;
@@ -378,7 +378,18 @@ impl Driver {
         if let Some(recording) = recording {
             code = trace_status(code, "simulation capture", recording.flush());
         }
-        self.game.quit(code)
+        code
+    }
+
+    pub fn quit(&self, code: i32) -> ! {
+        self.game.quit(self.flush_outputs(code))
+    }
+
+    /// Finalize the trace before publishing the run status to JSON.
+    fn report_outcome(&self, code: i32) -> i32 {
+        let status = self.flush_outputs(code);
+        self.write_report(status, if status != code { "simulation trace or capture write failed" } else { "" });
+        status
     }
 
     fn phase(&self, name: &str) {
@@ -1158,8 +1169,7 @@ impl Driver {
         }
         self.note("EDITOR script done");
         lock(&self.run).outcome = "editor-script".into();
-        self.write_report(0, "");
-        self.quit(0)
+        self.quit(self.report_outcome(0))
     }
 
     // ------------------------------------------------------------------------------------------------ the driver
@@ -1428,8 +1438,7 @@ impl Driver {
             }
         }
         self.phase("game");
-        self.write_report(code, "");
-        code
+        self.report_outcome(code)
     }
 
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
