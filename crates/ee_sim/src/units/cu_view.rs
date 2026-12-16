@@ -407,7 +407,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.world_owner(), unit)
+        crate::units::uu_reads::CloakedFromViewer.live_in(self.world_owner(), unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);

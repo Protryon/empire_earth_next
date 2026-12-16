@@ -48,6 +48,7 @@ pub struct CloakSource {
     pub player: u64,
     pub position: [f32; 3],
     pub concealed: bool,
+    pub hidden_from_viewer: bool,
 }
 
 impl CloakSource {
@@ -315,7 +316,7 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
         return;
     };
     let old_concealed = source.concealed;
-    let old_visible = h.cloaked_enemy(unit);
+    let old_visible = source.hidden_from_viewer;
     h.set_cloaked_chain(unit, true);
     let (cloak_radius, area) = h.cloak_radii(class, unit);
     let radius = if let Some(r) = area {
@@ -439,6 +440,7 @@ mod tests {
                 player: 0,
                 position: [1., 1., 0.],
                 concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
+                hidden_from_viewer: self.enemy,
             })
         }
         fn cloak_radii(&mut self, _class: u64, _unit: u64) -> (i64, Option<i64>) {
@@ -474,6 +476,9 @@ mod tests {
         }
         fn set_cloaked_chain(&mut self, _unit: u64, on: bool) {
             self.log.push(format!("cloaked {on}"));
+            if !on {
+                self.enemy = false;
+            }
         }
         fn set_opacity_chain(&mut self, _unit: u64, opacity: f32) {
             self.log.push(format!("opacity {opacity}"));
@@ -597,12 +602,26 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.rts.mPlayer = Some(pid);
         let (id, other) = world.units_mut().insert(unit, true);
-        let mut source = CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true };
+        let mut source =
+            CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true, hidden_from_viewer: false };
         assert_eq!(source.detector(&world, other), None);
         source.player = 0;
         assert_eq!(source.detector(&world, other), Some(2));
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
         assert_eq!(source.detector(&world, other), None);
+    }
+
+    #[test]
+    fn detection_compares_initial_viewer_state_to_the_result_of_the_chain_change() {
+        let mut m = Mock::default();
+        m.unit.mHitPoints = 5;
+        m.class.mCloakRadius = 3;
+        m.cx.mIsCloakable = true;
+        m.cx.mIsCloaked = true;
+        m.detector_near = true;
+        m.enemy = true;
+        update_cloak_detection(&mut m, 0, 1);
+        assert_eq!(m.log, ["cloaked true", "near 3.5", "cloaked false", "mini map true"]);
     }
 
     #[test]
