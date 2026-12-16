@@ -548,7 +548,7 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 pub(super) struct UnitSnapshot {
     rts: EeUnitsRtsUnitFields,
     unit: Option<EeUnitsUnitFields>,
-    complex: Option<EeUnitsComplexUnitFields>,
+    pub(super) complex: Option<EeUnitsComplexUnitFields>,
 }
 
 impl UnitSnapshot {

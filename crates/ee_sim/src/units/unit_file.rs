@@ -34,30 +34,41 @@ struct Context<'a> {
     source: crate::save_versions::LoadSource,
 }
 
-/// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
-pub(super) fn transfer_unit(owner: &dyn GameWorld, u: u64, archive: SaveFile, snapshot: Option<&UnitSnapshot>) -> i32 {
-    let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
-    let mut ctx = Context { owner, unit: u, file, major, minor, spare: None, source: archive.source };
+fn input(archive: SaveFile) -> EeUnitsUnitSaveIn {
+    let (major, minor) = (archive.major, archive.minor);
     // Only complex records consume these versioned sections.
-    let input = EeUnitsUnitSaveIn {
+    EeUnitsUnitSaveIn {
         major,
         minor,
         live_state: u8::from(crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(crate::save_versions::EESaveHasRunningState(major, minor)),
-    };
-    let r = if let Some(snapshot) = snapshot {
-        ctx.write_snapshot(snapshot, &input)
-    } else {
-        let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, u, &input);
-        if let Some(loaded) = pending {
-            loaded.queue();
+    }
+}
+
+impl<'a> Context<'a> {
+    fn new(owner: &'a dyn GameWorld, unit: u64, archive: SaveFile) -> Self {
+        Self {
+            owner,
+            unit,
+            file: SaveCtx(archive.file),
+            major: archive.major,
+            minor: archive.minor,
+            spare: None,
+            source: archive.source,
         }
-        status
-    };
+    }
+}
+
+pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> i32 {
+    let mut ctx = Context::new(owner, unit, archive);
+    let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive));
+    if let Some(loaded) = pending {
+        loaded.queue();
+    }
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
     }
-    r
+    status
 }
 
 impl SaveIo for Context<'_> {
@@ -95,26 +106,54 @@ impl RecordQuery for RetainedLink {
     }
 }
 
-impl Context<'_> {
-    fn write_snapshot(&mut self, snapshot: &UnitSnapshot, input: &EeUnitsUnitSaveIn) -> i32 {
-        let mut phase = SavePhase::Begin(snapshot);
-        loop {
-            let action = self.owner.inspect(|world| {
-                let mut writer = SaveRecords {
-                    world,
-                    record: rec::unit_in(world, self.unit),
-                    view: UnitView::from_world_handle(world, self.unit),
-                    file: self.file,
-                };
-                phase.advance(&mut writer, input)
-            });
-            phase = match action {
-                SaveAction::Goals(cx, count) => SavePhase::AfterGoals(cx, self.save_goal_queues(count)),
-                SaveAction::Path(cx) => SavePhase::AfterPath(cx, self.save_path()),
-                SaveAction::Done(status) => return status,
-            };
+pub(super) enum SavePause {
+    Goals(usize),
+    Path,
+}
+pub(super) enum Resume {
+    Goals(i32),
+    Path(i32),
+}
+
+/// The unit snapshot stays with the roster. Only the live records are
+/// reacquired after a goal archive or the path manager has run.
+pub(super) fn write_section(
+    world: &crate::World,
+    archive: SaveFile,
+    unit: &super::player_save::SavedUnit,
+    resume: Option<Resume>,
+) -> Result<Option<SavePause>, i32> {
+    let complex = || unit.snapshot.complex.as_ref().expect("only complex units suspend");
+    let phase = match resume {
+        None => SavePhase::Begin(&unit.snapshot),
+        Some(Resume::Goals(status)) => SavePhase::AfterGoals(complex(), status),
+        Some(Resume::Path(status)) => SavePhase::AfterPath(complex(), status),
+    };
+    let mut writer = SaveRecords {
+        world,
+        record: rec::unit_in(world, unit.handle),
+        view: UnitView::from_world_handle(world, unit.handle),
+        file: SaveCtx(archive.file),
+    };
+    match phase.advance(&mut writer, &input(archive)) {
+        SaveAction::Goals(_, count) => Ok(Some(SavePause::Goals(count))),
+        SaveAction::Path(_) => Ok(Some(SavePause::Path)),
+        SaveAction::Done(0) => Ok(None),
+        SaveAction::Done(status) => Err(status),
+    }
+}
+
+impl SavePause {
+    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, archive: SaveFile) -> Resume {
+        let mut ctx = Context::new(owner, unit, archive);
+        match self {
+            Self::Goals(count) => Resume::Goals(ctx.save_goal_queues(count)),
+            Self::Path => Resume::Path(ctx.save_path()),
         }
     }
+}
+
+impl Context<'_> {
     fn save_goal_queues(&mut self, count: usize) -> i32 {
         let unit = self.unit;
         dop_save::queues(self, count, |ctx, i| {
