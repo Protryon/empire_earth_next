@@ -166,7 +166,18 @@ impl SeplHost for Host {
             op
         };
         crate::screens::editor_world::host(op, i, f, |i, f| {
-            if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_SET_STANCE {
+            if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_APPLY_ENGINE {
+                if (1..=16).contains(&i[0]) {
+                    let cp = self.0.inspect(std::panic::Location::caller(), |world| {
+                        let id = ee_sim::ids::PlayerId::from_index(i[0] as usize)?;
+                        Some(world.player(id)?.objects.mComputerPlayer)
+                    });
+                    if let Some(cp) = cp.filter(|cp| !cp.is_null()) {
+                        crate::ai_host::engine_set(self.0, cp.cast(), i[1] as u64);
+                    }
+                }
+                0
+            } else if op == crate::screens::editor_players::EE_SCREENS_SEPL_OP_SET_STANCE {
                 crate::gamecpp::world::ee_gamecpp_world_set_stance(
                     self.0,
                     crate::gamecpp::records::g_world(),

@@ -30,25 +30,17 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     }
 }
 
-/// `kEECPEngineNext`: the computer player's engine kind of a seat with an AI (EeCpObjects::mEngine)
-const ENGINE_NEXT: u8 = 1;
-/// The computer player's objects (`mEngine`, `mNextState`, `mUnitsState`).
-fn cp_objects(cp: *mut c_void) -> *mut ee_sim::cp::objects::EeCpObjects {
-    ee_sim::cp::objects::objects_of(cp as u64)
-}
-
 /// `EECPNextSetAI`: the computer player's AI id (its state made when missing).
-pub fn set_ai(cp: *mut c_void, ai: &[u8]) {
-    next_state_set_ai(ee_sim::ai::CpHandle::from_ptr(cp), ai);
+pub fn set_ai(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, ai: &[u8]) {
+    next_state_set_ai(owner, ee_sim::ai::CpHandle::from_ptr(cp), ai);
 }
 
 /// `EECPEngineSet`: a computer player's AI from a resolved lobby choice (classic or 2 + k; none: the seat stands
 /// idle, ee_ai_next_prepare logs it).
-pub fn engine_set(cp: *mut c_void, choice: u64) {
-    crate::gamecpp::records::at_head_mut::<ee_sim::cp::objects::EeCpObjects>(cp_objects(cp) as usize, 0).mEngine =
-        ENGINE_NEXT;
+pub fn engine_set(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, choice: u64) {
+    ee_sim::ai::next_game::select_next_in(owner, ee_sim::ai::CpHandle::from_ptr(cp));
     let ai = entry_by_choice(choice).map_or(b"none".as_slice(), |e| e.id.as_slice());
-    set_ai(cp, ai);
+    set_ai(owner, cp, ai);
 }
 
 /// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
@@ -56,7 +48,7 @@ pub fn engine_set(cp: *mut c_void, choice: u64) {
 pub fn engine_set_fresh(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, choice: u64) {
     // the old AI's next state (its script and memory) and per-unit state are not the new AI's
     ee_sim::ai::reset_cp_states(owner, cp as u64);
-    engine_set(cp, choice);
+    engine_set(owner, cp, choice);
 }
 
 /// The manifest's "classic" AI's id (None: the manifest has none).

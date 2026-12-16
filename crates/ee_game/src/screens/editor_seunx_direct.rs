@@ -4,11 +4,9 @@
 //! call the C++ statement made, on the Rust object it forwarded to.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
-
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
 
-use crate::gamecpp::records::{g_player, g_world, try_with_unit_in};
+use crate::gamecpp::records::{g_player, try_with_unit_in};
 use crate::gamecpp::{h, O};
 
 /// cbindgen:ignore
@@ -225,17 +223,6 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
                 }
                 fields.mEngine as i32
             }));
-        }
-        EE_SCREENS_SEPX_APPLY_ENGINE => {
-            if (1..=16).contains(&i[0]) {
-                let pl = crate::gamecpp::records::world_player(g_world(), i[0] as usize);
-                if pl != 0 {
-                    let cp = crate::gamecpp::pobj(pl).mComputerPlayer;
-                    if !cp.is_null() {
-                        crate::ai_host::engine_set(cp.cast::<c_void>(), i[3] as u64);
-                    }
-                }
-            }
         }
         EE_SCREENS_SEPX_UNIT_LIMIT_MIN | EE_SCREENS_SEPX_UNIT_LIMIT_MAX | EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT => {
             use crate::gamecpp::options::{option_rules, rule_long};

@@ -132,7 +132,7 @@ impl Tick {
             });
             pending = match work? {
                 Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
-                Work::Run(cp, lua) => micro_script(&session, time, cp, lua),
+                Work::Run(cp, lua) => micro_script(scripts.owner, &session, time, cp, lua),
                 Work::Strategy(player, seat) => break (player, seat),
             }
         };

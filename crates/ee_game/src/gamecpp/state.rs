@@ -505,6 +505,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
                 [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as u32 as i64;
             crate::ai_host::engine_set(
+                owner,
                 core::ptr::with_exposed_provenance_mut::<std::ffi::c_void>(computer as usize),
                 choice as u64,
             );

@@ -63,9 +63,6 @@ impl<'a> Cp<'a> {
     fn cp_handle(&self) -> crate::ai::CpHandle {
         crate::ai::CpHandle(self.ctx.player)
     }
-    fn me_ptr(&self) -> *mut c_void {
-        ptr_mut(self.ctx.player)
-    }
     fn select<S: Selection, R>(
         &self,
         sel: S,
@@ -1164,7 +1161,7 @@ fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, ent
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    crate::ai::next_game::next_state_get(cp.me_ptr());
+    crate::ai::next_game::ensure_next_state(scripts.owner, cp.cp_handle());
     let (ready, regroup_pending) = scripts.owner.inspect(|w| {
         let p = w.player_by_handle(cp.me()).expect("registered player");
         let computer = p.computer().expect("computer player");
