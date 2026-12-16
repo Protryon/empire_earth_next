@@ -55,28 +55,17 @@ impl GoalRepair for Repair<'_> {
 }
 
 impl Repair<'_> {
-    fn edit(&self, edit: UnitEdit) {
-        RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
-    }
-    fn patrol(&self, result: i32) -> i32 {
-        crate::units::dop_records::RestorePatrol(result).commit_in(self.owner, self.unit)
-    }
-    fn research(&self) {
-        RepairResearch.commit_in(self.owner, self.unit);
-    }
-
-    fn gathered_and_owner(&self) -> bool {
-        if let Some(gathered) = links::Resource::Gathered.commit_in(self.owner, self.unit) {
-            crate::units::cu_misc::set_gathered_resource(&mut Game::for_owner(self.owner), self.unit, gathered);
-        }
+    fn restore_after_goals(&self, status: i32) -> bool {
         let allow_ghosts = crate::save_versions::EESaveHasGhosts(self.version.major, self.version.minor);
-        match (links::References { allow_ghosts }).commit_in(self.owner, self.unit) {
+        let (missing_transport, references) = AfterGoals { status, allow_ghosts }.commit_in(self.owner, self.unit);
+        let missing_owner = match references {
             std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
             std::ops::ControlFlow::Break(init) => {
                 let unit = crate::units::u12a_small::game::create_unit(self.owner);
                 links::CreatedAttacker { unit, init }.commit_in(self.owner, self.unit)
             }
-        }
+        };
+        missing_transport || missing_owner
     }
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
@@ -154,62 +143,58 @@ impl Repair<'_> {
             }
         }
     }
-    fn restore_links_and_behavior(&self, stranded: bool) {
-        crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+    fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
+        let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
+            return;
+        };
+        let index = u.pending_load_refs().map_or(0, |p| p.behavior);
+        let restored = behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
+            behavior_id_from_index(world, i)
+        });
+        let player = rec::player_handle_in(world, u.rts.mPlayer);
+        let Some(u) = rec::unit_mut_in(world, unit) else {
+            return;
+        };
+        UnitEdit::Behavior(restored).apply(u);
+        if player != 0 {
+            let model = Self::stats_model(world, unit);
+            let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+            if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
+                if let Some(u) = rec::unit_mut_in(world, unit) {
+                    UnitEdit::WeaponTag(0).apply(u);
+                }
+            }
+        }
+    }
+
+    fn restore_links_and_effects(&self, stranded: bool, auto: bool) {
+        use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
+        let (saved, expired) = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
             let world = step.world;
             links::Held.apply(world, step.handle);
             if stranded {
                 let player = crate::units::player_units::Roster::OwnerOf(step.handle).resolve(world);
                 player_lists::append_stranded(world, player, vec![step.handle]);
             }
-            let Some((u, class)) = rec::unit_and_class_in(world, step.handle) else {
-                return;
-            };
-            let index = u.pending_load_refs().map_or(0, |p| p.behavior);
-            let restored =
-                behavior(self.version, index, u.complex.mBehavior, class.and_then(|c| c.links.mBehavior), |i| {
-                    behavior_id_from_index(world, i)
-                });
-            let player = rec::player_handle_in(world, u.rts.mPlayer);
-            let Some(u) = rec::unit_mut_in(world, step.handle) else {
-                return;
-            };
-            UnitEdit::Behavior(restored).apply(u);
-            if player != 0 {
-                let model = Self::stats_model(world, step.handle);
-                let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
-                if part.tag_count.is_some_and(|count| count as u32 <= model.weapon_tag as u32) {
-                    if let Some(u) = rec::unit_mut_in(world, step.handle) {
-                        UnitEdit::WeaponTag(0).apply(u);
-                    }
-                }
-            }
+            self.restore_behavior(world, step.handle);
+            links::Resource::Last.apply(world, step.handle);
+            let u = world.units().get_by_handle(step.handle).expect("live effect owner");
+            let expired = (u.unit.mHitPoints < 1)
+                .then(|| AreaLinks::capture(world, step.handle, UnitEffectList::Generated).expect("live effect owner"));
+            (u.complex.mNumAreaEffects, expired)
         });
-        if let Some(last) = links::Resource::Last.commit_in(self.owner, self.unit) {
-            crate::units::cu_world::set_last_resource(&mut Game::for_owner(self.owner), self.unit, last);
-        }
-    }
-
-    fn effects_and_goals(&self, auto: bool) {
-        use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
-        let (saved, expired) = crate::units::unit_queries::UnitQueries { unit: self.unit, class: 0 }
-            .inspect_target_for(self.owner, |target| {
-                let u = target.unit().expect("live effect owner");
-                let expired = (u.unit.mHitPoints < 1).then(|| {
-                    AreaLinks::capture(target.world, self.unit, UnitEffectList::Generated).expect("live effect owner")
-                });
-                (u.complex.mNumAreaEffects, expired)
-            });
-        if let Some(links) = expired {
+        let edit = if let Some(links) = expired {
             links.release(self.owner);
-            self.edit(UnitEdit::ClearReleasedEffects);
+            Some(UnitEdit::ClearReleasedEffects)
         } else {
             crate::units::cu_world::make_area_effects(&mut Game::for_owner(self.owner), self.unit);
-            if crate::save_versions::EESaveHasRunningState(self.version.major, self.version.minor) {
-                self.edit(UnitEdit::AreaEffects(saved));
-            }
-        }
+            crate::save_versions::EESaveHasRunningState(self.version.major, self.version.minor)
+                .then_some(UnitEdit::AreaEffects(saved))
+        };
         let count = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
+            if let Some(edit) = edit {
+                RecordEdit::Unit(edit).apply(step.world, step.handle);
+            }
             goals::refresh_both_in(step.world, step.handle);
             goals::with_queue_in(step.world, step.handle, 0, |q| q.len()).unwrap_or(0)
         });
@@ -270,12 +255,8 @@ impl PendingRepair {
             return;
         }
         let (result, auto) = repair_goals(&mut repair, version, true);
-        repair.patrol(result);
-        let missing_transport = links::Parts.commit_in(owner, unit);
-        repair.research();
-        let missing_owner = repair.gathered_and_owner();
+        let stranded = repair.restore_after_goals(result);
         repair.model_and_wonder();
-        repair.restore_links_and_behavior(missing_transport || missing_owner);
-        repair.effects_and_goals(auto);
+        repair.restore_links_and_effects(stranded, auto);
     }
 }
