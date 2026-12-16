@@ -707,30 +707,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             rule.mFloatValue
         })
     }
-    fn initialize_collision(&mut self, unit: u64, class: u64) {
-        use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            let Some(id) = step.key else { return };
-            let class = if class == 0 {
-                step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
-            } else {
-                step.world.unit_classes().by_handle(class)
-            };
-            let Some(k) = class.map(|c| &c.fields) else { return };
-            let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-            let collidable = k.mIsCollidable
-                && (!air || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains))
-                && !k.mIsProjectile
-                && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-            let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
-                || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
-            if let Some(unit) = step.world.units_mut().get_mut(id) {
-                unit.complex.mIsCollidable = i32::from(collidable);
-                unit.complex.mCanBeHidden = hideable;
-            }
-        });
-    }
-
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::cg_context::with_stored_query_for(
             crate::units::cu_body::CuHost::world_owner(self),
@@ -824,22 +800,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0
-    }
-    fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
-        let records = template.records;
-        let effect = records
-            .create(
-                self.world_owner(),
-                template.index,
-                crate::ids::AreaOwnerHandle::from_raw(unit as usize),
-                template.variant,
-            )
-            .expect("live area effect");
-        records.effects.retain(effect.raw());
-        UnitStep::for_owner(self.world_owner(), unit, |step| {
-            UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
-        });
-        records.release(self.world_owner(), effect);
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), other);
