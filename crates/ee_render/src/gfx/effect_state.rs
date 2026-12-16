@@ -14,7 +14,15 @@
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+pub use ee_sim::world::effect_store::lifetime::TimedTick as EeGfxTimedTick;
+use ee_sim::world::effect_store::lifetime::{self, AgeStep, Motion};
+use ee_sim::world::effect_store::particle::{self, Surface, Update};
+pub use ee_sim::world::effect_store::particle::{
+    Particle as EeGfxEffectParticle, ParticleSetUp as EeGfxParticleSetUp, ParticleTick as EeGfxParticleTick,
+};
+pub use ee_sim::world::effect_store::plume::{Plume as EeGfxEffectPlume, PlumeTick as EeGfxPlumeTick};
 pub use ee_sim::world::effects::EffectRandom;
+use ee_sim::world::graphic_effects::GraphicKind;
 
 use crate::gfx::effect_icon::EeGfxEffectIcon;
 use crate::gfx::effect_shot::EeGfxEffectShot;
@@ -34,47 +42,6 @@ pub struct EeGfxEffectSmoke {
     pub since_emit: f32,
     /// `mRadius` (kind 0x1e only): half the unit class's scale (saved)
     pub radius: f32,
-}
-
-/// `EEE2DSmokePlume`'s state (kind 0xb) and the velocity particle's (kind 0xc, the original's
-/// `EEE2DVelocityParticle`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectPlume {
-    /// `mAge`: 0..1 (saved)
-    pub age: f32,
-    /// `mStart`: the puff's position (saved)
-    pub start: Ge3DPoint,
-    /// `mRotation`: random 0..2 pi (saved)
-    pub rotation: f32,
-    /// `mBrightness`: random round param 1 by param 2, clamped to 0..1 (saved)
-    pub brightness: f32,
-    /// `mVelocity` (kind 0xc only): the line's direction (saved)
-    pub velocity: Ge3DPoint,
-}
-
-/// `EEE2DParticle`'s and `EEE3DParticle`'s state.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxEffectParticle {
-    /// `mVelocity` (saved)
-    pub velocity: Ge3DPoint,
-    /// the renderer's moved position (2D `mDrawPosition`, 3D `mPosition`)
-    pub draw_position: Ge3DPoint,
-    /// 0..1 (2D `mDrawAge`, 3D `mLifeFraction`)
-    pub draw_age: f32,
-    /// `mAge`: ms (saved)
-    pub age: f32,
-    /// 2D `mRotation`, 3D `mYaw` (saved), 3D `mPitch`, `mRoll` (saved)
-    pub yaw: f32,
-    pub pitch: f32,
-    pub roll: f32,
-    /// `mBrightness` (saved)
-    pub brightness: f32,
-    /// `mLastTime`: the game clock at the last move (saved)
-    pub last_time: f32,
-    /// `mDuration`
-    pub duration: f32,
-    /// `mMoved`: the renderer moved it (the tick applies the position)
-    pub moved: bool,
 }
 
 /// `EEE2DBattlefieldAmbient`'s state (a ground decal: shell holes, blood stains).
@@ -238,6 +205,7 @@ pub struct EeGfxEffectRecord {
     pub wall: EeGfxEffectWall,
     /// the tracer beams' (`effect_tracer.rs`)
     pub tracer: EeGfxEffectTracer,
+    pub tracer_draw: crate::gfx::effect_tracer::TracerDraw,
     /// the shield's (`effect_follow.rs`)
     pub shield: EeGfxEffectShield,
     /// the shots' (`effect_shot.rs`)
@@ -303,6 +271,7 @@ impl EeGfxEffectRecord {
             icon: EeGfxEffectIcon::default(),
             wall: EeGfxEffectWall::default(),
             tracer: EeGfxEffectTracer::default(),
+            tracer_draw: Default::default(),
             shield: EeGfxEffectShield::default(),
             shot: EeGfxEffectShot::default(),
             pass: crate::gfx::effect_additive::EeGfxEffectPass::default(),
@@ -866,7 +835,7 @@ pub fn smoke_set_up<H: SmokeHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, s: 
 /// The smoke puff.
 pub const EE_GFX_EFFECT_KIND_SMOKE_PLUME: i32 = 0xb;
 /// The velocity particle: a puff thrown along a line's direction, slowing down over the effect's int param 1.
-pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: i32 = 0xc;
+pub const EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE: i32 = ee_sim::world::effect_store::plume::VELOCITY_PARTICLE.0;
 
 /// `EEE2DSmokePlume(point, ...)`: at the point, a random rotation, then a random brightness in param 1 +- param 2
 /// clamped to 0..1 (the original's `max`/`min` macros); the velocity particle's velocity.
@@ -878,69 +847,18 @@ pub fn plume_new(
     param2: f32,
     velocity: Ge3DPoint,
 ) {
-    let minimum = param1 - param2;
-    let maximum = param1 + param2;
-    r.plume.start = start;
-    r.plume.age = 0.0;
-    r.plume.rotation = rng.random() * 6.2831855;
-    let mut b = rng.random() * (maximum - minimum) + minimum;
-    b = if b > 0.0 { b } else { 0.0 };
-    b = if b < 1.0 { b } else { 1.0 };
-    r.plume.brightness = b;
-    r.plume.velocity = velocity;
-}
-
-/// What a puff's tick reads.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxPlumeTick {
-    /// `gPhysics->GetTickSeconds()` (the puff) and `GetTickTime()` (the velocity particle)
-    pub tick_seconds: f32,
-    pub tick_time: f32,
-    /// `gWorld.mWindDirection`
-    pub wind: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mIntParam1`, `GetParam3()`, `mFlag1`
-    pub duration: u32,
-    pub int_param1: i32,
-    pub param3: f32,
-    pub flag1: bool,
+    r.plume = EeGfxEffectPlume::new(rng, start, param1, param2, velocity);
 }
 
 /// `EEE2DSmokePlume::Step` (and `EEE2DVelocityParticle::Step`): 7 once its life is over; `moved`: the velocity
 /// particle moved (the C++ then sets the effect's position to the puff's point: `SetPosition(mStart)`).
 pub fn plume_step(r: &mut EeGfxEffectRecord, t: &EeGfxPlumeTick, moved: &mut bool) -> i32 {
-    *moved = false;
-    let p = &mut r.plume;
-    if r.kind == EE_GFX_EFFECT_KIND_VELOCITY_PARTICLE {
-        let elapsed = t.tick_time;
-        let step = elapsed * 0.125;
-        let duration = t.duration as f32;
-        p.age += elapsed / duration;
-        if p.age <= 1.0 {
-            let mut damping = 1.0 - p.age * duration / t.int_param1 as f32;
-            if damping < 0.0 {
-                damping = 0.0;
-            }
-            p.start.x = p.start.x + (p.velocity.x * damping + t.wind.x * step);
-            p.start.y = p.start.y + (p.velocity.y * damping + t.wind.y * step);
-            p.start.z = p.start.z + ((1.0 - p.age) * t.param3 * elapsed + p.velocity.z * damping + t.wind.z * step);
-            *moved = true;
-            return 0;
-        }
-        return 7;
-    }
-    let elapsed = t.tick_seconds * 1000.0;
-    p.age += elapsed / t.duration as f32;
-    let age = p.age;
-    if p.age <= 1.0 {
-        if !t.flag1 {
-            let step = elapsed * 0.25;
-            p.start.x = p.start.x + age * t.wind.x * step;
-            p.start.y = p.start.y + t.wind.y * p.age * step;
-            p.start.z = p.start.z + ((1.0 - p.age) * t.param3 * elapsed + t.wind.z * p.age * step);
-        }
-        0
-    } else {
+    let motion = r.plume.step(GraphicKind(r.kind), t);
+    *moved = motion == Motion::Moved;
+    if motion == Motion::Finished {
         7
+    } else {
+        0
     }
 }
 
@@ -1031,62 +949,13 @@ pub fn square_radius(half_side: f32) -> f32 {
 /// The 2D particle (a billboard).
 pub const EE_GFX_EFFECT_KIND_PARTICLE_2D: i32 = 0x2e;
 /// The 3D particle (a model).
-pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: i32 = 0x39;
-
-/// What a particle's set-up reads from its graphic effect: `mIntParam1` (0: random turn), `GetParam2()`,
-/// `GetParam3()` and (the 3D particle's other spelling of the same values) `mParam2`, `mParam3`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxParticleSetUp {
-    pub int_param1: i32,
-    pub param2: f32,
-    pub param3: f32,
-}
+pub const EE_GFX_EFFECT_KIND_PARTICLE_3D: i32 = particle::MODEL.0;
 
 /// `EEE2DParticle::SetUp`'s and `EEE3DParticle::SetUp`'s state (the C++ sets the radius and loads the graphic):
 /// age 0, the turn (2D: one draw for the rotation when int param 1 is 0; 3D: yaw, pitch and roll), then the
 /// brightness in param 2 +- param 3 clamped to 0..1 (the 3D particle spells the range differently: kept).
 pub fn particle_set_up(rng: &EffectRandom, r: &mut EeGfxEffectRecord, s: &EeGfxParticleSetUp) {
-    let p = &mut r.particle;
-    let random_turn = s.int_param1 == 0;
-    p.age = 0.0;
-    if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D {
-        p.yaw = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
-        p.pitch = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
-        p.roll = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
-        let difference = s.param2 - s.param3;
-        let mut b = rng.random() * (s.param3 + s.param2 - difference) + difference;
-        b = if b > 0.0 { b } else { 0.0 };
-        b = if b < 1.0 { b } else { 1.0 };
-        p.brightness = b;
-    } else {
-        p.yaw = if random_turn { rng.random() * 6.2831855 } else { 0.0 };
-        let minimum = s.param2 - s.param3;
-        let maximum = s.param2 + s.param3;
-        let mut b = rng.random() * (maximum - minimum) + minimum;
-        b = if b > 0.0 { b } else { 0.0 };
-        b = if b < 1.0 { b } else { 1.0 };
-        p.brightness = b;
-    }
-}
-
-/// What a particle's move reads (the C++ fills it per call).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxParticleTick {
-    /// `gPhysics->mGameClock`, `mGameOver`
-    pub now: f32,
-    pub game_over: bool,
-    /// `gWorld.mWindDirection`
-    pub wind: Ge3DPoint,
-    /// the effect's position (2D: `mPosition`; 3D: the transformation's)
-    pub position: Ge3DPoint,
-    /// the graphic effect's `mDuration`, `mParam4`, `mParam8`, `GetParam9()`, `GetParam10()`, `mParam11`, `mFlag2`
-    pub duration: u32,
-    pub param4: f32,
-    pub param8: f32,
-    pub param9: f32,
-    pub param10: f32,
-    pub param11: f32,
-    pub flag2: bool,
+    r.particle.set_up(GraphicKind(r.kind), rng, s);
 }
 
 /// The terrain a bouncing particle asks (`GETerrainMesh`).
@@ -1097,87 +966,43 @@ pub trait ParticleGround {
     fn mesh_normal(&mut self, x: f32, y: f32) -> Ge3DPoint;
 }
 
-/// `GEVector::DotProduct` (`v.z * n.z + v.y * n.y + v.x * n.x`).
-fn dot(n: Ge3DPoint, v: Ge3DPoint) -> f32 {
-    v.z * n.z + v.y * n.y + v.x * n.x
-}
-
 /// `EEE2DParticle::Update` / `EEE3DParticle::Update` (run by the renderer's `Queue`): the move by the game time since
 /// the last one (drag, gravity, wind and lift, a bounce off the ground with flag 2); 7 once past the duration (the
 /// 2D particle also off the map).
 pub fn particle_update<G: ParticleGround>(r: &mut EeGfxEffectRecord, t: &EeGfxParticleTick, ground: &mut G) -> i32 {
-    let three_d = r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D;
     let p = &mut r.particle;
-    let mut result = 0;
-    let elapsed = t.now - p.last_time;
-    if !(elapsed < -0.0001 || elapsed > 0.0001) || (!three_d && t.game_over) {
-        return 0;
+    let contact = match p.update(GraphicKind(r.kind), t) {
+        Update::Complete => return 0,
+        Update::Finished => return 7,
+        Update::Terrain(contact) => contact,
+    };
+    let [x, y] = contact.tile;
+    if !ground.is_valid_tile(x, y) {
+        return if contact.off_map() == Update::Finished { 7 } else { 0 };
     }
-    p.last_time = t.now;
-    p.age += elapsed;
-    if !(p.age <= t.duration as f32) {
-        return 7;
-    }
-    let mut fall = -t.param8;
-    let mut pos = t.position;
-    let step = elapsed / 1000.0;
-    let drag = -t.param11;
-    let force = Ge3DPoint { x: p.velocity.x * drag, y: p.velocity.y * drag, z: p.velocity.z * drag };
-    fall += force.z;
-    p.velocity.x = force.x * step + p.velocity.x;
-    p.velocity.y = force.y * step + p.velocity.y;
-    p.velocity.z = fall * step + p.velocity.z;
-    pos.x = t.param9 * t.wind.x * step + p.velocity.x * step + pos.x;
-    pos.y = t.param9 * t.wind.y * step + p.velocity.y * step + pos.y;
-    pos.z = t.param9 * t.wind.z * step + t.param4 * step + p.velocity.z * step + pos.z;
-    if t.flag2 {
-        // the original's floor order: 2D y after x, 3D y first (both pure)
-        let x = um::floor_unsigned(pos.x);
-        let y = um::floor_unsigned(pos.y);
-        if !ground.is_valid_tile(x, y) {
-            if three_d {
-                // the 3D particle freezes over an invalid tile: nothing more this time
-                return 0;
-            }
-            result = 7;
-        } else {
-            let height = ground.mesh_z(pos.x, pos.y);
-            if pos.z <= height && (three_d || !ground.is_space_tile(x, y)) {
-                let n = ground.mesh_normal(pos.x, pos.y);
-                if dot(n, p.velocity) < 0.0 {
-                    pos.z = height;
-                    let bounce = dot(n, p.velocity) * (-1.0 - t.param10) / dot(n, n);
-                    p.velocity.x = n.x * bounce + p.velocity.x;
-                    p.velocity.y = n.y * bounce + p.velocity.y;
-                    p.velocity.z = n.z * bounce + p.velocity.z;
-                }
-            }
-        }
-    }
-    if result == 0 {
-        p.draw_age = p.age / t.duration as f32;
-        p.draw_position = pos;
-        p.moved = true;
-    }
-    result
+    let pos = contact.position;
+    let height = ground.mesh_z(pos.x, pos.y);
+    let solid = match contact.surface(height) {
+        Surface::AboveGround => false,
+        Surface::CheckSpace => !ground.is_space_tile(x, y),
+        Surface::Solid => true,
+    };
+    let bounce = solid.then(|| (height, ground.mesh_normal(pos.x, pos.y)));
+    contact.resolve(p, bounce);
+    0
 }
 
 /// `EEE2DParticle::Step` / `EEE3DParticle::Step`: 7 once past the duration (`now - last + age` against it: the 2D
 /// particle by `<=`, the 3D by `!(>)`); else `move_to` when the renderer's move left a position to apply (the C++
 /// then sets the effect there; the flag is cleared here).
 pub fn particle_step(r: &mut EeGfxEffectRecord, now: f32, move_to: &mut bool) -> i32 {
-    let p = &mut r.particle;
-    *move_to = false;
-    let t = now - p.last_time + p.age;
-    let alive = if r.kind == EE_GFX_EFFECT_KIND_PARTICLE_3D { !(t > p.duration) } else { t <= p.duration };
-    if !alive {
-        return 7;
+    let motion = r.particle.step(GraphicKind(r.kind), now);
+    *move_to = motion == Motion::Moved;
+    if motion == Motion::Finished {
+        7
+    } else {
+        0
     }
-    if p.moved {
-        p.moved = false;
-        *move_to = true;
-    }
-    0
 }
 
 /// `Clear`'s state (the C++ drops the graphic object).
@@ -1342,8 +1167,7 @@ pub fn ambient_new<G: ParticleGround>(
 
 /// `EEE2DBattlefieldAmbient::Step`: the age by the tick over the duration; 7 past 1.
 pub fn ambient_step(r: &mut EeGfxEffectRecord, tick_seconds: f32, duration: u32) -> i32 {
-    r.ambient.age += (tick_seconds * 1000.0) / duration as f32;
-    if r.ambient.age > 1.0 {
+    if lifetime::expired(&mut r.ambient.age, tick_seconds * 1000.0, duration) {
         7
     } else {
         0
@@ -1773,9 +1597,9 @@ pub const EE_GFX_EFFECT_KIND_WATER_SPLASH: i32 = 0x1b;
 /// The shock wave.
 pub const EE_GFX_EFFECT_KIND_SHOCKWAVE: i32 = 0x12;
 /// The screen flash.
-pub const EE_GFX_EFFECT_KIND_SCREEN_FLASH: i32 = 0x46;
+pub const EE_GFX_EFFECT_KIND_SCREEN_FLASH: i32 = lifetime::SCREEN_FLASH.0;
 /// The water ripple.
-pub const EE_GFX_EFFECT_KIND_WATER_RIPPLE: i32 = 0x22;
+pub const EE_GFX_EFFECT_KIND_WATER_RIPPLE: i32 = lifetime::WATER_RIPPLE.0;
 
 /// An aged effect's tick asks the C++ whether the tile under the ripple is blocked (the ripple lives on while it is).
 pub const EE_GFX_EFFECT_ASK_BLOCKED: i32 = 1;
@@ -1785,37 +1609,18 @@ pub const EE_GFX_EFFECT_ASK_BLOCKED: i32 = 1;
 /// (the C++ ends it, 7, unless the tile is blocked).
 pub fn aged_step(r: &mut EeGfxEffectRecord, tick_seconds: f32, duration: u32, tile: &mut [i32; 2]) -> i32 {
     let a = &mut r.aged;
-    a.age += (tick_seconds * 1000.0) / duration as f32;
-    match r.kind {
-        EE_GFX_EFFECT_KIND_SCREEN_FLASH => {
-            if a.age >= 1.0 {
-                7
-            } else {
-                0
-            }
-        }
-        EE_GFX_EFFECT_KIND_WATER_RIPPLE => {
-            if a.age <= 1.0 {
-                a.transformation.m[2][3] = 0.0;
-                tile[1] = um::floor(a.transformation.m[1][3]);
-                tile[0] = um::floor(a.transformation.m[0][3]);
-                EE_GFX_EFFECT_ASK_BLOCKED
-            } else {
-                7
-            }
-        }
-        _ => {
-            if a.age > 1.0 {
-                7
-            } else {
-                0
-            }
+    match lifetime::age_step(GraphicKind(r.kind), &mut a.age, &mut a.transformation, tick_seconds, duration) {
+        AgeStep::Active => 0,
+        AgeStep::Finished => 7,
+        AgeStep::CheckBlocked(coords) => {
+            *tile = coords;
+            EE_GFX_EFFECT_ASK_BLOCKED
         }
     }
 }
 
 /// The blast wave.
-pub const EE_GFX_EFFECT_KIND_BLAST_WAVE: i32 = 0x18;
+pub const EE_GFX_EFFECT_KIND_BLAST_WAVE: i32 = lifetime::BLAST_WAVE.0;
 /// The teleport.
 pub const EE_GFX_EFFECT_KIND_TELEPORT: i32 = 0x3f;
 /// The time warp.
@@ -1824,43 +1629,15 @@ pub const EE_GFX_EFFECT_KIND_TIME_WARP: i32 = 0x44;
 /// The effect moved: the C++ moves it to its (new) transformation's region.
 pub const EE_GFX_EFFECT_MOVED: i32 = 1;
 
-/// What the timed effects' `Step` reads: the tick in seconds and in ms (`GetTickSeconds`, `GetTickTime`), the
-/// graphic effect's duration (ms), the speed (the time warp's param 1, the teleport's param 2) and flag 1 (sinking).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGfxTimedTick {
-    pub tick_seconds: f32,
-    pub tick_time: f32,
-    pub duration: u32,
-    pub speed: f32,
-    pub sinking: bool,
-}
-
 /// The blast wave's, teleport's and time warp's `Step` (the blast wave follows its unit first, in the C++):
 /// - the blast wave, while aging, ages by the tick over the duration; 7 once past 1;
 /// - the teleport and the time warp age by the tick in ms and, within the duration, move down (flag 1) or up by the
 ///   speed times the tick in seconds (`EE_GFX_EFFECT_MOVED`); 7 past the duration.
 pub fn timed_step(r: &mut EeGfxEffectRecord, t: &EeGfxTimedTick) -> i32 {
-    if r.kind == EE_GFX_EFFECT_KIND_BLAST_WAVE {
-        let a = &mut r.aged;
-        if a.aging {
-            a.age += t.tick_time / t.duration as f32;
-            if a.age > 1.0 {
-                return 7;
-            }
-        }
-        return 0;
-    }
-    r.aged.age += t.tick_seconds * 1000.0;
-    if r.aged.age <= t.duration as f32 {
-        let z = &mut r.transformation.m[2][3];
-        if t.sinking {
-            *z = *z - t.speed * t.tick_seconds;
-        } else {
-            *z = *z + t.speed * t.tick_seconds;
-        }
-        EE_GFX_EFFECT_MOVED
-    } else {
-        7
+    match t.step(GraphicKind(r.kind), &mut r.aged.age, r.aged.aging, &mut r.transformation.m[2][3]) {
+        Motion::Moved => EE_GFX_EFFECT_MOVED,
+        Motion::Finished => 7,
+        Motion::Stationary => 0,
     }
 }
 

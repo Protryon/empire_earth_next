@@ -3,6 +3,11 @@
 //! these operations affects both random draws and the lifetime of held units.
 //! A host supplies nonzero keys for its records. No key is dereferenced here.
 
+pub mod lifetime;
+pub mod particle;
+pub mod plume;
+pub mod tracer;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{
     atomic::{AtomicU32, Ordering},
