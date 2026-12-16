@@ -208,7 +208,7 @@ pub fn blank_calamity() -> P {
 }
 
 /// `delete calamity`: the destructor's body, the object freed (Vecs dropped automatically).
-pub fn calamity_delete(c: P) {
+pub fn calamity_delete(session: &dyn ee_sim::world::game_hooks::GameWorld, c: P) {
     if c == 0 {
         return;
     }
@@ -223,7 +223,7 @@ fn calamity_destruct(c: P) {
     calamity_stop_sound(c, false);
     calamity_stop_sound(c, true);
     if is_none32(cal(c).mOriginatingUnitID) || caster(c) != 0 {
-        unload_class_media(class_of(c), owner(c));
+        unload_class_media(session, class_of(c), owner(c));
     }
     calamity_reset(c);
 }
@@ -448,7 +448,7 @@ fn new_calamity(
     super::records::cal_links(c).mClass = kl as *mut _;
     calamity_set_unit(c, caster_unit, false);
     let player = if caster_unit != 0 { unit_player(caster_unit) } else { crate::gamecpp::records::g_player(0) };
-    load_class_media(class_of(c), player, Some(owner));
+    load_class_media(owner, class_of(c), player, true);
     if target_unit != 0 {
         calamity_set_unit(c, target_unit, true);
         let (x, y) = (rts(target_unit).mTileX, rts(target_unit).mTileY);
@@ -472,7 +472,7 @@ pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::w
     // DeleteVectorContents: each deleted, the list emptied (its storage freed: a std::vector's clear kept it)
     let list = index.active_handles();
     for &c in &list {
-        calamity_delete(c);
+        calamity_delete(owner, c);
     }
     index.clear_active();
     crate::gamecpp::gameops_direct::verify(0, &[(list.len() == n) as i64, 77], &[]);
@@ -590,10 +590,10 @@ fn calamity_add(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::enviro
     }
     if started {
         active_push(index, c);
-        cap::ee_gamecpp_capture_calamity_save(index, c as *mut c_void, (index.active_count() as i64 - 1) as u32);
+        cap::ee_gamecpp_capture_calamity_save(owner, index, c as *mut c_void, (index.active_count() as i64 - 1) as u32);
     // CALK (TEST ONLY): each calamity at its start
     } else {
-        calamity_delete(c); // releases its caster/target references and the media its ctor loaded
+        calamity_delete(owner, c); // releases its caster/target references and the media its ctor loaded
     }
 }
 
@@ -643,7 +643,7 @@ pub fn calamity_update_all(
         if update == 7 {
             let c = index.active_handle(i).expect("active calamity");
             cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
-            calamity_delete(c);
+            calamity_delete(owner, c);
             index.remove_active(i);
         } else {
             i += 1;
@@ -703,25 +703,25 @@ pub fn ee_gamecpp_calamity_class_default_target(kl: *mut c_void) -> i32 {
     id
 }
 
-pub fn load_class_media(kl: P, player: P, on_demand: Option<&crate::sim_world::WorldCell>) {
+pub fn load_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P, on_demand: bool) {
     use cc::ClassAsset::*;
     for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
         match asset {
-            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand.is_some()),
+            Effect(effect) => crate::preload_media::effect_load(effect as P, on_demand),
             Sound(sound) => {
                 super::media_load(sound as P, true);
             }
             Unit(index) => {
-                if let Some(owner) = on_demand {
-                    let owner: &dyn ee_sim::world::game_hooks::GameWorld = owner;
+                if on_demand {
                     owner.update(|world| {
                         ee_sim::units::player_rest::media_check(world, player as u64, index as i32, false)
                     });
                 }
-                crate::preload::set_unit_class_media(player, i64::from(index));
+                crate::preload::set_unit_class_media(owner, player, i64::from(index));
             }
             Buttons(index) => {
                 super::player_class_media(
+                    owner,
                     player,
                     index,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
@@ -731,7 +731,7 @@ pub fn load_class_media(kl: P, player: P, on_demand: Option<&crate::sim_world::W
     }
 }
 
-fn unload_class_media(kl: P, player: P) {
+fn unload_class_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, player: P) {
     use cc::ClassAsset::*;
     for asset in cc::ClassSnapshot::read(kl as u64, klass(kl)).assets() {
         match asset {
@@ -740,10 +740,16 @@ fn unload_class_media(kl: P, player: P) {
                 super::media_load(sound as P, false);
             }
             Unit(index) => {
-                super::player_class_media(player, index, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+                super::player_class_media(
+                    owner,
+                    player,
+                    index,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                );
             }
             Buttons(index) => {
                 super::player_class_media(
+                    owner,
                     player,
                     index,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,

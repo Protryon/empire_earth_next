@@ -138,18 +138,22 @@ pub fn ee_gamecpp_tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32
 
 /// The virtual `LoadMedia` (`load`) and `UnloadMedia`: an epoch's (its buildings' unit classes, then its own), a
 /// node's walk.
-pub fn ee_gamecpp_tech_obj_media(node: TechNodeId, player: *mut c_void, load: bool) {
+pub fn ee_gamecpp_tech_obj_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    node: TechNodeId,
+    player: *mut c_void,
+    load: bool,
+) {
     match (is_epoch(node), load) {
-        (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(node, player),
+        (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player),
         (_, false) => {
             #[cfg(not(test))]
-            to::unload_media_in(owner_cell(), node, player as P);
+            to::unload_media_in(owner, node, player as P);
             #[cfg(test)]
             let _ = player;
         }
         _ => {
-            if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&super::host::Game, owner_cell(), node)
-            {
+            if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(&super::host::Game, owner, node) {
                 walk.node_media(node, player as P, true);
             }
         }

@@ -156,7 +156,7 @@ fn record(
             0
         }
         EE_SCREENS_SEUNX_WALL_INITIALIZE => {
-            crate::screens::placement_ffi::ee_screens_wall_initialize(&wall(), i[0]);
+            crate::screens::placement_ffi::ee_screens_wall_initialize(owner, &wall(), i[0]);
             0
         }
         EE_SCREENS_SEUNX_GATE_TILE_X => gate().snapshot().tile_x,

@@ -16,9 +16,10 @@ use ee_sim::tech::pricing::PreparedCost;
 
 use super::load;
 use super::objects as ob;
-use crate::gamecpp::{h, O, P};
+use crate::gamecpp::P;
 use ee_sim::tech::node_media::cost_string;
 use ee_sim::tech::store;
+use ee_sim::units::upgrade_media::Request;
 
 /// `kErrorOK`.
 const TK_OK: i64 = 0;
@@ -59,16 +60,16 @@ fn media(
         }
         Media::Class => {
             if load {
-                crate::preload::set_unit_class_media(player, id);
+                crate::preload::set_unit_class_media(owner, player, id);
                 return;
             }
-            O::PlUnloadClassMedia
+            Request::Unload
         }
         Media::ClassButtons => {
             if load {
-                O::PlLoadButtons
+                Request::LoadButtons
             } else {
-                O::PlUnloadClassButtons
+                Request::UnloadButtons
             }
         }
         Media::Epoch => {
@@ -81,7 +82,7 @@ fn media(
             return;
         }
     };
-    h(op, player, &[id]);
+    crate::gamecpp::player_class_media(owner, player, id as i32, op);
 }
 
 /// EETechTree::UpdateInterface: for the local player's tree, the new epoch's name shown and the main game form's
@@ -173,8 +174,8 @@ impl TechGame for Game {
         let player = load::player_pointer(tree.to_raw() as P);
         ee_sim::units::player_stats::series(player as u64, 0xc).set(epoch);
     }
-    fn unload_unit_media(&self, tree: TechTreeId, class: i32) {
-        h(O::PlUnloadClassMedia, tree_player(tree.to_raw() as P), &[class.into()]);
+    fn unload_unit_media(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, class: i32) {
+        crate::gamecpp::player_class_media(owner, tree_player(tree.to_raw() as P), class, Request::Unload);
     }
     fn is_local(&self, tree: TechTreeId) -> bool {
         let roster = crate::gamecpp::records::PublishedWorld::capture();
@@ -263,15 +264,20 @@ pub fn node_ids(tree: P) -> Vec<i32> {
 
 /// EETechTreeEpoch::LoadMedia: the media of every unit class the epoch's buildings make (kept in its loaded list),
 /// then the epoch's own.
-pub fn ee_gamecpp_tech_epoch_load_media(epoch: TechNodeId, player: *mut c_void) {
+pub fn ee_gamecpp_tech_epoch_load_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    epoch: TechNodeId,
+    player: *mut c_void,
+) {
     let player = player as P;
     for node in epoch_nodes(epoch) {
-        if let Some(unit_class) = ob::read_tech(|world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
-            crate::preload::set_unit_class_media(player, unit_class as i64);
+        if let Some(unit_class) = owner.inspect(|world| ee_sim::tech::tree_objects::needed_unit_media(world, node)) {
+            crate::preload::set_unit_class_media(owner, player, unit_class as i64);
             with_lists(epoch, |l| l.loaded.push(unit_class));
         }
     }
-    Game.tree(ob::tree_of(epoch)).node_media(epoch, player, true);
+    ee_sim::tech::nodes::TreeWalk::in_owner(&Game, owner, ob::live_tree(ob::tree_of(epoch)))
+        .node_media(epoch, player, true);
 }
 
 #[cfg(test)]

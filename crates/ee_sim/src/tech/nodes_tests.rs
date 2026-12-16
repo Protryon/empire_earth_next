@@ -812,7 +812,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         fn count_research(&self, _: TechTreeId) {}
         fn count_epoch(&self, _: TechTreeId) {}
         fn set_epoch_stat(&self, _: TechTreeId, _: i32) {}
-        fn unload_unit_media(&self, _: TechTreeId, _: i32) {}
+        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
         fn is_local(&self, _: TechTreeId) -> bool {
             false
         }
@@ -1051,7 +1051,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         fn count_research(&self, _: TechTreeId) {}
         fn count_epoch(&self, _: TechTreeId) {}
         fn set_epoch_stat(&self, _: TechTreeId, _: i32) {}
-        fn unload_unit_media(&self, _: TechTreeId, _: i32) {}
+        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {}
         fn is_local(&self, _: TechTreeId) -> bool {
             false
         }

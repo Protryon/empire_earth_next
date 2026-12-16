@@ -371,7 +371,12 @@ fn loaded_state(r: &mut Record, k: P) {
 
 /// CALK kind 0: a calamity's checksum, its save, a copy loaded from it and the copy's checksum
 /// (EECalamityCaptureSave).
-pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Calamities, k: *mut c_void, index: u32) {
+pub fn ee_gamecpp_capture_calamity_save(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    db: &ee_sim::tech::calamity_record::Calamities,
+    k: *mut c_void,
+    index: u32,
+) {
     let k = k as P;
     if !db.recording.active() {
         return;
@@ -393,7 +398,7 @@ pub fn ee_gamecpp_capture_calamity_save(db: &ee_sim::tech::calamity_record::Cala
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
     crate::gamecpp::records::cal_mut(copy).mOriginatingUnitID = 0; // (no caster unit and an id: the destructor leaves the class's media alone)
-    super::calamity_objects::calamity_delete(copy);
+    super::calamity_objects::calamity_delete(owner, copy);
     r.commit_to(&db.recording, u32::from_le_bytes(*b"CALK"));
     super::persistent::MemFile::free_handle(file);
 }
@@ -466,7 +471,7 @@ pub fn ee_gamecpp_capture_calamity_saves(
     }
     let list = db.active_handles();
     for (i, c) in list.into_iter().enumerate() {
-        ee_gamecpp_capture_calamity_save(db, c as *mut c_void, i as u32);
+        ee_gamecpp_capture_calamity_save(owner, db, c as *mut c_void, i as u32);
     }
     ee_gamecpp_capture_contagion_save(owner, db);
 }
@@ -484,7 +489,7 @@ pub fn ee_gamecpp_capture_calamity_aged(
     if !db.recording.active() || (before / 5000.0) as i32 == (alive / 5000.0) as i32 {
         return;
     }
-    ee_gamecpp_capture_calamity_save(db, k, index);
+    ee_gamecpp_capture_calamity_save(owner, db, k, index);
     ee_gamecpp_capture_contagion_save(owner, db);
 }
 

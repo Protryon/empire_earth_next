@@ -285,7 +285,7 @@ mod tests {
         fn set_epoch_stat(&self, _: TechTreeId, _: i32) {
             unreachable!()
         }
-        fn unload_unit_media(&self, _: TechTreeId, _: i32) {
+        fn unload_unit_media(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
             unreachable!()
         }
         fn is_local(&self, _: TechTreeId) -> bool {

@@ -628,7 +628,9 @@ pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {
     let player = super::hud_views::local_player_id();
-    placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_wall_initialize(owner, &form_wall(call_form(rec)), player)
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
@@ -639,7 +641,9 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead) {
-    placement::ee_screens_wall_terminate(&form_wall(call_form(rec)))
+    if let Some(owner) = rec.owner.or(rec.scope.owner) {
+        placement::ee_screens_wall_terminate(owner, &form_wall(call_form(rec)))
+    }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_terminate(rec: &FormCallHead) {

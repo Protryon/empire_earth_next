@@ -858,15 +858,21 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
         super::calamity_objects::calamity_set_unit(calamity, caster, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                crate::gamecpp::calamity_objects::load_class_media(class, crate::gamecpp::records::g_player(0), None);
+                crate::gamecpp::calamity_objects::load_class_media(
+                    owner,
+                    class,
+                    crate::gamecpp::records::g_player(0),
+                    false,
+                );
             } else {
                 error = 9;
             }
         } else {
             crate::gamecpp::calamity_objects::load_class_media(
+                owner,
                 class,
                 crate::gamecpp::gameops_direct::un_player(caster, &[], &[]) as usize,
-                None,
+                false,
             );
         }
         if cal(calamity).mHasTargetUnit {
@@ -881,7 +887,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P) -
             super::calamity_objects::calamity_play_sound(calamity);
             list.push(calamity);
         } else {
-            super::calamity_objects::calamity_delete(calamity);
+            super::calamity_objects::calamity_delete(owner, calamity);
             list.push(0);
         }
     }
