@@ -300,6 +300,11 @@ pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> Pla
 }
 
 impl PlayerSeries {
+    pub(crate) fn set_in(self, world: &mut crate::World, value: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Set(value as u32) }.apply_in(world);
+    }
+
     pub(crate) fn raise_in(self, world: &mut crate::World, amount: i32) {
         use super::player::PlayerMutation;
         Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
@@ -317,11 +322,6 @@ impl PlayerSeries {
     }
     pub fn raise(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
         self.write(owner, SeriesChange::Raise(amount as u32));
-    }
-
-    pub(crate) fn set_in(self, world: &mut crate::World, value: i32) {
-        use super::player_native::PlayerMutation;
-        Record { series: self, change: SeriesChange::Set(value as u32) }.apply_in(world);
     }
 
     pub fn lower(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {

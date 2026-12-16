@@ -28,8 +28,6 @@ enum Call {
     DropPath,
     StartIdle,
     ActionChanged,
-    ShareRemove,
-    TechResetRange,
     TechApplySaved,
     UnloadClassMedia,
     KillKilled,
@@ -61,6 +59,8 @@ struct World {
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
     tech_load_result: i32,
+    saved_tree: Option<crate::ids::TechTreeId>,
+    loaded_tree: Option<crate::ids::TechTreeId>,
 
     calls: Vec<(Call, u64, i64, i64)>,
     list: Vec<u64>,
@@ -97,28 +97,26 @@ impl UnitLoader for World {
 }
 
 impl ReloadHost for World {
-    fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
+    fn save_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile) {
+        self.saved_tree = Some(tree);
         assert_eq!(ee_base::fs::FsWrite::write_i32(ee_base::fs::GameFile::of_memory(file), 0x4321), 0);
     }
-    fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
+    fn load_tree(&mut self, tree: crate::ids::TechTreeId, file: &mut MemoryFile) -> i32 {
+        self.loaded_tree = Some(tree);
         let mut marker = 0;
         assert_eq!(ee_base::fs::FsFile::read_i32(ee_base::fs::GameFile::of_memory(file), &mut marker), 0);
         assert_eq!(marker, 0x4321);
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
     }
-    fn restore_research(&mut self, _: u64, (start, end): (i32, i32), research: bool) {
-        self.observe(TechResetRange, 0, start as i64, end as i64);
+    fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
     fn unload_player_class(&mut self, _: u64, class: i32) {
         self.observe(UnloadClassMedia, 0, class as i64, 0);
     }
-    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
-        ((2, 9), vec![31, 32])
-    }
-    fn reset_tech_tree(&mut self, _: u64) {
-        self.observe(ShareRemove, 0, 0, 0);
+    fn copy_database(&mut self, tree: crate::ids::TechTreeId) {
+        assert_eq!(self.saved_tree, Some(tree));
         self.refs.push(('t', 0));
     }
     fn refresh_upgrades(&mut self, _: u64) {
@@ -574,20 +572,58 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
 
 #[test]
 fn the_tech_tree_reloads_through_a_memory_file() {
-    let mut w = World::default();
-    let reload = TechTreeReload::save_and_reset(&mut w, 1);
-    assert!(!w.ops().contains(&TechLoad));
-    reload.restore_with(&mut w, false);
-    assert_eq!(w.refs, vec![('t', 0), ('u', 0)]);
-    assert!(w.calls.contains(&(TechResetRange, 0, 2, 9)));
-    assert!(w.calls.contains(&(TechApplySaved, 0, 1, 0)));
-    let unloads: Vec<i64> = w.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
-    assert_eq!(unloads, vec![31, 32]);
-    assert_eq!(w.calls.last(), Some(&(UnloadClassMedia, 0, 32, 0)));
-    // a failed load applies nothing
-    let mut w = World { tech_load_result: 5, ..Default::default() };
-    TechTreeReload::save_and_reset(&mut w, 1).restore_with(&mut w, true);
-    assert!(!w.ops().contains(&TechResetRange));
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    for status in [0, 5] {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let replacement = store.new_tree();
+        store.tree_fields_mut(tree).mStartEpoch = 2;
+        store.tree_fields_mut(tree).mEndEpoch = 9;
+        for (key, class) in [(0, 31), (1, 32)] {
+            let epoch = store.new_node(true);
+            store.tree_fields_mut(tree).epochs_mut().push(epoch);
+            let node = store.new_node(false);
+            store.lists_mut(epoch).unwrap().nodes.insert(key, node);
+            let data = store.new_data();
+            store.data_mut(data).unwrap().fields.mUnitClass = class;
+            store.fields_mut(node).mData = Some(data);
+            store.fields_mut(node).mIsUnitMediaLoaded = true;
+        }
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.objects.mTechnologies = Some(tree);
+        pl.fields.mPopulationLimitBonus = 7;
+        let player = pl.as_handle();
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
+        let session = TestOwner(std::sync::Mutex::new(world));
+        let owner: &dyn GameWorld = &session;
+        let mut host = World { tech_load_result: status, ..Default::default() };
+        let before = owner.inspect(|w| w.tech().tree_fields(replacement).mEndEpoch);
+        TechTreeReload::run_with(owner, &mut host, player, false, |handle| {
+            assert_eq!(handle, player);
+            owner.update(|w| {
+                assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
+                let p = w.player_by_handle_mut(handle).unwrap();
+                assert_eq!(p.fields.mPopulationLimitBonus, 0);
+                p.objects.mTechnologies = Some(replacement);
+            });
+        });
+        assert_eq!(host.saved_tree, Some(tree));
+        assert_eq!(host.loaded_tree, Some(replacement));
+        assert_eq!(host.refs, [('t', 0), ('u', 0)]);
+        assert_eq!(host.calls.contains(&(TechApplySaved, 0, 1, 0)), status == 0);
+        let unloads: Vec<i64> = host.calls.iter().filter(|c| c.0 == UnloadClassMedia).map(|c| c.2).collect();
+        assert_eq!(unloads, [31, 32]);
+        assert_eq!(host.calls.last(), Some(&(UnloadClassMedia, 0, 32, 0)));
+        owner.inspect(|w| {
+            let fields = w.tech().tree_fields(replacement);
+            if status == 0 {
+                assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
+            } else {
+                assert_eq!(fields.mEndEpoch, before);
+            }
+        });
+    }
 }
 
 #[test]
