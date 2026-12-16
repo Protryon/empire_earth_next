@@ -240,6 +240,7 @@ enum PlayerResume {
     Validated(u64),
     HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
+    Events(u64),
     Timers(u64, Resume),
 }
 
@@ -248,7 +249,8 @@ enum PlayerAction {
     Validate { unselect: bool },
     UpdateHerd { index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
     KillHerd { index: usize, members: Vec<u64> },
-    TrafficAndEvents(Option<Box<super::atc::PendingTraffic>>),
+    Traffic(Option<Box<super::atc::PendingTraffic>>),
+    Event(Box<super::player_events::EventBoundary>),
     Timer(TimerAction),
 }
 
@@ -256,12 +258,13 @@ struct PlayerSweep<'a> {
     tick: PlayerTick,
     roster: Option<crate::world::WorldView<'a>>,
     slots: std::ops::Range<usize>,
+    events: Option<super::player_events::EventBatch>,
 }
 
 impl<'a> PlayerSweep<'a> {
     fn new(tick: PlayerTick, roster: Option<crate::world::WorldView<'a>>) -> Self {
         let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
-        Self { tick, roster, slots: 0..count }
+        Self { tick, roster, slots: 0..count, events: None }
     }
 
     /// Skip missing slots and inactive herds inside the current borrow. The
@@ -290,12 +293,24 @@ impl<'a> PlayerSweep<'a> {
                 let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
                 let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
                 let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
-                let action = self.herds(world, herds.unwrap_or_default(), end, recheck).unwrap_or_else(|| {
-                    PlayerAction::TrafficAndEvents(super::atc::PendingTraffic::begin(world, player))
-                });
+                let action = self
+                    .herds(world, herds.unwrap_or_default(), end, recheck)
+                    .unwrap_or_else(|| PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)));
                 return Some((player, action));
             }
-            PlayerResume::Timers(player, resume) => {
+            PlayerResume::Events(player) | PlayerResume::Timers(player, _) => {
+                let resume = if let PlayerResume::Timers(_, state) = resume {
+                    state
+                } else {
+                    let batch = self
+                        .events
+                        .get_or_insert_with(|| super::player_events::EventBatch::tick(player, self.tick.elapsed));
+                    if let Some(boundary) = batch.advance(world) {
+                        return Some((player, PlayerAction::Event(Box::new(boundary))));
+                    }
+                    self.events = None;
+                    Resume::Start
+                };
                 if let Some(timer) = self.tick.timers(world, player, resume) {
                     return Some((player, PlayerAction::Timer(timer)));
                 }
@@ -357,12 +372,15 @@ impl PlayerTick {
                 super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
                 PlayerResume::HerdKilled { player, index }
             }
-            PlayerAction::TrafficAndEvents(pending) => {
+            PlayerAction::Traffic(pending) => {
                 if let Some(traffic) = pending {
                     traffic.finish(owner);
                 }
-                super::player_events::tick(owner, player, self.elapsed);
-                PlayerResume::Timers(player, Resume::Start)
+                PlayerResume::Events(player)
+            }
+            PlayerAction::Event(boundary) => {
+                boundary.deliver(owner);
+                PlayerResume::Events(player)
             }
             PlayerAction::Timer(timer) => PlayerResume::Timers(
                 player,

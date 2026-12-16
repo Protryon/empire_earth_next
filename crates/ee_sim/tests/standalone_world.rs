@@ -281,7 +281,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
-    use ee_sim::units::player_events::{notify_flare, send_flare};
+    use ee_sim::units::player_events::{notify_flare, EventBatch};
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
@@ -290,7 +290,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
     assert_eq!(second.update(|w| notify_flare(w, player_a, (1, 1))), 0);
-    send_flare(&first, player_a, (1, 1));
+    let mut flare = EventBatch::flare(player_a, (1, 1));
+    while let Some(boundary) = first.update(|world| flare.advance(world)) {
+        boundary.deliver(&first);
+    }
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
