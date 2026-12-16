@@ -209,42 +209,6 @@ pub(super) fn tile_stray_distance(world: &crate::World) -> f32 {
 
 use ee_data::world_constants::EEWorldConstant as W;
 
-use crate::world::preload::MediaPost;
-
-pub(super) enum UnitMedia {
-    Class { load: bool },
-    LoadTechnology(i32),
-    UnloadTechnology,
-}
-
-impl UnitMedia {
-    /// Resolve the media and the owning player together, then release the
-    /// unit before posting to the preloader. Ownerless records use player 0.
-    pub(super) fn post(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let (assets, message, player, value) = super::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, key| {
-                let record = world.units().get_by_handle(key);
-                let player = record
-                    .and_then(|u| u.rts.mPlayer)
-                    .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
-                    .map_or(0, |p| p.player().raw_id() as i32);
-                let (message, value) = match self {
-                    Self::Class { load } => {
-                        let class = record.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
-                        (MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
-                    }
-                    Self::LoadTechnology(technology) => (MediaPost::LoadTechnology, technology),
-                    Self::UnloadTechnology => {
-                        (MediaPost::UnloadTechnology, record.map_or(0, |u| u.complex.mCurrentResearch))
-                    }
-                };
-                (world.shared.clone(), message, player, value)
-            })
-            .expect("unit media requires an installed simulation");
-        assets.preload.post_media(message, player, value);
-    }
-}
-
 /// `gUserInterface->PostIconBarOnce()` (the 0x424 post)
 pub(super) fn post_424(owner: &crate::world::game_hooks::SharedWorld) {
     if let Some(ui) = owner.ui.current() {
@@ -356,7 +320,19 @@ pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::Uni
 /// Only queue media after releasing the owner and class records.
 pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, load: bool, background: bool) {
     if background {
-        UnitMedia::Class { load }.post(owner, unit);
+        super::player_units::UnitQuery::Unit(unit)
+            .read_for(owner, |world, key| {
+                let class =
+                    world.units().get_by_handle(key).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+                super::tech_cases::UnitPreload::read(
+                    world,
+                    key,
+                    crate::world::preload::MediaPost::class(load),
+                    class.map_or(0, |c| c.fields.mUnitType as i32),
+                )
+            })
+            .expect("unit media requires an installed simulation")
+            .post();
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
         unit_class_media(owner, unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
@@ -727,12 +703,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn model(&mut self, unit: u64) -> super::cu_body::AnimationModel {
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), unit);
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
-    }
-    fn post_unload_technology(&mut self, unit: u64) {
-        UnitMedia::UnloadTechnology.post(crate::units::cu_body::CuHost::world_owner(self), unit);
-    }
-    fn post_load_technology(&mut self, unit: u64, technology: i64) {
-        UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
     fn report_unload_failure(&mut self, unit: u64, transport: bool) {
         use super::eu_more::{Game, UnitRecords};

@@ -386,34 +386,41 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     #[cfg(not(test))]
-    if let Some((clearing, current)) = super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
-        if Query::Research.get(step.world, unit) == 100000 {
-            return None;
-        }
-        let current = step.release_current_hero();
-        Some((Query::WorldClearing.get(step.world, unit) != 0, current))
-    }) {
-        if !clearing {
-            h.post_unload_technology(unit);
-        } else if let Some(current) = current {
-            current.unload(h.world_owner());
+    {
+        use super::tech_cases::{ResearchChange, ResearchUnload};
+        use std::ops::ControlFlow::*;
+        let owner = h.world_owner();
+        let mut change = ResearchChange::new(technology as i32);
+        loop {
+            match super::step::UnitStep::for_owner(owner, unit, |step| change.advance(step)) {
+                Continue(ResearchUnload::Deferred(post)) => post.post(),
+                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
+                Break(load) => {
+                    if let Some(post) = load {
+                        post.post();
+                    }
+                    break;
+                }
+            }
         }
     }
     #[cfg(test)]
-    if h.read_record(unit, Query::Research) != 100000 {
-        let node = h.current_node(unit);
-        if node != 0 {
-            crate::units::cu_cargo::release_queued_hero(h, unit, node);
+    {
+        if h.read_record(unit, Query::Research) != 100000 {
+            let node = h.current_node(unit);
+            if node != 0 {
+                crate::units::cu_cargo::release_queued_hero(h, unit, node);
+            }
+            if h.read_record(unit, Query::WorldClearing) == 0 {
+                h.post_unload_technology(unit);
+            } else {
+                h.unload_research_media(unit);
+            }
         }
-        if h.read_record(unit, Query::WorldClearing) == 0 {
-            h.post_unload_technology(unit);
-        } else {
-            h.unload_research_media(unit);
+        h.write_record(unit, Change::Field(Field::Research(technology as i32)));
+        if technology as i32 != 100000 {
+            h.post_load_technology(unit, technology);
         }
-    }
-    h.write_record(unit, Change::Field(Field::Research(technology as i32)));
-    if technology as i32 != 100000 {
-        h.post_load_technology(unit, technology);
     }
 }
 

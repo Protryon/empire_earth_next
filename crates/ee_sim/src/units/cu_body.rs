@@ -356,7 +356,9 @@ pub trait UnitActions {
     fn model(&mut self, unit: u64) -> AnimationModel;
     #[cfg(test)]
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
+    #[cfg(test)]
     fn post_unload_technology(&mut self, unit: u64);
+    #[cfg(test)]
     fn post_load_technology(&mut self, unit: u64, technology: i64);
     #[cfg(test)]
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
