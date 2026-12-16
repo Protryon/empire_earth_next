@@ -76,7 +76,7 @@ pub fn initialize_globals(has_window: bool, has_names: bool, first_id: u32, dela
         key_names(first_id).into_iter().map(|bytes| CString::from_vec_with_nul(bytes).unwrap_or_default()).collect()
     });
     ee_input_set_double_press_delay(delay);
-    crate::util::system::register_shutdown_fn(ee_input_shutdown);
+    crate::util::system::register_shutdown(ee_input_shutdown);
     ee_input_system_init();
     KEYBOARD_GLOBAL.store(keyboard_create(owned.as_deref(), now()).cast_mut(), Ordering::Release);
     HAS_WINDOW.store(has_window, Ordering::Release);

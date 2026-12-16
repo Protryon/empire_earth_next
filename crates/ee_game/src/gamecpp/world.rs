@@ -339,7 +339,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     // ids resolve to the old world's units while it is torn down (a reload has loaded its units already)
     let (session, class_count) =
         owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, true));
-    if !ee_base::util::system::ee_util_shutdown_in_progress() && map(w) != 0 {
+    if !ee_base::util::system::shutdown_in_progress() && map(w) != 0 {
         super::world_stats::ee_gamecpp_world_record_statistics(owner, w, &session.random);
         super::picker::lock_default(true);
         crate::gamecpp::sim_calls::picker_reset();

@@ -31,7 +31,7 @@ pub fn world_stats_suffix(suffix: i32) -> String {
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
 /// screen.
 fn record_flags(w: P) -> u32 {
-    if ee_base::util::system::ee_util_shutdown_in_progress() {
+    if ee_base::util::system::shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
     } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
         EE_UNITS_STATS_LOADING

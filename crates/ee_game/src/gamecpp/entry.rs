@@ -191,8 +191,7 @@ fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
-    let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
-    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
+    ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -522,7 +521,7 @@ struct ResourceFileObj {
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
     let lang = ee_base::util::strings::ee_util_resource_strings_language();
-    let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
+    let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
     i64::from(!ptr.is_null())
@@ -645,12 +644,12 @@ pub fn run(command_line: &str) -> i32 {
                     }
                     super::startup::ee_gamecpp_startup_clear_game(world);
                     shared.begin_shutdown();
-                    ee_base::util::system::ee_util_shutdown(initialized, false);
+                    ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();
                 }
             } else {
                 session.shared.begin_shutdown();
-                ee_base::util::system::ee_util_shutdown(initialized, false);
+                ee_base::util::system::shutdown(initialized);
                 super::startup::release_data_path();
             }
             com_uninitialize();
