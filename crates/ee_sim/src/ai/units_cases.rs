@@ -68,7 +68,8 @@ pub(super) fn block_takes(me: *mut c_void, unit_type: i32, x: i32, y: i32, size:
 /// A command: run as it is, or under the borrowed slot (the
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
-    let (commands, owner) = g.commands.expect("orders originate from Lua command bindings");
+    let owner = g.world_owner();
+    let commands = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
     let shared = owner.inspect(|w| w.shared.clone());
 

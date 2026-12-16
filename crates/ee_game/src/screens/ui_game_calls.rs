@@ -23,7 +23,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         EE_SCREENS_UG_OP_SAVE_SCENARIO => return c.ug_save_scenario(),
         EE_SCREENS_UG_OP_SAVE_ERROR => c.ug_save_error(),
         EE_SCREENS_UG_OP_MAX_PLAYERS => c.ug_max_players(),
-        EE_SCREENS_UG_OP_APPLY_ENGINES => c.ug_apply_engines(),
         EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running() as i64,
         EE_SCREENS_UG_OP_STOP_SOUNDS => c.ug_stop_sounds(),
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(),

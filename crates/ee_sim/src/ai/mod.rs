@@ -170,6 +170,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 
 /// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
 #[cfg(not(test))]
-pub fn reset_cp_states(cp: u64) {
-    next_game::retire_scripts(CpHandle(cp), units_state::Retirement::Reset);
+pub fn reset_cp_states(owner: &dyn crate::world::game_hooks::GameWorld, cp: u64) {
+    next_game::retire_scripts_in(owner, CpHandle(cp), units_state::Retirement::Reset);
 }

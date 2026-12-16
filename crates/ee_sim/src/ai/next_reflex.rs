@@ -29,31 +29,35 @@ const CAT_NAVAL: u64 = 4;
 const CAT_PROJECTILE: u64 = 9;
 
 /// The danger zones (`mDangerZones`: tile, game ms)
-fn zones(me: CpHandle) -> Vec<(i32, i32, u32)> {
-    let n = next_host::danger_count(me);
+fn zones(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<(i32, i32, u32)> {
+    let n = next_host::danger_count(owner, me);
     (0..n)
         .map(|z| {
-            let d = next_host::danger_at(me, z);
+            let d = next_host::danger_at(owner, me, z);
             (d.x, d.y, d.time)
         })
         .collect()
 }
 
 fn zone_add(g: &G<'_>, x: i32, y: i32) {
-    next_host::danger_add(g.me_ptr, crate::cp::lists::EeCpDangerZone { x, y, time: g.world.game_time() as u32 });
+    next_host::danger_add(
+        g.world_owner(),
+        g.me_ptr,
+        crate::cp::lists::EeCpDangerZone { x, y, time: g.world.game_time() as u32 },
+    );
 }
 
 /// `EECPRMInDanger`
-fn in_danger_range(me: CpHandle, x: i32, y: i32, range: i32) -> bool {
-    zones(me).iter().any(|&(zx, zy, _)| {
+fn in_danger_range(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32, range: i32) -> bool {
+    zones(owner, me).iter().any(|&(zx, zy, _)| {
         let (dx, dy) = (zx.wrapping_sub(x), zy.wrapping_sub(y));
         dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
     })
 }
 
 /// `EECPRMResourceInDanger`: whether a tile lies in one of the player's danger zones
-pub(super) fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
-    in_danger_range(me, x, y, DANGER_RANGE)
+pub(super) fn in_danger(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> bool {
+    in_danger_range(owner, me, x, y, DANGER_RANGE)
 }
 
 /// `EECPRMNear` (in `long`)
@@ -229,7 +233,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             order_attack(g.world_owner(), u, target.map_or(0, |t| t.complex_unit_handle()), true);
         }
     } else {
-        let town = town_tile(me);
+        let town = town_tile(g.world_owner(), me);
         let mut home: Option<(i32, i32)> = None;
         if let Some(t) = tower.as_ref().filter(|t| !rm_near(t, x, y, 3)) {
             home = Some(xy(t));
@@ -239,8 +243,8 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             // the attack is at the town centre: to the drop site farthest from it
             let mut refuge: Option<UnitView<'_>> = None;
             let mut farthest: i32 = -1;
-            for k in 0..rc_count(me) {
-                let (unit, _, _) = rc(me, k);
+            for k in 0..rc_count(g.world_owner(), me) {
+                let (unit, _, _) = rc(g.world_owner(), me, k);
                 let Some(u) = g.unit(unit) else { continue };
                 if !u.class().is_some_and(|c| is_land_building(&c)) || hp(&u) <= 0 {
                     continue;
@@ -290,9 +294,15 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, militia_enabled: bool) {
+pub(crate) fn ee_ai_next_note_danger(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    citizen: u64,
+    attacker: u32,
+    militia_enabled: bool,
+) {
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let Some(citizen) = g.unit(citizen) else { return };
         if attacker == 0 || attacker as u64 >= g.players() {
             return;
@@ -330,12 +340,12 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, 
         if too_many.is_some() {
             return;
         }
-        if let Some((tx, ty)) = town_tile(me) {
+        if let Some((tx, ty)) = town_tile(g.world_owner(), me) {
             if sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE {
                 return; // at home: the town's defence answers, the gatherers keep working
             }
         }
-        let new = !in_danger_range(me, cx, cy, DANGER_RANGE);
+        let new = !in_danger_range(g.world_owner(), me, cx, cy, DANGER_RANGE);
         zone_add(&g, cx, cy);
         // a new zone: up to kDefenders of the nearest soldiers within kDefendRange tiles that are not attacking already
         // go for the raider
@@ -375,9 +385,14 @@ pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, 
 
 /// `EECPRMNavalFlee`: a boat or land unit hit by a warship: the units round it leave (to the farthest dock, or the
 /// town centre).
-pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
+pub(crate) fn ee_ai_next_naval_flee(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    victim: u64,
+    attacker: u64,
+) {
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };
         if hp(&attacker) <= 0 || attacker.class().map(|k| k.category()) != Some(CAT_NAVAL) {
             return; // warships only (not boats, not land units on the shore)
@@ -410,7 +425,7 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
             }
             at
         } else {
-            let Some(t) = town_tile(me) else { return };
+            let Some(t) = town_tile(g.world_owner(), me) else { return };
             t
         };
         let mut count = 0usize;
@@ -447,20 +462,21 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
 
 /// `EECPRMFleeRaids`: every tick: the zones expire; the gatherers in one go home.
 pub(super) fn flee_raids(g: &G<'_>) {
+    let owner = g.world_owner();
     let me = g.me_ptr;
     let now = g.world.game_time() as u32;
     let mut z = 0;
-    let mut n = next_host::danger_count(me);
+    let mut n = next_host::danger_count(owner, me);
     while z < n {
-        let d = next_host::danger_at(me, z);
+        let d = next_host::danger_at(owner, me, z);
         if now.wrapping_sub(d.time) > DANGER_MS {
-            next_host::danger_erase(me, z);
+            next_host::danger_erase(owner, me, z);
             n -= 1;
         } else {
             z += 1;
         }
     }
-    let Some((hx, hy)) = town_tile(me) else { return };
+    let Some((hx, hy)) = town_tile(g.world_owner(), me) else { return };
     if n == 0 {
         return;
     }
@@ -479,7 +495,7 @@ pub(super) fn flee_raids(g: &G<'_>) {
         Some(c)
     }) {
         let (ux, uy) = xy(&c);
-        if in_danger_range(me, ux, uy, FLEE_RANGE) {
+        if in_danger_range(g.world_owner(), me, ux, uy, FLEE_RANGE) {
             run.push(c);
         }
     }

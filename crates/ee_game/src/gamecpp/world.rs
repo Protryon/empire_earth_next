@@ -678,7 +678,7 @@ fn world_add_computers(w: P, _st: P) {
 /// seats play the choice the game options hold (the editor's player tab writes it there), resolved from the seed and
 /// the slot when it asks for Random. A saved game keeps the AI of its own loaded state; every other seat starts its
 /// AI fresh (a scenario file can carry the state of the editor's previous test).
-pub(crate) fn apply_engines(w: P) {
+pub(crate) fn apply_engines(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: P) {
     let load_type = options(w).mLoadType;
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
@@ -703,7 +703,7 @@ pub(crate) fn apply_engines(w: P) {
         // SAFETY: a live game options slot
         let choice = super::records::opt_player_mut(slot).mEngine;
         let picked = crate::cp_engine::ee_cp_engine_resolve(choice as u64, seed, id - 1, id);
-        crate::ai_host::engine_set_fresh(cp as *mut c_void, picked);
+        crate::ai_host::engine_set_fresh(owner, cp as *mut c_void, picked);
     }
 }
 
@@ -809,7 +809,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         crate::civilization::ee_gamecpp_civ_apply_deferred(player(w, i) as u64);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
-    apply_engines(w);
+    apply_engines(owner, w);
     owner.update(std::panic::Location::caller(), ee_sim::ai::next_game::schedule::collect_computer_players);
     progress(22);
     start_teams(owner, w);

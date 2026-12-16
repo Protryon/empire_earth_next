@@ -61,10 +61,10 @@ impl Combatant for Mock {
     fn damage_taken(&mut self, player: u32, damage: i32) {
         self.events.push(Taken(player, damage))
     }
-    fn dealt(&mut self, player: u32, damage: i32) {
-        self.events.push(Dealt(player, damage))
-    }
-    fn attack_event(&mut self, attacker: u64) {
+    fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>) {
+        if let Some((player, damage)) = credit {
+            self.events.push(Dealt(player, damage));
+        }
         let (x, y) = event_origin((10, 11), (attacker != 0).then_some((3, 4)));
         self.events.push(From(x, y))
     }

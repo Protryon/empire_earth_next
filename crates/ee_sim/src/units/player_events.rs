@@ -523,9 +523,14 @@ impl UnitAlert {
 
     #[cfg(not(test))]
     pub(super) fn post(self, unit: u64) {
+        self.post_with_credit(unit, None);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn post_with_credit(self, unit: u64, credit: Option<(crate::ids::PlayerId, i32)>) {
         use super::player_native::PlayerMutation;
         if unit != 0 {
-            if let Some((access, add)) = (PostAlert { alert: self, unit }).apply() {
+            if let Some((access, add)) = (PostAlert { alert: self, unit, credit }).apply() {
                 access.deliver(add);
             }
         }
@@ -534,6 +539,7 @@ impl UnitAlert {
 
 #[cfg(not(test))]
 struct PostAlert {
+    credit: Option<(crate::ids::PlayerId, i32)>,
     alert: UnitAlert,
     unit: u64,
 }
@@ -542,6 +548,11 @@ struct PostAlert {
 impl super::player_native::PlayerMutation for PostAlert {
     type Output = Option<(ListAccess, DeferredAdd)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        // Credit the attacker before preparing the alert, even if the victim is
+        // off-map. Both operations see the same units and installed players.
+        if let Some((attacker, damage)) = self.credit {
+            crate::ai::units_bind::on_dealt_in(world, attacker, damage, self.unit);
+        }
         self.alert.begin(world, self.unit)
     }
 }
