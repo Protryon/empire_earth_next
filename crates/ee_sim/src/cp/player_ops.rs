@@ -40,6 +40,21 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
     }
 }
 
+/// Resolve only through the next adoption. A centre callback may replace
+/// or reclassify a later unit in the original swap list.
+pub(super) fn next_drop_site(
+    world: &crate::World,
+    pairs: &[(u64, u64)],
+    remaining: &mut std::ops::Range<usize>,
+) -> Option<u64> {
+    remaining.find_map(|i| {
+        let new = pairs[i].1;
+        super::read_unit_in(world, new, |w, u| u.class_in(w).is_some_and(|c| c.unit_class().fields.is_drop_site()))
+            .unwrap_or(false)
+            .then_some(new)
+    })
+}
+
 /// The replay only edits placement, so the roster cannot change between
 /// units. Keep its order and publish mActive after the last PLCE record.
 pub fn set_active_in(world: &mut crate::World, player: u64, active: bool) {
@@ -894,6 +909,26 @@ mod tests {
         assert_eq!(p.saved.mCombatState, 2);
         let f = &p.computer().unwrap().fields;
         assert!(!f.mRegroupPending && f.mCitizenDamaged);
+    }
+
+    #[test]
+    fn swap_adoptions_resume_with_live_classes_and_keep_duplicate_pairs() {
+        let mut w = crate::World::new();
+        let class = crate::ids::ClassId::new(2);
+        let mut site = crate::world::UnitClass::new();
+        site.fields.mUnitType = crate::unit_ids::EEUnitTypeID::kUnitTypeMechZeusPrototype as _;
+        w.unit_classes_mut().insert(class, site);
+        let (id, a) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(class);
+        let (other, b) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let pairs = [(1, 0), (2, a), (3, a), (4, b), (4, b)];
+        let mut remaining = 0..pairs.len();
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(a));
+        w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+        w.units_mut().get_mut(other).unwrap().unit.mUnitClass = Some(class);
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), Some(b));
+        assert_eq!(next_drop_site(&w, &pairs, &mut remaining), None);
     }
 
     #[test]

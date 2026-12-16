@@ -418,7 +418,7 @@ enum DrainStep {
     #[cfg(not(test))]
     NotifyRoster,
     #[cfg(not(test))]
-    NotifySwaps(usize, Vec<[usize; 2]>),
+    NotifySwaps,
     #[cfg(not(test))]
     Place(crate::units::placement::PlacedUnit),
     Deliver,
@@ -442,6 +442,7 @@ enum Phase {
     Roster(crate::units::player_roster::RosterWalk),
     Additions(crate::units::player_roster::RosterWalk, usize),
     Births(Transfers, usize),
+    Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
     Swaps(SwapCursor, usize),
     Tick(Transfers),
 }
@@ -490,11 +491,18 @@ impl Phase {
                         return DrainStep::Destroy(last);
                     }
                     let (limit, swaps) = swap_notifications(world);
-                    if !swaps.is_empty() {
-                        *self = Self::Swaps(SwapCursor::default(), *players);
-                        return DrainStep::NotifySwaps(limit, swaps);
+                    if swaps.is_empty() {
+                        Self::Roster(RosterWalk::removals(*players))
+                    } else {
+                        let notices = crate::cp::player_game::SwapNotifications::new(limit, swaps);
+                        Self::Notifications(Box::new(notices), *players)
                     }
-                    Self::Roster(RosterWalk::removals(*players))
+                }
+                Self::Notifications(notices, players) => {
+                    if notices.advance(world) {
+                        return DrainStep::NotifySwaps;
+                    }
+                    Self::Swaps(SwapCursor::default(), *players)
                 }
                 Self::Swaps(cursor, players) => match cursor.resume(world) {
                     DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
@@ -515,11 +523,9 @@ impl Phase {
                     let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
                 }
-                DrainStep::NotifySwaps(limit, swaps) => {
-                    let pairs: Vec<_> = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
-                    for slot in 1..limit {
-                        crate::units::player_kind::notify_swaps(owner, slot, &pairs);
-                    }
+                DrainStep::NotifySwaps => {
+                    let Self::Notifications(notices, _) = &mut self else { unreachable!() };
+                    notices.deliver(owner);
                 }
                 DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
                 DrainStep::Destroy(last) => last.finish(owner),
