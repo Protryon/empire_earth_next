@@ -172,6 +172,63 @@ impl UnitRemoval for World {
     }
 }
 
+impl FootprintHost for World {
+    fn has_waypoints(&mut self, unit: u64) -> bool {
+        self.observe(Waypoints, unit, 0, 0);
+        self.waypoint_unit == Some(unit)
+    }
+    fn advance_waypoint(&mut self, unit: u64) -> bool {
+        self.observe(NextWaypoint, unit, 0, 0);
+        true
+    }
+    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
+        self.observe(PathStart, unit, 0, 0);
+        Some([0.; 3])
+    }
+    fn free_tile(&mut self, _: u64, (x, y): (i32, i32)) -> Option<bool> {
+        self.observe(TileEmpty, 0, x as i64, y as i64);
+        if !self.tiles_empty || x == 9 {
+            return None;
+        }
+        self.observe(MeshValid, 0, x as i64, y as i64);
+        Some(self.valid_mesh_x == Some(x))
+    }
+    fn drop_path(&mut self, unit: u64) {
+        self.observe(DropPath, unit, 0, 0);
+    }
+    fn start_idle(&mut self, unit: u64) {
+        self.observe(StartIdle, unit, 0, 0);
+    }
+    fn action_changed(&mut self, unit: u64) {
+        self.observe(ActionChanged, unit, 0, 0);
+    }
+    fn footprint(&mut self, building: u64) -> Option<Footprint> {
+        let (x, y) = self.tile(building);
+        self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
+        Some(Footprint { x, y, size: 2, recording: Default::default() })
+    }
+    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+        (u != 0 && u != building && u != 0x66).then_some(u)
+    }
+    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
+        self.moves.push((unit, point));
+    }
+    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
+        x + y
+    }
+    fn location_z(&mut self, _: u64) -> f32 {
+        1.0
+    }
+    fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
+        self.refs.push(('r', bounds[2] as u64));
+        units.extend_from_slice(&self.rect_units);
+    }
+    fn block_ring(&mut self, _: &Footprint, tiles: &mut Vec<[i32; 2]>) {
+        self.refs.push(('b', 0));
+        tiles.clone_from(&self.ring);
+    }
+}
+
 impl RestHost for World {
     fn register_area(&mut self, area: u64) {
         self.registered.push(area);
@@ -305,35 +362,6 @@ impl RestHost for World {
     fn note_prevented_defeat(&mut self) {
         self.observe(NoDefeatHit, 0, 0, 0);
     }
-    fn has_waypoints(&mut self, unit: u64) -> bool {
-        self.observe(Waypoints, unit, 0, 0);
-        self.waypoint_unit == Some(unit)
-    }
-    fn advance_waypoint(&mut self, unit: u64) -> bool {
-        self.observe(NextWaypoint, unit, 0, 0);
-        true
-    }
-    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.observe(PathStart, unit, 0, 0);
-        Some([0.; 3])
-    }
-    fn free_tile(&mut self, _: u64, (x, y): (i32, i32)) -> Option<bool> {
-        self.observe(TileEmpty, 0, x as i64, y as i64);
-        if !self.tiles_empty || x == 9 {
-            return None;
-        }
-        self.observe(MeshValid, 0, x as i64, y as i64);
-        Some(self.valid_mesh_x == Some(x))
-    }
-    fn drop_path(&mut self, unit: u64) {
-        self.observe(DropPath, unit, 0, 0);
-    }
-    fn start_idle(&mut self, unit: u64) {
-        self.observe(StartIdle, unit, 0, 0);
-    }
-    fn action_changed(&mut self, unit: u64) {
-        self.observe(ActionChanged, unit, 0, 0);
-    }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
@@ -366,31 +394,6 @@ impl RestHost for World {
     }
     fn pg_dereference(&mut self, g: u64) {
         self.refs.push(('-', g));
-    }
-    fn footprint(&mut self, building: u64) -> Option<Footprint> {
-        let (x, y) = self.tile(building);
-        self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
-        Some(Footprint { x, y, size: 2, recording: Default::default() })
-    }
-    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
-        (u != 0 && u != building && u != 0x66).then_some(u)
-    }
-    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-        self.moves.push((unit, point));
-    }
-    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
-        x + y
-    }
-    fn location_z(&mut self, _: u64) -> f32 {
-        1.0
-    }
-    fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
-        self.refs.push(('r', bounds[2] as u64));
-        units.extend_from_slice(&self.rect_units);
-    }
-    fn block_ring(&mut self, _: &Footprint, tiles: &mut Vec<[i32; 2]>) {
-        self.refs.push(('b', 0));
-        tiles.clone_from(&self.ring);
     }
     fn player_id(&mut self, _: u64) -> u32 {
         3

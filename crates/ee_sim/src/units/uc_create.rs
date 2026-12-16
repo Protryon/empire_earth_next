@@ -272,7 +272,7 @@ impl TagChain {
 }
 
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
-pub trait UcCreateRust: UcRust {
+pub trait UcCreateRust: UcHost {
     /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
     fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace);
     /// Select the weapon's turret and retain its model points for the following launch.
@@ -990,7 +990,7 @@ pub mod game {
 
     impl<R> UcCreateRust for crate::units::uc_body::game::ClassGame<R>
     where
-        Self: UcRust,
+        Self: UcHost,
     {
         fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
             let model = crate::units::host_fwd::unit_model_state(unit);

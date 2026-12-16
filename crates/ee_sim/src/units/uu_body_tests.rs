@@ -10,6 +10,7 @@ enum Event {
 }
 #[derive(Default)]
 struct Mock {
+    world: Box<crate::World>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
     assigned: Vec<(u64, u64, bool)>,
@@ -190,6 +191,20 @@ impl TargetSearchHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn utility_input(&self, unit: u64) -> UtilityInput {
+        UtilityInput {
+            session: crate::units::uu_note::Session::from_world(&self.world),
+            id: if unit == 0 { -2 } else { unit as i64 },
+        }
+    }
+    fn utility_result(&self, unit: u64) -> UtilityResult {
+        let class = self.unit_class(unit);
+        UtilityResult {
+            id: if unit == 0 { -2 } else { unit as i64 },
+            kind: if class.handle == 0 { -2 } else { class.handle as i64 },
+            hp: self.health(unit).current,
+        }
+    }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.actions.push((unit, action));
     }

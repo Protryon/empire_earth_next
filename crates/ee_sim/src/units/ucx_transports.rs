@@ -44,7 +44,7 @@ pub trait TransportCargo: UcRust {
     fn fortress(&self, unit: u64) -> Fortress;
     fn unload_event(&mut self, unit: u64, tile: [i32; 2]);
 }
-pub trait UcxRust: UcRust + UcgRust {
+pub trait UcxRust: UcHost + UcgRust {
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
     fn total_population(&self, unit: u64) -> i32;

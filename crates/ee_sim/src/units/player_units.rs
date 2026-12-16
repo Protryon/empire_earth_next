@@ -108,7 +108,7 @@ pub trait UnitChanges {
     fn remove_tree(&mut self, unit: u64);
     fn camouflage(&mut self, on: bool);
     fn register_wonder(&mut self, unit: u64);
-    fn clear_footprint(&mut self, unit: u64);
+    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn wonder(&mut self, unit: u64, add: bool);
     fn heal_set(&mut self, index: Option<u32>);
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
@@ -196,8 +196,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
             super::player::with_ref(&owner, |p| p.add_wonder(unit, false));
         }
     }
-    fn clear_footprint(&mut self, unit: u64) {
-        super::player_rest::clear_footprint(&mut super::player_rest::game::Game, unit);
+    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        super::player_rest::clear_footprint(&mut super::player_rest::game::ClearFootprint(owner), unit);
     }
     fn wonder(&mut self, unit: u64, add: bool) {
         use super::player_lists::{player_op, ListOp, PlayerList};
@@ -1114,7 +1114,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitCompleted`: the owner's wonder, the vital
     /// units and buildings, the exploration pulse, the footprint, the houses' area effects, a wall's construction
     /// site, then (outside a load, on the game screen) the town and the walls.
-    pub fn unit_completed(&mut self, c: u64) {
+    pub fn unit_completed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, c: u64) {
         let tech = self.unit(c).technology;
         let node = self.h.node(tech);
         if self.is_wonder_node(node) {
@@ -1136,7 +1136,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         self.exploration_pulse(c, unit_type);
-        self.h.changes().clear_footprint(c);
+        self.h.changes().clear_footprint(owner, c);
         if self.unit(c).unit_type == TYPE_HOUSE {
             self.h.changes().recompute();
         }

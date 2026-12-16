@@ -461,7 +461,7 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
         (result, crate::units::uu_note::Session::from_world(world))
     });
     let n = crate::units::uu_note::Note::for_session(42, Some(session));
-    n.t(&all).us(&[]);
+    n.t(&all).ids(std::iter::empty());
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     blocked.is_some()
 }

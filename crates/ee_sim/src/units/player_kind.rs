@@ -113,9 +113,9 @@ pub(crate) fn own_unit_taken(player: u64, unit: u64, swapped: bool) {
     }
 }
 #[cfg(not(test))]
-pub(crate) fn own_unit_completed(player: u64, unit: u64) {
+pub(crate) fn own_unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_completed(unit));
+        super::player::with_ref(&refs, |p| p.unit_completed(owner, unit));
     }
 }
 
@@ -252,7 +252,7 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
     if computer_in(owner, p) {
         cp::unit_completed_in(owner, p, unit);
     } else {
-        own_unit_completed(p, unit);
+        own_unit_completed(owner, p, unit);
     }
 }
 

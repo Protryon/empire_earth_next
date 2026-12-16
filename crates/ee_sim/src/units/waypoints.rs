@@ -704,6 +704,10 @@ mod game {
     }
 
     /// Remove the front waypoint if present. An empty path still resets collision recovery.
+    pub fn advance_waypoint_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
+    }
+
     pub fn advance_waypoint(unit: u64) -> bool {
         UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
     }

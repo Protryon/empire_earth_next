@@ -185,12 +185,21 @@ impl<'a> Note<'a> {
         self
     }
     /// A unit by id (-2: none).
+    #[cfg(test)]
     pub(crate) fn u(&self, unit: u64) -> &Self {
         if self.on {
             self.i(unit_id(unit));
         }
         self
     }
+    #[cfg(not(test))]
+    pub(crate) fn u_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> &Self {
+        if self.on {
+            self.i(owner.inspect(|world| unit_id_in(world, unit)));
+        }
+        self
+    }
+
     /// Already resolved units in original traversal order.
     pub(crate) fn ids(&self, ids: impl ExactSizeIterator<Item = u32>) -> &Self {
         if self.on {
@@ -202,25 +211,36 @@ impl<'a> Note<'a> {
         self
     }
 
-    /// A unit list: its length, then its ids.
-    pub(crate) fn us(&self, units: &[u64]) -> &Self {
+    /// Resolve handles in the same session as the search, releasing the
+    /// world before writing to the note.
+    #[cfg(not(test))]
+    pub(crate) fn us_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, units: &[u64]) -> &Self {
         if self.on {
-            self.ids(unit_ids(units).into_iter());
+            self.ids(unit_ids(owner, units).into_iter());
         }
         self
     }
 
-    /// For append-only searches, encode the original prefix, returned
-    /// count and complete output in their original word order. Resolve each
-    /// handle once, releasing the world before writing to the note.
-    pub(super) fn appended(&self, units: &[u64], before: usize, count: i32) {
+    #[cfg(not(test))]
+    pub(super) fn appended_in(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        units: &[u64],
+        before: usize,
+        count: i32,
+    ) {
         if self.on {
-            let ids = unit_ids(units);
-            self.ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
+            self.appended(unit_ids(owner, units), before, count);
         }
     }
 
+    /// Encode the original prefix, count and full output in word order.
+    fn appended(&self, ids: Vec<u32>, before: usize, count: i32) {
+        self.ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
+    }
+
     /// A player by id (-2: none).
+    #[cfg(test)]
     pub(crate) fn pl(&self, player: u64) -> &Self {
         if self.on {
             self.i(player_id(player));
@@ -228,12 +248,21 @@ impl<'a> Note<'a> {
         self
     }
     /// A class by unit type (-2: none).
+    #[cfg(test)]
     pub(crate) fn c(&self, class: u64) -> &Self {
         if self.on {
             self.i(class_type(class));
         }
         self
     }
+    #[cfg(not(test))]
+    pub(crate) fn pl_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> &Self {
+        if self.on {
+            self.i(owner.inspect(|w| w.player_by_handle(player).map_or(-2, |p| i64::from(p.raw_id()))));
+        }
+        self
+    }
+
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
     pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
         if self.on && size > 0 {
@@ -309,41 +338,12 @@ pub(crate) fn unit_id_in(w: &crate::World, unit: u64) -> i64 {
 }
 
 /// A missing handle uses the low word of -2, including null list nodes.
-fn unit_ids(units: &[u64]) -> Vec<u32> {
+#[cfg(not(test))]
+fn unit_ids(owner: &dyn crate::world::game_hooks::GameWorld, units: &[u64]) -> Vec<u32> {
     if units.is_empty() {
         return Vec::new();
     }
-    #[cfg(not(test))]
-    {
-        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-            .inspect(|w| units.iter().map(|&u| unit_id_in(w, u) as u32).collect())
-    }
-    #[cfg(test)]
-    {
-        units.iter().map(|&u| unit_id(u) as u32).collect()
-    }
-}
-
-#[cfg(not(test))]
-fn unit_id(unit: u64) -> i64 {
-    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-        .inspect(|w| unit_id_in(w, unit))
-}
-
-#[cfg(not(test))]
-fn player_id(player: u64) -> i64 {
-    if player == 0 {
-        return -2;
-    }
-    crate::units::uu_host::player_read(player, |p| i64::from(p.id()))
-}
-
-#[cfg(not(test))]
-fn class_type(class: u64) -> i64 {
-    if class == 0 {
-        return -2;
-    }
-    crate::units::uu_host::class_read(class, |c| c.unit_type() as i64)
+    owner.inspect(|w| units.iter().map(|&u| unit_id_in(w, u) as u32).collect())
 }
 
 // the unit tests' world: handles are ids, every tile empty
@@ -438,7 +438,7 @@ mod tests {
         let start = records().len();
         {
             let n = Note::begin(40);
-            n.i(6).i(2).appended(&[42, 0, 4, 42], 2, 2);
+            n.i(6).i(2).appended(vec![42, (-2i32) as u32, 4, 42], 2, 2);
         }
         set_tick(102);
         drop(Note::begin(40));
@@ -513,7 +513,7 @@ mod tests {
         let first = [8u32, 3, (-4i32) as u32, 9, 1, 2, 3, 1];
         {
             let n = Note::begin(14);
-            n.f(1.5).t(&[[1, 2]]).us(&[0, 5]).pl(0).c(4);
+            n.f(1.5).t(&[[1, 2]]).ids([(-2i32) as u32, 5].into_iter()).pl(0).c(4);
         }
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)

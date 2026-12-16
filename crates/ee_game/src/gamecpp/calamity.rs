@@ -287,27 +287,22 @@ fn off_map(cx: P, reason: i64) {
     ee_sim::units::player_lists::set_off_map_reason(cx as u64, reason as i32);
 }
 
-/// `ee_units_uu_find_placement` for the unit near the tile (the warp's and the teleport's): the transformation found.
-fn find_placement(kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
-    let mut t = GeTransformation::IDENTITY;
-    let found = Ge3DPoint::default();
-    let size = ucf(unit_class(cx)).mTileSize as i32;
-    let ok = ee_sim::units::uu_ffi::ee_units_uu_find_placement(
-        [found.x, found.y, found.z],
-        cx as u64,
-        0,
+/// Transformation for the warp or teleport near the requested tile.
+fn find_placement(owner: &crate::sim_world::WorldCell, kl: P, cx: P, x: u32, y: u32) -> Option<GeTransformation> {
+    let size = super::records::try_with_unit_class_in(owner, cx, |c| c.fields.mTileSize).expect("a unit's class");
+    let p = ee_sim::units::uc_produce::FindPlacement {
+        point: [0.; 3],
+        unit: cx as u64,
+        class: 0,
         x,
         y,
         size,
-        klass(kl).mPlacementRange as i32,
-        1,
-        1,
-        0,
-        0,
-        &mut t.m,
-        0,
-    );
-    (ok != 0).then_some(t)
+        rings: klass(kl).mPlacementRange as i32,
+        flags: [true, true, false, false],
+        target: 0,
+    };
+    let mut t = GeTransformation::IDENTITY;
+    ee_sim::units::uu_ffi::find_placement_of_in(owner, &p, &mut t.m).then_some(t)
 }
 
 /// The run's host (calamity_io.rs `CalHost`, a Rust object the run's ffi context points at).
@@ -543,7 +538,12 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
         top: top as f32,
     };
     let v = host_scratch(host);
-    ee_sim::units::uu_ffi::units_in_rectangle(run.recording, area.left, area.top, area.right, area.bottom, v);
+    ee_sim::units::uu_ffi::units_in_rectangle(
+        run.owner,
+        run.recording,
+        [area.left, area.top, area.right, area.bottom],
+        v,
+    );
     let units = v.clone();
     for &u in &units {
         let cx = complex(u as P);
@@ -696,7 +696,7 @@ fn ground_at(x: f32, y: f32) -> (f32, bool) {
 
 /// EECCTimeWarp::Return 0xb3fc9: the target back near its old tile (at its old height above ground if it flies, a
 /// ship on the water, facing as before) with the arrival effects; killed if no place is found.
-fn warp_return(kl: P, c: P) {
+fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     let target_unit = target(c);
     if target_unit == 0 {
         return;
@@ -704,7 +704,7 @@ fn warp_return(kl: P, c: P) {
     let cx = complex(target_unit);
     crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
     let tile = super::records::cal_tile(c);
-    let Some(mut t) = find_placement(kl, cx, tile[0], tile[1]) else {
+    let Some(mut t) = find_placement(owner, kl, cx, tile[0], tile[1]) else {
         crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
         return;
     };
@@ -756,9 +756,9 @@ fn warp_depart(c: P) {
 
 /// The teleported caster placed at the tile (EECCTeleport::Teleport's two tries): its group told, the arrival
 /// effect, its hit points scaled by the damage share (at least 1), enabled; false if no place is found.
-fn teleport_to(kl: P, caster_unit: P, x: i32, y: i32) -> bool {
+fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i32, y: i32) -> bool {
     let cx = complex(caster_unit);
-    let Some(t) = find_placement(kl, cx, x as u32, y as u32) else { return false };
+    let Some(t) = find_placement(owner, kl, cx, x as u32, y as u32) else { return false };
     set_transformation(cx, &t);
     let group = crate::gamecpp::records::cx(cx).mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw) as P;
     if group != 0 {
@@ -774,7 +774,7 @@ fn teleport_to(kl: P, caster_unit: P, x: i32, y: i32) -> bool {
 
 /// EECCTeleport::Teleport 0xb3665: the live caster near the target, else near where it left, else killed; the
 /// arrival sound.
-fn teleport(kl: P, c: P) {
+fn teleport(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     let caster_unit = caster(c);
     if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
         return;
@@ -787,8 +787,8 @@ fn teleport(kl: P, c: P) {
     // SAFETY: the unit's U2DPoint<float> member
     let left =
         *super::records::at_head_mut::<[f32; 2]>(crate::gamecpp::gameops_direct::cx_u0_dc(cx, &[], &[]) as usize, 0);
-    if !teleport_to(kl, caster_unit, floor(at.x) as i32, floor(at.y) as i32)
-        && !teleport_to(kl, caster_unit, floor(left[0]) as i32, floor(left[1]) as i32)
+    if !teleport_to(owner, kl, caster_unit, floor(at.x) as i32, floor(at.y) as i32)
+        && !teleport_to(owner, kl, caster_unit, floor(left[0]) as i32, floor(left[1]) as i32)
     {
         crate::gamecpp::gameops_direct::un_kill(cx, &[1, 0, 0], &[]);
     }
@@ -1479,7 +1479,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::WarpReturn => {
             capture(cap::CAL_W_WARP_RETURN, 0, 0, 0.0, 0.0);
-            warp_return(kl, c);
+            warp_return(r.owner, kl, c);
         }
         C::WarpBlink => {
             let cx = complex(target(c));
@@ -1500,7 +1500,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::Teleport => {
             capture(cap::CAL_W_TELEPORT, 0, 0, 0.0, 0.0);
-            teleport(kl, c);
+            teleport(r.owner, kl, c);
         }
         C::LogicBombMark => {
             capture(cap::CAL_W_LOGIC_BOMB_MARK, 0, 0, 0.0, 0.0);

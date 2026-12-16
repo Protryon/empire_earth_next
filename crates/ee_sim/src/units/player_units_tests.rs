@@ -78,7 +78,7 @@ impl UnitChanges for World {
     fn register_wonder(&mut self, unit: u64) {
         self.log.push(format!("register_wonder {unit}"));
     }
-    fn clear_footprint(&mut self, unit: u64) {
+    fn clear_footprint(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("clear_footprint {unit}"));
     }
     fn wonder(&mut self, unit: u64, add: bool) {
@@ -432,7 +432,9 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.unit_completed(1));
+    r.run(&mut w, |p| {
+        p.unit_completed(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), 1)
+    });
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
