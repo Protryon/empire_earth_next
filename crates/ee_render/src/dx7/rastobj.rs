@@ -380,7 +380,7 @@ impl EeDx7Rasterizer {
             scene_polys_per_second: g.scene_polys_per_second,
             texture_changes_per_frame: g.total_texture_changes_per_frame,
         };
-        let time = if stats.frame_counter.wrapping_add(1) == 12 { ee_base::time::ee_time_get() as u32 } else { 0 };
+        let time = if stats.frame_counter.wrapping_add(1) == 12 { ee_base::time::current_time() } else { 0 };
         raster::update_frame_stats(&mut stats, time);
         g.counters = [
             stats.frame_counter as u32,
