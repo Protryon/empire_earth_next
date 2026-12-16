@@ -125,7 +125,7 @@ fn destroy_complex(
             None => return,
             Some(Detached::Effects(items)) => {
                 #[cfg(not(test))]
-                items.release();
+                items.release(lifecycle.owner);
                 #[cfg(test)]
                 assert!(items.items.is_empty(), "a fixture with live effects needs an effect manager");
             }

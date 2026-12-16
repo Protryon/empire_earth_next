@@ -892,7 +892,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             return;
         }
         // Destructors can inspect the complete list. Re-resolve the unit after the final release.
-        links.release();
+        links.release(self.world_owner());
         UnitStep::for_owner(self.world_owner(), unit, |step| {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
@@ -1126,13 +1126,18 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn install_area_effect(&mut self, unit: u64, template: super::cu_body::AreaTemplate) {
         let records = template.records;
         let effect = records
-            .create(self.world_owner(),template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize), template.variant)
+            .create(
+                self.world_owner(),
+                template.index,
+                crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                template.variant,
+            )
             .expect("live area effect");
         records.effects.retain(effect.raw());
         UnitStep::for_owner(self.world_owner(), unit, |step| {
             UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
         });
-        records.release(effect);
+        records.release(self.world_owner(), effect);
     }
     fn unit_model_parts(&mut self, _unit: u64, other: u64) -> usize {
         let model = unit_model_state(crate::units::cu_body::CuHost::world_owner(self), other);

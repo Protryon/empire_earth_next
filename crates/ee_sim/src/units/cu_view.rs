@@ -326,7 +326,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
             }
         }
         let (links, kept) = Strongest.live_in(self.world_owner(), unit);
-        links.replace_affecting(&kept);
+        links.replace_affecting(self.world_owner(), &kept);
         crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| {
             step.change(Change::Field(Field::ReplaceAffecting(kept)))
         });

@@ -204,7 +204,7 @@ impl Repair<'_> {
                 (u.complex.mNumAreaEffects, expired)
             });
         if let Some(links) = expired {
-            links.release();
+            links.release(self.owner);
             self.edit(UnitEdit::ClearReleasedEffects);
         } else {
             crate::units::cu_world::make_area_effects(&mut Game::for_owner(self.owner), self.unit);

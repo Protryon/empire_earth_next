@@ -1215,7 +1215,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
             .expect("live area effect");
         crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
-        r.areas.release(area_effect);
+        r.areas.release(r.owner, area_effect);
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
