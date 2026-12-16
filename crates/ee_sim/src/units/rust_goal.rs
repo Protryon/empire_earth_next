@@ -737,21 +737,12 @@ impl PatrolHost for OpHost<'_> {
         #[cfg(not(test))]
         pg::game_dereference(self.owner, group);
     }
-    fn advance(&mut self, goal: u64, unit: u64) -> Option<(crate::units::patrol::Patrol, u64)> {
-        read_unit_for(self.owner, unit, |world, u| crate::units::patrol::advance_in(world, goal, u))
-    }
     fn details(
         &mut self,
         goal: u64,
         info: super::patrol::RouteInfo,
     ) -> (super::patrol::Patrol, super::patrol::RouteDetails) {
         goal_obj::read_goal(self.owner, goal, |record| info.read(record))
-    }
-    fn nearest_for(&mut self, group: u64, unit: u64) -> u64 {
-        read_unit_for(self.owner, unit, |world, u| {
-            let (x, y) = u.tile_xy();
-            world.patrol_groups().get_raw(group).map_or(0, |route| route.closest(world.units(), [x as i32, y as i32]))
-        })
     }
 }
 
