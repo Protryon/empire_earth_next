@@ -338,14 +338,14 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        use crate::scenario::{entry, object_reads, read_compose, unit_views, world_views};
+        use crate::scenario::{object_reads, read_compose, unit_views, world_views};
         if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
             return 0;
         }
         if let Some(value) = unit_views::read(self.scene, op) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene, op, &|index| entry::host_object(self.scene, index)) {
+        if let Some(value) = world_views::read_from(self.scene, op) {
             return value;
         }
         if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {

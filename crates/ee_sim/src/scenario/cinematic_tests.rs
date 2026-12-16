@@ -24,7 +24,8 @@ struct Log {
     cinematic: bool,
     mode: i32,
     players: u32,
-    pending: Vec<bool>,
+    replace_pending: Option<crate::ids::ScenarioElementId>,
+    replace_media: Option<i32>,
     scroll: Option<i32>,
 }
 #[derive(Debug, PartialEq)]
@@ -34,11 +35,11 @@ enum Action {
     Restore(i32, f32),
     Unselect(u32),
     CopySelection(u32),
-    Execute(usize),
+    Execute(crate::ids::ScenarioElementId),
     Stop,
-    Post(usize),
+    Post(u32),
     Move(bool),
-    Unload(usize),
+    Unload(i32),
 }
 use Action::*;
 impl Log {
@@ -92,13 +93,16 @@ impl Cinematic for Log {
         self.log.push(CopySelection(index))
     }
     fn letterbox_in(&mut self) {}
-    fn execute_pending(&mut self, index: usize) {
-        if self.pending[index] {
-            self.log.push(Execute(index))
+    fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId) {
+        self.log.push(Execute(effect));
+        if let Some(new) = self.replace_pending.take() {
+            let list = self.manager().lists.list_mut(ScenarioElementKind::Pending);
+            list[1] = new;
+            list.push(effect);
         }
     }
-    fn post_dialog(&mut self, index: usize) {
-        self.log.push(Post(index))
+    fn post_dialog(&mut self, message: &crate::scenario::elements::EESMDialogMessage) {
+        self.log.push(Post(message.mFields.mUnitID))
     }
     fn message_scroll(&mut self, _index: usize) -> Option<i32> {
         self.scroll
@@ -108,11 +112,11 @@ impl Cinematic for Log {
     }
 }
 impl Media for Log {
-    fn media_count(&mut self) -> usize {
-        self.manager().data.mUnitClassMedia.items.len()
-    }
-    fn media_unload(&mut self, index: usize) {
-        self.log.push(Unload(index))
+    fn media_unload(&mut self, entry: crate::scenario::manager::EeScenarioUnitClassMedia) {
+        self.log.push(Unload(entry.mUnitClass));
+        if let Some(next) = self.replace_media.take() {
+            self.manager().data.mUnitClassMedia.items[1].mUnitClass = next;
+        }
     }
 }
 impl ManagerState for Log {
@@ -194,6 +198,7 @@ fn a_shown_message_moves_the_camera_only_with_a_unit_and_a_scroll_speed() {
     let mut l = Log::default();
 
     l.manager().messages.resize(2);
+    l.manager().messages.items[1].mFields.mUnitID = 1;
     l.scroll = Some(0);
     show_message(&mut l, 1, true);
     assert_eq!(l.log, [Stop, Post(1), Move(true)]);
@@ -202,6 +207,7 @@ fn a_shown_message_moves_the_camera_only_with_a_unit_and_a_scroll_speed() {
     for scroll in [None, Some(-1)] {
         l.log.clear();
         l.manager().messages.resize(2);
+        l.manager().messages.items[1].mFields.mUnitID = 1;
         l.scroll = scroll;
         show_message(&mut l, 1, true);
         assert_eq!(l.log, [Stop, Post(1)]);
@@ -231,17 +237,16 @@ fn a_human_plays_unless_observing() {
 fn the_pending_effects_replay_and_the_media_unload() {
     let mut l = Log::default();
     l.manager().fields.mB234 = true;
-    l.pending = vec![false, true];
-    for _ in 0..2 {
-        let id = l.fixture.store.new_element(ScenarioElementKind::Pending);
-        l.manager().lists.list_mut(ScenarioElementKind::Pending).push(id);
-    }
+    let [first, second, next] = std::array::from_fn(|_| l.fixture.store.new_element(ScenarioElementKind::Pending));
+    l.manager().lists.list_mut(ScenarioElementKind::Pending).extend([first, second]);
+    l.replace_pending = Some(next);
     apply_pending(&mut l);
-    assert_eq!(l.log, [Execute(1)]);
+    assert_eq!(l.log, [Execute(first), Execute(next)]);
     let fields = l.manager().fields;
     assert_eq!((fields.mTriggerTimer, fields.mB234), (TRIGGER_INTERVAL, false));
     l.log.clear();
     l.manager().data.mUnitClassMedia.items.resize(2, Default::default());
+    l.replace_media = Some(1);
     unload_media(&mut l, false);
     assert_eq!(l.log, [Unload(0), Unload(1)]);
     unload_media(&mut l, true);

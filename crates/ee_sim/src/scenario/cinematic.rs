@@ -27,14 +27,13 @@ pub trait Cinematic: ManagerState {
     fn unselect(&mut self, index: u32);
     fn copy_selection(&mut self, index: u32);
     fn letterbox_in(&mut self);
-    fn execute_pending(&mut self, index: usize);
-    fn post_dialog(&mut self, index: usize);
+    fn execute_pending(&mut self, effect: crate::ids::ScenarioElementId);
+    fn post_dialog(&mut self, message: &super::elements::EESMDialogMessage);
     fn message_scroll(&mut self, index: usize) -> Option<i32>;
     fn move_dialog(&mut self, index: usize, facing: bool);
 }
 pub trait Media: ManagerState {
-    fn media_count(&mut self) -> usize;
-    fn media_unload(&mut self, index: usize);
+    fn media_unload(&mut self, entry: super::manager::EeScenarioUnitClassMedia);
 }
 const CINEMATIC_DELAY: i32 = 3000;
 
@@ -127,21 +126,37 @@ pub fn start_cinematic<H: Cinematic>(h: &mut H) {
 /// `EEScenarioManager::ApplyPendingEffects`: every pending effect of a loaded game run again, the triggers evaluated
 /// on the next tick, new pending effects recorded from now on.
 pub fn apply_pending<H: Cinematic>(h: &mut H) {
-    let count = h.edit_manager(|m| {
+    use super::lists::ScenarioElementKind::Pending;
+    // Freeze the bound with the timer edit. An executed effect can replace
+    // subsequent slots, so only detach the next live ID before dispatch.
+    let (count, first) = h.edit_manager(|m| {
         m.fields.mTriggerTimer = TRIGGER_INTERVAL;
-        m.lists.list(super::lists::ScenarioElementKind::Pending).len()
+        let list = m.lists.list(Pending);
+        (list.len(), list.first().copied())
     });
-    for i in 0..count {
-        h.execute_pending(i);
+    if let Some(first) = first {
+        h.execute_pending(first);
+        for index in 1..count {
+            if let Some(effect) = h.edit_manager(|m| m.lists.list(Pending).get(index).copied()) {
+                h.execute_pending(effect);
+            }
+        }
     }
     h.edit_manager(|m| m.fields.mB234 = false);
 }
 
 /// Prepare also clears the list. Destruction only unloads its resources.
 pub fn unload_media<H: Media>(h: &mut H, prepare: bool) {
-    let count = h.media_count();
-    for i in 0..count {
-        h.media_unload(i);
+    let (count, first) = h.edit_manager(|m| {
+        let entries = &m.data.mUnitClassMedia.items;
+        (entries.len(), entries.first().copied())
+    });
+    if let Some(first) = first {
+        h.media_unload(first);
+        for i in 1..count {
+            let entry = h.edit_manager(|m| m.data.mUnitClassMedia.items[i]);
+            h.media_unload(entry);
+        }
     }
     if prepare {
         h.edit_manager(|m| m.data.mUnitClassMedia.items.clear());
@@ -152,7 +167,10 @@ pub(super) fn show_message<H: Cinematic>(h: &mut H, index: usize, voiced: bool) 
     if voiced {
         h.stop_sounds()
     }
-    h.post_dialog(index);
+    // Stopping an existing voice can change the queue. The UI gets a copy
+    // of the message now at this position, never a borrowed queue entry.
+    let copy = h.edit_manager(|m| m.messages.items[index].clone_of());
+    h.post_dialog(&copy);
     if let Some(speed) = h.message_scroll(index).filter(|s| *s >= 0) {
         h.move_dialog(index, speed == 0)
     }
