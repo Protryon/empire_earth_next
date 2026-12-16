@@ -98,6 +98,7 @@ pub struct World {
     /// The pending model request and per-player answers belong to this match.
     pub(crate) llm: crate::ai::llm::Client,
     pub(crate) ai_inbox: crate::ai::chat::Inbox,
+    pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
@@ -235,6 +236,7 @@ impl World {
             ai_session,
             llm: Default::default(),
             ai_inbox: Default::default(),
+            reflexes: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
