@@ -291,7 +291,7 @@ pub(crate) fn has_power(unit: u64, id: i32) -> bool {
 /// restoring the class default, but the tile is resolved after the chain.
 fn restore_cloak(unit: u64) {
     if has_power(unit, POWER_CAMOUFLAGE)
-        && crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+        && with_unit_and_class(unit, |world, unit, class| {
             let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
             let index = power.mUnitSet as u32 as usize;
             let cx = &unit.complex;
@@ -305,7 +305,7 @@ fn restore_cloak(unit: u64) {
     {
         return;
     }
-    let (visible, cloakable) = crate::units::rec::with_unit_and_class(unit, |world, unit, class| {
+    let (visible, cloakable) = with_unit_and_class(unit, |world, unit, class| {
         (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
     })
     .unwrap_or_default();
