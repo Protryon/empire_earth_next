@@ -1,11 +1,6 @@
-//! The unit path goals' machine hooks (R5b.1 step 4): `EEAIAStarPathfindingGoal` and `EEAIAStarBoundedPathGoal`'s
-//! `AcceptTile`, `GetCost` (with `GetDefaultCost`), `IsGoalNode` and `SearchDone`, line by line (the two goals are
-//! twins; the bounded one also keeps to its search window). They ask the world only through `PathView` (in C,
-//! `ffi::EeAStarViewCallbacks` over the goal's `EEAIAStarView`), in the C++'s order; a goal's modifier stays a C++
-//! object asked through the view (`can_enter`, `modifier_cost`), whose slots run `modifiers`.
-//!
-//! The goal's state comes in as `EeAStarPathGoal` (the C++ copies it in for every hook and the flags back out);
-//! nothing is cached across hooks, since the bounded goal's modifier may move the goal tile between them.
+//! Unit path goals test tiles and compute costs through `PathView`. Bounded
+//! searches also check the search window. Each hook reads the current goal
+//! because its modifier can move the destination between calls.
 
 use crate::astar::modifiers::{contains, tile_in_direction, ModView, Skip, Unit};
 use crate::astar::storage::AStarRect;
