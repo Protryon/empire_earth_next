@@ -865,28 +865,7 @@ pub mod game {
         }
     }
 
-    pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
-        use crate::units::{uc_body::game::Game, ucs_impact};
-        let h = &mut Game::for_owner(owner);
-        let k = h.map_records(|world| class_kinds(world, class));
-        if k & EE_CLASS_KIND_TORPEDO != 0 {
-            !water && ucs_impact::torpedo_ground(h, class, unit)
-        } else if k & EE_CLASS_KIND_MISSILE != 0 {
-            if water {
-                ucs_impact::missile_water(h, class, unit)
-            } else {
-                ucs_impact::missile_ground(h, class, unit)
-            }
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            if water {
-                ucs_impact::projectile_water(h, class, unit)
-            } else {
-                ucs_impact::projectile_ground(h, class, unit)
-            }
-        } else {
-            false
-        }
-    }
+    pub use crate::units::ucs_impact::check_impact;
 }
 
 #[cfg(test)]
