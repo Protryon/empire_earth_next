@@ -11,7 +11,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use crate::cp::{Change, Selection};
+use crate::cp::Selection;
 
 use super::fields::EeCpFields;
 use super::file::SaveFile;
@@ -26,7 +26,9 @@ use crate::units::player_native::PlayerMutation;
 use crate::units::player_save::SaveCtx as Stream;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
+use super::placement::{EeCpPlacement, EeCpPlacementObj};
 use super::player_world as pw;
+use std::sync::Arc;
 
 fn is_node_epoch(world: &crate::World, node: u64) -> bool {
     crate::ids::TechNodeId::from_raw(node)
@@ -142,16 +144,18 @@ impl<'a> Cp<'a> {
     fn place_scope_in<'o>(&self, owner: &'o dyn crate::world::game_hooks::GameWorld, method: u32) -> Scope<'o> {
         Scope::open_in(&self.ctx, owner, method, false)
     }
-    fn placement(&self) -> Option<std::sync::Arc<super::placement::EeCpPlacementObj>> {
-        self.select(super::Owner::Player(self.me()), |_, p| {
-            p.computer().expect("computer player").objects.placement.clone()
-        })
-        .flatten()
-    }
 }
 
 pub fn ctx_of_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> EeCpPlaceCtx {
     try_context_in(owner, player, |_, _| ()).expect("ee_sim::cp: expected a registered computer player").0
+}
+
+pub(crate) fn search_context_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+) -> (EeCpPlaceCtx, Option<Arc<EeCpPlacementObj>>) {
+    try_context_in(owner, player, |_, p| p.computer().expect("computer player").objects.placement.clone())
+        .expect("registered computer player")
 }
 
 fn try_context_in<R>(
@@ -166,13 +170,12 @@ fn try_context_in<R>(
 }
 
 fn context_in(world: &crate::World, player: &crate::world::Player) -> Option<EeCpPlaceCtx> {
-    let cp = player.computer()?;
+    player.computer()?;
     Some(EeCpPlaceCtx {
         publication: crate::world::view::WorldPublication::from_world(world),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
-        placement: cp.objects.placement.clone(),
         // Capture is queried only after the world borrow ends.
         capture: false,
     })
@@ -548,11 +551,51 @@ impl PlayerMutation for ArrivalNotice {
     }
 }
 
+/// Mutate the current player record and return the exact post-event state
+/// for PLCE. No search or capture can observe a partially edited placement.
+enum PlacementEdit {
+    UnitAdded(u64),
+    Reset,
+    Restore(EeCpPlacement),
+    LoadTown([i32; 2]),
+}
+
+struct EditPlacement(u64, PlacementEdit);
+
+impl PlayerMutation for EditPlacement {
+    type Output = Option<Arc<EeCpPlacementObj>>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self(player, edit) = self;
+        let arrival = match edit {
+            PlacementEdit::UnitAdded(unit) if unit != 0 => LiveUnit(unit.into()).read_in(world, |world, view| {
+                let info = super::place_world::unit_info_in(world, view);
+                let terrain = super::place_world::Terrain::from_world(world).terrain(info.tile);
+                (info, terrain)
+            }),
+            _ => None,
+        };
+        let cp = world.player_by_handle_mut(player)?.computer_mut()?;
+        let placement = cp.objects.placement.as_mut()?;
+        match edit {
+            PlacementEdit::UnitAdded(_) => {
+                if let Some((info, terrain)) = arrival {
+                    Arc::make_mut(placement).unit_added(info, terrain);
+                }
+            }
+            PlacementEdit::Reset => Arc::make_mut(placement).reset(),
+            PlacementEdit::Restore(sites) => Arc::make_mut(placement).restore_sites(sites),
+            PlacementEdit::LoadTown(tile) => Arc::make_mut(placement).town = tile,
+        }
+        Some(placement.clone())
+    }
+}
+
 fn unit_added(cp: &Cp<'_>, unit: u64) {
     let s = cp.place_scope(plce::UNIT_ADDED);
     s.u(unit);
-    pg::unit_added_in(cp.owner, &cp.ctx, unit);
-    s.state(cp.placement().as_deref());
+    let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::UnitAdded(unit)));
+    s.state(state.as_deref());
 }
 
 pub fn unit_placed_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
@@ -1324,8 +1367,8 @@ pub fn clear_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     cp.edit_fields(|f| f.mIsStarted = false);
     {
         let s = cp.place_scope(plce::RESET);
-        pg::placement_reset_in(owner, &cp.ctx);
-        s.state(cp.placement().as_deref());
+        let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::Reset));
+        s.state(state.as_deref());
     }
     cp.edit_fields(|f| f.lists_mut().zones.clear());
 }
@@ -1366,8 +1409,16 @@ pub fn repair_managers_in(
 
 fn placement_restore(cp: &Cp<'_>) -> i32 {
     let s = cp.place_scope(plce::RESTORE);
-    let r = pg::placement_restore_in(cp.owner, &cp.ctx) as i32;
-    s.i(r as i64).state(cp.placement().as_deref());
+    let present = cp
+        .select(super::Owner::Player(cp.me()), |_, p| p.computer().is_some_and(|cp| cp.objects.placement.is_some()))
+        .unwrap_or_default();
+    if !present {
+        s.i(0);
+        return 0;
+    }
+    let (r, sites) = pg::restored_sites(cp.owner, &cp.ctx);
+    let state = cp.notify(EditPlacement(cp.me(), PlacementEdit::Restore(sites)));
+    s.i(r as i64).state(state.as_deref());
     r
 }
 
@@ -1468,34 +1519,22 @@ fn restore_managers(cp: &Cp<'_>, (major, minor): (u32, u32), result: i32) -> i32
 /// `EECPPlacement::Load` and `Save`: the town centre tile (U2DPoint's own: x, then y while the result is 0; 4 when
 /// the file is closed), in its PLCE scope (TEST ONLY: a load records the result and the state after, a save the state
 /// before and the result).
-fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
-    let cp = &c.cp;
-    let placement = cp.ctx.placement.clone();
-    let s = cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
+fn placement_file(c: &mut SaveCtx<'_>, file: &mut SaveFile, load: bool) -> i32 {
+    let s = c.cp.place_scope_in(c.owner, if load { plce::LOAD } else { plce::SAVE });
     if !load {
-        s.state(placement.as_deref());
+        s.state(c.placement.as_deref());
     }
     let mut result = 4;
     if ee_base::fs::FileHandle::from_raw(c.file as usize).is_open() {
-        let mut file = Stream(c.file as usize);
-        let mut sf = super::file::SaveFile::new(&mut file);
-        for k in 0..2 {
-            let cur = cp.ctx.town_tile().map_or(0, |t| t[k]);
-            if load {
-                let (r, v) = sf.read_long(cur);
-                result = r;
-                cp.ctx.town_access(Some((k, v)));
-            } else {
-                result = sf.write_long(cur);
-            }
-            if result != 0 {
-                break;
-            }
+        let mut tile = save::Sections::town_tile(c);
+        result = save::town_section(file, &mut tile, load);
+        if load {
+            save::Sections::set_town_tile(c, tile);
         }
     }
     s.i(i64::from(result));
     if load {
-        s.state(placement.as_deref());
+        s.state(c.placement.as_deref());
     }
     s.close_in(c.owner);
     result
@@ -1505,23 +1544,25 @@ fn placement_file(c: &SaveCtx<'_>, load: bool) -> i32 {
 struct SaveCtx<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     cp: Cp<'a>,
+    placement: Option<Arc<EeCpPlacementObj>>,
     file: u64,
     major: u32,
     minor: u32,
 }
 
 impl save::Sections for SaveCtx<'_> {
-    fn load_placement(&mut self, _: &mut SaveFile) -> i32 {
-        placement_file(self, true)
+    fn load_placement(&mut self, file: &mut SaveFile) -> i32 {
+        placement_file(self, file, true)
     }
-    fn save_placement(&mut self, _: &mut SaveFile) -> i32 {
-        placement_file(self, false)
+    fn save_placement(&mut self, file: &mut SaveFile) -> i32 {
+        placement_file(self, file, false)
     }
     fn town_tile(&self) -> [i32; 2] {
-        self.cp.ctx.town_tile().unwrap_or_default()
+        self.placement.as_ref().map_or([0; 2], |p| p.town)
     }
     fn set_town_tile(&mut self, tile: [i32; 2]) {
-        self.cp.ctx.set_town_tile(tile);
+        self.placement = None;
+        self.placement = self.cp.notify(EditPlacement(self.cp.me(), PlacementEdit::LoadTown(tile)));
     }
     fn load_center(&mut self, file: &mut SaveFile) -> i32 {
         pg::center_load_in(self.owner, &self.cp.ctx, file, (self.major, self.minor))
@@ -1531,9 +1572,15 @@ impl save::Sections for SaveCtx<'_> {
     }
 }
 
-fn file_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> (u32, EeCpFields) {
+fn file_snapshot(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+) -> (u32, EeCpFields, Option<Arc<EeCpPlacementObj>>) {
     super::Owner::Player(player)
-        .read_for(owner, |world, p| (clock(world), p.computer().expect("computer player").fields.clone()))
+        .read_for(owner, |world, p| {
+            let cp = p.computer().expect("computer player");
+            (clock(world), cp.fields.clone(), cp.objects.placement.clone())
+        })
         .expect("registered player")
 }
 
@@ -1556,9 +1603,9 @@ pub fn ee_cp_pl_save(
             source: crate::save_versions::LoadSource::SavedGame,
         },
     );
-    let (now, snapshot) = file_snapshot(owner, player);
+    let (now, snapshot, placement) = file_snapshot(owner, player);
     let mut stream = Stream(file as usize);
-    let mut c = SaveCtx { owner, cp, file, major, minor };
+    let mut c = SaveCtx { owner, cp, placement, file, major, minor };
     let mut sf = SaveFile::new(&mut stream);
     save::save(&mut c, &mut sf, &snapshot, major, minor, now, r)
 }
@@ -1574,15 +1621,15 @@ pub fn ee_cp_pl_load(
     let r = crate::units::player_save::player_load(owner, player, archive);
     let crate::units::player_save::SaveFile { major, minor, file, .. } = archive;
     let mut stream = Stream(file);
-    let mut c = SaveCtx { owner, cp, file: file as u64, major, minor };
     let mut loaded = EeCpLoaded::default();
     let mut sf = SaveFile::new(&mut stream);
     // File operations call the live placement and centre handlers. Never borrow
     // the world across them, and retain their changes even on a partial load.
-    let (_, mut snapshot) = file_snapshot(owner, player);
+    let (_, mut snapshot, placement) = file_snapshot(owner, player);
+    let mut c = SaveCtx { owner, cp, placement, file: file as u64, major, minor };
     let r = save::load(&mut c, &mut sf, &mut snapshot, major, minor, r, &mut loaded);
     let change = save::LoadedPlayer { player, snapshot, loaded, live: save::has_live_state(major, minor) };
-    let pending = owner.update(|world| change.apply_in(world));
+    let pending = c.cp.notify(change);
     pending.enqueue();
     r
 }
