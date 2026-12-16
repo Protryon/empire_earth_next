@@ -172,7 +172,7 @@ fn place_at(token: EffectScope<'_>, e: EffectPtr, at: Ge3DPoint) {
             flag1: f.mFlag1,
         };
         let ground = obj::ee_gfx_particle_ground();
-        crate::gfx::ffi_effect::ee_gfx_effect_ambient_new(rec(e), at, &n, &ground);
+        crate::gfx::ffi_effect::ee_gfx_effect_ambient_new(&token.session.effect_random, rec(e), at, &n, &ground);
         return;
     }
     // SAFETY: a live effect

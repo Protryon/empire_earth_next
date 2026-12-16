@@ -515,3 +515,22 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     assert_eq!(outputs[1], Output::DestroyEffect(EffectHandle(1)));
     assert!(first.update(World::take_outputs).is_none());
 }
+
+#[test]
+fn effects_and_volcanoes_advance_only_their_own_session() {
+    let first = WorldStore::default();
+    let second = WorldStore::default();
+    let a = first.shared();
+    let b = second.shared();
+    let physics = a.random.seed();
+    let mut reference = ee_base::random::URandom::new(1);
+    let initial = reference.generate();
+    assert_eq!(a.effect_random.random(), initial);
+    assert_eq!(a.effect_random.jitter().generate(), initial);
+    assert_eq!(b.effect_random.random_seed(), 1);
+    assert_eq!(b.effect_random.jitter().seed, 1);
+    first.update(World::clear);
+    assert_eq!(first.shared().effect_random.random(), reference.generate());
+    assert_eq!(b.effect_random.random(), initial);
+    assert_eq!(a.random.seed(), physics);
+}

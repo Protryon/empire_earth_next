@@ -211,12 +211,13 @@ impl ParticleGround for Ground<'_> {
 
 /// `EEE2DBattlefieldAmbient`'s constructor at a point (its draws and the terrain's corners).
 pub fn ee_gfx_effect_ambient_new(
+    rng: &effect_state::EffectRandom,
     r: &mut EeGfxEffectRecord,
     at: Ge3DPoint,
     n: &EeGfxAmbientNew,
     ground: &EeGfxParticleGround,
 ) {
-    effect_state::ambient_new(r, at, n, &mut Ground(ground));
+    effect_state::ambient_new(rng, r, at, n, &mut Ground(ground));
 }
 
 /// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.

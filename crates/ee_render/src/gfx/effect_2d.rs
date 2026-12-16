@@ -99,6 +99,12 @@ fn no_normal(_context: *mut c_void, _x: f32, _y: f32, _normal: *mut Ge3DPoint) {
 
 /// The world as the 2D effects ask it.
 pub trait Effect2DHost {
+    #[cfg(not(test))]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
+    #[cfg(test)]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        panic!("test host has no effect sequence")
+    }
     fn base_queue(&mut self) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
@@ -248,6 +254,9 @@ impl EeGfxEffect2DHost<'_> {
 }
 
 impl Effect2DHost for &EeGfxEffect2DHost<'_> {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        self.unit.token.session.effect_random.clone()
+    }
     fn base_queue(&mut self) -> i32 {
         crate::gfx::effect_obj::ee_gfx_effect_base_queue(self.unit.token, self.call.effect, !self.is_confirm)
     }

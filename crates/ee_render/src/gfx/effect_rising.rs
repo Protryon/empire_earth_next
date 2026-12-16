@@ -245,6 +245,12 @@ pub struct EeGfxEffect3DHost<'a> {
 
 /// The world as the effects ask it.
 pub trait Effect3DHost {
+    #[cfg(not(test))]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom>;
+    #[cfg(test)]
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        panic!("test host has no effect sequence")
+    }
     fn unit_position(&mut self) -> Ge3DPoint;
     fn model_height(&mut self) -> f32;
     fn move_to(&mut self, at: Ge3DPoint);
@@ -478,6 +484,9 @@ impl EeGfxEffect3DHost<'_> {
 }
 
 impl Effect3DHost for &EeGfxEffect3DHost<'_> {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        self.unit.token.session.effect_random.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         self.ask().unit_position()
     }

@@ -1996,6 +1996,9 @@ struct DrawQueuedHost<'a> {
 }
 
 impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        unreachable!("snapshot drawing cannot advance simulation effects")
+    }
     fn base_queue(&mut self) -> i32 {
         debug_assert!(false, "DrawPass2..6 invoked 2D base_queue");
         0
@@ -2080,6 +2083,9 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
 }
 
 impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
+    fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
+        unreachable!("snapshot drawing cannot advance simulation effects")
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         debug_assert!(false, "DrawPass2..6 invoked 3D unit_position");
         Ge3DPoint::default()

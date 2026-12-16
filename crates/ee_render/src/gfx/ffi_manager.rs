@@ -685,7 +685,8 @@ fn capture_states(token: EffectScope<'_>, m: *mut EeGfxEffectManager) {
     let bytes = memory_bytes(&file);
     (w.memory_file_free)(file.context);
     let hash = fnv(FNV_START, &bytes);
-    let words = [crate::gfx::effect_state::random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
+    let words =
+        [token.session.effect_random.random_seed(), count, bytes.len() as u32, hash as u32, (hash >> 32) as u32];
     recording.commit(EFST, &capture_payload(&words, &[]));
 }
 

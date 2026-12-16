@@ -6,7 +6,55 @@
 use super::game_hooks::GameWorld;
 use super::outputs::Output;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
-use std::sync::{Arc, OnceLock};
+use ee_base::random::URandom;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+
+/// The effect and volcano sequences start independently at one and span
+/// match resets in this session. Neither draws from the physics generator.
+/// Only the main effect sequence contributes to EFST capture.
+#[derive(Debug)]
+pub struct EffectRandom {
+    stream: Mutex<URandom>,
+    jitter: Mutex<URandom>,
+}
+
+impl Default for EffectRandom {
+    fn default() -> Self {
+        Self { stream: Mutex::new(URandom::new(1)), jitter: Mutex::new(URandom::new(1)) }
+    }
+}
+
+impl EffectRandom {
+    fn stream(&self) -> MutexGuard<'_, URandom> {
+        self.stream.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn random(&self) -> f32 {
+        self.stream().generate()
+    }
+
+    pub fn random_float(&self, min: f32, max: f32) -> f32 {
+        self.stream().generate_range(min, max)
+    }
+
+    /// Effects round to the nearest integer, unlike the gameplay integer generator.
+    pub fn random_long(&self, min: i32, max: i32) -> i32 {
+        ee_base::math::um::lrintf(self.random() * max.wrapping_sub(min) as f32 + min as f32).min(max)
+    }
+
+    pub fn random_seed(&self) -> u32 {
+        self.stream().seed
+    }
+
+    pub fn set_random_seed(&self, seed: u32) {
+        self.stream().seed = seed;
+    }
+
+    /// A volcano updates a whole mesh from one uninterrupted sequence.
+    pub fn jitter(&self) -> MutexGuard<'_, URandom> {
+        self.jitter.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 /// An effect's handle (`EEEffectHandle`: the effect record's u32; 0 is none, `kNoEffectHandle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
