@@ -5,7 +5,6 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::math::types::Ge3DPoint;
@@ -79,7 +78,7 @@ pub(super) fn unit_opacity(
 }
 
 /// The units' pass of the effects: queue 3 (`DrawPass5`), batched per texture.
-fn ru_units_effects(_: *mut c_void) {
+fn ru_units_effects() {
     // Flush any R3.7 unit/object bars recorded right before effects pass 5.
     #[cfg(not(test))]
     crate::rts::frame::flush_world2d();
@@ -93,7 +92,6 @@ pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets,
     // SAFETY: the address of gU4E9330 (a float)
     let grid_phase = super::globals::get!(gU4E9330);
     let scene = EeGfxUnitsScene {
-        context: std::ptr::null_mut(),
         viewport: &camera.frame,
         orthographic: super::orthographic(),
         cinematic: super::ro_views::snapshot().in_cinematic,
@@ -119,7 +117,7 @@ pub fn ee_gamecpp_ru_draw(camera: &ee_sim::world::camera_targets::CameraTargets,
         ghosts: &[],
         debug_unit: 0,
         debug_text: &[],
-        draw_effects: ru_units_effects,
+        draw_effects: &ru_units_effects,
         models: super::ro_models::scene_models,
     };
     super::gfxops_direct::draw_unit_lists(raster(), &frame, scene, labels);

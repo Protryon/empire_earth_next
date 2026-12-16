@@ -152,7 +152,7 @@ fn wa_water_frame(mesh: &TerrainRender) {
 // ---- EEROGroundShadows
 
 /// The snapshot mesh's water information at a tile (-1 off the map).
-fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
+fn gs_tile_water(x: u32, y: u32) -> i32 {
     let terrain = snapshot().terrain();
     if !terrain.is_valid_tile(x, y) {
         return -1;
@@ -160,7 +160,7 @@ fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     terrain.tile(x, y).water_info as i32
 }
 
-fn gs_effects(_: *mut c_void) {
+fn gs_effects() {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
     super::ro_models::scene_shadows(false);
     super::effect_queues_draw(2);
@@ -216,13 +216,12 @@ pub fn ee_gamecpp_gs_render_scene() {
         }
     }
     let scene = EeGfxShadowScene {
-        context: std::ptr::null_mut(),
         shadows: &shadows,
         units: &units,
         draw_shadows: draw,
         space_map: snapshot().space_map,
-        tile_water: gs_tile_water,
-        draw_effects: gs_effects,
+        tile_water: &gs_tile_water,
+        draw_effects: &gs_effects,
     };
     super::ro_models::scene_shadows(true);
     ee_gfx_ground_shadows_render(raster(), &scene);
@@ -581,12 +580,12 @@ pub(crate) fn area_effect_texture() -> ee_render::gfx::raster::EeGfxTexture {
 #[cfg(not(test))]
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
-fn te_draw(_: *mut c_void) {
+fn te_draw() {
     #[cfg(not(test))]
     crate::rts::frame::run_pass(ee_render::renderer::Pass::Terrain);
 }
 
-fn te_effects(_: *mut c_void) {
+fn te_effects() {
     // SAFETY: the graphics thread's frame
     super::effect_queues_draw(4);
 }
@@ -594,7 +593,7 @@ fn te_effects(_: *mut c_void) {
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground
 /// effects (ee_gfx ro_terrain.rs), from the frame's snapshot; the sky is the wgpu sky pass's.
 pub fn ee_gamecpp_te_render_scene(_ro: *mut c_void) {
-    let scene = EeGfxTerrainScene { context: std::ptr::null_mut(), draw_terrain: te_draw, draw_effects: te_effects };
+    let scene = EeGfxTerrainScene { draw_terrain: &te_draw, draw_effects: &te_effects };
     // SAFETY: the raster table and the scene live through the call
     ee_gfx_ro_terrain_render(raster(), &scene);
 }

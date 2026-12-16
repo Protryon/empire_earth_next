@@ -7,7 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -69,7 +68,6 @@ pub struct EeGfxUnitShadow {
 
 /// The frame's lists and the host's answers for one `RenderScene`.
 pub struct EeGfxShadowScene<'a> {
-    pub context: *mut c_void,
     pub shadows: &'a [EeGfxShadow],
     pub units: &'a [EeGfxUnitShadow],
     /// `gDrawGroundShadows`
@@ -77,10 +75,10 @@ pub struct EeGfxShadowScene<'a> {
     /// `gRenderSnapshot.mIsSpaceMap`
     pub space_map: bool,
     /// the terrain mesh's water info of a tile, -1 off the mesh (`GetIsValidTile`, `GetWaterInfo`)
-    pub tile_water: fn(context: *mut c_void, x: u32, y: u32) -> i32,
+    pub tile_water: &'a dyn Fn(u32, u32) -> i32,
     /// the effects of render queue 0, batched per texture (`BeginEffectBatches`, `DrawPass2`, `FlushEffectBatches`,
     /// `EndEffectBatches`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
 }
 
 /// The shared quad (0x529098), referenced while it lives.
@@ -140,7 +138,7 @@ pub fn render_scene(
             draw_unit_shadows(l, quad, units, |p| over_space(s, p));
         }
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |l| l.set_alpha_ref(alpha_ref));
 }
 
@@ -206,7 +204,7 @@ fn over_space(s: &EeGfxShadowScene, p: &Ge3DPoint) -> bool {
     if !s.space_map {
         return false;
     }
-    let water = (s.tile_water)(s.context, um::floor_unsigned(p.x), um::floor_unsigned(p.y));
+    let water = (s.tile_water)(um::floor_unsigned(p.x), um::floor_unsigned(p.y));
     water < 0 || water == 0x80
 }
 

@@ -7,7 +7,6 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
 use std::sync::Mutex;
 
 use crate::ge::viewport::GeViewport;
@@ -164,7 +163,6 @@ pub struct EeGfxRenderObject {
 
 /// The frame's lists (indices into `units` and `objects`) and settings.
 pub struct EeGfxUnitsScene<'a> {
-    pub context: *mut c_void,
     /// the main viewport (`gU4E8F08`): read at each use, the passes change its depth range
     pub viewport: &'a ee_sim::world::camera_targets::FrameViewport,
     /// `gOrthographicView`, `gRenderSnapshot.mInCinematic`, `gShowCollisionSpheres`, `gInterpolateFrames`,
@@ -201,7 +199,7 @@ pub struct EeGfxUnitsScene<'a> {
     pub debug_unit: i32,
     pub debug_text: &'a [u8],
     /// the effects of render queue 3, batched per texture (`DrawPass5`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(),
     /// the models' block begins (true) or ends (false): the wgpu renderer records the models drawn in between and
     /// draws them at its end
     pub models: fn(on: bool),
@@ -831,7 +829,7 @@ pub fn render_scene(s: &EeGfxUnitsScene<'_>, mut drawn: impl FnMut(bool, &mut dy
         }
         d.set_culling(CULL_NONE);
     });
-    (s.draw_effects)(s.context);
+    (s.draw_effects)();
     drawn(false, &mut |d| d.set_alpha_ref(alpha_ref));
 }
 
