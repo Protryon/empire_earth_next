@@ -110,6 +110,12 @@ impl<'w> TransportView<'w> {
 }
 
 impl tr::TransportMap for TransportView<'_> {
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
+        let class = crate::units::rec::unit_class_handle_in(self.world, unit);
+        let mut tiles = Vec::new();
+        super::ucn_noted::surrounding_tiles_in(self.world, (class, unit), &mut tiles, 0, false);
+        tiles
+    }
     fn unload_origin(&mut self, unit: u64) -> (Tile, crate::units::uu_line::CombatCapture) {
         let tile = rec::unit_in(self.world, unit).map_or([0; 2], |u| [u.rts.mTileX, u.rts.mTileY]);
         (tile, crate::units::uu_line::CombatCapture::new(&self.world.shared.recording))
@@ -266,11 +272,6 @@ impl TrHost for ClsGame<'_> {
     }
     fn set_location(&mut self, unit: u64, point: Ge3DPoint) {
         crate::units::u12a_small::game::cu_set_location(self.owner, unit, point.x, point.y, point.z, false);
-    }
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile> {
-        // `unit->mUnitClass->GetSurroundingTiles(unit, tiles, 0, false)` (units round 21: was the host's)
-        let class = self.owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-        crate::units::uu_host::surrounding_tiles_of(self.owner, class, unit, 0)
     }
 }
 
@@ -761,9 +762,6 @@ impl CondHost for ClsGame<'_> {
     }
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self, unit)
-    }
-    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields {
-        self.owner.inspect(|w| w.data.animal_fields(animal)).unwrap_or_default()
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)

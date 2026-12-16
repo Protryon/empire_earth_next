@@ -289,9 +289,11 @@ impl MoveHost for Mock {
         self.u(unit).last_attacker = 0;
         self.say("clear_last_attacker".into());
     }
-    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
-        let g = self.g(goal);
-        crate::units::goal_obj::GoalBaseSnapshot { kind: g.kind as u8, b1c: g.b1c, b1d: g.b1d, ..Default::default() }
+    fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
+        if attack != 0 && self.g(attack).kind == MV_GOAL_ATTACK_UNIT {
+            self.sidestep(attack, Sidestep::Reset);
+        }
+        self.route(class, unit, |route| route.start())
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         self.g(goal).location
@@ -375,7 +377,8 @@ impl MoveHost for Mock {
         self.g(goal).path_attempts += 1;
         self.say(format!("request {} {} {revs} {graph} {arg8}", to[0], to[1]));
     }
-    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], keep: bool) {
+    fn flee_goal(&mut self, _unit: u64, to: [f32; 2], previous: u64) {
+        let keep = previous != 0 && self.g(previous).kind == MV_GOAL_EXPLORE;
         self.say(format!("flee {} {} {keep}", to[0], to[1]));
     }
 }
@@ -806,4 +809,34 @@ fn route_keeps_dispatch_domains_separate_from_unit_domains() {
     let route = Route { path: Some(&path), origin: [0.; 3], domains: MV_MOVEMENT_LAND, unit_domains: MV_MOVEMENT_SEA };
     assert_eq!(route.land_step().unwrap().z, 6.);
     assert!(route.start().1.is_none());
+}
+
+#[test]
+fn fleeing_preserves_only_the_original_explore_generation() {
+    use crate::units::goal_obj::GoalMutation;
+    let mut world = crate::World::new();
+    let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    let flee = || FleeGoal { previous: explore.to_raw(), to: [5., 6.] };
+    let (location, keep) = flee().prepare_in(&mut world);
+    assert!(keep);
+    let crate::world::GoalKind::Location(record) = &world.goals().get_raw(location).unwrap().state else {
+        panic!("expected flee location");
+    };
+    assert_eq!(record.location, [5., 6., 0.]);
+    assert!(record.forced_move && !record.group_movement);
+    world.goals_mut().remove(explore).unwrap();
+    let replacement = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    assert_ne!(explore, replacement);
+    assert!(!flee().prepare_in(&mut world).1);
+}
+
+#[test]
+fn starting_a_route_does_not_reset_an_unrelated_goal() {
+    let mut world = crate::World::new();
+    let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
+    let step = crate::units::step::UnitStep::for_tick(&mut world, 0);
+    let (count, first) = step.begin_route(0, explore.to_raw());
+    assert_eq!(count, 0);
+    assert!(first.is_none());
+    assert!(matches!(&world.goals().get(explore).unwrap().state, crate::world::GoalKind::Empty));
 }

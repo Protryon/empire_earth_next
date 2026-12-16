@@ -160,6 +160,9 @@ impl AgRecords for Mock {
         let record = self.goals.get(&goal)?;
         (record.kind == GOAL_GATHER).then_some((record.resource, record.storage))
     }
+    fn has_action(&self, class: u64, action: i32) -> bool {
+        class == 99 && action == ACTION_GET_NEXT_PATROL_POINT
+    }
     fn patrol_point(&self, goal: u64) -> u64 {
         self.goals[&goal].target
     }
@@ -276,9 +279,6 @@ impl AgHost for Mock {
     fn can_convert(&mut self, _u: u64, _t: u64, flag: &mut bool) -> bool {
         *flag = true;
         true
-    }
-    fn has_action(&mut self, _c: u64, _a: i32) -> bool {
-        false
     }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         if from[1] < to[1] {
@@ -679,6 +679,14 @@ fn plan_explore_and_patrol() {
     plan(&mut m, g);
     assert!(m.log[0].starts_with("new location") && m.log[0].contains("[8.0, 9.0, 0.0] true true"));
     assert!(m.has(&format!("act {walker} {ACTION_PREPARE_TO_MOVE}")));
+    m.set(walker, |u| {
+        u.detached = 1;
+        u.class_obj = 99;
+    });
+    m.log.clear();
+    plan(&mut m, g);
+    assert!(m.has(&format!("act {walker} {ACTION_GET_NEXT_PATROL_POINT}")));
+    assert!(!m.log.iter().any(|entry| entry.starts_with("new location")));
 }
 
 #[test]

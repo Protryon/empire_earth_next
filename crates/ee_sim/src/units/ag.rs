@@ -261,6 +261,7 @@ pub trait AgRecords {
     fn gather_targets(&self, goal: u64) -> Option<(u64, u64)>;
     /// `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
     fn patrol_point(&self, goal: u64) -> u64;
+    fn has_action(&self, class: u64, action: i32) -> bool;
 }
 
 /// Commands may run callbacks. Always finish a planning read before issuing one.
@@ -311,8 +312,6 @@ pub trait AgHost {
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool;
     /// `EECanConvert(u, target, flag)`
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool;
-    /// `class->FindAction(action) != NULL`
-    fn has_action(&mut self, class: u64, action: i32) -> bool;
     /// `EEGetAngleFromNorth(&from, &to)`
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// `EEIsSeenBy(target, player, true)`
@@ -944,31 +943,43 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
             }
         }
         ACTION_MOVE_TO_NEXT_PATROL_POINT => {
+            enum Patrol {
+                Held([f32; 3]),
+                Move([f32; 3]),
+                Follow,
+            }
             for i in 0..count {
-                let (u, s) = h.read_plan(|r| r.member(g, i));
-                if s.commandable == 0 {
+                // Each order can change the next member or patrol point.
+                let Some((u, order)) = h.read_plan(|r| {
+                    let (u, s) = r.member(g, i);
+                    if s.commandable == 0 {
+                        return None;
+                    }
+                    let location = || r.unit(r.patrol_point(goal)).location;
+                    let order = if s.flies() && s.container != 0 {
+                        Patrol::Held(location())
+                    } else if s.can_patrol == 0
+                        && (s.detached == 0 || !r.has_action(s.class_obj, ACTION_GET_NEXT_PATROL_POINT))
+                    {
+                        Patrol::Move(location())
+                    } else {
+                        Patrol::Follow
+                    };
+                    Some((u, order))
+                }) else {
                     continue;
-                }
-                let patrol_move = |h: &mut H| {
-                    let location = h.read_plan(|r| r.unit(r.patrol_point(goal)).location);
-                    h.new_location(NewLocation::plain(location, true))
                 };
-                if s.flies() && s.container != 0 {
-                    let location = h.read_plan(|r| r.unit(r.patrol_point(goal)).location);
-                    queue_held(h, u, false, |h| h.new_location(NewLocation::plain(location, true)));
-                    continue;
-                }
-                let action = if s.can_patrol == 0
-                    && (s.detached == 0 || !h.has_action(s.class_obj, ACTION_GET_NEXT_PATROL_POINT))
-                {
-                    let l = patrol_move(h);
-                    h.set_goal(u, l, 0);
-                    ACTION_PREPARE_TO_MOVE
-                } else {
-                    let c = h.clone_goal(goal);
-                    h.set_goal(u, c, 0);
-                    ACTION_GET_NEXT_PATROL_POINT
+                let (next, action) = match order {
+                    Patrol::Held(location) => {
+                        queue_held(h, u, false, |h| h.new_location(NewLocation::plain(location, true)));
+                        continue;
+                    }
+                    Patrol::Move(location) => {
+                        (h.new_location(NewLocation::plain(location, true)), ACTION_PREPARE_TO_MOVE)
+                    }
+                    Patrol::Follow => (h.clone_goal(goal), ACTION_GET_NEXT_PATROL_POINT),
                 };
+                h.set_goal(u, next, 0);
                 h.act(u, action);
             }
         }

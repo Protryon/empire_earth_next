@@ -100,6 +100,37 @@ impl Motion<'_> {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    /// After dropping a path, the attack handle and route may both have changed.
+    pub(super) fn begin_route(self, class: u64, attack: u64) -> (i32, Option<Ge3DPoint>) {
+        if self.world.goals().get_raw(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
+            Sidestep::Reset.apply_in(self.world, attack);
+        }
+        Route::read(self.world, class, self.world.units().get_by_handle(self.handle)).start()
+    }
+}
+
+pub(super) struct FleeGoal {
+    pub previous: u64,
+    pub to: [f32; 2],
+}
+
+impl super::goal_obj::GoalMutation for FleeGoal {
+    type Pending = (u64, bool);
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let keep = world.goals().get_raw(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
+        let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
+            location: [self.to[0], self.to[1], 0.],
+            forced_move: true,
+            ..Default::default()
+        })
+        .insert_in(world, true)
+        .expect("a location needs no targets");
+        (goal, keep)
+    }
+}
+
 /// The path cursor and physical origin at a single movement decision.
 /// The dispatch class can differ from the unit's current class.
 pub struct Route<'a> {
@@ -109,7 +140,23 @@ pub struct Route<'a> {
     pub(super) unit_domains: u8,
 }
 
-impl Route<'_> {
+impl<'a> Route<'a> {
+    pub(super) fn read(world: &'a crate::World, class: u64, u: Option<&'a crate::world::Unit>) -> Self {
+        let origin = u.map_or([0.; 3], |u| {
+            let t = &u.physical_model.location;
+            [t.x(), t.y(), t.z()]
+        });
+        Self {
+            path: u.and_then(|u| u.waypoints.as_deref()),
+            origin,
+            domains: world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mDomains),
+            unit_domains: u
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| world.class(id))
+                .map_or(0, |c| c.fields.mDomains),
+        }
+    }
+
     fn len(&self) -> i32 {
         self.path.map_or(0, |p| p.len() as i32)
     }
@@ -226,7 +273,7 @@ pub trait MoveHost {
     /// a goal's `mKind`, `GetGoalLocation`, `GetDestination(unit)`, `mB1C`, `mB1D`, `mPathAttempts += n`, the
     /// attack's `GetSidestepCount`/`SetSidestepCount`, `GetAttackTarget()->GetComplexUnit()`, the location goal's
     /// `GetIsAutoWaypoint`, `GetGroupPathState`/`SetGroupPathState`; a gather goal on wood (`EEGatherGoalCast`)
-    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot;
+    fn begin_route(&mut self, dispatch: (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>);
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint;
     /// `GetDestination` reads its out point as an input too (EEUGRust's `PointOut`): `from` is the point it is given
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint;
@@ -260,7 +307,7 @@ pub trait MoveHost {
     /// checking enemy avoidance. Charge the attempt after that callback.
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation);
     /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(x, y), true, true, false, 0, false, 0), keep, 0)`
-    fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool);
+    fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64);
 }
 
 /// The records a body reads and writes in place.
@@ -320,10 +367,7 @@ pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             }
         }
     }
-    if attack != 0 && i32::from(h.goal_base(attack).kind) == MV_GOAL_ATTACK_UNIT {
-        h.sidestep(attack, Sidestep::Reset);
-    }
-    let (count, first) = h.route(class, unit, |route| route.start());
+    let (count, first) = h.begin_route((class, unit), attack);
     let mut goal_point = if let Some(p) = first {
         p
     } else if goal != 0 {
@@ -733,8 +777,7 @@ fn flee_from<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, enemy: u64,
         }
     }
     if count <= 7 {
-        let keep = old_goal != 0 && i32::from(h.goal_base(old_goal).kind) == MV_GOAL_EXPLORE;
-        h.flee_goal(unit, destination, keep);
+        h.flee_goal(unit, destination, old_goal);
         h.start_action(unit, MV_ACTION_PREPARE_TO_MOVE);
         h.action_changed(class, unit);
         return true;

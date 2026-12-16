@@ -132,8 +132,19 @@ pub struct TriggerState {
 }
 
 pub struct HerdTrigger {
-    pub animal: u64,
-    pub can_attack: bool,
+    group_attack: bool,
+    group_flee: bool,
+    vengeance: bool,
+}
+
+impl HerdTrigger {
+    fn new(animal: ee_data::tables::EeDataAnimalFields, can_attack: bool) -> Self {
+        Self {
+            group_attack: animal.mHasGroupAttack,
+            group_flee: animal.mHasGroupFlee,
+            vengeance: animal.mHasParentalVengeance && can_attack,
+        }
+    }
 }
 
 /// A secondary target only counts for a live attack goal with a surviving target.
@@ -181,17 +192,15 @@ impl TriggerState {
         }
         let Some(u) = source else { return Self::default() };
         // A herd and the member's attack capability must describe the
-        // same generation. Read the animal table after releasing the world.
+        // same generation. Resolve the animal flags in that same read.
         if matches!(focus, Focus::Herd) {
             let herd = {
                 let handle = crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64;
-                (handle != 0).then(|| HerdTrigger {
-                    animal: world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal),
-                    can_attack: u
-                        .unit
-                        .mUnitClass
-                        .and_then(|id| world.class(id))
-                        .is_some_and(|class| class.fields.mAttack > 0),
+                (handle != 0).then(|| {
+                    let animal = world.areas().herd_fields(handle).map_or(0, |herd| herd.mAnimal);
+                    let can_attack =
+                        u.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mAttack > 0);
+                    HerdTrigger::new(world.data.animal_fields(animal).unwrap_or_default(), can_attack)
                 })
             };
             return TriggerState { herd, ..Default::default() };
@@ -335,7 +344,6 @@ pub trait CondHost {
     fn owner(&mut self, unit: u64) -> Owner;
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
-    fn animal_fields(&mut self, animal: u64) -> ee_data::tables::EeDataAnimalFields;
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool;
     fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
     fn has_build_target(&mut self, unit: u64) -> bool;
@@ -1039,13 +1047,10 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_HEAL_SEARCH_TIME_ELAPSED => this.mHealDelay != 0.0 && rec(h, u).cx().mHealSearchTimer == 0.0,
         TRIGGER_GOAL_IS_NOT_ATTACK => kind != GOAL_ATTACK_UNIT && kind != GOAL_ATTACK_GROUND,
         TRIGGER_HAS_GROUP_ATTACK | TRIGGER_HAS_GROUP_FLEE | TRIGGER_HAS_PARENTAL_VENGANCE => {
-            h.trigger_state(u, Focus::Herd).herd.is_some_and(|herd| {
-                let animal = h.animal_fields(herd.animal);
-                match event {
-                    TRIGGER_HAS_GROUP_ATTACK => animal.mHasGroupAttack,
-                    TRIGGER_HAS_GROUP_FLEE => animal.mHasGroupFlee,
-                    _ => animal.mHasParentalVengeance && herd.can_attack,
-                }
+            h.trigger_state(u, Focus::Herd).herd.is_some_and(|herd| match event {
+                TRIGGER_HAS_GROUP_ATTACK => herd.group_attack,
+                TRIGGER_HAS_GROUP_FLEE => herd.group_flee,
+                _ => herd.vengeance,
             })
         }
         TRIGGER_CAN_I_SEE_ENEMY => {
