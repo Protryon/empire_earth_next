@@ -1990,14 +1990,7 @@ pub mod game {
         Some(crate::units::cu_body::game::unload_cargo_at_matrix(Some(owner), container, i64::from(index), &OFF_MAP))
     }
 
-    pub(crate) fn transfer_passengers(owner: Option<&dyn GameWorld>, unit: u64, container: u64) {
-        // Bind the cargo's owner on the first count read. Boarding may
-        // replace the list, so each later count comes from that same arena.
-        let query = crate::units::unit_queries::UnitQueries { unit: container, class: 0 };
-        let (owner, count) =
-            query.inspect_bound(owner, |target| target.unit().map_or(0, |u| u.complex.mCargo.len() as u32));
-        let Some(first) = unload_last(owner, container, count) else { return };
-        board(Some(owner), unit, first, false);
+    pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {
         move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| {
             board(Some(owner), unit, cargo, false)
         });
