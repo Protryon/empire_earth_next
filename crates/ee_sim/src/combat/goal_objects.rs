@@ -196,22 +196,8 @@ pub trait GoalHost {
     fn unit_host(&self) -> OpHost<'_> {
         panic!("expected a live unit host")
     }
-    fn reference(&mut self, unit: u64) {
-        self.unit_host().reference(unit);
-    }
     fn dereference(&mut self, unit: u64) {
         self.unit_host().dereference(unit);
-    }
-    fn restore_heal_target(&mut self, id: u32) -> u64 {
-        use crate::units::step::{StepUnit, UnitStep};
-        UnitStep::for_owner(self.session(), StepUnit::Held(id), |step| {
-            let Some(complex) = step.key.and_then(|key| step.world.units().get(key)?.unit.mComplexUnit) else {
-                return 0;
-            };
-            let mut target = UnitStep::retained(step.world, complex);
-            target.retain();
-            target.handle
-        })
     }
     fn start_attack(&mut self, unit: u64) {
         self.unit_host().start_action(unit, ACTION_INITIAL_ATTACK_STATE);
@@ -491,7 +477,11 @@ impl GoalMutation for GoalPatch {
                 let mut state = GoalRecord::in_world(world, goal).heal();
                 state.target = target;
                 state.elapsed = 0;
-                (goal, GoalKind::Heal(state))
+                world.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
+                if let Some(key) = world.units().id_of_handle(target) {
+                    crate::units::step::UnitStep::retained(world, key).retain();
+                }
+                return;
             }
         };
         world.goals_mut().set_kind_state(destination, state);
