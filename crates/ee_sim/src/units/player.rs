@@ -1134,6 +1134,7 @@ impl PlayerQuery for Scenario {
     }
 }
 
+#[cfg(not(test))]
 pub(super) fn scenario_for_player(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
     refs_of(owner, player).is_some_and(|refs| refs.read(Scenario))
 }

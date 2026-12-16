@@ -291,7 +291,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
     });
     let mut io = Log::default();
     assert_eq!(archive.save(&mut io, 0, true, &[3, 9]), 0);
-    let words: Vec<u32> = io.file.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    let words: Vec<u32> = io.file.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
     assert_eq!(words, [1, 1, 4, 0x22, 0, 0x22, 0x11, 1, 0, 0, 1]);
     assert_eq!(archive.checksum(&mut io), 9000 + 0x22 * 2 + 0x11 + 2);
 }
