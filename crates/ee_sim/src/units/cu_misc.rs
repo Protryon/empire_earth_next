@@ -405,24 +405,7 @@ fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
 /// set and its media loaded.
 pub fn play_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64) {
     #[cfg(not(test))]
-    {
-        use super::tech_cases::{ResearchChange, ResearchUnload};
-        use std::ops::ControlFlow::*;
-        let owner = h.world_owner();
-        let mut change = ResearchChange::new(technology as i32);
-        loop {
-            match super::step::UnitStep::for_owner(owner, unit, |step| change.advance(step)) {
-                Continue(ResearchUnload::Deferred(post)) => post.post(),
-                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
-                Break(load) => {
-                    if let Some(post) = load {
-                        post.post();
-                    }
-                    break;
-                }
-            }
-        }
-    }
+    super::tech_cases::ResearchChange::Play(technology as i32).run(h.world_owner(), unit);
     #[cfg(test)]
     {
         if h.read_record(unit, Query::Research) != 100000 {

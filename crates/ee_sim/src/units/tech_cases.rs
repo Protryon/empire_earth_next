@@ -100,7 +100,7 @@ pub(super) fn due_research(world: &crate::World, unit: u64) -> Option<(i64, bool
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
 
-enum Completion {
+pub(crate) enum Completion {
     Explicit(i32),
     Queued,
     Building(u64),
@@ -113,9 +113,9 @@ struct PendingResearch {
 }
 
 #[derive(Default)]
-struct CompletionPlan {
-    player: u64,
-    product: Option<u64>,
+pub(crate) struct CompletionPlan {
+    pub(crate) player: u64,
+    pub(super) product: Option<u64>,
     research: Option<PendingResearch>,
 }
 
@@ -123,7 +123,7 @@ impl Completion {
     /// Resolve the producing unit, product and tree before research callbacks
     /// can replace an actor or transfer a building. A completed building uses
     /// the worker's player but never passes the worker as a researcher.
-    fn plan(self, world: &crate::World, unit: u64) -> Option<CompletionPlan> {
+    pub(crate) fn plan(self, world: &crate::World, unit: u64) -> Option<CompletionPlan> {
         let (actor, technology, product, researcher) = match self {
             Self::Explicit(id) => {
                 let actor = ResearchOwner::read(world, unit)?;
@@ -148,21 +148,15 @@ impl Completion {
             .and_then(|technology| Some(PendingResearch { tree: actor.bind(world)?, technology, researcher }));
         Some(CompletionPlan { player: actor.player, product, research })
     }
-
-    fn finish(self, owner: &dyn GameWorld, unit: u64) -> CompletionPlan {
-        let mut plan = UnitQuery::Unit(unit)
-            .read_for(owner, |world, handle| self.plan(world, handle))
-            .flatten()
-            .unwrap_or_default();
-        if let Some(pending) = plan.research.take() {
-            pending.tree.walk_in(owner).research(pending.technology, pending.researcher);
-        }
-        plan
-    }
 }
 
-pub(crate) fn research_unit_in(owner: &dyn GameWorld, unit: u64, tech: i64) {
-    Completion::Explicit(tech as i32).finish(owner, unit);
+impl CompletionPlan {
+    pub(crate) fn finish(mut self, owner: &dyn GameWorld) -> Self {
+        if let Some(pending) = self.research.take() {
+            pending.tree.walk_in(owner).research(pending.technology, pending.researcher);
+        }
+        self
+    }
 }
 
 /// Negative indices request the gate fallback. An empty or out-of-range
@@ -349,32 +343,60 @@ impl UnitPreload {
     }
 }
 
-pub(super) enum ResearchUnload {
+enum ResearchUnload {
     Deferred(UnitPreload),
     Immediate(to::MediaUnload, usize),
 }
 
-/// Release the old hero and prepare its media together. Only a real
-/// unload separates that step from installing the new research.
-pub(super) struct ResearchChange {
-    next: i32,
-    released: bool,
+/// Production completion clears the effect before resetting the timer.
+/// A citizen can then research an explicit technology. Building research
+/// has already run by the time its effect is stopped.
+#[derive(Clone, Copy)]
+pub(super) enum ResearchChange {
+    Play(i32),
+    FinishProduction { technology: Option<i32> },
+}
+
+struct ResearchCommit {
+    load: Option<UnitPreload>,
+    goal: Option<u64>,
+    completion: Option<CompletionPlan>,
 }
 
 impl ResearchChange {
-    pub(super) fn new(next: i32) -> Self {
-        Self { next, released: false }
+    #[cfg(not(test))]
+    pub(super) fn run(self, owner: &dyn GameWorld, unit: u64) -> Option<u64> {
+        use std::ops::ControlFlow::*;
+        let mut released = false;
+        loop {
+            let next = super::step::UnitStep::for_owner(owner, unit, |step| self.advance(step, released));
+            released = true;
+            match next {
+                Continue(ResearchUnload::Deferred(post)) => post.post(),
+                Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player),
+                Break(commit) => {
+                    if let Some(load) = commit.load {
+                        load.post();
+                    }
+                    if let Some(plan) = commit.completion {
+                        plan.finish(owner);
+                    }
+                    return commit.goal;
+                }
+            }
+        }
     }
-    pub(super) fn advance(
-        &mut self,
+
+    fn advance(
+        self,
         mut step: super::step::UnitStep<'_>,
-    ) -> std::ops::ControlFlow<Option<UnitPreload>, ResearchUnload> {
+        released: bool,
+    ) -> std::ops::ControlFlow<ResearchCommit, ResearchUnload> {
         use super::cu_records::{Change, Field};
         use std::ops::ControlFlow::*;
         const NONE: i32 = 100000;
         let unit = step.handle;
-        if !self.released {
-            self.released = true;
+        if !released {
             let previous = Query::Research.get(step.world, unit) as i32;
             if previous != NONE {
                 let current = step.release_current_hero();
@@ -394,12 +416,30 @@ impl ResearchChange {
                 }
             }
         }
-        step.change(Change::Field(Field::Research(self.next)));
-        Break((self.next != NONE).then(|| UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, self.next)))
+        let next = match self {
+            Self::Play(technology) => technology,
+            Self::FinishProduction { .. } => NONE,
+        };
+        step.change(Change::Field(Field::Research(next)));
+        let mut commit = ResearchCommit { load: None, goal: None, completion: None };
+        match self {
+            Self::FinishProduction { technology } => {
+                if let Some(producer) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                    producer.complex.mProductionTime = 0;
+                    commit.goal = Some(producer.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw));
+                }
+                commit.completion = technology.and_then(|tech| Completion::Explicit(tech).plan(step.world, unit));
+            }
+            Self::Play(technology) if technology != NONE => {
+                commit.load = Some(UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, technology));
+            }
+            Self::Play(_) => {}
+        }
+        Break(commit)
     }
 }
 
-/// Price and eligibility/// Price and eligibility are separate phases. The affordability callback
+/// Price and eligibility are separate phases. The affordability callback
 /// uses the producer and node from this read, then allowance is checked live.
 #[derive(Clone, Copy)]
 pub(super) struct ResearchOffer(pub i64);
@@ -433,13 +473,6 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
     let Some(node) = owner.technology(world, T::kTechCitizen as i32) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
     world.tech().node_data(node).is_some_and(|data| data.contains_class(class.fields.mUnitType as i32))
-}
-
-/// Resolve one completed queue entry. A unit-producing node returns its
-/// class, including zero if the table slot is missing. All other nodes
-/// complete their research immediately, before the building stops its effect.
-pub(super) fn complete_research_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u64> {
-    Completion::Queued.finish(owner, unit).product
 }
 
 #[cfg(not(test))]
@@ -564,12 +597,6 @@ pub(crate) fn node_info(world: &crate::World, node: TechNodeId) -> (i32, i32, i3
     (data.mID, data.mKind, to::build_time(world, node))
 }
 
-/// Resolve the worker and target together. Research can trigger further
-/// changes, so finish the read before walking the selected tree.
-pub(crate) fn research_building(owner: &dyn GameWorld, worker: u64, building: u64) -> u64 {
-    Completion::Building(building).finish(owner, worker).player
-}
-
 /// Both the command's range and the goal's class come from the caster's
 /// current player. A missing technology has no snapshot. A missing slot
 /// leaves the technology's index intact but requires reaching the target.
@@ -611,23 +638,41 @@ mod slot_tests {
         unit.rts.mPlayer = Some(player);
         unit.complex.mCurrentResearch = 42;
         let (key, unit) = world.units_mut().insert(unit, true);
-        let mut change = ResearchChange::new(43);
-        let Continue(ResearchUnload::Deferred(old)) = change.advance(UnitStep::for_tick(&mut world, unit)) else {
+        let change = ResearchChange::Play(43);
+        let Continue(ResearchUnload::Deferred(old)) = change.advance(UnitStep::for_tick(&mut world, unit), false)
+        else {
             panic!("expected deferred unload")
         };
         assert!(matches!(old.kind, MediaPost::UnloadTechnology));
         assert_eq!((old.player, old.value), (7, 42));
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 42);
         world.player_mut(player).unwrap().rts.mPlayerID = 9;
-        let Break(Some(load)) = change.advance(UnitStep::for_tick(&mut world, unit)) else { panic!("expected load") };
+        let Break(ResearchCommit { load: Some(load), .. }) = change.advance(UnitStep::for_tick(&mut world, unit), true)
+        else {
+            panic!("expected load")
+        };
         assert!(matches!(load.kind, MediaPost::LoadTechnology));
         assert_eq!((load.player, load.value), (9, 43));
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 43);
-        let mut clear = ResearchChange::new(100000);
-        assert!(matches!(clear.advance(UnitStep::for_tick(&mut world, unit)), Continue(ResearchUnload::Deferred(_))));
-        assert!(matches!(clear.advance(UnitStep::for_tick(&mut world, unit)), Break(None)));
+        world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 27;
+        let clear = ResearchChange::FinishProduction { technology: Some(43) };
+        assert!(matches!(
+            clear.advance(UnitStep::for_tick(&mut world, unit), false),
+            Continue(ResearchUnload::Deferred(_))
+        ));
+        assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 27);
+        let Break(done) = clear.advance(UnitStep::for_tick(&mut world, unit), true) else {
+            panic!("expected cleared timer")
+        };
+        assert_eq!(done.goal, Some(0));
+        assert!(done.load.is_none());
+        assert_eq!(done.completion.unwrap().player, world.player_handle(player));
+        assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 100000);
-        assert!(matches!(ResearchChange::new(44).advance(UnitStep::for_tick(&mut world, unit)), Break(Some(_))));
+        assert!(matches!(
+            ResearchChange::Play(44).advance(UnitStep::for_tick(&mut world, unit), false),
+            Break(ResearchCommit { load: Some(_), .. })
+        ));
     }
 
     #[test]

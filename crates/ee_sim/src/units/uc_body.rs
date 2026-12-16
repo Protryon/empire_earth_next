@@ -36,18 +36,24 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// Inputs resolved before production can run callbacks and replace the unit.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum ProductionTick {
+/// A tick either skips the building, leaves it running, or expires an order.
+/// Expiry must leave the timer visible to research and creation callbacks.
+pub enum ProductionTick<T = Option<u64>> {
     Disabled,
-    Idle,
-    Advance { time: i32, tick: i32, instant: bool },
+    Running,
+    Expired(T),
 }
 
-impl ProductionTick {
-    fn read(world: &crate::World, u: &crate::world::Unit) -> Self {
+fn remaining_production(time: i32, tick: i32, instant: bool) -> Option<i32> {
+    let left = time.wrapping_sub(if tick == 0 { 1 } else { tick });
+    (!instant && left > 0).then_some(left)
+}
+
+impl ProductionTick<super::tech_cases::CompletionPlan> {
+    fn begin(world: &mut crate::World, unit: u64) -> Self {
+        let Some(u) = world.units().get_by_handle(unit) else { return Self::Running };
         if u.unit.mHitPoints <= 0 {
-            return Self::Idle;
+            return Self::Running;
         }
         if u.complex.mIsDisabled {
             return Self::Disabled;
@@ -55,11 +61,16 @@ impl ProductionTick {
         let time = u.complex.mProductionTime;
         let view = crate::world::WorldView::from_world(world);
         if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
-            return Self::Idle;
+            return Self::Running;
         }
         let tick = view.map_or(0, |w| w.tick_ms() as i32);
         let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
-        Self::Advance { time, tick, instant }
+        if let Some(left) = remaining_production(time, tick, instant) {
+            UnitEdit::ProductionTime(left).apply_in(world, unit);
+            Self::Running
+        } else {
+            Self::Expired(super::tech_cases::Completion::Queued.plan(world, unit).unwrap_or_default())
+        }
     }
 }
 
@@ -1688,6 +1699,7 @@ pub trait BuildingHost: TickHost {
         self.continue_production(unit);
     }
 
+    #[cfg(test)]
     fn complete_research(&mut self, unit: u64) -> Option<u64>;
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
@@ -1698,10 +1710,13 @@ pub trait BuildingHost: TickHost {
         }
         let time = self.production_time(unit);
         if time > 0 && self.living(unit) && !self.cinematic() {
-            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
-        } else {
-            ProductionTick::Idle
+            if let Some(left) = remaining_production(time, self.tick_ms(), self.instant_build(unit)) {
+                self.edit_unit(unit, UnitEdit::ProductionTime(left));
+            } else {
+                return ProductionTick::Expired(self.complete_research(unit));
+            }
         }
+        ProductionTick::Running
     }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool;
 }
@@ -1710,27 +1725,22 @@ pub trait BuildingHost: TickHost {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = h.production_tick(unit);
-    if production == ProductionTick::Disabled {
-        return;
-    }
-    if let ProductionTick::Advance { time, tick, instant } = production {
-        let step = if tick == 0 { 1 } else { tick };
-        let mut left = time.wrapping_sub(step);
-        if instant && left >= 0 {
-            left = -1;
+    match h.production_tick(unit) {
+        ProductionTick::Disabled => return,
+        ProductionTick::Running => {}
+        ProductionTick::Expired(Some(made)) => {
+            let retry = !h.is_land_building(made) && !h.finish_production(class, unit, made);
+            h.edit_unit(unit, UnitEdit::ProductionTime(if retry { 5000 } else { 0 }));
         }
-        if left <= 0 {
-            left = 0;
-            if let Some(made) = h.complete_research(unit) {
-                if !h.is_land_building(made) && !h.finish_production(class, unit, made) {
-                    left = 5000;
-                }
-            } else {
+        ProductionTick::Expired(None) => {
+            #[cfg(not(test))]
+            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(h.action_owner(), unit);
+            #[cfg(test)]
+            {
                 h.stop_unit_effect(unit);
+                h.edit_unit(unit, UnitEdit::ProductionTime(0));
             }
         }
-        h.edit_unit(unit, UnitEdit::ProductionTime(left));
     }
     h.advance_orbitals(unit);
     h.advance_camouflage(class, unit);
@@ -1979,14 +1989,12 @@ pub(crate) mod game {
             }
         }
 
-        fn complete_research(&mut self, unit: u64) -> Option<u64> {
-            crate::units::tech_cases::complete_research_in(self.records.owner, unit)
-        }
         fn production_tick(&mut self, unit: u64) -> ProductionTick {
-            crate::units::rec::with_world_unit_in(self.records.owner, unit, |world, _, u| {
-                ProductionTick::read(world, u)
-            })
-            .unwrap_or(ProductionTick::Idle)
+            match self.records.records(|world| ProductionTick::begin(world, unit)) {
+                ProductionTick::Disabled => ProductionTick::Disabled,
+                ProductionTick::Running => ProductionTick::Running,
+                ProductionTick::Expired(plan) => ProductionTick::Expired(plan.finish(self.records.owner).product),
+            }
         }
         fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
             crate::units::uc_produce::produce_unit(self, class, unit, made, true)
