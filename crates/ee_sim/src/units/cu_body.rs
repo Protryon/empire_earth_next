@@ -201,6 +201,7 @@ pub trait UnitProperties {
     fn unit_player(&mut self, unit: u64) -> u64;
     #[cfg(test)]
     fn goal_kind_of(&mut self, unit: u64, goal: u64) -> u8;
+    #[cfg(test)]
     fn in_reach(&mut self, unit: u64, target: u64) -> bool;
     #[cfg(test)]
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
@@ -257,6 +258,7 @@ pub trait UnitServices {
     fn player_update_selection(&mut self, part: u64, player: i64);
     fn player_clear_selected_viewed(&mut self, part: u64, player: i64);
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
+    #[cfg(test)]
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn sight_on(&mut self, unit: u64, tile: (i64, i64));

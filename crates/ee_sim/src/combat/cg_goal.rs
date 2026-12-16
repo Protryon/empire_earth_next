@@ -29,6 +29,7 @@ pub(crate) mod game {
         cg_view,
         goal_objects::GoalRecord,
         goals::{self, Actions, CombatGoal, FacingCheck, LocalConditions, Triggers},
+        reads::WeaponReach,
         store,
         world_views::stats_in,
     };
@@ -72,7 +73,13 @@ pub(crate) mod game {
         }
     }
 
+    enum PendingReach {
+        Path(ReachCheck),
+        Weapon(WeaponReach),
+    }
+
     struct Borrowed<'w> {
+        goal: u64,
         state: GoalRecord<'w>,
         unit: u64,
         target: u64,
@@ -81,6 +88,15 @@ pub(crate) mod game {
 
     impl LocalConditions for Borrowed<'_> {
         type Aim = Option<Aim>;
+        type Reach = PendingReach;
+        fn reach(&mut self, test: goals::ReachTest) -> PendingReach {
+            let w = self.state.world;
+            match test {
+                goals::ReachTest::Path => PendingReach::Path(ReachCheck::read(self.state, self.unit, self.goal)),
+                goals::ReachTest::Range => PendingReach::Weapon(WeaponReach::conversion(w, self.unit, self.target)),
+                goals::ReachTest::Weapon => PendingReach::Weapon(WeaponReach::read(w, self.unit, self.target)),
+            }
+        }
         fn aim(&mut self, check: FacingCheck) -> Option<Aim> {
             let w = self.state.world;
             let at = match check {
@@ -138,26 +154,19 @@ pub(crate) mod game {
         fn faces(&mut self, check: FacingCheck, aim: Option<Aim>) -> bool {
             aim.is_some_and(|a| a.faces(!matches!(check, FacingCheck::Target)))
         }
-        fn in_range_to_hit(&mut self) -> bool {
-            let unit = self.unit;
-            let target = self.target;
-            crate::combat::cg_context::with_stored_query_for(self.owner, unit, 0, |h| {
-                crate::combat::leaves::in_range_to_hit(h, unit, target)
-            })
-        }
-        fn in_reach(&mut self) -> bool {
-            crate::units::u12a_small::is_in_reach(
-                Default::default(),
-                &mut Game::for_owner(self.owner),
-                self.unit,
-                self.target,
-            )
+        type Reach = PendingReach;
+        fn resolve_reach(&mut self, pending: PendingReach) -> bool {
+            match pending {
+                PendingReach::Path(check) => check.resolve(self.owner),
+                PendingReach::Weapon(weapon) => {
+                    crate::combat::cg_context::with_stored_query_for(self.owner, self.unit, 0, |h| {
+                        weapon.resolve(h, self.unit, self.target, Default::default())
+                    })
+                }
+            }
         }
         fn line_blocked(&mut self) -> bool {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target)
-        }
-        fn still_reachable(&mut self) -> bool {
-            still_reachable_for(self.owner, self.unit, self.goal)
         }
         fn base(&mut self) -> i32 {
             match self.kind {
@@ -229,7 +238,8 @@ pub(crate) mod game {
                 });
                 let state = GoalRecord::in_world(step.world, self.goal);
                 let target = state.target(self.kind, self.unit);
-                let aim = Borrowed { state, unit: self.unit, target, kind: self.kind }.aim(FacingCheck::Target);
+                let aim = Borrowed { goal: self.goal, state, unit: self.unit, target, kind: self.kind }
+                    .aim(FacingCheck::Target);
                 (aim, animation)
             });
             (!aim.is_some_and(|a| a.faces(false))).then_some(animation)
@@ -339,7 +349,7 @@ pub(crate) mod game {
             let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
                 m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
             });
-            let pending = goals::prepare(kind, &mut record, &mut Borrowed { state, unit, target, kind });
+            let pending = goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind });
             (recording, (target, ground, location), pending)
         });
         let (target, ground, location) = ctx_input;

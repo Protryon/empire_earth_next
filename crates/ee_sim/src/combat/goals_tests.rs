@@ -24,6 +24,10 @@ impl Answers {
 
 impl LocalConditions for Answers {
     type Aim = FacingCheck;
+    type Reach = ReachTest;
+    fn reach(&mut self, test: ReachTest) -> Self::Reach {
+        test
+    }
     fn aim(&mut self, check: FacingCheck) -> Self::Aim {
         check
     }
@@ -58,20 +62,14 @@ impl Triggers for Answers {
         self.answer(aim.tag()) != 0
     }
 
-    fn in_range_to_hit(&mut self) -> bool {
-        self.answer(Read::InRangeToHit) != 0
+    type Reach = ReachTest;
+    fn resolve_reach(&mut self, test: ReachTest) -> bool {
+        self.answer(test.tag()) != 0
     }
-    fn in_reach(&mut self) -> bool {
-        self.answer(Read::InReach) != 0
-    }
-
     fn line_blocked(&mut self) -> bool {
         self.answer(Read::LineBlocked) != 0
     }
 
-    fn still_reachable(&mut self) -> bool {
-        self.answer(Read::StillReachable) != 0
-    }
     fn base(&mut self) -> i32 {
         self.answer(Read::Base) as i32
     }
@@ -237,6 +235,18 @@ fn the_attack_goals_plain_triggers() {
     // the common goal: only the facing-not-required trigger
     assert_eq!(at(T_UNIT_FACING_NOT_REQUIRED, base), 1);
     assert_eq!(at(77, base), 0);
+}
+
+#[test]
+fn reach_checks_read_their_result_only_after_goal_preparation() {
+    for (event, code) in [(T_UNIT_IN_WEAPON_RANGE, Read::InReach), (T_ENEMY_UNIT_REACHABLE, Read::StillReachable)] {
+        let mut host = Answers::with(&[(code, 1)]);
+        let mut record = target(rec(CombatGoal::AttackUnit, event));
+        let pending = prepare(CombatGoal::AttackUnit, &mut record, &mut host);
+        assert!(host.asked.is_empty());
+        assert_eq!(condition(CombatGoal::AttackUnit, &mut record, &mut host, pending).result, 1);
+        assert_eq!(host.asked, [code]);
+    }
 }
 
 #[test]

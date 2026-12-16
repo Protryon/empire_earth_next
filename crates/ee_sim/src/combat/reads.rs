@@ -395,19 +395,68 @@ fn impact(h: &mut impl ImpactWalk, unit: u64, shot: Projectile) -> u64 {
     result
 }
 
+/// Snapshot the weapon and its initial tag before any trajectory or
+/// location callback. Range-only conversion checks do not emit CBQR.
+#[cfg(not(test))]
+pub(super) struct WeaponReach {
+    sample: super::leaves::ReachSample,
+    before: Option<u32>,
+    trace: super::captured::FormulaTrace,
+}
+
+#[cfg(not(test))]
+impl WeaponReach {
+    pub(super) fn read(w: &crate::World, unit: u64, target: u64) -> Self {
+        Self {
+            sample: super::leaves::ReachSample::read(w, unit, target, super::leaves::ReachUse::Check),
+            before: Some(w.units().get_by_handle(unit).map_or(0, |u| u.complex.mWeaponTagPoint)),
+            trace: super::captured::FormulaTrace::for_session(&w.shared),
+        }
+    }
+    pub(super) fn conversion(w: &crate::World, unit: u64, target: u64) -> Self {
+        Self {
+            sample: super::leaves::ReachSample::Direct(super::leaves::RangeSample::read(w, unit, target)),
+            before: None,
+            trace: super::captured::FormulaTrace::for_session(&w.shared),
+        }
+    }
+    pub(super) fn resolve(
+        self,
+        h: &mut Stored<'_, impl super::world::WorldHost>,
+        unit: u64,
+        target: u64,
+        scope: super::cg_query::CaptureScope,
+    ) -> bool {
+        use super::capture_units::game::{capture_read_with, ReadCapture};
+        h.trace = Some(self.trace);
+        let reach = in_reach(h, unit, target, self.sample);
+        if let Some(before) = self.before.filter(|_| !scope.query) {
+            capture_read_with(h.action_session(), unit, |view| ReadCapture {
+                which: 0,
+                func: super::cg_query::EE_COMBAT_HR_IN_REACH,
+                unit,
+                target,
+                result: i32::from(reach),
+                extra: [before, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
+            });
+        }
+        reach
+    }
+}
+
 /// `EEComplexUnit::IsInReach(target)` of `unit`: melee contact, the range test, or a ballistic shot from any weapon
 /// tag point (it leaves the point that hit, or the first); a legionnaire's special attack uses its heal range.
-pub fn in_reach(
+fn in_reach(
     #[cfg(not(test))] h: &mut Stored<'_, impl super::world::WorldHost>,
     #[cfg(test)] h: &mut impl QueryHost,
     unit: EeCombatHandle,
     target: EeCombatHandle,
+    #[cfg(not(test))] sample: super::leaves::ReachSample,
 ) -> bool {
     use super::leaves::ReachUse;
     #[cfg(not(test))]
     {
-        use super::leaves::{ReachResult, ReachSample};
-        let sample = h.read_records(|w| ReachSample::read(w, unit, target, ReachUse::Check));
+        use super::leaves::ReachResult;
         match sample.resolve(h, unit, target, ReachUse::Check) {
             ReachResult::Contact(result) | ReachResult::Direct(result) => return result,
             ReachResult::Ballistic(false) => return false,

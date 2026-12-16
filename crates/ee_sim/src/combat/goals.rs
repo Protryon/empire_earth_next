@@ -256,9 +256,27 @@ impl FacingCheck {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum ReachTest {
+    Range,
+    Weapon,
+    Path,
+}
+impl ReachTest {
+    fn tag(self) -> Read {
+        match self {
+            Self::Range => Read::InRangeToHit,
+            Self::Weapon => Read::InReach,
+            Self::Path => Read::StillReachable,
+        }
+    }
+}
+
 /// Only queries which can share the goal record's borrow.
 pub(super) trait LocalConditions {
     type Aim;
+    type Reach;
+    fn reach(&mut self, test: ReachTest) -> Self::Reach;
     fn aim(&mut self, check: FacingCheck) -> Self::Aim;
     fn line_of_sight(&mut self) -> f32;
     fn seen(&mut self) -> bool;
@@ -272,10 +290,9 @@ pub(super) trait LocalConditions {
 pub(super) trait Triggers {
     type Aim;
     fn faces(&mut self, check: FacingCheck, aim: Self::Aim) -> bool;
-    fn in_range_to_hit(&mut self) -> bool;
-    fn in_reach(&mut self) -> bool;
+    type Reach;
+    fn resolve_reach(&mut self, pending: Self::Reach) -> bool;
     fn line_blocked(&mut self) -> bool;
-    fn still_reachable(&mut self) -> bool;
     fn base(&mut self) -> i32;
     fn can_reach_tile(&mut self) -> bool;
     fn impact_unit(&mut self) -> bool;
@@ -319,7 +336,8 @@ impl<H> Reads<'_, H> {
     }
 }
 
-pub(super) enum Condition<A> {
+pub(super) enum Condition<A, R> {
+    Reach(ReachTest, R),
     Done(bool),
     Facing(FacingCheck, A),
     Deferred,
@@ -331,10 +349,17 @@ pub(super) fn prepare<H: LocalConditions>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-) -> Condition<H::Aim> {
+) -> Condition<H::Aim, H::Reach> {
     let i = *rec;
     let mut r = Reads { rec, host };
     let result = match (kind, i.event) {
+        (CombatGoal::AttackUnit, T_UNIT_IN_WEAPON_RANGE) => {
+            let test = if i.convert != 0 && i.crusader != 0 { ReachTest::Range } else { ReachTest::Weapon };
+            return Condition::Reach(test, r.host.reach(test));
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_REACHABLE) => {
+            return Condition::Reach(ReachTest::Path, r.host.reach(ReachTest::Path))
+        }
         (CombatGoal::AttackUnit, T_ENEMY_UNIT_NO_LONGER_VISIBLE) => {
             (i.human != 0 || i.range > r.float(Read::LineOfSight, H::line_of_sight)) && !r.flag(Read::Seen, H::seen)
         }
@@ -382,10 +407,11 @@ pub(super) fn condition<H: Triggers>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
-    pending: Condition<H::Aim>,
+    pending: Condition<H::Aim, H::Reach>,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
     match pending {
+        Condition::Reach(test, pending) => return goal_out(r.flag(test.tag(), |h| h.resolve_reach(pending))),
         Condition::Done(answer) => return goal_out(answer),
         Condition::Facing(check, aim) => {
             let answer = r.flag(check.tag(), |h| h.faces(check, aim));
@@ -420,13 +446,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
         T_ENEMY_UNIT_DESTROYED => i.target_hp <= 0 || i.target_tile[0] == OFF_MAP || undetectable(&i),
         T_ENEMY_UNIT_UNDETECTABLE => undetectable(&i),
         T_UNIT_NOT_ON_MAP => i.target_tile[0] == OFF_MAP,
-        T_UNIT_IN_WEAPON_RANGE => {
-            if i.convert != 0 && i.crusader != 0 {
-                r.flag(Read::InRangeToHit, H::in_range_to_hit)
-            } else {
-                r.flag(Read::InReach, H::in_reach)
-            }
-        }
         T_READY_TO_FIRE_AGAIN => i.reload_timer >= i.reload_time,
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_TARGET_IS_NOT_DEFENSIVE_BUILDING => {
@@ -437,7 +456,6 @@ fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
         T_CEASE_FIRE => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
         T_ENEMY_UNIT_MOVED => i.target_tile != i.goal_tile,
         T_ENEMY_UNIT_HAS_NOT_MOVED_ONE_TILE => i.target_tile == i.goal_tile,
-        T_ENEMY_UNIT_REACHABLE => r.flag(Read::StillReachable, H::still_reachable),
         event => goal_base(event),
     }
 }

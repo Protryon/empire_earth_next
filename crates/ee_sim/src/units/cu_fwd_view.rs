@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::capture_units::game::{capture_read_for, capture_read_with, ReadCapture};
+use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
@@ -183,17 +183,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
                 .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(t.world))
                 .is_some_and(crate::units::cls_dispatch::is_aircraft),
         })
-    }
-    fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
-        let (reach, before) = result;
-        capture_read_with(self.world_owner(), unit, |view| ReadCapture {
-            which: 0,
-            func: crate::combat::cg_query::EE_COMBAT_HR_IN_REACH,
-            unit,
-            target,
-            result: i32::from(reach),
-            extra: [before as u32, view.map_or(0, |u| u.complex.mWeaponTagPoint), 0],
-        });
     }
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         capture_read_for(
