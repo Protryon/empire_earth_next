@@ -580,12 +580,14 @@ const _: fn() = || {
     assert_send::<EeAStarSubSectorObj>();
 };
 
-/// Publish the completed fill together with its parent link. Geometry,
-/// captures and sorting use the owned payload before the store is borrowed.
+/// Region fixtures need a standalone edit. Production fills publish
+/// directly in the scan's existing world borrow.
+#[cfg(test)]
 pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
     session.update(|world| publish_in(world, payload))
 }
 
+/// Publish the completed fill together with its parent link.
 pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 {
     let parent = match &payload {
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
