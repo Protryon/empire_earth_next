@@ -97,7 +97,7 @@ impl Bot<'_> {
             let request = CreateAccount {
                 name: options.name.clone(),
                 password: options.password.clone(),
-                email: options.email.clone(),
+                email: options.email.clone().unwrap_or_else(|| default_email(&options.name)),
                 accept_terms_version: terms,
             };
             match client.create_account(&request).await {
@@ -361,4 +361,9 @@ fn humans(staging: &Staging) -> impl Iterator<Item = &ee_lobby_api::Slot> {
 pub fn pattern(peer: u16, channel: StreamChannel, len: usize) -> Vec<u8> {
     let salt = peer as usize * 7 + if channel == StreamChannel::Game { 0 } else { 101 };
     (0..len).map(|index| ((index * 31 + salt) % 251) as u8).collect()
+}
+
+/// A new account's email when `--email` is not given: `<name>@bot.example.org` (spaces as `_`).
+fn default_email(name: &str) -> String {
+    format!("{}@bot.example.org", name.replace(' ', "_"))
 }

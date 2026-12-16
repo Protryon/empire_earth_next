@@ -9,7 +9,7 @@ ee-lobby-bot: a headless lobby player. Every step prints `BOT <step> ok ...` or 
   --insecure-loopback     allow http:// to 127.0.0.1 / ::1
   --name NAME             the account (required)
   --password PW           its password (default: <name>-bot-password)
-  --email ADDR            the email of a new account (default: none)
+  --email ADDR            the email of a new account (default: NAME@bot.example.org)
   --sign-up               create the account (an existing one is signed in to instead)
   --room NAME             join this room (waits for it to exist)
   --create-room           create the room when it does not exist
