@@ -7,16 +7,13 @@
 //!
 //! Entities: the keys the keyboard created (121, by scan code), the three either-side keys 0xe0..0xe2 (Control,
 //! Shift, Alt: a left/right pair), and the mouse's X, Y, Z axes and four buttons (0..6). C++ holds them as
-//! `ISEntity*`, pointers to the immutable records of `ffi.rs`; their state is the system keyboard's or mouse's.
+//! `ISEntity*`; here they are [`super::system::Entity`] values, whose state is the system keyboard's or mouse's.
 
-use super::{Device, EeInputMouseState, EeInputRecord, INPUT_NOT_ACQUIRED, INPUT_OK, INPUT_OVERFLOW};
+use super::{Device, InputError, EeInputMouseState, EeInputRecord, INPUT_NOT_ACQUIRED, INPUT_OK, INPUT_OVERFLOW};
 use std::ffi::{CStr, CString};
 
 include!("keytable.rs");
 
-/// The engine's error codes the devices return (`kErrorOK`, `kErrorBeyondEnd`).
-pub(crate) const ERROR_OK: i32 = 0;
-pub(crate) const ERROR_BEYOND_END: i32 = 0xa;
 
 /// The either-side keys: (index, left key, right key) for Control, Shift and Alt.
 pub(crate) const EXTENDED: [(usize, usize, usize); 3] = [(0xe0, 0x1d, 0x9d), (0xe1, 0x2a, 0x36), (0xe2, 0x38, 0xb8)];
@@ -157,12 +154,12 @@ impl Keyboard {
         self.names.get(index)?.as_deref()
     }
 
-    /// `GetEntity`: (result, whether an entity is there).
-    pub fn entity(&self, index: u32) -> (i32, bool) {
+    /// `GetEntity`: whether a key is there; an index past the table is an error.
+    pub fn entity(&self, index: u32) -> Result<bool, InputError> {
         if index <= 255 {
-            (ERROR_OK, self.kind(index as usize) != KeyKind::None)
+            Ok(self.kind(index as usize) != KeyKind::None)
         } else {
-            (ERROR_BEYOND_END, false)
+            Err(InputError::BeyondEnd)
         }
     }
 
@@ -385,12 +382,12 @@ impl Mouse {
         MOUSE_NAMES.get(index).copied()
     }
 
-    /// `GetEntity`: (result, whether an entity is there).
-    pub fn entity(index: u32) -> (i32, bool) {
+    /// `GetEntity`: every index in range is an axis or a button.
+    pub fn entity(index: u32) -> Result<bool, InputError> {
         if index < MOUSE_ENTITY_COUNT as u32 {
-            (ERROR_OK, true)
+            Ok(true)
         } else {
-            (ERROR_BEYOND_END, false)
+            Err(InputError::BeyondEnd)
         }
     }
 
@@ -569,10 +566,10 @@ mod tests {
         assert_eq!(k.name(0x1e).unwrap().to_str().unwrap(), "A key");
         assert_eq!(k.name(0xe1).unwrap().to_str().unwrap(), "SHIFT key (left) and SHIFT key (right)");
         assert!(k.name(0).is_none());
-        assert_eq!(k.entity(0), (ERROR_OK, false));
-        assert_eq!(k.entity(256), (ERROR_BEYOND_END, false));
-        assert_eq!(Mouse::entity(6), (ERROR_OK, true));
-        assert_eq!(Mouse::entity(7), (ERROR_BEYOND_END, false));
+        assert_eq!(k.entity(0), Ok(false));
+        assert_eq!(k.entity(256), Err(InputError::BeyondEnd));
+        assert_eq!(Mouse::entity(6), Ok(true));
+        assert_eq!(Mouse::entity(7), Err(InputError::BeyondEnd));
     }
 
     #[test]

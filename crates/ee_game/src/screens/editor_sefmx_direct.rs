@@ -238,7 +238,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         // ---- the keyboard's keys
         EE_SCREENS_SEFMX_KEY_FETCH => {
-            SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
+            let _ = SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
         }
         EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
             return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);

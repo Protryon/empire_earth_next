@@ -120,7 +120,7 @@ pub(crate) mod live {
     /// The local player's dock changes with map type and epoch. Its Ctrl+D
     /// binding is permanent until the next player refresh.
     pub(crate) fn dock(unit: Option<i32>) {
-        use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
+        use ee_base::input::{entity::Entity, hotkey::ScanCode};
         use ee_base::lle_enums::ISKeyCode::{kKeyControl, kKeyD, kKeyNone};
         let form = crate::screens::ui_objects::main_game_form();
         if crate::screens::world_form::get(form).is_none() {
@@ -135,7 +135,7 @@ pub(crate) mod live {
             form.bind(0, scan, modifiers, [event, 0, 0, 0], false);
             return;
         }
-        let entity = |code| EntityHandle::keyboard(ScanCode(code)).0;
+        let entity = |code| Entity::key(ScanCode(code)).ok().flatten().map_or(0, Entity::to_raw);
         let key = entity(scan);
         let mods = modifiers.map(entity);
         let removed = form.with(|groups| {

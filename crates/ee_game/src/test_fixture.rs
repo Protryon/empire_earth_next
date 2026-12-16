@@ -96,10 +96,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().y;
             0
         }
-        Op::FxModifierState => {
-            (ee_base::input::ffi::ee_input_keyboard_modifiers(ee_base::input::system::system_keyboard()) & (1 | 2))
-                as i64
-        }
+        Op::FxModifierState => (ee_base::input::system::keyboard_modifiers() & (1 | 2)) as i64,
         Op::FxTileSeenByLocal => {
             if c.h == 0 {
                 return Some(0);

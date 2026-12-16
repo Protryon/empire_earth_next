@@ -119,7 +119,9 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 let wheel = f32::from_bits(u32::from_str_radix(f[6], 16).unwrap());
                 let keyboard = if system.0 { Some(&devices[0]) } else { None };
                 let mouse = if system.1 { Some(&devices[1]) } else { None };
-                handle_event(keyboard, mouse, num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), wheel);
+                if let Some(e) = DeviceEvent::from_platform(num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), wheel) {
+                    handle_event(keyboard, mouse, e);
+                }
                 None
             }
             other => panic!("line {}: unknown op {other}", number + 1),

@@ -138,7 +138,9 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
             "ev" => {
                 let wheel = f32::from_bits(u32::from_str_radix(f[6], 16).unwrap());
                 let (kd, md) = (Some(&devices[0]), Some(&devices[1]));
-                handle_event(kd, md, num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), wheel);
+                if let Some(e) = DeviceEvent::from_platform(num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), wheel) {
+                    handle_event(kd, md, e);
+                }
                 None
             }
             "key" => {
@@ -185,11 +187,11 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "kent" => {
-                let (r, present) = k.entity(num(f[1]));
+                let (r, present) = k.entity(num(f[1])).map_or_else(|e| (e.code(), false), |p| (0, p));
                 Some(format!("kent {} = {r} {}", f[1], !present as i32))
             }
             "ment" => {
-                let (r, present) = Mouse::entity(num(f[1]));
+                let (r, present) = Mouse::entity(num(f[1])).map_or_else(|e| (e.code(), false), |p| (0, p));
                 Some(format!("ment {} = {r} {}", f[1], !present as i32))
             }
             other => panic!("line {}: unknown op {other}", number + 1),

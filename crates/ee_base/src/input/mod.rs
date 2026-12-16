@@ -1,7 +1,7 @@
 //! The Input System's device buffers (the original's `ISDeviceInput`): what the keyboard and the mouse read from
 //! DirectInput 7 before the port, with its semantics, filled by the window thread's events (`ISHandleEvent`) and read
-//! by the game threads (`ISKeyboard`, `ISMouse`). The whole class lives here (LLE lane round 1); C++ keeps the record
-//! structs, a one-line `ISHandleEvent` and calls these functions through an opaque device pointer.
+//! by the game threads (`ISKeyboard`, `ISMouse`). The system devices, keyboard and mouse are `system.rs`; the
+//! entities the game reads through them are `entity.rs`.
 //!
 //! A device holds, under one lock:
 //! - a buffer of up to 256 records (DirectInput's `DIPROP_BUFFERSIZE`) taken while it is acquired, read oldest first;
@@ -15,7 +15,7 @@
 
 pub mod bindings;
 pub mod devices;
-pub mod ffi;
+pub mod entity;
 #[cfg(test)]
 mod golden;
 #[cfg(test)]
@@ -25,6 +25,32 @@ pub mod system;
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
+
+/// A failed entity lookup (`GetEntity`'s `kErrorBeyondEnd`): the index is past the device's table, or the device
+/// is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputError {
+    BeyondEnd,
+}
+
+impl InputError {
+    /// The engine's error code (`kErrorBeyondEnd`), for the hot-key database's load status.
+    pub const fn code(self) -> i32 {
+        match self {
+            InputError::BeyondEnd => 0xa,
+        }
+    }
+}
+
+impl std::fmt::Display for InputError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            InputError::BeyondEnd => f.write_str("input entity index beyond the end of the device's table"),
+        }
+    }
+}
+
+impl std::error::Error for InputError {}
 
 /// `GetData`'s results (`kISInput*`: `DI_OK`, `DI_BUFFEROVERFLOW`, `DIERR_NOTACQUIRED`).
 pub(crate) const INPUT_OK: i32 = 0;
@@ -251,44 +277,63 @@ pub(crate) fn lrintf_long(value: f32) -> i32 {
     }
 }
 
-/// One window event as `ISHandleEvent` gets it: keys by their `DIK_*` scan code, the mouse's raw motion, buttons
-/// (`PlatWindow.h`'s 1 left, 2 middle, 3 right, 4 side -> DirectInput's 0 left, 1 right, 2 middle, 3 side), the wheel
-/// (`WHEEL_DELTA` 120 a notch); a focus loss lets go of what is held. Only the fields of the event's type are read.
-#[allow(clippy::too_many_arguments)]
-pub fn handle_event(
-    keyboard: Option<&Device>,
-    mouse: Option<&Device>,
-    kind: u32,
-    scan_code: u32,
-    dx: i32,
-    dy: i32,
-    button: u32,
-    wheel: f32,
-) {
-    match kind {
-        event::KEY_DOWN | event::KEY_UP => {
+/// A window event the devices read (`ISHandleEvent`'s cases).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DeviceEvent {
+    /// A key by its `DIK_*` scan code.
+    Key { scan_code: u32, down: bool },
+    /// The mouse's raw motion.
+    MouseMove { dx: i32, dy: i32 },
+    /// A button as the platform numbers it (`PlatWindow.h`'s 1 left, 2 middle, 3 right, 4 side).
+    MouseButton { button: u32, down: bool },
+    /// The wheel, in notches.
+    MouseWheel(f32),
+    /// The window lost the focus: what is held is let go.
+    FocusLost,
+}
+
+impl DeviceEvent {
+    /// The device event of a platform event's type and fields (`None` for a type the devices ignore). Only the
+    /// fields of the event's type are read.
+    pub fn from_platform(kind: u32, scan_code: u32, dx: i32, dy: i32, button: u32, wheel: f32) -> Option<Self> {
+        Some(match kind {
+            event::KEY_DOWN | event::KEY_UP => DeviceEvent::Key { scan_code, down: kind == event::KEY_DOWN },
+            event::MOUSE_MOVE => DeviceEvent::MouseMove { dx, dy },
+            event::MOUSE_DOWN | event::MOUSE_UP => DeviceEvent::MouseButton { button, down: kind == event::MOUSE_DOWN },
+            event::MOUSE_WHEEL => DeviceEvent::MouseWheel(wheel),
+            event::FOCUS_LOST => DeviceEvent::FocusLost,
+            _ => return None,
+        })
+    }
+}
+
+/// One window event as `ISHandleEvent` gets it: buttons map to DirectInput's order (0 left, 1 right, 2 middle,
+/// 3 side), the wheel to `WHEEL_DELTA` (120 a notch).
+pub fn handle_event(keyboard: Option<&Device>, mouse: Option<&Device>, event: DeviceEvent) {
+    match event {
+        DeviceEvent::Key { scan_code, down } => {
             if let Some(k) = keyboard {
-                k.key(scan_code, kind == event::KEY_DOWN);
+                k.key(scan_code, down);
             }
         }
-        event::MOUSE_MOVE => {
+        DeviceEvent::MouseMove { dx, dy } => {
             if let Some(m) = mouse {
                 m.mouse_move(dx, dy);
             }
         }
-        event::MOUSE_DOWN | event::MOUSE_UP => {
+        DeviceEvent::MouseButton { button, down } => {
             const BUTTONS: [u32; 6] = [4, 0, 2, 1, 3, 4];
             let b = if button < 6 { BUTTONS[button as usize] } else { 4 };
             if let Some(m) = mouse {
-                m.mouse_button(b, kind == event::MOUSE_DOWN);
+                m.mouse_button(b, down);
             }
         }
-        event::MOUSE_WHEEL => {
+        DeviceEvent::MouseWheel(wheel) => {
             if let Some(m) = mouse {
                 m.mouse_wheel(lrintf_long(wheel * 120.0));
             }
         }
-        event::FOCUS_LOST => {
+        DeviceEvent::FocusLost => {
             if let Some(k) = keyboard {
                 for i in 1..256 {
                     k.key(i, false);
@@ -300,7 +345,6 @@ pub fn handle_event(
                 }
             }
         }
-        _ => {}
     }
 }
 
@@ -358,15 +402,15 @@ mod tests {
         let k = Device::new();
         let m = Device::new();
         m.acquire();
-        handle_event(Some(&k), Some(&m), event::MOUSE_DOWN, 0, 0, 0, 3, 0.0); // right -> 1
-        handle_event(Some(&k), Some(&m), event::MOUSE_WHEEL, 0, 0, 0, 0, 2.5);
-        handle_event(Some(&k), Some(&m), event::MOUSE_WHEEL, 0, 0, 0, 0, 0.0125); // 1.5 -> 2
+        handle_event(Some(&k), Some(&m), DeviceEvent::MouseButton { button: 3, down: true }); // right -> 1
+        handle_event(Some(&k), Some(&m), DeviceEvent::MouseWheel(2.5));
+        handle_event(Some(&k), Some(&m), DeviceEvent::MouseWheel(0.0125)); // 1.5 -> 2
         let mut out = [EeInputRecord::default(); 4];
         assert_eq!(m.get_data(Some(&mut out), 4), (INPUT_OK, 3));
         assert_eq!(out[0], EeInputRecord { dwOfs: 13, dwData: 0x80 });
         assert_eq!(out[1], EeInputRecord { dwOfs: 8, dwData: 300 });
         assert_eq!(out[2], EeInputRecord { dwOfs: 8, dwData: 2 });
-        handle_event(Some(&k), Some(&m), event::FOCUS_LOST, 0, 0, 0, 0, 0.0);
+        handle_event(Some(&k), Some(&m), DeviceEvent::FocusLost);
         assert_eq!(m.get_data(Some(&mut out), 4), (INPUT_OK, 1));
         assert_eq!(out[0], EeInputRecord { dwOfs: 13, dwData: 0 });
     }

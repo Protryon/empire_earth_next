@@ -356,7 +356,9 @@ pub fn sim_mode() -> bool {
 
 /// `gISMouse->RefreshXY()`.
 pub fn mouse_refresh_xy() {
-    ee_base::input::ffi::ee_input_mouse_refresh_xy(ee_base::input::system::system_mouse());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.refresh_xy();
+    }
 }
 /// The pointer thread draws in logical coordinates relative to winit's
 /// current client area. It does not need to update a shared GE window cache.

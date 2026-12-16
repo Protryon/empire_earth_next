@@ -1137,7 +1137,7 @@ pub(crate) fn update_command(
         dispatch_action(
             form,
             |o| &mut o.mMouseClick,
-            |a| cu::execute_fields(a, point, ee_base::input::ffi::keyboard_modifiers(), angle, dragged),
+            |a| cu::execute_fields(a, point, ee_base::input::system::keyboard_modifiers(), angle, dragged),
         );
     };
     if let Some(camera) = begin {
@@ -1205,7 +1205,7 @@ pub(crate) fn update_selection(owner: &crate::sim_world::WorldCell, form: *mut c
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = ee_base::input::ffi::keyboard_modifiers() as u32;
+    let mode = ee_base::input::system::keyboard_modifiers();
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
