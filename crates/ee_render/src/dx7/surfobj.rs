@@ -120,7 +120,8 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut EeDx7Surface
         } else {
-            crate::ge::cppobj::counted::<EeDx7Surface>(surface.expose_provenance())
+            crate::ge::cppobj::SurfaceShell::from_handle(surface.expose_provenance())
+                .map_or(core::ptr::null_mut(), crate::ge::cppobj::SurfaceShell::surface_ptr)
         }
     }
 
@@ -130,7 +131,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceReference, surface, 0, 0);
         } else {
-            crate::ge::cppobj::reference(surface.expose_provenance());
+            crate::ge::cppobj::Shared::from_handle(surface.expose_provenance()).expect("a surface").reference();
         }
     }
 
@@ -142,7 +143,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
         } else {
-            crate::ge::cppobj::release(surface.expose_provenance());
+            crate::ge::cppobj::Shared::from_handle(surface.expose_provenance()).expect("a surface").release();
         }
     }
 

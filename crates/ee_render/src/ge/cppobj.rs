@@ -41,15 +41,6 @@ pub struct CppSurface {
     pub logical_height: u32,
 }
 
-/// `GESurface::GetWidth()` (`height` false) / `GetHeight()`: its logical size (`ee_dx7sf_logical_size`'s, over the
-/// logical members).
-///
-/// # Safety
-/// `cpp` is a live `GESurface` over a Rust surface.
-pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
-    SurfaceShell::from_handle(cpp).expect("a surface").logical_size(height)
-}
-
 /// A reference-counted shell a host holds (`GETexture*`, `GESurface*`, `FSPath*`): its header's count and its last
 /// release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,31 +228,6 @@ pub unsafe fn counted<T>(cpp: usize) -> *mut T {
     (*(cpp as *const CppCounted)).rust.cast::<T>()
 }
 
-/// `obj->Reference()` of a reference-counted C++ object (`mReferenceCount++`, the header's inline member).
-///
-/// # Safety
-/// `cpp` is a live reference-counted object.
-pub unsafe fn reference(cpp: usize) {
-    let count = &mut (*(cpp as *mut CppCounted)).count;
-    *count = count.wrapping_add(1);
-}
-
-/// `obj->UReferenceCounter::Dereference()`: the last reference deletes the object by its kind.
-///
-/// # Safety
-/// `cpp` is a live reference-counted object the caller holds a reference to.
-pub unsafe fn release(cpp: usize) {
-    ee_base::util::refcount::release(cpp as *mut c_void)
-}
-
-/// `obj->mReferenceCount`.
-///
-/// # Safety
-/// `cpp` is a live reference-counted object.
-pub unsafe fn reference_count(cpp: usize) -> u32 {
-    (*(cpp as *const CppCounted)).count
-}
-
 /// The Rust object of a shell that is its Rust object alone (`GEWindow*`, `GETextureManager*`).
 ///
 /// # Safety
@@ -280,9 +246,6 @@ pub struct GameScreen {
     pub rasterizer_index: u32,
     pub dx7: Option<Box<crate::dx7::scrobj::EeDx7Screen>>,
 }
-
-/// The name the DX7 plug-in and the game's rasterizer glue know a screen by.
-pub type CppScreen = GameScreen;
 
 /// A `GEScreen*` a host holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -783,9 +746,10 @@ mod tests {
         let cpp = new_counted(std::ptr::from_mut(&mut target).cast());
         unsafe {
             assert_eq!(*counted::<u32>(cpp), 7);
-            assert_eq!(reference_count(cpp), 1);
-            reference(cpp);
-            assert_eq!(reference_count(cpp), 2);
+            let shared = Shared::from_handle(cpp).unwrap();
+            assert_eq!(shared.count(), 1);
+            shared.reference();
+            assert_eq!(shared.count(), 2);
             assert!(counted::<u32>(0).is_null());
             delete_counted(cpp);
         }

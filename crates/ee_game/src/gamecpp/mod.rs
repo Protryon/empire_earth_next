@@ -293,7 +293,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     unsafe {
         match cmd {
             HostCmd::ReleaseCounted(p) => {
-                ee_render::ge::cppobj::release(p);
+                ee_render::ge::cppobj::Shared::from_handle(p).expect("a reference-counted object").release();
                 0
             }
             HostCmd::ReferenceCounted(p) => {
@@ -308,8 +308,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
-                use ee_render::dx7::surfobj::EeDx7Surface;
-                let surface = &*ee_render::ge::cppobj::counted::<EeDx7Surface>(surf);
+                let surface = ee_render::ge::cppobj::SurfaceShell::from_handle(surf).expect("a surface").surface();
                 surface.fill(&mut RawGx, &mut RawHost, Some(rect), [0.0; 3], 1.0);
                 0
             }

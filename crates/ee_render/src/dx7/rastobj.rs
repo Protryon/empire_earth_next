@@ -35,9 +35,9 @@ pub struct EeDx7Rasterizer {
 }
 
 /// The rasterizer's calls on the screens, surfaces and windows it holds: each handle is its Rust object's
-/// (`ge::cppobj`: a `GEScreen` is a [`CppScreen`](crate::ge::cppobj::CppScreen), a `GESurface` a reference-counted
-/// [`EeDx7Surface`](crate::dx7::surfobj::EeDx7Surface), a `GEWindow` an `EeGeWin`). The surfaces' logical sizes
-/// are the reference-counted object's.
+/// (`ge::cppobj`: a `GEScreen` a [`ScreenShell`](crate::ge::cppobj::ScreenShell), a `GESurface` a
+/// [`SurfaceShell`](crate::ge::cppobj::SurfaceShell) over its [`EeDx7Surface`](crate::dx7::surfobj::EeDx7Surface),
+/// a `GEWindow` an `EeGeWin`).
 mod objects {
     use core::ffi::CStr;
 
@@ -46,19 +46,18 @@ mod objects {
     use crate::dx7::gx::{RawGx, RawHost};
     use crate::dx7::screen::VideoMode;
     use crate::dx7::scrobj::EeDx7Screen;
-    use crate::dx7::surfobj::EeDx7Surface;
-    use crate::ge::cppobj::{self, CppScreen};
+    use crate::ge::cppobj::{self, GameScreen, ScreenShell, SurfaceShell};
 
     /// # Safety
-    /// `screen` is a live `CppScreen`, not borrowed elsewhere for the call.
-    unsafe fn cpp_screen<'a>(screen: H) -> &'a mut CppScreen {
-        &mut *screen.cast::<CppScreen>()
+    /// `screen` is a live `GEScreen`, not borrowed elsewhere for the call.
+    unsafe fn game_screen<'a>(screen: H) -> &'a mut GameScreen {
+        ScreenShell::from_handle(screen.addr()).expect("a screen").get()
     }
 
     /// # Safety
-    /// As [`cpp_screen`].
+    /// As [`game_screen`].
     unsafe fn display<'a>(screen: H) -> &'a EeDx7Screen {
-        cpp_screen(screen).dx7.as_deref().expect("screen initialized")
+        game_screen(screen).dx7.as_deref().expect("screen initialized")
     }
 
     /// `new DX7Screen(NULL, dd, name, attached, shares_primary)`, as its `GEScreen*`.
@@ -105,48 +104,51 @@ mod objects {
 
     /// `screen->SetTextureManager(manager)`, then `manager->SetScreen(screen)`.
     pub(super) unsafe fn join_texture_manager(screen: H, manager: H) {
-        cpp_screen(screen).texture_manager = manager;
+        game_screen(screen).texture_manager = manager;
         (*cppobj::plain::<crate::ge::texobj::EeGeTextureManager>(manager as usize)).set_screen(screen as usize);
     }
 
-    unsafe fn surface(surface: H) -> *mut EeDx7Surface {
-        cppobj::counted::<EeDx7Surface>(surface as usize)
+    /// # Safety
+    /// `s` is a live `GESurface`, live while the value is used.
+    unsafe fn surface(s: H) -> SurfaceShell {
+        SurfaceShell::from_handle(s.addr()).expect("a surface")
     }
 
     /// `surface->GetAttachedSurface(0)`.
     pub(super) unsafe fn surface_attached(s: H) -> H {
-        (*surface(s)).first_attached()
+        surface(s).surface().first_attached()
     }
 
     /// `surface->AttachSurface(attached)`.
     pub(super) unsafe fn surface_attach(s: H, attached: H) -> i32 {
-        let other = &*surface(attached);
-        (*surface(s)).attach_surface(&mut RawGx, &mut RawHost, other) as i32
+        let other = surface(attached).surface();
+        surface(s).surface().attach_surface(&mut RawGx, &mut RawHost, other) as i32
     }
 
     /// `surface->Reference()`.
     pub(super) unsafe fn surface_reference(s: H) {
-        cppobj::reference(s as usize);
+        surface(s).shared().reference();
     }
 
     /// `surface->Dereference()`.
     pub(super) unsafe fn surface_dereference(s: H) {
-        cppobj::release(s as usize);
+        surface(s).shared().release();
     }
 
     /// `(GXSurface*)*(DX7Surface*)surface`.
     pub(super) unsafe fn surface_gx(s: H) -> GxSurface {
-        (*surface(s)).surface()
+        surface(s).surface().surface()
     }
 
     /// `surface->GetWidth()`, `GetHeight()`.
     pub(super) unsafe fn surface_size(s: H) -> (u32, u32) {
-        (cppobj::surface_logical_size(s as usize, false), cppobj::surface_logical_size(s as usize, true))
+        let shell = surface(s);
+        (shell.logical_size(false), shell.logical_size(true))
     }
 
     /// `surface->Flip(wait)`.
     pub(super) unsafe fn surface_flip(s: H, wait: bool) -> i32 {
-        (*surface(s)).flip(&mut RawGx, &mut RawHost, wait) as i32
+        surface(s).surface().flip(&mut RawGx, &mut RawHost, wait) as i32
     }
 
     /// `window->GetClientOrigin()`.

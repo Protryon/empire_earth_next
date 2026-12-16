@@ -12,7 +12,6 @@ use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
-use ee_render::ge::texobj_tex::EeGeTexture;
 pub(crate) use ee_render::ge::texobj_tex::StageSetting;
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
@@ -181,11 +180,9 @@ impl Rast {
         self,
         visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
     ) -> Option<R> {
-        let screen = self.screen_object().cast::<ee_render::ge::cppobj::CppScreen>();
-        if screen.is_null() {
-            return None;
-        }
-        super::records::ref_mut(screen).dx7.as_deref_mut().map(visit)
+        // SAFETY: the slot's live screen (or none), borrowed for the visit only
+        let screen = unsafe { cppobj::ScreenShell::from_handle(self.screen_object() as usize) }?;
+        screen.get().dx7.as_deref_mut().map(visit)
     }
     /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
     pub(crate) fn render_target(self) -> *mut c_void {
@@ -287,8 +284,8 @@ pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraT
 
 /// `texture->SetStage...(value, -1)` for each setting, in order.
 pub(crate) fn set_texture_stages(texture: usize, settings: &[StageSetting]) {
-    // SAFETY: a live texture of the game's (its reference-counted object), not borrowed elsewhere during the calls
-    let texture = unsafe { &mut *cppobj::counted::<EeGeTexture>(texture) };
+    // SAFETY: a live texture of the game's, not borrowed elsewhere during the calls
+    let texture = unsafe { cppobj::TextureShell::from_handle(texture) }.expect("a texture").get();
     for &setting in settings {
         texture.set_stage(setting);
     }
