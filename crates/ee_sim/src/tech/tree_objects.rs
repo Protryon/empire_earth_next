@@ -215,21 +215,38 @@ impl ClassButtons {
 /// list populated until callbacks have finished, as in the original epoch walk.
 #[cfg(not(test))]
 pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, player: usize) {
-    let loaded = store::with_in(owner, |s, _| s.lists(node).map(|l| l.loaded.clone()));
-    if let Some(classes) = loaded {
-        for class in classes {
-            crate::units::host_fwd::player_class_media(
-                owner,
-                player as u64,
-                class,
-                crate::units::upgrade_media::Request::Unload,
-            );
-        }
-        store::with_mut_in(owner, |s| s.lists_mut(node).expect("an epoch's lists").loaded.clear());
+    enum Unload {
+        Epoch(Vec<i32>),
+        Node(Option<crate::tech::node_media::NodeMedia>),
     }
-    let tree = store::with_in(owner, |_, world| crate::tech::nodes::BoundTree::of_node(world, node));
-    if let Some(tree) = tree {
-        tree.walk_in(owner).node_media(node, player, false);
+    let prepare = |store: &store::TechStore| {
+        let tree = store.fields(node).mTree?;
+        store.tree(tree)?;
+        Some(crate::tech::node_media::NodeMedia::read(store, node))
+    };
+    let initial = store::with_in(owner, |store, _| match store.lists(node) {
+        Some(lists) => Unload::Epoch(lists.loaded.clone()),
+        None => Unload::Node(prepare(store)),
+    });
+    let media = match initial {
+        Unload::Node(media) => media,
+        Unload::Epoch(classes) => {
+            for class in classes {
+                crate::units::host_fwd::player_class_media(
+                    owner,
+                    player as u64,
+                    class,
+                    crate::units::upgrade_media::Request::Unload,
+                );
+            }
+            store::with_mut_in(owner, |store| {
+                store.lists_mut(node).expect("an epoch's lists").loaded.clear();
+                prepare(store)
+            })
+        }
+    };
+    if let Some(media) = media {
+        media.apply(owner, player, false);
     }
 }
 

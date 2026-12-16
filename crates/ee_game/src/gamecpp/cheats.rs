@@ -160,10 +160,13 @@ fn action(owner: &dyn ee_sim::world::game_hooks::GameWorld, action: CheatAction,
                     .and_then(|id| world.player(id))
                     .and_then(|player| player.objects.mTechnologies)
                     .expect("a live tech tree");
-                (epoch > tech.tree_fields(id).mCurrentEpoch).then_some(id)
+                if epoch <= tech.tree_fields(id).mCurrentEpoch {
+                    return None;
+                }
+                ee_sim::tech::nodes::BoundTree::resolve(world, id)
             });
             if let Some(tree) = tree {
-                ee_sim::tech::nodes::TreeWalk::in_owner(owner, tree).set_epoch(epoch);
+                tree.walk_in(owner).set_epoch(epoch);
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {

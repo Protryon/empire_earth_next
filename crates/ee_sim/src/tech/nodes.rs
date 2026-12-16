@@ -306,15 +306,12 @@ pub trait TechHost: TreeRecords {
     fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32));
     fn epoch_step(&mut self, step: i32, epoch: i32);
     fn capture_research(&mut self, epoch: i32, local: bool);
-    fn effect_count(&mut self, n: TechNodeId) -> i32;
-    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect;
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn refresh(&mut self, change: TechRefresh);
     fn on_researched(&mut self, id: i32);
     fn progress(&mut self, change: EpochProgress) -> bool;
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool;
     fn is_local(&mut self) -> bool;
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool);
 }
 
 /// The tree's id in the world's tech store.
@@ -1698,15 +1695,6 @@ pub struct TreeWalk<'a> {
     epoch_steps: Vec<[i32; 2]>,
 }
 impl<'a> TreeWalk<'a> {
-    pub fn in_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, id: TechTreeId) -> Self {
-        let recording = owner.inspect(|world| world.shared.recording.clone());
-        Self::bind(owner, id, recording)
-    }
-    pub fn of_node_in_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, node: TechNodeId) -> Option<Self> {
-        let (tree, recording) =
-            owner.inspect(|world| Some((world.tech().fields(node).mTree?, world.shared.recording.clone())))?;
-        Some(Self::bind(owner, tree, recording))
-    }
     fn bind(
         owner: &'a dyn crate::world::game_hooks::GameWorld,
         id: TechTreeId,
@@ -1781,15 +1769,6 @@ impl TechHost for TreeWalk<'_> {
         let steps = std::mem::take(&mut self.epoch_steps);
         cap::research_to_epoch_record(self, self.t, epoch, local, &steps)
     }
-    fn effect_count(&mut self, n: TechNodeId) -> i32 {
-        self.read_store(|store, _| store.research_step(n, None, None).0 as i32)
-    }
-    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
-        self.read_store(|store, _| {
-            store.research_step(n, Some(index as usize), Some(100000)).1.and_then(|step| step.effect)
-        })
-        .unwrap_or_default()
-    }
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) {
         #[cfg(not(test))]
         crate::scenario::event::ee_scenario_ev_trigger(self.owner, self.t.0, event, id, unit);
@@ -1851,14 +1830,6 @@ impl TechHost for TreeWalk<'_> {
             let slot = store.tree_fields(self.t.0).mPlayerIndex as usize;
             view.player(slot).map(|p| p.handle()) == view.current_player().map(|p| p.handle())
         })
-    }
-    fn media(&mut self, player: usize, kind: Media, id: i32, load: bool) {
-        if kind == Media::Epoch {
-            #[cfg(not(test))]
-            crate::units::player_kind::epoch_media(self.owner, player as u64, id, load);
-        } else {
-            self.owner.update(|world| world.tech_media(player, kind, id, load));
-        }
     }
 }
 /// Save streams need the tree's own records and a file, never gameplay callbacks.
@@ -1926,22 +1897,28 @@ pub fn fill_from_record(n: &mut EeTechNodeFields, d: &mut EeTechNodeDataFields, 
 }
 
 /// Retain the tree generation and recording across reentrant world updates.
-pub(crate) struct BoundTree {
+pub struct BoundTree {
     recording: std::sync::Arc<crate::app::capture::Recording>,
     id: TechTreeId,
 }
 
 impl BoundTree {
-    pub(crate) fn resolve(world: &crate::World, id: TechTreeId) -> Option<Self> {
+    /// A known live tree needs only its session's recording, even when no
+    /// game state is currently borrowed.
+    pub fn live(session: &crate::world::game_hooks::SharedWorld, id: TechTreeId) -> Self {
+        Self { id, recording: session.recording.clone() }
+    }
+
+    pub fn resolve(world: &crate::World, id: TechTreeId) -> Option<Self> {
         world.tech().tree(id)?;
-        Some(Self { id, recording: world.shared.recording.clone() })
+        Some(Self::live(&world.shared, id))
     }
 
     pub(crate) fn of_node(world: &crate::World, node: TechNodeId) -> Option<Self> {
         Self::resolve(world, world.tech().fields(node).mTree?)
     }
 
-    pub(crate) fn walk_in<'a>(&'a self, owner: &'a dyn crate::world::game_hooks::GameWorld) -> TreeWalk<'a> {
+    pub fn walk_in<'a>(&self, owner: &'a dyn crate::world::game_hooks::GameWorld) -> TreeWalk<'a> {
         TreeWalk::bind(owner, self.id, self.recording.clone())
     }
 }
@@ -1968,9 +1945,6 @@ impl TreeWalk<'_> {
     pub fn set_obsolete(mut self, node: TechNodeId, value: bool) {
         node_set_obsolete(&mut self, node, value, false);
     }
-    pub fn node_media(mut self, node: TechNodeId, player: usize, load: bool) {
-        crate::tech::node_media::node_media(&mut self, node, player, load);
-    }
     #[cfg(test)]
     pub(crate) fn make_available(mut self, node: TechNodeId) {
         node_make_available(&mut self, node);
@@ -1978,10 +1952,6 @@ impl TreeWalk<'_> {
     #[cfg(not(test))]
     pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: i32) {
         epoch_research_kind(&mut self, epoch, kind, true);
-    }
-    #[cfg(not(test))]
-    pub(crate) fn epoch_media(mut self, epoch: TechNodeId, kind: i32, load: bool, player: usize) {
-        crate::tech::node_media::epoch_media_of_kind(&mut self, epoch, kind, load, player);
     }
     pub fn research(mut self, id: i32, researcher: Option<crate::ids::UnitId>) {
         let t = self.t;

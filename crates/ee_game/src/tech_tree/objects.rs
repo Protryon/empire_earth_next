@@ -88,19 +88,10 @@ pub(crate) fn nd(node: TechNodeId) -> EeTechNodeDataFields {
     read_tech(|w| w.tech().node_data(node).expect("a loaded tech node's data").fields)
 }
 
-/// The node's tree (`mTree`).
-pub(crate) fn tree_of(node: TechNodeId) -> P {
-    to::tree_raw(nf(node).mTree)
-}
-
 /// The research command's icon.
 #[cfg(not(test))]
 pub(crate) fn button(node: TechNodeId) -> P {
     nf(node).mButton.raw()
-}
-
-pub(crate) fn is_epoch(node: TechNodeId) -> bool {
-    read_tech(|w| w.tech().node(node).is_some_and(ee_sim::tech::store::TechNode::is_epoch))
 }
 
 /// `Get(id)`.
@@ -144,19 +135,28 @@ pub fn ee_gamecpp_tech_obj_media(
     player: *mut c_void,
     load: bool,
 ) {
-    match (is_epoch(node), load) {
-        (true, true) => super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player),
-        (_, false) => {
-            #[cfg(not(test))]
-            to::unload_media_in(owner, node, player as P);
-            #[cfg(test)]
-            let _ = player;
+    if !load {
+        #[cfg(not(test))]
+        to::unload_media_in(owner, node, player as P);
+        return;
+    }
+    enum Load {
+        Epoch(Vec<TechNodeId>),
+        Node(ee_sim::tech::node_media::NodeMedia),
+    }
+    let plan = owner.inspect(|world| {
+        let store = world.tech();
+        if store.lists(node).is_some() {
+            Some(Load::Epoch(store.epoch_nodes(node)))
+        } else {
+            store.fields(node).mTree?;
+            Some(Load::Node(ee_sim::tech::node_media::NodeMedia::read(store, node)))
         }
-        _ => {
-            if let Some(walk) = ee_sim::tech::nodes::TreeWalk::of_node_in_owner(owner, node) {
-                walk.node_media(node, player as P, true);
-            }
-        }
+    });
+    match plan {
+        Some(Load::Epoch(nodes)) => super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player as P, nodes),
+        Some(Load::Node(media)) => media.apply(owner, player as P, true),
+        None => (),
     }
 }
 
