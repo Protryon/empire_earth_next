@@ -16,6 +16,22 @@ use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
 use crate::scenario::host::*;
 
+/// Initial inputs to one placement attempt. A retry takes another snapshot
+/// because evaluating nearby objects may have changed the area or filter.
+pub(crate) struct Search {
+    pub object: crate::ids::ScenarioElementId,
+    pub fields: EeScenarioObjectFields,
+    pub area: Option<EeScenarioAreaRecord>,
+}
+
+impl Search {
+    pub(super) fn read(lists: &super::store::ScenarioLists<'_>, object: crate::ids::ScenarioElementId) -> Self {
+        let fields = lists.object_by_id(object).expect("live object").mFields;
+        let area = lists.area(fields.mArea as usize).map(|a| a.mFields.record());
+        Self { object, fields, area }
+    }
+}
+
 /// A missing or dead unit reuses the previous tiles. A live unit with
 /// no applicable geometry clears them, even when its radius is zero.
 #[derive(Debug, Clone, Copy, PartialEq)]

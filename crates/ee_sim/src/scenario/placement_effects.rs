@@ -225,34 +225,73 @@ struct PendingChange {
     random: bool,
 }
 
-/// Resolve the unit and creation sound immediately unless an attribute
-/// change is pending. That change can remove the unit.
-fn placed_unit(
-    world: &crate::World,
-    unit: u64,
-    object: Option<crate::ids::ScenarioElementId>,
-) -> Result<CreatedUnit, PendingChange> {
-    if let Some(o) = object
-        .and_then(|id| world.scenario().element(id)?.as_object())
-        .map(|o| &o.mFields)
-        .filter(|o| o.mHasAttributeCheck != 0)
-    {
-        return Err(PendingChange {
-            target: super::unit_change::UnitIdentity::read(world, unit),
-            change: super::effect_types::AttributeChange {
-                attribute: o.mAttribute,
-                percent: o.mIsAttributePercent,
-                amount: o.mAttributeMin as i32,
-                mode: super::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
-            },
-            maximum: o.mAttributeMax,
-            random: o.mHasAttributeCheck == 2,
-        });
+/// Unit creation reads only. The copied unit uses the current world's
+/// player bucket, even when the retained scenario publication differs.
+pub(super) struct CreationView<'a>(&'a crate::World);
+
+impl<'a> CreationView<'a> {
+    pub(super) fn new(world: &'a crate::World) -> Self {
+        Self(world)
     }
-    let Some(u) = world.units().get_by_handle(unit) else { return Ok(CreatedUnit::default()) };
-    let sound = u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
-    let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
-    Ok(CreatedUnit { id: u.rts.mUnitID, sound, owner })
+
+    fn class(&self, search: &super::placement::Search, unit_type: i32, copy_from: Option<u32>) -> u64 {
+        let world = self.0;
+        match copy_from {
+            Some(index) => {
+                let object = world.scenario().element(search.object).and_then(|e| e.as_object()).expect("live object");
+                let id = object.mUnits.items[index as usize];
+                let handle = crate::units::uu_cases::world_unit_in(world, id);
+                crate::world::UnitView::from_world_handle(world, handle)
+                    .and_then(|u| u.class_in(world))
+                    .map_or(0, |k| k.handle())
+            }
+            None => {
+                usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)).unwrap_or(0)
+            }
+        }
+    }
+
+    fn is_wall(&self, owner: u64, class: u64) -> bool {
+        use crate::units::player::PlayerQuery;
+        let world = self.0;
+        let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
+        crate::tech::nodes::PlayerTechnology(tech)
+            .read(world, owner)
+            .and_then(|n| world.tech().node_data(n))
+            .is_some_and(|d| d.fields.mKind == 6)
+    }
+
+    /// Resolve the unit and creation sound immediately unless an attribute
+    /// change is pending. That change can remove the unit.
+    fn placed_unit(
+        &self,
+        unit: u64,
+        object: Option<crate::ids::ScenarioElementId>,
+    ) -> Result<CreatedUnit, PendingChange> {
+        let world = self.0;
+        if let Some(o) = object
+            .and_then(|id| world.scenario().element(id)?.as_object())
+            .map(|o| &o.mFields)
+            .filter(|o| o.mHasAttributeCheck != 0)
+        {
+            return Err(PendingChange {
+                target: super::unit_change::UnitIdentity::read(world, unit),
+                change: super::effect_types::AttributeChange {
+                    attribute: o.mAttribute,
+                    percent: o.mIsAttributePercent,
+                    amount: o.mAttributeMin as i32,
+                    mode: super::ids::EE_SCENARIO_SM_ATTRIBUTE_MODE_EXACTLY,
+                },
+                maximum: o.mAttributeMax,
+                random: o.mHasAttributeCheck == 2,
+            });
+        }
+        let Some(u) = world.units().get_by_handle(unit) else { return Ok(CreatedUnit::default()) };
+        let sound =
+            u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
+        let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
+        Ok(CreatedUnit { id: u.rts.mUnitID, sound, owner })
+    }
 }
 
 struct AreaPlacement {
@@ -598,14 +637,9 @@ mod live {
             }) {
                 phase = match action {
                     PlacementAction::Find(area, kind) => {
-                        if entry::ee_scenario_en_find_placement::<G>(
-                            scene,
-                            entry::elem_ptr(area.object),
-                            kind,
-                            &mut state.mPlace.x,
-                            &mut state.mPlace.y,
-                            true,
-                        ) {
+                        let search = scene
+                            .records(|records| crate::scenario::placement::Search::read(&records.lists(), area.object));
+                        if entry::find_placement::<G>(scene, search, kind, &mut state.mPlace) {
                             PlacementPhase::Found(area)
                         } else {
                             PlacementPhase::Restore(area)
@@ -647,18 +681,6 @@ mod live {
         }
     }
 
-    fn is_wall(scene: views::ScenarioContext<'_>, player: i32, class: u64) -> bool {
-        use crate::units::player::PlayerQuery;
-        scene.owner().inspect(|world| {
-            let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
-            let owner = scene.player(player as usize).unwrap_or_default();
-            crate::tech::nodes::PlayerTechnology(tech)
-                .read(world, owner)
-                .and_then(|n| world.tech().node_data(n))
-                .is_some_and(|d| d.fields.mKind == 6)
-        })
-    }
-
     fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         units::cu_body::game::complete_building(owner, unit, false, true);
     }
@@ -686,37 +708,18 @@ mod live {
         unit_type: i32,
         copy_from: Option<u32>,
     ) {
-        use crate::world::unit_arrays::VecMember;
         let run = host.ctx.run_mut().expect("effect run");
-        let object = entry::opt_elem_id(run.ctx.object);
-        let class = host.scene.owner().inspect(|world| match copy_from {
-            Some(index) => {
-                let id = object
-                    .and_then(|oid| {
-                        world.scenario().element(oid)?.as_object().map(|o| o.mUnits.as_slice()[index as usize])
-                    })
-                    .unwrap_or_default();
-                let handle = crate::units::uu_cases::world_unit_in(world, id);
-                crate::world::UnitView::from_world_handle(world, handle)
-                    .and_then(|u| u.class_in(world))
-                    .map_or(0, |k| k.handle())
-            }
-            None => {
-                usize::try_from(unit_type).ok().and_then(|index| world.unit_classes().handle_at(index)).unwrap_or(0)
-            }
+        let object = entry::opt_elem_id(run.ctx.object).expect("live scenario element id");
+        let (class, search) = host.scene.records(|records| {
+            let search = crate::scenario::placement::Search::read(&records.lists(), object);
+            (records.creation().class(&search, unit_type, copy_from), search)
         });
         let point = &mut run.state.mCreateLocation;
-        if !entry::ee_scenario_en_find_placement::<G>(
-            host.scene,
-            run.ctx.object,
-            unit_type as u32,
-            &mut point.x,
-            &mut point.y,
-            true,
-        ) {
+        if !entry::find_placement::<G>(host.scene, search, unit_type as u32, point) {
             return;
         }
-        let unit = if is_wall(host.scene, player, class) {
+        let owner = host.scene.player(player as usize).unwrap_or_default();
+        let unit = if host.scene.records(|records| records.creation().is_wall(owner, class)) {
             create_wall(host.scene, run, class, player)
         } else {
             units::uck_dispatch::game::create_unit(
@@ -756,9 +759,9 @@ mod live {
         );
         units::placement::flush_in(scene.owner());
         units::cu_more::game::place_unit_on_ground(scene.owner(), unit);
-        let mut source = object;
+        let mut source = Some(object);
         let CreatedUnit { id, sound, owner } = loop {
-            let pending = match scene.owner().inspect(|world| placed_unit(world, unit, source.take())) {
+            let pending = match scene.records(|records| records.creation().placed_unit(unit, source.take())) {
                 Ok(unit) => break unit,
                 Err(pending) => pending,
             };
@@ -982,6 +985,11 @@ mod tests {
     fn creation_rechecks_class_after_completion_and_identity_after_attributes() {
         let f = crate::world::view_tests::fixture();
         let handle = f.soldier_addr as u64;
+        let scene = super::super::world_views::fixture_scene(None);
+        assert!(matches!(
+            scene.records(|records| records.creation().placed_unit(handle, None)),
+            Ok(CreatedUnit { id: 0x0100_0002, .. })
+        ));
         super::super::world_views::write_world(|world| {
             world.units_mut().get_mut(f.soldier_id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
             assert!(matches!(prepare_created(world, handle, Creation::New),
@@ -998,14 +1006,29 @@ mod tests {
             fields.mHasAttributeCheck = 2;
             fields.mAttributeMin = 7;
             fields.mAttributeMax = 42;
+            let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
+            let search = crate::scenario::placement::Search::read(&lists, object);
+            assert_eq!(search.object, object);
+            assert_eq!(search.fields.mAttributeMax, 42);
+            assert!(search.area.is_none());
+            let creation = CreationView::new(world);
+            let class = creation.class(&search, 0, None);
+            assert_ne!(class, 0);
+            assert!(!creation.is_wall(0, class));
             assert!(matches!(
-                placed_unit(world, handle, Some(object)),
+                CreationView::new(world).placed_unit(handle, Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })
                     if change.amount == 7 && target.id == 0x0100_0002 && target.handle == handle
             ));
-            assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0x0100_0002, .. })));
+            assert!(matches!(
+                CreationView::new(world).placed_unit(handle, None),
+                Ok(CreatedUnit { id: 0x0100_0002, .. })
+            ));
             world.units_mut().remove(f.soldier_id);
-            assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0, sound: 0, owner: None })));
+            assert!(matches!(
+                CreationView::new(world).placed_unit(handle, None),
+                Ok(CreatedUnit { id: 0, sound: 0, owner: None })
+            ));
             world.scenario_mut().remove_element(object);
         });
     }

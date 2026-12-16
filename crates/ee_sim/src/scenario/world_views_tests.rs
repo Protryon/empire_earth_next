@@ -460,6 +460,12 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
     let view = WorldView::fixture(&fixture.world);
     let read = |op| read_from(fixture_scene(Some(view)), op);
+    fixture_scene(Some(view)).records(|records| {
+        assert!(records.selection(0).is_none());
+        assert!(records.selection(1).is_some());
+        assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);
+        assert!(records.geography().tile(-1, -1).is_none());
+    });
     let pick = |index| read(ScenarioRead::ObjectFirstUnitType(index));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
     assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
