@@ -35,7 +35,7 @@ use ee_render::renderer::textures::AnimatedTextureId;
 
 use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
-use super::rast::{tex_mip_bias, tex_reference, tex_stage, TexStage};
+use super::rast::{set_texture_stages, tex_reference, StageSetting, TexStage};
 use super::P;
 
 /// `kErrorOK`.
@@ -45,7 +45,7 @@ const DB_NO_TEXTURE: i32 = 3;
 /// The texture stages' values (rust/render/gestate.h).
 const DB_STAGE_MODULATE: i64 = 2;
 const DB_ADDRESSING_CLAMP: i64 = 0;
-const DB_MIP_NONE: i64 = 0;
+const DB_MIP_NONE: u32 = 0;
 const DB_MIP_POINT: i64 = 1;
 const DB_MIP_LINEAR: i64 = 2;
 /// The colour palette (the original's .tga as PNG: RUST_PLAN D9).
@@ -801,10 +801,15 @@ fn button_load_texture(b: &EeGameButton) -> i32 {
         return DB_NO_TEXTURE;
     }
     tex_reference(texture);
-    tex_stage(texture, TexStage::MinFilterMode, 0);
-    tex_stage(texture, TexStage::MagFilterMode, 0);
-    tex_stage(texture, TexStage::MipFilterMode, DB_MIP_NONE);
-    tex_mip_bias(texture, 0.0);
+    set_texture_stages(
+        texture,
+        &[
+            TexStage::MinFilterMode.with(0),
+            TexStage::MagFilterMode.with(0),
+            TexStage::MipFilterMode.with(DB_MIP_NONE),
+            StageSetting::MipMapBias(0.0),
+        ],
+    );
     DB_OK as i32
 }
 
