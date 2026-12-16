@@ -780,8 +780,12 @@ pub mod live {
 
     /// A building may be drawn at a different unit's tile. Resolve its
     /// image, source class and placement together before entering the renderer.
-    fn item(handle: u64, building: Option<(Building, bool)>) -> Option<Item> {
-        use crate::units::rec::{with_unit_and_class, UnitKey};
+    fn item(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        handle: u64,
+        building: Option<(Building, bool)>,
+    ) -> Option<Item> {
+        use crate::units::rec::{with_unit_and_class_in, UnitKey};
         let (key, dot, site) = match building {
             Some((change, wall)) => {
                 let image = crate::units::obj_fields::doppelganger_id(handle)?;
@@ -789,7 +793,7 @@ pub mod live {
             }
             None => (UnitKey::Handle(handle), Dot::Unit, None),
         };
-        let (snapshot, at, display, publication) = with_unit_and_class(key, |world, unit, class| {
+        let (snapshot, at, display, publication) = with_unit_and_class_in(owner, key, |world, unit, class| {
             let at = match site {
                 Some(Building::AddAt(source)) => {
                     world.units().get_by_handle(source).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY])
@@ -817,8 +821,8 @@ pub mod live {
         MoveTo([i32; 2]),
         Place([i32; 2]),
     }
-    pub fn move_unit(unit: u64, movement: Movement) {
-        let Some(Item { dot: item, display, publication, .. }) = item(unit, None) else { return };
+    pub fn move_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, movement: Movement) {
+        let Some(Item { dot: item, display, publication, .. }) = item(owner, unit, None) else { return };
         let current = [item.x, item.y];
         let (from, to) = match movement {
             Movement::Show => ([OFF_MAP; 2], current),
@@ -829,9 +833,10 @@ pub mod live {
         edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
     }
 
-    pub(crate) fn building(handle: u64, change: Building, wall: bool) {
+    pub(crate) fn building(owner: &dyn crate::world::game_hooks::GameWorld, handle: u64, change: Building, wall: bool) {
         let add = matches!(change, Building::AddAt(_));
-        let Some(Item { dot: item, at: [x, y], display, publication }) = item(handle, Some((change, wall))) else {
+        let Some(Item { dot: item, at: [x, y], display, publication }) = item(owner, handle, Some((change, wall)))
+        else {
             return;
         };
         edit(&display, publication.read().view(), |map, viewer| map.building(viewer, &item, x, y, add));

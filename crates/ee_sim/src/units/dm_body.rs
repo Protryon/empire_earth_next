@@ -467,7 +467,7 @@ pub mod game {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(image, Building::AddAt(unit), wall);
+                building(self.owner, image, Building::AddAt(unit), wall);
             }
             #[cfg(test)]
             let _ = (image, unit, wall);
@@ -476,7 +476,7 @@ pub mod game {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(image, Building::RemoveAt(at), wall);
+                building(self.owner, image, Building::RemoveAt(at), wall);
             }
             #[cfg(test)]
             let _ = (image, at, wall);

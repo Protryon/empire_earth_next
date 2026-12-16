@@ -1365,8 +1365,8 @@ pub mod game {
 
     pub use super::CloakChange;
     impl CloakChange {
-        pub fn apply(self, unit: u64) {
-            crate::units::player_native::PlayerEdit::Cloak { unit, change: self }.apply();
+        pub fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+            owner.update(|world| self.apply_in(world.units_mut(), unit));
         }
     }
 }

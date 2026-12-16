@@ -28,7 +28,6 @@ pub(crate) use super::player::PlayerMutation;
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
     LocalSelection(bool),
-    Cloak { unit: u64, change: super::player_rest::CloakChange },
     WonderTimers { player: u64, change: super::player_rest::WonderChange },
     Detach { player: u64, unit: u64 },
     ResetRecord { player: u64 },
@@ -52,7 +51,6 @@ impl PlayerMutation for PlayerEdit {
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
             Self::LocalSelection(local) => world.executing_local_selection = local,
-            Self::Cloak { unit, change } => change.apply_in(world.units_mut(), unit),
             Self::WonderTimers { player, change } => change.update(world, player),
             Self::Detach { player, unit } => super::player_kind::detach_in(world, player, unit),
             Self::ResetRecord { player } => super::players::reset_record(world, player),

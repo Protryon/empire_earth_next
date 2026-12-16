@@ -231,7 +231,7 @@ pub(crate) fn native(
             } else {
                 sys::CloakChange::Cloakable(true)
             };
-            change.apply(u_complex(p) as u64);
+            change.apply_for(cell, u_complex(p) as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_SET_BUILT => {

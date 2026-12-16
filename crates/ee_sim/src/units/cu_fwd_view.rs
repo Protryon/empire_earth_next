@@ -562,7 +562,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             && !self.cloaked_enemy()
             && (self.current() || !self.owner.inspect(|w| is_foundation_in(w, unit)))
         {
-            move_unit(unit, Movement::MoveTo([x as i32, y as i32]));
+            move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]));
         }
         if let Some((true, tx, ty)) = self.owner.inspect(|w| {
             rec::unit_in(w, unit)
@@ -768,7 +768,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
     fn leave_minimap(&mut self) {
         use crate::app::minimap::live::{move_unit, Movement};
         if !self.cloaked_enemy() {
-            move_unit(self.unit, Movement::MoveTo([crate::units::eu_body::OFF_MAP as i32; 2]));
+            move_unit(self.owner, self.unit, Movement::MoveTo([crate::units::eu_body::OFF_MAP as i32; 2]));
         }
     }
     fn release_camera(&mut self) {

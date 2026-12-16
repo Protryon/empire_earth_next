@@ -16,6 +16,8 @@ use crate::units::goal_obj::invoke;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
 
+use crate::units::rec::with_unit_and_class_in;
+
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
@@ -287,7 +289,7 @@ pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 /// restoring the class default, but the tile is resolved after the chain.
 fn restore_cloak(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     if has_power(owner, unit, POWER_CAMOUFLAGE)
-        && super::rec::with_unit_and_class_in(owner, unit, |world, unit, class| {
+        && with_unit_and_class_in(owner, unit, |world, unit, class| {
             let Some(power) = world.tech().civ.power(POWER_CAMOUFLAGE) else { return false };
             let index = power.mUnitSet as u32 as usize;
             let cx = &unit.complex;
@@ -301,13 +303,13 @@ fn restore_cloak(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     {
         return;
     }
-    let (visible, cloakable) = super::rec::with_unit_and_class_in(owner, unit, |world, unit, class| {
+    let (visible, cloakable) = with_unit_and_class_in(owner, unit, |world, unit, class| {
         (crate::units::uu_reads::cloaked_from_viewer(world, unit), class.is_some_and(|c| c.fields.mIsCloakable))
     })
     .unwrap_or_default();
-    crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply(unit);
+    crate::units::player_rest::game::CloakChange::Cloakable(cloakable).apply_for(owner, unit);
     if visible {
-        move_unit(unit, Movement::Show);
+        move_unit(owner, unit, Movement::Show);
     }
 }
 
@@ -657,13 +659,14 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
     fn affecting_removed_from(&mut self, unit: u64, index: usize) {
-        let cloak = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        let cloak = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
             let u = target.unit().expect("live effect owner");
             let item = u.complex.mAffectingAreaEffects.items()[index];
             crate::tech::area_effect::affects_cloak(&target.world.shared.areas.fields(item.raw()))
         });
         if cloak {
-            restore_cloak(super::cu_body::CuHost::world_owner(self), unit);
+            restore_cloak(owner, unit);
         }
     }
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
@@ -804,7 +807,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         });
     }
     fn show_on_minimap(&mut self, unit: u64) {
-        move_unit(unit, Movement::Show);
+        move_unit(crate::units::cu_body::CuHost::world_owner(self), unit, Movement::Show);
     }
     fn start_gathering(&mut self, unit: u64, resource: u64) {
         super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
@@ -907,7 +910,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
 
     fn has_camouflage(&mut self, unit: u64) -> bool {
-        has_power(super::cu_body::CuHost::world_owner(self), unit, POWER_CAMOUFLAGE)
+        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_CAMOUFLAGE)
     }
     fn camouflage_set(&mut self, _unit: u64) -> u64 {
         crate::units::uu_cases::power_set_in(crate::units::cu_body::CuHost::world_owner(self), POWER_CAMOUFLAGE, 0)
@@ -918,10 +921,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         super::cu_body::AnimationModel { handle: model.handle, assets: model.assets }
     }
     fn has_insurance(&mut self, unit: u64) -> bool {
-        has_power(super::cu_body::CuHost::world_owner(self), unit, POWER_INSURANCE)
+        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_INSURANCE)
     }
     fn has_paratroopers(&mut self, unit: u64) -> bool {
-        has_power(super::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
+        has_power(crate::units::cu_body::CuHost::world_owner(self), unit, POWER_PARATROOPERS)
     }
     fn camouflage_timing2(&mut self, _unit: u64) -> u32 {
         world_long2(W::kWorldCamouflageTiming as u32)
