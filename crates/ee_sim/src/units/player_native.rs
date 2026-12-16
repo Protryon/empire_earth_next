@@ -186,6 +186,9 @@ impl AreaRoster for Roster<'_> {
     fn group(&self, town: u64) -> u64 {
         self.world.towns().get(town).and_then(|t| t.town.mPatrolGroup).map_or(0, crate::ids::PatrolGroupId::to_raw)
     }
+    fn missing_patrol(&mut self, mode: super::player_rest::TownRefresh, remaining: &mut Option<usize>) -> Option<u64> {
+        mode.next(self.world, self.player, remaining)
+    }
     fn next_patrol(&self, mut previous: u64) -> Option<(u64, u64)> {
         let w = &*self.world;
         loop {

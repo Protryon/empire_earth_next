@@ -361,9 +361,11 @@ pub fn dump_state(path: &str) {
     ));
     let roster = gc::records::PublishedWorld::capture();
     let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
-    let players = owner.inspect(std::panic::Location::caller(), |world| roster_dump(world, &slots));
+    let (players, searches) = owner.inspect(std::panic::Location::caller(), |world| {
+        (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world))
+    });
     o.push(&players);
-    o.push(&ee_sim::astar::pm::dump_text(owner, ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
+    o.push(&searches);
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, owner, u);

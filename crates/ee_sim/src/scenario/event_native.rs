@@ -29,7 +29,7 @@ impl EventEffects for EeScenarioEvGame<'_> {
         crate::units::unit_calls::game::sight_here_in(self.scene.owner(), unit, on);
     }
     fn set_flight(&mut self, unit: u64, value: i32) {
-        self.scene.edit_complex(unit, super::unit_effects::ComplexEdit::Flight(value));
+        self.scene.edit_unit(unit, super::unit_effects::ComplexEdit::Flight(value));
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value));
@@ -50,10 +50,10 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn model(&mut self, index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.owner.data().media_handle(index as usize))
     }
-    fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize) {
+    fn swap_graphic(&mut self, progress: crate::units::cu_life::AnimationProgress, old: u64, model: NonZeroUsize) {
         crate::units::cu_life::swap_graphic(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            unit,
+            progress,
             old,
             model.get() as u64,
         );

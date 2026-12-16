@@ -116,6 +116,18 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert_eq!(unit.class_in(world).unwrap().category(), 6);
         assert_eq!(complex.goal_in(world).unwrap().0, 11);
     });
+    fixture_scene(None).records(|records| {
+        let soldier = f.soldier_addr as u64;
+        let (container, goal) = records.load_target(soldier.into());
+        assert_eq!(container, soldier);
+        assert_eq!(goal.map(|(kind, id)| (kind, id.to_raw())), Some((11, f.goal)));
+        assert_eq!(records.member_id(container), SOLDIER as u32);
+        assert_eq!(records.member_id(0), u32::MAX);
+        assert_eq!(records.complex_handle(u32::MAX), 0);
+        assert_eq!(records.load_target(ScenarioUnit::Handle(0)), (0, None));
+        let slot = records.group_slot(std::ptr::null_mut(), 0);
+        assert_eq!((slot.count, slot.id), (0, None));
+    });
     let transform = read_world(|w| unit_transform(w, f.soldier_addr as u64)).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
     assert_eq!(transform.m[2][3], 30.0);
@@ -344,14 +356,14 @@ fn the_capture_reads_a_goal_s_kind_from_its_head() {
 
 #[test]
 fn capture_rejects_an_object_id_when_querying_an_area() {
-    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let _f = fixture();
-    let oid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Objects);
+    let oid =
+        write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Objects));
     read_world(|world| {
         let lists = crate::scenario::store::ScenarioLists::new(world.scenario(), None);
         assert!(crate::scenario::sm_capture::capture_area(&lists, oid.to_raw()).is_none());
     });
-    crate::scenario::store::remove_element(owner, oid);
+    write_world(|world| world.scenario_mut().remove_element(oid));
 }
 
 #[test]
@@ -461,6 +473,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let view = WorldView::fixture(&fixture.world);
     let read = |op| read_from(fixture_scene(Some(view)), op);
     fixture_scene(Some(view)).records(|records| {
+        assert!(records.current_lists().manager().is_none());
+        assert!(records.lists().manager().is_some());
         assert!(records.selection(0).is_none());
         assert!(records.selection(1).is_some());
         assert_eq!(records.endpoints([None, Some(u32::MAX)]), [0; 2]);
@@ -492,4 +506,34 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     write_world(|world| world.scenario_mut().remove_manager(manager));
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(pick(0), Some(-1));
+}
+
+#[test]
+fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
+    use crate::scenario::{lists::ScenarioElementKind::Objects, objeval::ObjectEdit};
+    let owner = TestOwner::new();
+    let scene = owner.scene();
+    let id = owner.update(|world| world.scenario_mut().new_element(Objects));
+    assert!(scene.edit(|edit| edit.current().is_none()));
+    assert!(scene.edit(|edit| edit.player(-1).is_none()));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
+    owner.update(|world| {
+        let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
+        assert_eq!(object.mUnits.items, [1, 2, 3]);
+        object.mFields.mIsDynamic = false;
+        object.mFields.mMaxCount = 1;
+    });
+    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild, Some(vec![3, 1, 2])));
+    let replacement = owner.update(|world| {
+        let store = world.scenario_mut();
+        let object = store.element(id).unwrap().as_object().unwrap();
+        assert_eq!(object.mUnits.items, [3]);
+        assert!(object.mFields.mIsSelectOnMap);
+        store.remove_element(id);
+        store.new_element(Objects)
+    });
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9]), None));
+    owner.inspect(|world| {
+        assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
+    });
 }

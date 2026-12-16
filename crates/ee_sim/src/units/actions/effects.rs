@@ -170,10 +170,8 @@ impl ActionReads<'_> {
         self.note(ActionNote::UnitGoalDone, 0, 0);
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            let player =
-                self.host.inspect_link(|w, u| crate::units::rec::player_handle_in(w, u.and_then(|u| u.rts.mPlayer)));
-            crate::units::player_kind::unit_goal_done(self.owner, player, unit);
+            let result = self.host.step(|step| step.finish_goal());
+            result.run(self.owner, self.host.unit);
         }
     }
     pub(super) fn deselect(&mut self) {

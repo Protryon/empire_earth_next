@@ -72,21 +72,14 @@ pub trait FootprintHost {
 
 /// Player lists and their linked town, route and unit records.
 pub trait ListHost {
-    fn unload_media(&mut self, index: usize);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`: length, entry, push, cleared
+    /// the player's list `list`: length and entry
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
     }
     fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(p, list, ListOp::At(i))
-    }
-    fn list_add(&mut self, p: u64, list: PlayerList, v: u64) {
-        self.list_op(p, list, ListOp::Add(v));
-    }
-    fn list_clear(&mut self, p: u64, list: PlayerList) {
-        self.list_op(p, list, ListOp::Clear(false));
     }
     fn pg_dereference(&mut self, g: u64);
 }
@@ -137,9 +130,6 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass>;
-    fn load_media(&mut self, media: LoadedClass);
-    fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
 }
 
@@ -268,45 +258,98 @@ pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, 
     }
 }
 
-/// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
-pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
-    let mut previous = None;
-    while let Some(media) = h.loaded_media(p, previous) {
-        h.load_media(media);
-        previous = Some(media);
-    }
+/// Editor media is applied outside the world borrow. Resolve the next class
+/// from the live table after each operation, even during unload.
+pub struct EditorClassMedia {
+    player: u64,
+    cursor: MediaCursor,
 }
 
-/// `UnloadAllClassMedia`: the recorded classes' class media unloaded, the record emptied.
-pub fn unload_all_class_media<H: ListHost + ?Sized>(h: &mut H, p: u64) {
-    let mut i = 0;
-    while i < h.list_len(p, PlayerList::SoundClasses) {
-        let unit_type = h.list_at(p, PlayerList::SoundClasses, i);
-        h.unload_media(unit_type as usize);
-        i += 1;
+enum MediaCursor {
+    Load(Option<LoadedClass>),
+    Unload(usize),
+    Done,
+}
+
+impl EditorClassMedia {
+    pub fn load(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Load(None) }
     }
-    h.list_clear(p, PlayerList::SoundClasses);
+    pub fn unload(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Unload(0) }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<super::uc_media::ClassMediaWork> {
+        use super::uc_media::ClassSource;
+        loop {
+            let source = match std::mem::replace(&mut self.cursor, MediaCursor::Done) {
+                MediaCursor::Load(previous) => {
+                    // Record the last load's unit type only after its callback.
+                    let next = super::player_upgrades::next_loaded_media(world, self.player, previous)?;
+                    self.cursor = MediaCursor::Load(Some(next));
+                    ClassSource::Handle(next.class)
+                }
+                MediaCursor::Unload(index) => {
+                    let lists = world
+                        .player_by_handle_mut(self.player)
+                        .and_then(|p| p.lists.as_deref_mut())
+                        .expect("live player for mLists");
+                    let slots = &mut lists[PlayerList::SoundClasses];
+                    let Some(&slot) = slots.get(index) else {
+                        slots.clear();
+                        return None;
+                    };
+                    self.cursor = MediaCursor::Unload(index + 1);
+                    ClassSource::Slot(slot as usize)
+                }
+                MediaCursor::Done => return None,
+            };
+            if let Some(work) = source.snapshot(world) {
+                return Some(work);
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum GoalFinish {
-    Computer,
+pub(super) enum GoalFinish {
+    Computer(u64),
     Done,
-    Leave(u64),
+    Leave(crate::ids::GroupId),
 }
 
 /// The computer player's override and group callbacks run only after the
 /// queue read and the plain player's detach flag update have finished.
-fn unit_goal_done(world: &mut crate::World, player: u64, unit: u64) -> GoalFinish {
-    if world.player_by_handle(player).is_some_and(crate::world::Player::is_computer) {
-        return GoalFinish::Computer;
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_goal(self) -> GoalFinish {
+        let Some(id) = self.key else { return GoalFinish::Done };
+        let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
+        let owner = super::rec::player_handle_in(self.world, player);
+        if self.world.player_by_handle(owner).is_some_and(crate::world::Player::is_computer) {
+            return GoalFinish::Computer(owner);
+        }
+        let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
+        u.complex.mIsDetachedFromAI = false;
+        if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+            return GoalFinish::Done;
+        }
+        u.complex.mActiveGroup.map_or(GoalFinish::Done, GoalFinish::Leave)
     }
-    let Some(u) = super::rec::unit_mut_in(world, unit) else { return GoalFinish::Done };
-    u.complex.mIsDetachedFromAI = false;
-    if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
-        return GoalFinish::Done;
+}
+
+#[cfg(not(test))]
+impl GoalFinish {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        match self {
+            Self::Computer(player) => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
+            Self::Done => {}
+            Self::Leave(group) => crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                std::ptr::with_exposed_provenance_mut(group.to_raw() as usize),
+                unit,
+            ),
+        }
     }
-    u.complex.mActiveGroup.map_or(GoalFinish::Done, |id| GoalFinish::Leave(id.to_raw()))
 }
 
 /// Re-read each slot after the preceding town's refresh callback. During
@@ -346,13 +389,14 @@ pub(super) fn town_needing_refresh(world: &mut crate::World, player: u64, index:
 /// Normal refresh skips computer players, but save repair must visit their
 /// towns too. Both use the initial length and reread each slot after callbacks.
 #[derive(Clone, Copy)]
-pub(super) enum TownRefresh {
+pub enum TownRefresh {
     Normal,
+    Assigned,
     Repair { adopt: bool },
 }
 
 impl TownRefresh {
-    fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
+    pub(super) fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
             if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
@@ -369,14 +413,6 @@ impl TownRefresh {
             }
         }
         None
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let mut remaining = None;
-        while let Some(town) = owner.update(|world| self.next(world, player, &mut remaining)) {
-            super::player_native::refresh_town_in(owner, town);
-        }
     }
 }
 
@@ -409,11 +445,6 @@ impl WonderChange {
     }
 }
 
-/// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
-pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.change_wonders(p, WonderChange::Restart { other });
-}
-
 /// `SetAllResources(value)`: resources 2..6.
 pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
     world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
@@ -421,17 +452,13 @@ pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
 
 pub trait UnitRemoval {
     fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool;
-    fn remove_influence(&mut self, unit: u64);
-    fn influence(&mut self, u: u64) -> i32;
+    fn remove_from_region_if_placed(&mut self, unit: u64);
 }
 
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
 pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
     h.remove_from_tile(unit);
-    if h.remove_from_region_if_placed(unit) && h.influence(unit) != 0 {
-        h.remove_influence(unit);
-    }
+    h.remove_from_region_if_placed(unit);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
@@ -1013,21 +1040,6 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
 
 #[cfg(not(test))]
 pub mod game {
-    /// Finish the queue edit before re-entering the group or computer player.
-    pub(crate) fn finish_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-        match owner.update(|world| unit_goal_done(world, player, unit)) {
-            GoalFinish::Computer => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
-            GoalFinish::Done => {}
-            GoalFinish::Leave(group) => {
-                crate::units::group_obj::remove_unit(
-                    &mut crate::units::group_host::GameGroups::for_owner(owner),
-                    std::ptr::with_exposed_provenance_mut(group as usize),
-                    unit,
-                );
-            }
-        }
-    }
-
     use super::*;
     use crate::units::patrol_group::game_dereference;
 
@@ -1079,22 +1091,19 @@ pub mod game {
             let class = crate::units::cu_fwd_view::class_for(self.0, unit);
             crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
         }
-        fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+        fn remove_from_region_if_placed(&mut self, unit: u64) {
             let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
                 unit.rts.mTileNode.map(|_| class.map_or(0, crate::world::UnitClass::as_handle))
             })
             .flatten() else {
-                return false;
+                return;
             };
-            crate::units::uck_dispatch::game::region_membership(self.0, class, unit, false);
-            true
-        }
-        fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence_in(self.0, unit, crate::cp::influence::InfluenceChange::Remove);
-        }
-        fn influence(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(self.0, unit, |_, _, class| class.map_or(0, |c| c.fields.mInfluence))
-                .unwrap_or(0)
+            crate::units::uck_dispatch::game::region_membership(
+                self.0,
+                class,
+                unit,
+                crate::cp::influence::InfluenceChange::Remove,
+            );
         }
     }
 
@@ -1206,9 +1215,6 @@ pub mod game {
 
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
-        fn unload_media(&mut self, index: usize) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Slot(index), false);
-        }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op_in(self.0, p, list, op)
         }
@@ -1265,15 +1271,6 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass> {
-            self.0.update(|w| crate::units::player_upgrades::next_loaded_media(w, player, previous))
-        }
-        fn load_media(&mut self, media: LoadedClass) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Handle(media.class), true);
-        }
-        fn change_wonders(&mut self, player: u64, change: WonderChange) {
-            self.0.update(|w| change.update(w, player));
-        }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);

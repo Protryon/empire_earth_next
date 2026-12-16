@@ -168,11 +168,8 @@ pub fn ring_corners(
 }
 
 /// `EEGetSquareRingTiles`.
-pub fn square_ring_tiles(owner: &dyn GameWorld, x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!({
-        let recording = owner.inspect(|world| world.shared.recording.clone());
-        ffi::square_ring_tiles(&recording, x, y, radius)
-    })
+pub fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: i32, radius: i32) -> Vec<Tile> {
+    game!(ffi::square_ring_tiles(recording, x, y, radius))
 }
 
 /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.

@@ -142,7 +142,8 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
-        super::entry::edit_current_scenario(self.scene, |store, manager| {
+        self.scene.edit(|edit| {
+            let Some((store, manager)) = edit.current() else { return };
             change_trigger_in(store, manager, trigger, change);
         });
     }

@@ -203,7 +203,7 @@ impl DamageHost for World {
         self.effect
     }
 
-    fn deliver(&mut self, hit: Hit, react: bool) {
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let Hit { source, target, amount, .. } = hit;
         self.log.push((Event::Hit, target, source, amount));
         let hp = self.reads.entry((Field::HitPoints, target)).or_default();
@@ -211,8 +211,7 @@ impl DamageHost for World {
         if react {
             self.log.push((Event::React, target, source, amount));
         }
-    }
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
+
         if self.hit_points(hit.target) <= 0 {
             self.log.push((Event::Experience, hit.source, 0, 0));
         }
@@ -485,7 +484,7 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let mut class = UnitClass::new();
     class.fields.mCategory = CATEGORY_LAND;
     world.unit_classes_mut().insert(id, class);
-    let (_, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (source_key, source) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let mut animal = Box::new(Unit::new(true));
     animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     animal.unit.mHitPoints = 7;
@@ -496,14 +495,20 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     let hit = Hit { source, target, player: 1, before: 7, amount: 8 };
     assert_eq!(hit.player, 1);
     let hunt = Hunt { victim: target, category: 0, share: 0.25, splash: false };
-    hit.settle_in(&mut world, Some(hunt));
+    hit.settle_in(&mut world, Some(source_key), Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 149);
     assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 0);
     world.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
-    hit.settle_in(&mut world, Some(hunt));
+    hit.settle_in(&mut world, Some(source_key), Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 37);
     assert_eq!(world.units().get_by_handle(source).unwrap().complex.mExperience, 1);
     world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 149;
-    hit.settle_in(&mut world, Some(Hunt { splash: true, ..hunt }));
+    hit.settle_in(&mut world, Some(source_key), Some(Hunt { splash: true, ..hunt }));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 38);
+
+    // A reaction may remove the attacker. The animal still yields food.
+    world.units_mut().remove(source_key);
+    world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 149;
+    hit.settle_in(&mut world, None, Some(hunt));
+    assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 37);
 }

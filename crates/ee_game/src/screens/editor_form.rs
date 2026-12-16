@@ -1011,19 +1011,27 @@ impl<H: EditorFormHost + ?Sized> ScenarioRecords for Records<'_, H> {
     }
     fn trigger(&mut self, index: usize) -> Option<EeScenarioTriggerFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_TRIGGERS, index) as u64)?;
-        ee_sim::scenario::store::with_trigger(self.1, id, |t| t.mFields)
+        self.1.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().element(id).and_then(|element| element.as_trigger()).map(|t| t.mFields)
+        })
     }
     fn condition(&mut self, index: usize) -> Option<EeScenarioConditionFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_CONDITIONS, index) as u64)?;
-        ee_sim::scenario::store::with_condition(self.1, id, |c| c.mFields)
+        self.1.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().element(id).and_then(|element| element.as_condition()).map(|c| c.mFields)
+        })
     }
     fn effect(&mut self, index: usize) -> Option<EeScenarioEffectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_EFFECTS, index) as u64)?;
-        ee_sim::scenario::store::with_effect(self.1, id, |e| e.mFields)
+        self.1.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().element(id).and_then(|element| element.as_effect()).map(|e| e.mFields)
+        })
     }
     fn object(&mut self, index: usize) -> Option<EeScenarioObjectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_OBJECTS, index) as u64)?;
-        ee_sim::scenario::store::with_object(self.1, id, |o| o.mFields)
+        self.1.inspect(std::panic::Location::caller(), |world| {
+            world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.mFields)
+        })
     }
     fn text(&mut self, list: i32, index: usize, which: i32) -> Vec<u8> {
         self.0.scenario_text(self.1, list, index, which != 0)

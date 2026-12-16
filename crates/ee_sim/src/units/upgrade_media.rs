@@ -326,6 +326,8 @@ enum Stage {
     Begin(Request),
     Members { scan: Members, load: bool, destroying: bool },
     Class { kind: LoadKind, load: bool },
+    AfterPriest { class: u64, load: bool },
+    Research { buttons: super::uc_media::ResearchButtons, load: bool },
     Remove,
     Replace(MediaSlot, u64),
     Install(MediaSlot, u64),
@@ -348,6 +350,7 @@ enum Work {
     Member { kind: Media, object: u64, load: bool },
     Templates { indices: [i32; 4], load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
+    Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
     Removed(Option<Box<crate::world::UnitClassUpgrade>>),
     Done,
 }
@@ -445,7 +448,30 @@ impl MediaCursor {
                     }
                     let request = ClassAssets::Upgrade { handle: self.upgrade, buttons: kind == LoadKind::Buttons };
                     if let Some(assets) = request.read(world, self.player) {
+                        if let super::uc_media::ClassMedia::Priest { class } = &assets {
+                            self.stage = Stage::AfterPriest { class: *class, load };
+                        }
                         return Work::Class { assets, load };
+                    }
+                }
+                Stage::AfterPriest { class, load } => {
+                    if load {
+                        self.stage = Stage::Relock(LoadKind::Media);
+                    }
+                    if let Some(assets) = (ClassAssets::AfterPriest { class }).read(world, self.player) {
+                        return Work::Class { assets, load };
+                    }
+                }
+                Stage::Research { mut buttons, load } => {
+                    if load {
+                        self.stage = Stage::Relock(LoadKind::Buttons);
+                    }
+                    if let Some(asset) = buttons.next(world) {
+                        let data = buttons.data.clone();
+                        if matches!(asset, super::uc_media::ResearchAsset::Node { .. }) {
+                            self.stage = Stage::Research { buttons, load };
+                        }
+                        return Work::Research { asset, data, load };
                     }
                 }
                 Stage::Relock(kind) => {
@@ -523,8 +549,7 @@ pub enum GroupCue {
 }
 
 impl GroupCue {
-    /// Resolve the group, source and sound in one snapshot. The caller plays
-    /// the resulting handle only once this world borrow has ended.
+    /// Resolve and queue the sound in one edit. The audio sink runs after release.
     fn resolve(self, world: &mut crate::World) -> Option<u64> {
         use super::selection::Sound;
         let (unit, selection) = match self {
@@ -559,10 +584,8 @@ struct LocalCue {
     player: super::player_units::Roster,
 }
 
-type SelectedCue = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize);
-
 impl LocalCue {
-    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<SelectedCue> {
+    fn select(self, world: &mut crate::World, local: Option<u64>) -> Option<super::audio::Cue> {
         // Selection commands require a published local roster even to take
         // a turn. Other commands advance before checking who hears them.
         if local.is_none() && matches!(self.source, GroupCue::Command { cue: super::selection::Sound::Selection, .. }) {
@@ -570,27 +593,22 @@ impl LocalCue {
         }
         let sound = self.source.resolve(world)?;
         let local = local?;
-        (sound != 0 && self.player.resolve(world) == local).then(|| (world.shared.clone(), sound as usize))
-    }
-}
-
-impl super::player::PlayerMutation for LocalCue {
-    type Output = Option<SelectedCue>;
-
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let local =
-            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
-        self.select(world, local)
+        (sound != 0 && self.player.resolve(world) == local).then(|| super::audio::Cue::new(world, sound))
     }
 }
 
 impl GroupCue {
-    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
-        use super::player::PlayerMutation;
+    pub(super) fn queue_in(self, world: &mut crate::World, player: impl Into<super::player_units::Roster>) {
+        let local =
+            crate::world::WorldView::from_world(world).map(|view| view.current_player().map_or(0, |p| p.handle()));
         let request = LocalCue { source: self, player: player.into() };
-        if let Some((shared, sound)) = owner.update(|w| request.apply_in(w)) {
-            shared.sounds.play(owner, sound, super::audio::Playback::DefaultVolume);
+        if let Some(cue) = request.select(world, local) {
+            cue.queue(world, super::audio::Playback::DefaultVolume);
         }
+    }
+
+    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
+        owner.update(|world| self.queue_in(world, player));
     }
 }
 
@@ -738,7 +756,12 @@ pub mod game {
                         assets.areas.template_media(owner, index as u32, load);
                     }
                 }
-                Work::Class { assets: class, load } => class.apply(owner, &assets, cursor.player, load),
+                Work::Class { assets: class, load } => {
+                    if let Some(buttons) = class.apply(owner, &assets, cursor.player, load) {
+                        cursor.stage = Stage::Research { buttons, load };
+                    }
+                }
+                Work::Research { asset, data, load } => asset.apply(owner, &assets, cursor.player, &data, load),
                 Work::Removed(removed) => {
                     drop(removed);
                     return;
@@ -1074,6 +1097,35 @@ mod tests {
     }
 
     #[test]
+    fn human_research_delivers_commands_once_before_relocking_buttons() {
+        use super::super::uc_media::{ResearchAsset, ResearchButtons};
+        let (mut world, mut cursor) = fixture(Stage::Done);
+        let catalog = world.shared.data();
+        let buttons = ResearchButtons::new(catalog.clone(), true, None, vec![], [7; 9]);
+        cursor.stage = Stage::Research { buttons, load: true };
+        let Work::Research { asset, data, load } = cursor.advance(&mut world) else { panic!("commands") };
+        assert_eq!(asset, ResearchAsset::Commands([7; 9]));
+        assert!(Arc::ptr_eq(&catalog, &data));
+        assert!(load);
+        assert!(matches!(cursor.advance(&mut world), Work::Relock));
+    }
+
+    #[test]
+    fn priest_reload_checks_class_replacement_before_relocking() {
+        let (mut world, mut cursor) = fixture(Stage::Class { kind: LoadKind::Media, load: true });
+        let id = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = 0xd;
+        world.unit_classes_mut().insert(id, class);
+        assert!(matches!(
+            cursor.advance(&mut world),
+            Work::Class { assets: super::super::uc_media::ClassMedia::Priest { .. }, load: true }
+        ));
+        world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+        assert!(matches!(cursor.advance(&mut world), Work::Relock));
+    }
+
+    #[test]
     fn joining_an_in_progress_load_keeps_media_and_buttons_independent() {
         let (mut world, mut cursor) = fixture(Stage::Begin(Request::Load(!0)));
         assert!(matches!(cursor.advance(&mut world), Work::Unlock));
@@ -1195,9 +1247,9 @@ mod tests {
         assert_eq!(GroupCue::SavedSelection(unit).resolve(&mut world), Some(103));
         let order = || LocalCue { source: GroupCue::ScenarioOrder(group.to_raw()), player: 11u64.into() };
         assert!(order().select(&mut world, Some(77)).is_none());
-        let (owner, sound) = order().select(&mut world, Some(11)).unwrap();
-        assert!(std::sync::Arc::ptr_eq(&owner, &world.shared));
-        assert_eq!(sound, 101);
+        let cue = order().select(&mut world, Some(11)).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&cue.catalog, &world.shared.sounds));
+        assert_eq!(cue.handle, 101);
         let selection = || LocalCue {
             source: GroupCue::Command { unit, cue: crate::units::selection::Sound::Selection },
             player: 11u64.into(),
@@ -1206,7 +1258,7 @@ mod tests {
         // is silent, but still advances the next local command to the first.
         assert!(selection().select(&mut world, None).is_none());
         assert!(selection().select(&mut world, Some(11)).is_none());
-        assert_eq!(selection().select(&mut world, Some(11)).unwrap().1, 103);
+        assert_eq!(selection().select(&mut world, Some(11)).unwrap().handle, 103);
         world.groups_mut().remove(group);
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), None);
     }

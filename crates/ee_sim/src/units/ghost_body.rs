@@ -517,34 +517,6 @@ fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
         });
     }
 }
-#[cfg(not(test))]
-pub mod game {
-
-    /// Screen picks run lazily, in placement order. An off-map pick still
-    /// supplies the fallback ground position used by the ghost transform.
-    pub trait PlacementQueries {
-        fn in_view(&self) -> bool;
-        fn ground(&self) -> (bool, [f32; 3]);
-        fn pick_unit(&self) -> u64;
-        fn tile(&self, out: &mut [i32; 2]);
-    }
-
-    pub struct Preview<'a, C> {
-        pub(crate) preview: &'a crate::app::ghosts::GhostPreview,
-        pub(crate) queries: C,
-        pub(crate) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    }
-    impl<'a, C> Preview<'a, C> {
-        pub fn new(
-            queries: C,
-            owner: &'a dyn crate::world::game_hooks::GameWorld,
-            preview: &'a crate::app::ghosts::GhostPreview,
-        ) -> Self {
-            Self { queries, preview, owner }
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "ghost_body_tests.rs"]
 pub(crate) mod tests;

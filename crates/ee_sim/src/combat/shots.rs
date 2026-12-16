@@ -9,7 +9,7 @@ use tests::Shot;
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h)
 const A_SWITCH_TO_ATTACK_GROUND: u32 = 2033;
 const A_DYING: i32 = 6000;
-const A_UNIT_ROTTING: u32 = 6002;
+pub(super) const A_UNIT_ROTTING: u32 = 6002;
 const A_DEAD: i32 = 6003;
 const A_HIT_TARGET: u32 = 6007;
 const A_FADING_OUT_IN_SPACE: u32 = 6009;
@@ -200,22 +200,32 @@ fn advance(shot: &mut Shot<'_>, orbitals: bool) -> u32 {
     }
     shot.effects();
     shot.refresh_sound();
-    let command = shot.flight().command;
-    if command == A_UNIT_ROTTING {
-        shot.update_rotting();
-    }
-    command
+    shot.finish_motion()
 }
+
+#[derive(Clone, Copy)]
+pub(super) enum FlightTimer {
+    Missile,
+    Projectile,
+}
+
+impl FlightTimer {
+    /// Missiles count down both clocks, projectiles accumulate flight time.
+    /// Preserve the signed comparison on the original unsigned cloak field.
+    pub(super) fn changes(self, flight: Flight, elapsed: i32) -> (Option<i32>, Option<i32>) {
+        match self {
+            Self::Missile => (
+                (flight.flight_time != 0).then(|| flight.flight_time.wrapping_sub(elapsed).max(0)),
+                (flight.cloak > 0).then(|| flight.cloak.wrapping_sub(elapsed).max(0)),
+            ),
+            Self::Projectile => (Some(flight.flight_time.wrapping_add(elapsed)), None),
+        }
+    }
+}
+
 fn missile_update(shot: &mut Shot<'_>) {
     advance(shot, false);
-    let elapsed = shot.elapsed();
-    let flight = shot.flight();
-    if flight.flight_time != 0 {
-        shot.set_flight(flight.flight_time.wrapping_sub(elapsed).max(0));
-    }
-    if flight.cloak > 0 {
-        shot.set_cloak(flight.cloak.wrapping_sub(elapsed).max(0));
-    }
+    shot.tick_timers(FlightTimer::Missile);
 }
 fn projectile_update(shot: &mut Shot<'_>) {
     if advance(shot, true) == A_FADING_OUT_IN_SPACE {
@@ -224,9 +234,7 @@ fn projectile_update(shot: &mut Shot<'_>) {
             shot.opacity(1.0 - z * -0.16666667);
         }
     }
-    let elapsed = shot.elapsed();
-    let flight = shot.flight().flight_time;
-    shot.set_flight(flight.wrapping_add(elapsed));
+    shot.tick_timers(FlightTimer::Projectile);
 }
 fn torpedo_update(shot: &mut Shot<'_>) {
     missile_update(shot);

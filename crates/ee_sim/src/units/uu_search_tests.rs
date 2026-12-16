@@ -21,6 +21,7 @@ struct Mock {
     candidate: Candidate,
     candidate_reads: usize,
     complex: HashMap<u64, u64>,
+    attackable: bool,
     has_ignored: bool,
     gather: Option<(u64, u64)>,
     kind_six: Option<(u64, u64)>,
@@ -30,6 +31,38 @@ struct Mock {
 }
 
 impl SearchData for Mock {
+    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
+        self.candidate_reads += 1;
+        let kind_six = match technology {
+            TechnologyOwner::Skip => false,
+            TechnologyOwner::Target => self.kind_six == Some((t, t)),
+            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
+        };
+        Candidate { kind_six, ..self.candidate }
+    }
+    fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
+        false
+    }
+    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
+        (mode != TargetMode::List || self.complex(t) != 0).then_some(1)
+    }
+    fn stats(&self, _: u64) -> EeCombatSearchIn {
+        self.stats
+    }
+    fn pursuit_record(&self) -> Option<Record> {
+        self.begin_record(TAG_CBPU)
+    }
+    fn neighbors(&mut self, unit: u64) -> [u64; 2] {
+        self.log.push(Event::Neighbors(unit));
+        if unit == UNIT || unit == 5 {
+            [7, 8]
+        } else {
+            [0, 0]
+        }
+    }
+    fn footprint(&mut self, _: u64, _: u64) -> (i32, i32) {
+        (3, 4)
+    }
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool {
         self.gather == Some((t, unit)) && include_gather
     }
@@ -49,7 +82,7 @@ impl SearchData for Mock {
         false
     }
     fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
-        false
+        self.attackable
     }
     fn has_ignored(&mut self, _unit: u64) -> bool {
         self.log.push(Event::CheckIgnored);
@@ -64,30 +97,11 @@ impl SrHost for Mock {
         f(self)
     }
 
-    fn stats(&mut self, _unit: u64) -> EeCombatSearchIn {
+    fn list_stats(&mut self, _unit: u64) -> EeCombatSearchIn {
         self.stats
     }
-    fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate {
-        self.candidate_reads += 1;
-        let kind_six = match technology {
-            TechnologyOwner::Skip => false,
-            TechnologyOwner::Target => self.kind_six == Some((t, t)),
-            TechnologyOwner::Observer => self.kind_six == Some((unit, t)),
-        };
-        Candidate { kind_six, ..self.candidate }
-    }
-    fn neighbors(&mut self, unit: u64) -> [u64; 2] {
-        self.log.push(Event::Neighbors(unit));
-        [7, 8]
-    }
-    fn dummy_head(&mut self, _unit: u64) -> bool {
-        false
-    }
-    fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
-        false
-    }
-    fn visible_target(&mut self, _unit: u64, t: u64, mode: TargetMode) -> bool {
-        mode != TargetMode::List || self.complex(t) != 0
+    fn region_part_allowed(&mut self, _: u64, _: (u64, u64)) -> bool {
+        true
     }
     fn can_convert(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
@@ -117,9 +131,6 @@ impl SrHost for Mock {
         self.reach.push((target, *tile));
         *tile = [10, 21];
         true
-    }
-    fn footprint_tile(&mut self, _unit: u64, _target: u64, tile: &mut [i32; 2]) {
-        *tile = [3, 4];
     }
     fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, _hp: i32) -> bool {
         self.log.push(Event::Screen(unit, screen, candidate));
@@ -204,7 +215,6 @@ fn list_tests_guard_a_missing_complex_unit() {
     let mut s = search(&mut m, Kind::AlongList, UNIT);
     assert!(!s.visible_target(5, true));
     assert!(!s.attacks_unit(5));
-    assert!(!s.pursues(5));
     assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
     // the ignored list's size first
     let mut m = Mock::default();
@@ -231,15 +241,16 @@ fn list_tech_kind_and_pursues() {
     let mut s = search(&mut m, Kind::AlongList, UNIT);
     assert!(s.list_target(5).kind_six);
     assert!(!s.list_target(6).kind_six);
-    let mut s = search(&mut m, Kind::Pursuer, UNIT);
     assert!(!s.attacks_unit(5));
-    assert!(s.pursues(5));
-    assert_eq!(m.reads, 2); // one borrowed goal check per predicate
+    m.complex.insert(7, 55);
+    assert_eq!(pursuer_of(&mut m, UNIT), 55);
     let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-    assert!(!t.check_target(5, false).kind_six);
+    t.h.candidate.enemy = true;
+    t.h.attackable = true;
+    assert!(t.eligible(5, false));
     t.h.kind_six = Some((UNIT, 5));
-    assert!(t.check_target(5, false).kind_six);
-    assert!(!t.check_target(5, true).kind_six);
+    assert!(!t.eligible(5, false));
+    assert!(t.eligible(5, true));
 }
 
 #[test]
@@ -248,7 +259,6 @@ fn callbacks_marshal_their_outputs() {
     m.complex.insert(5, 55);
     let mut s = search(&mut m, Kind::AlongList, UNIT);
     assert_eq!(s.hit_distance_squared(5, 1.0, 2.0), 2.5);
-    assert_eq!(s.footprint_tile(5), (3, 4));
     s.reachable(5);
     s.reachable(5);
     s.ignore(5);
@@ -315,15 +325,12 @@ fn pursuer_returns_its_complex_unit() {
     let mut m = Mock { capture: Some(Default::default()), ..Default::default() };
     m.stats.unit_x = 3;
     m.complex.insert(8, 88);
-    let p = pursuer_of(&mut m, UNIT, &mut |u, x, y, calls| {
-        assert_eq!((u, x, y), (UNIT, 3, 0));
-        calls.trace(8, 4, 99);
-        8
-    });
-    assert_eq!(p, 88);
-    assert_eq!(m.reads, 2); // trace, then result and both capture IDs
+    m.stats.unit_y = 2;
+    m.gather = Some((88, UNIT));
+    assert_eq!(pursuer_of(&mut m, UNIT), 88);
+    assert_eq!(m.reads, 1); // both directions, complex links and capture IDs
     let w = words(&m.records[0]);
-    assert_eq!(w, vec![1000, 3, 0, 1, 880, 4, 880]);
+    assert_eq!(w, vec![1000, 3, 2, 1, 880, 4, 880]);
 }
 
 #[test]
@@ -333,12 +340,12 @@ fn find_new_target_retargets_the_choice() {
     m.candidate.disabled = true;
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
-        assert!(!calls.check_target(2, false).enemy);
+        assert!(!calls.eligible(2, false));
         assert!(!calls.screen(5, 1));
         (vec![1, 2], Some(1))
     });
     assert!(found);
-    assert_eq!(m.reads, 1); // all CBFT IDs after retargeting
+    assert_eq!(m.reads, 2); // eligibility, then all CBFT IDs after retargeting
     assert!(m.log.contains(&Event::Screen(UNIT, 40, 5)));
     assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
     let w = words(&m.records[0]);
@@ -361,7 +368,9 @@ fn new_target_reads_enemy_and_disabled_together_without_filtering_hp() {
     for (enemy, disabled, expected) in [(false, false, false), (true, true, false), (true, false, true)] {
         let mut m = Mock { candidate: Candidate { enemy, disabled, ..Default::default() }, ..Default::default() };
         let mut t = NewTarget { h: &mut m, screen: 0, unit: UNIT, ignore_argument: 0 };
-        assert_eq!(t.check_target(5, false).enemy, expected);
+        t.h.attackable = true;
+        assert_eq!(t.eligible(5, false), expected);
+        assert_eq!(m.reads, 1);
         assert_eq!(m.candidate_reads, 1);
     }
 }
@@ -376,7 +385,7 @@ fn nested_search_keeps_each_trace_with_its_source() {
             calls.trace(7, 1, 2);
             let nested = recorded_as("search-pursuer", |other| {
                 let mut inner = Mock { capture: Some(other.clone()), ..Default::default() };
-                pursuer_of(&mut inner, UNIT, &mut |_, _, _, _| 0);
+                pursuer_of(&mut inner, UNIT);
                 inner.records[0].commit();
             });
             let rows = records(&nested).unwrap();

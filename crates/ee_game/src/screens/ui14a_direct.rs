@@ -1289,11 +1289,10 @@ pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     .unwrap_or_default()
 }
 pub(crate) fn ib_goals_empty(unit: usize) -> bool {
-    ee_sim::units::goals::with_queue(crate::sim_world::cell(), unit as u64, 1, |q| q.is_empty()).unwrap_or(true)
+    ee_sim::units::goals::queue_len(crate::sim_world::cell(), unit as u64, 1).unwrap_or(0) == 0
 }
 pub(crate) fn ib_goal_front_none(unit: usize) -> bool {
-    ee_sim::units::goals::with_queue(crate::sim_world::cell(), unit as u64, 1, |q| q.goal(0).unwrap_or(0) == 0)
-        .unwrap_or(true)
+    ee_sim::units::goals::queued_goal_in(crate::sim_world::cell(), unit as u64, 1) == 0
 }
 /// `mTarget->mTile->GetHeight()`.
 pub(crate) fn cur_t_tile_height(ctx: &CursorRead) -> f32 {

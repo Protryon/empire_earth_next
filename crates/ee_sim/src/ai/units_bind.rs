@@ -96,12 +96,12 @@ impl StateRef {
     }
 
     fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
-        Self::enter(l, BindingEntry { player: me, used: false, events: None }).0
+        Self::enter(l, BindingEntry { player: me, input: BindingInput::Open }).0
     }
 
     /// A Lua budget error can longjmp, so release World before charging.
     fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
-        let state = Self::enter(l, BindingEntry { player: me, used: true, events: None }).0;
+        let state = Self::enter(l, BindingEntry { player: me, input: BindingInput::Call }).0;
         l.charge(amount);
         state
     }
@@ -1337,7 +1337,7 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let mut events = [UnitsEvent::default(); MAX_EVENTS];
-    let (s, n) = StateRef::enter(l, BindingEntry { player: me_ptr, used: true, events: Some(&mut events) });
+    let (s, n) = StateRef::enter(l, BindingEntry { player: me_ptr, input: BindingInput::Events(&mut events) });
     l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
     for (k, e) in events[..n].iter().enumerate() {
@@ -1769,13 +1769,12 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
     }
 }
 
-/// No command fires until the whole selection has been filtered. Record
-/// the first refusal but keep later eligible ids in their original order.
-fn own_units(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> (i32, i32) {
-    let mut selected = s.with_mut(|st| std::mem::take(&mut st.ids2));
-    selected.clear();
-    let mut reason = OK;
-    s.read(|world, st| {
+/// Filter the live roster, reuse the selection buffer and reserve the
+/// step's order budget together. A partial match still admits the order.
+fn admit(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32> {
+    s.scan(|world, st| {
+        st.ids2.clear();
+        let mut reason = OK;
         for &id in &st.ids {
             let unit = g.own_in(world, st, id).map(|c| (c, c.class_in(world)));
             let Some((c, class)) = unit.filter(|(_, class)| !projectile_class(*class)) else {
@@ -1794,14 +1793,18 @@ fn own_units(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> (i32, i32) 
                 continue;
             }
             let cid = c.id() as i32;
-            if !selected.contains(&cid) {
-                selected.push(cid);
+            if !st.ids2.contains(&cid) {
+                st.ids2.push(cid);
             }
         }
-    });
-    let n = selected.len() as i32;
-    s.with_mut(|st| st.ids2 = selected);
-    (reason, n)
+        if st.ids2.is_empty() {
+            return Err(if reason == OK { BAD_ARGUMENT } else { reason });
+        }
+        if !st.within_limits(st.ids2.len() as i32, g.world.game_time() as i32) {
+            return Err(LIMIT);
+        }
+        Ok(())
+    })
 }
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
@@ -1828,45 +1831,21 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    if !case_ops::clear_selection(g.world_owner(), &g.me) {
-        return;
-    }
-    let n = s.with(|st| st.ids2.len());
-    for k in 0..n {
-        let c = s.read(|world, st| g.own_in(world, st, st.ids2[k]));
-        if let Some(c) = c {
-            // Re-read the group each time. Group updates can call back into the game.
-            let group = g.me.player().objects.mActiveGroup.cast();
-            crate::units::group_obj::add(
-                &mut crate::units::group_host::GameGroups::for_owner(g.world_owner()),
-                group,
-                c.handle(),
-            );
-            if take_them {
-                take(s, &c);
-            }
-        }
-    }
-    let m = *m;
-    case_ops::exec(g, &m);
+    case_ops::exec(g, s, m, Some(CommandSelection::new(s.key, take_them)));
 }
 
-/// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
-fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, verb: &str) -> Option<i32> {
-    let ids_count = read_ids(l, 1, s) as i64;
-    charge(l, s, COST_COMMAND + ids_count * COST_ORDERED);
-    let (reason, ids2_len) = own_units(g, s, inside, test);
-    if ids2_len == 0 {
-        let r = if reason == OK { BAD_ARGUMENT } else { reason };
-        trace_cmd(g, s, verb, r, 0, 0, 0);
-        return Some(result(l, r, 0, 0));
+/// Only the plain ID array crosses Lua reads. Publish the input and
+/// used flag before charging. A budget error must leave the old selection intact.
+fn begin(l: LuaCtx<'_>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef, i32> {
+    let mut ids = [0; MAX_IDS];
+    let (n, _) = units_lua::read_ids(l, 1, &mut ids);
+    let (s, count) = StateRef::enter(l, BindingEntry { player: g.me_ptr, input: BindingInput::Command(&ids[..n]) });
+    l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
+    if let Err(reason) = admit(g, s, inside, test) {
+        trace_cmd(g, s, verb, reason, 0, 0, 0);
+        return Err(result(l, reason, 0, 0));
     }
-    let t_now = g.world.game_time() as i32;
-    if !s.with_mut(|st| st.within_limits(ids2_len, t_now)) {
-        trace_cmd(g, s, verb, LIMIT, 0, 0, 0);
-        return Some(result(l, LIMIT, 0, 0));
-    }
-    None
+    Ok(s)
 }
 
 fn tile_ok(g: &Game<'_>, x: i32, y: i32) -> bool {
@@ -1900,13 +1879,14 @@ fn forwarded_arg(l: LuaCtx<'_>, s: StateRef, i: i32) -> i32 {
 
 macro_rules! command {
     ($l:ident, $input:ident, $g:ident, $s:ident, $inside:expr, $test:expr, $verb:expr) => {
-        let $s = StateRef::of($l, $input.player);
         let Some($g) = $input.game() else {
+            StateRef::of($l, $input.player);
             return result($l, BAD_ARGUMENT, 0, 0);
         };
-        if let Some(r) = begin($l, &$g, $s, $inside, $test, $verb) {
-            return r;
-        }
+        let $s = match begin($l, &$g, $inside, $test, $verb) {
+            Ok(state) => state,
+            Err(n) => return n,
+        };
     };
 }
 
@@ -2423,7 +2403,7 @@ fn lua_replant(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if !allowed {
         return result(l, LIMIT, 0, 0);
     }
-    case_ops::exec(&g, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]));
+    case_ops::exec(&g, s, &message(EEMessageID::kMessageReplantFarms, Execution::AsIs, &[V::I(id as i64)]), None);
     trace_cmd(&g, s, "replant", OK, 1, id, 0);
     result(l, OK, 1, 0)
 }

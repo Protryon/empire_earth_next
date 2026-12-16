@@ -186,6 +186,44 @@ impl Change for RouteChange {
     }
 }
 
+/// Freeze only the number of ordered IDs. Group callbacks can swap a unit,
+/// remove it or change the selected group before the next member is visited.
+pub(super) struct CommandSelection {
+    key: UnitsStateId,
+    pending: Option<crate::ids::UnitId>,
+    remaining: Option<std::ops::Range<usize>>,
+    take: bool,
+}
+
+impl CommandSelection {
+    pub(super) fn new(key: UnitsStateId, take: bool) -> Self {
+        Self { key, pending: None, remaining: None, take }
+    }
+
+    pub(super) fn next_in(
+        &mut self,
+        world: &mut crate::World,
+        resolve: impl Fn(&crate::World, &UnitsState, i32) -> Option<crate::ids::UnitId>,
+    ) -> Option<u64> {
+        // Hold a member only after the group's add callback has returned.
+        if let Some(id) = self.pending.take() {
+            self.key.set_held(world, id, true);
+        }
+        if self.remaining.as_ref().is_some_and(std::ops::Range::is_empty) {
+            return None;
+        }
+        let st = self.key.select_in(world).expect("live UnitsState");
+        let remaining = self.remaining.get_or_insert(0..st.ids2.len());
+        for index in remaining {
+            let Some(unit) = resolve(world, st, st.ids2[index]) else { continue };
+            let Some(handle) = world.units().handle_of(unit) else { continue };
+            self.pending = self.take.then_some(unit);
+            return Some(handle);
+        }
+        None
+    }
+}
+
 pub(super) struct UpdateHeld<F> {
     pub key: UnitsStateId,
     pub count: usize,
@@ -352,19 +390,35 @@ impl super::CpHandle {
 /// live queue must remain untouched if charging or writing the table raises.
 pub(super) struct BindingEntry<'a> {
     pub player: super::CpHandle,
-    pub used: bool,
-    pub events: Option<&'a mut [UnitsEvent; MAX_EVENTS]>,
+    pub input: BindingInput<'a>,
+}
+
+pub(super) enum BindingInput<'a> {
+    Open,
+    Call,
+    Events(&'a mut [UnitsEvent; MAX_EVENTS]),
+    Command(&'a [i32]),
 }
 
 impl BindingEntry<'_> {
     pub(super) fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
         let key = self.player.ensure_units(w);
         let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
-        state.used |= self.used;
-        let n = state.events.len();
-        if let Some(out) = self.events {
-            out[..n].copy_from_slice(&state.events);
-        }
+        let n = match self.input {
+            BindingInput::Open => return (key, 0),
+            BindingInput::Call => 0,
+            BindingInput::Events(out) => {
+                let n = state.events.len();
+                out[..n].copy_from_slice(&state.events);
+                n
+            }
+            BindingInput::Command(ids) => {
+                state.ids.clear();
+                state.ids.extend_from_slice(ids);
+                ids.len()
+            }
+        };
+        state.used = true;
         (key, n)
     }
 }
@@ -1288,16 +1342,61 @@ mod tests {
     }
 
     #[test]
+    fn command_selection_holds_after_add_and_refreshes_ids_without_extending_the_walk() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let mut first = Box::new(crate::world::Unit::new(true));
+        first.rts.mUnitID = 41;
+        let (a, first) = world.units_mut().insert(first, false);
+        let mut second = Box::new(crate::world::Unit::new(true));
+        second.rts.mUnitID = 42;
+        let (b, second) = world.units_mut().insert(second, false);
+        world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, -1];
+        let mut selection = CommandSelection::new(key, true);
+        let resolve = |_: &crate::World, _: &UnitsState, id: i32| match id {
+            41 => Some(a),
+            42 => Some(b),
+            _ => None,
+        };
+        assert_eq!(selection.next_in(&mut world, resolve), Some(first));
+        assert!(player.units_in(&world).unwrap().held.is_empty());
+        world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, 42, 41];
+        assert_eq!(selection.next_in(&mut world, resolve), Some(second));
+        assert!(player.units_in(&world).unwrap().held.contains(&41));
+        assert!(!player.units_in(&world).unwrap().held.contains(&42));
+        assert_eq!(selection.next_in(&mut world, resolve), None);
+        assert!(player.units_in(&world).unwrap().held.contains(&42));
+    }
+
+    #[test]
+    fn binding_inputs_mark_usage_before_a_budget_error_without_admitting_an_order() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, n) = BindingEntry { player, input: BindingInput::Call }.begin_in(&mut world);
+        assert_eq!(n, 0);
+        let (same, n) = BindingEntry { player, input: BindingInput::Command(&[2, 2, 1]) }.begin_in(&mut world);
+        assert_eq!((same, n), (key, 3));
+        let st = player.units_in(&world).unwrap();
+        assert!(st.used);
+        assert_eq!(st.ids, [2, 2, 1]);
+        assert_eq!(st.orders_this_step, 0);
+        assert!(st.ids2.is_empty());
+    }
+
+    #[test]
     fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, used: false, events: None }.begin_in(&mut world);
+        let (key, n) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
         assert_eq!(n, 0);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
         let mut events = [UnitsEvent::default(); MAX_EVENTS];
-        let (same, n) = BindingEntry { player, used: true, events: Some(&mut events) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.begin_in(&mut world);
         assert_eq!((same, n), (key, 1));
         let state = player.units_in(&world).unwrap();
         assert!(state.used);

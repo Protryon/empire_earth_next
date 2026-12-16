@@ -162,7 +162,7 @@ fn update_for(k: u64) -> Update {
 
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
-struct ClassUpdate {
+pub(super) struct ClassUpdate {
     #[cfg(not(test))]
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     // Keep the correct registry across host callbacks. The active flag
@@ -174,6 +174,10 @@ struct ClassUpdate {
 }
 
 impl ClassUpdate {
+    pub(super) fn for_unit(world: &crate::World, unit: &crate::world::Unit) -> Option<Self> {
+        Some(Self::read(world, unit, world.class(unit.unit.mUnitClass?)?))
+    }
+
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
             #[cfg(not(test))]
@@ -337,27 +341,17 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        let change = action_change(owner, unit, Some(class));
-        dispatch_action(scope, owner, change.class, change.unit, change.action);
-    }
-
-    fn action_change(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        explicit: Option<u64>,
-    ) -> ActionChange {
-        owner.inspect(|world| {
-            let Some(class) = explicit else { return ActionChange::for_unit(world, unit) };
-            let flags = crate::world::ClassView::from_world_handle(world, class)
-                .map_or(0, |c| class_kinds_of(c.category() as u32));
-            ActionChange { class, unit, action: action_for(flags) }
-        })
+        let action = crate::units::unit_queries::UnitQueries { class, unit }.inspect_target_for(owner, |target| {
+            action_for(target.dispatch().map_or(0, |c| class_kinds_of(c.class.fields.mCategory)))
+        });
+        dispatch_action(scope, owner, class, unit, action);
     }
 
     /// Re-read the current action after a unit callback. Rerouted planes
     /// still dispatch the base action when their class has disappeared.
     pub(crate) fn current_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, require_class: bool) {
-        let change = action_change(owner, unit, None);
+        let change = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target_for(owner, |target| ActionChange::for_unit(target.world, unit));
         if !require_class || change.class != 0 {
             change.deliver(owner);
         }
@@ -387,15 +381,10 @@ pub mod game {
         }
     }
 
-    /// Snapshot after AI, then drop the world borrow before running class logic.
-    pub fn update_after_ai(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let Some(update) = owner.inspect(|world| {
-            let u = crate::units::rec::unit_in(world, unit)?;
-            let class = world.class(u.unit.mUnitClass?)?;
-            Some(ClassUpdate::read(world, u, class))
-        }) else {
-            return;
-        };
+    /// The tick already selected the update in the last AI phase, or at slot
+    /// lookup for disabled units. Gameplay starts after that borrow ends.
+    pub(in crate::units) fn run_update(owner: &dyn crate::world::game_hooks::GameWorld, update: ClassUpdate) {
+        let unit = update.target.unit;
         let class = update.class;
         let convert = match update.update {
             Update::Sequence(kind) => {

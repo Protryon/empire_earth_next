@@ -401,7 +401,7 @@ fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// The Calamity game action: a global calamity, one at a random tile of the place area or at the place object's
 /// units (location kinds), or on the place object's units or every unit in the place area (unit kinds).
 fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    use super::calamity_effects::ImmediateCast;
+    use super::calamity_effects::{ImmediateCast, MemberTarget};
     let mut kind = e.mPlacedEffect;
     if kind == 0 {
         kind = h.read(ScenarioRead::Random(1, 0x21)) as u32;
@@ -428,42 +428,12 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     }
                 }
             } else if !e.mUsesPlaceArea && object_exists(h) && evaluate(h, object) {
-                let mut i = 0;
-                while i < count(h, object) {
-                    let id = unit_at(h, object, i);
-                    if let Some(unit) = h.effect_unit(id as u32) {
-                        let (x, y) = unit.tile;
-                        h.try_cast(
-                            kind,
-                            ImmediateCast::At {
-                                tile: [x, y],
-                                target: u32::try_from(id).ok(),
-                                destination: CastTarget::Location(x, y),
-                            },
-                        );
-                    }
-                    i += 1;
-                }
+                h.cast_object(kind, object, MemberTarget::Location);
             }
         }
         EE_CALAMITY_TARGET_UNIT => {
             if object_exists(h) && !e.mUsesPlaceArea && evaluate(h, object) {
-                let mut i = 0;
-                while i < count(h, object) {
-                    let id = unit_at(h, object, i);
-                    if let Some(unit) = h.effect_unit(id as u32) {
-                        let (x, y) = unit.tile;
-                        h.try_cast(
-                            kind,
-                            ImmediateCast::At {
-                                tile: [x, y],
-                                target: u32::try_from(id).ok(),
-                                destination: CastTarget::Unit(id as u32),
-                            },
-                        );
-                    }
-                    i += 1;
-                }
+                h.cast_object(kind, object, MemberTarget::Unit);
             }
             if e.mUsesPlaceArea && area_usable(h, e.mPlaceArea) {
                 let tiles = h.tiles(TileQuery::Area(e.mPlaceArea as i32));
@@ -582,9 +552,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     let n = count(h, e.mObject);
     for i in 0..n {
         let id = unit_at(h, e.mObject, i);
-        if unit(h, id).hit_points > 0 {
-            h.kill_unit(id as u32, kill);
-        }
+        h.kill_living_unit(id as u32, kill);
     }
 }
 
@@ -672,15 +640,13 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if n > 0 {
         for i in 0..n {
             let id = unit_at(h, e.mObject, i);
-            if unit(h, id).hit_points > 0 {
-                h.rename_unit(id as u32);
-            }
+            h.rename(super::unit_effects::RenameTarget::LivingUnit(id as u32));
         }
     } else {
         let list = players(h, f.mOwner);
         for &p in &list {
             if let Some(class) = h.pick_object_class(e.mObject) {
-                h.rename_class(p, class);
+                h.rename(super::unit_effects::RenameTarget::Class { slot: p, class });
             }
         }
     }

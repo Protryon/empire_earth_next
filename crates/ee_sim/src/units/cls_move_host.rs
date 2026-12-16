@@ -217,7 +217,8 @@ impl MoveHost for ClsGame<'_> {
         point(p)
     }
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
-        self.owner.update(|w| change.apply_in(w, attack));
+        use goal_obj::GoalMutation;
+        (attack, change).commit_for(self.owner);
     }
     fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64> {
         super::uu_cases::read_records_in(self.owner, |view| mv::retarget_candidate(view.0, attack, goal))

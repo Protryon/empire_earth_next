@@ -163,9 +163,9 @@ const MOVE_SEA: u8 = 4;
 const MOVE_SPACE: u8 = 8;
 const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
 
-fn exec(g: &Game<'_>, mode: Execution, id: EEMessageID, values: &[V]) {
+fn exec(g: &Game<'_>, s: StateRef, mode: Execution, id: EEMessageID, values: &[V]) {
     let m = message(id, mode, values);
-    case_ops::exec(g, &m);
+    case_ops::exec(g, s, &m, None);
 }
 
 fn tree(g: &Game<'_>) -> Option<crate::ids::TechTreeId> {
@@ -875,8 +875,8 @@ pub(super) fn unsupported_identity(l: LuaCtx<'_>) -> i32 {
 /// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
 pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
-    StateRef::charged(l, me_ptr, COST_CALL);
-    let line = crate::ai::chat::poll(&crate::ai::lua_host::session(l));
+    let state = StateRef::charged(l, me_ptr, COST_CALL);
+    let line = state.change(crate::ai::chat::Poll);
     match line {
         Some((player, text)) => {
             l.push_bytes(&text);
@@ -906,23 +906,17 @@ const LUA_TNONE: i32 = -1;
 /// request and returns the sequence to poll with (nil when disabled or busy)
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_CALL);
+    let state = StateRef::charged(l, me_ptr, COST_CALL);
     let player = input.game().map_or(0, |g| g.me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
-        let reply = crate::ai::llm::poll(&crate::ai::lua_host::session(l), player, since);
+        let (reply, seq) = state.read(|world, _| world.llm.poll(player, since));
         match reply {
-            Some((answer, seq)) => {
-                l.push_bytes(&answer);
-                l.push_integer(seq as i64);
-            }
-            None => {
-                l.push_nil();
-                let seq = crate::ai::llm::seq(&crate::ai::lua_host::session(l), player);
-                l.push_integer(seq as i64);
-            }
+            Some(answer) => l.push_bytes(&answer),
+            None => l.push_nil(),
         }
+        l.push_integer(seq as i64);
         return 2;
     }
     if kind == LUA_TTABLE {
@@ -945,25 +939,24 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        crate::ai::llm::configure(
-            &crate::ai::lua_host::session(l),
-            &url,
-            &key,
-            &model,
+        state.change(crate::ai::llm::Configure {
+            url,
+            key,
+            model,
             enabled,
-            timeout,
+            timeout_s: timeout,
             think,
             max_tokens,
             temperature,
-            &extra,
-        );
+            extra,
+        });
         l.push_boolean(true);
         return 1;
     }
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = crate::ai::llm::request(input.owner, &crate::ai::lua_host::session(l), player, system, prompt);
+        let seq = state.change(crate::ai::llm::Submit { player, system, prompt });
         if seq == 0 {
             l.push_nil();
         } else {
@@ -997,6 +990,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
+        s,
         Execution::Borrowed,
         EEMessageID::kMessageImproveUnit,
         &[V::I(unit.id() as i64), V::I(improvement as i64)],
@@ -1043,6 +1037,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_id = g.me.id() as i64;
     exec(
         &g,
+        s,
         Execution::AsIs,
         EEMessageID::kMessageBuildGate,
         &[V::P(x as f32, y as f32), V::I(tech), V::I(side), V::I(me_id)],
@@ -1159,6 +1154,7 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     exec(
         &g,
+        s,
         Execution::BorrowedChecked,
         EEMessageID::kMessageExchangeResources,
         &[V::I(sell as i64), V::I(resource as i64), V::I((n == 5) as i64)],
@@ -1258,6 +1254,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     exec(
         &g,
+        s,
         Execution::Borrowed,
         EEMessageID::kMessageHackANewUnit,
         &[V::I(unit_type as i64), V::P(x as f32, y as f32), V::I(player as u8 as i64)],
@@ -1747,24 +1744,21 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         st.sites.len()
     });
     for k in 0..sites_len {
-        let (a, b, _) = s.with(|st| st.sites[k]);
-        let (a, b) = (a as usize, b as usize);
-        let mut level = false;
-        let mut m = 0usize;
-        while a + m + 4 <= b && !level {
-            let mut five: [(i32, i32); 5] = [(0, 0); 5];
-            s.with(|st| five.copy_from_slice(&st.tiles[a + m..a + m + 5]));
-            let tiles: [[i32; 2]; 5] = five.map(|(x, y)| [x, y]);
-            level = crate::units::ucn_noted::tiles_level(input.owner, &tiles);
-            m += 1;
-        }
-        let (pa, pb) = s.with(|st| (st.tiles[a], st.tiles[b]));
+        let (pa, pb, len, level) = s.scan(|world, st| {
+            let (a, b, _) = st.sites[k];
+            let run = &st.tiles[a as usize..=b as usize];
+            let level = run.windows(5).any(|five| {
+                let tiles: [[_; 2]; 5] = std::array::from_fn(|i| [five[i].0, five[i].1]);
+                crate::units::ucn_noted::tiles_level_in(world, &tiles)
+            });
+            (run[0], run[run.len() - 1], b - a + 1, level)
+        });
         l.create_table(0, 6);
         set_int(l, c"ax", pa.0);
         set_int(l, c"ay", pa.1);
         set_int(l, c"bx", pb.0);
         set_int(l, c"by", pb.1);
-        set_int(l, c"len", (b - a + 1) as i32);
+        set_int(l, c"len", len);
         set_bool(l, c"level", level);
         l.raw_seti(-2, k as i64 + 1);
     }

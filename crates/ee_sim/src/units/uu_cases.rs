@@ -291,12 +291,6 @@ impl Records for View<'_> {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn clear_garrison_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use crate::units::cu_records::{Change, Field};
-    owner.update(|w| crate::units::step::UnitStep::for_tick(w, unit).change(Change::Field(Field::ClearGarrison)));
-}
-
 impl UnitStep<'_> {
     /// Only placed sites are paid. Resolve the complex unit after payment
     /// callbacks, using its generation even if the source is a simple part.
@@ -376,9 +370,13 @@ impl Attachment {
 
 impl super::uu_world::DepositReader for View<'_> {
     type Target = Attachment;
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
+    fn deposit_site(&mut self, container: u64) -> super::uu_world::DepositSite {
         let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
-        (factor, super::uu::unit_record(self.0, container))
+        super::uu_world::DepositSite {
+            factor,
+            unit: super::uu::unit_record(self.0, container),
+            stream: self.0.shared.recording.utilities.existing(),
+        }
     }
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target) {
         let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));
@@ -418,13 +416,7 @@ mod game {
             );
         }
         fn action_changed(&mut self, unit: u64) {
-            let class = self.0.inspect(|w| {
-                rec::unit_in(w, unit)
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| w.class(id))
-                    .map_or(0, crate::world::UnitClass::as_handle)
-            });
-            crate::units::uck_kinds::game::action_for_owner(self.0, class, unit);
+            crate::units::uck_kinds::game::current_action(self.0, unit, false);
         }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false);

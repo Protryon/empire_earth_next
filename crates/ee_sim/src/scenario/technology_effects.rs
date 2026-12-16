@@ -105,14 +105,14 @@ fn queue_for_player(
 }
 
 #[derive(Clone, Copy)]
-enum TechnologyPhase {
+pub(super) enum TechnologyPhase {
     Begin(TechnologyChange),
     Replaced,
     Extended,
     MediaLoaded,
 }
 
-enum TechnologyAction {
+pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
     LoadMedia(i32),
     Research(BoundTree, i32),
@@ -122,7 +122,7 @@ enum TechnologyAction {
 
 /// Re-read the effect and player after every epoch, media or queue callback.
 /// A queued replacement can detach the entire tree before obsolescence.
-fn advance_technology(
+pub(super) fn advance_technology(
     world: &mut crate::World,
     player: u64,
     source: Option<ScenarioElementId>,
@@ -183,17 +183,16 @@ fn advance_technology(
 }
 
 fn change_technology(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    scene: super::world_views::ScenarioContext<'_>,
     source: Option<ScenarioElementId>,
-    player: impl Fn() -> u64,
+    slot: i32,
     change: TechnologyChange,
     load_media: impl Fn(u64, i32),
     replace_queued: impl Fn(u64, u64),
 ) {
+    let owner = scene.owner();
     let mut phase = TechnologyPhase::Begin(change);
-    loop {
-        let handle = player();
-        let Some(action) = owner.update(|world| advance_technology(world, handle, source, phase)) else { return };
+    while let Some((handle, action)) = scene.edit(|edit| edit.change_technology(slot, source, phase)) {
         phase = match action {
             TechnologyAction::Extend(tree, start, end) => {
                 tree.walk_in(owner).reset_epoch_range(start, end);
@@ -229,9 +228,9 @@ mod live {
         fn change_technology(&mut self, player: i32, change: TechnologyChange) {
             let owner = self.scene.owner();
             change_technology(
-                owner,
+                self.scene,
                 entry::opt_elem_id(self.ctx.host().effect),
-                || self.scene.player(player as usize).unwrap_or_default(),
+                player,
                 change,
                 |handle, class| {
                     crate::units::upgrade_media::game::player_slot(
@@ -254,7 +253,11 @@ mod live {
 
         fn queue_technology_effect(&mut self) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| s.add_pending_copy(manager, source));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    s.add_pending_copy(manager, source);
+                }
+            });
         }
         fn player_is_human(&mut self, player: i32) -> bool {
             self.scene.records(|records| records.human(player))
@@ -285,7 +288,11 @@ mod live {
         }
         fn queue_ai_effect(&mut self, player_choice: u32) {
             let source = entry::opt_elem_id(self.ctx.host().effect);
-            entry::edit_current_scenario(self.scene, |s, manager| queue_for_player(s, manager, source, player_choice));
+            self.scene.edit(|edit| {
+                if let Some((s, manager)) = edit.current() {
+                    queue_for_player(s, manager, source, player_choice);
+                }
+            });
         }
     }
 }
@@ -333,7 +340,7 @@ impl<T: super::host::Host> TechnologyEffects for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{aivar, lists::ScenarioElementKind, store};
+    use crate::scenario::{aivar, lists::ScenarioElementKind, store::ScenarioStore};
 
     #[test]
     fn borrowed_grant_preserves_the_obsolete_walk_and_media_capture_bytes() {
@@ -414,10 +421,19 @@ mod tests {
             w.set_player(slot, p);
             (w.player_handle(slot), source, class, trees)
         });
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        owner.update(|world| {
+            header.rts.mPlayers[1] = std::ptr::from_mut(world.player_mut(slot).unwrap()).cast();
+        });
+        let scene = super::super::world_views::ScenarioContext {
+            view: Some(crate::world::WorldView::fixture(&header)),
+            ..owner.scene()
+        };
         change_technology(
-            &owner,
+            scene,
             Some(source),
-            || player,
+            1,
             TechnologyChange::Grant,
             |handle, index| {
                 assert_eq!((handle, index), (player, 1));
@@ -438,9 +454,9 @@ mod tests {
             assert_eq!(w.tech().tree_fields(second).mEpochsBeforeWonders, 0);
         });
         change_technology(
-            &owner,
+            scene,
             Some(source),
-            || player,
+            1,
             TechnologyChange::Remove,
             |_, _| panic!("removal loaded media"),
             |handle, queued| {
@@ -518,34 +534,26 @@ mod tests {
 
     #[test]
     fn deferred_ai_effect_overrides_only_its_own_player_choice() {
-        let owner = crate::scenario::world_views::fixture_scene(None).owner();
-        let manager = store::new_manager(owner);
-        let source = store::new_element(owner, ScenarioElementKind::Effects);
-        store::with_effect_mut(owner, source, |e| {
-            e.mFields.mPlayer = 4;
-            e.mFields.mIntValue1 = 39;
-        });
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 7)
-        });
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 9)
-        });
-        store::with_manager_mut(owner, manager, |m| m.fields.mB234 = true);
-        crate::scenario::world_views::write_world(|world| {
-            queue_for_player(world.scenario_mut(), manager, Some(source), 10)
-        });
-        assert_eq!(store::with_effect(owner, source, |e| e.mFields.mPlayer), Some(4));
-        store::remove_element(owner, source);
-        let pending =
-            store::with_manager(owner, manager, |m| m.lists.list(ScenarioElementKind::Pending).to_vec()).unwrap();
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        let source = store.new_element(ScenarioElementKind::Effects);
+        let e = store.element_mut(source).unwrap().as_effect_mut().unwrap();
+        e.mFields.mPlayer = 4;
+        e.mFields.mIntValue1 = 39;
+        queue_for_player(&mut store, manager, Some(source), 7);
+        queue_for_player(&mut store, manager, Some(source), 9);
+        store.manager_mut(manager).unwrap().fields.mB234 = true;
+        queue_for_player(&mut store, manager, Some(source), 10);
+        assert_eq!(store.element(source).unwrap().as_effect().unwrap().mFields.mPlayer, 4);
+        store.remove_element(source);
+        let pending = store.manager(manager).unwrap().lists.list(ScenarioElementKind::Pending).to_vec();
         assert_eq!(pending.len(), 2);
         for (id, choice) in pending.into_iter().zip([7, 9]) {
             assert_eq!(
-                store::with_effect(owner, id, |e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
+                store.element(id).and_then(|e| e.as_effect()).map(|e| (e.mFields.mPlayer, e.mFields.mIntValue1)),
                 Some((choice, 39))
             );
         }
-        store::remove_manager(owner, manager);
+        store.remove_manager(manager);
     }
 }

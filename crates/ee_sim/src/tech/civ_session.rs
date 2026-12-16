@@ -55,29 +55,40 @@ impl Charge {
 /// The game can record its premade files before the first effect runs.
 #[must_use]
 pub struct Upgrade<'a> {
-    session: Session<'a>,
+    owner: &'a dyn GameWorld,
+    ready: PreparedUpgrade,
+}
+
+/// All inputs to the effect walk, sampled after charging the buyer. No
+/// session access is needed to price, commit or capture this snapshot.
+struct PreparedUpgrade {
     buyer: Option<u64>,
     target: i32,
     plan: UpgradePlan,
     before: Option<UpgradeRecord>,
+    #[cfg(not(test))]
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+impl PreparedUpgrade {
+    fn snapshot(world: &crate::World, buyer: Option<u64>, target: i32, upgrade: u32) -> Self {
+        let plan = UpgradePlan::in_world(world, upgrade);
+        let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
+        Self {
+            buyer,
+            target,
+            plan,
+            before,
+            #[cfg(not(test))]
+            assets: world.shared.clone(),
+        }
+    }
 }
 
 impl<'a> Upgrade<'a> {
     pub fn replay(owner: &'a dyn GameWorld, upgrade: u32, target: i32) -> Self {
-        super::store::with_in(owner, |_, world| Self::bind(owner, world, None, target, upgrade))
-    }
-
-    /// Snapshot the paid balance and the plan's class IDs together. The game
-    /// records its premade files before apply commits the completed CVAP.
-    fn bind(owner: &'a dyn GameWorld, world: &crate::World, buyer: Option<u64>, target: i32, upgrade: u32) -> Self {
-        let plan = UpgradePlan::in_world(world, upgrade);
-        let before = plan.capture.as_ref().map(|_| UpgradeRecord::begin(world, upgrade, target, plan.unit_types()));
-        let session = Session {
-            owner,
-            #[cfg(not(test))]
-            assets: world.shared.clone(),
-        };
-        Self { session, buyer, target, plan, before }
+        let ready = super::store::with_in(owner, |_, world| PreparedUpgrade::snapshot(world, None, target, upgrade));
+        Self { owner, ready }
     }
 
     /// Only charged purchases change the budget. Even an invalid effect
@@ -103,22 +114,22 @@ impl<'a> Upgrade<'a> {
         if player == 0 {
             return None;
         }
-        owner.update(|world| {
-            let id = charge.prepare(world, player, upgrade)?;
-            Some(Self::bind(owner, world, Some(player), target.unwrap_or(id as i32), upgrade))
-        })
+        let ready =
+            super::store::edit_in(owner, |edit| edit.civilization(player.into()).purchase(upgrade, target, charge))?;
+        Some(Self { owner, ready })
     }
 
     pub fn capture(&self) -> Option<&CivilizationFiles> {
-        self.plan.capture.as_ref()
+        self.ready.plan.capture.as_ref()
     }
 
     #[cfg(not(test))]
     pub fn apply(self) -> bool {
-        let Self { mut session, buyer, target, plan, before } = self;
+        let PreparedUpgrade { buyer, target, plan, before, assets } = self.ready;
+        let mut session = Session { owner: self.owner, assets };
         let result = plan.apply(&mut session, target);
         if let Some((files, before)) = plan.capture.as_ref().zip(before) {
-            let bytes = session.slot(target, |w, handle| before.finish(w, handle, result));
+            let bytes = session.finish_record(target, before, result);
             files.commit(b"CVAP", &bytes);
         }
         if let Some(player) = buyer {
@@ -168,45 +179,97 @@ enum Resume {
     Population(i32),
 }
 
-/// Advance through the callback-free part of this level. Each step observes
-/// the previous write, even when two rules update the same field.
-fn apply_in(
-    world: &mut crate::World,
-    roster: Roster,
-    unit: i64,
-    value: f32,
-    changes: &mut std::slice::Iter<'_, CivApply>,
-) -> Option<Resume> {
-    let player = roster.resolve(world);
-    for apply in changes {
-        let stats = EeTechCivStats::for_player(world, player.into(), unit)?;
-        match civ_apply::stat_step(apply, stats, value) {
-            StatStep::Skip => {}
-            StatStep::Write(stat) => {
-                stat.write(world, player.into(), unit);
-                if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
-                    return Some(Resume::Area);
+/// A single callback-free phase. Resolve slots again after any game call,
+/// while explicit buyer handles can name players still being installed.
+pub(super) struct CivilizationEdit<'a> {
+    world: &'a mut crate::World,
+    player: u64,
+}
+
+impl<'a> CivilizationEdit<'a> {
+    pub(super) fn new(world: &'a mut crate::World, source: Roster) -> Self {
+        let player = source.resolve(world);
+        Self { world, player }
+    }
+
+    fn purchase(self, upgrade: u32, target: Option<i32>, charge: Charge) -> Option<PreparedUpgrade> {
+        let id = charge.prepare(self.world, self.player, upgrade)?;
+        Some(PreparedUpgrade::snapshot(self.world, Some(self.player), target.unwrap_or(id as i32), upgrade))
+    }
+
+    fn add_media(self, handle: usize) {
+        use crate::units::player_lists::PlayerList;
+        let Some(player) = self.world.player_by_handle_mut(self.player) else { return };
+        // Media entries do not retain unit or patrol references.
+        let lists = player.lists.as_deref_mut().expect("live player lists");
+        lists.add(&mut Vec::new(), PlayerList::Media, handle as u64);
+    }
+
+    /// Advance until a callback. Each step observes the previous write,
+    /// even when two rules update the same field.
+    fn advance(self, unit: i64, value: f32, changes: &mut std::slice::Iter<'_, CivApply>) -> Option<Resume> {
+        let Self { world, player } = self;
+        for apply in changes {
+            let stats = EeTechCivStats::for_player(world, player.into(), unit)?;
+            match civ_apply::stat_step(apply, stats, value) {
+                StatStep::Skip => {}
+                StatStep::Write(stat) => {
+                    stat.write(world, player.into(), unit);
+                    if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                        return Some(Resume::Area);
+                    }
                 }
-            }
-            StatStep::HitPoints => {
-                let upgrade =
-                    world.player_by_handle(player)?.objects.upgrades.get(unit as i32 as usize).copied().unwrap_or(0);
-                if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
-                    return Some(Resume::Health(post));
+                StatStep::HitPoints => {
+                    let upgrade = world
+                        .player_by_handle(player)?
+                        .objects
+                        .upgrades
+                        .get(unit as i32 as usize)
+                        .copied()
+                        .unwrap_or(0);
+                    if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
+                        return Some(Resume::Health(post));
+                    }
                 }
-            }
-            StatStep::Population => return Some(Resume::Population(apply.mode)),
-            StatStep::HighGround => {
-                let field = &mut world.player_by_handle_mut(player)?.saved.mHighGroundBonus;
-                *field = civ_apply::high_ground(*field, apply.mode, value);
-            }
-            StatStep::Conversion => {
-                let field = &mut world.player_by_handle_mut(player)?.fields.mConversionFactor;
-                *field = civ_apply::conversion(*field, apply.mode, value);
+                StatStep::Population => return Some(Resume::Population(apply.mode)),
+                StatStep::HighGround => {
+                    let field = &mut world.player_by_handle_mut(player)?.saved.mHighGroundBonus;
+                    *field = civ_apply::high_ground(*field, apply.mode, value);
+                }
+                StatStep::Conversion => {
+                    let field = &mut world.player_by_handle_mut(player)?.fields.mConversionFactor;
+                    *field = civ_apply::conversion(*field, apply.mode, value);
+                }
             }
         }
+        None
     }
-    None
+
+    /// A disallowed technology can recursively obsolete other nodes. Bind the
+    /// tree while changing its flag, then leave the arena before the walk.
+    fn change(self, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
+        let Self { world, player: handle } = self;
+        match change {
+            PlayerChange::Technology { technology, allow } => {
+                let tree = active_tree(world, handle)?;
+                let node = world.tech().tree_get(tree, technology)?;
+                world.tech_mut().fields_mut(node).mIsAllowed = allow;
+                if !allow {
+                    return Some((BoundTree::of_node(world, node)?, node));
+                }
+            }
+            PlayerChange::MiningLimit(n) => world.player_by_handle_mut(handle)?.fields.mMiningLimit = n,
+            PlayerChange::AddShare(add) => {
+                let fields = &mut world.player_by_handle_mut(handle)?.fields;
+                fields.mShareBonus = fields.mShareBonus.wrapping_add(add);
+            }
+            PlayerChange::ScaleShare { mode, value } => {
+                let fields = &mut world.player_by_handle_mut(handle)?.fields;
+                fields.mShareBonus = civ_apply::mode_long(fields.mShareBonus, mode, value);
+            }
+        }
+        None
+    }
 }
 
 impl Session<'_> {
@@ -214,44 +277,21 @@ impl Session<'_> {
         self.read(index, |_, p| p.as_handle())
     }
 
-    /// Rebind the published slot for each effect. Never retain the player
-    /// across a callback, even when several effects name the same slot.
-    fn slot<R>(&self, index: i32, f: impl FnOnce(&crate::World, u64) -> R) -> R {
-        self.owner.inspect(|world| f(world, Roster::Slot(index as usize).resolve(world)))
+    fn finish_record(&self, index: i32, before: UpgradeRecord, result: bool) -> Vec<u8> {
+        super::store::with_in(self.owner, |_, world| {
+            before.finish(world, Roster::Slot(index as usize).resolve(world), result)
+        })
     }
 
     fn read<R: Default>(&self, index: i32, f: impl FnOnce(&crate::World, &Player) -> R) -> R {
-        self.slot(index, |world, handle| {
-            world.player_by_handle(handle).map(|player| f(world, player)).unwrap_or_default()
+        super::store::with_in(self.owner, |_, world| {
+            crate::units::player::with_player_in(world, Roster::Slot(index as usize), |p| f(world, p))
+                .unwrap_or_default()
         })
     }
 
-    /// A disallowed technology can recursively obsolete other nodes. Bind the
-    /// tree while changing its flag, then leave the arena before the walk.
     fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
-        self.owner.update(|world| {
-            let handle = Roster::Slot(index as usize).resolve(world);
-            match change {
-                PlayerChange::Technology { technology, allow } => {
-                    let tree = active_tree(world, handle)?;
-                    let node = world.tech().tree_get(tree, technology)?;
-                    world.tech_mut().fields_mut(node).mIsAllowed = allow;
-                    if !allow {
-                        return Some((BoundTree::of_node(world, node)?, node));
-                    }
-                }
-                PlayerChange::MiningLimit(n) => world.player_by_handle_mut(handle)?.fields.mMiningLimit = n,
-                PlayerChange::AddShare(add) => {
-                    let fields = &mut world.player_by_handle_mut(handle)?.fields;
-                    fields.mShareBonus = fields.mShareBonus.wrapping_add(add);
-                }
-                PlayerChange::ScaleShare { mode, value } => {
-                    let fields = &mut world.player_by_handle_mut(handle)?.fields;
-                    fields.mShareBonus = civ_apply::mode_long(fields.mShareBonus, mode, value);
-                }
-            }
-            None
-        })
+        super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(index as usize)).change(change))
     }
 
     fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
@@ -279,12 +319,7 @@ impl Session<'_> {
 
     #[cfg(not(test))]
     fn add_media(&self, player: i32, handle: usize) {
-        use crate::units::player_lists::{player_op_in, ListOp, PlayerList};
-
-        let player = self.player(player);
-        if player != 0 {
-            player_op_in(self.owner, player, PlayerList::Media, ListOp::Add(handle as u64));
-        }
+        super::store::edit_in(self.owner, |edit| edit.civilization(Roster::Slot(player as usize)).add_media(handle));
     }
 }
 
@@ -299,7 +334,9 @@ impl CivHost for Session<'_> {
     fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[CivApply]) {
         let mut changes = changes.iter();
         while !changes.as_slice().is_empty() {
-            let next = self.owner.update(|w| apply_in(w, Roster::Slot(player as usize), unit, value, &mut changes));
+            let next = super::store::edit_in(self.owner, |edit| {
+                edit.civilization(Roster::Slot(player as usize)).advance(unit, value, &mut changes)
+            });
             match next {
                 Some(Resume::Health(post)) => post.apply(self.owner),
                 Some(Resume::Area) => self.area_effects(player),
@@ -322,7 +359,8 @@ impl CivHost for Session<'_> {
         }
     }
     fn population_limit(&mut self, player: i32) -> i32 {
-        crate::units::player::refs_of(self.owner, self.player(player)).map_or(0, |p| p.population_limit(self.owner))
+        use crate::cp::player_game::{population_limit_in, PopulationSeat};
+        population_limit_in(self.owner, PopulationSeat::Slot(player as usize))
     }
     fn area_effects(&mut self, player: i32) {
         use crate::units::player::PlayerQuery;
@@ -415,7 +453,7 @@ mod tests {
         });
         assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
         let free = Upgrade::purchase(owner, player, 1, Some(7), None).unwrap();
-        assert_eq!((free.target, free.buyer), (7, Some(player)));
+        assert_eq!((free.ready.target, free.ready.buyer), (7, Some(player)));
         owner.inspect(|world| {
             let civ = &world.player_by_handle(player).unwrap().civilization;
             assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (90, 5));
@@ -430,14 +468,36 @@ mod tests {
     }
 
     #[test]
+    fn staged_purchase_and_loaded_media_need_only_the_borrowed_world() {
+        use crate::units::player_lists::PlayerList;
+        let mut world = crate::World::new();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 4;
+        player.lists = Some(Box::default());
+        let buyer = world.register_unplaced_player(player);
+        let ready = CivilizationEdit::new(&mut world, buyer.into())
+            .purchase(1, None, Charge::Purchase { allow_custom: true })
+            .unwrap();
+        assert_eq!((ready.target, ready.buyer), (4, Some(buyer)));
+        CivilizationEdit::new(&mut world, Roster::Slot(4)).add_media(3);
+        for media in [0, 5, 5] {
+            CivilizationEdit::new(&mut world, buyer.into()).add_media(media);
+        }
+        let player = world.player_by_handle(buyer).unwrap();
+        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);
+        assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Media], [5, 5]);
+    }
+
+    #[test]
     fn replay_holds_the_before_record_only_while_capturing() {
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        assert!(Upgrade::replay(owner, 0x10002, 20).before.is_none());
+        assert!(Upgrade::replay(owner, 0x10002, 20).ready.before.is_none());
         owner.inspect(|w| w.shared.recording.attach(Vec::<u8>::new(), &[]).unwrap());
         let pending = Upgrade::replay(owner, 0x10002, 20);
         assert!(pending.capture().is_some());
-        let bytes = pending.session.slot(pending.target, |w, handle| pending.before.unwrap().finish(w, handle, true));
+        let bytes =
+            Session { owner: pending.owner }.finish_record(pending.ready.target, pending.ready.before.unwrap(), true);
         assert_eq!(&bytes[..8], &[2, 0, 1, 0, 20, 0, 0, 0]);
     }
 
@@ -456,8 +516,8 @@ mod tests {
         });
         assert!(Upgrade::purchase(owner, player, 1, None, Some(true)).is_none());
         let pending = adaptation(owner, player, 1).unwrap();
-        assert_eq!((pending.target, pending.buyer, pending.plan.index), (2, Some(player), 1));
-        with_player_civ(pending.session.owner, player, |_, civ| {
+        assert_eq!((pending.ready.target, pending.ready.buyer, pending.ready.plan.index), (2, Some(player), 1));
+        with_player_civ(pending.owner, player, |_, civ| {
             assert_eq!(civ.mMaxPoints, 119);
             assert_eq!(civ.mAvailablePoints, 90);
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1, 1]);
@@ -528,17 +588,20 @@ mod tests {
         ]
         .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
         let mut iter = changes.iter();
-        assert!(matches!(apply_in(&mut w, handle.into(), 1, 2., &mut iter), Some(Resume::Area)));
+        assert!(matches!(CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter), Some(Resume::Area)));
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
         let mut new = crate::world::UnitClassUpgrade::new(Some(id));
         new.fields.mAttack = 20.;
         let new = w.register_upgrade(new);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = new;
-        assert!(matches!(apply_in(&mut w, handle.into(), 1, 2., &mut iter), Some(Resume::Population(K_CIV_MODE_ADD))));
+        assert!(matches!(
+            CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter),
+            Some(Resume::Population(K_CIV_MODE_ADD))
+        ));
         assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
         assert_eq!(w.upgrade(new).unwrap().fields.mAttack, 22.);
         w.player_by_handle_mut(handle).unwrap().objects.upgrades.clear();
-        match apply_in(&mut w, handle.into(), 1, 2., &mut iter) {
+        match CivilizationEdit::new(&mut w, handle.into()).advance(1, 2., &mut iter) {
             None => {}
             Some(Resume::Health(post)) => {
                 let _ = post;

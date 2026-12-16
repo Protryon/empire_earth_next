@@ -2,6 +2,7 @@
 //! from the back, applying changes in the original order, and draw from the
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
+use super::player_rest::TownRefresh;
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +108,7 @@ pub trait AreaRoster {
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
     fn tiles(&self, area: u64) -> i32;
     fn group(&self, town: u64) -> u64;
+    fn missing_patrol(&mut self, mode: TownRefresh, remaining: &mut Option<usize>) -> Option<u64>;
     fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
 
     /// Unregister first, then remove the original slot or find a merged town by handle.
@@ -230,11 +232,6 @@ pub trait Areas {
         }
         for &g in old {
             self.release(g);
-        }
-    }
-    fn ensure_patrol(&mut self, town: u64) {
-        if self.roster(|r| r.group(town)) == 0 {
-            self.refresh(town);
         }
     }
     fn add_unit_to_town(&mut self, unit: u64) -> bool {
@@ -365,17 +362,13 @@ pub trait Areas {
     fn assign_towns(&mut self) {
         let units = self.roster(|r| r.unassigned(Town));
         self.assign_members(Town, &units);
-        let mut before = usize::MAX;
-        while let Some(town) = self.roster(|r| {
-            while let Some((i, town)) = r.previous_area(Town, before, None) {
-                before = i;
-                if town != 0 && r.group(town) == 0 {
-                    return Some(town);
-                }
-            }
-            None
-        }) {
-            self.refresh(town)
+        self.refresh_towns(TownRefresh::Assigned);
+    }
+
+    fn refresh_towns(&mut self, mode: TownRefresh) {
+        let mut remaining = None;
+        while let Some(town) = self.roster(|r| r.missing_patrol(mode, &mut remaining)) {
+            self.refresh(town);
         }
     }
 }

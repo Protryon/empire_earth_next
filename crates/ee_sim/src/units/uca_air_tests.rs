@@ -408,10 +408,6 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         loaded: Vec<u64>,
     }
     impl Carrier for Fleet {
-        fn load_plan(&self, carrier: u64, player: i32) -> CarrierLoad {
-            let target = crate::units::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(&self.world);
-            CarrierLoad::read(target, player)
-        }
         fn capacity(&self, _: u64) -> i32 {
             if self.loaded.len() == 2 {
                 3
@@ -440,12 +436,19 @@ fn the_carrier_reads_the_default_class_and_rechecks_capacity_after_boarding() {
         world
             .unit_classes_mut()
             .insert(crate::ids::ClassId::new(CARRIER_DEFAULT_CLASS as u16), crate::world::UnitClass::new());
+        let key = crate::ids::ClassId::new(10);
+        let mut model = crate::world::UnitClass::new();
+        model.fields.mTransportCapacity = 5;
+        world.unit_classes_mut().insert(key, model);
         let mut carrier = Box::new(crate::world::Unit::new(true));
+        carrier.unit.mUnitClass = Some(key);
         carrier.rts.mPlayer = Some(pid);
         carrier.complex.mCargo.push(None);
         let (_, unit) = world.units_mut().insert(carrier, false);
         let mut h = Fleet { world, loaded: vec![] };
-        carrier_aircraft(&mut h, unit, player);
+        let plan = CarrierLoad::read(&h.world, unit, player);
+        assert_eq!((plan.capacity, plan.cargo), (5, 1));
+        carrier_aircraft(&mut h, unit, plan);
         assert_eq!(h.loaded, [90, 91]);
     }
 }

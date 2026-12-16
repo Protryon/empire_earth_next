@@ -201,14 +201,15 @@ pub(crate) mod game {
         fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64 {
             let unit =
                 crate::units::uck_dispatch::game::create_unit_at(self.records.owner, class, creator, Some(t.m), 0, 0);
-            let (plane, player) = self.records.owner.inspect(|world| {
+            let (plane, load) = self.map_records(|world| {
                 let plane = rec::complex_handle_in(world, unit as u64);
-                let player =
-                    UnitView::from_world_handle(world, creator).and_then(|u| u.player_in(world)).map(|p| p.id() as i32);
-                (plane, player)
+                let load = UnitView::from_world_handle(world, creator)
+                    .and_then(|u| u.player_in(world))
+                    .map(|p| crate::units::uca_air::CarrierLoad::read(world, plane, p.id() as i32));
+                (plane, load)
             });
-            if let Some(id) = player {
-                crate::units::uca_air::carrier_aircraft(self, plane, id);
+            if let Some(plan) = load {
+                crate::units::uca_air::carrier_aircraft(self, plane, plan);
             }
             plane
         }

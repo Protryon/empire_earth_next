@@ -1855,7 +1855,10 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
         let distance = g.town_distance(x, y);
-        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
+        let epoch = me
+            .read_for(owner, |world, (player, _)| PlayerView::from_player(player).epoch_in(world))
+            .flatten()
+            .unwrap_or(-1);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
             let (mut what, mut hit_ms, mut inc_id, mut inc_ms) = (now_doing, -1 as i32, 0 as i32, -1 as i32);
@@ -2496,17 +2499,11 @@ fn micro_script(
 
 // ---------------------------------------------------------------------------------------------------------------
 /// Placement uses the player's publication even during reload.
-pub(crate) fn next_site_threat(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    me: CpHandle,
-    [x, y]: [i32; 2],
-) -> bool {
-    owner.update(|world| {
-        let (_, state) = LiveNext::for_player(world, me);
-        let player = PlayerView::from_world_handle(world, me.0);
-        let published = crate::world::view::WorldPublication::for_player(player).read();
-        published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
-    })
+pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [i32; 2]) -> bool {
+    let (_, state) = LiveNext::for_player(world, me);
+    let player = PlayerView::from_world_handle(world, me.0);
+    let published = crate::world::view::WorldPublication::for_player(player).read();
+    published.view().is_some() && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }
 
 pub(super) enum SiteTarget {

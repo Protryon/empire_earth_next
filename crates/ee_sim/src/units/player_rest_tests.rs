@@ -9,13 +9,9 @@ enum Call {
     ClearGoalQueue,
     NextUnit,
     FinishLoad,
-    ClassCount,
     ClassStats,
     StatsMediaCount,
     ButtonLoads,
-    StatsLoadMedia,
-    StatsType,
-    ClassUnloadMedia,
     RemoveFromTile,
     RemoveFromRegion,
     InfluenceRemove,
@@ -53,7 +49,7 @@ struct World {
     units: Vec<u64>,
     goal_queues: u32,
     stats: Vec<u64>,
-    media: Vec<(u64, i32, u64)>,
+    media: Vec<(u64, i32)>,
     waypoint_unit: Option<u64>,
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
@@ -127,19 +123,13 @@ impl UnitRemoval for World {
     fn remove_from_tile(&mut self, unit: u64) {
         self.observe(RemoveFromTile, unit, 0, 0);
     }
-    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+    fn remove_from_region_if_placed(&mut self, unit: u64) {
         if !self.on_tile {
-            return false;
+            return;
         }
         self.observe(RemoveFromRegion, unit, 0, 0);
-        true
-    }
-    fn remove_influence(&mut self, unit: u64) {
         let (x, y) = self.tile(unit);
         self.observe(InfluenceRemove, unit, x as i64, y as i64);
-    }
-    fn influence(&mut self, _: u64) -> i32 {
-        1
     }
 }
 
@@ -192,9 +182,6 @@ impl FootprintHost for World {
 }
 
 impl ListHost for World {
-    fn unload_media(&mut self, index: usize) {
-        self.observe(ClassUnloadMedia, 0, index as i64, 0);
-    }
     fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
             PlayerList::Towns => &mut self.towns,
@@ -257,35 +244,6 @@ impl RemovedUnitOrders for World {
 }
 
 impl RestHost for World {
-    fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass> {
-        let start = if let Some(media) = previous {
-            self.observe(StatsType, media.stats, 0, 0);
-            let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
-            self.list_add(player, PlayerList::SoundClasses, kind);
-            media.index + 1
-        } else {
-            0
-        };
-        for i in start..self.stats.len() {
-            self.observe(ClassCount, 0, 0, 0);
-            self.observe(ClassStats, 0, i as i64, 0);
-            let stats = self.stats[i];
-            if stats != 0 {
-                self.observe(StatsMediaCount, stats, 0, 0);
-                if self.media.iter().any(|v| v.0 == stats && v.1 != 0) {
-                    return Some(LoadedClass { index: i, stats, class: stats });
-                }
-            }
-        }
-        self.observe(ClassCount, 0, 0, 0);
-        None
-    }
-    fn load_media(&mut self, media: LoadedClass) {
-        self.observe(StatsLoadMedia, media.class, 0, 0);
-    }
-    fn change_wonders(&mut self, _: u64, _: WonderChange) {
-        unreachable!()
-    }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
     }
@@ -369,32 +327,62 @@ fn lists_and_groups() {
 fn goal_completion_decides_on_the_live_group_before_callbacks() {
     use crate::units::player_kind::EeUnitsPlayerKindTag;
     let mut world = crate::World::new();
-    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    use crate::units::step::UnitStep;
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    world.set_player(slot, Box::new(crate::world::Player::new()));
+    let player = world.player_handle(slot);
     let group = world.groups_mut().alloc(Default::default());
     let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
     unit.complex.mActiveGroup = Some(group);
     unit.complex.mIsDetachedFromAI = true;
     unit.complex.mCitizenBuildQueue.push(None);
     let (id, unit) = world.units_mut().insert(unit, false);
     world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Computer);
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Computer(player));
     assert!(world.units().get(id).unwrap().complex.mIsDetachedFromAI);
-    world.player_by_handle_mut(player).unwrap().kind.mKind = EeUnitsPlayerKindTag::Human;
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Done);
+    let human = crate::ids::PlayerId::new(3).unwrap();
+    world.set_player(human, Box::new(crate::world::Player::new()));
+    world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(human);
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Done);
     let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
     assert!(!cx.mIsDetachedFromAI);
     cx.mCitizenBuildQueue.clear();
-    assert_eq!(unit_goal_done(&mut world, player, unit), GoalFinish::Leave(group.to_raw()));
+    assert_eq!(UnitStep::new(&mut world, unit, false).finish_goal(), GoalFinish::Leave(group));
 }
 
 #[test]
 fn class_media_load_and_unload() {
-    let mut w = World { stats: vec![0, 100, 200], media: vec![(200, 1, 2)], ..Default::default() };
-    load_all_class_media(&mut w, 1);
-    assert_eq!(w.list, vec![2]);
-    unload_all_class_media(&mut w, 1);
-    assert!(w.list.is_empty());
-    assert!(w.calls.contains(&(ClassUnloadMedia, 0, 2, 0)));
+    use crate::world::{Player, UnitClass, UnitClassUpgrade};
+    let mut w = crate::World::new();
+    let id = crate::ids::ClassId::new(3);
+    w.unit_classes_mut().insert(id, UnitClass::new());
+    let up = w.register_upgrade(UnitClassUpgrade::new(Some(id)));
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 1;
+    let mut p = Box::new(Player::new());
+    p.lists = Some(Box::default());
+    p.objects.upgrades = vec![0, 0, up, up];
+    let owner = w.register_unplaced_player(p);
+    let mut load = EditorClassMedia::load(owner);
+    let work = load.advance(&mut w).unwrap();
+    assert!(work.load);
+    assert!(std::sync::Arc::ptr_eq(&work.shared, &w.shared));
+    assert!(work.links.mModel.is_null());
+    let slots =
+        |w: &crate::World| w.player_by_handle(owner).unwrap().lists.as_ref().unwrap()[PlayerList::SoundClasses].clone();
+    assert!(slots(&w).is_empty());
+    let handle = w.class(id).unwrap().as_handle();
+    w.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mUnitType = 3;
+    w.upgrade_mut(up).unwrap().fields.mMediaCount = 0;
+    assert!(load.advance(&mut w).is_none());
+    assert_eq!(slots(&w), [3]);
+    let mut unload = EditorClassMedia::unload(owner);
+    assert!(!unload.advance(&mut w).unwrap().load);
+    assert_eq!(slots(&w), [3]);
+    w.player_by_handle_mut(owner).unwrap().lists.as_mut().unwrap()[PlayerList::SoundClasses].extend([999, 3]);
+    assert!(!unload.advance(&mut w).unwrap().load);
+    assert!(unload.advance(&mut w).is_none());
+    assert!(slots(&w).is_empty());
 }
 
 #[test]
@@ -627,7 +615,7 @@ fn a_class_not_preloaded_leaves_a_warning() {
     );
     assert_eq!(&media_warning(b"Archer", false, 3)[..22], b"The unit Archer might ");
     // loaded media: no warning
-    let mut w = World { stats: vec![0x90; 8], media: vec![(0x90, 2, 0)], ..Default::default() };
+    let mut w = World { stats: vec![0x90; 8], media: vec![(0x90, 2)], ..Default::default() };
     media_check(&mut w, 1, 7, false);
     assert!(w.warnings.is_empty());
 }
@@ -867,6 +855,7 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);
+    assert_eq!(TownRefresh::Assigned.next(&mut world, player, &mut None), Some(towns[1]));
     let repair = TownRefresh::Repair { adopt: false };
     let mut remaining = None;
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[1]));

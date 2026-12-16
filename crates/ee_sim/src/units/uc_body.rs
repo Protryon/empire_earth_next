@@ -1154,16 +1154,10 @@ pub trait UcHost {
         panic!("unexpected previous_part query for {unit}")
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
-        self.action_owner()
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
-    }
-    /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
-    fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        self.action_owner()
-            .inspect(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.player()?.id()))
+        self.map_records(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
     }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
-        self.spawn_owner(unit).unwrap_or_default()
+        self.map_records(|world| spawn_owner_in(world, unit)).unwrap_or_default()
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1250,7 +1244,7 @@ pub trait UcHost {
         panic!("unexpected goal clear for unit {unit}");
     }
     fn complex_handle(&mut self, unit: u64) -> u64 {
-        self.action_owner().inspect(|world| crate::units::rec::complex_handle_in(world, unit))
+        self.map_records(|world| crate::units::rec::complex_handle_in(world, unit))
     }
     fn current_goal(&mut self, unit: u64) -> u64 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| {
@@ -1674,6 +1668,11 @@ fn restore_health_in(
     super::eu_body::set_points_in(world, unit, maximum)
 }
 
+/// Staged players can have a gameplay ID different from their table slot.
+pub(super) fn spawn_owner_in(world: &crate::World, unit: u64) -> Option<u32> {
+    Some(crate::world::UnitView::from_world_handle(world, unit)?.player_in(world)?.id())
+}
+
 /// Allocating and publishing units must target the same session throughout placement.
 pub trait TileSpawn: UcHost {
     fn spawn_on_tile(&mut self, class: u64, creator: Option<u64>, tile: [i32; 2], player: i32) -> u64;
@@ -1869,18 +1868,15 @@ pub(crate) mod game {
     pub(crate) use SessionGame as Game;
 
     impl<'a> SessionGame<'a> {
-        /// Resolve model and class from the same unit, then release World before
-        /// taking the graphics lock or advancing a turret.
+        /// Resolve the model and aim together before taking the graphics lock.
         pub(crate) fn update_turrets(&mut self, unit: u64) {
-            let (model, class) = self.records.owner.inspect(|world| {
+            let (model, aim) = self.map_records(|world| {
                 let entry = world.units().get_by_handle(unit);
                 let model = crate::units::host_fwd::UnitModel::linked(world, entry);
-                let class =
-                    entry.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
-                (model, class)
+                (model, crate::units::uc_anim::TurretAim::read(world, entry))
             });
             if model.assets.graphics.turret_count(model.handle) != 0 {
-                crate::units::uc_anim::turn_turrets(self, class, unit);
+                aim.turn(self, unit);
             }
         }
 

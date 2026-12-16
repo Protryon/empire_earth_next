@@ -292,23 +292,16 @@ impl TargetHost for Regions {
     fn screen(&mut self, unit: EeCombatHandle, _: i32) -> bool {
         !self.screened.contains(&unit)
     }
-    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
+    fn eligible(&mut self, t: u64, skip_kind: bool) -> bool {
         let kind_six = !skip_kind && self.check("tech_kind_6", t);
         let enemy = !self.check("not_enemy", t) && !self.check("disabled", t);
         let nature = enemy && self.check("nature", t);
-        TargetCheck { kind_six, enemy, nature }
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.check("attacked_by", t)
-    }
-    fn visible_target(&mut self, t: u64) -> bool {
-        self.check("can_target_class", t)
+        TargetCheck { kind_six, enemy, nature }.acceptable(|| self.check("attacked_by", t))
+            && self.check("can_target_class", t)
             && !self.check("foundation", t)
             && self.check("seen", t)
             && !self.check("part_left_out", t)
-    }
-    fn can_attack_class(&mut self, t: u64) -> bool {
-        self.check("can_attack_class", t)
+            && self.check("can_attack_class", t)
     }
     fn ignored(&mut self, t: u64) -> bool {
         self.check("ignored", t)

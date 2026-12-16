@@ -7,7 +7,7 @@ use crate::units::rust_goal::GoalAction;
 
 use crate::ai::CpHandle;
 use crate::astar::cm::EeAStarCmTable;
-use crate::cp::player_game::ctx_of_in;
+use crate::cp::player_game::Cp;
 use crate::cp::{place_game as pg, player_world as pw};
 
 /// `kActionPrepareToMove`
@@ -84,7 +84,7 @@ impl<'w> Forests<'w> {
 
 pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> [i32; 2] {
     let mut tile = [0i32; 2];
-    pg::center_get_center_at(owner, &ctx_of_in(owner, me.0), k, &mut tile);
+    pg::center_get_center_at(&Cp::in_world(owner, me.0), k, &mut tile);
     tile
 }
 

@@ -639,7 +639,6 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     world.register_upgrade(upgrade)
 }
 
-use super::player::PlayerMutation;
 use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
@@ -648,21 +647,17 @@ fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate:
     UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
 }
 
-struct PrepareUpgrade<'a> {
-    player: u64,
-    cursor: &'a mut UpgradeCursor,
-}
-struct PreparedUpgrade {
-    before: UpgradeValues,
-    handle: crate::ids::StatsHandle,
-    media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
+/// Resolve the current upgrade before releasing the borrow for media changes.
+pub(super) struct PreparedUpgrade {
+    pub(super) before: UpgradeValues,
+    pub(super) handle: crate::ids::StatsHandle,
+    pub(super) media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
 }
 
-impl PlayerMutation for PrepareUpgrade<'_> {
-    type Output = Option<PreparedUpgrade>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let slots = world.player_by_handle(self.player)?.objects.upgrades.as_slice();
-        let handle = self.cursor.advance(world.unit_classes().len(), slots)?;
+impl PreparedUpgrade {
+    pub(super) fn next(world: &mut crate::World, player: u64, cursor: &mut UpgradeCursor) -> Option<Self> {
+        let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
+        let handle = cursor.advance(world.unit_classes().len(), slots)?;
         let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
             return Some(PreparedUpgrade { before: UpgradeValues::default(), handle, media: None });
         };
@@ -671,13 +666,10 @@ impl PlayerMutation for PrepareUpgrade<'_> {
         let media = base.map(|class| initial_media(u, class));
         Some(PreparedUpgrade { before, handle, media })
     }
-}
 
-struct FinishUpgrade(crate::ids::StatsHandle);
-impl PlayerMutation for FinishUpgrade {
-    type Output = UpgradeValues;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.0.raw_u64()) else {
+    /// Re-resolve links after media callbacks, including removal of this upgrade.
+    pub(super) fn finish(self, world: &mut crate::World) -> UpgradeValues {
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.handle.raw_u64()) else {
             return UpgradeValues::default();
         };
         let (base, projectile) = u.linked_classes(classes);
@@ -686,22 +678,6 @@ impl PlayerMutation for FinishUpgrade {
         }
         upgrade_values(u, base)
     }
-}
-
-/// Capture the old statistics before swapping media. The swaps can reenter the
-/// simulation, so resolve both links again before applying the new statistics.
-pub(crate) fn refresh_upgrade(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    cursor: &mut UpgradeCursor,
-    mut set_media: impl FnMut(crate::ids::StatsHandle, super::upgrade_media::MediaSlot, u64),
-) -> Option<(UpgradeValues, UpgradeValues)> {
-    let PreparedUpgrade { before, handle, media } = owner.update(|w| PrepareUpgrade { player, cursor }.apply_in(w))?;
-    let Some(media) = media else { return Some((before, before)) };
-    for (slot, value) in media {
-        set_media(handle, slot, value as u64);
-    }
-    Some((before, owner.update(|w| FinishUpgrade(handle).apply_in(w))))
 }
 
 #[cfg(not(test))]

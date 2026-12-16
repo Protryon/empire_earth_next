@@ -371,7 +371,6 @@ mod tests {
 
     #[test]
     fn repair_path_area_isolates_two_worlds_with_identical_area_handles() {
-        use crate::astar::cm_passes::RegionOwner;
         use crate::world::game_hooks::GameWorld;
 
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -460,7 +459,11 @@ mod tests {
             objects::with_town_fields_mut_in(w, TOWN, |t| t.mValue = 500).unwrap();
         });
         let before = first.1.load(Ordering::Relaxed);
-        crate::astar::cm_queries::repair_path_area(RegionOwner(owner_first), &mut r_first, 0, 0);
+        drop(
+            owner_first.update(|world| {
+                crate::astar::cm_queries::repair_path_area(world, &mut r_first, TilePoint { x: 0, y: 0 })
+            }),
+        );
         assert_eq!(first.1.load(Ordering::Relaxed) - before, 1, "repair must publish in one edit");
 
         // `first` split off a new path area for (0, 0), marked subsector stale, and left (1, 0) in AREA_INITIAL.

@@ -385,7 +385,9 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 gc::globals::get!(gScenarioSimDialogs)
                     && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
                         .and_then(|mid| {
-                            ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsShowingDialog)
+                            owner.inspect(std::panic::Location::caller(), |world| {
+                                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsShowingDialog)
+                            })
                         })
                         .unwrap_or(false),
             )
@@ -651,8 +653,8 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
         O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(crate::sim_world::cell(), p as u64),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
-                ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                    mgr.media_strings.section(a as usize).bytes_vec()
+                crate::sim_world::cell().update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| mgr.media_strings.section(a as usize).bytes_vec())
                 })
             })
             .unwrap_or_default(),
