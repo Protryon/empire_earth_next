@@ -317,11 +317,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> 
         h.stop_unit_sound(unit, &audio);
     }
     let params = h.sound_parameters(UnitSound { class, unit, sound });
-    if same
-        && h.session_owner().and_then(|owner| audio.property(owner, super::audio::VoiceProperty::Looping)) == Some(1)
-    {
-        h.adjust_sound(unit, params);
-    } else {
+    if !same || !h.session_owner().is_some_and(|owner| audio.repeat_loop(owner, sound as usize, params)) {
         h.play_animation_sound(unit, sound, params, &audio.catalog);
     }
     steps
