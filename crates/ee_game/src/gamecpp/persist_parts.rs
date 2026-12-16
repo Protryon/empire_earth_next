@@ -762,10 +762,10 @@ pub fn pmh_load(major: u32, minor: u32, file: Pf) -> i32 {
     }
     if r == PF_OK && super::net::present() {
         let comms = super::net::global();
-        if comms.server != 0 {
+        if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else {
-            ee_net::net::ffi_client::cl_set_current_physics_tick(comms.client, v[2] as u32);
+        } else if let Some(client) = comms.client {
+            client.set_current_physics_tick(v[2] as u32);
         }
     }
     r as i32
@@ -782,14 +782,14 @@ pub fn pmh_save(major: u32, minor: u32, file: Pf) -> i32 {
     v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
     // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
     v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
-    if comms.server != 0 {
+    if let Some(server) = comms.server {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
-        v[0] = ee_net::net::ffi_server::sv_message_manager_current_number(comms.server) as u32;
+        v[0] = server.message_manager_current_number() as u32;
     } else {
         v[1] = comms.current_ct() as u32;
-        v[2] = ee_net::net::ffi_client::cl_current_physics_tick(comms.client) as u32;
+        v[2] = comms.client.map_or(0, |c| c.current_physics_tick()) as u32;
     }
     // SAFETY: as Load's (EEPhysics::Save)
     let mut r = physics::physics_save(physics() as usize, file.0) as i64;

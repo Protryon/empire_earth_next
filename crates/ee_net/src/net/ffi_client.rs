@@ -1,12 +1,14 @@
-//! Safe handle-table API of the lock-step client (`client.rs`, `NESynchronousClient` whole in Rust).
+//! The lock-step client's handle and the game's services (`client.rs`, `NESynchronousClient` whole in Rust).
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Weak};
 
 use crate::net::client::*;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
-use crate::net::ffi_comms::{comms_of, EeNetComms};
+use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
+use crate::net::handles::Table;
 use crate::net::native;
 use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg, QHost, Thr};
 
@@ -303,149 +305,146 @@ impl ClientHost for ClFfiHost {
     }
 }
 
-/// Opaque handle to `NESynchronousClient` (1-based; 0 is null).
-pub type EeNetClient = usize;
+/// A handle to the lock-step client (`NESynchronousClient`): never null, never reused. A freed client's calls do
+/// nothing and answer zeros.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClientId(NonZeroUsize);
 
-static CLIENT_TABLE: Mutex<Vec<Option<Arc<Client<ClFfiHost>>>>> = Mutex::new(Vec::new());
+static CLIENTS: Table<Client<ClFfiHost>> = Table::new();
 
-fn alloc_client(c: Arc<Client<ClFfiHost>>) -> EeNetClient {
-    let mut t = CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner());
-    let h = if let Some(i) = t.iter().position(Option::is_none) {
-        t[i] = Some(c.clone());
-        i + 1
-    } else {
-        t.push(Some(c.clone()));
-        t.len()
-    };
-    c.set_handle(h);
-    h
-}
+impl ClientId {
+    /// The constructor (protocol 0, the events, the lag simulator, the recorder).
+    pub fn new(
+        services: Box<dyn ClientServices>,
+        queue: Box<dyn QueueServices>,
+        io: MessageIo,
+        comms: CommsId,
+    ) -> Self {
+        let q = QueueAdapter { services: queue, io };
+        let h = ClFfiHost { services, q, protocol: AtomicUsize::new(0) };
+        let client = Client::new(h, comms.state());
+        let id = Self(CLIENTS.insert(client.clone()));
+        client.set_handle(id.raw());
+        id
+    }
 
-/// Bind to this exact transport. A reused numeric slot must never receive
-/// local input intended for a previous communications session.
-pub fn downgrade(handle: EeNetClient) -> std::sync::Weak<Client<ClFfiHost>> {
-    cl(handle).as_ref().map(Arc::downgrade).unwrap_or_default()
-}
+    /// The handle a thread entry was given (`QHost::thread_new`'s object).
+    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
+        NonZeroUsize::new(raw).map(Self)
+    }
 
-fn cl(c: EeNetClient) -> Option<Arc<Client<ClFfiHost>>> {
-    let idx = c.checked_sub(1)?;
-    CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|slot| slot.clone())
-}
+    fn raw(self) -> usize {
+        self.0.get()
+    }
 
-/// The constructor (protocol 0, the events, the lag simulator, the recorder).
-pub fn cl_new(
-    services: Box<dyn ClientServices>,
-    queue: Box<dyn QueueServices>,
-    io: MessageIo,
-    comms: EeNetComms,
-) -> EeNetClient {
-    let q = QueueAdapter { services: queue, io };
-    let h = ClFfiHost { services, q, protocol: AtomicUsize::new(0) };
-    alloc_client(Client::new(h, comms_of(comms)))
-}
+    fn live(self) -> Option<Arc<Client<ClFfiHost>>> {
+        CLIENTS.get(self.0)
+    }
 
-/// The destructor's work, then the object freed.
-pub fn cl_free(c: EeNetClient) {
-    let taken = c
-        .checked_sub(1)
-        .and_then(|idx| CLIENT_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
-    if let Some(client) = taken {
-        client.release();
+    /// Bind to this exact transport: a later client never receives local input meant for this one.
+    pub fn downgrade(self) -> Weak<Client<ClFfiHost>> {
+        self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
-}
 
-pub fn cl_main_thread(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.main_thread())
-}
-pub fn cl_receive_thread(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.receive_thread())
-}
-pub fn cl_lag_thread(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.lag_thread())
-}
-pub fn cl_playback_thread(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.playback_thread())
-}
+    /// The destructor's work, then the object freed.
+    pub fn free(self) {
+        if let Some(client) = CLIENTS.take(self.0) {
+            client.release();
+        }
+    }
 
-pub fn cl_start_threads(c: EeNetClient) {
-    if let Some(client) = cl(c) {
-        client.start_threads(c);
+    pub fn main_thread(self) -> u32 {
+        self.live().map_or(0, |client| client.main_thread())
     }
-}
-pub fn cl_stop_threads(c: EeNetClient) {
-    if let Some(client) = cl(c) {
-        client.stop_threads();
+    pub fn receive_thread(self) -> u32 {
+        self.live().map_or(0, |client| client.receive_thread())
     }
-}
-pub fn cl_send_start_connect_message(c: EeNetClient, msg: usize) {
-    if let Some(client) = cl(c) {
-        client.send_start_connect_message(msg);
+    pub fn lag_thread(self) -> u32 {
+        self.live().map_or(0, |client| client.lag_thread())
     }
-}
-pub fn cl_connect_text(c: EeNetClient, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
-    cl(c).map_or(0, |client| client.connect(name, host, address))
-}
-pub fn cl_disconnect(c: EeNetClient) -> i32 {
-    cl(c).map_or(0, |client| client.disconnect())
-}
-pub fn cl_detected_game(c: EeNetClient, index: u32) -> (i32, Option<DetectedGameInfo>) {
-    cl(c).map_or((0, None), |client| client.detected_game(index))
-}
-pub fn cl_detected_game_count(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.detected_game_count())
-}
-pub fn cl_search_for_game(c: EeNetClient, start: bool) -> i32 {
-    cl(c).map_or(0, |client| client.search_for_game(start))
-}
-pub fn cl_process_user_input(c: EeNetClient, msg: usize, player: u8, guaranteed: bool) -> i32 {
-    cl(c).map_or(0, |client| client.process_user_input(msg, player, guaranteed))
-}
-pub fn cl_connection(c: EeNetClient) -> usize {
-    cl(c).map_or(0, |client| client.connection())
-}
-pub fn cl_current_communications_tick(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.current_communications_tick())
-}
-pub fn cl_set_current_communications_tick(c: EeNetClient, tick: u32) {
-    if let Some(client) = cl(c) {
-        client.set_current_communications_tick(tick);
+    pub fn playback_thread(self) -> u32 {
+        self.live().map_or(0, |client| client.playback_thread())
     }
-}
-pub fn cl_current_physics_tick(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.current_physics_tick())
-}
-pub fn cl_set_current_physics_tick(c: EeNetClient, tick: u32) {
-    if let Some(client) = cl(c) {
-        client.set_current_physics_tick(tick);
+    pub fn start_threads(self) {
+        if let Some(client) = self.live() {
+            client.start_threads(self.raw());
+        }
     }
-}
-pub fn cl_my_send_to_slot(c: EeNetClient) -> u8 {
-    cl(c).map_or(0, |client| client.my_send_to_slot())
-}
-pub fn cl_set_my_send_to_slot(c: EeNetClient, slot: u8) {
-    if let Some(client) = cl(c) {
-        client.set_my_send_to_slot(slot);
+    pub fn stop_threads(self) {
+        if let Some(client) = self.live() {
+            client.stop_threads();
+        }
     }
-}
-pub fn cl_num_connection_trys(c: EeNetClient) -> u32 {
-    cl(c).map_or(0, |client| client.num_connection_trys())
-}
-pub fn cl_set_max_num_connection_trys(c: EeNetClient, max: u32) {
-    if let Some(client) = cl(c) {
-        client.set_max_num_connection_trys(max);
+    pub fn send_start_connect_message(self, msg: usize) {
+        if let Some(client) = self.live() {
+            client.send_start_connect_message(msg);
+        }
     }
-}
-pub fn cl_record_playback_mode(c: EeNetClient) -> u8 {
-    cl(c).map_or(1, |client| client.record_playback_mode())
-}
-pub fn cl_set_slow_playback(c: EeNetClient) {
-    if let Some(client) = cl(c) {
-        client.rec().set_slow_playback();
+    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> i32 {
+        self.live().map_or(0, |client| client.connect(name, host, address))
     }
-}
-pub fn cl_set_normal_playback(c: EeNetClient) {
-    if let Some(client) = cl(c) {
-        client.rec().set_normal_playback();
+    pub fn disconnect(self) -> i32 {
+        self.live().map_or(0, |client| client.disconnect())
+    }
+    pub fn detected_game(self, index: u32) -> (i32, Option<DetectedGameInfo>) {
+        self.live().map_or((0, None), |client| client.detected_game(index))
+    }
+    pub fn detected_game_count(self) -> u32 {
+        self.live().map_or(0, |client| client.detected_game_count())
+    }
+    pub fn search_for_game(self, start: bool) -> i32 {
+        self.live().map_or(0, |client| client.search_for_game(start))
+    }
+    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> i32 {
+        self.live().map_or(0, |client| client.process_user_input(msg, player, guaranteed))
+    }
+    pub fn connection(self) -> usize {
+        self.live().map_or(0, |client| client.connection())
+    }
+    pub fn current_communications_tick(self) -> u32 {
+        self.live().map_or(0, |client| client.current_communications_tick())
+    }
+    pub fn set_current_communications_tick(self, tick: u32) {
+        if let Some(client) = self.live() {
+            client.set_current_communications_tick(tick);
+        }
+    }
+    pub fn current_physics_tick(self) -> u32 {
+        self.live().map_or(0, |client| client.current_physics_tick())
+    }
+    pub fn set_current_physics_tick(self, tick: u32) {
+        if let Some(client) = self.live() {
+            client.set_current_physics_tick(tick);
+        }
+    }
+    pub fn my_send_to_slot(self) -> u8 {
+        self.live().map_or(0, |client| client.my_send_to_slot())
+    }
+    pub fn set_my_send_to_slot(self, slot: u8) {
+        if let Some(client) = self.live() {
+            client.set_my_send_to_slot(slot);
+        }
+    }
+    pub fn num_connection_trys(self) -> u32 {
+        self.live().map_or(0, |client| client.num_connection_trys())
+    }
+    pub fn set_max_num_connection_trys(self, max: u32) {
+        if let Some(client) = self.live() {
+            client.set_max_num_connection_trys(max);
+        }
+    }
+    pub fn record_playback_mode(self) -> u8 {
+        self.live().map_or(1, |client| client.record_playback_mode())
+    }
+    pub fn set_slow_playback(self) {
+        if let Some(client) = self.live() {
+            client.rec().set_slow_playback();
+        }
+    }
+    pub fn set_normal_playback(self) {
+        if let Some(client) = self.live() {
+            client.rec().set_normal_playback();
+        }
     }
 }
 
@@ -453,6 +452,7 @@ pub fn cl_set_normal_playback(c: EeNetClient) {
 mod tests {
     use super::*;
     use crate::net::ffi::tests::{io, Log as QueueLog};
+    use std::sync::Mutex;
 
     /// One typed call the client made on the game.
     #[derive(Clone, Debug, PartialEq, Eq)]

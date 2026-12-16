@@ -242,28 +242,44 @@ pub fn fpu_check() {
 fn run_thread(kind: u32, obj: usize) {
     match kind {
         2 => {
-            crate::net::ffi_client::cl_lag_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.lag_thread();
+            }
         }
         3 => {
-            crate::net::ffi_client::cl_playback_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.playback_thread();
+            }
         }
         4 => {
-            crate::net::ffi_client::cl_main_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.main_thread();
+            }
         }
         5 => {
-            crate::net::ffi_client::cl_receive_thread(obj);
+            if let Some(id) = crate::net::ffi_client::ClientId::from_raw(obj) {
+                id.receive_thread();
+            }
         }
         6 => {
-            crate::net::ffi_server::sv_playback_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.playback_thread();
+            }
         }
         7 => {
-            crate::net::ffi_server::sv_main_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.main_thread();
+            }
         }
         8 => {
-            crate::net::ffi_server::sv_send_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.send_thread();
+            }
         }
         9 => {
-            crate::net::ffi_server::sv_xfer_thread(obj);
+            if let Some(id) = crate::net::ffi_server::ServerId::from_raw(obj) {
+                id.xfer_thread();
+            }
         }
         _ => {}
     }

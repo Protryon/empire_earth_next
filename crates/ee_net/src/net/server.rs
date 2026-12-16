@@ -1807,7 +1807,8 @@ mod owned_message_tests {
                 RELEASES.fetch_add(1, SeqCst);
             })
         };
-        crate::net::ffi_server::enqueue_owned(0, message(), 15000, 12);
+        let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
+        closed.enqueue_owned(message(), 15000, 12);
         assert_eq!(RELEASES.load(SeqCst), 1);
         drop(QueuedMessage::Owned(message()));
         assert_eq!(RELEASES.load(SeqCst), 2);
