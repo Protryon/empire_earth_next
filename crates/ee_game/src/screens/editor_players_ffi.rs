@@ -33,8 +33,11 @@ impl CivHost for Host {
 }
 
 impl SeplHost for Host {
-    fn civilizations(&mut self) -> crate::screens::editor_players::civs::Catalog {
-        crate::screens::editor_seplx::civ_catalog(self, &ee_sim::tech::civ::premade_civilizations())
+    fn civilizations(
+        &mut self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    ) -> crate::screens::editor_players::civs::Catalog {
+        crate::screens::editor_seplx::civ_catalog(self, &ee_sim::tech::civ::premade_civilizations_in(owner))
     }
 
     fn civilization(&mut self, player: u32) -> Vec<u8> {
@@ -120,6 +123,6 @@ impl SeplHost for Host {
 }
 
 pub(crate) fn create(form: usize, index: &mut u32) -> std::sync::Arc<Players> {
-    let model = crate::screens::editor_form_ffi::building_model(form);
-    std::sync::Arc::new(Players::new(&mut Host, index, model))
+    let (model, owner, _) = crate::screens::editor_form_ffi::building_tab(form);
+    std::sync::Arc::new(Players::new(&mut Host, index, model, owner))
 }

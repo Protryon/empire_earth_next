@@ -344,7 +344,7 @@ fn civ_upgrades(m: P) -> Vec<u32> {
 }
 
 #[cfg(test)]
-fn civ_upgrades_requested(_m: P) {
+fn civ_upgrades_requested(_owner: &dyn ee_sim::world::game_hooks::GameWorld, _m: P) {
     unreachable!("live civilization request in a message replay")
 }
 
@@ -353,7 +353,7 @@ use crate::screens::game_cpp::{Cpp, Ffi};
 
 /// Validate the same immutable message snapshot used for grant or refusal.
 #[cfg(not(test))]
-pub(crate) fn civ_upgrades_requested(m: P) {
+pub(crate) fn civ_upgrades_requested(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let index = get_byte(m, 1);
     let mut request = CivRequest {
         index,
@@ -361,7 +361,7 @@ pub(crate) fn civ_upgrades_requested(m: P) {
         name: super::mrecord::string(m),
         upgrades: civ_upgrades(m),
     };
-    ee_sim::tech::civ_file::request_upgrades(&mut request);
+    ee_sim::tech::civ_file::request_upgrades_for(owner, &mut request);
 }
 
 #[cfg(not(test))]
@@ -751,7 +751,7 @@ pub fn msg_body(
 ) {
     match index {
         GameMessage::CivUpgradesPurchased => civ_upgrades_purchased(m),
-        GameMessage::CivUpgradesRequested => civ_upgrades_requested(m),
+        GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m),
         GameMessage::ImmediateCargoUnload => immediate_cargo_unload(owner, m),
         GameMessage::ImproveUnit => improve_unit(owner, m),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared),

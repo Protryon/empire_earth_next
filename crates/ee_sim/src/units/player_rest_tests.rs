@@ -24,7 +24,6 @@ enum Call {
     GroupRemove,
     TownPatrol,
     TownSetPatrol,
-    TownRefresh,
     GameTime,
     Cloaked,
     SetCloaked,
@@ -261,14 +260,6 @@ impl RestHost for World {
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.observe(GroupRemove, group, unit as i64, 0);
     }
-    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
-        let town = self.list_at(player, PlayerList::Towns, index);
-        if town == 0 {
-            return None;
-        }
-        self.observe(TownPatrol, town, 0, 0);
-        (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
-    }
     fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
         let group = candidate.group;
         let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
@@ -283,9 +274,6 @@ impl RestHost for World {
     }
     fn set_town_patrol(&mut self, town: u64, group: u64) {
         self.observe(TownSetPatrol, town, group as i64, 0);
-    }
-    fn refresh_town(&mut self, town: u64) {
-        self.observe(TownRefresh, town, 0, 0);
     }
     fn change_wonders(&mut self, player: u64, change: WonderChange) {
         for wonder in self.list_all(player, PlayerList::Wonders) {

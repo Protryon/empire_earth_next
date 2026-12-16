@@ -78,12 +78,6 @@ pub fn epoch_of_in(owner: &dyn crate::world::game_hooks::GameWorld, id: i32) -> 
 }
 
 /// `EETechTreeEpochOf`: an epoch's own id, else the block the node was loaded in, else -1.
-#[cfg(not(test))]
-pub fn epoch_of(id: i32) -> i32 {
-    epoch_of_in(&crate::astar::world_view::RegisteredWorld, id)
-}
-
-/// `EETechTreeEpochOf`: an epoch's own id, else the block the node was loaded in, else -1.
 #[cfg(test)]
 pub fn epoch_of(id: i32) -> i32 {
     store::with(|s, _| s.epochs.epoch_of(id))

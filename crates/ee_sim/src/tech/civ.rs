@@ -184,13 +184,6 @@ pub fn catalog_in(owner: &dyn crate::world::game_hooks::GameWorld) -> std::sync:
 
 /// Share a consistent set of categories, costs, premades and powers across a
 /// builder operation without holding a simulation borrow over UI or file calls.
-#[cfg(not(test))]
-pub fn catalog() -> std::sync::Arc<CivTables> {
-    catalog_in(&crate::astar::world_view::RegisteredWorld)
-}
-
-/// Share a consistent set of categories, costs, premades and powers across a
-/// builder operation without holding a simulation borrow over UI or file calls.
 #[cfg(test)]
 pub fn catalog() -> std::sync::Arc<CivTables> {
     super::store::with(|store, _| store.civ.clone())
@@ -868,6 +861,7 @@ pub fn premade_civilizations_in(owner: &dyn crate::world::game_hooks::GameWorld)
 
 /// A snapshot in index order, so callers can resolve strings and files after
 /// releasing the World borrow, even when the catalog is reloaded.
+#[cfg(test)]
 pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
     catalog().civilizations.clone()
 }

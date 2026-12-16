@@ -538,7 +538,7 @@ mod game {
             host_fwd::pay_class(player, class);
         }
         fn add_construction_site(&mut self, unit: u64) {
-            crate::units::player_lists::register_site(unit);
+            crate::units::player_lists::register_site(self.world_owner(), unit);
         }
         fn space_wall_available(&mut self, player: u64) -> bool {
             crate::units::tech_cases::space_wall_available(player)

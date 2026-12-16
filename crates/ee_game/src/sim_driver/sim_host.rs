@@ -373,12 +373,6 @@ pub fn cancel_game() {
     crate::screens::post_if_ui(0x412);
 }
 
-/// The player's wonder count (`GetNumWonderUnits`: its wonders' list, ee_sim player_lists.rs).
-pub fn wonders(player: u64) -> i32 {
-    use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
-    player_op(player, PlayerList::Wonders, ListOp::Len) as i32
-}
-
 /// The AI manifest's ids.
 pub fn engine_ids() -> Vec<String> {
     crate::cp_engine::engine_ids()

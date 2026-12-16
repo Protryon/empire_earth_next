@@ -61,10 +61,8 @@ pub trait RestHost {
     /// Reattach to the AI and return the group to leave when there is no pending work.
     fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish;
     fn group_remove(&mut self, group: u64, unit: u64);
-    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64>;
     fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool;
     fn set_town_patrol(&mut self, town: u64, group: u64);
-    fn refresh_town(&mut self, town: u64);
     fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn wonder_start(&mut self, wonder: u64) -> u32;
     fn is_local(&mut self, player: u64) -> bool;
@@ -356,11 +354,11 @@ impl crate::units::player::PlayerQuery for OwnsPatrol {
 }
 
 /// `RefreshTownGroups`: each town without a patrol group gets one, the last first.
-pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
-    let n = h.towns(p).len();
+pub fn refresh_town_groups<H: super::player_body::PlayerBodyHost>(h: &mut H, p: u64) {
+    let n = h.list_len(p, PlayerList::Towns);
     for i in (0..n).rev() {
         if let Some(town) = h.unpatrolled_town(p, i) {
-            h.refresh_town(town);
+            h.town_refresh(town);
         }
     }
 }
@@ -1099,10 +1097,6 @@ pub mod game {
                 unit,
             );
         }
-        fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
-            use crate::units::player::PlayerQuery;
-            UnpatrolledTown(index).query(player)
-        }
         fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
             use crate::units::player::PlayerQuery;
             candidate.query(player)
@@ -1113,9 +1107,6 @@ pub mod game {
                     t.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(group)
                 });
             });
-        }
-        fn refresh_town(&mut self, town: u64) {
-            crate::units::player_native::refresh_town(town);
         }
         fn change_wonders(&mut self, player: u64, change: WonderChange) {
             crate::units::player_native::PlayerEdit::WonderTimers { player, change }.apply();

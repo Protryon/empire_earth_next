@@ -756,9 +756,6 @@ shims! {
     fn pgs_campaign_set_description(text: EeScreensShimText) = es_direct::pgs_campaign_set_description;
     fn lobby_options_read_lock() = es_direct::lobby_options_read_lock;
     fn lobby_options_read_unlock() = es_direct::lobby_options_read_unlock;
-    fn pdcs_civs_clear() = ui15a_direct::pdcs_civs_clear;
-    fn pdcs_civs_get() = ui15a_direct::pdcs_civs_get;
-    fn pdcs_civs_count() -> u32 = ui15a_direct::pdcs_civs_count;
     fn civ_request_new() -> usize = civ_direct2::civ_request_new;
     fn comms_multiplayer() -> bool = es_direct::comms_multiplayer;
     fn send_to_server(message: usize) = es_direct::send_to_server;
@@ -812,7 +809,6 @@ shims! {
     fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;
     fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
     fn player_refresh_resource_centres(player: u32) = ui14a_direct::player_refresh_resource_centres;
-    fn player_refresh_town_groups(player: u32) = uit_world::player_refresh_town_groups;
     fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
@@ -1489,8 +1485,6 @@ shims! {
     fn tp_pgs_campaign_load() -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn tp_ce_question(form: usize, index: u32, text: EeScreensShimText) = scr_direct::tp_ce_question;
-    fn tt_pdcs_civ_name_id(index: u32) -> u32 = ui15a_direct::tt_pdcs_civ_name_id;
-    fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) = ui15a_direct::tt_pdcs_civ_file;
     fn tt_spec_installed_directory(spec: usize) = es_direct::tt_spec_installed_directory;
     fn tt_spec_fopen_read(spec: usize) -> i32 = fs_direct::tt_spec_fopen_read;
     fn tt_spec_scan_server(spec: usize) = ui15a_direct::tt_spec_scan_server;

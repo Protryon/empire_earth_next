@@ -629,8 +629,7 @@ pub fn player_off_map_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
 /// Register a construction site only once, even if multiple builders start on it.
 /// Apply the holder change after releasing the player's list.
 #[cfg(not(test))]
-pub(super) fn register_site(unit: u64) {
-    let owner = &crate::astar::world_view::RegisteredWorld;
+pub(super) fn register_site(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     let mut changes = Vec::new();
     with_lists_mut_in(owner, super::player_units::Roster::OwnerOf(unit), |lists| {
         if !lists.has(PlayerList::Sites, unit) {

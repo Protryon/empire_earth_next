@@ -6,7 +6,7 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
+use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::{records as rec, P};
 
@@ -107,10 +107,14 @@ pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
 }
 
 /// Select a random slot from the player’s towns.
-pub(crate) fn random_town(player: P, random: &ee_base::random::RandomStream) -> P {
-    let len = player_op(player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
+pub(crate) fn random_town(
+    world: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    random: &ee_base::random::RandomStream,
+) -> P {
+    let len = player_op_in(world, player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
     let index = random.generate_int(0, len - 1) as u32;
-    player_op(player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
+    player_op_in(world, player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).

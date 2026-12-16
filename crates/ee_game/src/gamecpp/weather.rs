@@ -22,7 +22,7 @@ use ee_sim::astar::request::{dereference, is_done, path_tiles};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
+use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::persistent::Pf;
 use super::P;
@@ -185,8 +185,8 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     };
     let pl = super::app_direct::random_player(&env.random);
     let mut a: P = 0;
-    let town = pl != 0 && player_op(pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
-        a = super::app_direct::random_town(pl, &env.random);
+    let town = pl != 0 && player_op_in(world, pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
+        a = super::app_direct::random_town(world, pl, &env.random);
         a != 0
     };
     if !town {

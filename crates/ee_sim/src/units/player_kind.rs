@@ -358,14 +358,16 @@ pub fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i3
     }
 }
 
-/// `RefreshTownGroups()`: a computer player's does nothing.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
-pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
-    if !is_computer(player as u64) {
-        crate::units::player_rest::refresh_town_groups(&mut crate::units::player_rest::game::Game, player as u64);
+pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    let refresh = owner.inspect(|world| {
+        crate::units::player::with_player_in(world, player, |pl| pl.kind.mKind != EeUnitsPlayerKindTag::Computer)
+            .unwrap_or(false)
+    });
+    if refresh {
+        let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
+        crate::units::player_rest::refresh_town_groups(&mut groups, player);
     }
 }
 

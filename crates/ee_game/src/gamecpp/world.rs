@@ -941,8 +941,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
             // SAFETY: a live computer player
             ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp as u64);
         } else {
-            // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
+            ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64);
         }
     }
     session.clock.update(|physics| {
