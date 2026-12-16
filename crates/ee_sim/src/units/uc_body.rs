@@ -944,7 +944,9 @@ pub trait UcHost {
     fn stray_distance(&mut self) -> f32 {
         #[cfg(not(test))]
         {
-            self.map_records(crate::units::host_fwd::tile_stray_distance)
+            self.map_records(|world| {
+                world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32).mFloatValue
+            })
         }
         #[cfg(test)]
         {
