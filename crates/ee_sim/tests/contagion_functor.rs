@@ -139,19 +139,36 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
                         assert!(matches!(request.place, EffectPlace::Unit { unit, .. } if unit == self.unit));
                         assert_eq!(state(&self.store, self.unit), (100, false, 0));
                         self.events.lock().unwrap().push(handle);
+                        if handle == EffectHandle(1) {
+                            // Presentation boards the victim and creates a nested effect before
+                            // the simulation can bind the outer handle or decide on damage.
+                            let owner: &dyn GameWorld = self;
+                            owner.update(|world| {
+                                let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+                                world.units_mut().get_by_handle_mut(self.unit).unwrap().complex.mPreviousPart =
+                                    Some(carrier);
+                            });
+                            let nested = owner.create_effect(request);
+                            assert_eq!(nested.handle, EffectHandle(2));
+                            owner.destroy_effect(nested.handle);
+                        }
                     }
-                    Output::FinishFire(handle) => self.events.lock().unwrap().push(handle),
+                    Output::DestroyEffect(handle) | Output::FinishFire(handle) => {
+                        self.events.lock().unwrap().push(handle)
+                    }
                     _ => panic!("unexpected fire output"),
                 }
             }
         }
     }
-    fn carried() -> (WorldStore, u64) {
+    fn fire_world(carried: bool) -> (WorldStore, u64) {
         let (store, unit) = setup();
-        store.update(|world| {
-            let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-            world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPreviousPart = Some(carrier);
-        });
+        if carried {
+            store.update(|world| {
+                let (carrier, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+                world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPreviousPart = Some(carrier);
+            });
+        }
         store.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
             fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 0x3e, ..Default::default() },
             object: 0,
@@ -166,9 +183,9 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
         })
     }
 
-    let (store, unit) = carried();
+    let (store, unit) = fire_world(false);
     let live = Session { store, unit, events: Mutex::default() };
-    let (headless, other) = carried();
+    let (headless, other) = fire_world(true);
     let mut fire = functor(EE_CALAMITY_FUNCTOR_FIRE);
     fire.fields.mUpdates = 1;
     for (owner, handle) in [(&live as &dyn GameWorld, unit), (&headless, other)] {
@@ -182,7 +199,7 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     fire.cure(&live, unit);
     assert_eq!(state(&live.store, unit), (100, true, 0));
     assert_eq!(state(&live.store, unit), state(&headless, other));
-    assert_eq!(*live.events.lock().unwrap(), [EffectHandle(1), EffectHandle(1)]);
+    assert_eq!(*live.events.lock().unwrap(), [EffectHandle(1), EffectHandle(2), EffectHandle(2), EffectHandle(1)]);
     let pending = headless.update(World::take_outputs).unwrap();
     assert!(matches!(
         pending.as_slice(),

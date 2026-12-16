@@ -198,7 +198,7 @@ impl ContagionFunctor {
 }
 
 use crate::ids::UnitId;
-use crate::world::effects::{EffectPlace, EffectRequest};
+use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
 
 fn unit_effect(unit: u64, graphic: usize) -> EffectRequest<'static> {
@@ -230,7 +230,7 @@ impl Victim {
 #[derive(Debug, PartialEq)]
 enum AfterEffect {
     Done,
-    Fire { damage: i32, ignite: Option<u64> },
+    Fire { damage: i32, reserved: Option<EffectHandle> },
     TickDamage(i32),
     Plague,
     Morale,
@@ -263,7 +263,8 @@ impl ContagionFunctor {
                     cx.complex.mIsDeletable = false;
                     (cx.complex.mFireEffect.mValue == 0).then(|| cx.as_handle())
                 });
-                Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), ignite }
+                let reserved = ignite.map(|cx| world.create_effect(unit_effect(cx, self.effects[0])).handle);
+                Fire { damage: crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), reserved }
             }
             EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_PLAGUE => {
                 if let Some(class) = victim.class(world) {
@@ -379,17 +380,12 @@ impl Victim {
 
     /// Resume against the same generation after the graphic has been delivered.
     /// A pending fire may have boarded a carrier while the effect was created.
-    fn finish_in(
-        self,
-        world: &mut World,
-        after: AfterEffect,
-        fire: Option<crate::world::effects::EffectHandle>,
-    ) -> Option<FollowUp> {
+    fn finish_in(self, world: &mut World, after: AfterEffect) -> Option<FollowUp> {
         let complex = self.complex.and_then(|id| world.units_mut().get_mut(id));
         match after {
             AfterEffect::Done => {}
-            AfterEffect::Fire { damage, .. } => {
-                if let (Some(cx), Some(handle)) = (complex, fire) {
+            AfterEffect::Fire { damage, reserved } => {
+                if let (Some(cx), Some(handle)) = (complex, reserved) {
                     cx.complex.mFireEffect.mValue = handle.0;
                 }
                 if !self.carried(world) {
@@ -415,7 +411,6 @@ pub use live::clear_orders;
 mod live {
     use super::*;
     use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, uck_kinds};
-    use crate::world::effects::EffectHandle;
     use crate::world::game_hooks::GameWorld;
     use crate::world::outputs::ContagionEvent;
 
@@ -437,14 +432,10 @@ mod live {
 
     impl ContagionFunctor {
         fn finish_effect(self, owner: &dyn GameWorld, victim: Victim, cast: Cast, after: AfterEffect) {
-            let fire = match after {
-                AfterEffect::Done => return,
-                AfterEffect::Fire { ignite: Some(cx), .. } => {
-                    Some(owner.create_effect(unit_effect(cx, self.effects[0])).handle)
-                }
-                _ => None,
-            };
-            match owner.update(|world| victim.finish_in(world, after, fire)) {
+            if after == AfterEffect::Done {
+                return;
+            }
+            match owner.update(|world| victim.finish_in(world, after)) {
                 None => {}
                 Some(FollowUp::Hit { unit, damage }) => eu_hit::game::run_take_hit(
                     owner,
@@ -505,10 +496,17 @@ mod live {
         }
 
         pub fn cure(self, owner: &dyn GameWorld, unit: u64) {
-            if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
-                return;
-            }
+            self.cure_marked(owner, unit, 0);
+        }
+
+        pub(in crate::tech) fn cure_marked(self, owner: &dyn GameWorld, unit: u64, flags: u32) {
             let Some((victim, (cx, alive))) = owner.update(|world| {
+                if flags != 0 {
+                    crate::tech::contagion_store::mark(world.units_mut(), unit, flags, false);
+                }
+                if matches!(self.fields.mKind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
+                    return None;
+                }
                 let victim = Victim::read(world, unit)?;
                 let id = world.units().get(victim.key)?.rts.mUnitID;
                 world.contagion_event(ContagionEvent::Cure { id });

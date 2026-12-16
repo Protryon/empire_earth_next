@@ -143,6 +143,21 @@ impl EffectRequest<'_> {
 }
 
 impl crate::World {
+    /// Reserve the logical handle under the same borrow as the gameplay
+    /// change that requested it. Presentation receives it after commit.
+    pub(crate) fn create_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        let Some(plan) = request.admission(self) else {
+            self.emit_effect(request);
+            return EffectCreated::default();
+        };
+        if !plan.create {
+            return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+        }
+        let handle = EffectHandle(self.shared.effect_handles.reserve());
+        self.outputs.push(Output::Effect { request, reserved: Some(handle) });
+        EffectCreated { result: plan.result, handle }
+    }
+
     pub(crate) fn destroy_effect(&mut self, handle: EffectHandle) {
         self.outputs.push(Output::DestroyEffect(handle));
     }
@@ -163,18 +178,7 @@ impl dyn GameWorld + '_ {
     /// event. A reentrant request cannot take the same ID. Device setup
     /// occurs separately and never decides which handle the unit keeps.
     pub fn create_effect(&self, request: EffectRequest<'static>) -> EffectCreated {
-        self.update(|world| {
-            let Some(plan) = request.admission(world) else {
-                world.outputs.push(Output::Effect { request, reserved: None });
-                return EffectCreated::default();
-            };
-            if !plan.create {
-                return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
-            }
-            let handle = EffectHandle(world.shared.effect_handles.reserve());
-            world.outputs.push(Output::Effect { request, reserved: Some(handle) });
-            EffectCreated { result: plan.result, handle }
-        })
+        self.update(|world| world.create_effect(request))
     }
 
     pub fn destroy_effect(&self, handle: EffectHandle) {
