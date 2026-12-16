@@ -41,16 +41,6 @@ pub struct FindPlacement {
 /// The unit utilities' Rust the body calls (their FFI functions, as the C++ called them).
 pub trait UcRust: UcHost {
     fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool;
-    fn dock_ship_placement(
-        &mut self,
-        point: [f32; 3],
-        class: u64,
-        unit: u64,
-        face: bool,
-        facing_only: bool,
-        m: &mut [[f32; 4]; 4],
-    ) -> bool;
-    fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
 }
 
 fn identity() -> [[f32; 4]; 4] {
@@ -90,6 +80,17 @@ impl TrafficLoad {
 }
 
 pub trait Production: UcRust {
+    fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool;
+    fn dock_ship_placement(
+        &mut self,
+        point: [f32; 3],
+        class: u64,
+        unit: u64,
+        face: bool,
+        facing_only: bool,
+        m: &mut [[f32; 4]; 4],
+    ) -> bool;
+
     fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64;
     fn align_yaw(&mut self, unit: u64, placement: [[f32; 4]; 4], adjusted: &mut [[f32; 4]; 4]);
     fn container_of(&mut self, unit: u64) -> u64;
@@ -324,6 +325,27 @@ pub(crate) mod game {
     use crate::units::{atc, rec};
     use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for crate::units::uc_body::game::SessionGame<'_> {
+        fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
+            crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
+        }
+        fn dock_ship_placement(
+            &mut self,
+            point: [f32; 3],
+            class: u64,
+            unit: u64,
+            face: bool,
+            facing_only: bool,
+            m: &mut [[f32; 4]; 4],
+        ) -> bool {
+            crate::units::uu_ffi::dock_ship_placement_in(
+                self.records.owner,
+                point,
+                (class, unit),
+                (face, facing_only),
+                m,
+            )
+        }
+
         fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4]) -> u64 {
             self.spawn_owner(unit).map_or(0, |id| self.spawn_at(class, Some(unit), m, id as i32))
         }
@@ -499,44 +521,10 @@ pub(crate) mod game {
         fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
             crate::units::uu_ffi::find_placement_of(p, m)
         }
-        fn dock_ship_placement(
-            &mut self,
-            point: [f32; 3],
-            class: u64,
-            unit: u64,
-            face: bool,
-            facing_only: bool,
-            m: &mut [[f32; 4]; 4],
-        ) -> bool {
-            crate::units::uu_ffi::dock_ship_placement(point, class, unit, face, facing_only, m)
-        }
-        fn can_stand_on(&mut self, [x, y]: [i32; 2], unit: u64) -> bool {
-            crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, unit) != 0
-        }
     }
     impl UcRust for crate::units::uc_body::game::SessionGame<'_> {
         fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
             crate::units::uu_ffi::find_placement_of_in(self.records.owner, p, m)
-        }
-        fn dock_ship_placement(
-            &mut self,
-            point: [f32; 3],
-            class: u64,
-            unit: u64,
-            face: bool,
-            facing_only: bool,
-            m: &mut [[f32; 4]; 4],
-        ) -> bool {
-            crate::units::uu_ffi::dock_ship_placement_in(
-                self.records.owner,
-                point,
-                (class, unit),
-                (face, facing_only),
-                m,
-            )
-        }
-        fn can_stand_on(&mut self, tile: [i32; 2], unit: u64) -> bool {
-            crate::units::uu_ffi::can_stand_on_in(self.records.owner, tile, unit)
         }
     }
 }

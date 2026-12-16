@@ -252,9 +252,8 @@ pub(crate) fn aem_for_each(owner: Option<&WorldCell>, records: &AreaRecords, pas
     }
 }
 
-pub(crate) fn aem_apply_area_effects(unit: usize) {
-    // SAFETY: a live complex unit, on the simulation thread
-    ee_sim::units::cu_world::apply_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit as u64);
+pub(crate) fn aem_apply_area_effects(owner: Option<&WorldCell>, unit: usize) {
+    ee_sim::units::cu_world::apply_area_effects(owner.expect("applying generated area effects"), unit as u64);
 }
 
 pub(crate) fn aem_remove_affecting(unit: usize) {

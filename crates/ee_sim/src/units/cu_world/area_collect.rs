@@ -61,22 +61,19 @@ impl Collection {
     }
 
     #[cfg(not(test))]
-    pub(super) fn run(&self, records: &AreaRecords, count: usize) {
+    pub(super) fn run(&self, owner: &dyn crate::world::game_hooks::GameWorld, records: &AreaRecords, count: usize) {
         use crate::units::{step::UnitStep, uu_ffi};
         let mut alive = Vec::new();
-        uu_ffi::collect_matching(self.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
+        uu_ffi::collect_matching_in(owner, self.rect(), uu_ffi::RegionFilter::Alive, &mut alive);
         for i in 0..count {
-            use crate::units::player_units::UnitQuery;
-            let Some((effect, scope)) =
-                UnitQuery::Unit(self.source).read(|world, source| Self::generated(world, source, records, i)).flatten()
-            else {
+            let Some((effect, scope)) = owner.inspect(|world| Self::generated(world, self.source, records, i)) else {
                 continue;
             };
             match scope {
                 Scope::AllPlayers { players } => {
                     // This pass has no continent or graphics callbacks. Retain
                     // each effect before resolving the next live player link.
-                    UnitStep::live(self.source, |step| {
+                    UnitStep::for_owner(owner, self.source, |step| {
                         for i in 1..players {
                             let player = crate::units::player_units::Roster::Slot(i as usize).resolve(step.world);
                             self.apply_roster(step.world, records, effect, scope, player);
@@ -85,20 +82,13 @@ impl Collection {
                 }
                 Scope::Nearby { .. } => {
                     for &u in &alive {
-                        let Some((key, target, check)) = UnitQuery::Unit(u)
-                            .read(|world, unit| {
-                                let key = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
-                                let target = world.units().get(key)?.as_handle();
-                                let check = records.coverage_in(
-                                    world,
-                                    effect.raw(),
-                                    target,
-                                    Some((self.player, self.point)),
-                                )?;
-                                Some((key, target, check))
-                            })
-                            .flatten()
-                        else {
+                        let Some((key, target, check)) = owner.inspect(|world| {
+                            let key = world.units().get_by_handle(u)?.unit.mComplexUnit?;
+                            let target = world.units().get(key)?.as_handle();
+                            let check =
+                                records.coverage_in(world, effect.raw(), target, Some((self.player, self.point)))?;
+                            Some((key, target, check))
+                        }) else {
                             continue;
                         };
                         // The region lookups can emit capture records. Both
@@ -106,7 +96,7 @@ impl Collection {
                         if !check.covers() {
                             continue;
                         }
-                        let graphic = UnitStep::live(target, |step| {
+                        let graphic = UnitStep::for_owner(owner, target, |step| {
                             if step.key != Some(key) {
                                 return None;
                             }

@@ -653,7 +653,7 @@ impl PmHost for Game<'_> {
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
-        io.z = crate::units::uu_ffi::adjust_dive_depth(obj, p);
+        io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
         let (effects, graphic_effect) = class_effect(self.owner, obj, CLASS_EFFECT_SPLASH);
@@ -773,7 +773,7 @@ impl FlightHost for Game<'_> {
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
         // SAFETY: live unit on the simulation thread
-        crate::combat::cg_query::ee_units_cgq_find_drop_location(obj, 0, &mut p);
+        crate::combat::cg_query::find_drop_location_for(Some(self.owner), obj, 0, &mut p);
         p
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {

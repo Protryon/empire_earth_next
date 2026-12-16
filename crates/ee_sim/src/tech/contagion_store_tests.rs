@@ -31,7 +31,6 @@ struct World {
     refs: BTreeMap<u64, i32>,
     marked: BTreeMap<u64, bool>,
     log: Vec<String>,
-    near: Vec<u64>,
     immune: Vec<u64>,
     distance: f32,
     file: Vec<u8>,
@@ -42,6 +41,12 @@ struct World {
 impl World {
     fn unit(&mut self, handle: u64, id: u32, alive: bool, player: u64) {
         self.units.insert(handle, ContagionUnit { alive, complex: handle, id, player });
+    }
+}
+
+impl<const N: usize> ContagionArea for [u64; N] {
+    fn near(&self, _unit: u64, _radius: f32, out: &mut Vec<u64>) {
+        out.extend_from_slice(self);
     }
 }
 
@@ -69,9 +74,6 @@ impl ContagionWorld for World {
     }
     fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
         self.log.push(format!("update {elapsed}"));
-    }
-    fn near(&mut self, _unit: u64, _radius: f32, out: &mut Vec<u64>) {
-        out.extend_from_slice(&self.near);
     }
     fn can_infect(&mut self, _functor: u64, _unit: u64) -> bool {
         true
@@ -276,7 +278,7 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
     let skip = EeContagionParams { spread_time: 1000, flags: EE_CONTAGION_SKIPS_SPREAD, ..Default::default() };
     let random = ee_base::random::RandomStream::default();
     random.set_seed(42);
-    h.update(&mut w, &skip, 10.0, &random);
+    h.update(&[], &mut w, &skip, 10.0, &random);
     assert_eq!(random.seed(), 42);
     assert_eq!(w.log, ["event 10 0 0", "update 10", "event 5 17 0", "apply 1 10", "event 6 34 0", "cure 2"]);
     assert_eq!(h.units, vec![1]);
@@ -284,9 +286,8 @@ fn an_update_applies_the_living_drops_the_dead_and_spreads_to_enemies_in_range()
 
     // a spread: unit 4 (another player) near unit 1, taken; unit 2 immune
     w.log.clear();
-    w.near = vec![4, 0];
     let spread = EeContagionParams { spread_time: 0, chance: 1000.0, radius: 2.0, flags: 0 };
-    h.update(&mut w, &spread, 10.0, &random);
+    h.update(&[4, 0], &mut w, &spread, 10.0, &random);
     let mut expected = ee_base::random::EeURandom { seed: 42, ..Default::default() };
     expected.generate();
     assert_eq!(random.seed(), expected.seed);

@@ -388,8 +388,8 @@ impl RestHost for World {
         self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
         Some(Footprint { x, y, size: 2, recording: Default::default() })
     }
-    fn complex_of(&mut self, u: u64) -> u64 {
-        u
+    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+        (u != 0 && u != building && u != 0x66).then_some(u)
     }
     fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
         self.moves.push((unit, point));
@@ -407,9 +407,6 @@ impl RestHost for World {
     fn block_ring(&mut self, _: &Footprint, tiles: &mut Vec<[i32; 2]>) {
         self.refs.push(('b', 0));
         tiles.clone_from(&self.ring);
-    }
-    fn movable(&mut self, u: u64) -> bool {
-        u != 0x66
     }
     fn player_id(&mut self, _: u64) -> u32 {
         3

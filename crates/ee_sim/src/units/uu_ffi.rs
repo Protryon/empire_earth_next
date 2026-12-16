@@ -873,24 +873,6 @@ pub fn dock_ship_placement_in(
     found
 }
 
-/// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.
-pub fn dock_ship_placement(
-    point: [f32; 3],
-    unit_class: u64,
-    unit: u64,
-    face_point: bool,
-    facing_only: bool,
-    m: &mut [[f32; 4]; 4],
-) -> bool {
-    dock_ship_placement_in(
-        &crate::astar::world_view::RegisteredWorld,
-        point,
-        (unit_class, unit),
-        (face_point, facing_only),
-        m,
-    )
-}
-
 pub fn find_resource_spot_in(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
     let (record, session) = recorded_actor_in(owner, target);
     let n = Note::for_session(27, Some(session));
@@ -958,10 +940,6 @@ pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f
     let z = uu_world::adjust_dive_depth(&mut Game, unit, map, at);
     n.p([at[0], at[1], z]);
     z
-}
-
-pub fn adjust_dive_depth(unit: u64, at: [f32; 3]) -> f32 {
-    adjust_dive_depth_in(&crate::astar::world_view::RegisteredWorld, unit, at)
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
@@ -1045,11 +1023,6 @@ pub fn escape_point_in(owner: &dyn GameWorld, unit: u64, io: &mut [f32; 2]) -> b
     r
 }
 
-/// `EEGetEscapePoint` (18) (`io` left alone without attackers).
-pub fn escape_point(unit: u64, io: &mut [f32; 2]) -> bool {
-    escape_point_in(&crate::astar::world_view::RegisteredWorld, unit, io)
-}
-
 fn note_footprint(note: &Note, record: &uu::UuView) {
     if let Some(class) = record.0.class_fields.as_ref() {
         note.foot(record.tile_x().into(), record.tile_y().into(), class.mTileSize.into());
@@ -1076,10 +1049,6 @@ pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     if add {
         note_footprint(&n, &record);
     }
-}
-
-pub fn building_region(unit: u64, add: bool) {
-    building_region_in(&crate::astar::world_view::RegisteredWorld, unit, add);
 }
 
 /// `EEStepAsideFromSite` (71).
@@ -1125,29 +1094,6 @@ pub fn plan_wall_in(
         pieces,
     );
     n.us(pieces);
-}
-
-/// `EEPlanWall` (74) appends new pieces to the supplied plan.
-#[allow(clippy::too_many_arguments)]
-pub fn plan_wall(
-    start_x: f32,
-    start_y: f32,
-    end_x: f32,
-    end_y: f32,
-    class: u64,
-    player: u64,
-    placement: uu_world::WallPlacement<'_>,
-    skip_player_checks: bool,
-    pieces: &mut Vec<u64>,
-) {
-    plan_wall_in(
-        &crate::astar::world_view::RegisteredWorld,
-        ([start_x, start_y], [end_x, end_y]),
-        (class, player),
-        placement,
-        skip_player_checks,
-        pieces,
-    );
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
@@ -1286,11 +1232,6 @@ pub fn editor_can_place_in(owner: &dyn GameWorld, player: u64, unit_type: i32, a
     r
 }
 
-/// `EEEditorCanPlace` (72).
-pub fn editor_can_place(player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-    editor_can_place_in(&crate::astar::world_view::RegisteredWorld, player, unit_type, at, [x, y])
-}
-
 /// `EEDepositLoad` (84).
 pub fn deposit_load_in(owner: &dyn GameWorld, unit: u64, container: u64) {
     let (load, recording) = recorded_actor_in(owner, unit);
@@ -1314,11 +1255,6 @@ pub fn is_unit_movable_in(owner: &dyn GameWorld, unit: u64) -> bool {
         let speed: f32 = class.unit_class().fields.mMaxVelocity;
         uu_reads::is_unit_movable(u.hit_points(), class.category(), speed)
     })
-}
-
-/// `EEIsUnitMovable`.
-pub fn ee_units_uu_is_unit_movable(unit: u64) -> u8 {
-    u8::from(is_unit_movable_in(&crate::astar::world_view::RegisteredWorld, unit))
 }
 
 /// `EEGetDistanceSquared`: the squared ground distance between two complex units.
@@ -1367,11 +1303,6 @@ pub fn aim_point_in(owner: &dyn GameWorld, unit: u64, target: [f32; 3]) -> [f32;
     let p = uu_reads::aim_point(position, target, range);
     n.p(p);
     p
-}
-
-/// `EEGetAimPoint` (63).
-pub fn aim_point(unit: u64, target: [f32; 3]) -> [f32; 3] {
-    aim_point_in(&crate::astar::world_view::RegisteredWorld, unit, target)
 }
 
 /// Collect from the published map. Keep all predicates local to this
@@ -1425,16 +1356,8 @@ pub(crate) fn collect_matching_in(
         .unwrap_or(out.len() as i32)
 }
 
-pub(crate) fn collect_matching(rect: uu_reads::TileRect, filter: RegionFilter<'_>, out: &mut Vec<u64>) -> i32 {
-    collect_matching_in(&crate::astar::world_view::RegisteredWorld, rect, filter, out)
-}
-
 pub fn collect_units_in(owner: &dyn GameWorld, rect: uu_reads::TileRect, out: &mut Vec<u64>) -> i32 {
     collect_matching_in(owner, rect, RegionFilter::All, out)
-}
-
-pub fn collect_units(rect: uu_reads::TileRect, out: &mut Vec<u64>) -> i32 {
-    collect_units_in(&crate::astar::world_view::RegisteredWorld, rect, out)
 }
 
 /// `EEGetUnitsNear` (the units within `radius` of `center`).

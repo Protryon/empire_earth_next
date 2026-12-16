@@ -36,7 +36,7 @@ pub struct RestFixture {
     land: std::collections::VecDeque<bool>,
     facing: Option<([f32; 2], bool)>,
 }
-impl UcRestRust for Mock {
+impl PriestPath for Mock {
     fn drop_point(&mut self, _: u64) -> [f32; 3] {
         self.rest.flight.push(Drop);
         [0.; 3]
@@ -51,6 +51,16 @@ impl UcRestRust for Mock {
     fn landing_point(&mut self, _: u64, p: &mut [f32; 3]) {
         self.rest.flight.push(Landing(*p));
     }
+    fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
+        self.rest.flight.push(Path(unit, to, snap));
+    }
+    fn aim_point(&mut self, _: u64, _target: [f32; 3]) -> [f32; 3] {
+        self.rest.flight.push(Aim);
+        [1.0, 2.0, 3.0]
+    }
+}
+
+impl UcRestRust for Mock {
     fn priest_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
         self.rest.height_at = Some(self.log.len());
         4.5
@@ -170,13 +180,6 @@ impl UcRestRust for Mock {
         self.log.push((-6, upgrade, slot as i64, value as i64));
     }
 
-    fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
-        self.rest.flight.push(Path(unit, to, snap));
-    }
-    fn aim_point(&mut self, _: u64, _target: [f32; 3]) -> [f32; 3] {
-        self.rest.flight.push(Aim);
-        [1.0, 2.0, 3.0]
-    }
     fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
         self.log.push((-5, 0, radius as i64, 0));
         vec![11, 12, 13]

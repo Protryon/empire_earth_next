@@ -141,11 +141,7 @@ impl ActionReads<'_> {
                     crate::units::ucx_transports::helicopter_path(&mut Game::for_owner(self.owner), pair.0, pair.1);
                 }
                 super::Helicopter::Priest => {
-                    crate::units::uc_rest::helicopter_priest_path(
-                        &mut crate::units::uc_body::game::Game::default(),
-                        pair.0,
-                        pair.1,
-                    );
+                    crate::units::uc_rest::helicopter_priest_path(&mut Game::for_owner(self.owner), pair.0, pair.1);
                 }
             }
         }

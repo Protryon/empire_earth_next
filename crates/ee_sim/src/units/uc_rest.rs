@@ -118,12 +118,20 @@ pub struct VolcanoSite {
     pub random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
-/// The Rust these bodies call (as the C++ called it).
-pub trait UcRestRust {
+/// The helicopter priest needs the flight session for every goal and path query.
+pub trait PriestPath: UcHost {
     fn drop_point(&mut self, unit: u64) -> [f32; 3];
     fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
     fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
     fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
+    /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
+    fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
+    /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
+    fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
+}
+
+/// The Rust these bodies call (as the C++ called it).
+pub trait UcRestRust {
     fn priest_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
     fn elevation_site(
         &mut self,
@@ -169,10 +177,6 @@ pub trait UcRestRust {
         value: u64,
     );
 
-    /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
-    fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
-    /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
-    fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
     /// `ee_units_uu_units_near(center, radius, units)`: the units
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
@@ -194,7 +198,7 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 
 /// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
 /// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
-pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = UnitContext { h: &mut *h, class, unit };
     let position = position_of(&location(&mut s, unit));
     let goal = s.h.current_goal(s.unit);
@@ -682,15 +686,16 @@ pub mod game {
         }
     }
 
-    impl UcRestRust for Game {
+    impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
-            crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
+            crate::combat::cg_query::find_drop_location_for(Some(self.records.owner), unit, 0, &mut at);
             at
         }
         fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3] {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            crate::units::goal_obj::invoke_io(
+            crate::units::goal_obj::invoke_io_in(
+                self.records.owner,
                 goal,
                 crate::units::rust_goal::GoalAction::Destination,
                 (unit, 0),
@@ -699,11 +704,30 @@ pub mod game {
             [io.f[0], io.f[1], io.f[2]]
         }
         fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]) {
-            crate::units::uu_body::game::priest_destination(unit, point);
+            crate::units::uu_body::game::priest_destination(self.records.owner, unit, point);
         }
         fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]) {
-            crate::units::landing::ee_units_find_landing_point(unit, point);
+            crate::units::landing::find_landing_point_in(self.records.owner, unit, point);
         }
+        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
+            crate::units::cls_move_host::ee_units_mv_path_toward_in(
+                self.records.owner,
+                unit,
+                from[0],
+                from[1],
+                from[2],
+                to[0],
+                to[1],
+                to[2],
+                u8::from(snap),
+            );
+        }
+        fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
+            crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
+        }
+    }
+
+    impl UcRestRust for Game {
         fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
             crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
         }
@@ -822,21 +846,6 @@ pub mod game {
             crate::units::upgrade_media::game::set_slot(upgrade, slot, value);
         }
 
-        fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
-            crate::units::cls_move_host::ee_units_mv_path_toward(
-                unit,
-                from[0],
-                from[1],
-                from[2],
-                to[0],
-                to[1],
-                to[2],
-                u8::from(snap),
-            );
-        }
-        fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::aim_point(unit, target)
-        }
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_near(center, radius)
         }

@@ -589,17 +589,14 @@ fn collection<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> Option<area_collect::
 
 /// `ApplyAreaEffects()`: a built unit's area effects applied to the units within its largest effect's radius.
 #[cfg(not(test))]
-pub fn apply_area_effects<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
-    use crate::units::player_units::UnitQuery;
-    let source = UnitQuery::Unit(unit)
-        .read(|world, source| {
-            let records = &world.shared.areas;
-            let (area, count) = area_collect::Collection::read(world, source, records)?;
-            Some((area, count, records.clone()))
-        })
-        .flatten();
+pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    let source = owner.inspect(|world| {
+        let records = &world.shared.areas;
+        let (area, count) = area_collect::Collection::read(world, unit, records)?;
+        Some((area, count, records.clone()))
+    });
     if let Some((area, count, records)) = source {
-        area.run(&records, count);
+        area.run(owner, &records, count);
     }
 }
 
