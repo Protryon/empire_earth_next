@@ -46,6 +46,18 @@ pub const fn source(code: ProblemCode) -> Source {
         P::TooLarge => {
             Port { en: "The file is too large for the server.", de: "Die Datei ist zu groß für den Server." }
         }
+        P::EmailTaken => Port {
+            en: "That email address is already used by another account.",
+            de: "Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.",
+        },
+        P::BadToken => Port {
+            en: "This link is invalid or has expired. Please request a new one.",
+            de: "Dieser Link ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen an.",
+        },
+        P::MailUnavailable => Port {
+            en: "This server cannot send email. Please contact its administrator.",
+            de: "Dieser Server kann keine E-Mails senden. Bitte wenden Sie sich an den Administrator.",
+        },
         P::RateLimited => Port {
             en: "Too many requests. Please wait a moment.",
             de: "Zu viele Anfragen. Bitte warten Sie einen Moment.",

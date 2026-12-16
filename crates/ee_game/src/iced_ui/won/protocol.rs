@@ -349,7 +349,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                     self.send(LobbyAction::CreateAccount(ee_lobby_api::CreateAccount {
                         name: p.name,
                         password: p.password,
-                        email: Some(p.email),
+                        email: p.email,
                         accept_terms_version: version,
                     }));
                 }

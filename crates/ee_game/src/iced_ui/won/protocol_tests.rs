@@ -31,6 +31,7 @@ fn server() -> Server {
             news: Vec::new(),
             terms_of_use: Some("Be nice.".into()),
             terms_version: Some(3),
+            password_reset_by_email: false,
         },
         email_reset: false,
     }
@@ -68,7 +69,13 @@ fn signed_in() -> FakeBackend {
     b.state.connection = Connection::SignedIn;
     let me = user("Max");
     b.state.account =
-        Some(Account { id: me.id.clone(), name: me.name.clone(), email: None, created: OffsetDateTime::UNIX_EPOCH });
+        Some(Account {
+            id: me.id.clone(),
+            name: me.name.clone(),
+            email: "max@example.org".into(),
+            email_verified: false,
+            created: OffsetDateTime::UNIX_EPOCH,
+        });
     let lobby =
         Room { id: id("room_0001"), name: "Lobby".into(), members: 2, password_protected: false, official: true };
     let locked =
@@ -181,8 +188,8 @@ fn create_account_requires_email_then_the_terms_then_creates() {
     drive(&mut l, &mut s, vec![wi::Message::ToggleTouAgreeCheck, wi::Message::AcceptTou]);
     let [LobbyAction::CreateAccount(account)] = &l.backend().sent[..] else { panic!("{:?}", l.backend().sent) };
     assert_eq!(
-        (account.name.as_str(), account.email.as_deref(), account.accept_terms_version),
-        ("New Player", Some("max@example.org"), 3)
+        (account.name.as_str(), account.email.as_str(), account.accept_terms_version),
+        ("New Player", "max@example.org", 3)
     );
     assert_eq!(account.password, "long enough");
 }
