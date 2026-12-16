@@ -64,8 +64,7 @@ const TYPE_ORBITAL_STATION: u64 = 0x31f;
 const CNTB: u32 = 0x4254_4e43;
 const CNTR: u32 = 0x5254_4e43;
 
-/// The remaining edits are the path manager's incremental sector repair
-/// and the town and herd callbacks in objects.rs.
+/// Only town and herd edits still hold the owner across callbacks.
 #[derive(Clone, Copy)]
 pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
 
@@ -1759,7 +1758,6 @@ impl PendingSector {
 
 /// Keep only owned progress across flood and lookup captures.
 struct Rebuild {
-    cm: Cm,
     p: Pass,
     pending: Option<PendingSector>,
     scan: Option<SectorScan>,
@@ -1769,9 +1767,8 @@ struct Rebuild {
 }
 
 impl Rebuild {
-    fn begin(world: &mut crate::World) -> Result<Self, bool> {
+    fn begin(world: &mut crate::World, cm: &mut Cm) -> Result<Self, bool> {
         let map = world.map().map_or(0, |m| m.as_handle());
-        let mut cm = Cm::from_world(world).ok_or(true)?;
         let Some(p) = pass_in(world, map) else { return Err(cm.rec().tables().sector_tiles.is_empty()) };
         let pending = cm.rec_mut().take_pending_sector(world);
         let mut fill = Fill::new(EeAStarFloodKind::PathSector, 0xf, &p);
@@ -1783,7 +1780,6 @@ impl Rebuild {
         let bounds = pending.map_or(AStarRect { right: -1, ..Default::default() }, |s| s.bounds);
 
         Ok(Self {
-            cm,
             p,
             pending,
             scan: Some(SectorScan::new(fill, bounds, true)),
@@ -1795,9 +1791,9 @@ impl Rebuild {
 
     /// Publish the completed subsectors, then relink and repair in reverse
     /// order. A CNTQ writer must see the stale flag before reciprocal links.
-    fn advance(&mut self, w: &mut crate::World) -> std::ops::ControlFlow<Option<Vec<u8>>, ScanCapture> {
+    fn advance(&mut self, w: &mut crate::World, cm: &mut Cm) -> std::ops::ControlFlow<Option<Vec<u8>>, ScanCapture> {
         use std::ops::ControlFlow::{Break, Continue};
-        let Self { cm, p, pending, scan, subs, stale, link } = self;
+        let Self { p, pending, scan, subs, stale, link } = self;
         if let Some(mut current) = scan.take() {
             if let Some(run) = current.advance(w, cm, p) {
                 *scan = Some(current);
@@ -1856,38 +1852,66 @@ impl Rebuild {
     }
 }
 
-/// `Rebuild()`: the sub sectors of the first pending sector made again, linked, the path areas of its changed
-/// tiles repaired, the new sub sectors filed; whether no sector is left pending.
-///
-/// # Safety
-/// The manager must remain registered while flood captures run.
-pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-    let session = RegionOwner(owner);
-    let mut rebuild = None;
-    loop {
+/// One sector repair. Neither the manager pointer nor a world reference
+/// survives a capture. The final writer can itself queue another sector.
+#[derive(Default)]
+pub(super) struct Repair(RepairPhase);
+
+#[derive(Default)]
+enum RepairPhase {
+    #[default]
+    Start,
+    Scanning(Box<Rebuild>),
+    CheckPending,
+}
+
+pub(super) struct RepairOutput(RepairResult);
+
+enum RepairResult {
+    Complete(bool),
+    Paused(Box<Rebuild>, ScanCapture),
+    Record(std::sync::Arc<crate::app::capture::Recording>, Vec<u8>),
+}
+
+impl Repair {
+    pub(super) fn advance(self, world: &mut crate::World) -> RepairOutput {
         use std::ops::ControlFlow::{Break, Continue};
-        let step = session.update(|world| {
-            let active = match &mut rebuild {
-                Some(active) => active,
-                None => rebuild.insert(Rebuild::begin(world)?),
-            };
-            Ok(active.advance(world))
-        });
-        let step = match step {
-            Ok(step) => step,
-            Err(done) => return done,
-        };
-        let active = rebuild.as_mut().expect("active rebuild");
-        match step {
-            Continue(ScanCapture::Lookup(query)) => drop(query),
-            Continue(ScanCapture::Flood(run)) => {
-                run.commit(TAG_TILE_RUN, &active.scan.as_ref().expect("pending sector").fill.view.notes)
+        let Some(mut cm) = Cm::from_world(world) else { return RepairOutput(RepairResult::Complete(true)) };
+        let mut active = match self.0 {
+            RepairPhase::Start => match Rebuild::begin(world, &mut cm) {
+                Ok(active) => Box::new(active),
+                Err(done) => return RepairOutput(RepairResult::Complete(done)),
+            },
+            RepairPhase::Scanning(active) => active,
+            RepairPhase::CheckPending => {
+                return RepairOutput(RepairResult::Complete(cm.rec().tables().sector_tiles.is_empty()))
             }
-            Break(capture) => {
-                if let Some(bytes) = capture {
-                    active.p.recording.commit(CNTR, &bytes);
+        };
+        RepairOutput(match active.advance(world, &mut cm) {
+            Continue(capture) => RepairResult::Paused(active, capture),
+            Break(Some(bytes)) => RepairResult::Record(active.p.recording.clone(), bytes),
+            Break(None) => RepairResult::Complete(cm.rec().tables().sector_tiles.is_empty()),
+        })
+    }
+}
+
+impl RepairOutput {
+    pub(super) fn commit(self) -> std::ops::ControlFlow<bool, Repair> {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self.0 {
+            RepairResult::Complete(done) => Break(done),
+            RepairResult::Paused(active, capture) => {
+                match capture {
+                    ScanCapture::Lookup(query) => drop(query),
+                    ScanCapture::Flood(run) => {
+                        run.commit(TAG_TILE_RUN, &active.scan.as_ref().expect("pending sector").fill.view.notes)
+                    }
                 }
-                return active.cm.rec().tables().sector_tiles.is_empty();
+                Continue(Repair(RepairPhase::Scanning(active)))
+            }
+            RepairResult::Record(recording, bytes) => {
+                recording.commit(CNTR, &bytes);
+                Continue(Repair(RepairPhase::CheckPending))
             }
         }
     }
@@ -2069,6 +2093,39 @@ mod tests {
         assert!(cm.rec().tile_values.is_none());
         assert!(cm.rec().sub_sector_ids.is_none());
         assert!(cm.rec().continent_ids.is_some());
+    }
+
+    #[test]
+    fn final_repair_capture_can_queue_another_sector_before_the_completion_check() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::sync::{Arc, Mutex, Weak};
+        struct Probe(Weak<TestOwner>);
+        impl std::io::Write for Probe {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                assert_eq!(bytes, crate::app::capture::record_bytes(CNTR, &[11]));
+                let fixture = self.0.upgrade().unwrap();
+                let owner: &dyn GameWorld = fixture.as_ref();
+                owner.update(|world| {
+                    let mut cm = Cm::from_world(world).unwrap();
+                    cm.rec_mut().tables_mut().add_sector_tile(2, EeHullPoint::new(3, 5));
+                });
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut record = EeAStarCmRecord::new();
+        let mut world = crate::World::new();
+        *world.continent_record.get_mut() = &mut record;
+        let recording = world.shared.recording.clone();
+        let fixture = Arc::new(TestOwner(Mutex::new(world)));
+        let owner: &dyn GameWorld = fixture.as_ref();
+        recording.attach(Probe(Arc::downgrade(&fixture)), &[]).unwrap();
+        let output = RepairOutput(RepairResult::Record(recording, vec![11]));
+        let std::ops::ControlFlow::Continue(repair) = output.commit() else { panic!("expected pending check") };
+        let checked = owner.update(|world| repair.advance(world));
+        assert!(matches!(checked.commit(), std::ops::ControlFlow::Break(false)));
     }
 
     #[test]
