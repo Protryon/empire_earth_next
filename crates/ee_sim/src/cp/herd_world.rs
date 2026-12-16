@@ -632,7 +632,7 @@ pub mod game {
             Self::stand(self, u, EeHerdPoint { mX: x, mY: y }, members)
         }
         fn media(&mut self, media: u64, load: bool) {
-            self.assets.object_media(media as usize, load);
+            self.assets.object_media(self.tick.owner(), media as usize, load);
         }
         fn animal(&mut self, index: i32) -> u64 {
             self.tick.inspect_world(|w| w.data.animal_handle(index))

@@ -34,7 +34,7 @@ pub(crate) fn media(
         Media::AreaEffect => {
             // gAEManager's template media (the original's unload called LoadTemplateMedia again)
             #[cfg(not(test))]
-            areas.template_media(id as u32, load);
+            areas.template_media(owner, id as u32, load);
             #[cfg(test)]
             let _ = areas;
             return;

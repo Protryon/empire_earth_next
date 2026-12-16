@@ -253,7 +253,7 @@ pub(crate) mod game {
         };
         if let Some(graphic) = graphic {
             #[cfg(not(test))]
-            assets.object_media(graphic.raw(), true);
+            assets.object_media(owner, graphic.raw(), true);
             #[cfg(test)]
             let _ = (assets, graphic);
         }

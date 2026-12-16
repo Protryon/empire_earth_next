@@ -5,14 +5,14 @@
 //! world borrow crosses a database lock, loader wait, or call into another host.
 
 #[cfg(not(test))]
-use crate::world::game_hooks::SharedWorld;
+use crate::world::game_hooks::{GameWorld, SharedWorld};
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 #[cfg(not(test))]
 impl SharedWorld {
-    pub(crate) fn object_media(&self, handle: usize, load: bool) -> i32 {
-        load_object(&self.graphics, &self.graphic_effects, &self.sounds, handle, load)
+    pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> i32 {
+        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load)
     }
 }
 
@@ -20,6 +20,7 @@ impl SharedWorld {
 /// catalogs. Release each library lock before I/O.
 #[cfg(not(test))]
 pub(crate) fn load_object(
+    owner: &dyn GameWorld,
     graphics: &crate::geom::graphic_store::GraphicLibrary,
     effects: &crate::world::graphic_effects::GraphicEffects,
     sounds: &crate::units::audio::Sounds,
@@ -30,12 +31,12 @@ pub(crate) fn load_object(
         return 0;
     }
     if let Some(graphic) = graphics.lookup(handle) {
-        return graphic.load_media(load);
+        return graphic.load_media(owner, load);
     }
-    if let Some(result) = sounds.try_load(handle, load) {
+    if let Some(result) = sounds.try_load(owner, handle, load) {
         return result;
     }
-    effects.load(graphics, handle, load, false);
+    effects.load(owner, graphics, handle, load, false);
     0
 }
 
@@ -552,7 +553,7 @@ impl GroupCue {
         use super::player::PlayerMutation;
         let request = LocalCue { source: self, player: player.into() };
         if let Some((shared, sound)) = owner.update(|w| request.apply_in(w)) {
-            shared.sounds.play(sound, super::audio::Playback::DefaultVolume);
+            shared.sounds.play(owner, sound, super::audio::Playback::DefaultVolume);
         }
     }
 }
@@ -608,10 +609,10 @@ pub mod game {
     use super::*;
 
     impl Media {
-        fn apply(self, assets: &SharedWorld, object: u64, load: bool) -> i32 {
+        fn apply(self, owner: &dyn GameWorld, assets: &SharedWorld, object: u64, load: bool) -> i32 {
             match self {
-                Self::Model => assets.object_media(object as usize, load),
-                Self::Sound => assets.sounds.load_media(object as usize, load),
+                Self::Model => assets.object_media(owner, object as usize, load),
+                Self::Sound => assets.sounds.load_media(owner, object as usize, load),
                 Self::Button => ButtonHandle::from_raw(object as usize).load_media(&assets.data(), load),
             }
         }
@@ -711,7 +712,7 @@ pub mod game {
             self.owner.update(|w| ChangeRef { upgrade: self.upgrade, kind, change }.apply_in(w))
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
-            let result = kind.apply(&self.assets, object, true);
+            let result = kind.apply(self.owner, &self.assets, object, true);
             if kind == Media::Sound {
                 result
             } else {
@@ -719,14 +720,14 @@ pub mod game {
             }
         }
         fn unload(&mut self, kind: Media, object: u64) {
-            kind.apply(&self.assets, object, false);
+            kind.apply(self.owner, &self.assets, object, false);
         }
         fn templates(&mut self, load: bool) {
             let Some(templates) = self.snapshot().map(|s| s.templates) else {
                 return;
             };
             for t in templates {
-                self.assets.areas.template_media(t as u32, load);
+                self.assets.areas.template_media(self.owner, t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {

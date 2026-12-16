@@ -236,7 +236,7 @@ impl CivHost for Session<'_> {
         let sounds = self.0.inspect(|w| w.shared.sounds.clone());
         let sound = sounds.handle(id as u32);
         if sound != 0 {
-            sounds.load_media(sound, true);
+            sounds.load_media(self.0, sound, true);
             self.add_media(player, sound);
         }
     }
@@ -244,7 +244,7 @@ impl CivHost for Session<'_> {
         let shared = self.0.inspect(|w| w.shared.clone());
         let effect = shared.graphic_effects.get(id as u32);
         if effect != 0 {
-            shared.graphic_effects.load(&shared.graphics, effect, true, false);
+            shared.graphic_effects.load(self.0, &shared.graphics, effect, true, false);
             self.add_media(player, effect);
         }
     }

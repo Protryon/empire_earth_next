@@ -415,11 +415,14 @@ enum AreaMedia {
 
 #[cfg(not(test))]
 impl AreaMedia {
-    fn apply(self, records: &AreaRecords) {
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, records: &AreaRecords) {
         match self {
-            Self::Effect(effect, load) => records.graphic_effects.load(&records.graphics, effect.raw(), load, false),
+            Self::Effect(effect, load) => {
+                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false)
+            }
             Self::Object(object, load) => {
                 crate::units::upgrade_media::load_object(
+                    owner,
                     &records.graphics,
                     &records.graphic_effects,
                     &records.sounds,
@@ -564,8 +567,8 @@ impl AreaRecords {
     }
 
     #[cfg(not(test))]
-    pub fn template_media(&self, index: u32, load: bool) {
-        self.visit_template(index, load, |asset| asset.apply(self));
+    pub fn template_media(&self, owner: &dyn crate::world::game_hooks::GameWorld, index: u32, load: bool) {
+        self.visit_template(index, load, |asset| asset.apply(owner, self));
     }
 
     fn visit_template(&self, index: u32, load: bool, emit: impl FnMut(AreaMedia)) {
@@ -605,7 +608,7 @@ impl AreaRecords {
         owner: Option<AreaOwnerHandle>,
         variant: AreaVariant,
     ) -> Option<AreaEffectHandle> {
-        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(self))?;
+        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
             crate::units::cu_fwd_view::unit_reference_in(session, u.raw() as u64);
@@ -622,14 +625,14 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn release_template(&self, t: AreaTemplateHandle) {
-        self.drop_template(t, |asset| asset.apply(self));
+        self.drop_template(t, |graphic| self.graphic_effects.release(graphic.raw()));
     }
 
-    fn drop_template(&self, t: AreaTemplateHandle, mut emit: impl FnMut(AreaMedia)) {
+    fn drop_template(&self, t: AreaTemplateHandle, mut release: impl FnMut(AreaGraphicHandle)) {
         self.templates.release(t.raw(), || {
             let links = self.templates.read(t.raw(), |r| r.links);
             for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-                emit(AreaMedia::ReleaseEffect(graphic));
+                release(graphic);
             }
         });
     }
@@ -645,7 +648,7 @@ impl AreaRecords {
         self.effects.release(effect.raw(), || {
             let t = self.fields(effect.raw()).mTemplate.expect("live area template");
             let links = self.templates.read(t.raw(), |r| r.links);
-            self.drop_template(t, &mut emit);
+            self.drop_template(t, |graphic| emit(AreaMedia::ReleaseEffect(graphic)));
             if let Some(unit) = self.fields(effect.raw()).mUnit {
                 release_owner(unit);
             }
@@ -658,7 +661,7 @@ impl AreaRecords {
         self.destroy(
             effect,
             |u| crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64),
-            |asset| asset.apply(self),
+            |asset| asset.apply(owner, self),
         );
     }
 
