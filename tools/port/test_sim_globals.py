@@ -229,20 +229,34 @@ class CensusTests(unittest.TestCase):
         self.assertEqual([s['scope'] for s in fixture], ['test', 'production', 'production'])
         self.assertEqual(sim['summarize'](fixture)['test']['mutable'], 1)
 
+        self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'})
+
+    def test_rng_callbacks_are_only_a_dev_dependency(self):
+        self.assert_fixture_owners('ee_base', 'test-rng', {'ee_game', 'ee_sim'})
+
+    def test_output_records_do_not_carry_immediate_reply_slots(self):
+        for source in ('world/outputs.rs', 'units/audio.rs'):
+            raw = (sim['ROOT'] / SRC / source).read_text(encoding='utf-8')
+            code = sim['clean'](raw)
+            tests = list(sim['test_ranges'](code, raw))
+            for m in re.finditer(r'\b(?:OnceLock|OnceCell|Reply|SyncSender|Sender|FnOnce)\b', code):
+                self.assertTrue(sim['inside'](m.start(), tests), (source, m[0]))
+
+    def assert_fixture_owners(self, crate, feature, expected):
         # Check every workspace manifest for accidental activation by normal
         # dependencies, feature forwarding, platform overrides or defaults.
         owners = set()
         root = sim['ROOT']
         for path in [root / 'Cargo.toml', *root.glob('crates/*/Cargo.toml')]:
             manifest = tomllib.loads(path.read_text(encoding='utf-8'))
-            if path.parent.name == 'ee_sim':
-                self.assertEqual(manifest['features'].pop('test-world'), [])
-            support = manifest.get('dev-dependencies', {}).get('ee_sim', {})
-            if isinstance(support, dict) and 'test-world' in support.get('features', []):
+            if path.parent.name == crate:
+                self.assertEqual(manifest['features'].pop(feature), [])
+            support = manifest.get('dev-dependencies', {}).get(crate, {})
+            if isinstance(support, dict) and feature in support.get('features', []):
                 owners.add(path.parent.name)
-                support['features'].remove('test-world')
-            self.assertNotIn('test-world', json.dumps(manifest), str(path))
-        self.assertEqual(owners, {'ee_game', 'ee_render'})
+                support['features'].remove(feature)
+            self.assertNotIn(feature, json.dumps(manifest), str(path))
+        self.assertEqual(owners, expected)
 
     def test_tests_and_out_of_line_modules(self):
         decl = "static SLOT: AtomicU32 = 0;"
