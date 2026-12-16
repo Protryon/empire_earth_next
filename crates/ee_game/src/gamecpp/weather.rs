@@ -21,8 +21,6 @@ use ee_sim::astar::modifier_obj::{GraphPlanner, TilePlan};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
-
 use super::persistent::Pf;
 use super::P;
 use ee_render::gfx::effect_obj::EeGfxEffectHead;
@@ -171,12 +169,12 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         [p.mX, p.mY]
     };
     let pl = super::app_direct::random_player(&env.random);
-    let mut a: P = 0;
-    let town = pl != 0 && player_op_in(world, pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
-        a = super::app_direct::random_town(world, pl, &env.random);
-        a != 0
+    let mut a = if pl == 0 {
+        0
+    } else {
+        world.inspect(|arena| ee_sim::units::player_lists::random_town(arena, pl as u64, &env.random)) as P
     };
-    if !town {
+    if a == 0 {
         a = largest_continent(world, 1);
         if a == 0 {
             a = largest_continent(world, 0);

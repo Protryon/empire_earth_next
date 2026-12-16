@@ -519,6 +519,10 @@ pub(crate) fn new_in(world: &mut World, kind: GroupKind, player: u64, index: i32
 
 pub(super) fn new_split_group(world: &mut World, parent: u64) -> u64 {
     let player = player_of_in(world, parent);
+    new_active_group(world, player)
+}
+
+pub(super) fn new_active_group(world: &mut World, player: u64) -> u64 {
     NewGroup::Owned { player, kind: GroupKind::Active, index: 0 }.apply_in(world)
 }
 

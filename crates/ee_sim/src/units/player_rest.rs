@@ -64,13 +64,6 @@ trait FootprintRecords {
 pub trait ListHost {
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`: length and entry
-    fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
-        self.list_op(p, list, ListOp::Len) as usize
-    }
-    fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
-        self.list_op(p, list, ListOp::At(i))
-    }
     fn pg_dereference(&mut self, g: u64);
 }
 pub trait MediaCheck {
@@ -213,10 +206,7 @@ pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
 
 /// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
 pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    let n = h.list_len(p, PlayerList::Patrols);
-    if let Some(i) = (0..n).find(|&i| h.list_at(p, PlayerList::Patrols, i) == group) {
-        h.list_op(p, PlayerList::Patrols, ListOp::EraseAt(i));
-    }
+    h.list_op(p, PlayerList::Patrols, ListOp::EraseFirst(group));
     h.pg_dereference(group);
 }
 

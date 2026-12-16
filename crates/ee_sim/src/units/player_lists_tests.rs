@@ -237,21 +237,21 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     assert_eq!(center_x(0), None);
     assert_eq!(center_x(1), Some(19));
     assert_eq!(center_x(2), None);
-    assert_eq!(first_town_patrol(owner, player), None);
+    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
     let patrol = owner.update(|world| {
         let id = world.patrol_groups_mut().alloc(Default::default());
         world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(id);
         id
     });
-    assert_eq!(first_town_patrol(owner, player), None);
+    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
     owner.update(|w| crate::units::patrol_group::set_group_points(w, patrol.to_raw(), &[9, 0]));
-    assert_eq!(first_town_patrol(owner, player), None);
+    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
     owner.update(|w| crate::units::patrol_group::set_group_points(w, patrol.to_raw(), &[9, 2]));
-    assert_eq!(first_town_patrol(owner, player), Some(patrol));
+    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), Some(patrol));
     owner.update(|world| {
         world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
     });
-    assert_eq!(first_town_patrol(owner, player), None);
+    assert_eq!(owner.inspect(|world| first_town_patrol(world, player)), None);
     let snapshot = owner.inspect(|world| player_area_snapshot(world, player).towns);
     assert_eq!(snapshot.len(), 1);
     assert_eq!(snapshot[0].id, 16);
@@ -344,4 +344,71 @@ fn stranded_restore_keeps_order_and_retains_only_new_members() {
     assert_eq!(lists[PlayerList::Stranded], [second, first]);
     assert_eq!(world.units().holders(a), Some(2));
     assert_eq!(world.units().holders(b), Some(2));
+}
+
+#[test]
+fn replacement_copies_allies_and_advances_after_the_first_matching_erase() {
+    let mut world = crate::World::new();
+    let mut register = || {
+        let mut player = Box::<crate::world::Player>::default();
+        player.lists = Some(Box::default());
+        world.register_unplaced_player(player)
+    };
+    let old = register();
+    let new = register();
+    let peer = register();
+    for (handle, entries) in [(old, vec![peer]), (new, vec![11]), (peer, vec![old, old, 42])] {
+        world.player_by_handle_mut(handle).unwrap().lists.as_mut().unwrap()[PlayerList::Allies] = entries;
+    }
+    transfer_allies(&mut world, &[peer, old], old, new);
+    let allies = |handle: u64| with_player_lists_in(&world, handle, |lists| lists[PlayerList::Allies].clone()).unwrap();
+    assert_eq!(allies(old), [peer]);
+    assert_eq!(allies(new), [11, peer]);
+    assert_eq!(allies(peer), [old, 42, new]);
+}
+
+#[test]
+fn storm_draws_only_when_a_town_slot_exists() {
+    let mut world = crate::World::new();
+    let mut p = Box::<crate::world::Player>::default();
+    p.lists = Some(Box::default());
+    let player = world.register_unplaced_player(p);
+    let random = ee_base::random::RandomStream::default();
+    let expected = ee_base::random::RandomStream::default();
+    assert_eq!(random_town(&world, player, &random), 0);
+    assert_eq!(random.seed(), expected.seed());
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([8, 9]);
+    let slot = expected.generate_int(0, 1) as usize;
+    assert_eq!(random_town(&world, player, &random), [8, 9][slot]);
+    assert_eq!(random.seed(), expected.seed());
+}
+
+#[test]
+fn list_releases_continue_through_shared_units_and_stop_at_the_first_callback() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    world.units_mut().add_holder(id);
+    let drop = RefChange::Release(ListReference::Unit(unit));
+    let mut changes = vec![drop, drop, RefChange::Release(ListReference::Patrol(9))].into_iter();
+    let Some(ListRelease::Unit(release)) = advance_references(&mut world, &mut changes) else { panic!() };
+    assert_eq!(release.unit, unit);
+    assert_eq!(world.units().holders(id), Some(1));
+    assert!(matches!(advance_references(&mut world, &mut changes), Some(ListRelease::Patrol(9))));
+    assert!(advance_references(&mut world, &mut changes).is_none());
+}
+
+#[test]
+fn area_deletion_keeps_its_original_bound_but_repair_observes_later_entries() {
+    use super::super::player_body::ListWalk;
+    let mut teardown = ListWalk::Forward { next: 0, limit: None };
+    let mut repair = ListWalk::Live(0);
+    assert_eq!(teardown.next(&[1]), Some(1));
+    assert_eq!(repair.next(&[1]), Some(1));
+    assert_eq!(teardown.next(&[1, 2]), None);
+    assert_eq!(repair.next(&[1, 2]), Some(2));
+    let mut reverse = ListWalk::Backward(None);
+    assert_eq!(reverse.next(&[1, 2, 3]), Some(3));
+    assert_eq!(reverse.next(&[4]), Some(0));
+    assert_eq!(reverse.next(&[4]), Some(4));
+    assert_eq!(reverse.next(&[4]), None);
 }
