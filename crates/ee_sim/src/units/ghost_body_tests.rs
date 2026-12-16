@@ -98,9 +98,6 @@ impl GhostHost for Mock {
     fn ground(&mut self) -> (bool, [f32; 3]) {
         (!self.off_map, [10.2, 10.9, -1.])
     }
-    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-        crate::units::uu_tiles::slot_tile(tile, direction)
-    }
     fn pick(&self) -> u64 {
         31
     }
@@ -113,6 +110,10 @@ impl GhostHost for Mock {
 }
 
 impl GhostRecords for Mock {
+    fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2] {
+        crate::units::uu_tiles::slot_tile(tile, direction)
+    }
+
     fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
         let tail = self.ghosts.get(i..).unwrap_or_default();
         (self.ghosts.len(), std::array::from_fn(|n| tail.get(n).copied().unwrap_or(0)))

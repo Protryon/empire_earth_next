@@ -504,19 +504,16 @@ pub(super) fn footprint_seen(
 }
 
 /// Include the footprint capture in the same read as the single-tile test.
-#[cfg(not(test))]
 pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, explored: bool) -> bool {
     sight_in(world, unit, player, explored).resolve(world, unit, explored)
 }
 
-#[cfg(not(test))]
 impl Sight {
     pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
         match self {
             Sight::Visible(seen) => seen,
             Sight::Footprint(viewer) => {
-                let mut tiles = Vec::new();
-                drop(crate::units::uu_ffi::footprint_note(world, unit, &mut tiles));
+                let tiles = crate::units::uu_direct::footprint_in(world, unit);
                 footprint_seen(world, viewer, tiles, explored)
             }
         }
@@ -532,18 +529,7 @@ pub fn host_is_seen_by(
 ) -> bool {
     let mut world = *host;
     let h = &mut Stored::new(&mut world);
-    #[cfg(not(test))]
-    {
-        h.read_records(|w| seen_by_in(w, unit, player, explored))
-    }
-    #[cfg(test)]
-    match h.read_records(|w| sight_in(w, unit, player, explored)) {
-        Sight::Visible(seen) => seen,
-        Sight::Footprint(viewer) => {
-            let tiles = crate::units::uu_direct::footprint_tiles(h.action_session(), unit);
-            h.read_records(|w| footprint_seen(w, viewer, tiles, explored))
-        }
-    }
+    h.read_records(|w| seen_by_in(w, unit, player, explored))
 }
 
 // ---- the drop location and the hit distance (R5b.2, fifteenth round)

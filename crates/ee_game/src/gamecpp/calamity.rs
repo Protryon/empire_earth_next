@@ -547,9 +547,13 @@ fn leprosy_effects(run: &Run<'_>) {
 /// onto the first free ring tile (nearest the sort corner), their path dropped.
 fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
     let host = run.host;
-    let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], ucf(uc).mTileSize);
     let v = host_scratch(host);
-    ee_sim::units::uu_ffi::units_in_rectangle(run.owner, run.recording, site.area, v);
+    let site = run.owner.inspect(std::panic::Location::caller(), |world| {
+        let class = world.unit_classes().by_handle(uc as u64).expect("live volcano class");
+        let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], class.fields.mTileSize);
+        site.collect_units(world, run.recording, v);
+        site
+    });
     for part in v.clone() {
         let tiles = &mut ch(host).tiles;
         let Some(displacement) =

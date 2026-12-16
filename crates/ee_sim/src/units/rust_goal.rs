@@ -1154,21 +1154,6 @@ impl crate::units::world::WorldHost for OpHost<'_> {
             unreachable!("live region query")
         }
     }
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::footprint_tiles(self.owner, unit).into_iter().map(|t| (t[0], t[1])).collect()
-    }
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64> {
-        crate::units::uu_direct::units_on(self.owner, &crate::units::uu_direct::footprint_tiles(self.owner, unit))
-    }
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 2)
-    }
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 1)
-    }
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
-        crate::units::uu_direct::tile_unit_standing(self.owner, unit, player, unit_type, false)
-    }
     fn action_changed(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
@@ -1925,13 +1910,19 @@ impl BuildHost for OpHost<'_> {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.halt_goal(action as i32 as u32));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::site_taken(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::site_taken(records, target, player, target_type)
+        })
     }
     fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::footprint_clear(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::footprint_clear(records, target, player, target_type)
+        })
     }
     fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::site_free(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::site_free(records, target, player, target_type)
+        })
     }
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
@@ -2126,8 +2117,8 @@ impl ResourceSearch<'_> {
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
         // the farm's footprint (noted) sorted the MSVC way by EETileDistanceLess(near's tile): the nearest first
-        let mut tiles = crate::units::uu_direct::footprint_tiles(self.owner, farm);
-        let (cx, cy) = read_unit_for(self.owner, near, |_, n| n.tile_xy());
+        let (mut tiles, (cx, cy)) =
+            read_unit_for(self.owner, near, |world, n| (super::uu_direct::footprint_in(world, farm), n.tile_xy()));
         let d = |t: &[i32; 2]| {
             let dy = (cy as i32).wrapping_sub(t[1]);
             let dx = (cx as i32).wrapping_sub(t[0]);

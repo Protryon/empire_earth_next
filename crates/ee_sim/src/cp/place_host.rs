@@ -398,10 +398,8 @@ pub trait PlaceHost {
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     /// `EEGetFacingQuarter(x, y)`
     fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
-    /// Threats always block a site. Strict checks also consider terrain.
-    fn site_safety(&mut self, t: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety;
-    /// `EEGetTileUnitOfType(tile, type) != NULL`
-    fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool;
+    /// A strict class also checks terrain and the farm's forage restriction.
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety;
     /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>);
     /// `gPhysics->GetRandom(0, max)`

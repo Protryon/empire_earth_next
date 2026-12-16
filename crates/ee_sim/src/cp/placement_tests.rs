@@ -314,17 +314,17 @@ impl PlaceHost for Fake {
         self.tile_terrain(t)?;
         self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
     }
-    fn site_safety(&mut self, t: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety {
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
         if access.is_some_and(|land| self.tile_continent(t) != land.continent) || self.threats.contains(&t) {
             SiteSafety::Blocked
-        } else if strict {
-            strict_site(self.layout().map_flags.unwrap_or_default(), |_| false)
+        } else if let Some(class) = strict_class {
+            let safety = strict_site(self.layout().map_flags.unwrap_or_default(), |_| false);
+            farm_clearance(safety, class, || {
+                self.units.iter().any(|u| u.tile == t && u.unit_type == CP_TYPE_FORAGE_BUSH)
+            })
         } else {
             SiteSafety::Clear
         }
-    }
-    fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
-        self.units.iter().any(|u| u.tile == t && u.unit_type == unit_type)
     }
     fn units_in_rect(&mut self, rect: Rect, _filter: RectFilter, units: &mut Vec<u64>) {
         for (i, u) in self.units.iter().enumerate() {
@@ -450,6 +450,19 @@ fn strict_area_checks_preserve_order_and_map_exemptions() {
         assert_eq!(queried, [Hill]);
         assert_eq!(strict_site(flags, |kind| kind == Hill), SiteSafety::Blocked);
     }
+}
+
+#[test]
+fn only_strict_clear_farm_sites_query_forage() {
+    for class in [CP_TYPE_FARM, CP_TYPE_ROBOTIC_FARM] {
+        assert_eq!(
+            farm_clearance(SiteSafety::Blocked, class, || panic!("terrain already rejected")),
+            SiteSafety::Blocked
+        );
+        assert_eq!(farm_clearance(SiteSafety::OpenMap, class, || true), SiteSafety::Blocked);
+        assert_eq!(farm_clearance(SiteSafety::OpenMap, class, || false), SiteSafety::OpenMap);
+    }
+    assert_eq!(farm_clearance(SiteSafety::Clear, CP_TYPE_HOUSE, || panic!("house")), SiteSafety::Clear);
 }
 
 #[test]

@@ -81,11 +81,6 @@ fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
     crate::gamecpp::records::uc(uc)
 }
 
-fn player_id(pl: P) -> u32 {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
-}
-
 /// `GetPosition` of a unit.
 fn unit_position(u: P) -> Ge3DPoint {
     let mut at = Ge3DPoint::default();
@@ -255,30 +250,34 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool {
-    let world = ask.owner;
-    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
-    let owner = player_id(unit_player_in(ask.owner, cx));
-    let mut found = false;
-    let (_, units) = ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]);
-    for &u in &units {
-        let other = super::complex_cast_in(world, u as P);
-        if other == 0
-            || player_id(unit_player_in(world, other)) != owner
-            || with_unit_in(world, other, |unit| unit.unit.mHitPoints) <= 0
-            || with_unit_in(world, other, |u| u.complex.mIsFoundation)
-        {
-            continue;
+    let source = head(ask.effect).unit as P;
+    let height = ask.owner.inspect(|world| {
+        let units = world.units();
+        let wall = units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.get(id));
+        let owner = wall.and_then(|u| u.rts.mPlayer).and_then(|id| world.player(id)).map(|p| p.raw_id());
+        let mut height = None;
+        for handle in ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]) {
+            let Some(other) = units.get_by_handle(handle) else { continue };
+            if other.rts.mObjectKind.mValue != ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                || other.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.raw_id()) != owner
+                || other.unit.mHitPoints <= 0
+                || other.complex.mIsFoundation
+            {
+                continue;
+            }
+            let Some(class) = other.unit.mUnitClass.and_then(|id| world.class(id)) else { continue };
+            let kind = class.fields.mUnitType;
+            if kind == FX_TYPE_WALL_SPACE
+                || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part_in(world, other))
+            {
+                height = Some(other.physical_model.location.z());
+            }
         }
-        let kind = class_fields(unit_class_in(world, other)).mUnitType;
-        if kind == FX_TYPE_WALL_SPACE
-            || (kind == FX_TYPE_GATE_SPACE && super::records::gate_is_side_part_in(world, other))
-        {
-            let at = unit_position(other);
-            *super::records::at_head_mut(z as P, 0) = at.z;
-            found = true;
-        }
-    }
-    found
+        height
+    });
+    let Some(height) = height else { return false };
+    *super::records::at_head_mut(z as P, 0) = height;
+    true
 }
 
 /// The volcano's model over the record's mesh lists (EEE3DVolcano::BuildModel, 0xfe79d): each tile of its area split
@@ -392,16 +391,18 @@ pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
 
 /// The farm's drop site: the first drop site's tile.
 pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool {
-    let world = ask.owner;
-    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
-    let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites_in(world, cx as u64);
-    if !found {
-        return false;
-    }
-    let first = super::records::complex_of_in(world, units[0] as P);
-    let (tx, ty) = with_unit_in(world, first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
-    *super::records::at_head_mut::<i32>(x as P, 0) = tx as i32;
-    *super::records::at_head_mut::<i32>(y as P, 0) = ty as i32;
+    let source = head(ask.effect).unit as P;
+    let tile = ask.owner.inspect(|world| {
+        let units = world.units();
+        let farm = units.handle_of_opt(units.get_by_handle(source as u64).and_then(|u| u.unit.mComplexUnit));
+        let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
+        let first = units.get_by_handle(*sites.first()?)?;
+        let site = units.get(first.unit.mComplexUnit?)?;
+        Some((site.rts.mTileX, site.rts.mTileY))
+    });
+    let Some((tx, ty)) = tile else { return false };
+    *super::records::at_head_mut::<i32>(x as P, 0) = tx;
+    *super::records::at_head_mut::<i32>(y as P, 0) = ty;
     true
 }
 

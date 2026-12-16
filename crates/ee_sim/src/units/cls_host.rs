@@ -364,7 +364,12 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        super::uu_ffi::tiles_near_point_recorded(self.0, [point.x, point.y, point.z], distance, &mut tiles);
+        super::uu_ffi::tiles_near_point_recorded(
+            &self.0.shared.recording,
+            [point.x, point.y, point.z],
+            distance,
+            &mut tiles,
+        );
         tiles
     }
 }
