@@ -66,6 +66,26 @@ impl ResearchProperties {
     }
 }
 
+pub struct FarmSites {
+    handles: Vec<u64>,
+    notes: super::gather_world::FarmNotes,
+}
+
+pub enum OrderAction {
+    Explicit(i64),
+    GarrisonLoad,
+}
+
+impl OrderAction {
+    pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> i64 {
+        match self {
+            Self::Explicit(action) => action,
+            Self::GarrisonLoad if max_velocity() > 0.0 => ACTION_PREPARE_TO_MOVE,
+            Self::GarrisonLoad => ACTION_PICKED_UP_LOADABLE_UNITS,
+        }
+    }
+}
+
 /// One resolution pass over the live order registry. The recorder logs
 /// each lookup, while a running simulation supplies only a shared World.
 pub trait OrderRecords {
@@ -75,7 +95,7 @@ pub trait OrderRecords {
     fn patrol_group(&mut self, goal: u64) -> u64;
     fn resolve_unit(&mut self, unit: u32) -> u64;
     fn transport_class(&mut self, unit: u64) -> u64;
-    fn max_velocity(&mut self, unit: u32) -> f32;
+    fn farm_sites(&mut self, farm: u64) -> FarmSites;
     fn placed_building(&mut self, unit: u64) -> Option<u64>;
 }
 
@@ -100,11 +120,10 @@ impl OrderRecords for &crate::World {
             .and_then(|(_, class)| class)
             .map_or(0, super::cu_cargo::transport_handle)
     }
-    fn max_velocity(&mut self, unit: u32) -> f32 {
-        Order::new(self, unit)
-            .unit()
-            .and_then(|u| self.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-            .map_or(0., |stats| stats.fields.mMaxVelocity)
+    fn farm_sites(&mut self, farm: u64) -> FarmSites {
+        let mut notes = super::gather_world::FarmNotes::default();
+        let handles = notes.drop_sites(self, farm);
+        FarmSites { handles, notes }
     }
     fn placed_building(&mut self, unit: u64) -> Option<u64> {
         self.units().get_by_handle(unit)?.rts.mTileNode?;
@@ -129,7 +148,7 @@ pub trait ResearchQueries {
 pub trait UnitOrders {
     fn start_linked_action(&mut self, id: u32, action: i64);
     fn linked_action_changed(&mut self, id: u32);
-    fn start_unit_action(&mut self, id: u32, action: i64);
+    fn start_unit_action(&mut self, id: u32, action: OrderAction);
     fn unit_action_changed(&mut self, id: u32);
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64;
     fn add_build_target(&mut self, id: u32, target: u32);
@@ -166,8 +185,6 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn pg_dereference(&mut self, group: u64);
     /// `ee_units_uu_plan_wall(start, end, class, player, 1, 0, pieces)`
     fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64>;
-    /// `ee_units_uu_farm_drop_sites(farm, sites)`
-    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>);
     /// `EEUGRust::NewLoad(kind, container, units, arg)` (the units sorted by id, none twice)
     fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64;
     /// load goal `goal`'s `AddLoadUnits(units)`
@@ -240,7 +257,7 @@ pub fn unit_order_repair<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32) 
 
 /// `ee_units_host_unit_start_action`
 pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) {
-    h.start_unit_action(unit, i64::from(action));
+    h.start_unit_action(unit, OrderAction::Explicit(i64::from(action)));
     h.unit_action_changed(unit);
 }
 
@@ -454,10 +471,14 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
 /// `ee_units_host_farm_drop_sites`: `EEGetFarmDropSites`' sites (ids) and whether it found one.
 pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u32>) -> bool {
     out.clear();
-    let complex = h.read_orders(|mut records| records.resolve_unit(farm));
-    let (found, sites) = h.farm_drop_sites(complex);
-    h.read_orders(|mut records| out.extend(sites.into_iter().map(|site| records.object_id(site))));
-    found
+    let notes = h.read_orders(|mut records| {
+        let complex = records.resolve_unit(farm);
+        let sites = records.farm_sites(complex);
+        out.extend(sites.handles.into_iter().map(|site| records.object_id(site)));
+        sites.notes
+    });
+    notes.publish();
+    !out.is_empty()
 }
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
@@ -541,12 +562,7 @@ pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 
         return 0;
     }
     h.set_goal(garrison, load);
-    let action = if h.read_orders(|mut records| records.max_velocity(garrison)) > 0.0 {
-        ACTION_PREPARE_TO_MOVE
-    } else {
-        ACTION_PICKED_UP_LOADABLE_UNITS
-    };
-    h.start_unit_action(garrison, action);
+    h.start_unit_action(garrison, OrderAction::GarrisonLoad);
     h.unit_action_changed(garrison);
     h.goal_clone(load)
 }
@@ -675,9 +691,6 @@ pub(crate) mod game {
                 &mut pieces,
             );
             pieces
-        }
-        fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
-            crate::units::uu_ffi::farm_drop_sites_in(self.0, farm)
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             crate::units::goal_calls::new_load_in(self.0, kind, arg, container, units)
