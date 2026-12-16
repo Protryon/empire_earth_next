@@ -773,10 +773,15 @@ fn class_actions_read_links_and_edits_in_the_supplied_world() {
 
     host.edit_unit(unit, UnitEdit::Height(2.5));
     assert!(!host.begin_dying_animation(unit));
-    assert_eq!(host.next_part(unit), part);
-    assert_eq!(host.tile_centre(unit)[2], 2.5);
+    host.action_owner().update(|w| copy_rot_time(w, unit, 17));
+    let linked_time =
+        || host.action_owner().inspect(|w| w.units().get_by_handle(part).unwrap().complex.mRottingAwayTime);
+    assert_eq!(linked_time(), 17);
+
     assert!(other.begin_dying_animation(unit));
-    assert_eq!(other.next_part(unit), 0);
+    other.action_owner().update(|w| copy_rot_time(w, unit, 33));
+    assert_eq!(linked_time(), 17);
+    assert_eq!(host.tile_centre(unit)[2], 2.5);
     assert_eq!(other.tile_centre(unit)[2], 0.0);
 }
 
