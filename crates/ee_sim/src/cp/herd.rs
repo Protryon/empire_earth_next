@@ -317,8 +317,12 @@ pub(super) fn within_radius(
 
 pub enum Formation {
     Chase { target_id: u32 },
-    MoveTo { center: Ge3DPoint, radius: f32, place: bool },
+    MoveTo { tile: [i32; 2], continent: u16, radius: f32 },
     Surround { target: u64 },
+}
+
+pub(super) fn movement_center([x, y]: [i32; 2], height: f32) -> Ge3DPoint {
+    Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if height < 0.0 { height * 0.5 } else { 0.0 } }
 }
 
 pub struct MoveGoal {
@@ -401,7 +405,6 @@ pub trait HerdHost {
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
-    fn movement(&mut self, tile: [i32; 2], continent: u16) -> (f32, bool);
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
@@ -729,28 +732,21 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         H: HerdTickHost,
     {
         let mut result = false;
-        let mut center = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
-        let (z, place) = self.h.movement([x, y], self.f.mContinent);
-        if z < 0.0 {
-            center.z = z * 0.5;
-        }
-        let plan = Formation::MoveTo { center, radius: radius as f32, place };
+        let plan = Formation::MoveTo { tile: [x, y], continent: self.f.mContinent, radius: radius as f32 };
         let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
-        if place {
-            while let Some(&u) = units.last() {
-                let info = self.h.unit(u);
-                if info.tile_x != OFF_MAP && !info.disabled {
-                    result = true;
-                    for slot in slots.iter().rev() {
-                        self.h.goal_move(
-                            u,
-                            slot.position,
-                            MoveGoal { forced: false, face: true, heading: slot.heading, keep: true },
-                        );
-                    }
+        while let Some(&u) = units.last() {
+            let info = self.h.unit(u);
+            if info.tile_x != OFF_MAP && !info.disabled {
+                result = true;
+                for slot in slots.iter().rev() {
+                    self.h.goal_move(
+                        u,
+                        slot.position,
+                        MoveGoal { forced: false, face: true, heading: slot.heading, keep: true },
+                    );
                 }
-                units.pop();
             }
+            units.pop();
         }
         result
     }

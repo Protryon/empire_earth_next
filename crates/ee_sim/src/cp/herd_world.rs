@@ -358,6 +358,16 @@ impl PlayerMutation for NewbornTimers {
     }
 }
 
+fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option<i32> {
+    let tile = crate::astar::continent_grid::TilePoint { x, y };
+    let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+    if tile.x as u32 >= r.width || tile.y as u32 >= r.height {
+        return None;
+    }
+    let side = world.map().map_or(0, |m| m.size() as i32);
+    (r.continent_id_at_in(world, tile) == continent).then_some(side)
+}
+
 struct Circle {
     handle: u64,
     retain: bool,
@@ -389,13 +399,21 @@ impl PlayerMutation for CirclePlacement<'_> {
                     })
                 };
                 let (units, center) = match plan {
-                    Formation::MoveTo { place: false, .. } => {
-                        // Even skipped moves consume a formation ID.
-                        let handle = formations::formation_new_in(w, 6);
-                        formations::formation_dereference_in(w, handle);
-                        return Break((Vec::new(), Vec::new()));
+                    Formation::MoveTo { tile, continent, .. } => {
+                        let [x, y] = tile;
+                        let height = w
+                            .map()
+                            .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|_| m.terrain.z(x as u32, y as u32)))
+                            .unwrap_or_default();
+                        if destination(w, tile, continent).is_none() {
+                            // Even skipped moves consume a formation ID.
+                            let handle = formations::formation_new_in(w, 6);
+                            formations::formation_dereference_in(w, handle);
+                            return Break((Vec::new(), Vec::new()));
+                        }
+                        let center = super::herd::movement_center(tile, height);
+                        (members(), [center.x, center.y, center.z])
                     }
-                    Formation::MoveTo { center, .. } => (members(), [center.x, center.y, center.z]),
                     Formation::Chase { target_id } => {
                         let units = members();
                         let target = SavedMember(target_id).select_in(w).unwrap_or(0);
@@ -469,11 +487,14 @@ pub mod game {
             && u.rts.mTileY != -10000
     }
 
-    /// Whether unit `unit` (an `EEUnit*`) is a placed animal or fish of a known animal type in `owner`.
-    pub fn is_animal_on_map_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-        UnitKey::Handle(unit)
-            .read_for(owner, |w, id| w.units().get(id).is_some_and(|u| is_placed_animal(w, u)))
-            .unwrap_or(false)
+    /// Resolve a part and its animal class against the same unit arena.
+    pub fn is_animal_on_map_in(world: &crate::World, unit: u64, already_complex: bool) -> bool {
+        let Some(part) = world.units().get_by_handle(unit) else { return false };
+        if already_complex {
+            is_placed_animal(world, part)
+        } else {
+            part.unit.mComplexUnit.and_then(|id| world.units().get(id)).is_some_and(|u| is_placed_animal(world, u))
+        }
     }
 
     fn within_range(w: &crate::World, herd: u64, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
@@ -598,20 +619,6 @@ pub mod game {
         }
     }
 
-    fn destination(
-        world: &crate::World,
-        map: Option<&crate::world::Map>,
-        tile: TilePoint,
-        continent: u16,
-    ) -> Option<i32> {
-        let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
-        if tile.x as u32 >= r.width || tile.y as u32 >= r.height {
-            return None;
-        }
-        let side = map.map_or(0, |m| m.size() as i32);
-        (r.continent_id_at_in(world, tile) == continent).then_some(side)
-    }
-
     impl<'a> Game<'a> {
         pub(crate) fn for_herd(
             owner: &'a dyn GameWorld,
@@ -683,9 +690,7 @@ pub mod game {
                     handle,
                     action,
                 );
-                let class =
-                    self.with_unit(handle, |w, _| crate::units::rec::unit_class_handle_in(w, handle)).unwrap_or(0);
-                crate::units::uck_kinds::game::action_changed_in(owner, class, handle);
+                crate::units::uck_kinds::game::current_action(owner, handle, false);
                 return true;
             }
             if goal != 0 {
@@ -880,18 +885,8 @@ pub mod game {
             .flatten()
             .map_or(0., |(ma, mb)| crate::units::u12a_small::game::cu_distance_squared(&ma, &mb))
         }
-        fn movement(&mut self, [x, y]: [i32; 2], continent: u16) -> (f32, bool) {
-            Grid.read_for(self.owner, |w, grid| {
-                let height = grid
-                    .map
-                    .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|_| m.terrain.z(x as u32, y as u32)))
-                    .unwrap_or_default();
-                (height, destination(w, grid.map, TilePoint { x, y }, continent).is_some())
-            })
-            .unwrap_or_default()
-        }
         fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32> {
-            Grid.read_for(self.owner, |w, grid| destination(w, grid.map, TilePoint { x, y }, continent)).flatten()
+            Grid.read_for(self.owner, |w, _| destination(w, [x, y], continent)).flatten()
         }
         fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
             Owner::Installed(player)
@@ -1115,8 +1110,8 @@ mod tests {
         use crate::formations::units::{formation_dereference_in, formation_fields_in};
         let mut w = crate::World::new();
         let center = ee_base::math::types::Ge3DPoint { x: 5.0, y: 7.0, z: 9.0 };
-        for place in [false, true] {
-            let movement = CirclePlacement::Start(Formation::MoveTo { place, radius: 2.0, center }, &[]);
+        for tile in [[-1, -1], [5, 7]] {
+            let movement = CirclePlacement::Start(Formation::MoveTo { tile, continent: 0, radius: 2.0 }, &[]);
             assert!(movement.apply_in(&mut w).is_break());
             assert!(w.formations.is_empty());
         }
