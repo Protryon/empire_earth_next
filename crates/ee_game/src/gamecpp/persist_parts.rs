@@ -259,7 +259,7 @@ fn load_player(
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 { PF_FAILED } else { ee_sim::cp::player_game::load_player(owner, pl as u64, archive) as i64 };
+    r = if pl == 0 { PF_FAILED } else { super::player_archive::load_player(owner, pl as u64, archive) as i64 };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
@@ -359,7 +359,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = ee_sim::cp::player_game::save_player(
+            r = super::player_archive::save_player(
                 owner,
                 pl as u64,
                 ee_sim::units::player_save::SaveFile {

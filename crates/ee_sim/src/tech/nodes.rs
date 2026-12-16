@@ -1919,7 +1919,7 @@ impl TechFile for Archive<'_> {
     }
 }
 
-pub(crate) fn load_player_tree_in(
+pub fn load_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,
@@ -1929,7 +1929,7 @@ pub(crate) fn load_player_tree_in(
     tree_load(&mut Archive { owner, tree, file }, tree, major, minor)
 }
 
-pub(crate) fn save_player_tree_in(
+pub fn save_player_tree_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,

@@ -501,7 +501,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     let old = player(w, index);
     ee_sim::units::placement::flush_in(owner);
     let new = super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0);
-    ee_sim::units::player_save::player_save(
+    super::player_archive::save_base(
         owner,
         old as u64,
         ee_sim::units::player_save::SaveFile {
@@ -512,7 +512,7 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
         },
     );
     super::mem_file_rewind(file);
-    ee_sim::units::player_save::player_load(
+    super::player_archive::load_base(
         owner,
         new as u64,
         ee_sim::units::player_save::SaveFile {

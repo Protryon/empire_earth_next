@@ -248,7 +248,7 @@ impl store::TechStore {
 pub(super) mod lifecycle;
 pub use lifecycle::PREHISTORIC_AGE;
 #[cfg(not(test))]
-pub(crate) use lifecycle::{copy_database_in, delete_tree_in};
+pub use lifecycle::{copy_database_in, delete_tree_in};
 
 #[cfg(test)]
 mod tests {

@@ -969,7 +969,7 @@ impl AreaRuntime {
 
 /// Player ticks and archives already own the roster read. Keep that generation through
 /// the callback and merge only the fields that the update itself changed.
-pub(crate) struct HerdSnapshot {
+pub struct HerdSnapshot {
     id: Option<AreaId>,
     handle: u64,
     before: EeHerdFields,
