@@ -2222,7 +2222,7 @@ impl Admission {
         AdmissionDecision::Append { join: true }
     }
 
-    fn apply(self, world: &mut World, group: u64, unit: u64) -> Option<Departure> {
+    pub(super) fn apply(self, world: &mut World, group: u64, unit: u64) -> Option<Departure> {
         let member = world.snapshot(unit);
         match self.decide(world, world, group, unit, &member) {
             AdmissionDecision::Wait(departure) => Some(departure),
@@ -2239,7 +2239,7 @@ impl Admission {
     }
 }
 
-fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mut pending: Option<Departure>) {
+pub(super) fn finish_admission(h: &mut impl GroupHost, group: u64, unit: u64, mut pending: Option<Departure>) {
     while let Some(departure) = pending {
         let phase = match departure {
             Departure::Remove(old) => {
@@ -2504,9 +2504,8 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `TellGroup(unit, location)`: the unit's reserved destination.
-pub fn tell_group<H: GroupHost>(h: &mut H, g: G, unit: u64, location: [f32; 3]) {
-    let id = h.unit(unit).id;
-    apply_group_mutation(h, Reservation { group: g, id, location });
+pub(super) fn tell_group(world: &mut World, g: G, id: u32, location: [f32; 3]) {
+    Reservation { group: g, id, location }.apply_in(world);
 }
 
 /// The reserved destinations in id order (`mDestinations`).

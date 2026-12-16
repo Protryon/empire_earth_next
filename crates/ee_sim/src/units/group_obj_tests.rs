@@ -656,7 +656,8 @@ fn an_active_group_fills_moves_members_and_finishes() {
             w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mIsQueued
                 && w.inspect(|world, _| active_group_fields(world, g as usize as u64)).mMovesTogether
         );
-        tell_group(&mut w, g, c, [1.0, 2.0, 3.0]);
+        let id = w.snapshot(c).id;
+        w.update_world(|world| tell_group(world, g, id, [1.0, 2.0, 3.0]));
         assert_eq!(w.inspect(|world, _| destinations(world, g)), vec![(3, [1.0, 2.0, 3.0])]);
         w.u(c).hit_points = 0;
         validate(&mut w, g);
@@ -817,7 +818,8 @@ fn active_groups_save_load_and_restore() {
         w.update_world(|world| {
             GroupOrder { group: g as u64, action: Some(77), queued: Some(true), ..Default::default() }.apply_in(world)
         });
-        tell_group(&mut w, g, b, [4.0, 5.0, 6.0]);
+        let id = w.snapshot(b).id;
+        w.update_world(|world| tell_group(world, g, id, [4.0, 5.0, 6.0]));
         w.update_world(|world| {
             world.groups_mut().get_raw_mut(g as u64).unwrap().fields.mSpeed = 2.5;
             let id = formation_of_in(world, g as u64);
