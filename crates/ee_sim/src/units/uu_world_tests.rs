@@ -36,6 +36,7 @@ struct World {
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
+    terrain_reads: u32,
     sight: f32,
 }
 
@@ -95,6 +96,7 @@ fn tile_of(tile: u64) -> (i32, i32) {
 
 impl SearchHost for World {
     fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R {
+        self.terrain_reads += 1;
         read(self)
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
@@ -869,7 +871,9 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     assert!(can_place(&mut w, 0x70, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x70, [0.5, 5.5, 0.0], [0, 5]));
     // a complex unit on open ground, then next to another unit
+    assert_eq!(w.terrain_reads, 0, "transport bypasses the terrain test");
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
+    assert_eq!(w.terrain_reads, 1, "terrain, elevation and occupants share the editor read");
     w.add(6, 5, 1, 2, |_| {});
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x50, [6.0, 5.5, 0.0], [5, 5]));

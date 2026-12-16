@@ -27,22 +27,21 @@ impl OwnedGame<'_> {
         let _ = (x, y, on);
     }
 
+    fn scope_map(&self) -> MapSource {
+        if self.token.view().is_some() {
+            MapSource::Published
+        } else {
+            MapSource::Active(0)
+        }
+    }
+
     pub(super) fn show_scope_tile(&self, x: i32, y: i32, on: bool) {
-        let source = if self.token.view().is_some() { MapSource::terrain(0) } else { MapSource::Active(0) };
-        self.show(source, x, y, on);
+        self.show(self.scope_map(), x, y, on);
     }
 
     fn show(&self, source: MapSource, x: i32, y: i32, on: bool) {
         self.notify_minimap(x, y, on);
-        source
-            .edit(self.owner, |m| {
-                if on {
-                    m.terrain.reference_tile(x as u32, y as u32);
-                } else {
-                    m.terrain.dereference_tile(x as u32, y as u32);
-                }
-            })
-            .expect("sight terrain");
+        self.single(Visibility::Terrain { source, at: [x, y], on });
     }
 
     /// Drain callback-free tiles in a single borrow. A display update follows
@@ -54,7 +53,7 @@ impl OwnedGame<'_> {
                 let view = self.token.view();
                 while let Some(edit) = &mut pending {
                     let event = edit.advance(w, view, viewer.as_mut());
-                    if !matches!(event, Some(Notification::Images { resume: true, .. })) {
+                    if matches!(event, None | Some(Notification::Images { resume: false, .. })) {
                         pending = edits.next();
                     }
                     if event.is_some() {
@@ -72,7 +71,13 @@ impl OwnedGame<'_> {
                         dm_body::tile_hidden(&mut manager, tile, player);
                     }
                 }
-                Some(Notification::Display { at: [x, y], on }) => self.show_scope_tile(x, y, on),
+                Some(Notification::Display { at, on }) => {
+                    // The minimap can change the published map. Resolve terrain
+                    // after it returns, in the same phase as the next tile.
+                    let source = self.scope_map();
+                    self.notify_minimap(at[0], at[1], on);
+                    pending = Some(Visibility::Terrain { source, at, on });
+                }
                 None => break,
             }
         }
@@ -88,7 +93,18 @@ impl OwnedGame<'_> {
     }
 }
 
+pub(super) fn terrain_sight(world: &mut crate::World, source: MapSource, at: [i32; 2], on: bool) {
+    let map = source.select_mut(world).expect("sight terrain");
+    let [x, y] = at.map(|v| v as u32);
+    if on {
+        map.terrain.reference_tile(x, y);
+    } else {
+        map.terrain.dereference_tile(x, y);
+    }
+}
+
 enum Visibility {
+    Terrain { source: MapSource, at: [i32; 2], on: bool },
     Whole(MapPass),
     Tile(Change),
 }
@@ -103,6 +119,10 @@ impl Visibility {
         viewer: Option<&mut SweepView>,
     ) -> Option<Notification> {
         let change = match self {
+            Self::Terrain { source, at, on } => {
+                terrain_sight(world, *source, *at, *on);
+                return None;
+            }
             Self::Whole(pass) => {
                 pass.run(world, view);
                 return None;
@@ -378,6 +398,25 @@ mod tests {
             TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
             SightFixture { unit_id, unit, tile, player },
         )
+    }
+
+    #[test]
+    fn terrain_pass_respects_the_installed_grid_and_rechecks_the_active_one() {
+        let mut world = crate::World::new();
+        let [editor, game] = [1., 2.].map(|scale| {
+            let mut map = Box::new(Map::new(scale));
+            map.terrain.create_flat_mesh(4, 4);
+            world.install_map(map)
+        });
+        for source in [MapSource::Installed(editor), MapSource::Active(0), MapSource::Installed(editor)] {
+            let mut edit = Visibility::Terrain { source, at: [4, 3], on: true };
+            assert!(edit.advance(&mut world, None, None).is_none());
+        }
+        assert_eq!(world.map_by_handle(editor).unwrap().terrain.tile(4, 3).reference_count, 3);
+        assert_eq!(world.map_by_handle(game).unwrap().terrain.tile(4, 3).reference_count, 2);
+        world.remove_map(game);
+        terrain_sight(&mut world, MapSource::Active(0), [4, 3], false);
+        assert_eq!(world.map_by_handle(editor).unwrap().terrain.tile(4, 3).reference_count, 2);
     }
 
     #[test]

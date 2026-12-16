@@ -664,17 +664,7 @@ impl Sight {
     }
 
     fn finish(self, world: &mut crate::World) {
-        use super::rec::{MapSource, MapWrite};
-        MapWrite::Plain(MapSource::Published)
-            .edit_in(world, |map| {
-                let [x, y] = self.tile.map(|v| v as u32);
-                if self.show {
-                    map.terrain.reference_tile(x, y);
-                } else {
-                    map.terrain.dereference_tile(x, y);
-                }
-            })
-            .expect("sight terrain");
+        super::tile_sight_host::terrain_sight(world, super::rec::MapSource::Published, self.tile, self.show);
     }
 }
 

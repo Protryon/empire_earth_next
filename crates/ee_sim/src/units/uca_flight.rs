@@ -6,8 +6,6 @@ use crate::units::cu_records::{FloatField, RecordQuery};
 
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
-use crate::units::uu::UuHost;
-use crate::units::uu_host::Session as WorldUnits;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
 pub(super) fn patrol_target_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
@@ -127,7 +125,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::terrain::ground::closest_tile(self.records.owner, at).0
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        WorldUnits(self.records.owner).tile_height(tile)
+        self.map_records(|world| rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height()))
     }
     fn approach_carrier(&mut self, class: u64, unit: u64, steep: bool) {
         ucn_noted::ee_units_ucn_approach_carrier(self.records.owner, class, unit, steep);
@@ -274,7 +272,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         crate::units::waypoints::drop_path(self.records.owner, unit);
     }
     fn ground_under(&mut self, unit: u64) -> f32 {
-        rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()
+        self.map_records(|world| rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height()))
     }
     fn spin_input(&mut self, class: u64, unit: u64) -> (Option<i32>, GeOrientation) {
         self.map_records(|world| {

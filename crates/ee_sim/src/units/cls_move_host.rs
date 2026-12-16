@@ -80,22 +80,29 @@ impl MoveHost for ClsGame<'_> {
         self.queries.location(unit)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|reader| {
+            let map = reader.map_handle();
+            reader.tile_handle(map, [x, y])
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.queries.tile_height(tile)
+        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        let mut out = Vec::new();
-        if tile != 0 {
-            self.queries.tile_units(tile, &mut out);
+        use super::uu::PlacementRead;
+        if tile == 0 {
+            return Vec::new();
         }
-        out
+        self.queries.read_placement(|reader| reader.tile_occupants(tile))
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
-        let tile = crate::terrain::ground::closest_tile(self.owner, [p.x, p.y, p.z]).0;
-        (tile != 0).then(|| self.queries.tile_height(tile))
+        rec::MapSource::Published
+            .read(self.owner, |_, map| {
+                let (x, y) = map.terrain.closest_tile_to_point(p);
+                map.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height())
+            })
+            .expect("terrain map")
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         self.queries.passable_by(obj, by)

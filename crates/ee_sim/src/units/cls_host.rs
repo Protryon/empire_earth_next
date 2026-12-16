@@ -298,11 +298,14 @@ impl AirHost for ClsGame<'_> {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|reader| {
+            let map = reader.map_handle();
+            reader.tile_handle(map, [x, y])
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.queries.tile_height(tile)
+        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
     }
 }
 
