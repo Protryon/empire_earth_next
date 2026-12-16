@@ -158,10 +158,6 @@ trait PlayerArchive: PlayerSaveHost {
     }
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
-    fn load_active(&mut self) -> i32;
-    fn save_active(&mut self) -> i32;
-    fn load_group(&mut self, index: u32) -> i32;
-    fn save_group(&mut self, index: u32) -> i32;
     fn new_herd(&mut self) -> u64;
     fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32;
     fn missing_upgrade(&mut self, line: u32);
@@ -176,7 +172,7 @@ trait PlayerArchive: PlayerSaveHost {
     fn clear_wonders(&mut self);
 }
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
-/// callbacks (RTS units, groups, herds, trees and media) require PlayerArchive.
+/// callbacks (RTS units, herds, trees and media) require PlayerArchive.
 trait PlayerRecords: PlayerSaveHost {
     type Herd;
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
@@ -186,6 +182,10 @@ trait PlayerRecords: PlayerSaveHost {
     fn clear_tech(&mut self);
     fn create_tech(&mut self) -> Self::Tree;
     fn after_copy(&mut self) -> Self::Tree;
+    fn load_active(&mut self) -> i32;
+    fn save_active(&mut self) -> i32;
+    fn load_group(&mut self, index: u32) -> i32;
+    fn save_group(&mut self, index: u32) -> i32;
     fn load_saved_groups(&mut self) -> i32;
     fn save_saved_groups(&mut self) -> i32;
     fn load_air(&mut self, index: u32) -> i32;
@@ -394,12 +394,10 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 i += 1;
             }
         }
-    });
-    if result == OK {
-        result = h.load_active();
-    }
-    if result == OK {
-        h.records(|h, s| {
+        if result == OK {
+            result = h.load_active();
+        }
+        if result == OK {
             result = h.read_ulong(&mut s.mCombatState);
             if result == OK {
                 // the saved mNumCapitols word, read and dropped
@@ -414,15 +412,13 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             if result == OK {
                 result = h.load_civ();
             }
-        });
-    }
-    for g in 0..20 {
-        if result == OK {
-            result = h.load_group(g);
         }
-    }
-    if result == OK {
-        h.records(|h, _| {
+        for g in 0..20 {
+            if result == OK {
+                result = h.load_group(g);
+            }
+        }
+        if result == OK {
             result = h.load_civfile();
             if result == OK {
                 result = h.read_ulong(&mut count);
@@ -452,15 +448,15 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 }
                 h.install_sites(sites, (result == OK).then_some(count));
             }
-        });
-        if result == OK {
-            for index in 0..count {
-                let herd = h.new_herd();
-                let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
-                result = h.transfer_herd(snapshot, false);
-                if result != OK {
-                    break;
-                }
+        }
+    });
+    if result == OK {
+        for index in 0..count {
+            let herd = h.new_herd();
+            let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
+            result = h.transfer_herd(snapshot, false);
+            if result != OK {
+                break;
             }
         }
     }
@@ -657,7 +653,7 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             }
         }
     }
-    h.records(|h, saved| {
+    let (herds, first) = h.records(|h, saved| {
         h.save_saved_groups();
 
         h.write_long(saved.mPopulationCount);
@@ -672,16 +668,12 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
             result = h.save_air(i);
             i += 1;
         }
-    });
-    if result == OK {
-        result = h.save_active();
-    }
-    if result != OK {
-        return result;
-    }
-
-    h.records(|h, saved| {
-        result = h.write_ulong(saved.mCombatState);
+        if result == OK {
+            result = h.save_active();
+        }
+        if result == OK {
+            result = h.write_ulong(saved.mCombatState);
+        }
         if result == OK {
             result = h.write_long(saved.mNumCapitols);
         }
@@ -694,63 +686,62 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         if result == OK {
             result = h.save_civ();
         }
-    });
-    if result == OK {
         for g in 0..20 {
             if result == OK {
                 result = h.save_group(g);
             }
         }
-    }
-    if result == OK {
-        let (herds, first) = h.records(|h, _| {
+        if result == OK {
             result = h.save_civfile();
+        }
+        if result == OK {
+            let size = h.queue_len();
+            result = h.write_ulong(size as u32);
             if result == OK {
-                let size = h.queue_len();
-                result = h.write_ulong(size as u32);
-                if result == OK {
-                    for k in 0..size as u32 {
-                        let (id, value) = h.queue_entry(k);
-                        result = h.write_ulong(id);
-                        if result != OK {
-                            continue;
-                        }
-                        result = h.write_float(value);
-                        if result == OK {
-                            result = h.save_queue_list(k);
-                        }
+                for k in 0..size as u32 {
+                    let (id, value) = h.queue_entry(k);
+                    result = h.write_ulong(id);
+                    if result != OK {
+                        continue;
+                    }
+                    result = h.write_float(value);
+                    if result == OK {
+                        result = h.save_queue_list(k);
                     }
                 }
             }
+        }
+        if result == OK {
+            let (sites, herds) = h.sites_and_herds();
+            result = h.write_ulong(sites.len() as u32);
             if result == OK {
-                let (sites, herds) = h.sites_and_herds();
-                result = h.write_ulong(sites.len() as u32);
-                if result == OK {
-                    // Every site ID is written. Only the last result survives.
-                    for id in sites {
-                        result = h.write_ulong(id);
-                    }
+                // Every site ID is written. Only the last result survives.
+                for id in sites {
+                    result = h.write_ulong(id);
                 }
-                if result == OK {
-                    result = h.write_ulong(herds);
-                }
-                // Read the first herd before releasing the roster. Each transfer can
-                // replace later entries, so resolve those only after the callback.
-                let first = (result == OK && herds > 0).then(|| h.herd_snapshot(0, None));
-                (herds, first)
-            } else {
-                (0, None)
             }
-        });
-        if let Some(first) = first {
-            result = h.transfer_herd(first, true);
-            for index in 1..herds {
-                if result != OK {
-                    break;
-                }
-                let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
-                result = h.transfer_herd(snapshot, true);
+            if result == OK {
+                result = h.write_ulong(herds);
             }
+            // Read the first herd before releasing the roster. Each transfer can
+            // replace later entries, so resolve those only after the callback.
+            let first = (result == OK && herds > 0).then(|| h.herd_snapshot(0, None));
+            (herds, first)
+        } else {
+            (0, None)
+        }
+    });
+    if result != OK {
+        return result;
+    }
+    if let Some(first) = first {
+        result = h.transfer_herd(first, true);
+        for index in 1..herds {
+            if result != OK {
+                break;
+            }
+            let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
+            result = h.transfer_herd(snapshot, true);
         }
     }
     h.records(|h, saved| {
