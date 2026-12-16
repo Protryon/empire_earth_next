@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 79, 2026-12-16. Code checkpoint `a3ca46f292`. Fetch `origin/rust`
+Round 80, 2026-12-16. Code checkpoint `a453541d29`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -79,6 +79,7 @@ removed from the count before measuring round 65.
 | 77 (`10fd42681d`) | 0 | 0 | 0 | 0 | 0 |
 | 78 (`8e5f7e7b3f`) | 0 | 0 | 0 | 0 | 0 |
 | 79 (`a3ca46f292`) | 0 | 0 | 0 | 0 | 0 |
+| 80 (`a453541d29`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -460,10 +461,11 @@ the same toolchain and target. These Linux library counts exclude tests.
 |---|---:|---:|---:|---:|
 | 78 | 1,180 | 489 | 1,669 | 1,714 |
 | 79 | 1,179 | 488 | 1,667 | 1,669 |
+| 80 | 1,113 | 473 | 1,586 | 1,662 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
-multiple callers. This round 23 fewer sites in some files were offset
+multiple callers. In round 79, 23 fewer sites in some files were offset
 by 21 more in others. Each method use counts once per source location.
 The compiler sees aliases and excludes unrelated methods. Calls into
 wrappers, concrete stores and other targets need separate review.
@@ -482,6 +484,28 @@ reactivation change update order before the fixture checkpoint. The
 restored USTM digest verifies reverse traversal independently of the
 final timer values. This still leaves full AI and storms outside the
 standalone fixture.
+
+## Round 80 borrowed reads and edits
+
+The compiler found 81 fewer direct access sites in 16 files. No file
+gained sites. The largest reductions were in units (959 to 906), scenario
+(236 to 223), computer players (94 to 81) and pathfinding (117 to 115).
+The highest remaining file counts are `scenario/entry.rs` (43),
+`units/player_body.rs` (37) and `units/cu_fwd_view.rs` (33).
+
+Group terrain and formation calculations share borrowed records. Player
+setup, damage, upgrade checks and computer player decisions now gather
+related facts together. Archive operations snapshot IDs and primitive
+fields in order, preserving the completed prefix of a truncated read.
+Scenario geography uses a borrowed World for town hulls, continents
+and unit positions. Path detours inspect the first point, position and
+count without cloning the waypoint list. Refresh after callbacks that
+could have replaced or moved the unit.
+
+For the next pass, inspect related reads and writes between callbacks.
+Check all changed files with the compiler probe, including callers of
+deleted helpers. A session may deliver queued outputs after each update.
+Keep those delivery points where the next decision depends on them.
 
 ## Remaining inputs to audit
 
@@ -543,6 +567,21 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 80 evidence.** The Linux Rust gate passed with 8,721 tests
+and eight ignored. The release and test builds, standalone suites,
+unsafe ratchet, globals scan, WON coverage and Windows x64 cross-target
+Clippy passed. Native Windows execution remains unverified.
+
+The live tour, two-AI and LAN games passed. The editor matched 9,358
+lines and all 28 scenarios passed. The 16 matrix reloads matched to the
+end and the separate 2,100-second reload matched for 686 ticks. Across
+12 profiles, 2,462 digests matched their goldens and 1,204 without
+goldens matched round 79. The comparisons used seeds 2–7 for units,
+scenario, effects, calamity and space, 2–3 for transport, 2, 4 and 6 for
+late and 2 for oracle, app, missile, placement and groups. No references
+changed. The tested revision `544ade6150` and the integration checkpoint
+differ only in the handoff document.
 
 **Round 79 evidence.** The Linux Rust gate passed with 8,711 tests and
 eight ignored. The release and test builds, live tour, AI and LAN games,
