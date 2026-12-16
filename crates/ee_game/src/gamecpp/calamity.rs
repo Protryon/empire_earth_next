@@ -1266,6 +1266,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let player = cal(c).mPlayerNumber;
             capture(cap::CAL_W_TAKE_HIT, rts(u).mUnitID as i64, call.value as i64, player as f32, mode as f32);
             crate::gamecpp::gameops_direct::un_take_hit(
+                Some(r.owner),
                 u,
                 &[pa(attacker), call.value as i64, player as i64, mode],
                 &[],

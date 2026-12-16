@@ -4,9 +4,9 @@ use std::ffi::c_void;
 
 use super::P;
 
-pub fn cu_release_pool() {
+pub fn cu_release_pool(_owner: &crate::sim_world::WorldCell) {
     #[cfg(not(test))]
-    ee_sim::units::cu_small::game::release_pool();
+    ee_sim::units::cu_small::game::release_pool(_owner);
 }
 
 /// `EEUnitClass::CreateUnitClasses()`

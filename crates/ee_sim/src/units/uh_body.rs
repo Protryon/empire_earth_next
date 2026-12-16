@@ -584,10 +584,10 @@ pub(crate) mod game {
         fn closest_tile(&mut self, [x, y]: [i32; 2]) -> (u64, i32, i32) {
             self.terrain(|m| crate::terrain::ground::closest_tile_in(m, [x as f32 + 0.5, y as f32 + 0.5, 0.0]))
         }
-        fn nearest_footprint(&mut self, first: u32, other: u64, mut tile: [i32; 2]) -> [i32; 2] {
-            let [x, y] = &mut tile;
-            crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(self.resolve_unit(first), other, x, y);
-            tile
+        fn nearest_footprint(&mut self, first: u32, other: u64, _tile: [i32; 2]) -> [i32; 2] {
+            let unit = self.resolve_unit(first);
+            let (_, x, y) = self.0.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, other)));
+            [x as i32, y as i32]
         }
         fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
             self.terrain(|map| {

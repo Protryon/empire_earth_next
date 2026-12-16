@@ -104,10 +104,7 @@ pub(crate) fn class(unit: u64) -> u64 {
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
-pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
-    mark_dying_for(&crate::astar::world_view::RegisteredWorld, unit)
-}
-fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
     UnitStep::for_owner(owner, unit, |step| {
         let Some(id) = step.key else { return false };
         let units = step.world.units_mut();
@@ -173,10 +170,6 @@ fn owner_and_type(unit: u64) -> (u64, i32) {
             })
             .unwrap_or_default()
     })
-}
-
-pub(super) fn unit_type(unit: u64) -> i32 {
-    owner_and_type(unit).1
 }
 
 pub(crate) fn is_aircraft_in(world: &crate::World, class: u64) -> bool {
@@ -630,7 +623,7 @@ impl OwnedLiveUnit<'_> {
         let local = self.owner.inspect(|w| super::cu_view::LocalOwnership.resolve(w, self.unit));
         local.viewer == Some(local.owner)
     }
-    fn unit_owner(&self) -> u64 {
+    pub(super) fn unit_owner(&self) -> u64 {
         self.owner.inspect(|w| super::cu_view::LocalOwnership.resolve(w, self.unit).owner)
     }
 }
@@ -779,25 +772,5 @@ impl UnitLife for OwnedLiveUnit<'_> {
     }
     fn remove(&mut self) {
         crate::units::player_units::kill_unit(crate::units::player_units::Roster::OwnerOf(self.unit), self.unit, false);
-    }
-}
-
-/// The unit remains a handle across visibility, placement and combat callbacks.
-pub(super) struct LiveUnit(pub(super) u64);
-
-impl LiveUnit {
-    fn as_owned(&self) -> OwnedLiveUnit<'static> {
-        OwnedLiveUnit { owner: &crate::astar::world_view::RegisteredWorld, unit: self.0 }
-    }
-    /// Selection uses the selected group of the complex unit, not the
-    /// active group used by the cargo panel.
-    pub(super) fn selected_owner(
-        &self,
-        require_tile: bool,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.as_owned().selected_owner(require_tile)
-    }
-    pub(super) fn current(&self) -> bool {
-        self.as_owned().current()
     }
 }

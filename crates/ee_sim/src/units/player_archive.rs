@@ -379,7 +379,11 @@ impl UnitArchive for PlayerFile<'_> {
         }
         // Missing class or incompatible record. Consume the original bytes, remember
         // its id and release the temporary object even if the read failed.
-        let unit = if complex { u12a_small::game::create_unit() } else { crate::units::eu_more::game::new_unit() };
+        let unit = if complex {
+            u12a_small::game::create_unit(self.owner)
+        } else {
+            crate::units::eu_more::game::new_unit(self.owner)
+        };
         let result = self.unit_file(unit, true);
         self.owner.update(|w| {
             let id = w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
@@ -389,8 +393,8 @@ impl UnitArchive for PlayerFile<'_> {
                 .expect("live player for mLists");
             lists[PlayerList::LoadedIds].push(u64::from(id));
         });
-        unit_calls::game::repair_pointers(unit, self.file.major, self.file.minor);
-        unit_calls::game::clear(unit);
+        unit_calls::game::repair_pointers(self.owner, unit, self.file.major, self.file.minor);
+        unit_calls::game::clear(self.owner, unit);
         unit_calls::shims::dereference(unit as usize);
         result
     }

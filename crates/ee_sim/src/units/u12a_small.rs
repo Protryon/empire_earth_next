@@ -49,6 +49,9 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
+    #[cfg(not(test))]
+    let unit = crate::units::eu_more::allocate_unit(h.world_owner(), true);
+    #[cfg(test)]
     let unit = crate::units::eu_more::allocate_unit(true);
     h.reset_rts(unit);
     h.reset_unit(unit);
@@ -57,8 +60,7 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
 }
 
 /// Initialize only after publishing the new unit to its arena.
-fn create_init(init: impl FnOnce(u64)) -> u64 {
-    let unit = crate::units::eu_more::allocate_unit(true);
+fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
     init(unit);
     unit
 }
@@ -133,8 +135,8 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     /// Allocate a complex unit according to the pool debugging setting.
-    pub fn create_unit() -> u64 {
-        create(&mut Game::default())
+    pub fn create_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        create(&mut Game::for_owner(owner))
     }
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
@@ -154,10 +156,16 @@ pub mod game {
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    pub fn cu_create_init(class: u64, transformation: &[[f32; 4]; 4], player: u64, goal_queues: u32) -> u64 {
-        create_init(|unit| {
+    pub fn cu_create_init(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        transformation: &[[f32; 4]; 4],
+        player: u64,
+        goal_queues: u32,
+    ) -> u64 {
+        create_init(crate::units::eu_more::allocate_unit(owner, true), |unit| {
             crate::units::cu_life::init(
-                &mut Game::default(),
+                &mut Game::for_owner(owner),
                 unit,
                 class,
                 *transformation,
@@ -260,7 +268,7 @@ mod tests {
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(|unit| {
+        let pool = create_init(crate::units::eu_more::allocate_unit(true), |unit| {
             assert!(crate::units::rec::with_unit(unit, |_| ()).is_some());
             observed = Some((unit, args));
         });

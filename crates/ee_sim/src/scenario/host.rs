@@ -376,11 +376,11 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        let (unit, other) =
-            self.scene.saved_unit(id, |world, unit| (unit, crate::units::uu_cases::world_unit_in(world, other as u32)));
-        let (mut x, mut y) = (0, 0);
-        crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(unit, other, &mut x, &mut y);
-        (x, y)
+        self.scene.saved_unit(id, |world, unit| {
+            let other = crate::units::uu_cases::world_unit_in(world, other as u32);
+            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(world, (unit, other));
+            (x as i32, y as i32)
+        })
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         self.scene.tile(x, y, crate::world::Tile::unit_snapshot).unwrap_or_default()
