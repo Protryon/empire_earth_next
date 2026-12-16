@@ -1,8 +1,9 @@
 //! Respond to the current attacker, then recruit nearby allies in reverse scan order.
-//! A goal change, visibility footprint, or ignore check can reenter simulation.
+//! Reachability, goal changes and final reference releases can reenter simulation.
 
 use super::leaves::{sight_in, Sight};
 use super::store::{player_of_in, stats_of_in, unit_of_in};
+use crate::units::step::FinalRelease;
 use crate::world::UnitView;
 use crate::World;
 
@@ -124,53 +125,95 @@ pub(super) fn can_attack_in(world: &World, unit: u64, target: u64) -> bool {
     crate::units::ag_host::attack_class(world, unit, class)
 }
 
+impl Retaliation {
+    /// Assistance can replace the original attacker. The last holder must
+    /// keep the current link visible to destruction callbacks.
+    fn release_attacker(self, world: &mut World) -> Option<FinalRelease> {
+        FinalRelease::take(world, attacker_in(world, self.unit)?)
+    }
+
+    fn clear_attacker(self, world: &mut World) {
+        if let Some(u) = world.units_mut().get_by_handle_mut(self.unit) {
+            u.complex.mLastAttacker = None;
+        }
+    }
+}
+
 #[cfg(not(test))]
-pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWorldHost<'_>>, unit: u64) -> u32 {
-    use super::{cg_context, cg_query, cg_world};
+pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
     use crate::units::step::UnitStep;
-    let owner = h.host.query.owner;
-    let (response, location) = h.read_records(|w| {
+
+    let (response, location) = UnitStep::for_owner(owner, unit, |step| {
+        let w = step.world;
         let (response, sight) = Retaliation::begin(w, unit);
         let seen = sight.resolve(w, response.target, true);
         (response, response.destination(w, seen))
     });
     let target = response.target;
     let goal = cg_context::retaliate(owner, unit, target, location);
-    let allies = h.read_records(|w| Some((response.recruit_for(w)?, cg_world::nearby_allies(w, unit, 5.))));
-    if let Some((player, nearby)) = allies {
-        let mut tile = [0; 2];
-        for near in nearby.into_iter().rev() {
-            // Record the ignore check only for eligible units, before testing their order.
-            let available = UnitStep::for_owner(owner, near, |step| {
-                let w = step.world;
-                eligible_in(w, near, player)
+
+    enum Next {
+        CheckReach(u64),
+        Release(FinalRelease),
+        Done,
+    }
+
+    let mut candidates = None;
+    let mut unreachable = None;
+    let mut released = false;
+    let mut sample = None;
+    // Reachability can leave its input unchanged. Reuse the previous tile.
+    let mut tile = [0; 2];
+    loop {
+        let next = UnitStep::for_owner(owner, unit, |step| {
+            let w = step.world;
+            if let Some(helper) = unreachable.take() {
+                super::world::ignore_target(w, helper, target);
+            }
+            let (player, nearby) = candidates.get_or_insert_with(|| {
+                response.recruit_for(w).map(|p| (p, cg_world::nearby_allies(w, unit, 5.))).unwrap_or_default()
+            });
+            while let Some(near) = nearby.pop() {
+                // Check orders only after recording the ignore check.
+                if eligible_in(w, near, *player)
                     && can_attack_in(w, near, target)
                     && !super::world::is_target_ignored(w, near, target, true)
                     && available_in(w, near)
-            });
-            if !available {
-                continue;
+                {
+                    return Next::CheckReach(near);
+                }
             }
-            // Reachability can leave its input unchanged. Reuse the previous tile.
-            let [x, y] = &mut tile;
-            if cg_query::is_attack_reachable_for(owner, near, target, (x, y)) {
-                cg_context::assist(owner, near, goal);
-            } else {
-                UnitStep::for_owner(owner, near, |step| super::world::ignore_target(step.world, step.handle, target));
+            if !released {
+                if let Some(release) = response.release_attacker(w) {
+                    return Next::Release(release);
+                }
+            }
+            response.clear_attacker(w);
+            sample = ActionSample::read(w, unit, 0);
+            Next::Done
+        });
+        match next {
+            Next::CheckReach(near) => {
+                let [x, y] = &mut tile;
+                if cg_query::is_attack_reachable_for(owner, near, target, (x, y)) {
+                    cg_context::assist(owner, near, goal);
+                } else {
+                    unreachable = Some(near);
+                }
+            }
+            Next::Release(release) => {
+                release.finish(owner);
+                released = true;
+            }
+            Next::Done => {
+                if let Some(sample) = sample {
+                    sample.commit(cg_query::EE_COMBAT_XA_ATTACKED, response.attacker_id);
+                }
+                break;
             }
         }
     }
-    // Release the current link before clearing it. Last dereference can
-    // destroy either unit and must see the original link.
-    if let Some(previous) = h.read_records(|w| attacker_in(w, unit)) {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
-    }
-    crate::units::step::UnitStep::for_owner(owner, unit, |step| {
-        if let Some(u) = step.combat_unit() {
-            u.complex.mLastAttacker = None;
-        }
-    });
-    response.attacker_id
 }
 
 #[cfg(test)]
@@ -236,6 +279,23 @@ mod tests {
         assert_eq!(attacker_in(&w, unit), Some(helper));
         w.units_mut().remove(next.unwrap());
         assert_eq!(attacker_in(&w, unit), Some(0));
+    }
+
+    #[test]
+    fn retaliation_releases_the_current_link_and_preserves_the_original_capture_id() {
+        let (mut w, [unit, target, helper]) = arena();
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 77;
+        let response = Retaliation::begin(&w, unit).0;
+        let changed = w.units().id_of_handle(helper).unwrap();
+        w.units_mut().get_by_handle_mut(unit).unwrap().complex.mLastAttacker = Some(changed);
+        w.units_mut().add_holder(changed);
+        assert!(response.release_attacker(&mut w).is_none());
+        assert_eq!(w.units().holders(changed), Some(1));
+        assert!(response.release_attacker(&mut w).is_some());
+        assert_eq!(attacker_in(&w, unit), Some(helper));
+        response.clear_attacker(&mut w);
+        assert_eq!(attacker_in(&w, unit), None);
+        assert_eq!(response.attacker_id, 77);
     }
 
     #[test]

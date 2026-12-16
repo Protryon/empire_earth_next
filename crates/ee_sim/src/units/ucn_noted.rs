@@ -788,13 +788,3 @@ pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::capture_units::game::capture_x_action_for;
     capture_x_action_for(owner, unit, (q::EE_COMBAT_XA_FIRE_SHOT, 0), |w| q::shot_target_in(w, unit));
 }
-
-/// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
-/// from before it (0: none).
-pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
-    use crate::combat::capture_units::game::capture_x_action_for;
-    let before = crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| {
-        crate::combat::world::attacked(h, unit)
-    });
-    capture_x_action_for(owner, unit, (crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, before), |_| 0);
-}
