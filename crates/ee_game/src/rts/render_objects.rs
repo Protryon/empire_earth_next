@@ -50,7 +50,6 @@ pub fn pass(
     kind: u8,
     which: u32,
 ) {
-    let ro = core::ptr::null_mut();
     if which == 2 && kind == TERRAIN {
         #[cfg(not(test))]
         {
@@ -60,25 +59,25 @@ pub fn pass(
         }
     }
     match (kind, which) {
-        (EFFECTS, 0) => render_object::ee_gamecpp_ro_queue_effects(owner, session),
+        (EFFECTS, 0) => render_object::queue_effects(owner, session),
         (EFFECTS, 1) => ro_misc::ee_gamecpp_ov_effects_scene_starting(),
-        (TERRAIN, 0) => ro_views::ee_gamecpp_te_frame_starting(owner, session),
-        (TERRAIN, 2) => ro_views::ee_gamecpp_te_render_scene(ro),
+        (TERRAIN, 0) => ro_views::terrain_frame_starting(owner, session),
+        (TERRAIN, 2) => ro_views::terrain_render_scene(),
         (GROUND_SHADOWS, 0) => {
-            render_object::ee_gamecpp_ro_fn10c036(owner, &session.camera);
-            render_object::ee_gamecpp_ro_fill_render_lists(owner, session);
+            render_object::frame_clocks_and_camera(owner, &session.camera);
+            render_object::fill_render_lists(owner, session);
         }
-        (GROUND_SHADOWS, 2) => ro_views::ee_gamecpp_gs_render_scene(),
-        (UNITS, 0) => render_object::ee_gamecpp_ro_fill_render_lists(owner, session),
+        (GROUND_SHADOWS, 2) => ro_views::ground_shadows_render_scene(),
+        (UNITS, 0) => render_object::fill_render_lists(owner, session),
         (UNITS, 2) => ro_units::ee_gamecpp_ru_draw(&session.camera, false),
         (UNITS, 3) => ro_units::ee_gamecpp_ru_frame_done(&session.camera),
         (WATER, 0) => {
             // the world map's terrain (the graphics thread's frame), at the clock's time (`TMGetTime`)
             crate::gamecpp::rast::world_render_terrain_mut(owner).update_water_animation(ee_base::time::current_time())
         }
-        (WATER, 2) => ro_views::ee_gamecpp_wa_render_scene(owner),
-        (USER_INTERFACE, 0) => ro_views::ee_gamecpp_gu_frame_starting(),
-        (USER_INTERFACE, 1) => ro_views::ee_gamecpp_gu_scene_starting(&session.camera),
+        (WATER, 2) => ro_views::water_render_scene(owner),
+        (USER_INTERFACE, 0) => ro_views::ui_frame_starting(),
+        (USER_INTERFACE, 1) => ro_views::ui_scene_starting(&session.camera),
         _ => {}
     }
 }

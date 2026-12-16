@@ -23,7 +23,7 @@ ee_base::seam! {
 mod direct {
     use std::ffi::c_void;
 
-    use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
+    use crate::dx7::rastobj::EeDx7Rasterizer;
     use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
 
     use ee_base::plat_ui::font::register_builtin_fonts;
@@ -79,7 +79,7 @@ mod direct {
 
     pub fn deactivate(rasterizer: *mut c_void) {
         // SAFETY: the rasterizer's DX7 object
-        unsafe { ee_dx7r_deactivate(of(rasterizer).dx7) };
+        unsafe { (*of(rasterizer).dx7).deactivate() };
     }
 }
 

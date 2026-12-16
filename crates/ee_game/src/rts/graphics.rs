@@ -743,7 +743,7 @@ pub fn construct_direct(
 #[cfg(not(test))]
 pub fn destruct_direct(graphics: usize) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
-    crate::gamecpp::render_object::ee_gamecpp_ro_release_scene();
+    crate::gamecpp::render_object::release_scene();
     destruct(&mut Ffi, graphics, |thread| {
         let _ = ee_base::ts::SCHEDULER.unregister(thread.cast());
     })
