@@ -92,14 +92,13 @@ fn class_input(
 enum ResultNote {
     State(u64),
     Takeoff(u64),
-    Resource(u64),
 }
 
 impl ResultNote {
     fn commit(self, owner: &dyn GameWorld, mut n: Note) {
         if n.is_on() {
             let unit = match self {
-                Self::State(unit) | Self::Takeoff(unit) | Self::Resource(unit) => unit,
+                Self::State(unit) | Self::Takeoff(unit) => unit,
             };
             UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
                 let w = target.world;
@@ -110,9 +109,6 @@ impl ResultNote {
                     Self::Takeoff(unit) => {
                         let scale = target.view().map_or(0.0, |u| u.model_scale());
                         n.s(w, unit).f(scale);
-                    }
-                    Self::Resource(result) => {
-                        n.u(w, result);
                     }
                 }
             });
@@ -429,15 +425,54 @@ pub fn ee_units_ucn_resource_of_kind(
     units: &[u64],
     farms: bool,
 ) -> u64 {
-    let n = begin(owner, CaptureTag::FindResourceOfKind, |n, w| {
-        n.c(w, class).u(w, unit).u(w, center).u(w, wanted).i(i64::from(range)).i(i64::from(kind));
-        n.ul(w, units).i(i64::from(farms));
+    use super::{
+        citizen::{ResourceRequest, ResourceSearch},
+        citizen_host::Arena,
+    };
+    use crate::astar::cm_unit::ReachCheck;
+    let request = ResourceRequest { category, worker: unit, center, wanted, range, kind, taken: units, farms };
+    let (mut note, (mut search, mut more)) = prepare(owner, CaptureTag::FindResourceOfKind, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, center).u(w, wanted).i(i64::from(range)).i(i64::from(kind));
+            n.ul(w, units).i(i64::from(farms));
+        }
+        let mut arena = Arena(w);
+        let mut search = ResourceSearch::start(&mut arena, request);
+        let more = search.next_ring(&mut arena);
+        if !more {
+            n.u(w, search.result);
+        }
+        (search, more)
     });
-    let r = crate::units::citizen_host::find_resource_of_kind_in(
-        owner, category, unit, center, wanted, range, kind, units, farms,
-    );
-    ResultNote::Resource(r).commit(owner, n);
-    r
+    while more {
+        // Random traces and footprint publication can reenter. Keep the
+        // cursor, but release all map and unit borrows for both operations.
+        search.shuffle();
+        let mut reached = None;
+        loop {
+            let next = super::uu_cases::read_records_in(owner, |view| {
+                let mut arena = Arena(view.0);
+                if let Some(candidate) = reached.take() {
+                    search.rank(&mut arena, candidate);
+                }
+                if let Some(candidate) = search.candidate(&mut arena) {
+                    let check = ReachCheck::read(view.0, unit, candidate.destination());
+                    return Some((candidate, check));
+                }
+                more = search.next_ring(&mut arena);
+                if !more {
+                    note.u(view.0, search.result);
+                }
+                None
+            });
+            let Some((candidate, check)) = next else { break };
+            if check.finish(owner) {
+                reached = Some(candidate);
+            }
+        }
+    }
+    note.commit();
+    search.result
 }
 
 /// `FindStorage` (note 43).

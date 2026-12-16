@@ -1,6 +1,6 @@
 //! Citizen resource, storage and gather-point searches. Read each uninterrupted
-//! scan from one arena. The noted tile utilities, shuffle and path checks can
-//! reenter the simulation and execute outside that borrow.
+//! scan from one arena. Shuffle draws and the completion of a reachability
+//! query can reenter the simulation and execute outside that borrow.
 
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
@@ -81,28 +81,20 @@ pub trait StorageRecords: CitizenRecords {
     fn empty_load(&mut self, u: u64, resource_type: u32);
 }
 
-pub trait CzHost {
-    type Records<'w>: CitizenRecords;
-    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
-    #[cfg(test)]
+#[cfg(test)]
+pub trait WoodSite: CitizenRecords {
     fn class_tile_size(&mut self, unit_type: i32) -> i32;
-    #[cfg(test)]
     fn square_ring_tiles(&mut self, x: i32, y: i32, radius: i32) -> Vec<CzTile>;
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream);
-    #[cfg(test)]
     fn tile_continent(&mut self, x: i32, y: i32) -> u16;
-    #[cfg(test)]
     fn unit_continent(&mut self, u: u64) -> u16;
-    #[cfg(test)]
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
-    fn can_reach(&mut self, u: u64, target: CzTile) -> bool;
 }
 
 /// `FindWoodSite`: rings 2..9 around the citizen for a tile on its continent where a unit of the type fits.
 #[cfg(test)]
-pub fn find_wood_site<H: CzHost + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
+pub fn find_wood_site<H: WoodSite + ?Sized>(h: &mut H, u: u64, unit_type: i32) -> Option<[f32; 2]> {
     let size = h.class_tile_size(unit_type);
-    let (s, (w, hgt, _)) = h.read(|r| (r.unit(u), r.map_size()));
+    let (s, (w, hgt, _)) = (h.unit(u), h.map_size());
     for radius in 2..10 {
         for t in h.square_ring_tiles(s.tile_x, s.tile_y, radius) {
             if (t[0] as u32) >= w || (t[1] as u32) >= hgt {
@@ -132,138 +124,170 @@ pub fn is_resource_of_kind(unit: &EeUnitsCzUnit, wanted: Option<&EeUnitsCzUnit>,
         && (farms || unit.family != FAMILY_ANIMAL)
 }
 
-/// `FindResourceOfKind`: the nearest gatherable resource of a kind within `range` rings of `center`, not in
-/// `taken` (the tiles shuffled per ring; another path area costs 400; a dead animal wins at once; a boat looks for
-/// naval resources). `class` is the searching class's record (its category).
-#[allow(clippy::too_many_arguments)] // the member's arguments
-pub fn find_resource_of_kind<H: CzHost + ?Sized>(
-    h: &mut H,
-    class_category: u32,
-    u: u64,
-    center: u64,
-    wanted: u64,
-    range: i32,
-    kind: u32,
-    taken: &[u64],
-    farms: bool,
-) -> u64 {
-    let (c, w, (map_w, map_h, random)) =
-        h.read(|r| (r.unit(center), (wanted != 0).then(|| r.unit(wanted)), r.map_size()));
-    let mut tiles: Vec<CzTile> = Vec::new();
-    let mut inner: Vec<CzTile> = Vec::new();
-    let mut outer: Vec<CzTile> = Vec::new();
-    let (mut x, mut y) = (c.tile_x, c.tile_y);
-    let mut size = c.tile_size;
-    let mut best = range.wrapping_mul(range).wrapping_mul(2);
-    let mut result = 0u64;
-    let center_x = size as f32 * 0.5 + x as f32;
-    let center_y = size as f32 * 0.5 + y as f32;
-    let mut i = 0;
-    if range > 0 {
+/// The class dispatching the search can differ from the worker's class.
+pub(super) struct ResourceRequest<'a> {
+    pub category: u32,
+    pub worker: u64,
+    pub center: u64,
+    pub wanted: u64,
+    pub range: i32,
+    pub kind: u32,
+    pub taken: &'a [u64],
+    pub farms: bool,
+}
+
+/// Keep the original ring position, map dimensions and wanted resource
+/// across shuffles. Occupant lists are copied one tile at a time. A path
+/// callback can change the next occupant's eligibility or a later tile.
+pub(super) struct ResourceSearch<'a> {
+    request: ResourceRequest<'a>,
+    land: bool,
+    wanted: Option<EeUnitsCzUnit>,
+    bounds: [u32; 2],
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+    center_xy: [f32; 2],
+    corner: CzTile,
+    size: i32,
+    best: i32,
+    pub result: u64,
+    tiles: Vec<CzTile>,
+    next_tile: usize,
+    occupants: std::vec::IntoIter<u64>,
+}
+
+pub(super) struct Candidate {
+    handle: u64,
+    source: EeUnitsCzUnit,
+}
+
+impl Candidate {
+    pub(super) fn destination(&self) -> (i32, i32) {
+        (self.source.tile_x, self.source.tile_y)
+    }
+}
+
+impl<'a> ResourceSearch<'a> {
+    pub(super) fn start(r: &mut impl CitizenRecords, request: ResourceRequest<'a>) -> Self {
+        let c = r.unit(request.center);
+        let wanted = (request.wanted != 0).then(|| r.unit(request.wanted));
+        let (width, height, random) = r.map_size();
+        let size = c.tile_size;
+        Self {
+            land: request.category == CATEGORY_LAND_CITIZEN,
+            wanted,
+            bounds: [width, height],
+            random,
+            center_xy: [size as f32 * 0.5 + c.tile_x as f32, size as f32 * 0.5 + c.tile_y as f32],
+            corner: [c.tile_x, c.tile_y],
+            size,
+            best: request.range.wrapping_mul(request.range).wrapping_mul(2),
+            result: 0,
+            tiles: Vec::new(),
+            next_tile: 0,
+            occupants: Default::default(),
+            request,
+        }
+    }
+
+    pub(super) fn next_ring(&mut self, r: &mut impl CitizenRecords) -> bool {
+        if self.request.range <= 0 || self.best == 0 {
+            return false;
+        }
+        let [x, y] = self.corner;
+        r.side_tiles(x, y, self.size, &mut self.tiles);
+        let mut corners = Vec::new();
+        r.ring_corners(1, x, y, self.size, self.size, &mut corners);
+        self.tiles.extend(corners);
+        self.next_tile = 0;
+        self.size += 2;
+        self.corner = [x - 1, y - 1];
+        self.request.range -= 1;
+        true
+    }
+
+    /// Random traces may reenter, so the caller releases the map first.
+    pub(super) fn shuffle(&mut self) {
+        super::uu_direct::ai_random_shuffle(&mut self.tiles, |lo, hi| self.random.generate_int(lo, hi));
+    }
+
+    /// Gather checks use the scanned tile. Reachability uses the resource's
+    /// own origin, even on multi-tile sites.
+    pub(super) fn candidate(&mut self, r: &mut impl CitizenRecords) -> Option<Candidate> {
+        let q = &self.request;
         loop {
-            if best == 0 {
-                break;
-            }
-            h.read(|r| {
-                r.side_tiles(x, y, size, &mut inner);
-                r.ring_corners(1, x, y, size, size, &mut outer);
-            });
-            size += 2;
-            x -= 1;
-            y -= 1;
-            tiles.clear();
-            tiles.extend_from_slice(&inner);
-            tiles.extend_from_slice(&outer);
-            h.shuffle(&mut tiles, &random);
-            for &[tx, ty] in &tiles {
-                let occupants = h.read(|r| {
-                    let tile = r.tile(tx, ty);
-                    if tile == 0 {
-                        Vec::new()
-                    } else {
-                        r.tile_units(tile)
-                    }
-                });
-                for other in occupants {
-                    if other == 0 || other == center {
-                        continue;
-                    }
-                    let land = class_category == CATEGORY_LAND_CITIZEN;
-                    let candidate = h.read(|r| {
-                        let o = r.unit(other);
-                        let eligible = if land {
-                            is_resource_of_kind(&o, w.as_ref(), kind, farms)
-                                && r.can_gather(u, other, [tx, ty])
-                                && !taken.contains(&other)
-                                && (tx as u32) < map_w
-                                && (ty as u32) < map_h
-                        } else {
-                            (kind == 1 || o.resource_type == kind)
-                                && o.category == CATEGORY_NAVAL
-                                && (farms || o.family != FAMILY_ANIMAL)
-                                && r.can_gather(u, other, [tx, ty])
-                        };
-                        eligible.then_some(o)
-                    });
-                    let Some(o) = candidate else { continue };
-                    // Gather checks use the tile being scanned. Pathfinding
-                    // uses the resource's origin, even for a multi-tile site.
-                    if !h.can_reach(u, [o.tile_x, o.tile_y]) {
-                        continue;
-                    }
-                    // Reachability can reenter. Once it returns, resolve the gather
-                    // point and rank this candidate from a single map generation.
-                    let distance = h.read(|h| {
-                        if land {
-                            let location =
-                                find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
-                            if ee_base::math::um::floor(location[0]) == o.tile_x
-                                && ee_base::math::um::floor(location[1]) == o.tile_y
-                            {
-                                return None;
-                            }
-                            let mut d = if o.on_map != 0 {
-                                ee_base::math::um::floor(h.distance_2d(other, center_x, center_y))
-                            } else {
-                                ee_base::math::um::floor(h.tile_distance(other, center))
-                            };
-                            let s = h.unit(u);
-                            let from = h.path_area(s.tile_x, s.tile_y);
-                            let to = h.path_area(
-                                ee_base::math::um::floor(location[0]),
-                                ee_base::math::um::floor(location[1]),
-                            );
-                            if from != to {
-                                d = d.wrapping_add(400);
-                            }
-                            if o.family == FAMILY_ANIMAL && o.hit_points == 0 {
-                                d = 0;
-                            }
-                            Some(d)
-                        } else if has_gather_point(h, u, other) {
-                            Some(if o.on_map == 0 {
-                                ee_base::math::um::floor(h.tile_distance(other, center))
-                            } else {
-                                ee_base::math::um::floor(h.distance_2d(other, center_x, center_y))
-                            })
-                        } else {
-                            None
-                        }
-                    });
-                    let Some(distance) = distance else { continue };
-                    if distance < best {
-                        result = other;
-                        best = distance;
-                    }
+            for other in self.occupants.by_ref() {
+                if other == 0 || other == q.center {
+                    continue;
+                }
+                let [tx, ty] = self.tiles[self.next_tile - 1];
+                let o = r.unit(other);
+                let eligible = if self.land {
+                    is_resource_of_kind(&o, self.wanted.as_ref(), q.kind, q.farms)
+                        && r.can_gather(q.worker, other, [tx, ty])
+                        && !q.taken.contains(&other)
+                        && (tx as u32) < self.bounds[0]
+                        && (ty as u32) < self.bounds[1]
+                } else {
+                    (q.kind == 1 || o.resource_type == q.kind)
+                        && o.category == CATEGORY_NAVAL
+                        && (q.farms || o.family != FAMILY_ANIMAL)
+                        && r.can_gather(q.worker, other, [tx, ty])
+                };
+                if eligible {
+                    return Some(Candidate { handle: other, source: o });
                 }
             }
-            i += 1;
-            if i >= range {
-                break;
+            let &[x, y] = self.tiles.get(self.next_tile)?;
+            self.next_tile += 1;
+            let tile = r.tile(x, y);
+            if tile != 0 {
+                self.occupants = r.tile_units(tile).into_iter();
             }
         }
     }
-    result
+
+    pub(super) fn rank(&mut self, h: &mut impl CitizenRecords, candidate: Candidate) {
+        if let Some(distance) = self.distance(h, &candidate) {
+            if distance < self.best {
+                self.result = candidate.handle;
+                self.best = distance;
+            }
+        }
+    }
+
+    fn distance(&self, h: &mut impl CitizenRecords, candidate: &Candidate) -> Option<i32> {
+        let (other, o, u) = (candidate.handle, candidate.source, self.request.worker);
+
+        if self.land {
+            let location = find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
+            if ee_base::math::um::floor(location[0]) == o.tile_x && ee_base::math::um::floor(location[1]) == o.tile_y {
+                return None;
+            }
+            let mut d = if o.on_map != 0 {
+                ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
+            } else {
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
+            };
+            let s = h.unit(u);
+            let from = h.path_area(s.tile_x, s.tile_y);
+            let to = h.path_area(ee_base::math::um::floor(location[0]), ee_base::math::um::floor(location[1]));
+            if from != to {
+                d = d.wrapping_add(400);
+            }
+            if o.family == FAMILY_ANIMAL && o.hit_points == 0 {
+                d = 0;
+            }
+            Some(d)
+        } else if has_gather_point(h, u, other) {
+            Some(if o.on_map == 0 {
+                ee_base::math::um::floor(h.tile_distance(other, self.request.center))
+            } else {
+                ee_base::math::um::floor(h.distance_2d(other, self.center_xy[0], self.center_xy[1]))
+            })
+        } else {
+            None
+        }
+    }
 }
 
 /// `FindStorage`: where the citizen drops its load: its goal's storage, else a farm's nearest drop site within
