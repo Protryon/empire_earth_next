@@ -798,12 +798,11 @@ pub mod game {
         fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
             // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
             let object = self.by_id(unit);
-            crate::units::goals::set_goal(
+            crate::units::goals::unit_set_goal_in(
+                self.owner,
                 object,
-                goal.as_ptr() as usize as u64,
+                crate::units::goals::QueueEntry { index: 0, goal: goal.as_ptr() as usize as u64 },
                 false,
-                0,
-                &mut crate::units::goals::Goals,
             );
         }
         fn group_finish(&mut self, group: HostRef) {
@@ -966,7 +965,8 @@ pub mod game {
         }
         fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
             // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
-            crate::units::goals::change_timer(
+            crate::units::goals::change_timer_in(
+                self.owner,
                 self.by_id(unit),
                 queue as usize,
                 crate::units::goals::TimerUpdate::Restart { delay: ms as i32 },
@@ -979,7 +979,7 @@ pub mod game {
                 return None;
             }
             // SAFETY: the unit's live goal
-            goal_from_u64(crate::units::goal_spec::clone(goal))
+            goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal))
         }
         fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
             goal_from_u64(uh::garrison_rally_load(&mut UhGame(self.owner), garrison))
@@ -1009,7 +1009,7 @@ pub mod game {
             self.view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType)).unwrap_or(0)
         }
         fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue(self.by_id(unit), queue as usize);
+            crate::units::goals::clear_queue_in(self.owner, self.by_id(unit), queue as usize);
         }
         fn unit_clear_air_traffic(&mut self, unit: u32) {
             use crate::units::host_fwd::p;
@@ -1031,7 +1031,7 @@ pub mod game {
         fn unit_refresh_goals(&mut self, unit: u32) {
             // RefreshGoals, then RefreshActiveGoal (goals.rs)
             let object = self.by_id(unit);
-            crate::units::goals::refresh_both(object);
+            crate::units::goals::refresh_both_for(Some(self.owner), object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
             crate::units::cu_world::clear_build_targets(
@@ -1073,11 +1073,16 @@ pub mod game {
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
             let object = self.by_id(unit);
-            crate::units::goals::set_goal(object, goal.0 as usize as u64, false, 0, &mut crate::units::goals::Goals);
+            crate::units::goals::unit_set_goal_in(
+                self.owner,
+                object,
+                crate::units::goals::QueueEntry { index: 0, goal: goal.0 as usize as u64 },
+                false,
+            );
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
             use crate::units::host_fwd::{add_event, NO_SOURCE};
-            add_event(player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
+            add_event(Some(self.owner), player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             let complex = self.by_id(unit);

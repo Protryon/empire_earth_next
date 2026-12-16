@@ -35,6 +35,15 @@ fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
     r.unit + if r.class == 42 { 10 } else { 20 }
 }
 impl GateConstruction for Mock {
+    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
+        assert_eq!(tiles, [self.gate.unwrap().0]);
+        self.filter = kind;
+        units.extend_from_slice(&self.units);
+    }
+    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
+        self.player_lists.pop_front().unwrap()
+    }
+
     fn created(&mut self, _: u64, _: u64) {
         self.events.push("building")
     }
@@ -165,14 +174,6 @@ impl GateHost for Mock {
     fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
         self.gate = Some((tile, direction));
         vec![tile]
-    }
-    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
-        assert_eq!(tiles, [self.gate.unwrap().0]);
-        self.filter = kind;
-        units.extend_from_slice(&self.units);
-    }
-    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
-        self.player_lists.pop_front().unwrap()
     }
     fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
         self.rings.push(radius);
