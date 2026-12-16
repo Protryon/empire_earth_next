@@ -10,8 +10,6 @@ pub type SurfaceId = usize;
 
 /// `GXSurfaceData`.
 pub struct Surface {
-    /// the `GXSurface*` the present hook hands out; null for GX's own temporaries
-    pub handle: *mut c_void,
     pub references: u32,
     pub caps: u32,
     pub caps2: u32,
@@ -56,7 +54,6 @@ pub struct Surface {
 impl Default for Surface {
     fn default() -> Self {
         Surface {
-            handle: std::ptr::null_mut(),
             references: 1,
             caps: 0,
             caps2: 0,

@@ -112,7 +112,7 @@ pub enum Call {
 #[derive(Default)]
 pub struct FakeBackend {
     pub calls: Vec<Call>,
-    pub start_result: Option<StartError>,
+    pub start_result: Option<GpuError>,
     pub info: AdapterInfo,
     pub uploads: HashMap<(SurfaceId, u32), Vec<u8>>,
     pub readback: HashMap<SurfaceId, ReadBack>,
@@ -130,7 +130,7 @@ impl FakeBackend {
 }
 
 impl Backend for FakeBackend {
-    fn start(&mut self, _config: &StartConfig) -> Result<AdapterInfo, StartError> {
+    fn start(&mut self, _config: &GpuConfig) -> Result<AdapterInfo, GpuError> {
         self.calls.push(Call::Start);
         match self.start_result {
             Some(error) => Err(error),
