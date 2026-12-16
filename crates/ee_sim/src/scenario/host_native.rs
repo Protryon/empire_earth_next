@@ -97,7 +97,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             let cu = scene.saved_unit(a, complex_in);
             (cu != 0
                 && crate::units::cu_world::can_reach_tile(
-                    &mut crate::units::cu_body::game::Game::default(),
+                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
                     cu,
                     b as i64,
                     c as i64,
@@ -112,7 +112,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             (cu != 0
                 && crate::units::u12a_small::is_in_reach(
                     Default::default(),
-                    &mut crate::units::cu_body::game::Game::default(),
+                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
                     cu,
                     target,
                 )) as i64
@@ -144,7 +144,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         self.scene.owner().update(|world| edit.apply(world, self.unit));
     }
     fn hit_points(&mut self, hp: i32) {
-        crate::units::eu_body::game::set_hit_points(self.unit, i64::from(hp));
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp));
     }
     fn kill(&mut self) {
         crate::units::unit_calls::game::kill(self.unit, false, false, false);
@@ -168,7 +168,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         let (c, population) =
             self.scene.complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64)).unwrap_or_default();
         crate::units::cu_cargo::add_garrison(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,
             i64::from(delta),
             population,
@@ -182,7 +182,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
     fn wait_for_cost(&mut self) {
         let c = self.scene.owner().inspect(|world| complex_in(world, self.unit));
         crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,
             ACTION_WAIT_FOR_GARRISON_COST,
         );
@@ -201,7 +201,13 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
             .scene
             .complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64))
             .unwrap_or_default();
-        crate::units::cu_body::set_animation(&mut crate::units::cu_body::game::Game::default(), c, anim, frame, paused);
+        crate::units::cu_body::set_animation(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            c,
+            anim,
+            frame,
+            paused,
+        );
     }
     fn scale(&mut self, scale: f32) {
         self.scene.edit_complex(self.unit, |unit| unit.physical_model.scale = scale)

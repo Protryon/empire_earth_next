@@ -46,7 +46,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
     let _ = release_and_read(unit, |_, _| ());
 }
 
-pub(crate) fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+pub fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     let _ = release_and_read_in(owner, unit, |_, _| ());
 }
 

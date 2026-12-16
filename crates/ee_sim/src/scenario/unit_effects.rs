@@ -173,13 +173,25 @@ mod live {
 
     impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
         fn clear_goals(&mut self, id: u32, queue: u32) {
-            crate::units::cu_life::clear_goals(&mut Game::default(), self.scene.complex_unit(id), queue.into());
+            crate::units::cu_life::clear_goals(
+                &mut Game::for_owner(self.scene.owner()),
+                self.scene.complex_unit(id),
+                queue.into(),
+            );
         }
         fn clear_queue(&mut self, id: u32, queue: u32) {
-            cu_misc::clear_goal_queue(&mut Game::default(), self.scene.complex_unit(id), queue.into());
+            cu_misc::clear_goal_queue(
+                &mut Game::for_owner(self.scene.owner()),
+                self.scene.complex_unit(id),
+                queue.into(),
+            );
         }
         fn unit_action(&mut self, id: u32, action: i32) {
-            crate::units::cu_body::start_action(&mut Game::default(), self.scene.complex_unit(id), action.into());
+            crate::units::cu_body::start_action(
+                &mut Game::for_owner(self.scene.owner()),
+                self.scene.complex_unit(id),
+                action.into(),
+            );
             // Starting an action may change the unit or class. Re-resolve both before notification.
             let (unit, class) = self
                 .scene
@@ -196,7 +208,7 @@ mod live {
             self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsDeletable = value);
         }
         fn set_disabled(&mut self, id: u32, value: bool) {
-            cu_misc::set_disabled(&mut Game::default(), self.scene.complex_unit(id), value, 0);
+            cu_misc::set_disabled(&mut Game::for_owner(self.scene.owner()), self.scene.complex_unit(id), value, 0);
         }
         fn set_commandable(&mut self, id: u32, value: bool) {
             self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsCommandable = value);
@@ -241,7 +253,7 @@ mod live {
             let m = &state.mFace.m;
             let point = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
             crate::units::cu_more::place_on_ground(
-                &mut Game::default(),
+                &mut Game::for_owner(self.scene.owner()),
                 self.scene.complex_unit(id),
                 [point.x, point.y, point.z],
             );
@@ -300,7 +312,10 @@ mod live {
             });
         }
         fn patrol_town(&mut self, id: u32) {
-            let town = crate::units::cu_world::find_nearest_town(&mut Game::default(), self.scene.complex_unit(id));
+            let town = crate::units::cu_world::find_nearest_town(
+                &mut Game::for_owner(self.scene.owner()),
+                self.scene.complex_unit(id),
+            );
             if town == 0 {
                 return;
             }

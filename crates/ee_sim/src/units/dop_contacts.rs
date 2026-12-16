@@ -43,14 +43,22 @@ pub(crate) fn register_live_state(
         fixups.queue(game_hooks::WorldFixup::Then(Box::new(|world| {
             // Detach before clearing peers: releases may re-enter the world.
             let saved = std::mem::take(&mut world.dop_contacts_loaded);
-            Some(Box::new(move || {
+            Some(Box::new(move |owner| {
                 use crate::units::cu_body::game::Game;
                 restore_loaded_contacts(
                     saved,
-                    |id| crate::units::player_units::UnitQuery::WorldId(id).read(|_, h| h).unwrap_or_default(),
-                    |id| crate::units::player_units::UnitQuery::WorldComplex(id).read(|_, h| h).unwrap_or_default(),
-                    crate::units::cu_world::clear_loaded_contacts,
-                    |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
+                    |id| {
+                        owner
+                            .inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).resolve(w))
+                            .unwrap_or_default()
+                    },
+                    |id| {
+                        owner
+                            .inspect(|w| crate::units::player_units::UnitQuery::WorldComplex(id).resolve(w))
+                            .unwrap_or_default()
+                    },
+                    |unit, id| crate::units::cu_world::clear_loaded_contacts(owner, unit, id),
+                    |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::for_owner(owner), unit, peer),
                 );
                 None
             }))

@@ -539,9 +539,9 @@ use ee_sim::world::game_hooks::{LoadQueue, WorldFixup};
 pub(crate) fn after_load_ghosts(queue: &LoadQueue) {
     queue.queue(WorldFixup::Then(Box::new(|world| {
         let release = ee_sim::units::world_save::take_ghost_references(world);
-        Some(Box::new(move || {
+        Some(Box::new(move |owner| {
             for unit in release {
-                crate::gamecpp::unit_dereference(unit);
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit as u64);
             }
             Some(Box::new(ee_sim::units::world_save::clear_ghost_records))
         }))
@@ -553,7 +553,7 @@ pub(crate) fn after_load_ghosts(queue: &LoadQueue) {
 fn run_after_load(owner: &crate::sim_world::WorldCell, queue: &LoadQueue) {
     queue.run(|mut task| {
         while let Some(next) = owner.update(std::panic::Location::caller(), |world| task.apply(world)) {
-            let Some(edit) = next() else { break };
+            let Some(edit) = next(owner) else { break };
             task = WorldFixup::Apply(edit);
         }
     });

@@ -192,7 +192,11 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             let repairer = views::ScenarioUnit::PlayerBucket(id).complex_in(world).map_or(0, |(h, _)| h);
             (repairer, target)
         });
-        crate::units::cu_cargo::order_repair(&mut crate::units::cu_body::game::Game::default(), repairer, target);
+        crate::units::cu_cargo::order_repair(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            repairer,
+            target,
+        );
         self.unit_action(id, Action::kActionIdle as i32);
     }
     fn group_dropoff(&mut self, target: u32) {

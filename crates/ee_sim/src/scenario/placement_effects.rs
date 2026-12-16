@@ -189,7 +189,10 @@ mod live {
                 building,
                 || leave_airport(scene, id),
                 || {
-                    units::cu_misc::take_off_map(&mut units::cu_body::game::Game::default(), scene.complex_unit(id));
+                    units::cu_misc::take_off_map(
+                        &mut units::cu_body::game::Game::for_owner(scene.owner()),
+                        scene.complex_unit(id),
+                    );
                     scene.owner().update(|world| {
                         let Some((complex, cid)) = views::ScenarioUnit::PlayerBucket(id).complex_in(world) else {
                             return;
@@ -338,7 +341,7 @@ mod live {
                 Some((complex.handle(), action))
             })
             .unwrap_or((0, 5000));
-        units::cu_body::start_action(&mut units::cu_body::game::Game::default(), cx, action);
+        units::cu_body::start_action(&mut units::cu_body::game::Game::for_owner(scene.owner()), cx, action);
         let (cx, class) = scene
             .saved_unit(id as i32, |world, handle| {
                 let complex = crate::world::UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?;

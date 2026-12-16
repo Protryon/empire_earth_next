@@ -79,7 +79,10 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         self.scene.owner().inspect(|w| MediaTarget { effect, id }.read(w, player))
     }
     fn make_area_effects(&mut self, complex: u64) {
-        crate::units::cu_world::make_area_effects(&mut crate::units::cu_body::game::Game::default(), complex);
+        crate::units::cu_world::make_area_effects(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            complex,
+        );
     }
     fn sight(&mut self, unit: u64, on: bool) {
         if on {
@@ -96,7 +99,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
         });
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        crate::units::eu_body::game::set_hit_points(unit, i64::from(value));
+        crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), unit, i64::from(value));
     }
     fn set_button(&mut self, node: TechNodeId, button: u32) {
         to::set_button(self.scene.owner(), node, button);
@@ -145,7 +148,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
     }
     fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize) {
         crate::units::cu_life::swap_graphic(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             unit,
             old,
             model.get() as u64,

@@ -175,7 +175,7 @@ impl Context<'_> {
     }
     fn release_link(&mut self, link: RetainedLink) {
         if let Some(handle) = self.query(link) {
-            crate::units::cu_fwd_view::unit_dereference(handle);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.owner, handle);
             self.edit(match link {
                 RetainedLink::LastAttacker => UnitEdit::ClearLastAttacker,
                 RetainedLink::Owner => UnitEdit::ClearOwner,
@@ -333,7 +333,7 @@ impl Loader for Context<'_> {
     }
     fn start_action(&mut self, action: u32) {
         if let Some(value) = self.query(ResumeAction(action)) {
-            crate::units::cu_body::start_action(&mut Game::default(), self.unit, value);
+            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value);
         }
     }
     fn release_attacker(&mut self) {
@@ -343,7 +343,7 @@ impl Loader for Context<'_> {
         self.release_link(RetainedLink::Owner);
     }
     fn allocate_turrets(&mut self, count: u32) {
-        crate::units::cu_more::resize_turret_angles(&mut Game::default(), self.unit, count);
+        crate::units::cu_more::resize_turret_angles(&mut Game::for_owner(self.owner), self.unit, count);
     }
     fn path(&mut self) -> i32 {
         let mut f = CppFile(self.file.as_ptr());

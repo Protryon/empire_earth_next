@@ -96,6 +96,19 @@ pub trait GameWorld: Sync {
     fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World));
 }
 
+#[cfg(test)]
+pub(crate) struct TestOwner(pub(crate) std::sync::Mutex<crate::World>);
+
+#[cfg(test)]
+impl GameWorld for TestOwner {
+    fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        f(&self.0.try_lock().expect("non-reentrant World read"));
+    }
+    fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        f(&mut self.0.try_lock().expect("non-reentrant World write"));
+    }
+}
+
 // Keep the caller's location and unwind checks when a session owner is
 // passed explicitly. Neither operation consults the registered game.
 impl dyn GameWorld + '_ {
@@ -137,7 +150,8 @@ pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
 /// Work that must run without the World borrow, before the next queued
 /// restore. A caller can return a final edit after this work re-enters gameplay.
-pub type AfterWorld = Box<dyn FnOnce() -> Option<AfterLoadWorldFn> + Send>;
+/// Supply the owner at execution so queued work never needs to retain it.
+pub type AfterWorld = Box<dyn FnOnce(&dyn GameWorld) -> Option<AfterLoadWorldFn> + Send>;
 pub type WorldStep = Box<dyn FnOnce(&mut crate::World) -> Option<AfterWorld> + Send>;
 
 /// A single first-tick queue entry. Pure edits need no continuation.

@@ -237,7 +237,7 @@ fn live_apply(
     unit: u64,
     current: u64,
     s: EeUnitsLiveState,
-    model_parts: impl FnOnce() -> usize + Send + 'static,
+    model_parts: impl FnOnce(&dyn crate::world::game_hooks::GameWorld) -> usize + Send + 'static,
 ) -> Option<crate::world::game_hooks::AfterWorld> {
     if unit != current {
         return None;
@@ -277,8 +277,8 @@ fn live_apply(
     // Looking up a foundation's player-specific graphic can re-enter simulation.
     // Resolve the original generation again afterwards, even if the address was reused.
     let angles = s.turret_angles;
-    Some(Box::new(move || {
-        let parts = model_parts().min(angles.len());
+    Some(Box::new(move |owner| {
+        let parts = model_parts(owner).min(angles.len());
         if parts == 0 {
             return None;
         }
@@ -296,7 +296,10 @@ fn live_apply(
 pub(super) fn restore_state(unit: u64, saved_id: u32, state: EeUnitsLiveState) -> crate::world::game_hooks::WorldFixup {
     crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
         let current = crate::units::uu_cases::world_unit_in(world, saved_id);
-        live_apply(world, unit, current, state, move || crate::units::dop_repair::game::model_parts(unit) as usize)
+        live_apply(world, unit, current, state, move |owner| {
+            let model = owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit)));
+            model.assets.graphics.turret_count(model.handle) as usize
+        })
     }))
 }
 
