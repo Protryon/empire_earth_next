@@ -171,16 +171,30 @@ pub fn filter_loadable_list(
 /// `FindBoardingLocation` (note 32).
 pub fn ee_units_ucn_boarding_location(
     owner: &dyn GameWorld,
-    class: u64,
     unit: u64,
     transport: u64,
     at: &[f32; 3],
     out: &mut [f32; 3],
 ) -> bool {
-    let mut n = begin(owner, CaptureTag::FindBoardingLocation, |n, w| {
-        n.c(w, class).u(w, unit).u(w, transport).p(*at);
+    let (mut n, boarding) = prepare(owner, CaptureTag::FindBoardingLocation, |n, w| {
+        let class = super::rec::unit_class_handle_in(w, transport);
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, transport).p(*at);
+        }
+        let flags = super::uck_dispatch::class_kinds(w, class);
+        (flags & super::kinds::EE_CLASS_KIND_TRANSPORT != 0)
+            .then(|| super::ucx_transports::Boarding::read(w, unit, transport))
     });
-    let r = crate::units::uck_kinds::game::boarding_location_at(owner, [class, unit, transport], *at, out);
+    let r = boarding.is_some_and(|plan| {
+        super::ucx_transports::boarding_location(
+            &mut super::uc_body::game::Game::for_owner(owner),
+            plan,
+            unit,
+            transport,
+            *at,
+            out,
+        )
+    });
     n.i(i64::from(r));
     n.p(*out);
     n.commit();
@@ -272,10 +286,16 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
 
 /// `HasRoom` (note 10).
 pub fn ee_units_ucn_has_room(owner: &dyn GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::HasRoom, |n, w| {
-        n.c(w, class).u(w, unit).u(w, cargo);
+    let (mut n, room) = prepare(owner, CaptureTag::HasRoom, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, cargo);
+        }
+        k::Room::read(w, UnitQueries { class, unit }, cargo)
     });
-    let r = k::game::has_room(owner, class, unit, cargo);
+    let r = room.fits(
+        |player| crate::cp::player_world::total_population(owner, player, false, false) as i32,
+        || super::player_econ::unit_population_limit(owner, unit),
+    );
     n.i(i64::from(r));
     n.commit();
     r

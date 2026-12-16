@@ -1524,8 +1524,7 @@ impl LoadHost for OpHost<'_> {
     fn boarding_location(&mut self, unit: u64, container: u64, location: [f32; 3], out: &mut [f32; 3]) {
         #[cfg(not(test))]
         {
-            let class = super::cu_fwd_view::class_for(self.owner, container);
-            super::ucn_noted::ee_units_ucn_boarding_location(self.owner, class, unit, container, &location, out);
+            super::ucn_noted::ee_units_ucn_boarding_location(self.owner, unit, container, &location, out);
         }
         #[cfg(test)]
         let _ = (unit, container, location, out);
