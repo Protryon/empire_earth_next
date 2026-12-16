@@ -368,13 +368,10 @@ impl RecordUpdate for InsertGoal {
 
 impl InsertGoal {
     fn run_for_owner(self, world_owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) -> bool {
-        let out = match world_owner {
-            Some(owner) => owner.update(|world| self.apply(world, unit)),
-            None => self.commit(unit),
-        };
+        let (world_owner, out) = self.commit_bound(world_owner, unit);
         let Some((owner, call)) = out else { return false };
         if let Some(call) = call {
-            call.invoke_for_owner(world_owner, (owner, 0));
+            call.invoke_in(world_owner, (owner, 0));
         }
         true
     }
@@ -479,10 +476,7 @@ impl RecordUpdate for &mut ClearPass {
 
 impl ClearPass {
     fn run_for_owner(&mut self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, unit: u64) {
-        while let Some(delete) = match owner {
-            Some(owner) => owner.update(|world| RecordUpdate::apply(&mut *self, world, unit)),
-            None => RecordUpdate::commit(&mut *self, unit),
-        } {
+        while let (owner, Some(delete)) = RecordUpdate::commit_bound(&mut *self, owner, unit) {
             delete.finish_for_owner(owner);
         }
     }
@@ -515,7 +509,7 @@ fn pop_delete_unit_queue(
     front: bool,
     w: &mut dyn GoalWorld,
     then: QueueCheck,
-) -> Option<Front> {
+) -> Option<(&dyn crate::world::game_hooks::GameWorld, Front)> {
     let end = with_queue_for(w.world_owner(), unit, index, |q| {
         if front {
             q.goals.first().copied().map(QueueEnd::Front)
@@ -536,12 +530,13 @@ fn delete_queued_goal(
     end: QueueEnd,
     w: &mut dyn GoalWorld,
     then: QueueCheck,
-) -> Option<Front> {
+) -> Option<(&dyn crate::world::game_hooks::GameWorld, Front)> {
     let (QueueEnd::Front(goal) | QueueEnd::Back(goal)) = end;
     if goal != 0 {
         w.delete(goal);
     }
-    QueueVisit { index, remove: Some(end), check: then }.commit_for(w.world_owner(), unit).flatten()
+    let (owner, next) = QueueVisit { index, remove: Some(end), check: then }.commit_bound(w.world_owner(), unit);
+    Some((owner, next.flatten()?))
 }
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
@@ -1022,7 +1017,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
     if let Some(mut front) = front {
         loop {
             let then = if front.automatic { QueueCheck::Replace { first: false } } else { QueueCheck::Done };
-            let Some(next) = delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w, then) else {
+            let Some((_, next)) = delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w, then) else {
                 break;
             };
             front = next;
@@ -1035,10 +1030,15 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
 /// `DropUnsuitedGoals(inIndex)` (0x1fbf66): the queue's front goals that no longer suit the unit deleted, then the
 /// current goal and (when any went) the active one refreshed.
 pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(mut next) = prepare_front_for(w.world_owner(), unit, index, QueueCheck::CheckSuitability) else { return };
+    let (owner, Some(first)) =
+        (QueueVisit { index, remove: None, check: QueueCheck::CheckSuitability }).commit_bound(w.world_owner(), unit)
+    else {
+        return;
+    };
+    let mut next = first.map(|front| (owner, front));
     let mut popped = false;
-    while let Some(front) = next {
-        if front.suits.invoke_for_owner(w.world_owner(), (unit, 0)) != 0 {
+    while let Some((owner, front)) = next {
+        if front.suits.invoke_in(owner, (unit, 0)) != 0 {
             break;
         }
         // Suits can re-enter the owner. Delete the actual head after it returns.
@@ -1119,14 +1119,14 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
     if let Some(Front { goal: mut front, automatic: true, .. }) =
         prepare_front_for(w.world_owner(), unit, 0, QueueCheck::Finished).flatten()
     {
-        while let Some(next) =
+        while let Some((owner, next)) =
             delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
         {
             let auto = next.automatic;
             front = next.goal;
             if start_all || !auto {
-                if next.suits.invoke_for_owner(w.world_owner(), (unit, 0)) != 0 {
-                    goal_obj::invoke_for_owner(w.world_owner(), front, GoalAction::Start, (unit, 0));
+                if next.suits.invoke_in(owner, (unit, 0)) != 0 {
+                    goal_obj::invoke_in(owner, front, GoalAction::Start, (unit, 0));
                 }
                 if auto {
                     // Suits and Start may replace the queue.
@@ -1537,8 +1537,8 @@ mod tests {
             u.complex.mGoalState = Some(first);
             handle
         });
-        let next =
-            pop_delete_unit_queue(unit, 0, true, &mut ClearOnDelete(unit), QueueCheck::Relink(LinkUpdate::Current));
+        let mut clear = ClearOnDelete(unit);
+        let next = pop_delete_unit_queue(unit, 0, true, &mut clear, QueueCheck::Relink(LinkUpdate::Current));
         assert!(next.is_none());
         let removed = crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap().unit;
         assert!(removed.owned_goal_queue(0).unwrap().goals.is_empty());

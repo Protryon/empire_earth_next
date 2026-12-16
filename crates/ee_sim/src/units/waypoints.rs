@@ -749,16 +749,16 @@ mod game {
 
     /// Resolving the location can replace the path and the current goal.
     /// If no snap is needed, the first read can prepare PathTaken itself.
-    pub fn snap_and_take(unit: u64, taken: bool) {
-        let after = match (StartSnap { taken }).live(unit) {
+    pub fn snap_and_take(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, taken: bool) {
+        let after = match (StartSnap { taken }).live_in(owner, unit) {
             Snap::Ready(call) => call,
             Snap::Location(call) => {
-                let at = call.location();
-                UnitStep::live(unit, |step| step.finish_snap(at, taken))
+                let at = call.location_for_owner(owner);
+                UnitStep::for_owner(owner, unit, |step| step.finish_snap(at, taken))
             }
         };
         if let Some(call) = after {
-            call.invoke((unit, 0));
+            call.invoke_in(owner, (unit, 0));
         }
     }
 

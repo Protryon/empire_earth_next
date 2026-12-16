@@ -531,7 +531,7 @@ impl PathUnits for PathServices<'_> {
     fn snap_path(&mut self, unit: u64, taken: bool) {
         #[cfg(not(test))]
         {
-            crate::units::waypoints::snap_and_take(unit, taken);
+            crate::units::waypoints::snap_and_take(self.owner, unit, taken);
         }
         #[cfg(test)]
         {

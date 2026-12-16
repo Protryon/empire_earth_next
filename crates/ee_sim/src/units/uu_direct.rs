@@ -32,19 +32,13 @@ pub fn with_game<R>(f: impl FnOnce(&mut dyn crate::units::uu::UuHost) -> R) -> R
 }
 
 /// `EECanStandOn`.
-pub fn can_stand_on(owner: Option<&dyn GameWorld>, x: i32, y: i32, unit: u64) -> bool {
-    game!(match owner {
-        Some(owner) => ffi::can_stand_on_in(owner, [x, y], unit),
-        None => ffi::ee_units_uu_can_stand_on(x, y, unit) != 0,
-    })
+pub fn can_stand_on(owner: &dyn GameWorld, x: i32, y: i32, unit: u64) -> bool {
+    game!(ffi::can_stand_on_in(owner, [x, y], unit))
 }
 
 /// `EEIsLineBlocked` with its outputs dropped.
-pub fn line_blocked(owner: Option<&dyn GameWorld>, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    game!(match owner {
-        Some(owner) => ffi::line_blocked_in(owner, [x1, y1], [x2, y2]).0,
-        None => ffi::line_blocked(x1, y1, x2, y2).0,
-    })
+pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
+    game!(ffi::line_blocked_in(owner, [x1, y1], [x2, y2]).0)
 }
 
 /// `EEGetAttackPart`.
@@ -60,18 +54,12 @@ pub fn deposit_load(owner: Option<&dyn GameWorld>, unit: u64, container: u64) {
     })
 }
 
-pub fn find_resource_spot(owner: Option<&dyn GameWorld>, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    game!(match owner {
-        Some(owner) => ffi::find_resource_spot_in(owner, unit, target, io),
-        None => ffi::find_resource_spot(unit, target, io),
-    })
+pub fn find_resource_spot(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    game!(ffi::find_resource_spot_in(owner, unit, target, io))
 }
 
-pub fn find_next_free_tile(owner: Option<&dyn GameWorld>, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
-    game!(match owner {
-        Some(owner) => ffi::find_next_free_tile_in(owner, unit, target, io),
-        None => ffi::find_next_free_tile(unit, target, io),
-    })
+pub fn find_next_free_tile(owner: &dyn GameWorld, unit: u64, target: u64, io: &mut [f32; 3]) -> bool {
+    game!(ffi::find_next_free_tile_in(owner, unit, target, io))
 }
 
 /// `EEIsWithinReachOf`.
@@ -85,57 +73,33 @@ pub fn within_reach(unit: u64, target: u64) -> bool {
 }
 
 /// `EEGetPathLengthTo(unit, tile, limit, walls)` (the tile's update dropped).
-pub fn path_length_to(owner: Option<&dyn GameWorld>, unit: u64, tile: Tile, limit: u32, walls: bool) -> f32 {
+pub fn path_length_to(owner: &dyn GameWorld, unit: u64, tile: Tile, limit: u32, walls: bool) -> f32 {
     game!({
         let mut t = tile;
-        match owner {
-            Some(owner) => ffi::path_length_to_in(owner, unit, &mut t, limit, walls),
-            None => ffi::path_length_to(unit, &mut t, limit, walls),
-        }
+        ffi::path_length_to_in(owner, unit, &mut t, limit, walls)
     })
 }
 
 /// `EEGetTileUnitStanding`.
-pub fn tile_unit_standing(
-    owner: Option<&dyn GameWorld>,
-    unit: u64,
-    player: u64,
-    unit_type: i32,
-    ignore_owner: bool,
-) -> i32 {
-    game!(match owner {
-        Some(owner) => ffi::tile_unit_standing_in(owner, (unit, player), unit_type, ignore_owner),
-        None => ffi::ee_units_uu_tile_unit_standing(unit, player, unit_type, u8::from(ignore_owner)),
-    })
+pub fn tile_unit_standing(owner: &dyn GameWorld, unit: u64, player: u64, unit_type: i32, ignore_owner: bool) -> i32 {
+    game!(ffi::tile_unit_standing_in(owner, (unit, player), unit_type, ignore_owner))
 }
 
 /// `EEGetBlockingUnits` (`standing` 2) and `EEGetMovableTileUnits` (1) on tile `tile` (0 off the map).
-pub fn tile_units_standing(
-    owner: Option<&dyn GameWorld>,
-    player: u64,
-    unit_type: i32,
-    tile: u64,
-    standing: i32,
-) -> Vec<u64> {
-    game!(match owner {
-        Some(owner) => ffi::tile_units_standing_in(owner, (player, tile), (unit_type, standing), false).1,
-        None => ffi::tile_units_standing(player, unit_type, tile, false, standing).1,
-    })
+pub fn tile_units_standing(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: u64, standing: i32) -> Vec<u64> {
+    game!(ffi::tile_units_standing_in(owner, (player, tile), (unit_type, standing), false).1)
 }
 
 /// `EEGetTilesAroundUnit`.
 pub fn tiles_around(
-    owner: Option<&dyn GameWorld>,
+    owner: &dyn GameWorld,
     unit: u64,
     target: u64,
     range: i32,
     corners: i32,
     virtual_call: bool,
 ) -> Vec<Tile> {
-    game!(match owner {
-        Some(owner) => ffi::tiles_around_in(owner, (unit, target), (range, corners), virtual_call),
-        None => ffi::tiles_around(unit, target, range, corners, virtual_call),
-    })
+    game!(ffi::tiles_around_in(owner, (unit, target), (range, corners), virtual_call))
 }
 
 /// `EEPickTileNear`.
@@ -166,25 +130,19 @@ pub fn footprint_tiles(owner: Option<&dyn GameWorld>, unit: u64) -> Vec<Tile> {
 }
 
 /// `EEGetUnitsOn` (into an empty list).
-pub fn units_on(owner: Option<&dyn GameWorld>, tiles: &[Tile]) -> Vec<u64> {
+pub fn units_on(owner: &dyn GameWorld, tiles: &[Tile]) -> Vec<u64> {
     game!({
         let mut units = Vec::new();
-        match owner {
-            Some(owner) => ffi::units_on_in(owner, tiles, &mut units),
-            None => ffi::units_on(tiles, &mut units),
-        };
+        ffi::units_on_in(owner, tiles, &mut units);
         units
     })
 }
 
 /// `EEGetPlayerUnitsOfType` (into an empty list).
-pub fn player_units_of_type(owner: Option<&dyn GameWorld>, unit_type: i32, index: i32) -> Vec<u64> {
+pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32) -> Vec<u64> {
     game!({
         let mut units = Vec::new();
-        match owner {
-            Some(owner) => ffi::player_units_of_type_in(owner, unit_type, index, &mut units),
-            None => ffi::player_units_of_type(unit_type, index, &mut units),
-        };
+        ffi::player_units_of_type_in(owner, unit_type, index, &mut units);
         units
     })
 }
@@ -205,19 +163,13 @@ pub fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
 }
 
 /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.
-pub fn farm_drop_sites(owner: Option<&dyn GameWorld>, farm: u64) -> (bool, Vec<u64>) {
-    game!(match owner {
-        Some(owner) => ffi::farm_drop_sites_in(owner, farm),
-        None => ffi::farm_drop_sites(farm),
-    })
+pub fn farm_drop_sites(owner: &dyn GameWorld, farm: u64) -> (bool, Vec<u64>) {
+    game!(ffi::farm_drop_sites_in(owner, farm))
 }
 
 /// `EEFindFreeFarm(unit, free_only, ring)`: the farm's complex unit (0: none), the ring reached in `ring`.
-pub fn find_free_farm(owner: Option<&dyn GameWorld>, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    game!(match owner {
-        Some(owner) => ffi::find_free_farm_in(owner, unit, free_only, ring),
-        None => ffi::find_free_farm(unit, free_only, ring),
-    })
+pub fn find_free_farm(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+    game!(ffi::find_free_farm_in(owner, unit, free_only, ring))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`
@@ -231,52 +183,38 @@ pub fn ai_random_shuffle<T>(items: &mut [T], mut random: impl FnMut(i32, i32) ->
 }
 
 /// `EEGetResourceSpots(resource, tiles)` (into an empty list).
-pub fn resource_spots(owner: Option<&dyn GameWorld>, resource: u64) -> Vec<Tile> {
+pub fn resource_spots(owner: &dyn GameWorld, resource: u64) -> Vec<Tile> {
     game!({
         let mut tiles = Vec::new();
-        match owner {
-            Some(owner) => ffi::resource_spots_in(owner, resource, &mut tiles),
-            None => ffi::resource_spots(resource, &mut tiles),
-        };
+        ffi::resource_spots_in(owner, resource, &mut tiles);
         tiles
     })
 }
 
 /// Test one square at the proposed resource tile and discard the adjusted position.
-pub fn place_on_tile(owner: Option<&dyn GameWorld>, unit: u64, class: u64, [x, y]: Tile) -> bool {
+pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile) -> bool {
     game!({
         let mut at = [0.; 3];
-        match owner {
-            Some(owner) => ffi::find_place_on_tile_in(owner, (unit, class), [x, y], 1, [x, y], 1, &mut at),
-            None => ffi::find_place_on_tile(unit, class, x, y, 1, x, y, 1, &mut at),
-        }
+        ffi::find_place_on_tile_in(owner, (unit, class), [x, y], 1, [x, y], 1, &mut at)
     })
 }
 
 /// `EEGetUnitsInRadius`.
-pub fn units_in_radius(owner: Option<&dyn GameWorld>, x: f32, y: f32, radius: f32) -> Vec<u64> {
-    game!(match owner {
-        Some(owner) => ffi::units_in_radius_in(owner, [x, y], radius),
-        None => ffi::units_in_radius(x, y, radius),
-    })
+pub fn units_in_radius(owner: &dyn GameWorld, x: f32, y: f32, radius: f32) -> Vec<u64> {
+    game!(ffi::units_in_radius_in(owner, [x, y], radius))
 }
 
 /// The world map's tile (x, y) (`GetTile`, 0 off the map).
-pub fn map_tile(owner: Option<&dyn GameWorld>, x: i32, y: i32) -> u64 {
-    if let Some(owner) = owner {
-        return owner.inspect(|w| {
-            crate::units::rec::MapSource::Published
-                .select(w)
-                .and_then(|m| m.tile(x.into(), y.into()))
-                .map_or(0, |tile| tile.as_handle())
-        });
-    }
-    game!(crate::units::rec::MapSource::Published
-        .read(|_, map| map.tile(x.into(), y.into()).map_or(0, |tile| tile.as_handle()))
-        .unwrap_or(0))
+pub fn map_tile(owner: &dyn GameWorld, x: i32, y: i32) -> u64 {
+    owner.inspect(|w| {
+        crate::units::rec::MapSource::Published
+            .select(w)
+            .and_then(|m| m.tile(x.into(), y.into()))
+            .map_or(0, |tile| tile.as_handle())
+    })
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.
-pub fn clear_site(owner: Option<&dyn GameWorld>, unit: u64) {
+pub fn clear_site(owner: &dyn GameWorld, unit: u64) {
     game!(ffi::clear_site(owner, unit))
 }

@@ -214,7 +214,7 @@ fn new_load_for_owner(
     container: u64,
     handles: &mut Vec<u64>,
 ) -> u64 {
-    let (service, goal) = LoadOrder { kind, arg, handles }.commit_for(owner);
+    let (owner, (service, goal)) = LoadOrder { kind, arg, handles }.commit_bound(owner);
     let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
     initialize_for_owner(owner, service, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
     goal

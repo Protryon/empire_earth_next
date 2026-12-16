@@ -203,26 +203,18 @@ pub(super) struct GoalOrder {
 }
 
 impl GoalOrder {
-    #[cfg(not(test))]
-    #[inline]
-    fn read(goal: u64) -> Self {
-        use crate::world::game_hooks::GameWorld;
-        let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
-        owner.inspect(|world| Self::read_in(world.goals(), goal))
+    /// Bind the legacy arena only at the first lookup. Retain that owner
+    /// across callbacks after releasing the borrow of the goal.
+    fn read_bound(
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        goal: u64,
+    ) -> (&dyn crate::world::game_hooks::GameWorld, Self) {
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        (owner, owner.inspect(|world| Self::read_in(world.goals(), goal)))
     }
 
-    #[cfg(test)]
-    #[inline]
-    fn read(goal: u64) -> Self {
-        crate::world::game_hooks::with_world(|world| Self::read_in(world.goals(), goal))
-    }
-
-    #[inline]
     pub(super) fn read_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Self {
-        match owner {
-            Some(owner) => owner.inspect(|world| Self::read_in(world.goals(), goal)),
-            None => Self::read(goal),
-        }
+        Self::read_bound(owner, goal).1
     }
 
     fn from_record(record: &crate::world::Goal) -> Self {
@@ -259,7 +251,7 @@ impl GoalOrder {
 #[inline]
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
     crate::ids::GoalId::from_raw(goal)?;
-    GoalOrder::read(goal).base
+    GoalOrder::read_for(None, goal).base
 }
 
 /// `kActionIdle`
@@ -333,26 +325,24 @@ pub(super) trait GoalMutation: Sized {
         (service, self.prepare_in(world, service.is_some()))
     }
 
-    #[cfg(not(test))]
     fn commit(self) -> (Option<GoalServiceFn>, Self::Pending) {
-        use crate::world::game_hooks::GameWorld;
-        let owner: &dyn GameWorld = &crate::astar::world_view::RegisteredWorld;
-        owner.update(|world| self.bind_in(world))
-    }
-
-    #[cfg(test)]
-    fn commit(self) -> (Option<GoalServiceFn>, Self::Pending) {
-        crate::world::game_hooks::with_world_mut(|world| self.bind_in(world))
+        self.commit_for(None)
     }
 
     fn commit_for(
         self,
         owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     ) -> (Option<GoalServiceFn>, Self::Pending) {
-        match owner {
-            Some(owner) => owner.update(|world| self.bind_in(world)),
-            None => self.commit(),
-        }
+        self.commit_bound(owner).1
+    }
+
+    /// The callback must return to the arena that performed the mutation.
+    fn commit_bound(
+        self,
+        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    ) -> (&dyn crate::world::game_hooks::GameWorld, (Option<GoalServiceFn>, Self::Pending)) {
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        (owner, owner.update(|world| self.bind_in(world)))
     }
 }
 
@@ -442,14 +432,14 @@ pub(super) fn construct_goal_for_owner(
     io: &mut EeUnitsGoalIo,
 ) -> u64 {
     let (kind, arg) = spec;
-    let (service, goal) = (GoalSeed::Bare(kind), arg).commit_for(owner);
+    let (owner, (service, goal)) = (GoalSeed::Bare(kind), arg).commit_bound(owner);
     let goal = goal.expect("a resolved goal needs no targets");
     initialize_for_owner(owner, service, goal, kind, action, targets, io);
     goal
 }
 
 pub(super) fn initialize_for_owner(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     service: Option<GoalServiceFn>,
     goal: u64,
     kind: u8,
@@ -644,28 +634,15 @@ impl GoalCall {
         Self { service, goal, action, dispatch: resolve_dispatch(record, action) }
     }
 
-    #[cfg(not(test))]
-    pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
-        self.invoke_for_owner(None, targets)
-    }
-
-    pub(super) fn invoke_for_owner(
-        self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        targets: (u64, u64),
-    ) -> i64 {
+    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
         let Some(op) = self.service else { return 0 };
         let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
         self.run_in(owner, targets, &mut EeUnitsGoalIo::default(), &host)
     }
 
-    pub(crate) fn invoke_in(self, owner: &dyn crate::world::game_hooks::GameWorld, targets: (u64, u64)) -> i64 {
-        self.invoke_for_owner(Some(owner), targets)
-    }
-
     fn run_in(
         self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         targets: (u64, u64),
         io: &mut EeUnitsGoalIo,
         host: &EeUnitsGoalHost,
@@ -681,13 +658,8 @@ impl GoalCall {
             Dispatch::Patrol(read, p) => read.run(p, targets, io, &mut scoped),
             Dispatch::Calamity(read, c) => read.run(c, targets, io, &mut scoped),
             Dispatch::Manifest(read, load) => read.run(&load, targets, io, &mut scoped),
-            Dispatch::Unload(u) => u.run_in(owner, self.action, self.goal, targets, io, &mut scoped),
-            Dispatch::Explore(read) => match owner {
-                Some(owner) => {
-                    read.run(targets, io, &mut ScopedExploreHost { host: OpHost::with_owner(host, Some(owner)), owner })
-                }
-                None => read.run(targets, io, &mut scoped),
-            },
+            Dispatch::Unload(u) => u.run_in(Some(owner), self.action, self.goal, targets, io, &mut scoped),
+            Dispatch::Explore(read) => read.run(targets, io, &mut ScopedExploreHost { host: scoped, owner }),
             Dispatch::Gather(read, g) => read.run(g, targets, io, &mut scoped),
             Dispatch::Location(read, l) => read.run(l, targets, io, &mut scoped),
         }
@@ -705,23 +677,34 @@ fn prepare_call_for_owner(
     owner: Option<&dyn crate::world::game_hooks::GameWorld>,
     goal: u64,
     action: GoalAction,
-) -> (u8, u32, GoalCall) {
-    prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, action)
+) -> (&dyn crate::world::game_hooks::GameWorld, (u8, u32, GoalCall)) {
+    let (owner, order) = GoalOrder::read_bound(owner, goal);
+    (owner, prepare_call_from_order(order, goal, action))
+}
+
+/// Use the caller's diagnostic service with the arena that supplied the kind.
+pub fn dump_goal(goal: u64, host: &EeUnitsGoalHost) {
+    let (owner, order) = GoalOrder::read_bound(None, goal);
+    let kind = order.base.map_or(0, |base| base.kind);
+    crate::units::rust_goal::run_goal_in(
+        owner,
+        (GoalAction::Dump, kind),
+        goal,
+        (0, 0),
+        &mut EeUnitsGoalIo::default(),
+        host,
+    );
 }
 
 #[cfg(not(test))]
 pub fn capture_location_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (u8, u32, [f32; 3]) {
-    let (kind, id, call) = prepare_call_for_owner(Some(owner), goal, GoalAction::Location);
-    (kind, id, call.location_for_owner(Some(owner)))
+    let (owner, (kind, id, call)) = prepare_call_for_owner(Some(owner), goal, GoalAction::Location);
+    (kind, id, call.location_for_owner(owner))
 }
 
 #[cfg(not(test))]
 impl GoalCall {
-    pub(super) fn location(self) -> [f32; 3] {
-        self.location_for_owner(None)
-    }
-
-    pub(super) fn location_for_owner(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>) -> [f32; 3] {
+    pub(super) fn location_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld) -> [f32; 3] {
         self.point_for_owner(owner, [0.; 3])
     }
 }
@@ -729,15 +712,7 @@ impl GoalCall {
 impl GoalCall {
     /// The dump seeds the output with the preceding point. Some actions
     /// only replace a subset of the three coordinates.
-    pub(super) fn point(self, seed: [f32; 3]) -> [f32; 3] {
-        self.point_for_owner(None, seed)
-    }
-
-    pub(super) fn point_for_owner(
-        self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        seed: [f32; 3],
-    ) -> [f32; 3] {
+    pub(super) fn point_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, seed: [f32; 3]) -> [f32; 3] {
         debug_assert!(matches!(self.action, GoalAction::Location | GoalAction::CalamityTargetLocation));
         let mut io = EeUnitsGoalIo::default();
         io.f[..3].copy_from_slice(&seed);
@@ -757,7 +732,7 @@ fn dispatch_goal(
     io: &mut EeUnitsGoalIo,
     context: EeUnitsGoalContext,
 ) -> i64 {
-    let (_, _, call) = prepare_call_for_owner(owner, goal, action);
+    let (owner, (_, _, call)) = prepare_call_for_owner(owner, goal, action);
     let Some(op) = call.service else { return 0 };
     let host = EeUnitsGoalHost { context, op };
     call.run_in(owner, targets, io, &host)
@@ -880,7 +855,7 @@ pub(crate) fn delete_goal_for_owner(owner: Option<&dyn crate::world::game_hooks:
     if goal == 0 {
         return;
     }
-    let (service, effect) = (goal, GoalUpdate::Delete).commit_for(owner);
+    let (owner, (service, effect)) = (goal, GoalUpdate::Delete).commit_bound(owner);
     if let Some(op) = service {
         PendingDelete { goal, op, effect }.finish_for_owner(owner);
     }
@@ -903,7 +878,7 @@ impl PendingDelete {
         }
     }
 
-    pub(super) fn finish_for_owner(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
+    pub(super) fn finish_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld) {
         use crate::units::rust_goal::{run_goal_in, OpHost};
         use crate::world::GoalKind;
         let Self { goal, op, effect } = self;
@@ -927,10 +902,7 @@ impl PendingDelete {
             }
             _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
         }
-        match owner {
-            Some(owner) => owner.update(|w| dealloc_in(w, goal)),
-            None => dealloc(goal),
-        }
+        owner.update(|w| dealloc_in(w, goal));
     }
 }
 
@@ -1008,12 +980,12 @@ fn clone_order_for_owner(
     goal: u64,
     dispatch_missing: bool,
 ) -> u64 {
-    let (service, prepared) = CloneOrder { goal, dispatch_missing }.commit_for(owner);
+    let (owner, (service, prepared)) = CloneOrder { goal, dispatch_missing }.commit_bound(owner);
     match prepared {
         Some(PreparedClone::Copied(copy)) => copy,
-        Some(PreparedClone::Dispatch(dispatch, arg)) => GoalCall { service, goal, action: GoalAction::Clone, dispatch }
-            .invoke_for_owner(owner, (0, u64::from(arg)))
-            as u64,
+        Some(PreparedClone::Dispatch(dispatch, arg)) => {
+            GoalCall { service, goal, action: GoalAction::Clone, dispatch }.invoke_in(owner, (0, u64::from(arg))) as u64
+        }
         None => 0,
     }
 }
@@ -1407,7 +1379,8 @@ mod tests {
         let inner = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: inner_op };
         let mut io = EeUnitsGoalIo::default();
         use super::super::rust_goal::{GoalBase, GoalUpdate, OpHost};
-        let host = OpHost(&inner);
+        let (owner, _) = GoalOrder::read_bound(None, goal);
+        let host = OpHost::with_owner(&inner, owner);
         assert!(goal_b1c(goal));
         let fields =
             GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6, path_attempts: 4 };

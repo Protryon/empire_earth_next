@@ -145,7 +145,17 @@ impl UnitQueries {
 
     #[cfg(not(test))]
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
-        self.inspect_target_for(&crate::astar::world_view::RegisteredWorld, read)
+        self.inspect_bound(None, read).1
+    }
+
+    #[cfg(not(test))]
+    fn inspect_bound<'a, R>(
+        &self,
+        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        read: impl FnOnce(Target<'_>) -> R,
+    ) -> (&'a dyn crate::world::game_hooks::GameWorld, R) {
+        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
+        (owner, self.inspect_target_for(owner, read))
     }
 
     #[cfg(test)]
@@ -227,14 +237,16 @@ impl ActionQueries<'_> {
         self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime)).unwrap_or_default()
     }
     pub(crate) fn path_attempts_exceeded(&self) -> bool {
-        let Some((attempts, call)) = self.inspect(|w, u, _, _| {
-            let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
-            let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
-            Some((goal.record.map_or(0, |g| g.path_attempts), call))
+        let (owner, Some((attempts, call))) = self.queries().inspect_bound(self.owner, |target| {
+            target.inspect_class(|w, u, _, _| {
+                let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
+                let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
+                Some((goal.record.map_or(0, |g| g.path_attempts), call))
+            })
         }) else {
             return false;
         };
-        attempts as u32 > call.invoke((0, 0)) as i32 as u32
+        attempts as u32 > call.invoke_in(owner, (0, 0)) as i32 as u32
     }
     pub(crate) fn class_resource_amount(&self) -> i32 {
         self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount)).unwrap_or_default()
@@ -408,7 +420,8 @@ mod tests {
         assert_eq!(stale.gather_resource(), 0);
         assert!(stale.movement().is_none());
         // A missing service leaves the dump's seeded point untouched.
-        assert_eq!(prepared.point([9.; 3]), [9.; 3]);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(prepared.point_for_owner(&owner, [9.; 3]), [9.; 3]);
     }
 
     #[test]
