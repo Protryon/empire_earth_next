@@ -1,8 +1,27 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
 #[cfg(feature = "test-world")]
 use ee_sim::world::game_hooks;
-use ee_sim::world::game_hooks::WorldAccess;
+use ee_sim::world::game_hooks::{GameWorld, WorldAccess};
 use ee_sim::World;
+
+#[derive(Default)]
+struct TestOwner(std::sync::Mutex<World>);
+impl TestOwner {
+    fn inspect<R>(&self, f: impl FnOnce(&World) -> R) -> R {
+        f(&self.0.try_lock().expect("nested world access"))
+    }
+    fn update<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
+        f(&mut self.0.try_lock().expect("nested world access"))
+    }
+}
+impl GameWorld for TestOwner {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+        self.inspect(f);
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+        self.update(f);
+    }
+}
 
 #[test]
 fn standalone_owners_keep_separate_state_on_the_same_thread() {
@@ -188,30 +207,11 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::units::group_host::GameGroups;
     use ee_sim::units::group_obj::{self, GroupHost};
     use ee_sim::units::rec::ClassRef;
-    use ee_sim::world::game_hooks::GameWorld;
     use ee_sim::world::group::GroupKind;
     use ee_sim::world::{Player, UnitClass};
 
-    struct TestOwner(std::sync::Mutex<World>);
-    impl TestOwner {
-        fn inspect<R>(&self, f: impl FnOnce(&World) -> R) -> R {
-            f(&self.0.lock().unwrap())
-        }
-        fn update<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
-            f(&mut self.0.lock().unwrap())
-        }
-    }
-    impl GameWorld for TestOwner {
-        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
-            f(&self.0.lock().unwrap());
-        }
-        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
-            f(&mut self.0.lock().unwrap());
-        }
-    }
-
-    let first = TestOwner(std::sync::Mutex::new(World::new()));
-    let second = TestOwner(std::sync::Mutex::new(World::new()));
+    let first = TestOwner::default();
+    let second = TestOwner::default();
 
     let setup = |owner: &TestOwner, unit_type: u32| {
         owner.update(|w| {
@@ -351,4 +351,123 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let dm_b = dm_body::game::Game::for_owner(&second);
     assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+}
+
+mod goals {
+    use super::*;
+    use ee_sim::units::goal_calls::*;
+    use ee_sim::units::goal_obj::{capture_location_in, clone_goal_in, goal_base_in, goal_delete_in, invoke_in};
+    use ee_sim::units::location::{EeUnitsLocationGoal, ACTION_PREPARE_TO_MOVE, GOAL_LOCATION};
+    use ee_sim::units::rust_goal::GoalAction;
+
+    #[test]
+    fn equal_location_handles_execute_clone_and_retire_in_their_own_worlds() {
+        let first = TestOwner::default();
+        let second = TestOwner::default();
+        let start =
+            EeUnitsLocationGoal { location: [12.5, 17.25, 1.0], yaw: 0.75, forced_move: true, ..Default::default() };
+        let other = EeUnitsLocationGoal { location: [50.5, 8.0, 7.0], ..Default::default() };
+        let a = goal_new_location_in(&first, true, start);
+        let b = goal_new_location_in(&second, false, other);
+        assert_eq!(a, b);
+        assert_eq!(capture_location_in(&first, a), (GOAL_LOCATION, 1, start.location));
+        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
+        assert_eq!(invoke_in(&first, a, GoalAction::StartAction, (0, 0)), ACTION_PREPARE_TO_MOVE);
+
+        // Clone while another session is borrowed. The copy has its own identity and movement state.
+        let copy = second.inspect(|_| clone_goal_in(&first, a));
+        assert_ne!(copy, a);
+        location_goal_set_point_for(&first, a, [21.0, 22.0, 23.0]);
+        assert_eq!(capture_location_in(&first, a).2, [21.0, 22.0, 23.0]);
+        assert_eq!(capture_location_in(&first, copy), (GOAL_LOCATION, 2, start.location));
+        assert_eq!(location_goal_of_for(&first, copy), start);
+        assert!(first.inspect(|w| goal_base_in(w, copy).unwrap().b1c));
+        assert!(!second.inspect(|w| goal_base_in(w, b).unwrap().b1c));
+
+        goal_delete_in(&first, a);
+        let replacement = goal_new_location_in(&first, false, other);
+        assert_ne!(replacement, a);
+        assert_eq!(clone_goal_in(&first, a), 0);
+        assert_eq!(capture_location_in(&first, replacement), (GOAL_LOCATION, 3, other.location));
+        assert_eq!(capture_location_in(&second, b), (GOAL_LOCATION, 1, other.location));
+        goal_delete_in(&first, replacement);
+        goal_delete_in(&first, copy);
+        goal_delete_in(&second, b);
+        assert!(first.inspect(|w| w.goals().is_empty()));
+        assert!(second.inspect(|w| w.goals().is_empty()));
+    }
+
+    fn add_unit(owner: &TestOwner, id: u32, x: f32) -> u64 {
+        owner.update(|w| {
+            let mut unit = Box::new(ee_sim::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = id;
+            unit.physical_model.location.m[0][3] = x;
+            let (key, handle) = w.units_mut().insert(unit, true);
+            w.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            handle
+        })
+    }
+
+    fn holders(owner: &TestOwner, unit: u64) -> u32 {
+        owner.inspect(|w| w.units().get_by_handle(unit).unwrap().reference_count)
+    }
+
+    #[test]
+    fn patrol_clones_keep_the_route_and_previous_point_alive() {
+        use ee_sim::units::{patrol, patrol_group};
+        let first = TestOwner::default();
+        let second = TestOwner::default();
+        let seed = empty_patrol_in(&first, true);
+        let other = empty_patrol_in(&second, true);
+        let route = patrol::group(&first, seed);
+        assert_ne!(route, 0);
+        assert_eq!(route, patrol::group(&second, other));
+        let previous = add_unit(&first, 101, 3.5);
+        let current = add_unit(&first, 102, 7.5);
+        patrol_group::set_group_points(&first, route, &[previous, current]);
+        let order = patrol_in(&first, true, route, current);
+        let copy = clone_goal_in(&first, order);
+        assert_eq!(patrol::group(&first, copy), route);
+        assert_eq!(capture_location_in(&first, order).2, [7.5, 0., 0.]);
+        assert_eq!(capture_location_in(&first, copy).2, [3.5, 0., 0.]);
+        assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));
+
+        // Clear the route's point list. Each goal still owns its individual target.
+        patrol_group::set_group_points(&first, route, &[]);
+        goal_delete_in(&first, seed);
+        goal_delete_in(&first, order);
+        assert_eq!((holders(&first, previous), holders(&first, current)), (2, 1));
+        assert!(first.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        goal_delete_in(&first, copy);
+        assert_eq!(holders(&first, previous), 1);
+        assert!(first.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
+        assert!(second.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        goal_delete_in(&second, other);
+        assert!(second.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
+    }
+
+    #[test]
+    fn clearing_a_mixed_unit_queue_releases_targets_and_combat_goals() {
+        use ee_sim::combat::goal_dispatch::GOAL_ATTACK_GROUND;
+        use ee_sim::units::goals::{clear_queue_in, grow_unit_goal_queues, queue_len, unit_queue_goal_in, QueueEntry};
+        let owner = TestOwner::default();
+        let worker = add_unit(&owner, 1, 2.0);
+        owner.update(|w| grow_unit_goal_queues(w.units_mut().get_by_handle_mut(worker).unwrap(), 1));
+        let resource = add_unit(&owner, 2, 9.0);
+        let storage = add_unit(&owner, 3, 5.0);
+        let gather = gather_in(&owner, true, resource, storage);
+        let target = [3.5, 4.25, -1.0];
+        let attack = attack_ground_in(&owner, false, target);
+        for goal in [gather, attack] {
+            unit_queue_goal_in(&owner, worker, QueueEntry { index: 0, goal });
+        }
+        assert_eq!(queue_len(&owner, worker, 0), Some(2));
+        assert_eq!(capture_location_in(&owner, attack), (GOAL_ATTACK_GROUND, 2, target));
+        assert_eq!((holders(&owner, resource), holders(&owner, storage)), (2, 2));
+        clear_queue_in(&owner, worker, 0);
+        assert_eq!(queue_len(&owner, worker, 0), Some(0));
+        assert_eq!((holders(&owner, resource), holders(&owner, storage)), (1, 1));
+        assert!(owner.inspect(|w| w.goals().is_empty()));
+    }
 }
