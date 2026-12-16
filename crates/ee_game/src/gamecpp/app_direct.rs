@@ -4,6 +4,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use ee_sim::astar::cm_passes::RegionJob;
 use std::ffi::c_void;
 
 use super::{records as rec, P};
@@ -49,16 +50,21 @@ pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u
         return;
     }
     ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-    let map = || owner.inspect(Location::caller(), |world| world.map().map_or(0, |map| map.as_handle()));
-    ee_sim::astar::cm_inline::clear_world(owner, map());
-    ee_sim::astar::cm_inline::build_regions_world(owner, map());
+    run_regions(owner, RegionJob::clear(None));
+    run_regions(owner, RegionJob::build(None));
     owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
+}
+
+/// Capture writers may consult or change the current map.
+fn run_regions(owner: &crate::sim_world::WorldCell, mut job: RegionJob) {
+    while let Some(output) = owner.update(std::panic::Location::caller(), |world| job.advance(world)) {
+        job = output.commit();
+    }
 }
 
 /// `gContinentManager.Clear(map)`.
 pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
-    // SAFETY: as above; the world's map
-    ee_sim::astar::cm_inline::clear_world(owner, map as u64);
+    run_regions(owner, RegionJob::clear(Some(map as u64)));
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -108,8 +114,7 @@ pub(crate) fn path_manager_call(what: i32) {
 
 /// `gContinentManager.BuildRegions(map)`.
 pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P) {
-    // SAFETY: the game's continent manager; the world's map
-    ee_sim::astar::cm_inline::build_regions_world(owner, map as u64);
+    run_regions(owner, RegionJob::build(Some(map as u64)));
 }
 
 /// `EEAIContinentManager::Shutdown()`.

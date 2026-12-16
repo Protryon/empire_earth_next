@@ -111,25 +111,6 @@ impl EeAStarCmRecord {
     }
 }
 
-/// `EEAIContinentManager::Clear(map)` of the registered manager: with the world's influence region size (0 without
-/// the table; was EEAIContinentSave.cpp's).
-///
-/// # Safety
-/// As [`cm_passes::clear`](crate::astar::cm_passes::clear).
-#[cfg(not(test))]
-pub fn clear_world(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) {
-    crate::astar::cm_passes::clear(owner, map);
-}
-
-/// `EEAIContinentManager::BuildRegions(map)` of the registered manager: the world's region size; the continent ids
-/// are kept but in a small game (the map's `mL195610` under 0x4b, under 5 players and a population limit under
-/// 1000).
-///
-/// # Safety
-/// As [`cm_passes::build_regions`](crate::astar::cm_passes::build_regions); `map` is the live `EEMap*`.
-#[cfg(not(test))]
-pub use super::cm_passes::build_regions as build_regions_world;
-
 use super::area_geom::EeHullRect;
 #[cfg(test)]
 use super::cm_passes::RegionOwner;
