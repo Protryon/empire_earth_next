@@ -493,15 +493,15 @@ mod tests {
         let data = (q.io.transfer_data)(received);
         q.msg_dereference(received);
         let file = crate::gamecpp::persistent::MemFile::new(32, 1);
-        assert_eq!(q.file_write_u32(file.0, 0x12345678), 0);
+        assert_eq!(q.file_write_u32(file.0, 0x12345678), Ok(()));
         assert_eq!((q.io.file_write)(file.0, &data[..n]), (0, 3));
         assert_eq!(crate::gamecpp::mem_file_length(file.0), 7);
         crate::gamecpp::mem_file_rewind(file.0);
         let mut number = 0;
-        assert_eq!(q.file_read_u32(file.0, &mut number), 0);
+        assert_eq!(q.file_read_u32(file.0, &mut number), Ok(()));
         assert_eq!(number, 0x12345678);
         let mut out = [0; 3];
-        assert_eq!(q.file_read(file.0, &mut out), 0);
+        assert_eq!(q.file_read(file.0, &mut out), Ok(()));
         assert_eq!(&out, b"abc");
         let (status, count) = (q.io.file_read)(file.0, &mut out);
         assert_ne!(status, 0);

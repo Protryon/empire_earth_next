@@ -8,7 +8,7 @@ use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
-use crate::net::qhost::{Ev, FileAccess, FileH, Msg, QHost, Thr};
+use crate::net::qhost::{Ev, FileAccess, FileError, FileH, Msg, QHost, Thr};
 
 /// The client's calls out besides the queues' (`client::ClientHost`); a, b, c, d as each op says, the answer as
 /// isize.
@@ -139,28 +139,28 @@ impl QHost for ClFfiHost {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.q.deliver(kind, m)
     }
-    fn file_create(&self, f: FileH) -> i32 {
+    fn file_create(&self, f: FileH) -> Result<(), FileError> {
         self.q.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
+    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
+    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
         self.q.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {
         self.q.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
+    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
         self.q.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
+    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
+    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
         self.q.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
+    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
         self.q.file_read(f, buf)
     }
 }

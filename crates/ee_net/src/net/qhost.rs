@@ -94,15 +94,15 @@ pub trait QHost {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
     /// The owner's callback of `kind` (`DELIVER_*`): the send callback's result, 0 for the others
     fn deliver(&self, kind: u32, m: Msg) -> i32;
-    fn file_create(&self, f: FileH) -> i32;
-    fn file_delete(&self, f: FileH) -> i32;
-    fn file_open(&self, f: FileH, access: FileAccess) -> i32;
+    fn file_create(&self, f: FileH) -> Result<(), FileError>;
+    fn file_delete(&self, f: FileH) -> Result<(), FileError>;
+    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError>;
     fn file_close(&self, f: FileH);
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32;
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32;
+    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError>;
+    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError>;
     /// `Read(unsigned long&)`: `value` keeps what it held where the read wrote nothing
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32;
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32;
+    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError>;
+    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError>;
 }
 
 /// `NETimestampedMessage::ExportMessage`: `[timestamp 4][message size 4][message]`, little-endian, the size from

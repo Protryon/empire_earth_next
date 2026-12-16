@@ -195,36 +195,36 @@ impl QHost for Replay {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.num(format!("17 {kind} m{m}")) as i32
     }
-    fn file_create(&self, f: FileH) -> i32 {
-        self.num(format!("18 f{f}")) as i32
+    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+        FileError::check(self.num(format!("18 f{f}")) as i32)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
-        self.num(format!("19 f{f}")) as i32
+    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+        FileError::check(self.num(format!("19 f{f}")) as i32)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
-        self.num(format!("20 f{f} {}", access.bits())) as i32
+    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+        FileError::check(self.num(format!("20 f{f} {}", access.bits())) as i32)
     }
     fn file_close(&self, f: FileH) {
         self.num(format!("21 f{f}"));
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
-        self.num(format!("22 f{f} {}", hex(data))) as i32
+    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+        FileError::check(self.num(format!("22 f{f} {}", hex(data))) as i32)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
-        self.num(format!("23 f{f} {value}")) as i32
+    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+        FileError::check(self.num(format!("23 f{f} {value}")) as i32)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
+    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
         let answer = self.op(format!("24 f{f} {value}"));
         let (r, v) = answer.split_once(' ').unwrap();
         *value = v.parse().unwrap();
-        r.parse().unwrap()
+        FileError::check(r.parse().unwrap())
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
+    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
         let (r, bytes) = answer.split_once(' ').unwrap();
         let bytes = unhex(bytes);
         buf[..bytes.len()].copy_from_slice(&bytes);
-        r.parse().unwrap()
+        FileError::check(r.parse().unwrap())
     }
 }
 
@@ -323,7 +323,7 @@ fn replay(lines: Vec<String>) {
             }
             ["rp", "record", f] => {
                 let r = rec.as_ref().unwrap().record_mode_file(id(f));
-                expect_ret(&host, r as i64);
+                expect_ret(&host, FileError::status(r) as i64);
             }
             ["rp", "recordnet"] => {
                 let r = rec.as_ref().unwrap().record_mode_network();
@@ -392,6 +392,8 @@ fn the_golden_replays() {
 struct Log {
     ops: Mutex<Vec<String>>,
     clock: Mutex<u32>,
+    /// The record-file answers in call order (Ok once none is left).
+    files: Mutex<std::collections::VecDeque<Result<(), FileError>>>,
 }
 
 #[derive(Clone, Default)]
@@ -400,6 +402,10 @@ struct Plain(Arc<Log>);
 impl Plain {
     fn log(&self, s: String) {
         self.0.ops.lock().unwrap().push(s);
+    }
+    fn file(&self, s: String) -> Result<(), FileError> {
+        self.log(s);
+        self.0.files.lock().unwrap().pop_front().unwrap_or(Ok(()))
     }
 }
 
@@ -451,29 +457,28 @@ impl QHost for Plain {
         self.log(format!("deliver {kind} {m}"));
         0
     }
-    fn file_create(&self, _f: FileH) -> i32 {
-        0
+    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+        self.file(format!("create {f}"))
     }
-    fn file_delete(&self, _f: FileH) -> i32 {
-        0
+    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+        self.file(format!("delete {f}"))
     }
-    fn file_open(&self, _f: FileH, _access: FileAccess) -> i32 {
-        0
+    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+        self.file(format!("open {f} {access:?}"))
     }
     fn file_close(&self, _f: FileH) {}
-    fn file_write(&self, _f: FileH, data: &[u8]) -> i32 {
+    fn file_write(&self, _f: FileH, data: &[u8]) -> Result<(), FileError> {
         self.log(format!("write {}", hex(data)));
-        0
+        Ok(())
     }
-    fn file_write_u32(&self, _f: FileH, value: u32) -> i32 {
-        self.log(format!("write32 {value}"));
-        0
+    fn file_write_u32(&self, _f: FileH, value: u32) -> Result<(), FileError> {
+        self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> i32 {
-        1
+    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> Result<(), FileError> {
+        FileError::check(1)
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> i32 {
-        1
+    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> Result<(), FileError> {
+        FileError::check(1)
     }
 }
 
@@ -511,10 +516,21 @@ fn a_record_is_time_size_message() {
     let host = Plain::default();
     *host.0.clock.lock().unwrap() = 0x0102_0304;
     let r = RecPlay::new(host.clone());
-    r.record_mode_file(4);
+    assert_eq!(r.record_mode_file(4), Ok(()));
     r.process(7);
     let ops = host.0.ops.lock().unwrap().clone();
-    assert_eq!(ops, vec!["write32 16909060", "write 0403020103000000070809", "ref 7", "deliver 2 7", "deref 7"]);
+    assert_eq!(
+        ops,
+        vec![
+            "create 4",
+            "open 4 Write",
+            "write32 16909060",
+            "write 0403020103000000070809",
+            "ref 7",
+            "deliver 2 7",
+            "deref 7"
+        ]
+    );
     assert_eq!(export_timestamped(&host, 7, 1), vec![1, 0, 0, 0, 3, 0, 0, 0, 7, 8, 9]);
 }
 
@@ -526,4 +542,25 @@ fn a_null_recorders_calls_are_harmless_and_a_missing_event_is_not_set() {
     r.set_normal_playback();
     assert!(!r.playback_complete());
     assert_eq!(host.0.ops.lock().unwrap().clone(), vec!["verify 86"]);
+}
+
+/// An existing record file is deleted and made again before it is opened, each step in the original's order; a
+/// failed step fails the verification at its line, and the first word's write error is the result unchanged.
+#[test]
+fn record_mode_remakes_an_existing_file_and_returns_the_write_error() {
+    let host = Plain::default();
+    *host.0.clock.lock().unwrap() = 5;
+    host.0.files.lock().unwrap().extend([
+        Err(FileError::ALREADY_EXISTS),
+        FileError::check(9),
+        Ok(()),
+        Ok(()),
+        FileError::check(4),
+    ]);
+    let r = RecPlay::new(host.clone());
+    assert_eq!(r.record_mode_file(3).map_err(FileError::code), Err(4));
+    assert_eq!(
+        host.0.ops.lock().unwrap().clone(),
+        vec!["create 3", "delete 3", "verify 368", "create 3", "open 3 Write", "write32 5"]
+    );
 }

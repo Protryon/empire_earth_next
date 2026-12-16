@@ -159,8 +159,9 @@ behavior and test cancellation, disconnect, reconnect and late completions.
   `Option` or `Result` according to the actual failure modes. Test invalid and removed mixers.
 - Done: the [network queue](../crates/ee_net/src/net/ffi.rs) host is the `QueueServices`
   trait: one typed method per operation, record-file statuses as `Result<(), FileError>`
-  carrying the engine's code, `FileAccess` for the open mode. Clock, events and threads are
-  always the engine's own. Tests cover call order and error-code propagation. The message
+  carrying the engine's code, `FileAccess` for the open mode; the queues' own `QHost` file
+  calls and `RecPlay::record_mode_file` return the same `Result`. Clock, events and threads
+  are always the engine's own. Tests cover call order and error-code propagation. The message
   manager (`EeNetMmOp`), client (`EeNetClOp`) and server (`EeNetSvOp`) hosts still use the
   op-plus-`usize` convention, as do [texture operations](../crates/ee_render/src/ge/texobj.rs).
 - Move mutable globals to the owner that controls their lifetime. Verify initialization,

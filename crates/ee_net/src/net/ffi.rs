@@ -282,29 +282,29 @@ impl QHost for QueueAdapter {
     fn deliver(&self, _kind: u32, _m: QMsg) -> i32 {
         0
     }
-    fn file_create(&self, f: FileH) -> i32 {
-        FileError::status(self.services.file_create(f))
+    fn file_create(&self, f: FileH) -> Result<(), FileError> {
+        self.services.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
-        FileError::status(self.services.file_delete(f))
+    fn file_delete(&self, f: FileH) -> Result<(), FileError> {
+        self.services.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: FileAccess) -> i32 {
-        FileError::status(self.services.file_open(f, access))
+    fn file_open(&self, f: FileH, access: FileAccess) -> Result<(), FileError> {
+        self.services.file_open(f, access)
     }
     fn file_close(&self, f: FileH) {
         self.services.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
-        (self.io.file_write)(f, data).0
+    fn file_write(&self, f: FileH, data: &[u8]) -> Result<(), FileError> {
+        FileError::check((self.io.file_write)(f, data).0)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
-        FileError::status(self.services.file_write_u32(f, value))
+    fn file_write_u32(&self, f: FileH, value: u32) -> Result<(), FileError> {
+        self.services.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
-        (self.io.file_read_u32)(f, value)
+    fn file_read_u32(&self, f: FileH, value: &mut u32) -> Result<(), FileError> {
+        FileError::check((self.io.file_read_u32)(f, value))
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
-        (self.io.file_read)(f, buf).0
+    fn file_read(&self, f: FileH, buf: &mut [u8]) -> Result<(), FileError> {
+        FileError::check((self.io.file_read)(f, buf).0)
     }
 }
 
@@ -416,13 +416,13 @@ mod tests {
     #[test]
     fn record_file_calls_keep_their_order_and_error_codes() {
         let (q, log) = adapter(&[Err(FileError::ALREADY_EXISTS), Ok(()), err(5), Ok(()), err(-7)]);
-        assert_eq!(q.file_create(9), ERROR_ALREADY_EXISTS);
-        assert_eq!(q.file_delete(9), ERROR_OK);
-        assert_eq!(q.file_create(9), 5);
-        assert_eq!(q.file_open(9, FileAccess::Write), ERROR_OK);
-        assert_eq!(q.file_write_u32(9, 0x1234_5678), -7);
+        assert_eq!(q.file_create(9), Err(FileError::ALREADY_EXISTS));
+        assert_eq!(q.file_delete(9), Ok(()));
+        assert_eq!(q.file_create(9).map_err(FileError::code), Err(5));
+        assert_eq!(q.file_open(9, FileAccess::Write), Ok(()));
+        assert_eq!(q.file_write_u32(9, 0x1234_5678).map_err(FileError::code), Err(-7));
         q.file_close(9);
-        assert_eq!(q.file_open(4, FileAccess::Read), ERROR_OK);
+        assert_eq!(q.file_open(4, FileAccess::Read), Ok(()));
         assert_eq!(
             *log.calls.lock().unwrap(),
             [
@@ -445,8 +445,8 @@ mod tests {
         q.msg_reference(6);
         let record = export_timestamped(&q, 6, 0x0a0b_0c0d);
         assert_eq!(record, [0x0d, 0x0c, 0x0b, 0x0a, 3, 0, 0, 0, 6, 6, 6]);
-        assert_eq!(q.file_write(2, &record), ERROR_OK);
-        assert_eq!(q.file_write_u32(2, 1), ERROR_OK);
+        assert_eq!(q.file_write(2, &record), Ok(()));
+        assert_eq!(q.file_write_u32(2, 1), Ok(()));
         q.msg_dereference(6);
         assert_eq!(q.msg_from_bytes(Some(&[1, 2])), 2);
         assert_eq!(q.msg_from_bytes(None), 0);

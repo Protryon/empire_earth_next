@@ -112,7 +112,7 @@ impl<H: QHost> RecPlay<H> {
         match self.playback_target.load(SeqCst) {
             TARGET_FILE => {
                 let r = self.host.file_read_u32(file, &mut record_start);
-                self.verify(r == ERROR_OK, 142);
+                self.verify(r.is_ok(), 142);
             }
             TARGET_NETWORK => self.host.verify(UNIT, 146),
             _ => self.host.verify(UNIT, 150),
@@ -122,15 +122,15 @@ impl<H: QHost> RecPlay<H> {
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
-                    if self.host.file_read_u32(file, &mut message_time) != ERROR_OK {
+                    if self.host.file_read_u32(file, &mut message_time).is_err() {
                         self.host.event_set(self.exiting.load(SeqCst));
                         return 0;
                     }
                     let r = self.host.file_read_u32(file, &mut size);
-                    self.verify(r == ERROR_OK, 180);
+                    self.verify(r.is_ok(), 180);
                     let mut buf = vec![0u8; size as usize];
                     let r = self.host.file_read(file, &mut buf);
-                    self.verify(r == ERROR_OK, 185);
+                    self.verify(r.is_ok(), 185);
                     payload = Some(buf);
                 }
                 TARGET_NETWORK => self.host.verify(UNIT, 189),
@@ -183,7 +183,7 @@ impl<H: QHost> RecPlay<H> {
                 let data = export_timestamped(&self.host, m, time);
                 match self.record_target.load(SeqCst) {
                     TARGET_FILE => {
-                        self.host.file_write(self.record_file.load(SeqCst), &data);
+                        let _ = self.host.file_write(self.record_file.load(SeqCst), &data);
                     }
                     TARGET_NETWORK => self.host.verify(UNIT, 308),
                     _ => self.host.verify(UNIT, 312),
@@ -203,16 +203,16 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// `RecordMode(FSFileSpec*)`: the file made anew and opened, the start time its first word; the write's result.
-    pub fn record_mode_file(&self, f: FileH) -> i32 {
+    pub fn record_mode_file(&self, f: FileH) -> Result<(), FileError> {
         self.switch_modes(MODE_RECORDING);
-        if self.host.file_create(f) == ERROR_ALREADY_EXISTS {
+        if self.host.file_create(f) == Err(FileError::ALREADY_EXISTS) {
             let r = self.host.file_delete(f);
-            self.verify(r == ERROR_OK, 368);
+            self.verify(r.is_ok(), 368);
             let r = self.host.file_create(f);
-            self.verify(r == ERROR_OK, 369);
+            self.verify(r.is_ok(), 369);
         }
         let r = self.host.file_open(f, FileAccess::Write);
-        self.verify(r == ERROR_OK, 371);
+        self.verify(r.is_ok(), 371);
         self.record_file.store(f, SeqCst);
         self.record_target.store(TARGET_FILE, SeqCst);
         let t = self.host.time();
@@ -234,7 +234,7 @@ impl<H: QHost> RecPlay<H> {
     pub fn playback_mode_file(&self, me: usize, f: FileH) -> i32 {
         self.switch_modes(MODE_PLAYING);
         let r = self.host.file_open(f, FileAccess::Read);
-        self.verify(r == ERROR_OK, 428);
+        self.verify(r.is_ok(), 428);
         self.playback_file.store(f, SeqCst);
         self.playback_target.store(TARGET_FILE, SeqCst);
         for (slot, line) in
