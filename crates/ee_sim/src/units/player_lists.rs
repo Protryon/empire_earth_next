@@ -356,7 +356,6 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 enum ListEdit {
     Entry(super::player::PlayerLookup, PlayerList, ListOp),
     OffMap(u64, OffMapOp),
-    Reason(u64, i32),
     RegisterSite(u64),
 }
 
@@ -379,7 +378,6 @@ impl ListEdit {
                 });
                 0
             }
-            Self::Reason(unit, reason) => u64::from(set_reason_in(world, unit, reason).is_some()),
             Self::RegisterSite(unit) => {
                 with_player_mut_in(world, super::player_units::Roster::OwnerOf(unit), |pl| {
                     let lists = pl.lists.as_deref_mut().expect("live player lists");

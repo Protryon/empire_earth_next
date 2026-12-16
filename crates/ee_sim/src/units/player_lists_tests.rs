@@ -290,7 +290,6 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
         ListEdit::RegisterSite(old),
         ListEdit::RegisterSite(old),
         ListEdit::OffMap(owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }),
-        ListEdit::Reason(old, -7),
     ] {
         let mut changes = Vec::new();
         edit.apply(&mut world, &mut changes);
@@ -298,6 +297,7 @@ fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructo
         retain_prefix(&mut world, &mut changes);
         assert!(changes.as_slice().is_empty());
     }
+    assert_eq!(set_reason_in(&mut world, old, -7), Some(()));
     assert_eq!(world.units().holders(a), Some(3));
     let mut changes = Vec::new();
     let edit = ListEdit::Entry(owner.into(), PlayerList::Sites, ListOp::Replace(old, new));
