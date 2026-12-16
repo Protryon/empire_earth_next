@@ -154,7 +154,7 @@ pub(crate) mod game {
             crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target())
         }
         fn gate_closed(&mut self) -> bool {
-            gate_closed_for(self.owner, self.unit, self.goal)
+            self.inspect(|world| crate::combat::reads::gate_closed(world, self.unit, self.goal))
         }
         fn still_reachable(&mut self) -> bool {
             still_reachable_for(self.owner, self.unit, self.goal)

@@ -175,11 +175,6 @@ pub trait WorldHost: QueryHost {
         panic!("unexpected attack_path")
     }
 
-    fn ignored_list<R>(&mut self, _unit: u64, _read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
-        None
-    }
-    fn edit_ignored(&mut self, _unit: u64, _edit: impl FnOnce(&mut Vec<Ignored>)) {}
-
     /// Ordered snapshot for area damage. Hosts without a map have no occupants.
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<EeCombatHandle> {
         Vec::new()
@@ -225,13 +220,6 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         self.host.attack_path(unit, target, path)
-    }
-
-    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
-        self.host.ignored_list(unit, read)
-    }
-    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
-        self.host.edit_ignored(unit, edit)
     }
 
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
@@ -285,62 +273,80 @@ fn tile<H: WorldHost>(h: &mut H, object: EeCombatHandle) -> (i32, i32) {
 
 // ---- the ignored targets
 
+use super::capture_units::{capture_ignored, IgnoreChange};
 pub use crate::world::unit_fields::EeUnitsIgnoredTarget as Ignored;
 
-/// The first matching record wins, even if it has expired.
-fn find_ignored<H: WorldHost>(h: &mut H, unit: EeCombatHandle, id: u32) -> Option<(usize, Ignored)> {
-    h.ignored_list(unit, |entries| entries.iter().copied().enumerate().find(|(_, e)| e.mUnitID == id)).flatten()
+/// One pair of unit tiles and the simulation time at which the list changes.
+struct IgnoreTarget {
+    here: (i32, i32),
+    from: (i32, i32),
+    id: u32,
+    now: u32,
 }
 
-/// `EEComplexUnit::IsTargetIgnored(target, check_location)`: whether the unit ignores the target (with
-/// `check_location`, only from the tiles both stood on); an expired entry is dropped with every older one behind it,
-/// one from other tiles alone.
-pub fn is_target_ignored<H: WorldHost>(
-    h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-    check_location: bool,
-) -> bool {
-    let id = h.unit_id(target);
-    let Some((index, entry)) = find_ignored(h, unit, id) else {
-        return false;
-    };
-    let here = tile(h, unit);
-    let from = tile(h, target);
-    let now = h.game_time();
-    if entry.mTime <= now {
-        h.edit_ignored(unit, |entries| entries.truncate(index));
-        return false;
+impl IgnoreTarget {
+    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
+        let tile = |handle| world.units().get_by_handle(handle).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        Self {
+            here: tile(unit),
+            from: tile(target),
+            id: world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
+            now: crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32),
+        }
     }
-    if !check_location {
-        return true;
+
+    /// Only the first matching entry matters. Expiry drops every older entry,
+    /// but moving away from the original tiles drops just this one.
+    fn check(&self, entries: &mut Vec<Ignored>, check_location: bool) -> bool {
+        let Some(index) = entries.iter().position(|e| e.mUnitID == self.id) else { return false };
+        let entry = entries[index];
+        if entry.mTime <= self.now {
+            entries.truncate(index);
+            return false;
+        }
+        if check_location && (self.here != (entry.mTileX, entry.mTileY) || self.from != (entry.mFromX, entry.mFromY)) {
+            entries.remove(index);
+            return false;
+        }
+        true
     }
-    if (entry.mTileX, entry.mTileY) == here && (entry.mFromX, entry.mFromY) == from {
-        return true;
+
+    fn remember(&self, entries: &mut Vec<Ignored>) {
+        let time = self.now.wrapping_add(W_IGNORE_TIME);
+        if let Some(entry) = entries.iter_mut().find(|e| e.mUnitID == self.id) {
+            entry.mTime = time;
+        } else {
+            entries.insert(
+                0,
+                Ignored {
+                    mTileX: self.here.0,
+                    mTileY: self.here.1,
+                    mFromX: self.from.0,
+                    mFromY: self.from.1,
+                    mUnitID: self.id,
+                    mTime: time,
+                },
+            );
+        }
     }
-    h.edit_ignored(unit, |entries| {
-        entries.remove(index);
-    });
-    false
 }
 
-/// `EEComplexUnit::IgnoreTarget(target)`: a new entry at the front (both units' tiles, 30 s from now), or the found
-/// one's time renewed.
-pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
-    let id = h.unit_id(target);
-    match find_ignored(h, unit, id) {
-        None => {
-            let (x, y) = tile(h, unit);
-            let (fx, fy) = tile(h, target);
-            let time = h.game_time().wrapping_add(W_IGNORE_TIME);
-            let entry = Ignored { mTileX: x, mTileY: y, mFromX: fx, mFromY: fy, mUnitID: id, mTime: time };
-            h.edit_ignored(unit, |entries| entries.insert(0, entry));
-        }
-        Some((index, _)) => {
-            let time = h.game_time().wrapping_add(W_IGNORE_TIME);
-            h.edit_ignored(unit, |entries| entries[index].mTime = time);
-        }
+pub(crate) fn is_target_ignored(world: &mut crate::World, unit: u64, target: u64, check_location: bool) -> bool {
+    let pair = IgnoreTarget::read(world, unit, target);
+    let ignored = world
+        .units_mut()
+        .get_by_handle_mut(unit)
+        .is_some_and(|u| pair.check(&mut u.complex.mIgnoredTargets, check_location));
+    capture_ignored(world, [unit, target], IgnoreChange::Check { ignored, check_location });
+    ignored
+}
+
+pub(crate) fn ignore_target(world: &mut crate::World, unit: u64, target: u64) {
+    let pair = IgnoreTarget::read(world, unit, target);
+    if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
+        pair.remember(&mut u.complex.mIgnoredTargets);
     }
+    capture_ignored(world, [unit, target], IgnoreChange::Remember);
 }
 
 // ---- reach
@@ -769,10 +775,6 @@ impl QueryHost for EeCombatWorldHost<'_> {
         self.query.complex_unit(object)
     }
     #[cfg(test)]
-    fn previous_part(&mut self, object: u64) -> u64 {
-        self.query.previous_part(object)
-    }
-    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.query.unit_owner(object)
     }
@@ -851,26 +853,6 @@ impl WorldHost for EeCombatWorldHost<'_> {
     #[cfg(test)]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         self.query.ctx?.borrow_mut().fixture.as_deref_mut()?.attack_path(unit, target, path)
-    }
-    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
-        #[cfg(test)]
-        if let Some(ctx) = self.query.ctx {
-            if let Some(fixture) = ctx.borrow_mut().fixture.as_deref_mut() {
-                return fixture.ignored_list(unit, read);
-            }
-        }
-        crate::combat::world_views::read_unit_for(self.action_session(), unit, |u| read(&u.complex.mIgnoredTargets))
-    }
-    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
-        #[cfg(test)]
-        if let Some(ctx) = self.query.ctx {
-            if let Some(fixture) = ctx.borrow_mut().fixture.as_deref_mut() {
-                return fixture.edit_ignored(unit, edit);
-            }
-        }
-        crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
-            edit(&mut u.complex.mIgnoredTargets)
-        });
     }
 }
 

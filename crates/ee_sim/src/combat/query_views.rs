@@ -151,7 +151,6 @@ query_reads! {
         Passable passable(object:u64) -> bool;
         UnitSet in_unit_set(object:u64, set:i32) -> bool;
         Scale model_scale(object:u64) -> f32;
-        SidePart side_part(object:u64) -> bool;
         PathAttempts path_attempts(object:u64) -> u32;
         CanReachUnit can_reach_unit(object:u64) -> bool;
         AttackReachable attack_reachable(object:u64) -> bool;
@@ -281,10 +280,6 @@ mod live {
 
     pub(super) fn model_scale(h: &Host<'_>, object: u64) -> f32 {
         inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.model_scale_in(w)))
-    }
-
-    pub(super) fn side_part(h: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::side_part_for(h.owner, object).unwrap_or(false)
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {

@@ -614,31 +614,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         }
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::ignore_target(h, unit, target),
-        );
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::combat::world::ignore_target(step.world, step.handle, target)
+        });
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::is_target_ignored(h, unit, target, check_location),
-        )
-    }
-    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
-        use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
-        cgq_capture_ignored(
-            crate::units::cu_body::CuHost::world_owner(self),
-            EE_COMBAT_XR_IS_IGNORED,
-            unit,
-            target,
-            i32::from(ignored),
-            u32::from(check_location),
-        );
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::combat::world::is_target_ignored(step.world, step.handle, target, check_location)
+        })
     }
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
@@ -906,16 +891,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
-    }
-    fn capture_ignore(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_query::cgq_capture_ignored(
-            crate::units::cu_body::CuHost::world_owner(self),
-            crate::combat::cg_query::EE_COMBAT_XR_IGNORE,
-            unit,
-            target,
-            0,
-            0,
-        );
     }
     fn add_event(&mut self, unit: u64, event: i32) {
         crate::units::player_events::UnitAlert::Text(event)

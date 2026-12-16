@@ -297,14 +297,11 @@ pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
 pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    h.capture_ignore(unit, target);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
 pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, check_location: bool) -> bool {
-    let result = h.target_ignored(unit, target, check_location);
-    h.capture_ignored(unit, target, result, check_location);
-    result
+    h.target_ignored(unit, target, check_location)
 }
 
 /// `CanReachUnit(target)` (`bordering` false) or `IsOnTileBorderingTarget(target)`: the combat world's answer,

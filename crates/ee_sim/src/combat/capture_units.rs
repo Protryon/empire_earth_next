@@ -120,6 +120,60 @@ fn impact_words(w: &crate::World, unit: u64, found: u64) -> [u32; 7] {
     ]
 }
 
+fn gate_words(world: &crate::World, pair: [u64; 2], result: bool) -> [u32; 7] {
+    let [source, other] = pair.map(|handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID));
+    [super::cg_query::EE_COMBAT_HR_GATE_CLOSED, source, other, u32::from(result), 0, 0, 0]
+}
+
+pub(super) fn capture_gate(world: &crate::World, pair: [u64; 2], result: bool) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_HOST_READS, &bytes(&gate_words(world, pair, result)));
+    }
+}
+
+pub(super) enum IgnoreChange {
+    Remember,
+    Check { ignored: bool, check_location: bool },
+}
+
+/// CBXR records the list after renewal, expiry or removal. Hash in place so
+/// recording never requires a second arena borrow or a cloned list.
+fn ignored_words(world: &crate::World, [unit, target]: [u64; 2], change: IgnoreChange) -> [u32; 7] {
+    use super::cg_query::{EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
+    let source = world.units().get_by_handle(unit);
+    let entries = source.map_or(&[][..], |u| u.complex.mIgnoredTargets.as_slice());
+    let mut hash = 0x811c_9dc5u32;
+    for e in entries {
+        let fields = [e.mTileX as u32, e.mTileY as u32, e.mFromX as u32, e.mFromY as u32, e.mUnitID, e.mTime];
+        for b in fields.iter().flat_map(|f| f.to_le_bytes()) {
+            hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
+        }
+    }
+    let (func, result, location) = match change {
+        IgnoreChange::Check { ignored, check_location } => {
+            (EE_COMBAT_XR_IS_IGNORED, u32::from(ignored), u32::from(check_location))
+        }
+        IgnoreChange::Remember => (EE_COMBAT_XR_IGNORE, 0, 0),
+    };
+    [
+        func,
+        source.map_or(0, |u| u.rts.mUnitID),
+        world.units().get_by_handle(target).map_or(0, |u| u.rts.mUnitID),
+        result,
+        location,
+        entries.len() as u32,
+        hash,
+    ]
+}
+
+pub(super) fn capture_ignored(world: &crate::World, pair: [u64; 2], change: IgnoreChange) {
+    let recording = &world.shared.recording;
+    if recording.active() {
+        recording.fold_combat(super::capture_fold::EE_COMBAT_FOLD_X_READS, &bytes(&ignored_words(world, pair, change)));
+    }
+}
+
 fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
@@ -311,6 +365,49 @@ pub(crate) mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gate_capture_uses_unit_ids_and_zeroes_a_retired_target() {
+        let mut world = crate::World::new();
+        let [(_, unit), (target, other)] = [42, 77].map(|id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(unit, false)
+        });
+        assert_eq!(gate_words(&world, [unit, other], true), [3, 42, 77, 1, 0, 0, 0]);
+        world.units_mut().remove(target);
+        assert_eq!(gate_words(&world, [unit, other], false), [3, 42, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn ignored_records_hash_the_post_edit_list_and_resolve_both_ids() {
+        use crate::combat::world::{ignore_target, is_target_ignored};
+        let mut world = crate::World::new();
+        let pair = [1007, 1100].map(|id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            unit.rts.mTileX = 1;
+            unit.rts.mTileY = 2;
+            world.units_mut().insert(unit, false).1
+        });
+        let [unit, target] = pair;
+        ignore_target(&mut world, unit, target);
+        let mut hash = 0x811c_9dc5u32;
+        for f in [1u32, 2, 1, 2, 1100, 30000] {
+            for byte in f.to_le_bytes() {
+                hash = (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193);
+            }
+        }
+        assert_eq!(ignored_words(&world, pair, IgnoreChange::Remember), [2, 1007, 1100, 0, 0, 1, hash]);
+        assert!(is_target_ignored(&mut world, unit, target, false));
+        world.units_mut().get_by_handle_mut(target).unwrap().rts.mTileX = 7;
+        let result = is_target_ignored(&mut world, unit, target, true);
+        assert!(!result);
+        assert_eq!(
+            ignored_words(&world, pair, IgnoreChange::Check { ignored: result, check_location: true }),
+            [1, 1007, 1100, 0, 1, 0, 0x811c_9dc5]
+        );
+    }
 
     #[test]
     fn impact_records_the_goal_target_separately_from_the_unit_hit() {
