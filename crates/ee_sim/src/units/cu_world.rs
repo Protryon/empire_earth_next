@@ -1150,18 +1150,6 @@ pub(crate) fn refresh_reload_timer(
     }
 }
 
-#[cfg(not(test))]
-pub(crate) mod game {
-    use super::*;
-    use crate::units::cu_body::game::Game;
-    use std::os::raw::c_void;
-
-    /// `EEComplexUnit::SightMoved(old x, old y, new x, new y)` on `unit` (the tiles as `long`s).
-    pub fn ee_units_cu_sight_moved(unit: *mut c_void, ox: i64, oy: i64, nx: i64, ny: i64) {
-        sight_moved(&mut Game::default(), unit as usize as u64, ox, oy, nx, ny);
-    }
-}
-
 #[cfg(test)]
 #[path = "cu_world_tests.rs"]
 mod tests;

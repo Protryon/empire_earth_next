@@ -283,7 +283,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         plan_group::<G>(self.scene.owner(), state, Action::kActionPrepareToMove as i32);
     }
     fn update_active_units(&mut self) {
-        crate::app::active::Lists::Session(self.scene.owner()).update_active_units();
+        crate::app::active::update_active_units(self.scene.owner());
     }
 }
 
