@@ -146,8 +146,7 @@ pub trait UuWorld: SearchHost {
     /// `AddResource(kind, amount)` (the trace of a computer player's deposit with it); its statistics'
     /// `Reset(series, amount)`
     fn deposit_effect(&mut self, target: Self::DepositTarget);
-    fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32);
-    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32);
+    fn credit_deposit(&mut self, container: u64, unit: u64, credit: DepositCredit);
 }
 
 fn view<H: UuHost + ?Sized>(h: &mut H, obj: u64) -> UuView {
@@ -1283,19 +1282,50 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 
 pub trait DepositReader: PlacementReader {
     type Target;
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit);
+    fn deposit_site(&mut self, container: u64) -> DepositSite;
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target);
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
 }
 
 /// No actor or world borrow survives into effect emission or the resource update.
 pub struct Deposit<T> {
-    amount: i32,
-    carried: i32,
-    near: bool,
-    bonus: f32,
     effect: Option<T>,
-    series: i32,
+    credit: DepositCredit,
+    stream: Option<super::notes::NoteStream<128>>,
+}
+
+pub struct DepositSite {
+    pub factor: f32,
+    pub unit: super::uu::EeUnitsUuUnit,
+    pub stream: Option<super::notes::NoteStream<128>>,
+}
+
+#[derive(Clone, Copy)]
+pub struct DepositCredit {
+    pub amount: i32,
+    pub carried: i32,
+    pub near: bool,
+    pub bonus: f32,
+    pub series: i32,
+}
+
+impl DepositCredit {
+    /// Re-resolve ownership and the resource type after emitting the bonus
+    /// effect, which can change either participant.
+    pub(super) fn credit(self, world: &mut crate::World, container: u64, carrier: u64) -> (u64, u32) {
+        let player = super::player_units::Roster::OwnerOf(container).resolve(world);
+        let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
+        super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+        (player, resource)
+    }
+
+    pub(super) fn finish(self, world: &mut crate::World, container: u64, carrier: u64) {
+        if self.series != 0 {
+            super::player_stats::series(super::player_units::Roster::OwnerOf(container), self.series)
+                .raise_in(world, self.amount);
+        }
+        super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(world, carrier);
+    }
 }
 
 /// `EEDepositLoad` (0x245284): the unit's load into the container's player's stock (the variant's factor; stone,
@@ -1310,7 +1340,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let kind = load.resource_type();
     // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
-    let (factor, c) = h.deposit_site(container);
+    let DepositSite { factor, unit: c, stream } = h.deposit_site(container);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;
@@ -1379,14 +1409,14 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         UU_RESOURCE_IRON => 0xb,
         _ => 0,
     };
-    Deposit { amount, carried, near, bonus, effect, series }
+    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect, stream }
 }
 
 pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
-    let Deposit { amount, carried, near, bonus, effect, series } = deposit;
+    let Deposit { credit, effect, stream } = deposit;
     if let Some(target) = effect {
         h.deposit_effect(target);
     }
-    h.add_resource(container, unit, amount, carried, near, bonus);
-    h.finish_deposit(container, unit, series, amount);
+    super::uu_note::event(stream, [credit.amount, i32::from(credit.near), 3]);
+    h.credit_deposit(container, unit, credit);
 }

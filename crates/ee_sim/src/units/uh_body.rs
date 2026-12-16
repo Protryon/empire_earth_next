@@ -156,8 +156,8 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     fn mesh_height(&mut self, point: [f32; 2]) -> f32;
     fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
     fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
-    /// Allocate the route and resolve its owner's player ID.
-    fn pg_new(&mut self, player: u64) -> (u64, u32);
+    /// Allocate the route and append the first point for its owner.
+    fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64;
     /// `ee_units_pg_add_point(group, x, y, player)`
     fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32);
     /// `ee_units_pg_dereference(group)`
@@ -244,8 +244,7 @@ pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) 
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
 pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f32) {
-    let (group, player_id) = h.pg_new(player);
-    h.pg_add_point(group, x, y, player_id);
+    let group = h.pg_new_with_point(player, [x as i32, y as i32]);
     h.add_patrol_group(player, group);
     h.pg_dereference(group);
 }
@@ -669,9 +668,8 @@ pub(crate) mod game {
                 0,
             ) as u64
         }
-        fn pg_new(&mut self, player: u64) -> (u64, u32) {
-            use crate::units::player_native::PlayerMutation;
-            self.0.update(|w| crate::units::patrol_group::NewLone(player).apply_in(w))
+        fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
+            crate::units::patrol_group::game_new_lone(self.0, player, at)
         }
         fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
             crate::units::patrol_group::game_add_point(self.0, group, x, y, player)

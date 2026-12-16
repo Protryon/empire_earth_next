@@ -491,8 +491,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             return false;
         };
         if !same_region {
-            game::region_membership(self.owner, class, unit, false);
-            crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
+            game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave);
         }
         let current_class = if same_region { class } else { class_for(self.owner, unit) };
         game::tile_membership(self.owner, current_class, unit, false);
@@ -503,9 +502,9 @@ impl Relocation for OwnedLiveUnit<'_> {
         let unit = self.unit;
         game::tile_membership(self.owner, class_for(self.owner, unit), unit, true);
         if !same_region {
-            game::region_membership(self.owner, class_for(self.owner, unit), unit, true);
-            crate::units::host_fwd::update_influence_in(
+            game::region_membership(
                 self.owner,
+                class_for(self.owner, unit),
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );

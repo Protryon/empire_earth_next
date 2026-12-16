@@ -421,17 +421,13 @@ pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
 
 pub trait UnitRemoval {
     fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool;
-    fn remove_influence(&mut self, unit: u64);
-    fn influence(&mut self, u: u64) -> i32;
+    fn remove_from_region_if_placed(&mut self, unit: u64);
 }
 
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
 pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
     h.remove_from_tile(unit);
-    if h.remove_from_region_if_placed(unit) && h.influence(unit) != 0 {
-        h.remove_influence(unit);
-    }
+    h.remove_from_region_if_placed(unit);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
@@ -1079,22 +1075,19 @@ pub mod game {
             let class = crate::units::cu_fwd_view::class_for(self.0, unit);
             crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
         }
-        fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+        fn remove_from_region_if_placed(&mut self, unit: u64) {
             let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
                 unit.rts.mTileNode.map(|_| class.map_or(0, crate::world::UnitClass::as_handle))
             })
             .flatten() else {
-                return false;
+                return;
             };
-            crate::units::uck_dispatch::game::region_membership(self.0, class, unit, false);
-            true
-        }
-        fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence_in(self.0, unit, crate::cp::influence::InfluenceChange::Remove);
-        }
-        fn influence(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(self.0, unit, |_, _, class| class.map_or(0, |c| c.fields.mInfluence))
-                .unwrap_or(0)
+            crate::units::uck_dispatch::game::region_membership(
+                self.0,
+                class,
+                unit,
+                crate::cp::influence::InfluenceChange::Remove,
+            );
         }
     }
 

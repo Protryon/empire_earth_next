@@ -127,19 +127,13 @@ impl UnitRemoval for World {
     fn remove_from_tile(&mut self, unit: u64) {
         self.observe(RemoveFromTile, unit, 0, 0);
     }
-    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+    fn remove_from_region_if_placed(&mut self, unit: u64) {
         if !self.on_tile {
-            return false;
+            return;
         }
         self.observe(RemoveFromRegion, unit, 0, 0);
-        true
-    }
-    fn remove_influence(&mut self, unit: u64) {
         let (x, y) = self.tile(unit);
         self.observe(InfluenceRemove, unit, x as i64, y as i64);
-    }
-    fn influence(&mut self, _: u64) -> i32 {
-        1
     }
 }
 
