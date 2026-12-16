@@ -279,7 +279,7 @@ impl ContagionWorld for GameContagion<'_> {
         super::calamity_objects::functor_infect(self.0, functor as P, unit as P, calamity as P);
     }
     fn cure(&mut self, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_cure(functor as P, unit as P, calamity as P);
+        super::calamity_objects::functor_cure(self.0, functor as P, unit as P, calamity as P);
     }
     fn apply(&mut self, functor: u64, unit: u64, calamity: u64, elapsed: f32) {
         super::calamity_objects::functor_apply(self.0, functor as P, unit as P, elapsed, calamity as P);

@@ -1106,8 +1106,13 @@ pub fn functor_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u
             if e != 0 {
                 crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
             }
-            crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[1, 0x1a], &[]);
-            crate::gamecpp::gameops_direct::cx_halt(cx, &[], &[]);
+            ee_sim::units::cu_misc::set_disabled(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                cx as u64,
+                true,
+                0x1a,
+            );
+            ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
         }
         _ => {}
     }
@@ -1115,7 +1120,7 @@ pub fn functor_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u
 
 /// `Cure`: the kind's effect undone (the fire put out, the plague's deletable flag, the extra damage's morale, the
 /// mind control's release); nothing for the leprosy and the area effects.
-pub fn functor_cure(fu: P, u: P, c: P) {
+pub fn functor_cure(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, c: P) {
     let _ = c;
     let kind = functor(fu).mKind;
     if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY || kind == cc::EE_CALAMITY_FUNCTOR_AREA {
@@ -1161,18 +1166,20 @@ pub fn functor_cure(fu: P, u: P, c: P) {
                 return;
             }
             if uf(cx).mHitPoints > 0 {
-                crate::gamecpp::gameops_direct::cx_clear_build_targets(cx, &[], &[]);
-                let mut i: u32 = 0;
-                while i < crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as u32 {
-                    crate::gamecpp::gameops_direct::cx_clear_goal_queue(cx, &[i as i64], &[]);
-                    i += 1;
-                }
-                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
-                crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[0, 0], &[]);
-                crate::gamecpp::gameops_direct::cx_start_action(cx, &[CAL_O_ACTION_IDLE], &[]);
+                super::calamity::clear_orders(owner, cx);
+                ee_sim::units::cu_body::start_action(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                    cx as u64,
+                    CAL_O_ACTION_IDLE,
+                );
                 crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(cx)], &[]);
             } else {
-                crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[0, 0], &[]);
+                ee_sim::units::cu_misc::set_disabled(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+                    cx as u64,
+                    false,
+                    0,
+                );
             }
         }
         _ => {}

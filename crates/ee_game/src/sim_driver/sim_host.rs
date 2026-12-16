@@ -638,7 +638,11 @@ fn missile_sweep(
                     m,
                     if launcher != 0 { launcher } else { crate::gamecpp::records::unit_class(a) },
                 );
-                crate::gamecpp::gameops_direct::cx_set_owner(m, &[a as i64], &[]);
+                ee_sim::units::u12a_small::set_owner(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(arena),
+                    m as u64,
+                    a as u64,
+                );
                 let mut at = [0f32; 3];
                 h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64]);
                 let goal = if ((i + k) & 1) == 0 {

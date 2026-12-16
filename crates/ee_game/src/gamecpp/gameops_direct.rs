@@ -70,32 +70,8 @@ mod stubs {
         unreachable!("CxSetTransformation: no C++ in the tests")
     }
 
-    pub(crate) fn cx_clear_build_targets(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxClearBuildTargets: no C++ in the tests")
-    }
-
     pub(crate) fn cx_num_goal_queues(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxNumGoalQueues: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_clear_goal_queue(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxClearGoalQueue: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_clear_goals(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxClearGoals: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_disabled(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetDisabled: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_start_action(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxStartAction: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_halt(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxHalt: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_built(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
@@ -104,10 +80,6 @@ mod stubs {
 
     pub(crate) fn cx_set_is_tinted(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetIsTinted: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_take_off_map(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxTakeOffMap: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_open_fraction(_: P, _: &[i64], _: &[f32]) -> i64 {
@@ -124,10 +96,6 @@ mod stubs {
 
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
         unreachable!("CxSetLauncherClass: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_set_owner(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSetOwner: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
@@ -366,10 +334,6 @@ mod stubs {
 
     pub(crate) fn file_read_u_long(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("FileReadULong: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_effect_height_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("CxEffectHeight: no C++ in the tests")
     }
 
     pub(crate) fn cx_max_velocity_f(_: P, _: &[i64], _: &[f32]) -> f64 {
@@ -650,22 +614,6 @@ mod imp {
         }
     }
 
-    /// `CxClearBuildTargets`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_clear_build_targets(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_world::clear_build_targets(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    p as u64,
-                );
-                0
-            }
-        }
-    }
-
     /// Count live queues without copying their handles.
     pub(crate) fn cx_num_goal_queues(p: P, _: &[i64], _: &[f32]) -> i64 {
         rec::try_with_unit_in(crate::sim_world::cell(), p, |unit| {
@@ -676,88 +624,6 @@ mod imp {
             }
         })
         .unwrap_or(0)
-    }
-
-    /// `CxClearGoalQueue`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_clear_goal_queue(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::clear_goal_queue(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    p as u64,
-                    a[0] as u32 as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `CxClearGoals`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_clear_goals(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_life::clear_goals(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    p as u64,
-                    l(a[0]) as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `CxSetDisabled`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_set_disabled(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::set_disabled(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    p as u64,
-                    b(a[0]),
-                    l(a[1]) as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `CxStartAction`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_start_action(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_body::start_action(
-                    &mut ee_sim::units::cu_body::game::Game::default(),
-                    p as u64,
-                    l(a[0]) as i64,
-                );
-                0
-            }
-        }
-    }
-
-    /// `CxHalt`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_halt(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
-                0
-            }
-        }
     }
 
     /// `CxSetBuilt`.
@@ -788,20 +654,6 @@ mod imp {
         }
     }
 
-    /// `CxTakeOffMap`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_take_off_map(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
-                0
-            }
-        }
-    }
-
-    /// `CxSetOpenFraction`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_open_fraction(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
@@ -838,13 +690,6 @@ mod imp {
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {
         let id = rec::try_with_class(class, ee_sim::world::UnitClass::id);
         rec::cx(unit).mLauncherClass = id;
-    }
-
-    /// `CxSetOwner`.
-    pub(crate) fn cx_set_owner(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, _) = pad(a, f);
-        ee_sim::units::u12a_small::set_owner(&mut ee_sim::units::cu_body::game::Game::default(), p as u64, a[0] as u64);
-        0
     }
 
     /// `CxSetGoal`.
@@ -1495,17 +1340,6 @@ mod imp {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live out value the caller passed
         CppFile(v(p)).read_u32(super::super::records::at_head_mut::<u32>(a[0] as usize, 0)) as i64
-    }
-
-    /// `CxEffectHeight`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_effect_height_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(ee_sim::units::cu_more::effect_height(
-            &mut ee_sim::units::cu_body::game::Game::default(),
-            p as u64,
-            b(a[0]),
-        ))
     }
 
     /// `CxMaxVelocity`.

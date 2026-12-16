@@ -269,13 +269,22 @@ fn keep_sound(c: P, node: P, secondary: bool) {
     }
 }
 
-fn start_action(cx: P, action: i64) {
-    crate::gamecpp::gameops_direct::cx_start_action(cx, &[action], &[]);
+fn start_action(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, action: i64) {
+    ee_sim::units::cu_body::start_action(
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+        cx as u64,
+        action as i32 as i64,
+    );
     crate::gamecpp::gameops_direct::uc_action_changed(unit_class(cx), &[pa(cx)], &[]);
 }
 
-fn set_disabled(cx: P, disabled: bool, reason: i64) {
-    crate::gamecpp::gameops_direct::cx_set_disabled(cx, &[disabled as i64, reason], &[]);
+fn set_disabled(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, disabled: bool, reason: i64) {
+    ee_sim::units::cu_misc::set_disabled(
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+        cx as u64,
+        disabled,
+        reason as i32 as i64,
+    );
 }
 
 fn set_target(c: P, u: P) {
@@ -283,7 +292,7 @@ fn set_target(c: P, u: P) {
 }
 
 fn off_map(owner: &crate::sim_world::WorldCell, cx: P, reason: i64) {
-    crate::gamecpp::gameops_direct::cx_take_off_map(cx, &[], &[]);
+    ee_sim::units::cu_misc::take_off_map(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     ee_sim::units::player_lists::set_off_map_reason(owner, cx as u64, reason as i32);
 }
 
@@ -368,15 +377,24 @@ fn caster_effect(kl: P, c: P, call: &EeCalamityCall, with_handle: bool) -> u32 {
 }
 
 /// A unit's orders cleared and the unit enabled (the time warp's start, the mind control's cure).
-fn clear_orders(cx: P) {
-    crate::gamecpp::gameops_direct::cx_clear_build_targets(cx, &[], &[]);
+pub(super) fn clear_orders(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P) {
+    ee_sim::units::cu_world::clear_build_targets(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     let mut i: u32 = 0;
-    while i < crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, &[], &[]) as u32 {
-        crate::gamecpp::gameops_direct::cx_clear_goal_queue(cx, &[i as i64], &[]);
+    while owner.inspect(|world| {
+        world.units().get_by_handle(cx as u64).is_some_and(|unit| {
+            unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT
+                && i < unit.goal_queues().len() as u32
+        })
+    }) {
+        ee_sim::units::cu_misc::clear_goal_queue(
+            &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+            cx as u64,
+            i64::from(i),
+        );
         i = i.wrapping_add(1);
     }
-    crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
-    set_disabled(cx, false, 0);
+    ee_sim::units::cu_life::clear_goals(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64, 0);
+    set_disabled(owner, cx, false, 0);
 }
 
 /// The quake's area around the target: `GERectangle(top left, bottom right)`.
@@ -619,7 +637,7 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
             set_position(&mut tr, at.x, at.y, at.z);
             set_transformation(cx, &tr);
             ee_sim::units::waypoints::drop_path(run.owner, cx as u64);
-            start_action(cx, k::CAL_C_ACTION_IDLE);
+            start_action(run.owner, cx, k::CAL_C_ACTION_IDLE);
             break;
         }
     }
@@ -724,10 +742,20 @@ fn warp_return(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         t.m[2][3] = g.z;
     }
     let mut at = position(&t);
-    at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 * 0.5 + at.z;
+    at.z = ee_sim::units::cu_more::effect_height(
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+        cx as u64,
+        true,
+    ) * 0.5
+        + at.z;
     eff_placed(&at, effect(kl, 4), None);
     let mut at = position(&t);
-    at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
+    at.z = ee_sim::units::cu_more::effect_height(
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+        cx as u64,
+        true,
+    ) + at.z
+        + 0.2;
     warp_effect(kl, &at, c, false);
     t.set_orientation(RotationOrder::Ypr, cal(c).mFloatPlaceHolder2, 0.0, 0.0);
     set_transformation(cx, &t);
@@ -769,7 +797,7 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
     eff_unit(caster_unit, effect(kl, 2), None);
     let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
     ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));
-    set_disabled(cx, false, 0);
+    set_disabled(owner, cx, false, 0);
     true
 }
 
@@ -802,7 +830,7 @@ fn teleport_hold(owner: &crate::sim_world::WorldCell, c: P) {
         return;
     }
     let cx = complex(caster_unit);
-    set_disabled(cx, true, 0);
+    set_disabled(owner, cx, true, 0);
     let t = location(cx);
     let p = [t.x(), t.y()];
     crate::gamecpp::gameops_direct::cx_set2_d_position(cx, &[cptr(&p)], &[]);
@@ -859,7 +887,7 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         eff_placed(&p, e, Some(&mut handle));
         *effect_handle(c) = handle;
     }
-    set_disabled(cx, true, 0x1c);
+    set_disabled(owner, cx, true, 0x1c);
     let node =
         crate::tech_tree::objects::node_of_handle(crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize);
     if node.is_some_and(|n| crate::tech_tree::objects::data_kind(n) == 4) {
@@ -868,9 +896,9 @@ fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
         }
     }
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
-        crate::gamecpp::gameops_direct::cx_halt(cx, &[], &[]);
+        ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
     } else {
-        start_action(cx, k::CAL_C_ACTION_OPEN);
+        start_action(owner, cx, k::CAL_C_ACTION_OPEN);
         crate::gamecpp::gameops_direct::cx_set_open_fraction(cx, &[], &[1.0]);
         let last = ee_sim::units::uc_rest::game::last_linked(owner, cx as u64);
         let carrier = super::records::unit_handle_opt_in(owner, super::records::cx(last as P).mPreviousPart);
@@ -897,7 +925,11 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
     let meteor = complex(u);
     crate::gamecpp::gameops_direct::uc_play_creation_effect(class, &[pa(meteor)], &[]);
     crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, class);
-    crate::gamecpp::gameops_direct::cx_set_owner(meteor, &[pa(meteor)], &[]);
+    ee_sim::units::u12a_small::set_owner(
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
+        meteor as u64,
+        meteor as u64,
+    );
     let goal = crate::gamecpp::gameops_direct::new_attack_ground(owner, 0, &[cptr(&goal_at), 0], &[]) as usize;
     crate::gamecpp::gameops_direct::cx_set_goal(owner, meteor, &[pa(goal), 0, 0], &[]);
     crate::gamecpp::gameops_direct::cx_set_velocity(
@@ -929,9 +961,7 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
 fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     if !(uf(cx).mHitPoints > 0)
-        || (goal != 0
-            && (ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64)
-                == k::CAL_C_GOAL_CAST_CALAMITY)
+        || (goal != 0 && (ee_sim::units::goal_obj::goal_kind_at(owner, goal) as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
     {
         return;
     }
@@ -943,7 +973,7 @@ fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     let goal =
         crate::gamecpp::gameops_direct::new_cast_calamity(owner, cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
     crate::gamecpp::gameops_direct::cx_set_goal(owner, cx, &[pa(goal), 0, 0], &[]);
-    start_action(cx, k::CAL_C_ACTION_CALAMITY_PRE_CAST);
+    start_action(owner, cx, k::CAL_C_ACTION_CALAMITY_PRE_CAST);
 }
 
 /// EECCCloaking::CloakGroup 0xafb38: the player's capitols chained within twice the cloak radius of the caster, each
@@ -1060,14 +1090,22 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         f.mNegativeMorale = f.mNegativeMorale.wrapping_sub(1);
     } else if is(kind::CAL_K_TIME_WARP, 1) {
         let cx = complex(target_unit);
-        set_disabled(cx, true, 0xf);
-        crate::gamecpp::gameops_direct::cx_halt(complex(target_unit), &[], &[]);
+        set_disabled(r.owner, cx, true, 0xf);
+        ee_sim::units::cu_misc::halt(
+            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+            complex(target_unit) as u64,
+        );
     } else if is(kind::CAL_K_TIME_WARP, 2) {
         // the warp's effect above the unit
         let cx = complex(target_unit);
         let mut handle = 0u32;
         let mut at = unit_position(cx);
-        at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
+        at.z = ee_sim::units::cu_more::effect_height(
+            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+            cx as u64,
+            true,
+        ) + at.z
+            + 0.2;
         start_point(&at);
         eff_at(caster_unit, &at, effect(kl, 1), Some(&mut handle));
         out.id = handle;
@@ -1075,15 +1113,15 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         // untinted, its orders cleared, enabled; its category
         let cx = complex(target_unit);
         crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[0], &[]);
-        clear_orders(cx);
+        clear_orders(r.owner, cx);
         out.value = ucf(unit_class(cx)).mCategory as i32;
     } else if is(kind::CAL_K_TIME_WARP, 4) {
-        start_action(complex(target_unit), call.value as i64);
+        start_action(r.owner, complex(target_unit), call.value as i64);
     } else if is(kind::CAL_K_TELEPORT, 1) {
-        set_disabled(complex(caster_unit), true, 0x10);
+        set_disabled(r.owner, complex(caster_unit), true, 0x10);
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_TELEPORT, 2) {
-        set_disabled(complex(caster_unit), false, 0);
+        set_disabled(r.owner, complex(caster_unit), false, 0);
     } else if is(kind::CAL_K_CONSCRIPTION, 1) {
         let player = unit_player(caster_unit);
         let tech = crate::tech_tree::objects::get(
@@ -1118,7 +1156,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.z = at.z;
     } else if is(kind::CAL_K_LOGIC_BOMB, 2) {
         // the target enabled again; its node's kind (-1 without one)
-        set_disabled(complex(target_unit), false, 0);
+        set_disabled(r.owner, complex(target_unit), false, 0);
         crate::gamecpp::gameops_direct::uc_action_changed(unit_class(target_unit), &[pa(complex(target_unit))], &[]);
         let node = crate::gamecpp::gameops_direct::un_tech_node(target_unit, &[], &[]) as usize;
         out.value = crate::tech_tree::objects::node_of_handle(node)
@@ -1144,7 +1182,11 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             &[],
         ) as usize;
         crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), class);
-        crate::gamecpp::gameops_direct::cx_set_owner(complex(u), &[pa(complex(u))], &[]);
+        ee_sim::units::u12a_small::set_owner(
+            &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+            complex(u) as u64,
+            complex(u) as u64,
+        );
         let goal = crate::gamecpp::gameops_direct::new_attack_unit(
             r.owner,
             crate::gamecpp::gameops_direct::un_get_complex(u, &[], &[]) as usize,
@@ -1476,11 +1518,21 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             let cx = complex(target(c));
             let mut at = unit_position(cx);
             if call.op == C::WarpAwayEffect {
-                at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 * 0.5 + at.z;
+                at.z = ee_sim::units::cu_more::effect_height(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+                    cx as u64,
+                    true,
+                ) * 0.5
+                    + at.z;
                 eff_placed(&at, effect(kl, 4), None);
                 return true;
             }
-            at.z = crate::gamecpp::gameops_direct::cx_effect_height_f(cx, &[1], &[]) as f32 + at.z + 0.2;
+            at.z = ee_sim::units::cu_more::effect_height(
+                &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+                cx as u64,
+                true,
+            ) + at.z
+                + 0.2;
             capture(cap::CAL_W_WARP_TINT, 0, 0, 0.0, 0.0);
             crate::gamecpp::gameops_direct::cx_set_is_tinted(cx, &[1], &[]);
             warp_effect(kl, &at, c, true);
@@ -1570,19 +1622,27 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             if call.op == C::SpecialAttack {
                 let t = target(c);
                 capture(cap::CAL_W_SPECIAL_ATTACK, rts(t).mUnitID as i64, 0, 0.0, 0.0);
-                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
+                ee_sim::units::cu_life::clear_goals(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+                    cx as u64,
+                    0,
+                );
                 let goal = crate::gamecpp::gameops_direct::new_attack_unit(r.owner, cx, &[pa(t), 1, 0], &[]) as usize;
                 crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
                 cf(cx).mIsSpecialAttack = true;
-                start_action(cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
+                start_action(r.owner, cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
             } else {
                 let at = target_location(c);
                 capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0.0, 0.0);
-                crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
+                ee_sim::units::cu_life::clear_goals(
+                    &mut ee_sim::units::cu_body::game::Game::for_owner(r.owner),
+                    cx as u64,
+                    0,
+                );
                 let goal =
                     crate::gamecpp::gameops_direct::new_location(r.owner, 0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
                 crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
-                start_action(cx, k::CAL_C_ACTION_SPECIAL_LOCATION);
+                start_action(r.owner, cx, k::CAL_C_ACTION_SPECIAL_LOCATION);
             }
         }
         _ => return false,
