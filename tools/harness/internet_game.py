@@ -219,8 +219,8 @@ def run_game(a, server, out, stages, summary):
 
         stage = 'game-host'
         host.iclick('won_game_host', 'Host')
-        host.itype('inet_create_name', a.game_name, 'the game name')
-        host.iclick('inet_create_ok', 'Create')
+        host.itype('won_create_name', a.game_name, 'the game name')
+        host.iclick('won_create_ok', 'Create')
         wait_net(host, lambda s: s['staging'] >= 1, 'the host in staging', 60)
         stages.record(stage, True)
 
@@ -228,15 +228,15 @@ def run_game(a, server, out, stages, summary):
         joiner.iclick('won_tab_game', 'the game list')
         joiner.iclick('won_game_refresh', 'Refresh')
         wait_net(joiner, lambda s: s['games'] >= 1, 'the game listed', 60)
-        joiner.iclick('inet_game_row_0', 'the game row')
+        joiner.iclick('won_game_0', 'the game row')
         joiner.iclick('won_game_join', 'Join')
         wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
         stages.record(stage, True)
 
         stage = 'game-launch'
-        for g in ends:
-            g.iclick('ws_ready', 'Ready')
-        wait_net(host, lambda s: s['ready'] >= 2, 'both ready', 30)
+        # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
+        joiner.iclick('ws_ready', 'Ready')
+        wait_net(host, lambda s: s['ready'] >= 1, 'the joiner ready', 30)
         host.iclick('ws_launch', 'Start Game')
         for g in ends:
             wait_net(g, lambda s: s['launched'] == 1, 'the launch', 60)

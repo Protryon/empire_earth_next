@@ -210,10 +210,11 @@ wired; `internet_game.py` already drives these names):
 - a snapshot line `lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n>
   launched <0/1>` from the lobby client's model (`parse_lobbynet`): signed in, in a room, room chat lines received,
   games in the list, humans in this player's staging, of them ready, the launch event received;
-- `iclick`/`itype` on these iced keys: `won_tab_internet`, `won_login_username`, `won_login_password`,
-  `won_login_submit`, `won_chat_input`, `won_chat_send`, `won_tab_game`, `won_game_refresh`, `won_game_host`,
-  `won_game_join`, `ws_ready`, `ws_launch` (all exist on the WON screens), and two new ones: the create-game
-  dialog's `inet_create_name` / `inet_create_ok`, and a game list row `inet_game_row_<i>`;
+- `iclick`/`itype` on these iced keys (all on the WON screens): `won_tab_internet`, `won_login_username`,
+  `won_login_password`, `won_login_submit`, `won_chat_input`, `won_chat_send`, `won_tab_game`, `won_game_refresh`,
+  `won_game_host`, the create-game dialog's `won_create_name` / `won_create_ok`, a game list row `won_game_<i>`,
+  `won_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
+  host's `ws_launch`;
 - after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's
   lobby did;
 - the telemetry the LAN gate reads (`comm ... multiplayer 1`, PTs) once the game runs over the relay.

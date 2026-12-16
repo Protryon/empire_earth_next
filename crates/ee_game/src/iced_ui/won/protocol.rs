@@ -117,7 +117,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         &mut self.backend
     }
 
-    fn state(&self) -> &LobbyState {
+    /// The service's state the screens are built from.
+    pub fn state(&self) -> &LobbyState {
         self.backend.state()
     }
 
