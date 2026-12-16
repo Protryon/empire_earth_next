@@ -308,9 +308,6 @@ mod live {
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
         }
-        fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
-            self.update_world(|world| refresh_outlines_in(world, group, changed));
-        }
     }
 
     pub(crate) fn refresh_outlines_in(world: &mut crate::World, group: G, changed: Option<u64>) {
