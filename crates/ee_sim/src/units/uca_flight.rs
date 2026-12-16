@@ -72,9 +72,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn flight_order(&mut self, actor: (u64, u64), retained: Option<u64>) -> FlightOrder {
         self.map_records(|world| FlightOrder::read(world, actor, retained))
     }
-    fn flight_target(&mut self, target: u64) -> FlightTarget {
-        rec::with_unit_and_class_in(self.records.owner, target, FlightTarget::read).unwrap_or_default()
-    }
     fn patrol_tile(&mut self, goal: u64) -> [i32; 2] {
         let target = patrol_target_in(self.records.owner, goal);
         self.tile_xy(target)
@@ -104,13 +101,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn drop_location(&mut self, unit: u64, target: &mut [f32; 3]) -> u64 {
         crate::combat::cg_query::find_drop_location_for(self.records.owner, unit, 0, target)
-    }
-    fn location(&mut self, unit: u64) -> [f32; 3] {
-        rec::with_unit_in(self.records.owner, unit, |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3], m[2][3]]
-        })
-        .unwrap_or_default()
     }
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
         rec::with_unit_in(self.records.owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
@@ -169,13 +159,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
         ucn_noted::ee_units_ucn_approach_runway(self.records.owner, class, unit, dir.0, dir.1);
-    }
-    fn targets_enemies(&mut self, unit: u64) -> bool {
-        rec::with_world_unit_in(self.records.owner, unit, |w, _, u| {
-            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
-        })
-        .flatten()
-        .is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
         crate::units::uu_body::game::Search::Near(tile, radius).run(self.records.owner, unit)
@@ -251,14 +234,16 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         let goal = attack_ground_goal_in(self.records.owner, target, flag);
         self.set_goal(unit, goal);
     }
-    fn range(&mut self, unit: u64) -> f32 {
-        FloatField::Range.live_in(self.records.owner, unit)
+    fn pursuit(&mut self, unit: u64, enemy: u64) -> (f32, bool) {
+        self.map_records(|world| {
+            let range = FloatField::Range.resolve(world, unit);
+            let moving =
+                rec::unit_and_class_in(world, enemy).is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving());
+            (range, moving)
+        })
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, (-10000., -10000.))
-    }
-    fn transform(&mut self, unit: u64) -> GeTransformation {
-        rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
     }
     fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32) {
         self.map_records(|world| {

@@ -179,13 +179,15 @@ pub enum UnitEdit {
     LaunchYaw(f32),
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
-    StartContact([f32; 3]),
+    StartContact,
     ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
-    AngularVelocity(ee_base::math::types::GeOrientation),
-    Roll(f32),
+    DeathSpin {
+        roll: Option<f32>,
+        velocity: ee_base::math::types::GeOrientation,
+    },
     HealEffect(u32),
     Camouflaged(bool),
     SpecialAttack(bool),
@@ -300,8 +302,9 @@ impl UnitEdit {
                     *start = ee_base::math::types::Ge3DPoint { x, y, z };
                 }
             }
-            Self::StartContact([x, y, z]) => {
-                let p = ee_base::math::types::Ge3DPoint { x, y, z };
+            Self::StartContact => {
+                let m = &u.physical_model.location.m;
+                let p = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
                 if c.mInitialContactLocation != p {
                     c.mInitialContactLocation = p;
                 }
@@ -318,11 +321,11 @@ impl UnitEdit {
             }
             Self::Opacity(v) => c.mOpacity = v,
             Self::Orientation(v) => c.mOrientation = v,
-            Self::AngularVelocity(v) => c.mAngularVelocity = v,
-            Self::Roll(v) => {
-                if c.mF220 != v {
+            Self::DeathSpin { roll, velocity } => {
+                if let Some(v) = roll.filter(|&v| c.mF220 != v) {
                     c.mF220 = v;
                 }
+                c.mAngularVelocity = velocity;
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),

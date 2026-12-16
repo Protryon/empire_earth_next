@@ -574,15 +574,17 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.complex.mAnimationFraction = -0.0;
     unit.complex.mInitialContactLocation.x = -0.0;
+    unit.physical_model.location.m[1][3] = 3.75;
     unit.complex.mInitialContactHeading = 1.25;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
-    UnitEdit::StartContact([0.0; 3]).apply_in(&mut world, handle).unwrap();
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
     let c = &world.units().get(id).unwrap().complex;
     assert_eq!(c.mNextFrame, 4);
     assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactHeading, 0.0);
+    assert_eq!(c.mInitialContactLocation.y, 3.75);
 }
 
 #[test]
