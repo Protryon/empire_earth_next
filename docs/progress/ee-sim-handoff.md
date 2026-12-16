@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 71, 2026-12-16. Code checkpoint `e66cfef0d4`. Fetch `origin/rust`
+Round 72, 2026-12-16. Code checkpoint `1b09c89aa2`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -68,6 +68,7 @@ removed from the count before measuring round 65.
 | 69 (`12ba07f1e7`) | 0 | 0 | 0 | 0 | 0 |
 | 70 (`09e69662b7`) | 0 | 0 | 0 | 0 | 0 |
 | 71 (`e66cfef0d4`) | 0 | 0 | 0 | 0 | 0 |
+| 72 (`1b09c89aa2`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -230,6 +231,19 @@ physics randomness, retain units or update farm collision state. The game
 still owns the contagion manager. Track those dependencies alongside the
 remaining network and scenario service implementations.
 
+## Round 72 effect randomness
+
+Each session owns two independent sequences in
+[EffectRandom](../../crates/ee_sim/src/world/effects.rs). Both begin at one.
+They replace the renderer's process-wide effect stream, volcano jitter and
+test serialization lock. A live effect uses the issuing session's scope.
+Queued rendering cannot advance either stream. Physics keeps its own RNG.
+
+These sequences still survive match resets within a session. The effect
+capture records the stream seed in EFST. Save files do not serialize it.
+Interleaving sessions with identical IDs exercises isolation independently
+of the single-session capture comparisons.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -290,6 +304,20 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 72 evidence.** The Rust gate passed with 8,634 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
 
 **Round 71 evidence.** The Rust gate passed with 8,627 tests and eight
 ignored. All 15 standalone tests passed. Both Linux builds, Linux and
