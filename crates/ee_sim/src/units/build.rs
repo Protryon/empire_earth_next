@@ -183,8 +183,12 @@ pub struct BuildIdentity {
 }
 
 impl BuildIdentity {
-    pub(super) fn read(world: &crate::World, goal: u64) -> Self {
-        let state = state_in(world, goal);
+    pub(super) fn read(record: super::goal_obj::GoalRecord<'_>) -> Self {
+        let world = record.world;
+        let state = match record.kind {
+            Some(GoalKind::Build(state)) => *state,
+            _ => Build::empty(),
+        };
         let player = crate::world::PlayerView::from_world_handle(world, state.player).map_or(0, |p| p.id() as i32);
         let target = match state.target {
             Held::Object(t) => Some(crate::world::UnitView::from_world_handle(world, t).expect("a unit handle").id()),
@@ -908,50 +912,60 @@ fn bits(v: f32) -> i32 {
 /// The checksum after the base goal's: the site's bits, the player, the building, class and technology ids, the
 /// size, the first tick's amount and the flags.
 pub fn checksum(goal: u64, host: &mut dyn BuildHost) -> i64 {
-    let BuildIdentity { state: b, player, target, class_type, node } = host.identity(goal);
-    let target = target.unwrap_or(0) as i32;
-    let mut sum = bits(b.location[0]);
-    for v in [b.location[1], b.location[2], b.center[0]] {
-        sum = sum.wrapping_add(bits(v));
+    host.identity(goal).checksum()
+}
+
+impl BuildIdentity {
+    pub(super) fn checksum(self) -> i64 {
+        let BuildIdentity { state: b, player, target, class_type, node } = self;
+        let target = target.unwrap_or(0) as i32;
+        let mut sum = bits(b.location[0]);
+        for v in [b.location[1], b.location[2], b.center[0]] {
+            sum = sum.wrapping_add(bits(v));
+        }
+        sum = sum.wrapping_add(bits(b.center[1]).wrapping_add(player));
+        for v in [
+            target,
+            b.technology,
+            b.target_type,
+            b.scale,
+            b.first_tick_amount,
+            class_type,
+            i32::from(b.worker_counted),
+            i32::from(b.first_tick_adjusted),
+            i32::from(b.repair),
+            node,
+        ] {
+            sum = sum.wrapping_add(v);
+        }
+        i64::from(sum)
     }
-    sum = sum.wrapping_add(bits(b.center[1]).wrapping_add(player));
-    for v in [
-        target,
-        b.technology,
-        b.target_type,
-        b.scale,
-        b.first_tick_amount,
-        class_type,
-        i32::from(b.worker_counted),
-        i32::from(b.first_tick_adjusted),
-        i32::from(b.repair),
-        node,
-    ] {
-        sum = sum.wrapping_add(v);
+
+    pub(super) fn dump(self, host: &mut dyn BuildHost) {
+        let BuildIdentity { state: b, player, target, class_type, node } = self;
+        let g = "OUT OF SYNCH DUMP:  EEUGBuildRepair";
+        let [x, y, z] = b.location.map(f64::from);
+        host.append(&format!("{g} Target Location ({x:6.6}, {y:6.6}, {z:6.6})\n"));
+        let [x, y, z] = b.center.map(f64::from);
+        host.append(&format!("{g} Target Center ({x:6.6}, {y:6.6}, {z:6.6})\n"));
+        host.append(&format!("{g} Player Number {player}\n"));
+        let id = target.unwrap_or(u32::MAX);
+        host.append(&format!("{g} Target Unit ID #{}\n", hex8(id)));
+        host.append(&format!("{g} Target Class {class_type}\n"));
+        host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
+        host.append(&format!("{g} Target Tech Tree ID {}\n", b.technology));
+        host.append(&format!("{g} Target Type {}\n", b.target_type));
+        host.append(&format!("{g} Target Scale {}\n", b.scale));
+        host.append(&format!("{g} Amount added to First Tick {}\n", b.first_tick_amount));
+        host.append(&format!("{g} Construction Worker Count Incremented Flag Value {}\n", i32::from(b.worker_counted)));
+        host.append(&format!("{g} First Tick Adjustment Made Flag Value {}\n", i32::from(b.first_tick_adjusted)));
+        host.append(&format!("{g} Is Repair Flag Value {}\n", i32::from(b.repair)));
     }
-    i64::from(sum)
 }
 
 /// The out-of-synch dump.
 pub fn dump(goal: u64, host: &mut dyn BuildHost) {
-    let BuildIdentity { state: b, player, target, class_type, node } = host.identity(goal);
-    let g = "OUT OF SYNCH DUMP:  EEUGBuildRepair";
-    let [x, y, z] = b.location.map(f64::from);
-    host.append(&format!("{g} Target Location ({x:6.6}, {y:6.6}, {z:6.6})\n"));
-    let [x, y, z] = b.center.map(f64::from);
-    host.append(&format!("{g} Target Center ({x:6.6}, {y:6.6}, {z:6.6})\n"));
-    host.append(&format!("{g} Player Number {player}\n"));
-    let id = target.unwrap_or(u32::MAX);
-    host.append(&format!("{g} Target Unit ID #{}\n", hex8(id)));
-    host.append(&format!("{g} Target Class {class_type}\n"));
-    host.append(&format!("{g} Target Tech Tree Node ID {node}\n"));
-    host.append(&format!("{g} Target Tech Tree ID {}\n", b.technology));
-    host.append(&format!("{g} Target Type {}\n", b.target_type));
-    host.append(&format!("{g} Target Scale {}\n", b.scale));
-    host.append(&format!("{g} Amount added to First Tick {}\n", b.first_tick_amount));
-    host.append(&format!("{g} Construction Worker Count Incremented Flag Value {}\n", i32::from(b.worker_counted)));
-    host.append(&format!("{g} First Tick Adjustment Made Flag Value {}\n", i32::from(b.first_tick_adjusted)));
-    host.append(&format!("{g} Is Repair Flag Value {}\n", i32::from(b.repair)));
+    host.identity(goal).dump(host);
 }
 
 fn flag(value: bool) -> &'static str {
@@ -1780,12 +1794,31 @@ pub(crate) mod tests {
         let state =
             Build { target_type: UNIT_TYPE_FARM, target: Held::Object(outer), player: player_handle, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(state));
-        let identity = BuildIdentity::read(&world, goal);
+        let identity = BuildIdentity::read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
         assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
         let payment = || WorkPayment { goal, worker, outer };
         assert_eq!(payment().prepare_in(&mut world), (state, Some(player_handle)));
         assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
         assert_eq!(payment().prepare_in(&mut world), (state, None));
+    }
+
+    #[test]
+    fn checksum_uses_the_build_target_at_preparation_time() {
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut building = Box::new(crate::world::Unit::new(true));
+        building.rts.mUnitID = 62;
+        let (key, outer) = world.units_mut().insert(building, true);
+        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+        let state = Build { target: Held::Object(outer), ..Build::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
+        let expected = i64::from(TECH_NONE + 62);
+        let (_, _, prepared) =
+            crate::units::goal_obj::GoalRecord::in_world(&world, goal).prepare(goal, GoalAction::Checksum);
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 22;
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(prepared.invoke_in(&session, (0, 0)), expected);
+        assert_eq!(crate::units::goal_obj::invoke_in(&session, goal, GoalAction::Checksum, (0, 0)), expected - 40);
     }
 
     #[test]

@@ -310,19 +310,6 @@ fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16)
     manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
 }
 
-/// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
-pub(crate) fn has_gather_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
-    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| {
-        let cls = t
-            .unit()
-            .and_then(|u| u.unit.mUnitClass)
-            .and_then(|id| super::rec::ClassRef::Slot(id).resolve(t.world))
-            .map_or(0, crate::world::UnitClass::as_handle);
-        crate::units::host_fwd::class_of_kind_in(t.world, cls, crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN)
-    });
-    crate::units::ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource)
-}
-
 impl super::uu_world::InteractionHost for Session<'_> {
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
         crate::combat::cg_query::cgq_in_gather_reach(self.0, distance, unit, target)

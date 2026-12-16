@@ -73,8 +73,9 @@ pub struct RouteDetails {
 }
 
 impl RouteInfo {
-    pub(super) fn read_in(self, world: &crate::World, goal: u64) -> (Patrol, RouteDetails) {
-        let p = match world.goals().kind_state(goal) {
+    pub(super) fn read(self, record: super::goal_obj::GoalRecord<'_>) -> (Patrol, RouteDetails) {
+        let world = record.world;
+        let p = match record.kind {
             Some(GoalKind::Patrol(p)) => *p,
             _ => Patrol { group: Held::None, target: Held::None, forward: true },
         };
@@ -253,12 +254,26 @@ fn change_group(goal: u64, group: Held, host: &mut dyn PatrolHost) -> Patrol {
 /// group's id unguarded; a goal always has one when checked).
 pub fn checksum(goal: u64, host: &mut dyn PatrolHost) -> i64 {
     let (p, details) = host.details(goal, RouteInfo::Identity);
-    let id = i64::from(details.id as i32);
     let target = match p.target {
         Held::Object(t) => i64::from(host.unit_id(t) as i32),
         _ => 0,
     };
-    id.wrapping_add(target).wrapping_add(i64::from(p.forward))
+    patrol_sum(details.id, target, p.forward)
+}
+
+fn patrol_sum(route: u32, target: i64, forward: bool) -> i64 {
+    i64::from(route as i32).wrapping_add(target).wrapping_add(i64::from(forward))
+}
+
+pub(super) fn checksum_in(record: super::goal_obj::GoalRecord<'_>) -> i64 {
+    let (p, details) = RouteInfo::Identity.read(record);
+    let target = match p.target {
+        Held::Object(t) => {
+            i64::from(crate::world::UnitView::from_world_handle(record.world, t).expect("a unit handle").id() as i32)
+        }
+        _ => 0,
+    };
+    patrol_sum(details.id, target, p.forward)
 }
 
 impl Patrol {
@@ -622,7 +637,30 @@ mod tests {
         patrol.group = Held::Object(group.to_raw());
         InstallRoute { goal, patrol, retain_point: false }.prepare_in(&mut world);
         assert_eq!(world.units().holders(key), Some(before + 1));
-        assert_eq!(RouteInfo::Identity.read_in(&world, goal).0, patrol);
+        assert_eq!(RouteInfo::Identity.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal)).0, patrol);
+    }
+
+    #[test]
+    fn patrol_checksum_captures_the_signed_point_id_with_its_route() {
+        use crate::units::goal_obj::{goal_new_in, invoke_in, GoalRecord};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut point = Box::new(crate::world::Unit::new(true));
+        point.rts.mUnitID = u32::MAX - 1;
+        let (key, unit) = world.units_mut().insert(point, false);
+        let group =
+            world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(vec![unit]));
+        let id = world.patrol_groups().get(group).unwrap().id() as i32;
+        let goal = goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
+        world.goals_mut().set_kind_state(
+            goal,
+            GoalKind::Patrol(Patrol { group: Held::Object(group.to_raw()), target: Held::Object(unit), forward: true }),
+        );
+        let (_, _, prepared) = GoalRecord::in_world(&world, goal).prepare(goal, GoalAction::Checksum);
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 20;
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(prepared.invoke_in(&owner, (0, 0)), i64::from(id) - 1);
+        assert_eq!(invoke_in(&owner, goal, GoalAction::Checksum, (0, 0)), i64::from(id) + 21);
     }
 
     #[test]
@@ -663,7 +701,7 @@ mod tests {
             let p = Patrol { group: Held::Object(group.to_raw()), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(p));
             let actor = crate::world::UnitView::from_world_handle(&world, mover).unwrap();
-            let (status, details) = RouteInfo::Tiles.read_in(&world, goal);
+            let (status, details) = RouteInfo::Tiles.read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
             assert_eq!(status, p);
             assert_eq!(details.tiles.len(), count);
             assert_eq!(details.count, count as u32);
