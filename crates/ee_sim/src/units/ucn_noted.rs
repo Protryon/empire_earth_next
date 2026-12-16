@@ -456,7 +456,7 @@ fn quarter(world: &crate::World, n: &mut Note, [x, y]: [i32; 2]) -> i32 {
     super::cls_building::facing_quarter(world, x, y)
 }
 
-pub(crate) fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
+pub fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
     let mut n = note(world, CaptureTag::FacingQuarter);
     let result = quarter(world, &mut n, [x, y]);
     n.i(i64::from(result));
