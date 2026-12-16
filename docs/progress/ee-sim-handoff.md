@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 73, 2026-12-16. Code checkpoint `02690965ae`. Fetch `origin/rust`
+Round 74, 2026-12-16. Code checkpoint `8784316ab3`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -70,6 +70,7 @@ removed from the count before measuring round 65.
 | 71 (`e66cfef0d4`) | 0 | 0 | 0 | 0 | 0 |
 | 72 (`1b09c89aa2`) | 0 | 0 | 0 | 0 | 0 |
 | 73 (`02690965ae`) | 0 | 0 | 0 | 0 | 0 |
+| 74 (`8784316ab3`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -280,6 +281,34 @@ remain dependencies. A standalone host that discards outputs cannot assume
 gameplay equivalence. Check physics randomness, unit retention and farm
 collision when moving effect work into the simulation.
 
+## Round 74 effects, media, contagions and save 0.285
+
+[Effect creation and storage](../../crates/ee_sim/src/world/effect_store.rs)
+now define admission, handle allocation, step order and queued destruction.
+The simulation owns fallback media selection and tracer damage. A release
+checks the retained unit generation before decrementing its holder count.
+Marching-line endpoints still use legacy handles. Staged managers each
+own a separate store and the renderer still times individual effect steps.
+
+[Farm geometry](../../crates/ee_sim/src/geom/farm.rs) builds ground and crop
+collision, updates sway and retires collision IDs independently of the GPU.
+The session owns the sway circle. The effect still supplies terrain, timing
+and lifetime. The live World owns the contagion manager and transfers
+flags and references at unit replacement. The game still supplies the
+infection and cure operations, area effects, capture and file I/O.
+
+The game owns voices, samples and graphic resource I/O. The simulation
+keeps sound metadata and IDs, emits requests and still reads synchronous
+results. Detached graphics are released on a game cleanup pass once their
+readers finish. Check retirement on reload and shutdown.
+
+The oracle save at 1,900 seconds lost the scale of dead animal 723. Citizen
+33554842 used its transformed model to find a gathering destination. Restoring
+the original scale of 1.228499293 in the debugger fixed all remaining 914
+ticks. Save 0.285 appends one f32 to each complex ghost. Simple ghosts
+and earlier versions keep their old layouts. The old format cannot
+reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/world_save_tests.rs).
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -340,6 +369,24 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 74 evidence.** The Rust gate passed with 8,648 tests and eight
+ignored. All 16 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+All 28 scenario checks passed. In a temporary editor hash probe, substituting
+the previous version word for hashing alone matched all 9,358 prior lines.
+Updated the 154 affected chunk hashes and reran the unmodified 0.285 editor
+successfully. No gameplay capture references changed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. All 16 matrix
+saves matched to the end at 1,000 and 1,900 seconds for oracle, calamity,
+late, space, next and plains-medium-3ai on seed 2 plus oracle and
+plains-medium-3ai on seed 3. Tightened the two former exceptions to END.
+Native Windows execution and resource packaging remain untested.
 
 **Round 73 evidence.** The Rust gate passed with 8,641 tests and eight
 ignored. All 15 standalone tests passed. Both Linux builds, Linux and
