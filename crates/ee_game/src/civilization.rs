@@ -11,6 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::teams_ffi;
+use ee_sim::tech::civ_session::Upgrade;
 use ee_sim::tech::civilization::{apply_all, reapply, UpgradeBudget, EE_TECH_CIV_DEFERRED_INDEX};
 
 use crate::gamecpp::persistent::Pf;
@@ -27,13 +28,15 @@ use ee_sim::units::player_objects::{with_player_civ, with_player_civ_mut};
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
 fn apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, upgrade: u32, player: i32) -> bool {
+    apply_upgrade(Upgrade::replay(owner, upgrade, player))
+}
+
+fn apply_upgrade(pending: Upgrade<'_>) -> bool {
     #[cfg(not(test))]
-    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(owner, upgrade, player);
-    #[cfg(test)]
-    {
-        let _ = (owner, upgrade, player);
-        false
+    if let Some(files) = pending.capture() {
+        crate::screens::civ_capture::manager(&mut crate::screens::game_cpp::Ffi, files);
     }
+    pending.apply()
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
@@ -85,19 +88,8 @@ fn buy(
     target: Option<i32>,
     purchase_rules: Option<bool>,
 ) -> bool {
-    let player_id = if let Some(allow) = purchase_rules {
-        let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return false };
-        let (affordable, cost) = budget.quote(upgrade, allow);
-        if !affordable {
-            return false;
-        }
-        with_player_civ_mut(owner, player, |id, civ| budget.commit(civ, upgrade, cost).then_some(id)).flatten()
-    } else {
-        with_player_civ(owner, player, |id, _| id)
-    };
-    let Some(id) = player_id else { return false };
-    apply(owner, upgrade, target.unwrap_or(id as i32));
-    with_player_civ_mut(owner, player, |_, civ| civ.mUnchanged = false);
+    let Some(pending) = Upgrade::purchase(owner, player, upgrade, target, purchase_rules) else { return false };
+    apply_upgrade(pending);
     true
 }
 

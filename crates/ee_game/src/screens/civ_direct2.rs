@@ -1,7 +1,4 @@
-//! More of the civilization builder's and the civilization manager's host calls Rust answers itself (player/tech
-//! lane, round 8): the calls of [`Cpp`](crate::screens::game_cpp::Cpp) marked `= civ_direct2::x` in game_cpp.rs,
-//! which were one-statement C++ shims of EECivilizationBuilder.cpp: the game variant's factor, a player's selection areas, a unit's sight, and the
-//! civilization manager's reads of its db file (any C++ file through ee_base's cppfile.rs).
+//! Civilization builder and database file operations.
 
 use core::ffi::c_void;
 use std::ffi::CString;
@@ -14,42 +11,6 @@ use ee_base::ustring::startup_path;
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
-
-fn player_handle(index: i64) -> u64 {
-    crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
-}
-
-/// `unit->SightOnHere()`.
-pub(crate) fn civh_sight_on(unit: usize) {
-    // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
-    if let Some(ui) = super::ui_objects::ui() {
-        ee_sim::units::unit_calls::game::sight_here_in(ui.owner, unit as u64, true);
-    }
-}
-
-/// `unit->SightOffHere()`.
-pub(crate) fn civh_sight_off(unit: usize) {
-    if let Some(ui) = super::ui_objects::ui() {
-        ee_sim::units::unit_calls::game::sight_here_in(ui.owner, unit as u64, false);
-    }
-}
-
-/// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
-pub(crate) fn civh_show_selection_areas(player: i32) {
-    let player = player_handle(player as i64);
-    super::hud_views::dispatch(|screen| {
-        let Some(owner) = screen.owner else { return };
-        let Some(group) = owner.inspect(std::panic::Location::caller(), |w| {
-            ee_sim::units::player::with_player_in(w, player, |p| p.objects.mSelectedGroup.raw())
-        }) else {
-            return;
-        };
-        ee_sim::units::group_obj::show_selection_areas(
-            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-            group as *mut _,
-        );
-    });
-}
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
@@ -482,56 +443,6 @@ pub(crate) fn civf_chat() {
     let text = crate::screens::str_direct::scratch_handle(S::kScratchCFText);
     let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text as usize))]);
     crate::screens::es_direct::send_local(m);
-}
-
-pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
-    let world = crate::gamecpp::records::PublishedWorld::capture();
-    let p = world.at(player as i64);
-    if p == 0 {
-        return;
-    }
-    let owner = world.owner.expect("published player world");
-    let up = ee_sim::units::player_upgrades::at(owner, p as u64, kind as i32 as usize) as usize;
-    crate::gamecpp::app_direct::upgrade_hit_points(owner, up, kind, factor, p);
-}
-
-pub(crate) fn civh_population_limit(player: i32) -> i64 {
-    let world = crate::gamecpp::records::PublishedWorld::capture();
-    let p = world.at(player as i64);
-    if p == 0 {
-        return 0;
-    }
-    let owner = world.owner.expect("published player world");
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, p as *const c_void);
-    i64::from(refs.population_limit(owner))
-}
-
-pub(crate) fn civh_sound(kind: i64) -> usize {
-    crate::preload_media::sound_get(kind as i32 as u32)
-}
-
-pub(crate) fn civh_sound_load(sound: usize) {
-    if sound != 0 {
-        crate::preload_media::sound_load_media(sound);
-    }
-}
-
-pub(crate) fn civh_load_effect(kind: i64) -> usize {
-    crate::preload_media::load_graphic_effect(kind as u32).map_or(0, |(effect, _)| effect)
-}
-
-pub(crate) fn civh_add_effect(player: i32, effect: usize) {
-    let world = crate::gamecpp::records::PublishedWorld::capture();
-    let p = world.at(player as i64) as u64;
-    if p == 0 || effect == 0 {
-        return;
-    }
-    ee_sim::units::player_lists::player_op_in(
-        world.owner.expect("player media session"),
-        p,
-        ee_sim::units::player_lists::PlayerList::Media,
-        ee_sim::units::player_lists::ListOp::Add(effect as u64),
-    );
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {

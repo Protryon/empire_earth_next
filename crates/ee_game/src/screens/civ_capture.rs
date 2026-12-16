@@ -4,17 +4,15 @@
 //!   CVMG  once, at the first ApplyUpgrade: the manager's and the powers' data and every query over it
 //!         (`CivilizationFiles::manager`), then each premade civilization's file loaded and matched (and matched
 //!         again with an upgrade added), then a match of no file
-//!   CVAP  around one `ApplyUpgrade`: the upgrade, the player, the player's fields the levels change and every class
-//!         upgrade of the category's unit set, before and after; a power level adds the player's loaded media count,
-//!         `HasPower` of every power, its tech tree and each node's flags
 //!   CVLD  after one `EELoadCivilization`: the name, the directory (1 for the user's), the result, the name read,
 //!         the upgrades
 //!   CVAF  after one `EEApplyCivilizationFile`: the name, the player's fields, the result, its civilization after
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
-use ee_sim::tech::capture_rec::{civilization_fields, civilization_upgrades, CivilizationFiles, UpgradePhase};
+use ee_sim::tech::capture_rec::civilization_fields;
+#[cfg(not(test))]
+use ee_sim::tech::capture_rec::CivilizationFiles;
 
-const LEVEL_MASK: u32 = 0xffff;
 /// A record's payload.
 #[derive(Default)]
 pub(crate) struct Record(pub Vec<u8>);
@@ -39,16 +37,8 @@ impl Record {
     }
 }
 
-/// The player of index `index` (0 for none: outside 0..17).
-fn player_of<C: Cpp + ?Sized>(c: &mut C, index: i32) -> usize {
-    if (0..17).contains(&index) {
-        c.civc_player(index as i64)
-    } else {
-        0
-    }
-}
-
 /// The NUL-terminated name read last and its character count.
+#[cfg(not(test))]
 fn loaded_name<C: Cpp + ?Sized>(c: &mut C) -> (Vec<u8>, u32) {
     let mut name = Vec::new();
     c.civc_name(EeScreensShimOut::of(&mut name));
@@ -57,7 +47,8 @@ fn loaded_name<C: Cpp + ?Sized>(c: &mut C) -> (Vec<u8>, u32) {
 }
 
 /// CVMG. File loads may produce their own records before this one.
-fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
+#[cfg(not(test))]
+pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     let Some((head, civs)) = capture.manager() else { return };
     let mut r = Record(head);
     for civ in &civs {
@@ -81,67 +72,12 @@ fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     capture.commit(b"CVMG", &r.0);
 }
 
-/// CVAP's state between `ApplyUpgrade`'s two halves.
-pub(crate) struct Apply<'a> {
-    upgrade: u32,
-    player: i32,
-    types: &'a [u32],
-    record: Record,
-}
-
-pub(crate) fn apply_begin<'a, C: Cpp + ?Sized>(
-    c: &mut C,
-    upgrade: u32,
-    player: i32,
-    plan: &'a ee_sim::tech::civ::UpgradePlan,
-) -> Option<Apply<'a>> {
-    manager(c, plan.capture.as_ref()?);
-    Some(before(c, upgrade, player, plan.unit_types()))
-}
-
 #[track_caller]
 fn inspect_world<R>(f: impl FnOnce(&ee_sim::World) -> R) -> R {
     let caller = std::panic::Location::caller();
     crate::sim_world::WorldScope::with_current(|scope| {
         scope.owner.expect("live civilization capture world").inspect(caller, f)
     })
-}
-
-fn before<'a, C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i32, types: &'a [u32]) -> Apply<'a> {
-    let mut record = Record::default();
-    record.u32(upgrade);
-    record.i32(player.into());
-    let p = player_of(c, player);
-    let types = if p == 0 { &[] } else { types };
-    if p == 0 {
-        record.i32(-1);
-        record.u32(0);
-    } else {
-        record.0.extend(inspect_world(|world| civilization_upgrades(world, p, types, UpgradePhase::Before)));
-    }
-    Apply { upgrade, player, types, record }
-}
-
-/// CVAP's second half reads the updated player after all host calls finish.
-pub(crate) fn apply_end<C: Cpp + ?Sized>(c: &mut C, mut a: Apply<'_>, result: bool) -> Vec<u8> {
-    a.record.u32(result as u32);
-    let p = player_of(c, a.player);
-    if p == 0 {
-        a.record.i32(-1);
-        for _ in a.types {
-            a.record.u32(0);
-        }
-    } else {
-        a.record.0.extend(inspect_world(|world| {
-            let phase = if ee_sim::tech::civ::is_power_level(&world.data().rules, a.upgrade & LEVEL_MASK) {
-                UpgradePhase::AfterPower
-            } else {
-                UpgradePhase::After
-            };
-            civilization_upgrades(world, p, a.types, phase)
-        }));
-    }
-    a.record.0
 }
 
 /// CVLD after `EELoadCivilization(name, EEGetCivilizationDirectory(user))`.
@@ -223,14 +159,5 @@ mod tests {
     #[test]
     fn a_file_without_a_player_has_its_hook_record_only() {
         assert_eq!(apply_file(b"x", 0, -2), [1, 0, 0, 0, b'x', 0xff, 0xff, 0xff, 0xff, 0xfe, 0xff, 0xff, 0xff]);
-    }
-
-    #[test]
-    fn the_apply_halves_of_a_player_outside_the_table() {
-        let mut fake = Fake::default();
-        let a = before(&mut fake, 0x10002, 20, &[2, 3]);
-        let bytes = apply_end(&mut fake, a, true);
-        assert_eq!(bytes, [2, 0, 1, 0, 20, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0, 1, 0, 0, 0, 255, 255, 255, 255]);
-        assert!(!fake.calls().contains("civc_player("));
     }
 }

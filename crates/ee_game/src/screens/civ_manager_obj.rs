@@ -1,16 +1,5 @@
-//! `EECivilizationManager`'s and `EECivPowersManager`'s remaining C++ bodies in Rust over one-statement shims (UI
-//! lane round 12): the db files' bytes read whole (`EECivReadAll`: whole 0x1000-byte chunks, then single bytes) for
-//! the three tables' loads, the premade civilizations' copies (all, or of an era), `ApplyUpgrade` (the capture's
-//! halves around the simulation's apply, its world [`Host`] the civilization host `civ_manager_calls.rs`), the
-//! powers' test of a player, and the out-parameter members (the premade match, a category's name id and record, the
-//! legacy id, an upgrade's split). The C++ members are one forward each.
-#![allow(clippy::unnecessary_cast)]
-// c_long and c_ulong are 32 bits on Windows, 64 on LP64
+//! Load civilization and power tables from the game database.
 
-// the forwards are the FFI module's (absent from a test binary)
-#![cfg_attr(test, allow(dead_code))]
-
-use super::civ_manager_calls::Host;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut};
 
 /// `EECivReadAll(file)`: the file's bytes (whole chunks of 0x1000 while a chunk reads, then byte by byte); None
@@ -48,22 +37,6 @@ pub(crate) fn read_database<C: Cpp + ?Sized>(
         CivFile::Powers => CivDatabase::Powers,
     };
     Some((source, bytes))
-}
-
-/// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.
-pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(
-    c: &mut C,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    upgrade: u32,
-    player: i32,
-) -> bool {
-    let plan = ee_sim::tech::civ::UpgradePlan::prepare_in(owner, upgrade);
-    let capture = super::civ_capture::apply_begin(c, upgrade, player, &plan);
-    let result = plan.apply(&mut Host::new(c, owner), player);
-    if let (Some(a), Some(owner)) = (capture, &plan.capture) {
-        owner.commit(b"CVAP", &super::civ_capture::apply_end(c, a, result));
-    }
-    result
 }
 
 #[cfg(test)]

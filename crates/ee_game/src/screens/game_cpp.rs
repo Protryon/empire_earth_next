@@ -1818,28 +1818,6 @@ shims! {
     fn cbh_action_release(action: usize) = civ_direct2::cbh_action_release;
     fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_string_at() -> usize = str_direct::cbh_string_at;
-    // EECivilizationManager.cpp's simulation host and premade list (civ_manager_calls.rs)
-    fn civh_hit_points(player: i32, kind: i64, factor: f32) = civ_direct2::civh_hit_points;
-    fn civh_first_unit(player: i32) -> usize = civ_direct::civh_first_unit;
-    fn civh_next_unit(unit: usize) -> usize = civ_direct::civh_next_unit;
-    fn civh_unit_type(unit: usize) -> u64 = civ_direct::civh_unit_type;
-    fn civh_sight_on(unit: usize) = civ_direct2::civh_sight_on;
-    fn civh_sight_off(unit: usize) = civ_direct2::civh_sight_off;
-    fn civh_population_limit(player: i32) -> i64 = civ_direct2::civh_population_limit;
-    fn civh_show_selection_areas(player: i32) = civ_direct2::civh_show_selection_areas;
-    fn civh_research(player: i32, kind: i64) = civ_direct::civh_research;
-    fn civh_node(player: i32, kind: i64) -> usize = civ_direct::civh_node;
-    fn civh_node_researched(node: usize) -> bool = civ_direct::civh_node_researched;
-    fn civh_node_research(node: usize) = civ_direct::civh_node_research;
-    fn civh_node_set_allowed(node: usize, v: bool) = civ_direct::civh_node_set_allowed;
-    fn civh_node_set_obsolete(node: usize) = civ_direct::civh_node_set_obsolete;
-    fn civh_sound(kind: i64) -> usize = civ_direct2::civh_sound;
-    fn civh_sound_load(sound: usize) = civ_direct2::civh_sound_load;
-    fn civh_add_sound(player: i32, sound: usize) = civ_direct::civh_add_sound;
-    fn civh_load_effect(kind:i64)->usize=civ_direct2::civh_load_effect;
-    fn civh_add_effect(player: i32, effect: usize) = civ_direct2::civh_add_effect;
-    fn civh_pulse_sight(player: i32, radius: f32, kind: i64) = civ_direct::civh_pulse_sight;
-    fn civh_camouflage(player: i32) = civ_direct::civh_camouflage;
     // EEUICCommandUnits.cpp's (command_units_ops.rs)
     fn cu_screen() -> u32 = cu_direct::cu_screen;
     fn cu_save_ambient_color() = cu_direct::cu_save_ambient_color;
@@ -1965,7 +1943,6 @@ shims! {
     fn ug_can_buy_civ() -> bool = uit_world::ug_can_buy_civ;
     fn ug_custom_civs() -> bool = uit_direct::ug_custom_civs;
     // the civilization capture (civ_capture.rs)
-    fn civc_player(index: i64) -> usize = civ_direct::civc_player;
     fn civc_name_at() -> usize = str_direct::civc_name_at;
     fn civc_name_clear() = str_direct::civc_name_clear;
     fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;

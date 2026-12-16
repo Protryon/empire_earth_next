@@ -51,6 +51,8 @@ pub mod capture_rec;
 pub mod civ;
 pub mod civ_apply;
 pub mod civ_file;
+#[cfg(not(test))]
+pub mod civ_session;
 #[cfg(test)]
 mod civ_tests;
 pub mod civilization;

@@ -1435,7 +1435,7 @@ pub mod game {
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {
-            (self.commands)(UnitAction::Grant { owner: self.owner, player, upgrade });
+            crate::tech::civ_session::grant(self.owner, player, upgrade);
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
