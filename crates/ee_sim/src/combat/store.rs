@@ -133,7 +133,12 @@ pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatSt
     if let Some(u) = w.combat_records.units.get(&object).copied() {
         return Some(u);
     }
-    let u = w.units().get_by_handle(object)?;
+    Some(unit_record(w, w.units().get_by_handle(object)?))
+}
+
+/// The caller already resolved the arena generation in this borrow.
+pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatStoredUnit {
+    let object = u.as_handle();
     let object_kind = u.rts.mObjectKind.mValue;
     let mut out = EeCombatStoredUnit {
         object,
@@ -191,7 +196,7 @@ pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatSt
         out.flight_time = u.complex.mFlightTime;
         out.cloak_timer = u.complex.mCloaked;
     }
-    Some(out)
+    out
 }
 
 /// The diplomacy table of a player object in `w` (`None` for 0 or unknown; in unit tests checks overrides first).

@@ -29,9 +29,9 @@ pub(crate) mod game {
         cg_view,
         goals::{self, Actions, CombatGoal, Triggers},
         store,
-        world_views::{stats_in, write_unit_for},
+        world_views::stats_in,
     };
-    use crate::units::{cu_body::game::Game, ucn_noted, unit_queries::UnitQueries};
+    use crate::units::{cu_body::game::Game, step::UnitStep, ucn_noted, unit_queries::UnitQueries};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
 
@@ -250,7 +250,11 @@ pub(crate) mod game {
     }
     impl Actions for Context<'_> {
         fn physics_action(&mut self, action: i32) {
-            write_unit_for(self.owner, self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                if let Some(u) = step.combat_unit() {
+                    u.complex.mCurrentPhysicsAction = action as u32;
+                }
+            });
         }
         fn faces(&mut self) -> bool {
             self.faces_target(false, false)
@@ -317,7 +321,8 @@ pub(crate) mod game {
             );
         }
         fn search_timer(&mut self, time: i32) {
-            write_unit_for(self.owner, self.unit, |u| {
+            UnitStep::for_owner(self.owner, self.unit, |step| {
+                let Some(u) = step.combat_unit() else { return };
                 if u.complex.mTargetSearchTimer != time {
                     u.complex.mTargetSearchTimer = time;
                 }
