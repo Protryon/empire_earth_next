@@ -906,6 +906,14 @@ impl ScenarioEdit<'_, '_> {
         can_favor(self.world, slot, class).then_some(class as u32)
     }
 
+    pub(super) fn apply_attributes(
+        self,
+        walk: &mut super::unit_effects::AttributeWalk,
+        recording: bool,
+    ) -> Option<(UnitIdentity, Option<FollowUp>)> {
+        walk.advance(self.world, recording)
+    }
+
     pub(super) fn advance_members(
         self,
         effect: super::unit_effects::MemberEffect,
