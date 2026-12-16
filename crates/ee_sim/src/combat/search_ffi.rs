@@ -3,15 +3,16 @@
 //! [`SearchCallbacks`] (the unit utilities' search bodies, units/uu_search.rs, over the C++'s statements). Every handle
 //! a C++ pointer; nothing is kept after a search returns. A unit's tile is the unit store's (`store.rs`).
 
+#[cfg(not(test))]
 use crate::combat::search::*;
+#[cfg(not(test))]
 use crate::combat::store;
 use crate::combat::walks::{EeCombatHandle, TargetCheck};
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
-    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
-        None
-    }
+    #[cfg(not(test))]
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
     fn candidate(&mut self, unit: EeCombatHandle) -> bool;
@@ -44,17 +45,19 @@ pub struct SearchWorld<'r, 'c, C: SearchCallbacks + ?Sized> {
     pub calls: &'c mut C,
 }
 
+#[cfg(not(test))]
 impl<C: SearchCallbacks + ?Sized> SearchWorld<'_, '_, C> {
     fn table(&self) -> &crate::combat::regions::EeCombatUnitRegions {
         self.unit_regions.expect("unit_regions required for region search")
     }
     fn with_unit<R>(&self, unit: EeCombatHandle, f: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R) -> R {
-        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| {
-            f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate"))
-        })
+        self.calls
+            .world_owner()
+            .inspect(|w| f(w, crate::world::UnitView::from_world_handle(w, unit).expect("a candidate")))
     }
 }
 
+#[cfg(not(test))]
 impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     fn regions(&mut self, left: i32, top: i32, right: i32, bottom: i32) -> (i32, i32, i32, i32) {
         self.table().rect(left, top, right, bottom)
@@ -67,8 +70,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     }
     fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
         // the unit store's record (ee_combat store.rs: every handle here a live complex unit)
-        crate::combat::world_views::inspect_or_global(self.calls.world_owner(), |w| store::unit_of_in(w, unit))
-            .map_or((0, 0), |r| (r.tile_x, r.tile_y))
+        self.calls.world_owner().inspect(|w| store::unit_of_in(w, unit)).map_or((0, 0), |r| (r.tile_x, r.tile_y))
     }
     fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32) {
         // the candidate's complex unit's location (a region's unit is its own complex unit)

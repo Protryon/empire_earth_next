@@ -270,8 +270,12 @@ mod live {
     fn source(h: &Host<'_>) -> Option<u64> {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
-    pub(super) fn has_model(_: &Host<'_>, object: u64) -> bool {
-        crate::units::host_fwd::unit_has_model(object)
+    pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
+        h.owner.inspect(|w| {
+            w.units()
+                .get_by_handle(object)
+                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some())
+        })
     }
 
     pub(super) fn class_targetable(h: &Host<'_>, object: u64, include_attacker: bool) -> bool {

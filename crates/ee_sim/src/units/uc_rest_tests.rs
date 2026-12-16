@@ -81,6 +81,13 @@ impl ContainerHost for Mock {
     }
 }
 
+impl FacingHost for Mock {
+    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
+        self.rest.facing = Some((xy, tolerance));
+        true
+    }
+}
+
 impl UcRestRust for Mock {
     fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
@@ -146,10 +153,6 @@ impl UcRestRust for Mock {
     }
     fn target_reachable(&mut self, _: u64, other: u64) -> bool {
         other == self.rest.reachable
-    }
-    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
-        self.rest.facing = Some((xy, tolerance));
-        true
     }
 
     fn missing_volcano(&mut self) {
