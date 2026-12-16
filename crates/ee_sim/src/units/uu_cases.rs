@@ -198,6 +198,9 @@ impl Records for View<'_> {
         }
         unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
     }
+    fn space_wall_available(&mut self, player: u64) -> bool {
+        crate::units::tech_cases::space_wall_available(self.0, player)
+    }
     fn class_type(&mut self, unit: u64) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mUnitType as i32)
     }
@@ -455,9 +458,6 @@ mod game {
         }
         fn add_construction_site(&mut self, unit: u64) {
             crate::units::player_lists::register_site(self.0, unit);
-        }
-        fn space_wall_available(&mut self, player: u64) -> bool {
-            crate::units::tech_cases::space_wall_available(self.0, player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
