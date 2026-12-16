@@ -80,7 +80,6 @@ pub enum ClassField {
     Pitches,
     Rolls,
     Weight,
-    Handle,
     Technology,
     #[cfg(test)]
     AiKind,
@@ -111,7 +110,6 @@ impl ClassField {
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
             Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
             Self::Weight => i64::from(cls.fields.mWeight),
-            Self::Handle => cls.as_handle() as i64,
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
@@ -225,7 +223,6 @@ pub enum Query {
     Height,
     #[cfg(test)]
     Valid,
-    CollisionFlag,
     Planet,
     Technology(usize),
     Cargo(usize),
@@ -641,7 +638,6 @@ impl Query {
             Self::Height => complex().map_or(0, |u| i64::from(u.complex.mHeight.to_bits())),
             #[cfg(test)]
             Self::Valid => i64::from(x.rts.mIsValid),
-            Self::CollisionFlag => i64::from(cx.mIsCollidable),
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
             Self::Technology(index) => i64::from(cx.mBuildQueue[index].mTechnology),
             Self::Cargo(index) => linked(cx.mCargo[index]),
@@ -1125,7 +1121,6 @@ mod recording {
         PlayerUpdateSelection,
         PlayerClearSelectedViewed,
         SetOffMapReason,
-        FliesOver,
         ClassIsAircraft,
         TransportDomains,
         TransportUnloadRange,
@@ -1182,14 +1177,13 @@ mod recording {
         RefundTotal,
         Resource,
         SetRefundTotal,
-        AddContact,
+        FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
         PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
-        MapTile,
         CanStandOn,
         MoveToTile,
         MoveToUpdate,
@@ -1268,7 +1262,6 @@ mod recording {
         IsAirBase,
         TileTerrain,
         TileLevel,
-        ComplexUnit,
         GameTime,
         UnitGoalQueueCount,
         QueuedGoal,
@@ -1298,7 +1291,6 @@ mod recording {
         SightOnHere,
         PartSightOff,
         PartSightOn,
-        OtherIsFoundation,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1494,10 +1486,8 @@ mod recording {
                 | Self::RefundTotal
                 | Self::Resource
                 | Self::SetRefundTotal
-                | Self::AddContact
                 | Self::UnitStartAction
                 | Self::PartAtcAddAirport
-                | Self::MapTile
                 | Self::TileDestination => 0,
                 _ => caller,
             }

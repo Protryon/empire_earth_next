@@ -322,6 +322,7 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
     move_to_location(&mut h, U, 3.5, 0.0, true);
     assert!(h.asked(Trace::MoveToUpdate, 1, 3));
     assert_eq!(h.contacts_taken, [U]);
+    assert!(h.asked(Trace::FindContacts, 0, 0));
     assert!(h.asked(Trace::SetAnimationState, 0, ANIMATION_SWIM));
 }
 
@@ -810,4 +811,35 @@ fn attached_graphics_use_distinct_empty_handles() {
         assert_eq!(AttachedEffect::Conversion.handle(&unit), other);
         assert_eq!(AttachedEffect::Fire.handle(&unit), fire);
     }
+}
+
+#[test]
+fn tile_reach_uses_the_current_class_and_tile_before_attachment() {
+    use crate::ids::ClassId;
+    let mut world = crate::World::new();
+    let key = ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsMelee = true;
+    world.unit_classes_mut().insert(key, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(key);
+    unit.physical_model.location.m[0][3] = 3.;
+    unit.physical_model.location.m[1][3] = 4.;
+    let (_, unit) = world.units_mut().insert(unit, true);
+    assert_eq!(TileReach::read(&world, unit, 0, 0), TileReach::Melee);
+    world.class_mut(key).unwrap().fields.mIsMelee = false;
+    assert_eq!(TileReach::read(&world, unit, 0, 0), TileReach::Ranged { range: 0., distance_squared: 25. });
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (index, _) = map.take_next_tile(1.25).unwrap();
+    map.set_grid_slot(1, 0, Some(index));
+    world.install_map(map);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = CATEGORY_BOMB as u32;
+    world.unit_classes_mut().insert(ClassId::new(2), class);
+    world.class_mut(key).unwrap().links.mProjectileClass = Some(ClassId::new(2));
+    assert_eq!(TileReach::read(&world, unit, 1, 0), TileReach::Ballistic([1., 0., 1.25]));
+    assert_eq!(TileReach::read(&world, unit, -1, 0), TileReach::Ballistic([0.; 3]));
 }

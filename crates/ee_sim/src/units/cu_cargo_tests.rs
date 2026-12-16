@@ -408,3 +408,43 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     let cx = &step.world.units().get(id).unwrap().complex;
     assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (0, 17));
 }
+
+#[test]
+fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::units::cu_records::RecordQuery;
+    use crate::units::player_lists::EeUnitsOffMapInfo;
+    use crate::units::player_objects::RtsUnitHandle;
+    let mut world = crate::World::new();
+    let owner = PlayerId::new(1).unwrap();
+    let mut cargo = Box::new(crate::world::Unit::new(true));
+    cargo.rts.mPlayer = Some(owner);
+    cargo.unit.mHitPoints = 1;
+    let (id, cargo) = world.units_mut().insert(cargo, true);
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    player.lists.as_mut().unwrap().off_map =
+        vec![EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(cargo as usize), ..Default::default() }; 2];
+    world.set_player(owner, player);
+    let key = ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    class.fields.mUnitType = UNIT_TYPE_FORTRESS as u32;
+    class.fields.mUnloadRange = 3.;
+    world.unit_classes_mut().insert(key, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(key);
+    let (_, unit) = world.units_mut().insert(unit, true);
+    Stow::Load.apply(&mut world, unit, cargo);
+    let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
+    assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
+    Stow::Garrison.apply(&mut world, unit, cargo);
+    assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[1].mReason, 7);
+    let transport = UnloadStart.resolve(&world, unit);
+    assert!(transport);
+    let search = UnloadSearch { cargo, transport, at: Some((3, 4, true)) };
+    let p = search.resolve(&world, unit).unwrap();
+    assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert!(search.resolve(&world, unit).is_none());
+}
