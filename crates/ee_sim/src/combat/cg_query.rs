@@ -398,7 +398,6 @@ pub(crate) fn faces_point_for(
 mod game {
     use super::*;
     use crate::combat::cg_context::{with_context_for as with, with_stored_query_for};
-    use crate::combat::world_views::read_unit_for;
     use crate::world::game_hooks::GameWorld;
 
     pub struct Game<'a> {
@@ -466,7 +465,8 @@ mod game {
             crate::combat::goal_objects::read_goal(self.world, goal, |r| r.attempts as u32)
         }
         fn search_timer(&mut self, unit: u64) -> u32 {
-            read_unit_for(self.world, unit, |u| u.complex.mTargetSearchTimer as u32).expect("a live unit")
+            crate::units::rec::with_unit_in(self.world, unit, |u| u.complex.mTargetSearchTimer as u32)
+                .expect("a live unit")
         }
         fn capture_read(&mut self, which: u32, func: u32, unit: u64, target: u64, result: bool, extra: [u32; 2]) {
             use crate::combat::capture_units::game::{capture_read_for, ReadCapture};

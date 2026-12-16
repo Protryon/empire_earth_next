@@ -1,7 +1,7 @@
 //! Live shot operations. World reads produce owned values before any call that can
 //! change the current order, class, physics model or visibility.
 
-use super::shots::{AttackTarget, Flight, IgnitionRoll, Impact};
+use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact};
 use crate::combat::world_views::stats_in;
 use crate::units::uc_body::UnitEdit;
 #[cfg(not(test))]
@@ -198,11 +198,21 @@ impl Shot<'_> {
             }
         })
     }
-    pub(super) fn elapsed(&self) -> i32 {
-        match self.inspect(|w| WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32)) {
-            0 => 1,
-            t => t,
-        }
+    pub(super) fn tick_timers(&self, timer: FlightTimer) {
+        self.update(|w| {
+            let elapsed = match WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32) {
+                0 => 1,
+                t => t,
+            };
+            let (time, cloak) = timer.changes(Flight::read(w, self.unit), elapsed);
+            let Some(unit) = w.units_mut().get_by_handle_mut(self.unit) else { return };
+            if let Some(time) = time {
+                unit.complex.mFlightTime = time;
+            }
+            if let Some(cloak) = cloak {
+                unit.complex.mCloaked = cloak as u32;
+            }
+        });
     }
     pub(super) fn position_z(&self) -> f32 {
         self.inspect(|w| {
@@ -213,12 +223,6 @@ impl Shot<'_> {
                 u.tile_in(w).map_or(0., |t| t.height())
             }
         })
-    }
-    pub(super) fn set_flight(&self, time: i32) {
-        self.edit_unit(|u| u.complex.mFlightTime = time);
-    }
-    pub(super) fn set_cloak(&self, time: i32) {
-        self.edit_unit(|u| u.complex.mCloaked = time as u32);
     }
 }
 
@@ -330,8 +334,14 @@ impl Shot<'_> {
     pub(super) fn refresh_sound(&self) {
         uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit);
     }
-    pub(super) fn update_rotting(&self) {
-        self.owner.update(|world| crate::units::ucp_people::game::rotting_time(world, self.unit));
+    pub(super) fn finish_motion(&self) -> u32 {
+        self.update(|world| {
+            let command = Flight::read(world, self.unit).command;
+            if command == super::shots::A_UNIT_ROTTING {
+                crate::units::ucp_people::game::rotting_time(world, self.unit);
+            }
+            command
+        })
     }
     pub(super) fn opacity(&self, opacity: f32) {
         crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
@@ -510,8 +520,6 @@ mod tests {
         assert_eq!(shot_b.sight(), 32.5);
         assert!(shot_a.leaves_remains());
         assert!(shot_b.leaves_remains());
-        assert_eq!(shot_a.elapsed(), 1);
-        assert_eq!(shot_b.elapsed(), 1);
         assert!(shot_a.ignition_roll().is_none());
         shot_a.try_fire(IgnitionRoll::from_draw(0.99));
 
@@ -519,17 +527,16 @@ mod tests {
         assert_eq!(shot_b.target().container, b.container_handle);
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
-        shot_a.set_flight(99);
-        shot_a.set_cloak(12);
+        shot_a.tick_timers(FlightTimer::Missile);
         shot_a.physics_action(4);
         shot_a.begin_rotting();
         shot_a.place_for_death([3.0, 4.0, 5.5], false);
         shot_a.untint();
         shot_a.release_population();
 
-        assert_eq!(shot_a.flight().flight_time, 99);
+        assert_eq!(shot_a.flight().flight_time, 14);
         assert_eq!(shot_b.flight().flight_time, 35);
-        assert_eq!(shot_a.flight().cloak, 12);
+        assert_eq!(shot_a.flight().cloak, 6);
         assert_eq!(shot_b.flight().cloak, 7);
         assert_eq!(shot_a.position_z(), 5.5);
         assert_eq!(shot_b.position_z(), 29.0);
@@ -570,8 +577,8 @@ mod tests {
         assert!(nested_scope != CaptureScope::default());
         let nested_a = Shot { owner: owner_a, capture: nested_scope, unit: a.shot_handle, class: a.class_handle };
         let nested_b = Shot { owner: owner_b, capture: nested_scope, unit: b.shot_handle, class: b.class_handle };
-        nested_a.set_flight(77);
-        assert_eq!(nested_a.flight().flight_time, 77);
+        nested_a.tick_timers(FlightTimer::Projectile);
+        assert_eq!(nested_a.flight().flight_time, 15);
         assert_eq!(nested_b.flight().flight_time, 35);
     }
 }
