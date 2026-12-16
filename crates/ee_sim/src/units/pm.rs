@@ -223,6 +223,25 @@ pub struct CarrierDeck {
     pub start: Option<Ge3DPoint>,
 }
 
+/// Braking needs the linked model to decide between turning and spinning down.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TurnSource {
+    Direction { facing: bool },
+    Braking,
+}
+impl TurnSource {
+    pub(super) fn facing(self) -> bool {
+        !matches!(self, Self::Direction { facing: false })
+    }
+}
+
+#[derive(Default)]
+pub struct TurnSample {
+    pub input: EeUnitsTurnIn,
+    pub location: GeTransformation,
+    pub has_parts: bool,
+}
+
 /// Steady turns use individual statistics, even in a group moving together.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SteadyTurnInputs {
@@ -479,11 +498,12 @@ pub trait PmHost {
         }
     }
     /// The instantaneous inputs for one turn. The tick and target come from the caller.
-    fn turn_input(&mut self, obj: u64, facing: bool) -> EeUnitsTurnIn {
+    fn turn_input(&mut self, obj: u64, source: TurnSource) -> TurnSample {
+        let facing = source.facing();
         let Rates { accel, max, inverse_accel } = self.motion(obj).angular;
         let rate = self.angular_velocity(obj).yaw;
         let class = self.class(obj);
-        EeUnitsTurnIn {
+        let input = EeUnitsTurnIn {
             accel,
             max,
             inverse_accel,
@@ -492,7 +512,8 @@ pub trait PmHost {
             broadside: u8::from(facing && class.fires_broadside != 0),
             facing_offset: if facing { class.facing_offset } else { 0. },
             ..Default::default()
-        }
+        };
+        TurnSample { input, location: self.location(obj), has_parts: false }
     }
     /// Motion and waypoint inputs, before a terrain query can re-enter the host.
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
@@ -526,9 +547,8 @@ pub trait PmHost {
     fn path_length(&mut self, obj: u64, io: &mut f32);
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
-    /// `GetModel()->GetNumParts()`, `GetModel()->mFrameTimes[animation]`
-    fn model_parts(&mut self, obj: u64) -> i32;
-    fn frame_time(&mut self, obj: u64, animation: u32) -> u32;
+    /// Recheck the selected graphic after a shuffle callback before advancing collision time.
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32);
     /// `mTile`
     fn tile_of(&mut self, obj: u64) -> u64;
     /// `mGoalState ? mGoalState->mKind : 0`
@@ -1159,7 +1179,11 @@ pub(crate) fn turn_toward_angle(
     target: f32,
     flag: bool,
 ) -> (f32, f32, f32) {
-    let mut i = c.h.turn_input(u.obj, flag);
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: flag });
+    turn_from_sample(c, u, current, target, sample.input)
+}
+
+fn turn_from_sample(c: &mut Ctx, u: EeUnitsPmUnit, current: f32, target: f32, mut i: EeUnitsTurnIn) -> (f32, f32, f32) {
     i.tick_seconds = c.t.tick_seconds;
     i.ticks_per_second = c.t.ticks_per_second;
     i.current = current;
@@ -1177,7 +1201,7 @@ pub(crate) fn turn_toward_angle(
             bits(target),
             u32::from(i.use_facing),
             u32::from(i.broadside),
-            if flag { bits(i.facing_offset) } else { 0 },
+            if i.use_facing != 0 { bits(i.facing_offset) } else { 0 },
             bits(t.delta),
             bits(t.rate),
             bits(t.heading),
@@ -1196,9 +1220,8 @@ pub(crate) fn turn_toward_base(
     facing: bool,
 ) -> (f32, f32, f32) {
     let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
-    let location = c.h.location(u.obj);
-    let current = heading(&location);
-    turn_toward_angle(c, u, current, bearing, facing)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing });
+    turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
 }
 
 /// `SteadyTurn`: (0, the new rate, the new heading).
@@ -1226,14 +1249,42 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
 
 /// `SpinDown`: (the new rate, the new heading).
 pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32) {
-    let location = c.h.location(u.obj);
-    spin_down_at(c, u, &location)
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
+    spin_down_from(c, u, &sample.location, sample.input)
 }
 
 pub(crate) fn spin_down_at(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Direction { facing: false });
+    spin_down_from(c, u, location, sample.input)
+}
+
+/// Resolve the model only after target callbacks. Circling and steady
+/// turns still use their own order-dependent dispatch when unmounted.
+pub(super) fn braking_turn(
+    c: &mut Ctx,
+    k: Kind,
+    u: EeUnitsPmUnit,
+    from: Ge3DPoint,
+    to: Ge3DPoint,
+    air: bool,
+) -> (f32, f32) {
+    let sample = c.h.turn_input(u.obj, TurnSource::Braking);
+    if sample.has_parts || air {
+        return spin_down_from(c, u, &sample.location, sample.input);
+    }
+    let (_, rate, yaw) = if matches!(k, Kind::SeaAnimal | Kind::Spaceship) {
+        turn_toward(c, k, u, from, to, true)
+    } else {
+        let bearing = um_arctan2(-(to.x - from.x), to.y - from.y);
+        turn_from_sample(c, u, heading(&sample.location), bearing, sample.input)
+    };
+    (rate, yaw)
+}
+
+fn spin_down_from(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation, input: EeUnitsTurnIn) -> (f32, f32) {
     let step = c.t.tick_seconds;
     let current = heading(location);
-    let EeUnitsTurnIn { rate, accel, max, .. } = c.h.turn_input(u.obj, false);
+    let EeUnitsTurnIn { rate, accel, max, .. } = input;
     let t = physics::spin_down(rate, current, step, accel, max);
     if c.h.noting() {
         let words = [bits(step), bits(accel), bits(max), bits(rate), bits(current), bits(t.rate), bits(t.heading)];
@@ -1477,6 +1528,27 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::uni
 
 // ---- the base model's bodies
 
+pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>, elapsed: f32) {
+    if let Some(time) = frame {
+        cx.mIsAnimationPaused = false;
+        cx.mAnimationTime = time;
+    }
+    cx.mCollisionResolutionCount = elapsed + cx.mCollisionResolutionCount;
+}
+
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_push(self, started_shuffle: bool, elapsed: f32) {
+        let Some(key) = self.key else { return };
+        let frame = started_shuffle.then(|| {
+            let model = super::cu_body::AnimationModel::read(self.world, self.handle);
+            self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
+        });
+        if let Some(u) = self.world.units_mut().get_mut(key) {
+            finish_push(&mut u.complex, frame, elapsed);
+        }
+    }
+}
+
 /// `EEPhysicsModel::Move` (`on_ground`; `MoveByPush(unit, false)` is EEPMNaval's and EEPMSpaceship's copy): the
 /// collision push applied onto a tile the unit can stand on, the idle shuffle started or stopped, the push cleared.
 pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
@@ -1509,18 +1581,13 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                 c.set_angular(u, 0.0, 0.0, 0.0);
                 action = rd!(c, u, mCurrentPhysicsAction);
             }
+            let mut started_shuffle = false;
             if action != 5 && action != 0 {
                 if p.past_move != 0 {
                     let animation = rd!(c, u, mAnimation);
                     if c.h.command_type(u.obj) == ACTION_IDLE && (animation == 0 || animation == 7 || animation == 8) {
                         c.h.set_animation(u.obj, 0xd, -1, true);
-                        if rb!(c, u, mIsAnimationPaused) {
-                            wr!(c, u, mIsAnimationPaused, false);
-                        }
-                        let frame = c.h.frame_time(u.obj, 13);
-                        if rd!(c, u, mAnimationTime) as u32 != frame {
-                            wr!(c, u, mAnimationTime, frame as u32);
-                        }
+                        started_shuffle = true;
                     } else if rd!(c, u, mAnimation) == 0xd && rb!(c, u, mIsAnimationPaused) {
                         wr!(c, u, mIsAnimationPaused, false);
                     }
@@ -1528,7 +1595,7 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                     stopped = true;
                 }
             }
-            wr!(c, u, mCollisionResolutionCount, c.t.tick_time + rd!(c, u, mCollisionResolutionCount));
+            c.h.finish_push(u.obj, started_shuffle, c.t.tick_time);
             if on_ground && !c.h.is_swimming(u.obj) {
                 let location = c.h.location(u.obj);
                 c.h.place_on_ground(u.obj, position(&location));

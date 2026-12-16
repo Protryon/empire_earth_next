@@ -103,12 +103,6 @@ impl UnitModel {
     }
 }
 
-pub(crate) fn unit_model_state(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> UnitModel {
-    super::player_units::UnitQuery::Unit(unit)
-        .read_for(owner, |world, handle| UnitModel::linked(world, world.units().get_by_handle(handle)))
-        .expect("model query on a registered game")
-}
-
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64

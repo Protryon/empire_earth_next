@@ -252,11 +252,8 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn model_parts(&mut self, _obj: u64) -> i32 {
-        0
-    }
-    fn frame_time(&mut self, _obj: u64, _animation: u32) -> u32 {
-        400
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+        finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         let u = self.u(obj);
@@ -1203,4 +1200,21 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
     let map = world.map().unwrap();
     assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
+}
+
+#[test]
+fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mCollisionResolutionCount = 2.25;
+    unit.complex.mAnimationTime = 91;
+    unit.complex.mIsAnimationPaused = true;
+    let (id, handle) = world.units_mut().insert(unit, true);
+    UnitStep::new(&mut world, handle, false).finish_push(false, 0.5);
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
+    UnitStep::new(&mut world, handle, false).finish_push(true, 0.25);
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (false, 0, 3.0));
 }
