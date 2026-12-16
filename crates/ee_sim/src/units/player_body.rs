@@ -938,6 +938,7 @@ struct RegisterPlayer(Box<crate::world::Player>);
 impl RegisterPlayer {
     fn install(self, w: &mut crate::World) -> u64 {
         let mut player = self.0;
+        player.events = super::player_events::EeUnitsPlayerEventList::new(w);
         player.objects.mViewedUnit = super::player_objects::RtsUnitHandle::NONE;
         player.objects.mSelectedViewedUnit = super::player_objects::RtsUnitHandle::NONE;
         reset_queues(&mut player);
@@ -1136,6 +1137,9 @@ impl RetirePlayer {
     fn detach(self, w: &mut crate::World) -> Option<Box<crate::world::Player>> {
         let mut player = super::us_fill::detach_player(w, self.0 as usize)?;
         reset_queues(&mut player);
+        player.lists = None;
+        player.group_lists = None;
+        player.events.shutdown(w);
         Some(player)
     }
 }
@@ -1200,15 +1204,18 @@ pub mod game {
         p
     }
 
-    /// Release gameplay objects while the player is still registered.
-    /// The detached allocation owns its remaining lists, so dropping them
-    /// and shutting down game-side alerts cannot reenter a borrowed World.
+    /// Lua finalizers and gameplay resource releases run while the player
+    /// is registered. Queue the alert close only after detaching the player.
     pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
+        if !crate::ai::next_game::retire_scripts_in(
+            owner,
+            crate::ai::CpHandle(p),
+            crate::ai::units_state::Retirement::Destroy,
+        ) {
+            return None;
+        }
         release_resources(&mut GameGroups::for_owner(owner), p);
-        let mut pl = owner.update(|w| RetirePlayer(p).detach(w))?;
-        pl.lists = None;
-        pl.group_lists = None;
-        Some(pl)
+        owner.update(|w| RetirePlayer(p).detach(w))
     }
 
     pub(crate) struct CreateTechTree(pub u64);
@@ -1707,8 +1714,15 @@ mod selection_transaction_tests {
         assert_eq!(retired.as_handle(), p);
         assert!(world.player_by_handle(p).is_none());
         assert_eq!(world.player_handle(slot), installed);
-        assert_eq!(retired.group_lists.as_ref().unwrap().running, [9]);
-        assert_eq!(retired.lists.as_ref().unwrap()[PlayerList::Pending], [7]);
+        assert!(retired.group_lists.is_none());
+        assert!(retired.lists.is_none());
+        use crate::world::outputs::{
+            Output::PlayerAlert,
+            PlayerAlert::{Close, Open},
+        };
+        assert!(
+            matches!(world.take_outputs().unwrap().as_slice(), [PlayerAlert(Open(a)), PlayerAlert(Close(b))] if a == b)
+        );
     }
 
     #[test]

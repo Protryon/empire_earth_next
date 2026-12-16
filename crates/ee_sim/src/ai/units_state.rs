@@ -236,11 +236,17 @@ impl Retirement {
     }
 }
 
-/// Keep the player registered while Lua closes: finalizers can inspect it.
-/// Without a VM the same edit can detach the remaining player data.
-pub(super) struct RetirePlayer {
-    pub player: super::CpHandle,
-    pub reason: Retirement,
+/// Destruction first drains live lists, then closes the VM. Reset keeps
+/// the units available to Lua until the VM has finished running finalizers.
+pub(super) enum RetirePlayer {
+    Delete,
+    Detach(Retirement),
+    Release(Retirement),
+}
+
+pub(super) enum Pause {
+    DrainLists,
+    Close(crate::cp::objects::CpNextStateHandle),
 }
 
 #[derive(Default)]
@@ -250,43 +256,40 @@ pub(super) struct Released {
 }
 
 impl RetirePlayer {
-    fn close_in(&self, world: &mut crate::World) -> (crate::cp::objects::CpNextStateHandle, Released) {
-        let interpreter = self.reason.detach(self.player, world);
-        if interpreter.is_null() {
-            (interpreter, self.finish_in(world))
-        } else {
-            (interpreter, Released::default())
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        me: super::CpHandle,
+    ) -> Option<std::ops::ControlFlow<Released, Pause>> {
+        use crate::units::player_kind::EeUnitsPlayerKindTag::Plain;
+        use std::ops::ControlFlow::{Break, Continue};
+        if matches!(self, Self::Delete) {
+            let player = world.player_by_handle_mut(me.0)?;
+            if !player.is_computer() {
+                player.kind.mKind = Plain;
+                return Some(Break(Released::default()));
+            }
+            *self = Self::Detach(Retirement::Destroy);
+            return Some(Continue(Pause::DrainLists));
         }
-    }
-
-    fn finish_in(&self, world: &mut crate::World) -> Released {
-        let mut released = Released::default();
-        match self.reason {
-            Retirement::Reset => released.units = self.player.remove_units(world),
-            Retirement::Destroy => {
-                released.computer = world.player_by_handle_mut(self.player.0).and_then(|p| p.computer.take())
+        if let Self::Detach(reason) = *self {
+            let vm = reason.detach(me, world);
+            *self = Self::Release(reason);
+            if !vm.is_null() {
+                return Some(Continue(Pause::Close(vm)));
             }
         }
-        released
-    }
-}
-
-#[cfg(not(test))]
-pub(super) struct DetachInterpreter<'a>(pub &'a RetirePlayer);
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for DetachInterpreter<'_> {
-    type Output = (crate::cp::objects::CpNextStateHandle, Released);
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.0.close_in(world)
-    }
-}
-
-#[cfg(not(test))]
-impl crate::units::player_native::PlayerMutation for RetirePlayer {
-    type Output = Released;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        self.finish_in(world)
+        let Self::Release(reason) = *self else { unreachable!() };
+        let mut released = Released::default();
+        match reason {
+            Retirement::Reset => released.units = me.remove_units(world),
+            Retirement::Destroy => {
+                let player = world.player_by_handle_mut(me.0).expect("registered player");
+                released.computer = player.computer.take();
+                player.kind.mKind = Plain;
+            }
+        }
+        Some(Break(released))
     }
 }
 
@@ -1308,12 +1311,42 @@ mod tests {
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         let key = player.ensure_units(&mut world);
-        let (vm, reset) = RetirePlayer { player, reason: Retirement::Reset }.close_in(&mut world);
-        assert!(vm.is_null() && reset.units.is_some() && reset.computer.is_none());
+        let reset = RetirePlayer::Detach(Retirement::Reset).advance(&mut world, player).unwrap().break_value().unwrap();
+        assert!(reset.units.is_some() && reset.computer.is_none());
         assert!(world.ai_units_states().get(key).is_none());
-        let (vm, destroy) = RetirePlayer { player, reason: Retirement::Destroy }.close_in(&mut world);
-        assert!(vm.is_null() && destroy.units.is_none() && destroy.computer.is_some());
+        world.player_by_handle_mut(player.0).unwrap().kind.mKind =
+            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        let mut delete = RetirePlayer::Delete;
+        assert!(matches!(delete.advance(&mut world, player).unwrap().continue_value(), Some(Pause::DrainLists)));
+        let destroy = delete.advance(&mut world, player).unwrap().break_value().unwrap();
+        assert!(destroy.units.is_none() && destroy.computer.is_some());
         assert!(world.player_by_handle(player.0).unwrap().computer().is_none());
+        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
+    }
+
+    #[test]
+    fn deleting_keeps_computer_identity_during_finalizers() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let vm = crate::cp::objects::CpNextStateHandle::from_raw(7);
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().objects.mNextState = vm;
+        let key = player.ensure_units(&mut world);
+        world.player_by_handle_mut(player.0).unwrap().kind.mKind =
+            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        let mut delete = RetirePlayer::Delete;
+        assert!(matches!(delete.advance(&mut world, player).unwrap().continue_value(), Some(Pause::DrainLists)));
+        assert!(world.ai_units_states().get(key).is_some());
+        assert!(
+            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(handle)) if handle == vm)
+        );
+        let live = world.player_by_handle(player.0).unwrap();
+        assert!(live.is_computer());
+        assert!(live.computer().unwrap().objects.mNextState.is_null());
+        assert!(world.ai_units_states().get(key).is_none());
+        assert!(delete.advance(&mut world, player).unwrap().break_value().unwrap().computer.is_some());
+        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
+        assert!(RetirePlayer::Delete.advance(&mut world, crate::ai::CpHandle(0)).is_none());
     }
 
     #[test]

@@ -447,16 +447,31 @@ pub fn ee_ai_next_state_new() -> *mut c_void {
 }
 
 /// Closing Lua can call the game, so detach the interpreter before dropping it.
-pub(crate) fn retire_scripts_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, reason: Retirement) {
-    use crate::units::player_native::PlayerMutation;
-    let retire = crate::ai::units_state::RetirePlayer { player: me, reason };
-    let (s, released) = owner.update(|world| crate::ai::units_state::DetachInterpreter(&retire).apply_in(world));
-    if !s.is_null() {
-        // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
-        unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
-        drop(owner.update(|world| retire.apply_in(world)));
+pub(crate) fn retire_scripts_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    reason: Retirement,
+) -> bool {
+    use crate::ai::units_state::{Pause, RetirePlayer};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut retire = match reason {
+        Retirement::Reset => RetirePlayer::Detach(reason),
+        Retirement::Destroy => RetirePlayer::Delete,
+    };
+    loop {
+        match owner.update(|world| retire.advance(world, me)) {
+            None => return false,
+            Some(Break(released)) => {
+                drop(released);
+                return true;
+            }
+            Some(Continue(Pause::DrainLists)) => crate::cp::player_game::release_lists_in(owner, me.0),
+            Some(Continue(Pause::Close(s))) => {
+                // SAFETY: the VM was allocated by ee_ai_next_state_new and its handle detached above.
+                unsafe { drop(Box::from_raw(s.cast::<NextState>())) };
+            }
+        }
     }
-    drop(released);
 }
 
 /// Sets the computer player's AI id (making its next state when missing).

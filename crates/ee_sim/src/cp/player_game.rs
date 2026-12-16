@@ -236,13 +236,10 @@ fn held_in(world: &crate::World, player: &crate::world::Player, uid: crate::ids:
 // ---------------------------------------------------------------------------------------------------------------
 // The construction and destruction
 
-pub fn destroy_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+pub(crate) fn release_lists_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     if let Some((ctx, ())) = try_context_in(owner, player, |_, _| ()) {
         pg::release_list_entries_in(owner, &ctx);
     }
-    let handle = crate::ai::CpHandle(player);
-    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
-    crate::ai::next_game::retire_scripts_in(owner, handle, crate::ai::units_state::Retirement::Destroy);
 }
 
 pub fn construct_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
