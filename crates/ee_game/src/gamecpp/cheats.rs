@@ -314,6 +314,10 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
 struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl CheatSweepHost for SweepHost<'_> {
+    fn epoch(&self, tree: ee_sim::ids::TechTreeId) -> i32 {
+        self.1.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch)
+    }
+
     fn recording_active(&self) -> bool {
         self.0.active()
     }

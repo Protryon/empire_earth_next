@@ -24,6 +24,7 @@ pub struct CheatCall {
 
 /// The host calls of the cheat sweep.
 pub trait CheatSweepHost {
+    fn epoch(&self, tree: ee_sim::ids::TechTreeId) -> i32;
     /// Use the same session for parsed lines, nested chat and post-command player snapshots.
     fn recording_active(&self) -> bool;
     fn record(&mut self, tag: u32, bytes: &[u8]);
@@ -108,7 +109,7 @@ fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>
     }
     let instant: bool = p.player().fields.mInstantBuild;
     r.u32(u32::from(instant) | u32::from(p.sees_all()) << 1);
-    r.i32(p.tech_tree().map_or(-1, |t| t.current_epoch() as i32));
+    r.i32(p.player().objects.mTechnologies.map_or(-1, |tree| h.epoch(tree)));
     let mut units = Fnv::default();
     let mut count = 0u32;
     crate::gamecpp::records::visit_player_units(p, |_, u| {
@@ -198,6 +199,9 @@ mod tests {
         records: Vec<(u32, usize, Vec<u8>)>,
     }
     impl CheatSweepHost for Trace {
+        fn epoch(&self, _: ee_sim::ids::TechTreeId) -> i32 {
+            unreachable!("no players in the command trace")
+        }
         fn recording_active(&self) -> bool {
             self.active
         }
