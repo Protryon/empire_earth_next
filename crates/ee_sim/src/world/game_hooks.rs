@@ -639,22 +639,19 @@ mod phase_tests {
     }
 
     #[test]
-    fn tile_alerts_reach_terrain_before_the_next_sight_read() {
+    fn presentation_alerts_can_wait_for_the_end_of_the_phase() {
         use crate::world::outputs::PlayerAlert;
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
         let phase = session.store.defer_outputs().unwrap();
-        for show in [true, false] {
-            let tile = PlayerAlert::Tile { x: 3, y: 7, show };
-            owner.update(|world| world.player_alert(PlayerAlert::StopPing));
-            assert!(session.delivered.lock().unwrap().is_empty());
-            owner.update(|world| world.player_alert(tile));
-            assert_eq!(
-                session.delivered.lock().unwrap().pop(),
-                Some(vec![Output::PlayerAlert(PlayerAlert::StopPing), Output::PlayerAlert(tile)])
-            );
-            assert_eq!(phase.take_pending(), None);
-        }
+        let ping = PlayerAlert::Ping { x: 3, y: 7 };
+        owner.update(|world| world.player_alert(PlayerAlert::StopPing));
+        owner.update(|world| world.player_alert(ping));
+        assert!(session.delivered.lock().unwrap().is_empty());
+        assert_eq!(
+            phase.take_pending(),
+            Some(vec![Output::PlayerAlert(PlayerAlert::StopPing), Output::PlayerAlert(ping)])
+        );
     }
 
     #[test]

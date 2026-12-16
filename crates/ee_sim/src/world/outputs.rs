@@ -27,7 +27,6 @@ pub struct AlertChannel(u64);
 pub enum PlayerAlert {
     Open(AlertChannel),
     Close(AlertChannel),
-    Tile { x: i32, y: i32, show: bool },
     PlayIfIdle { channel: AlertChannel, sound: crate::units::player_events::AlertSound },
     Ping { x: i32, y: i32 },
     StopPing,
@@ -95,15 +94,7 @@ impl Output {
         matches!(
             self,
             Self::Llm(_)
-                // Tile changes terrain reference counts read by the next sight capture.
-                | Self::PlayerAlert(
-                    PlayerAlert::Open(_)
-                        | PlayerAlert::Close(_)
-                        | PlayerAlert::PlayIfIdle { .. }
-                        | PlayerAlert::Ping { .. }
-                        | PlayerAlert::StopPing
-                        | PlayerAlert::Text(_)
-                )
+                | Self::PlayerAlert(_)
                 | Self::RefreshGroup
                 | Self::WonderStarted { .. }
                 | Self::MayNotUnpack

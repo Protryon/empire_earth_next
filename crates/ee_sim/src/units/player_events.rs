@@ -593,7 +593,19 @@ impl EventHost for LiveEvents<'_> {
             }
         }
         if shared {
-            self.emit(PlayerAlert::Tile { x: e.x, y: e.y, show });
+            // The next sight capture reads this count. Update the published
+            // terrain after player sight and minimap accounting, even when
+            // presentation alerts are waiting for the end of the phase.
+            super::rec::MapSource::Published
+                .edit(self.session, |map| {
+                    let (x, y) = (e.x as u32, e.y as u32);
+                    if show {
+                        map.terrain.reference_tile(x, y);
+                    } else {
+                        map.terrain.dereference_tile(x, y);
+                    }
+                })
+                .expect("sight terrain");
         }
     }
     fn is_local(&mut self) -> bool {
