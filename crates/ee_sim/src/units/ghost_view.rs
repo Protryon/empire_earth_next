@@ -114,7 +114,8 @@ mod live {
             self.preview.set_visible(on);
         }
         fn clear(&mut self) {
-            ghosts::clear(self.owner);
+            // Creation holds the preview section across clearing and publication.
+            ghosts::clear_locked(self.owner);
         }
         fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64 {
             crate::units::ghost_more::construct(self.owner, class, player, no_media)
