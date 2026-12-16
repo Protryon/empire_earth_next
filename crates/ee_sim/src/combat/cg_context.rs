@@ -20,13 +20,15 @@ fn unit<R>(owner: &dyn GameWorld, object: u64, f: impl FnOnce(&crate::World, &Un
 }
 
 pub(crate) fn side_part_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {
-    unit(owner, object, |w, u| {
-        let g = u.complex_unit_in(w)?;
-        let (next, previous) = (g.next_part_id(), g.previous_part_id());
-        let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
-        let middle = next.is_some() && after_next.is_none() && previous.is_some();
-        Some((next.is_none() && previous.is_some()) || middle)
-    })
+    unit(owner, object, side_part_in)
+}
+
+pub(crate) fn side_part_in(w: &crate::World, u: &UnitView<'_>) -> Option<bool> {
+    let g = u.complex_unit_in(w)?;
+    let (next, previous) = (g.next_part_id(), g.previous_part_id());
+    let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
+    let middle = next.is_some() && after_next.is_none() && previous.is_some();
+    Some((next.is_none() && previous.is_some()) || middle)
 }
 
 pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<bool> {

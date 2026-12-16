@@ -421,30 +421,41 @@ pub fn ee_units_ucn_can_unload_near(
 
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
-fn record_facing(owner: &dyn GameWorld, tag: CaptureTag, x: i32, y: i32, compute: impl FnOnce() -> i32) -> i32 {
-    let mut n = owner.inspect(|world| note(world, tag));
-    n.i(i64::from(x)).i(i64::from(y));
-    let facing = compute();
-    n.i(i64::from(facing));
+/// Terrain and gate tests use no gameplay callbacks. Read the operands and
+/// compute the result from the same world, committing the note after release.
+fn building_query<R: Into<i64> + Copy>(
+    owner: &dyn GameWorld,
+    tag: CaptureTag,
+    query: impl FnOnce(&crate::World, &mut Note) -> R,
+) -> R {
+    let (mut n, result) = owner.inspect(|world| {
+        let mut n = note(world, tag);
+        let result = query(world, &mut n);
+        (n, result)
+    });
+    n.i(result.into());
     n.commit();
-    facing
+    result
 }
 
 pub fn dock_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    record_facing(owner, CaptureTag::DockFacing, x, y, || {
-        crate::units::cls_host::ee_units_cls_dock_facing(owner, x as u32, y as u32)
+    building_query(owner, CaptureTag::DockFacing, |world, n| {
+        n.i(i64::from(x)).i(i64::from(y));
+        super::cls_building::dock_facing(world, x as u32, y as u32)
     })
 }
 
 pub fn navy_yard_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    record_facing(owner, CaptureTag::NavyYardFacing, x, y, || {
-        crate::units::cls_host::ee_units_cls_navy_yard_facing(owner, x as u32, y as u32)
+    building_query(owner, CaptureTag::NavyYardFacing, |world, n| {
+        n.i(i64::from(x)).i(i64::from(y));
+        super::cls_building::navy_yard_facing(world, x as u32, y as u32)
     })
 }
 
 pub fn facing_quarter(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    record_facing(owner, CaptureTag::FacingQuarter, x, y, || {
-        crate::units::cls_host::ee_units_cls_facing_quarter(owner, x, y)
+    building_query(owner, CaptureTag::FacingQuarter, |world, n| {
+        n.i(i64::from(x)).i(i64::from(y));
+        super::cls_building::facing_quarter(world, x, y)
     })
 }
 
@@ -498,26 +509,29 @@ pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, directi
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
 pub fn ee_units_ucn_gate_near(owner: &dyn GameWorld, class: u64, unit: u64, passers: bool) -> bool {
-    let mut n = begin(owner, if passers { CaptureTag::IsPasserNear } else { CaptureTag::AreEnemiesNear }, |n, w| {
-        n.c(w, class).u(w, unit);
-    });
-    let r = crate::units::cls_host::ee_units_cls_gate_near(owner, unit, passers);
-    n.i(i64::from(r));
-    n.commit();
-    r
+    let tag = if passers { CaptureTag::IsPasserNear } else { CaptureTag::AreEnemiesNear };
+    building_query(owner, tag, |world, n| {
+        if n.is_on() {
+            n.c(world, class).u(world, unit);
+        }
+        let mut view = super::uu_cases::View(world);
+        if passers {
+            super::cls_building::passer_near(&mut view, unit)
+        } else {
+            super::cls_building::enemies_near(&mut view, unit)
+        }
+    })
 }
 
 /// `AreTilesLevel` (note 26) over a tile list.
 pub(crate) fn tiles_level(owner: &dyn GameWorld, tiles: &[[i32; 2]]) -> bool {
-    let mut n = owner.inspect(|world| note(world, CaptureTag::AreTilesLevel));
-    n.i(tiles.len() as i64);
-    for t in tiles {
-        n.t(*t);
-    }
-    let r = crate::units::cls_host::tiles_level(owner, tiles);
-    n.i(i64::from(r));
-    n.commit();
-    r
+    building_query(owner, CaptureTag::AreTilesLevel, |world, n| {
+        n.i(tiles.len() as i64);
+        for t in tiles {
+            n.t(*t);
+        }
+        super::cls_building::tiles_level(world, tiles)
+    })
 }
 
 // ---- EEUnitClass.cpp: the facing test's host-read record
