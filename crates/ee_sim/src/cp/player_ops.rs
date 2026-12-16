@@ -206,8 +206,70 @@ pub(super) enum TurnCursor {
     AfterRelease(usize),
 }
 
+/// First-turn decisions sample the map only after any initial regroup
+/// callback. Bonus eligibility remains pending through the file request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Start {
+    Islands,
+    Select,
+    Bonus,
+    Running,
+}
+
+impl Start {
+    pub fn new(starting: bool) -> Self {
+        if starting {
+            Self::Islands
+        } else {
+            Self::Running
+        }
+    }
+
+    pub fn islands(&mut self, fields: &mut super::fields::EeCpFields, time: u32) -> bool {
+        debug_assert_eq!(*self, Self::Islands);
+        *self = Self::Select;
+        fields.begin_island_expansion(time)
+    }
+
+    pub fn take_bonus(&mut self, pending_file: bool) -> bool {
+        if *self != Self::Bonus || pending_file {
+            return false;
+        }
+        *self = Self::Running;
+        true
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CivilizationMap {
+    pub epoch: i32,
+    pub waterless: bool,
+    pub space: bool,
+}
+
+impl CivilizationMap {
+    pub fn read(world: &crate::World, player: u64) -> Self {
+        let player = world.player_by_handle(player).expect("registered player");
+        let epoch = player
+            .objects
+            .mTechnologies
+            .map_or(super::events::CP_TECH_NONE, |id| world.tech().tree_fields(id).mCurrentEpoch);
+        let map = crate::world::WorldView::from_world(world).and_then(|header| header.map());
+        let (waterless, space) = map
+            .map(|view| {
+                let map = view.as_map();
+                let flags = i64::from(map.fields.mMapCharacteristics);
+                (flags & MAP_WATERLESS == MAP_WATERLESS, map.terrain.is_space_map())
+            })
+            .unwrap_or_default();
+        Self { epoch, waterless, space }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum TurnAction {
+    InitialRegroup,
+    ChooseCivilization(Option<CivilizationMap>),
     Civilization(u32),
     Regroup,
     Engine { population: bool },
@@ -669,6 +731,22 @@ mod tests {
         assert_eq!(player.saved.mResourceCaps[RESOURCE_GOLD], i32::MIN + 4);
         assert_eq!(player.saved.mResourceCaps[RESOURCE_IRON], 5);
         assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
+    }
+
+    #[test]
+    fn first_turn_waits_for_regroup_and_file_before_sampling_one_bonus() {
+        let mut start = Start::new(true);
+        assert!(!start.take_bonus(false));
+        let mut fields = crate::cp::fields::EeCpFields { mLists: Some(Box::default()), ..Default::default() };
+        assert!(start.islands(&mut fields, 30));
+        assert_eq!(start, Start::Select);
+        assert!(!start.take_bonus(false));
+        start = Start::Bonus;
+        assert!(!start.take_bonus(true));
+        assert!(start.take_bonus(false));
+        assert!(!start.take_bonus(false));
+        assert_eq!(start, Start::Running);
+        assert!(!Start::new(false).take_bonus(false));
     }
 
     #[test]
