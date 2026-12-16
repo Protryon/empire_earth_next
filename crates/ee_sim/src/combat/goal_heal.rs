@@ -43,22 +43,13 @@ pub(crate) fn heal_target_for(owner: &dyn crate::world::game_hooks::GameWorld, g
     heal_of_for(owner, goal).target
 }
 
-impl EeCombatHealGoal {
-    fn read(world: &crate::World, goal: u64) -> Self {
-        match world.goals().kind_state(goal) {
-            Some(GoalKind::Heal(x)) => *x,
-            _ => Self::default(),
-        }
-    }
-}
-
 pub fn heal_of_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> EeCombatHealGoal {
-    owner.inspect(|w| EeCombatHealGoal::read(w, goal))
+    super::goal_objects::read_goal(owner, goal, |r| r.heal())
 }
 
 #[cfg(test)]
 pub(crate) fn has_heal_state(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
-    crate::combat::goal_objects::with_goal_kind_for(owner, goal, |k| matches!(k, Some(GoalKind::Heal(_))))
+    super::goal_objects::read_goal(owner, goal, |r| matches!(r.kind, Some(GoalKind::Heal(_))))
 }
 
 fn put(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, x: EeCombatHealGoal) {
@@ -101,10 +92,9 @@ pub fn set_target<H: GoalHost>(h: &mut H, goal: u64, target: u64) {
     if x.target != 0 {
         h.dereference(x.target);
     }
-    h.session().update(|w| {
-        // Dereferencing the previous unit can run its destructor and change the goal.
-        let location = EeCombatHealGoal::read(w, goal).location;
-        w.goals_mut().set_kind_state(goal, GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, location }));
+    // Dereferencing the previous unit can run its destructor and change the goal.
+    super::goal_objects::replace_goal(h.session(), goal, goal, |record| {
+        Some(GoalKind::Heal(EeCombatHealGoal { target, elapsed: 0, location: record.heal().location }))
     });
     if target != 0 {
         h.reference(target);
@@ -152,32 +142,21 @@ pub fn suits<H: GoalHost>(h: &mut H, goal: u64, unit: u64) -> bool {
 /// points each full second, up to the target's maximum (shots.rs's `heal_work` over the store's reads); CBSO records
 /// the outcome.
 pub fn work<H: GoalHost>(h: &mut H, goal: u64, unit: u64) {
-    let target = heal_of_for(h.session(), goal).target;
-    let mut input = crate::combat::store::read_records(
-        #[cfg(not(test))]
-        h.session(),
-        #[cfg(test)]
-        Some(h.session()),
-        #[cfg(test)]
-        h.records_world(),
-        |w| {
-            let mut input = crate::combat::shots::EeCombatHealWorkIn::default();
-            crate::combat::store::fill_heal_work(w, &mut input, unit, target);
-            input
-        },
-    );
-    let (cinematic, tick_ms) = h.heal_environment();
-    input.cinematic = i32::from(cinematic);
-    input.tick_ms = tick_ms;
-    let out = h.session().update(|w| {
-        let mut state = EeCombatHealGoal::read(w, goal);
+    let (target, out) = h.session().update(|w| {
+        let mut state = super::goal_objects::GoalRecord::in_world(w, goal).heal();
+        let mut input = crate::combat::shots::EeCombatHealWorkIn::default();
+        crate::combat::store::fill_heal_work(w, &mut input, unit, state.target);
+        if let Some(view) = crate::world::WorldView::from_world(w) {
+            input.cinematic = i32::from(view.in_cinematic());
+            input.tick_ms = view.tick_ms() as i32;
+        }
         input.elapsed = state.elapsed;
         let out = crate::combat::shots::heal_work(&input);
         if out.work != 0 {
             state.elapsed = out.elapsed;
             w.goals_mut().set_kind_state(goal, GoalKind::Heal(state));
         }
-        out
+        (state.target, out)
     });
     if out.heal != 0 {
         h.set_hit_points(target, out.hit_points);

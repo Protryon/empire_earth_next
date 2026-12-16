@@ -72,18 +72,6 @@ mod game {
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
-    pub(crate) fn hit_position(w: &crate::World, target: u64) -> Ge3DPoint {
-        let [x, y, z] = UnitView::from_world_handle(w, target)
-            .map(|u| {
-                if u.is_complex() {
-                    return u.location_in(w);
-                }
-                let (x, y) = u.tile_xy();
-                crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height()))
-            })
-            .unwrap_or_default();
-        Ge3DPoint { x, y, z }
-    }
 }
 
 #[test]

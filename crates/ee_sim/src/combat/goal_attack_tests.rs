@@ -86,9 +86,6 @@ impl GoalHost for World {
     fn tile(&mut self, u: u64) -> [i32; 2] {
         self.unit(u).tile
     }
-    fn family(&mut self, u: u64) -> u32 {
-        self.unit(u).family
-    }
     fn category(&mut self, u: u64) -> u32 {
         self.unit(u).category
     }
@@ -98,18 +95,21 @@ impl GoalHost for World {
     fn unit_id(&mut self, u: u64) -> u32 {
         self.unit(u).id
     }
-    fn begin_attack(&mut self, u: u64, live: bool) {
-        let e = self.attacks.entry(u).or_default();
-        if e.0 == 0 && !live {
-            e.1 = 2;
+    fn attack_activity(&mut self, u: u64, target: u64, activity: AttackActivity) {
+        if !activity.counts(self.unit(target).family) {
+            return;
         }
-        e.0 += 1;
-    }
-    fn end_attack(&mut self, u: u64) {
         let e = self.attacks.entry(u).or_default();
-        e.0 -= 1;
-        if e.0 == 0 {
-            e.1 = 1;
+        if activity == AttackActivity::End {
+            e.0 -= 1;
+            if e.0 == 0 {
+                e.1 = 1;
+            }
+        } else {
+            if e.0 == 0 && activity != (AttackActivity::Restore { live: true }) {
+                e.1 = 2;
+            }
+            e.0 += 1;
         }
     }
     fn find_unit(&mut self, id: u32, _: bool) -> u64 {
