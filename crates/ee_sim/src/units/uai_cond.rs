@@ -10,6 +10,28 @@
 use crate::units::cls_condition::{MapCheck, Member, Owner};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
+impl super::step::UnitStep<'_> {
+    /// NoticeForeignUnit is one ownership check followed by the observer's combat-state change.
+    /// Re-resolve both unit owners after the search and leave existing combat states alone.
+    pub(super) fn notice_foreign(self, target: u64) {
+        let player_for = |handle| {
+            super::rec::player_handle_in(
+                self.world,
+                super::rec::unit_in(self.world, handle).and_then(|u| u.rts.mPlayer),
+            )
+        };
+        let observer = player_for(self.handle);
+        let other = player_for(target);
+        if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
+            super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
+                if player.saved.mCombatState == 0 {
+                    player.saved.mCombatState = 1;
+                }
+            });
+        }
+    }
+}
+
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
 
 /// `kUnitAINoHeading`
@@ -168,9 +190,14 @@ impl SearchInput for LiveSearch<'_> {
     }
 }
 
-impl NearbySearch {
-    pub(super) fn read(world: &crate::World, unit: u64, goal: u64) -> Option<Self> {
-        LiveSearch { world, unit: world.units().get_by_handle(unit), goal: world.goals().get_raw(goal) }.plan()
+impl super::cls_condition::NearbyRequest {
+    /// Resolve behavior, queue and search state for one arena generation.
+    /// Spotted enemies skip the targeting check even when no behavior exists.
+    pub(super) fn plan(self, world: &crate::World, unit: Option<&crate::world::Unit>) -> Option<NearbySearch> {
+        if self.check_targeting && !super::cls_condition::OrderRule::Target.read(world, unit) {
+            return None;
+        }
+        LiveSearch { world, unit, goal: world.goals().get_raw(self.goal) }.plan()
     }
 }
 
@@ -247,11 +274,8 @@ impl crate::units::cu_records::RecordQuery for NearbyTarget {
 
 /// Simulation queries and commands used by unit AI conditions, in decision order.
 pub trait UaiHost {
-    /// Read the current behavior once per decision. No attached behavior means no permissions.
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<NearbySearch>;
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
     fn target_decision(&mut self, unit: u64, target: u64) -> TargetDecision;
@@ -282,9 +306,14 @@ pub trait UaiHost {
 /// `EEUnitClass::AttackNearby(unit, goal)`: when the search timer ran out or the unit attack-moves, a target near
 /// the initial contact or seen, an attack goal on it (ahead of a move, patrol or explore goal); the search timer
 /// restarted. Returns whether it gave the goal.
-pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bool {
+pub(super) fn attack_nearby<H: UaiHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    goal: u64,
+    search: Option<NearbySearch>,
+) -> bool {
     let mut result = false;
-    if let Some(NearbySearch { kind, contact }) = h.nearby_search(unit, goal) {
+    if let Some(NearbySearch { kind, contact }) = search {
         let target = if let Some([x, y, _]) = contact {
             h.find_target_near(unit, floor(x), floor(y), 1.0)
         } else {

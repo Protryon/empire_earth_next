@@ -26,7 +26,7 @@ const NEAR_BUILDING_KIND: i32 = 1;
 /// Side tiles contribute two spaces and corners one. Blocked tiles and units
 /// subtract one apiece using the simulation's wrapping unsigned arithmetic.
 #[derive(Clone, Copy)]
-pub struct GatherSpace(u32);
+struct GatherSpace(u32);
 
 impl GatherSpace {
     fn around(sides: usize, corners: usize) -> Self {
@@ -44,10 +44,8 @@ impl GatherSpace {
 pub trait GatherWorldHost: WorldHost {
     /// the unit's `StartAction(action)` alone (the class told after)
     fn start_only(&mut self, unit: u64, action: i64);
-    /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites
-    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>);
-    /// `EEFindFreeFarm(unit, true, &ring)`: the farm's complex unit (0: none)
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
+    /// Select a farm before issuing any goal or class calls.
+    fn choose_farm(&mut self, search: FarmChoice) -> Option<u64>;
     /// the unit's class's `FindResourceOfKind(unit, center, resource, range, kind, &taken, farms)`
     #[allow(clippy::too_many_arguments)]
     fn resource_of_kind(
@@ -62,8 +60,6 @@ pub trait GatherWorldHost: WorldHost {
     ) -> u64;
     /// Reject a mine once its user count reaches the player's limit.
     fn mine_full(&mut self, player: u64, resource: u64) -> bool;
-    /// Check available tiles and the worker's mining limit after tile callbacks.
-    fn open_spot(&mut self, worker: u64, resource: u64, space: GatherSpace) -> bool;
     /// `EEAIRandomShuffle` of the units
     fn shuffle_units(&mut self, units: &mut [u64], random: &ee_base::random::RandomStream);
     fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>);
@@ -73,13 +69,6 @@ pub trait GatherWorldHost: WorldHost {
     fn resource_spots(&mut self, resource: u64) -> Vec<(i32, i32)>;
     /// `EEFindPlaceOnTile(unit, class, x, y, 1, x, y, 1, &zero)`
     fn place_on_tile(&mut self, unit: u64, class: u64, x: i32, y: i32) -> bool;
-    /// `EEGetSideTiles(x, y, size)` and `EEGetCornerTiles(0, x, y, size)`
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)>;
-    fn corner_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)>;
-    /// the map tile's units in its list's order (0 for a node without one); None off the map
-    fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>>;
-    /// `unit->IsPassableBy(by)` (a virtual)
-    fn passable_by(&mut self, unit: u64, by: u64) -> bool;
 }
 
 /// `EETileDistanceLess(center)(a, b)` on units: the farther tile first (the sort puts the nearest last)
@@ -105,44 +94,144 @@ pub fn work_farm(h: &mut dyn GatherWorldHost, farm: u64, unit: u64) {
     h.action_changed(unit);
 }
 
-/// 0x61ec58 `EETendNextFarm`: the unit works the nearest free farm around the farm's drop sites (all of each
-/// site's free farms, ring by ring; the list sorted the MSVC way, the nearest last).
-pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
-    let (found, sites) = h.farm_drop_sites(target);
-    if !found {
-        return;
-    }
-    let mut ring = 1;
-    let mut free = Vec::new();
-    for site in sites {
-        let complex = h.build_unit(site).complex;
-        loop {
-            let farm = h.find_free_farm(complex, &mut ring);
-            if farm == 0 {
-                break;
+/// Both searches share a ring counter across all drop sites. The gather
+/// goal stops at the first free farm, while the repair goal sorts all results.
+pub enum FarmChoice {
+    First { resource: u64 },
+    Nearest { worker: u64, target: u64 },
+}
+
+trait Farms {
+    fn complex(&mut self, unit: u64) -> u64;
+    fn tile(&mut self, unit: u64) -> (i32, i32);
+    fn drop_sites(&mut self, farm: u64) -> Vec<u64>;
+    fn free_farm(&mut self, site: u64, ring: &mut i32) -> u64;
+}
+
+impl FarmChoice {
+    fn select(self, records: &mut impl Farms) -> Option<u64> {
+        let (target, worker) = match self {
+            Self::First { resource } => (records.complex(resource), None),
+            Self::Nearest { worker, target } => (target, Some(worker)),
+        };
+        let mut ring = 1;
+        let mut free = Vec::new();
+        for site in records.drop_sites(target) {
+            let complex = records.complex(site);
+            loop {
+                let farm = records.free_farm(complex, &mut ring);
+                if farm == 0 {
+                    break;
+                }
+                if worker.is_none() {
+                    return Some(farm);
+                }
+                free.push(farm);
             }
-            free.push(farm);
+        }
+        if free.is_empty() {
+            return None;
+        }
+        let center = records.tile(worker?);
+        let tiles: Vec<_> = free.iter().map(|&f| records.tile(f)).collect();
+        let mut order: Vec<usize> = (0..free.len()).collect();
+        crate::units::msvc_sort::sort_by(&mut order, |&a, &b| {
+            tile_distance_squared(center, tiles[a]) > tile_distance_squared(center, tiles[b])
+        });
+        Some(records.complex(free[*order.last()?]))
+    }
+}
+
+struct FarmWalk<'a> {
+    world: &'a mut crate::World,
+    notes: FarmNotes,
+}
+
+impl Farms for FarmWalk<'_> {
+    fn complex(&mut self, unit: u64) -> u64 {
+        super::rec::complex_handle_in(self.world, unit)
+    }
+    fn tile(&mut self, unit: u64) -> (i32, i32) {
+        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+    }
+    fn drop_sites(&mut self, farm: u64) -> Vec<u64> {
+        self.notes.drop_sites(self.world, farm)
+    }
+    fn free_farm(&mut self, site: u64, ring: &mut i32) -> u64 {
+        self.notes.free_farm(self.world, site, ring)
+    }
+}
+
+impl super::goal_obj::GoalMutation for FarmChoice {
+    type Pending = (Option<u64>, FarmNotes);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let mut walk = FarmWalk { world, notes: FarmNotes::default() };
+        (self.select(&mut walk), walk.notes)
+    }
+}
+
+/// Preserve one UUTL record per utility, including failed searches. Publish
+/// after releasing the arena, in the exact order the queries ran.
+#[derive(Default)]
+pub(crate) struct FarmNotes(Vec<(super::uu_note::Session<'static>, i64, FarmCall)>);
+
+enum FarmCall {
+    Sites(Vec<u32>),
+    Free { before: i32, id: i64, after: i32 },
+}
+
+impl FarmNotes {
+    pub(super) fn drop_sites(&mut self, world: &crate::World, farm: u64) -> Vec<u64> {
+        let mut sites = Vec::new();
+        let session = super::uu_note::Session::from_world(world);
+        let record = super::uu::UuView(super::uu::unit_record(world, farm));
+        super::uu::farm_drop_sites(&mut super::uu_cases::View(world), record, &mut sites);
+        if session.active() {
+            let ids = session.unit_ids(world, &sites);
+            self.0.push((session, super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
+        }
+        sites
+    }
+
+    pub(super) fn free_farm(&mut self, world: &mut crate::World, site: u64, ring: &mut i32) -> u64 {
+        let before = *ring;
+        let session = super::uu_note::Session::from_world(world);
+        let record = super::uu::UuView(super::uu::unit_record(world, site));
+        let farm = super::uu::find_free_farm(world, record, true, ring);
+        let complex = super::rec::complex_handle_in(world, farm);
+        if session.active() {
+            let id = session.unit_id(world, complex);
+            self.0.push((
+                session,
+                super::uu_note::unit_id_in(world, site),
+                FarmCall::Free { before, id, after: *ring },
+            ));
+        }
+        complex
+    }
+
+    pub(super) fn publish(self) {
+        use super::uu_note::Note;
+        for (session, source, call) in self.0 {
+            match call {
+                FarmCall::Sites(ids) => {
+                    let n = Note::for_session(16, Some(session));
+                    n.i(source).ids(std::iter::empty()).b(!ids.is_empty()).ids(ids.into_iter());
+                }
+                FarmCall::Free { before, id, after } => {
+                    let n = Note::for_session(17, Some(session));
+                    n.i(source).i(1).i(before.into()).i(id).i(after.into());
+                }
+            }
         }
     }
-    if free.is_empty() {
-        return;
+}
+
+/// 0x61ec58 `EETendNextFarm`: work the nearest free farm, using MSVC tie ordering.
+pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
+    if let Some(farm) = h.choose_farm(FarmChoice::Nearest { worker: unit, target }) {
+        work_farm(h, farm, unit);
     }
-    let u = h.build_unit(unit);
-    let center = (u.tile_x, u.tile_y);
-    let tiles: Vec<(i32, i32)> = free
-        .iter()
-        .map(|&f| {
-            let r = h.build_unit(f);
-            (r.tile_x, r.tile_y)
-        })
-        .collect();
-    let mut order: Vec<usize> = (0..free.len()).collect();
-    crate::units::msvc_sort::sort_by(&mut order, |&a, &b| {
-        tile_distance_squared(center, tiles[a]) > tile_distance_squared(center, tiles[b])
-    });
-    let last = free[*order.last().expect("a free farm")];
-    let complex = h.build_unit(last).complex;
-    work_farm(h, complex, unit);
 }
 
 impl super::step::UnitStep<'_> {
@@ -163,7 +252,7 @@ impl super::step::UnitStep<'_> {
         users >= limit
     }
 
-    pub(super) fn open_spot(self, worker: u64, space: GatherSpace) -> bool {
+    fn open_spot(self, worker: u64, space: GatherSpace) -> bool {
         let mining = crate::units::rec::unit_in(self.world, worker)
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| self.world.player(id))
@@ -238,56 +327,48 @@ pub fn at_resource_spot(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -
 
 /// 0x622593 `SendToNextFarm`: the first free farm around the drop sites of the gatherer's farm is worked.
 pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
-    let farm = h.build_unit(resource).complex;
-    let (found, sites) = h.farm_drop_sites(farm);
-    if !found {
-        return;
-    }
-    let mut ring = 1;
-    let mut target = 0;
-    for site in sites {
-        if target != 0 {
-            break;
-        }
-        let complex = h.build_unit(site).complex;
-        target = h.find_free_farm(complex, &mut ring);
-    }
-    if target != 0 {
+    if let Some(target) = h.choose_farm(FarmChoice::First { resource }) {
         work_farm(h, target, unit);
     }
 }
 
-/// 0x623757 `HasGatherRoom`: a farm takes one gatherer; another resource its side tiles (counted twice) and its
-/// corner tiles, less those off the map or under a unit that is no citizen and does not let the gatherer pass,
-/// capped by the player's mining limit (the counts unsigned, as the original's).
-pub fn has_gather_room(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -> bool {
-    let (r, users) = h.resource_site(resource);
-    if r.unit_type == UNIT_TYPE_FARM {
-        return users < 1;
-    }
-    let sides = h.side_tiles(r.tile_x, r.tile_y, r.tile_size);
-    let corners = h.corner_tiles(r.tile_x, r.tile_y, r.tile_size);
-    let mut space = GatherSpace::around(sides.len(), corners.len());
-    for (x, y) in sides.into_iter().chain(corners) {
-        match h.map_tile_units(x, y) {
-            None => space.block(),
-            Some(units) => {
-                for other in units {
-                    if other == 0 {
-                        continue;
-                    }
-                    let category = h.build_unit(other).category;
-                    if category != CATEGORY_LAND_CITIZEN
-                        && category != CATEGORY_NAVAL_CITIZEN
-                        && !h.passable_by(other, unit)
-                    {
-                        space.block();
-                    }
-                }
+impl GatherSpace {
+    /// Off-map tiles and each impassable non-citizen cost one space each.
+    /// Keep separate entries for co-located units, even when space reaches zero.
+    fn visit(&mut self, world: &crate::World, worker: u64, occupants: Option<Vec<u64>>) {
+        let Some(units) = occupants else { return self.block() };
+        for other in units.into_iter().filter(|u| *u != 0) {
+            let (unit, class) = super::rec::unit_and_class_in(world, other).expect("live occupant");
+            let category = class.map_or(0, |c| c.fields.mCategory as i32);
+            if category != CATEGORY_LAND_CITIZEN
+                && category != CATEGORY_NAVAL_CITIZEN
+                && !super::unit_calls::unit_is_passable_by(world, unit, class, worker)
+            {
+                self.block();
             }
         }
     }
-    h.open_spot(unit, resource, space)
+}
+
+impl super::step::UnitStep<'_> {
+    /// 0x623757 `HasGatherRoom`: resolve the resource, perimeter, occupants and
+    /// worker limit together. Neither tile geometry nor passability calls out.
+    pub(super) fn has_gather_room(self, worker: u64) -> bool {
+        use super::goal_obj::GoalMutation;
+        let (r, users) = super::build::ResourceSite(self.handle).prepare_in(self.world);
+        if r.unit_type == UNIT_TYPE_FARM {
+            return users < 1;
+        }
+        let (x, y, size) = (r.tile_x, r.tile_y, r.tile_size);
+        let sides = super::uu_direct::square_ring(&self.world.shared.recording, x, y, size, size, true);
+        let corners = super::uu_direct::corners_in(self.world, 0, [x, y], [size, size], true);
+        let mut space = GatherSpace::around(sides.len(), corners.len());
+        for [x, y] in sides.into_iter().chain(corners) {
+            let occupants = super::rec::TileSource::Published(x.into(), y.into()).unit_handles_in(self.world);
+            space.visit(self.world, worker, occupants);
+        }
+        self.open_spot(worker, space)
+    }
 }
 
 #[cfg(test)]
@@ -297,22 +378,35 @@ mod tests {
     use crate::units::build::tests::World;
     use crate::units::rust_goal::EeUnitsBuildUnit;
 
-    impl GatherWorldHost for World {
-        fn start_only(&mut self, u: u64, a: i64) {
-            self.log.push(format!("start only {u:x} {a}"));
+    impl Farms for World {
+        fn complex(&mut self, unit: u64) -> u64 {
+            self.unit(unit).complex
         }
-        fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
+        fn tile(&mut self, unit: u64) -> (i32, i32) {
+            let u = self.unit(unit);
+            (u.tile_x, u.tile_y)
+        }
+        fn drop_sites(&mut self, farm: u64) -> Vec<u64> {
             self.log.push(format!("drop sites {farm:x}"));
-            (!self.radius_units.is_empty(), self.radius_units.clone())
+            self.radius_units.clone()
         }
-        fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-            // each site's farms by the mock's blocking table, one per call
+        fn free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
+            self.log.push(format!("site {unit:x} ring {ring}"));
             let farm =
                 self.blocking
                     .get_mut(&(unit as i32, 0))
                     .and_then(|v| if v.is_empty() { None } else { Some(v.remove(0)) });
             *ring += 1;
             farm.unwrap_or(0)
+        }
+    }
+
+    impl GatherWorldHost for World {
+        fn start_only(&mut self, u: u64, a: i64) {
+            self.log.push(format!("start only {u:x} {a}"));
+        }
+        fn choose_farm(&mut self, search: FarmChoice) -> Option<u64> {
+            search.select(self)
         }
         fn resource_of_kind(
             &mut self,
@@ -330,9 +424,6 @@ mod tests {
         fn mine_full(&mut self, _player: u64, resource: u64) -> bool {
             self.unit(resource).unit_class == 0x900 && self.users as u32 >= 3
         }
-        fn open_spot(&mut self, _worker: u64, _resource: u64, space: GatherSpace) -> bool {
-            space.available(self.users as u32, 3)
-        }
         fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
             (crate::units::build::BuildHost::build_unit(self, unit).player, Default::default())
         }
@@ -348,18 +439,6 @@ mod tests {
         fn place_on_tile(&mut self, _u: u64, _c: u64, x: i32, y: i32) -> bool {
             self.log.push(format!("place {x},{y}"));
             true
-        }
-        fn side_tiles(&mut self, x: i32, y: i32, _s: i32) -> Vec<(i32, i32)> {
-            vec![(x - 1, y), (x + 1, y)]
-        }
-        fn corner_tiles(&mut self, x: i32, y: i32, _s: i32) -> Vec<(i32, i32)> {
-            vec![(x - 1, y - 1)]
-        }
-        fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-            (x >= 0).then(|| self.blocking.get(&(x, y)).cloned().unwrap_or_default())
-        }
-        fn passable_by(&mut self, _u: u64, _b: u64) -> bool {
-            false
         }
     }
 
@@ -401,6 +480,19 @@ mod tests {
     }
 
     #[test]
+    fn farm_search_continues_the_ring_across_sites_and_stops_at_first_match() {
+        let mut w = World::default();
+        w.unit(0x40).complex = 0x41;
+        w.radius_units = vec![0x10, 0x11, 0x12];
+        w.unit(0x10).complex = 0x20;
+        w.unit(0x11).complex = 0x21;
+        w.blocking.insert((0x21, 0), vec![0x33, 0x34]);
+        assert_eq!(FarmChoice::First { resource: 0x40 }.select(&mut w), Some(0x33));
+        assert_eq!(w.log, ["drop sites 41", "site 20 ring 1", "site 21 ring 2"]);
+        assert_eq!(w.blocking[&(0x21, 0)], [0x34]);
+    }
+
+    #[test]
     fn a_mine_at_its_limit_is_passed_over_then_one_drawn() {
         let mut w = World::default();
         w.footprint_units = vec![0x31, 0x32];
@@ -416,21 +508,30 @@ mod tests {
     }
 
     #[test]
-    fn the_room_counts_the_free_sides_twice_and_the_corners() {
-        let mut w = World::default();
-        *w.unit(0xa) = EeUnitsBuildUnit { player: 0x50, ..Default::default() };
-        *w.unit(0x40) = EeUnitsBuildUnit { tile_x: 5, tile_y: 5, tile_size: 1, ..Default::default() };
-        // sides (4,5), (6,5); corner (4,4): one blocker on (6,5)
-        w.blocking.insert((6, 5), vec![0x41]);
-        *w.unit(0x41) = EeUnitsBuildUnit { category: 3, ..Default::default() };
-        // count 2 * 2 + 1 - 1 = 4, capped at the mining limit 3
-        w.users = 2;
-        assert!(has_gather_room(&mut w, 0xa, 0x40));
-        w.users = 3;
-        assert!(!has_gather_room(&mut w, 0xa, 0x40));
-        *w.unit(0x40) = EeUnitsBuildUnit { unit_type: UNIT_TYPE_FARM, ..Default::default() };
-        w.users = 0;
-        assert!(has_gather_room(&mut w, 0xa, 0x40));
+    fn room_counts_sides_twice_and_ignores_both_kinds_of_citizen() {
+        let mut world = crate::World::new();
+        let mut add = |index, category| {
+            let id = crate::ids::ClassId::new(index);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mCategory = category as _;
+            class.fields.mBlocksTile = true;
+            world.unit_classes_mut().insert(id, class);
+            let mut unit = Box::new(crate::world::Unit::new(false));
+            unit.unit.mUnitClass = Some(id);
+            unit.unit.mHitPoints = 10;
+            world.units_mut().insert(unit, false).1
+        };
+        let land = add(1, CATEGORY_LAND_CITIZEN);
+        let boat = add(2, CATEGORY_NAVAL_CITIZEN);
+        let blocker = add(3, 3);
+        let mut space = GatherSpace::around(2, 1);
+        space.visit(&world, land, Some(vec![0, land, boat, blocker]));
+        assert_eq!(space.0, 4);
+        space.visit(&world, land, None);
+        assert!(space.available(2, 3));
+        assert!(!space.available(3, 3));
+        space.visit(&world, land, Some(vec![blocker, blocker]));
+        assert_eq!(space.0, 1);
     }
 
     #[test]
@@ -456,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn mine_capacity_uses_the_selected_player_and_rechecks_after_tile_callbacks() {
+    fn mine_capacity_uses_the_selected_player_and_farm_capacity_only_counts_workers() {
         use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
@@ -470,9 +571,11 @@ mod tests {
         world.set_player(pid, player);
         let p = world.player_handle(pid);
         let mut resource = Box::new(crate::world::Unit::new(false));
+        resource.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         resource.unit.mUnitClass = Some(id);
         let (key, r) = world.units_mut().insert(resource, false);
         let mut worker = Box::new(crate::world::Unit::new(true));
+        worker.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         worker.rts.mPlayer = Some(pid);
         worker.complex.mGatheredResource = Some(key);
         let (_, h) = world.units_mut().insert(worker, true);
@@ -485,5 +588,9 @@ mod tests {
         assert!(!UnitStep::new(&mut world, r, false).open_spot(h, GatherSpace(2)));
         world.class_mut(id).unwrap().fields.mIsTree = true;
         assert!(!UnitStep::new(&mut world, r, false).mine_full(p));
+        world.class_mut(id).unwrap().fields.mUnitType = UNIT_TYPE_FARM as _;
+        assert!(!UnitStep::new(&mut world, r, false).has_gather_room(h));
+        world.units_mut().set_gathering(h, false);
+        assert!(UnitStep::new(&mut world, r, false).has_gather_room(h));
     }
 }

@@ -4,6 +4,16 @@ use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
+fn restore_simulation(owner: &dyn GameWorld, queue: &ee_sim::world::game_hooks::LoadQueue) {
+    for task in queue.tasks() {
+        let ee_sim::world::game_hooks::RestoreTask::Edit(mut edit) = task else { panic!("unexpected host record") };
+        while let Some(action) = owner.update(|w| edit.apply(w)) {
+            let Some(resume) = action.run(owner) else { break };
+            edit = resume;
+        }
+    }
+}
+
 #[test]
 fn standalone_owners_keep_separate_state_on_the_same_thread() {
     let first = WorldAccess::new(World::new());
@@ -125,7 +135,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     }
 
     fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
-        owner.shared().fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &owner.shared().fixups);
         owner.update(|world| {
             world.note_tick();
             world.shared.clock.update(|clock| {
@@ -505,7 +515,7 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
     let second = WorldStore::default();
     let owner: &dyn GameWorld = &first;
     let request = EffectRequest { graphic_effect: 17, place: EffectPlace::Placed { at: Default::default() } };
-    let answer = owner.create_effect(request);
+    let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
     assert!(first.update(World::take_outputs).is_none());
     first.shared().graphic_effects.replace(vec![Some(ee_sim::world::graphic_effects::EffectRow {
@@ -514,9 +524,9 @@ fn standalone_effects_need_no_renderer_and_remain_local() {
         linked: [0; 3],
     })]);
     let request = EffectRequest { graphic_effect: first.shared().graphic_effects.get(0) as u64, ..request };
-    let answer = owner.create_effect(request);
+    let answer = owner.update(|w| w.create_effect(request));
     assert_eq!(answer, EffectCreated { result: 0, handle: EffectHandle(1) });
-    owner.destroy_effect(answer.handle);
+    owner.update(|w| w.destroy_effect(answer.handle));
     assert!(second.update(World::take_outputs).is_none());
     let outputs = first.update(World::take_outputs).unwrap();
     assert_eq!(
@@ -614,7 +624,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
             self.seen.lock().unwrap().push((*id, tick));
             if *id == 1 {
                 owner.update(World::note_tick);
-                owner.destroy_effect(EffectHandle(2));
+                owner.update(|w| w.destroy_effect(EffectHandle(2)));
             }
         }
     }
@@ -624,7 +634,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
     let owner: &dyn GameWorld = &first;
     owner.update(World::note_tick);
     assert!(first.seen.lock().unwrap().is_empty());
-    owner.destroy_effect(EffectHandle(1));
+    owner.update(|w| w.destroy_effect(EffectHandle(1)));
     assert_eq!(*first.seen.lock().unwrap(), [(1, 1), (2, 2)]);
     assert!(first.store.update(World::take_outputs).is_none());
     assert!(second.seen.lock().unwrap().is_empty());
@@ -657,7 +667,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
         let shared = owner.inspect(|w| w.shared.clone());
-        shared.fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &shared.fixups);
         owner.update(|w| {
             shared.clock.update(|clock| clock.mCurrentTick += 1);
             w.request_replant(unit);

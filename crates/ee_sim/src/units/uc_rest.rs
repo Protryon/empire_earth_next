@@ -463,15 +463,48 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
     }
 }
 
+/// FindHealee passes the unmodified upgrade sight as its range. Only
+/// zero uses the fallback sight including the unit's bonus.
+#[derive(Clone, Copy)]
+pub enum HealingRange {
+    FromStats,
+    Explicit(f32),
+}
+
+impl From<f32> for HealingRange {
+    fn from(range: f32) -> Self {
+        Self::Explicit(range)
+    }
+}
+
+impl HealingRange {
+    fn resolve(self, world: &crate::World, unit: u64) -> f32 {
+        use crate::units::cu_records::{FloatField, RecordQuery};
+        let range = match self {
+            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
+            Self::Explicit(range) => range,
+        };
+        if range == 0. {
+            sight_range(world, unit)
+        } else {
+            range
+        }
+    }
+}
+
 pub trait HealingSearch {
-    fn healing_area(&mut self, unit: u64, range: f32) -> Vec<u64>;
+    fn healing_area(&mut self, unit: u64, range: HealingRange) -> Vec<u64>;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
 }
 
 /// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
-pub fn find_target_near<H: HealingSearch + ?Sized>(h: &mut H, unit: u64, range: f32) -> Option<u64> {
-    h.healing_area(unit, range)
+pub fn find_target_near<H: HealingSearch + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    range: impl Into<HealingRange>,
+) -> Option<u64> {
+    h.healing_area(unit, range.into())
         .into_iter()
         .rev()
         .find(|&candidate| h.healing_candidate(unit, candidate) && h.target_reachable(unit, candidate))
@@ -508,23 +541,17 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
-    let xy = [x as i32, y as i32];
-    let tile = h.tile_at(xy);
-    tile != 0 && free_terrain(h.ground_type(tile)) && !h.on_map_edge(xy)
+    h.tile_is_free([x as i32, y as i32])
 }
 
-fn free_terrain(terrain: i32) -> bool {
+pub(super) fn free_terrain(terrain: i32) -> bool {
     !matches!(terrain, TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
 }
 
-/// As in `UcHost::tile_at`, a published map selects the active map by handle.
-/// Without a publication, read the installed map.
 pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool {
-    use super::rec::MapSource;
-    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-    let Some(map) = MapSource::Active(handle).select(world) else { return false };
-    map.tile(x.into(), y.into()).is_some_and(|t| free_terrain(t.terrain_type()))
-        && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+    super::uc_body::placement_tile(world, [x, y]).is_some_and(|(map, tile)| {
+        free_terrain(tile.terrain_type()) && !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+    })
 }
 
 #[cfg(test)]
@@ -788,9 +815,9 @@ pub mod game {
     }
 
     impl HealingSearch for crate::units::uc_body::game::SessionGame<'_> {
-        fn healing_area(&mut self, unit: u64, range: f32) -> Vec<u64> {
+        fn healing_area(&mut self, unit: u64, range: HealingRange) -> Vec<u64> {
             self.map_records(|world| {
-                let range = if range == 0. { sight_range(world, unit) } else { range };
+                let range = range.resolve(world, unit);
                 let at = crate::units::unit_geom::position_of_in(world, unit);
                 crate::units::uu_ffi::units_near_in(world, at, range)
             })

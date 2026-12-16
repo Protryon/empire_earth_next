@@ -44,16 +44,21 @@ const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: u64 = 0x19;
 
-/// Read the class link before emitting an effect for this unit.
-fn class_effect(owner: &dyn GameWorld, unit: u64, slot: usize) -> u64 {
-    with_unit_class(owner, unit, |_, class| class.effect_handle(slot)).unwrap_or_default()
+fn class_effect(step: &super::step::UnitStep<'_>, slot: usize) -> u64 {
+    step.key
+        .and_then(|id| step.world.units().get(id))
+        .and_then(|unit| unit.unit.mUnitClass)
+        .and_then(|id| step.world.class(id))
+        .map_or(0, |class| class.effect_handle(slot))
 }
 
 pub(super) fn impact_decal(owner: &dyn GameWorld, unit: u64, at: Ge3DPoint) {
-    let graphic_effect = class_effect(owner, unit, CLASS_EFFECT_SHELL_HOLE);
-    if graphic_effect != 0 {
-        owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
-    }
+    super::step::UnitStep::for_owner(owner, unit, |step| {
+        let graphic_effect = class_effect(&step, CLASS_EFFECT_SHELL_HOLE);
+        if graphic_effect != 0 {
+            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
+        }
+    });
 }
 
 /// Copy a prepared call from the same generation as the unit's goal link.
@@ -365,7 +370,7 @@ impl PmHost for Game<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
-        crate::units::rec::TileSource::Unit(obj).handle(self.owner)
+        rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
     }
     fn goal_kind(&mut self, unit: u64) -> u8 {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| t.current_goal().record.map_or(0, |g| g.kind))
@@ -600,7 +605,8 @@ impl PmHost for Game<'_> {
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
         rec::TileSource::Handle(tile)
-            .read(self.owner, |v| EeUnitsPmTile { terrain_type: v.terrain_type(), height: v.height() })
+            .sample(self.owner)
+            .map(|v| EeUnitsPmTile { terrain_type: v.terrain, height: v.height })
             .unwrap_or_default()
     }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
@@ -653,28 +659,31 @@ impl PmHost for Game<'_> {
         io.z = crate::units::uu_ffi::adjust_dive_depth_in(self.owner, obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
-        let graphic_effect = class_effect(self.owner, obj, CLASS_EFFECT_SPLASH);
-        self.owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+        super::step::UnitStep::for_owner(self.owner, obj, |step| {
+            let graphic_effect = class_effect(&step, CLASS_EFFECT_SPLASH);
+            step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
+        });
     }
     fn death_effect(&mut self, obj: u64) {
-        let graphic_effect = class_effect(self.owner, obj, CLASS_EFFECT_DEATH);
-        crate::units::host_fwd::emit_unit_effect(self.owner, obj, graphic_effect, false);
+        super::step::UnitStep::for_owner(self.owner, obj, |step| {
+            let graphic_effect = class_effect(&step, CLASS_EFFECT_DEATH);
+            step.world.emit_effect(super::host_fwd::unit_request(obj, graphic_effect, false));
+        });
     }
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(self.owner, obj, p)
     }
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
-        let placement = super::step::UnitStep::for_owner(self.owner, obj, |step| {
+        super::step::UnitStep::for_owner(self.owner, obj, |step| {
             let arrived = super::ucn_noted::has_arrived_in(step.world, obj, distance);
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 unit.complex.mHasArrived = arrived;
             }
-            ripple.map(|at| (at, step.world.shared.graphic_effects.clone()))
+            if let Some(at) = ripple {
+                let graphic_effect = step.world.shared.graphic_effects.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
+                step.world.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
+            }
         });
-        if let Some((at, catalog)) = placement {
-            let graphic_effect = catalog.get(GRAPHIC_EFFECT_LAND_RIPPLE) as u64;
-            self.owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
-        }
     }
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
         // Read the linked animation and pose from one carrier generation.

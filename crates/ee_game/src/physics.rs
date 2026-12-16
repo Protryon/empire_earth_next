@@ -178,7 +178,6 @@ mod sys {
     // the game's Rust the C++ cases called (not built in the tests)
     pub(super) use crate::screens::area_effect_ffi::ee_screens_aem_tick;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
-    pub use ee_sim::units::player_civ::has_power as ee_screens_civm_has_power;
     pub(crate) use ee_sim::units::unit_calls::game::checksum;
     pub(super) fn check_store(owner: &crate::sim_world::WorldCell, at: u64, tick: Option<u32>) {
         let publish =
@@ -291,9 +290,6 @@ mod sys {
         panic!("no world in the tests")
     }
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
-        panic!("no world in the tests")
-    }
-    pub fn ee_screens_civm_has_power(_: &dyn ee_sim::world::game_hooks::GameWorld, _: usize, _: i32) -> bool {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -440,11 +436,7 @@ fn settings() -> crate::app::settings::EeAppSettingsFields {
 /// `EEPlayer::SetGameResult` (player_rest.rs).
 fn set_game_result(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: P, result: i32) {
     // SAFETY: a live player of the world, on the physics thread
-    ee_sim::units::player_rest::set_game_result(
-        &mut ee_sim::units::player_rest::game::Game(owner),
-        player as u64,
-        result,
-    );
+    crate::gamecpp::world::set_result_in(owner, player as u64, result);
 }
 
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
@@ -493,7 +485,18 @@ const WORLD_JIT_DELAY: i64 = 94;
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
 fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    queue.run_for(owner, |record| crate::gamecpp::persist_world::restore_record(owner, record));
+    use ee_sim::world::game_hooks::RestoreTask;
+    for task in queue.tasks() {
+        match task {
+            RestoreTask::Record(record) => crate::gamecpp::persist_world::restore_record(owner, record),
+            RestoreTask::Edit(mut edit) => {
+                while let Some(action) = owner.update(std::panic::Location::caller(), |w| edit.apply(w)) {
+                    let Some(resume) = action.run(owner) else { break };
+                    edit = resume;
+                }
+            }
+        }
+    }
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
@@ -1092,18 +1095,20 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
         let delay = ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue as i32;
         if step.resource_timer_due(delay) {
             if options().mResources == 4
-                && sys::ee_screens_civm_has_power(
-                    object(p).owner,
-                    view.current_player().map_or(0, |pl| pl.handle() as P),
-                    JIT_POWER,
-                )
+                && view.current_player().is_some_and(|player| {
+                    ee_sim::units::player_civ::has_power(&object(p).shared.data(), player.player(), JIT_POWER)
+                })
             {
                 chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
             }
         }
     }
     update_weather(p, &step);
-    ee_sim::astar::pm::update(frame.owner);
+    if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(frame.owner) {
+        while let Some(phase) = paths.run() {
+            frame.owner.inspect(std::panic::Location::caller(), |world| phase.prepare(world));
+        }
+    }
     if step.area_check_due() {
         sys::ee_screens_aem_tick(frame.owner, &object(p).shared.clone(), PhysicsTick::AREA_PERIOD_MS);
     }
@@ -1145,15 +1150,20 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     let ai_tick = {
         let log = game_log.is_open();
         let physics = object(p);
-        ee_sim::ai::next_game::schedule::Tick::begin(
-            physics.owner,
-            ai_time,
-            log,
-            &physics.members.mInputMessagesProcessed,
-        )
+        frame.owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::ai::next_game::schedule::Tick::begin_in(
+                world,
+                ai_time,
+                log,
+                &physics.members.mInputMessagesProcessed,
+            )
+        })
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
+        if let Some(line) = tick.trace_line() {
+            ee_base::error::debug_out(line);
+        }
         frame.owner.defer_outputs(|| {
             let scripts = ee_sim::ai::next_game::ScriptInputs::new(
                 object(p).owner,
@@ -1161,14 +1171,25 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
                 crate::screens::ui_objects::ui().map(|ui| ui.seed()),
                 crate::cp_engine::ais(),
             );
-            if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
-                let start = std::time::Instant::now();
-                move || start.elapsed().as_micros() as i64
-            }) {
-                if let Some((player, path)) = turn.civilization_file() {
-                    crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+            use ee_sim::ai::next_game::schedule::Request;
+            let mut run = tick.start(frame.owner.llm.take_response());
+            let mut profile = None;
+            while let Some(request) = run.request(scripts) {
+                match request {
+                    Request::Advance => {
+                        if !frame.owner.update(std::panic::Location::caller(), |world| run.advance_in(world)) {
+                            break;
+                        }
+                    }
+                    Request::StartProfile => profile = Some(std::time::Instant::now()),
+                    Request::Civilization { player, path } => {
+                        crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+                    }
+                    Request::EndProfile => {
+                        let start = profile.take().expect("started AI timer");
+                        run.report_profile(start.elapsed().as_micros() as i64);
+                    }
                 }
-                turn.finish();
             }
         });
         let shared = object(p).shared.clone();
@@ -1241,15 +1262,10 @@ fn physics_log(log: &ee_sim::world::game_log::GameLog, frame: PhysicsFrame<'_>, 
     let kind = crate::lle::nemsg::message_type(message);
     let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
-    if let Some(line) = ee_sim::units::order_log::ee_units_order_log(
-        log,
-        (frame.owner, frame.token),
-        player,
-        kind,
-        bytes,
-        time as u32,
-        select,
-    ) {
+    let entry = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        ee_sim::units::order_log::ee_units_order_log(world, player, kind, bytes, time as u32, select)
+    });
+    if let Some(line) = entry.and_then(|entry| entry.finish(log)) {
         log.line(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }
@@ -1328,6 +1344,7 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
             }
             let ty = i64::from(crate::lle::nemsg::message_type(input));
             let game_time = get!(p, mGameTime);
+            use crate::gamecpp::mrecord::{execute, Framing};
             if ty == MESSAGE_REMOVE_PLAYER {
                 // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
                 crate::gamecpp::session_objs::remove_player(
@@ -1338,12 +1355,12 @@ fn drain_input(p: P, frame: PhysicsFrame<'_>) {
                 );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 // EEGameMessageCast(input)->ExecuteSelectionMessage()
-                crate::gamecpp::mrecord::execute(frame.owner, input, 1, &shared);
+                execute(frame.owner, input, Framing::Selection, &shared);
                 physics_log(&shared.log, frame, input, game_time, 1);
             } else {
                 physics_log(&shared.log, frame, input, game_time, 0);
                 if crate::lle::nemsg::is_game(input) {
-                    crate::gamecpp::mrecord::execute(frame.owner, input, 2, &shared);
+                    execute(frame.owner, input, Framing::Command, &shared);
                 // ExecuteMessage
                 } else {
                     crate::lle::nemsg::execute(frame.owner, input, &shared);

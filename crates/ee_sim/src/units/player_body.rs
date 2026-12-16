@@ -25,6 +25,40 @@ const TYPE_FARM: i64 = 0x2a;
 const OK: i32 = 0;
 const OFF_MAP: i32 = -10000;
 
+/// A callback can change a player's list between entries. Teardown keeps
+/// its original bounds while herd repair checks the current end each time.
+pub enum ListWalk {
+    Backward(Option<usize>),
+    Forward { next: usize, limit: Option<usize> },
+    Live(usize),
+}
+
+impl ListWalk {
+    pub(super) fn next(&mut self, entries: &[u64]) -> Option<u64> {
+        let index = match self {
+            Self::Backward(remaining) => {
+                let cursor = remaining.get_or_insert(entries.len());
+                *cursor = cursor.checked_sub(1)?;
+                *cursor
+            }
+            Self::Forward { next, limit } => {
+                let count = *limit.get_or_insert(entries.len());
+                if *next >= count {
+                    return None;
+                }
+                *next += 1;
+                *next - 1
+            }
+            Self::Live(next) => {
+                let value = *entries.get(*next)?;
+                *next += 1;
+                return Some(value);
+            }
+        };
+        Some(entries.get(index).copied().unwrap_or(0))
+    }
+}
+
 /// Player lifecycle and gameplay operations beyond groups and selection.
 pub trait PlayerBodyHost: SelectionHost {
     type MediaOwner;
@@ -36,21 +70,15 @@ pub trait PlayerBodyHost: SelectionHost {
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
-    #[cfg(not(test))]
-    fn release_technology_and_upgrades(&mut self, player: u64);
-    fn reset_player_state(&mut self, player: u64) -> Self::MediaOwner;
-    fn repair_links(&mut self, repair: &mut PlayerRepair);
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
-    fn media_load(&mut self, assets: &Self::MediaOwner, media: u64);
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn rts_repair(&mut self, player: u64, version: (u32, u32));
-    fn restore_placements(&mut self, player: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
-    fn repatrol_target(&mut self, player: u64, index: usize) -> Option<PatrolTarget>;
+    fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget>;
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64;
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
@@ -59,11 +87,14 @@ pub trait PlayerBodyHost: SelectionHost {
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
-    /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
+    fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64>;
+    /// Apply an edit to the player's lists.
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
+    #[cfg(test)]
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
         self.list_op(player, list, ListOp::Len) as usize
     }
+    #[cfg(test)]
     fn list_at(&mut self, player: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(player, list, ListOp::At(i))
     }
@@ -137,22 +168,46 @@ fn end_selection(world: &mut crate::World, player: u64, group: u64) -> (u64, u64
     (pl.objects.mViewedUnit.raw() as u64, pl.objects.mSelectedViewedUnit.raw() as u64)
 }
 
-/// `ExecuteSelectionMessage(message)`: the message runs on the network selection (swapped in as the active one,
-/// the local selection flag up); the viewed unit is kept across it.
-pub fn execute_selection_message<H: GroupHost>(h: &mut H, p: u64, execute: impl FnOnce(&mut H)) {
-    let (unit, group) = h.update_world(|world| begin_selection(world, p));
-    execute(h);
-    let (viewed, old) = h.update_world(|world| end_selection(world, p, group));
-    let current = replace_network_view(h, p, old, viewed);
-    if current != 0 {
-        h.dereference_unit(current);
-    }
-    // The holder from begin_selection now belongs to the restored view.
-    h.update_world(|world| {
-        if let Some(pl) = world.player_by_handle_mut(p) {
-            pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+/// A fast client message already has the correct selection active. The
+/// server swaps in the player's network group and retains the local view.
+pub enum LocalSelection {
+    Client,
+    Server(u64),
+}
+
+impl LocalSelection {
+    pub fn execute<H: GroupHost>(self, h: &mut H, execute: impl FnOnce()) {
+        let saved = h.update_world(|world| match self {
+            Self::Client => {
+                world.executing_local_selection = true;
+                None
+            }
+            Self::Server(player) => {
+                let (unit, group) = begin_selection(world, player);
+                Some((player, unit, group))
+            }
+        });
+        execute();
+        let restored = h.update_world(|world| {
+            let Some((player, unit, group)) = saved else {
+                world.executing_local_selection = false;
+                return None;
+            };
+            let (viewed, old) = end_selection(world, player, group);
+            Some((player, unit, viewed, old))
+        });
+        let Some((p, unit, viewed, old)) = restored else { return };
+        let current = replace_network_view(h, p, old, viewed);
+        if current != 0 {
+            h.dereference_unit(current);
         }
-    });
+        // The holder from begin_selection now belongs to the restored view.
+        h.update_world(|world| {
+            if let Some(pl) = world.player_by_handle_mut(p) {
+                pl.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+            }
+        });
+    }
 }
 
 /// `UnitsSwapped(swaps)`: every complex unit and air traffic controller replaces the old units by the new ones; each
@@ -179,9 +234,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
             if same_player {
                 go::add(h, group, new);
             }
-            let groups = h.player_selection(p);
-            let (selected, active) = (groups.selected as G, groups.active as G);
-            go::copy_selection(h, selected, active);
+            go::copy_player_selection(h, p);
         }
         for i in 0..20 {
             let Some(g) = h.inspect(|world, records| {
@@ -241,15 +294,36 @@ pub fn clear_saved_group<H: PlayerBodyHost>(h: &mut H, p: u64, index: i32) {
     go::clear_saved_button(h, g, index + 1);
 }
 
-/// `LoadPlayerEffects()`: the three effects loaded and recorded as the player's media.
-fn load_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::MediaOwner) {
-    for id in PLAYER_EFFECTS {
-        let media = h.graphic_effect(assets, id);
-        if media == 0 {
-            continue;
+/// Retain the original catalog across a media call. Resolve each effect
+/// only after the previous load has returned and its handle has been
+/// appended to the current list. Media entries do not retain unit references.
+struct PlayerEffects {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    remaining: std::array::IntoIter<i64, 3>,
+    loaded: Option<u64>,
+}
+
+impl PlayerEffects {
+    fn begin(world: &mut crate::World, player: u64) -> Self {
+        if let Some(pl) = world.player_by_handle_mut(player) {
+            super::player_tick::reset_trade_and_buildings(&mut pl.saved);
         }
-        h.media_load(assets, media);
-        h.list_op(p, PlayerList::Media, ListOp::Add(media));
+        Self { assets: world.shared.clone(), remaining: PLAYER_EFFECTS.into_iter(), loaded: None }
+    }
+
+    fn advance(&mut self, world: &mut crate::World, player: u64) -> Option<u64> {
+        if let Some(media) = self.loaded.take() {
+            let lists = world.player_by_handle_mut(player).and_then(|p| p.lists.as_mut()).expect("live player lists");
+            lists[PlayerList::Media].push(media);
+        }
+        for id in self.remaining.by_ref() {
+            let media = self.assets.graphic_effects.get(id as u32) as u64;
+            if media != 0 {
+                self.loaded = Some(media);
+                return Some(media);
+            }
+        }
+        None
     }
 }
 
@@ -270,8 +344,8 @@ fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::Media
 /// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
 pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     let (assets, count) = h.media_batch(p);
-    for i in (0..count).rev() {
-        let media = h.list_at(p, PlayerList::Media, i);
+    let mut walk = ListWalk::Backward(Some(count));
+    while let Some(media) = h.next_entry(p, PlayerList::Media, &mut walk) {
         if media != 0 {
             h.media_unload(&assets, media);
         }
@@ -283,8 +357,8 @@ pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
 pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, PlayerList::Stranded)).rev() {
-        let unit = h.list_at(p, PlayerList::Stranded, i);
+    let mut walk = ListWalk::Backward(None);
+    while let Some(unit) = h.next_entry(p, PlayerList::Stranded, &mut walk) {
         if unit == 0 {
             continue;
         }
@@ -329,8 +403,8 @@ fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<Pa
 /// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
 /// nearest town's patrol in a new group; the list emptied (released).
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, PlayerList::Repatrol)).rev() {
-        let Some(PatrolTarget { unit, point, patrol }) = h.repatrol_target(p, i) else { continue };
+    let mut remaining = None;
+    while let Some(PatrolTarget { unit, point, patrol }) = h.next_patrol_target(p, &mut remaining) {
         let g = go::new(h, GroupKind::Active, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
@@ -344,21 +418,49 @@ pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
     h.list_clear(p, PlayerList::Repatrol, true);
 }
 
-/// Registration creates the selection and hot-key groups. Release running
-/// groups before resetting the record, tree, controls and player effects.
-pub(super) fn reset_after_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
+/// The registration alert may have changed the groups or viewed unit.
+pub(super) fn clear_reset_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::release_running(h, p);
     go::clear_selections(h, p);
     drop_viewed(h, p);
-    let assets = h.reset_player_state(p);
-    load_player_effects(h, p, &assets);
+}
+
+pub(crate) struct CreateTechTree(pub u64);
+impl super::player::PlayerMutation for CreateTechTree {
+    type Output = crate::ids::TechTreeId;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let id = world.tech_mut().create_player_tree();
+        world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
+        id
+    }
+}
+
+/// A newly allocated tree cannot contain old nodes whose media need
+/// releasing. Copy the database and initialize the controls in one edit.
+fn reset_records(world: &mut crate::World, player: u64) -> Option<super::player_events::PendingClear> {
+    use super::player::PlayerMutation;
+    super::players::reset_record(world, player);
+    for index in 0..world.unit_classes().len() {
+        let upgrade =
+            u16::try_from(index).map_or(0, |id| super::uc_rest::create_upgrade(world, crate::ids::ClassId::new(id)));
+        world.player_by_handle_mut(player).expect("live player").objects.upgrades[index] = upgrade;
+    }
+    let tree = CreateTechTree(player).apply_in(world);
+    assert!(world.tech_mut().begin_copy(tree).is_none(), "a fresh tree has no nodes to release");
+    super::atc::initialize_player(world, player);
+    let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
+    let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
+    let pl = world.player_by_handle_mut(player)?;
+    super::player::reset_fields(&mut pl.fields, starting, limit);
+    pl.objects.mHealedUnitSet = super::player_objects::UnitSetHandle::NONE;
+    super::player_events::PendingClear::take(pl)
 }
 
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
     let list = if towns { PlayerList::Towns } else { PlayerList::Herds };
-    for i in 0..h.list_len(p, list) {
-        let area = h.list_at(p, list, i);
+    let mut walk = ListWalk::Forward { next: 0, limit: None };
+    while let Some(area) = h.next_entry(p, list, &mut walk) {
         if towns {
             h.delete_town(area);
         } else {
@@ -386,7 +488,7 @@ fn drop_areas<H: PlayerBodyHost>(h: &mut H, p: u64, destroying: bool) {
 /// `~EEPlayer()`: the groups, the construction sites, the viewed units, the doppelgangers, the media, the tech tree,
 /// the air traffic, the upgrades, the areas, the containers, the effects and the Rust objects released.
 #[cfg(not(test))]
-fn release_resources<H: PlayerBodyHost>(h: &mut H, p: u64) {
+fn release_before_tree<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     go::release_running(h, p);
     h.clear_events(p, false);
     go::release_others(h, p);
@@ -394,8 +496,11 @@ fn release_resources<H: PlayerBodyHost>(h: &mut H, p: u64) {
     drop_viewed(h, p);
     set_selected_viewed_unit(h, p, 0);
     h.unregister_doppelgangers(p);
-    let assets = unload_all_media(h, p);
-    h.release_technology_and_upgrades(p);
+    unload_all_media(h, p)
+}
+
+#[cfg(not(test))]
+fn release_after_upgrades<H: PlayerBodyHost>(h: &mut H, p: u64, assets: H::MediaOwner) {
     drop_areas(h, p, true);
     h.list_clear(p, PlayerList::Wonders, true);
     h.list_clear(p, PlayerList::Sites, true);
@@ -526,6 +631,7 @@ impl Routes {
 /// All methods operate on an already borrowed roster. Only the actions
 /// returned by advance_links are allowed to call back into the simulation.
 pub(super) trait RepairRecords: GroupRecords {
+    fn restore_placements(&mut self, player: u64);
     fn patrols(&mut self, player: u64, routes: &mut Routes) -> Option<(u64, u64)>;
     fn repair_traffic(&mut self, player: u64) -> TrafficRepair;
     fn saved_towns(&mut self, player: u64, apply: bool) -> (bool, Option<String>);
@@ -537,6 +643,9 @@ pub(super) trait RepairRecords: GroupRecords {
 }
 
 impl RepairRecords for crate::World {
+    fn restore_placements(&mut self, player: u64) {
+        restore_placements(self, player);
+    }
     fn patrols(&mut self, player: u64, routes: &mut Routes) -> Option<(u64, u64)> {
         routes.next(self, player)
     }
@@ -568,12 +677,15 @@ enum LinkPhase {
     Routes(Routes),
     Buildings(u64),
     Blink,
+    Placements,
     Technologies,
     Patrols(Option<usize>),
     Done,
 }
 
-pub(super) enum RepairCallback {
+pub enum RepairCallback {
+    Blink,
+    Groups,
     Relink { unit: u64, group: u64 },
     AddBuilding(u64),
     Diagnostic(String),
@@ -595,13 +707,16 @@ pub struct PlayerRepair {
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
 pub fn begin_repair<H: PlayerBodyHost>(h: &mut H, p: u64, version: (u32, u32)) -> PlayerRepair {
     h.rts_repair(p, version);
-    let mut repair =
-        PlayerRepair { player: p, version, air_traffic: OK, blink: false, phase: LinkPhase::Routes(Routes::default()) };
-    h.repair_links(&mut repair);
-    repair
+    PlayerRepair { player: p, version, air_traffic: OK, blink: false, phase: LinkPhase::Routes(Routes::default()) }
 }
 
 impl PlayerRepair {
+    /// Resume after the last game callback. A silent HUD check can
+    /// restore sites and wonders immediately in the same roster borrow.
+    pub fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
+        self.advance_links(world)
+    }
+
     pub(super) fn advance_links(&mut self, records: &mut impl RepairRecords) -> RepairCallback {
         let p = self.player;
         let (major, minor) = self.version;
@@ -640,7 +755,15 @@ impl PlayerRepair {
                 }
                 LinkPhase::Blink => {
                     self.blink = records.has_civ_points(p);
-                    self.phase = LinkPhase::Done;
+                    self.phase = LinkPhase::Placements;
+                    if self.blink {
+                        return RepairCallback::Blink;
+                    }
+                }
+                LinkPhase::Placements => {
+                    records.restore_placements(p);
+                    self.phase = LinkPhase::Technologies;
+                    return RepairCallback::Groups;
                 }
                 LinkPhase::Technologies => {
                     records.restore_town_techs(p);
@@ -662,18 +785,13 @@ impl PlayerRepair {
         }
     }
 
-    pub fn needs_blink(&self) -> bool {
-        self.blink
-    }
-
     /// The blink result replaces the last air traffic result when present.
     /// That status gates active selection repair. The event result is returned.
-    pub fn finish<H: PlayerBodyHost>(mut self, h: &mut H, blink_result: Option<i32>) -> i32 {
+    pub fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H, blink_result: Option<i32>) -> i32 {
         debug_assert_eq!(self.blink, blink_result.is_some());
         let p = self.player;
         let version = self.version;
         let mut result = blink_result.unwrap_or(self.air_traffic);
-        h.restore_placements(p);
         if result == OK {
             let g = h.player_selection(p).active as G;
             go::repair_pointers(h, g);
@@ -682,20 +800,14 @@ impl PlayerRepair {
             let g = h.player_group(p, i) as G;
             go::repair_pointers(h, g);
         }
-        let mut i = 0;
-        while i < h.list_len(p, PlayerList::Herds) {
-            let herd = h.list_at(p, PlayerList::Herds, i);
+        let mut walk = ListWalk::Live(0);
+        while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
             h.herd_repair(herd, version);
-            i += 1;
         }
         h.register_herds(p);
         result = h.events_repair(p, version);
         h.requeue(p);
-        let groups = h.player_selection(p);
-        let (selected, active) = (groups.selected as G, groups.active as G);
-        go::copy_selection(h, selected, active);
-        self.phase = LinkPhase::Technologies;
-        h.repair_links(&mut self);
+        go::copy_player_selection(h, p);
         result
     }
 }
@@ -774,7 +886,7 @@ impl SightPulse {
 /// Each step still resolves the unit's current part, tile and sight.
 #[derive(Clone, Copy)]
 pub(crate) enum PulseTargets {
-    Exploration(u64),
+    Exploration { player: u64, unit: u64 },
     Placed { player: usize, kind: i32, radius: f32 },
 }
 
@@ -782,7 +894,10 @@ impl PulseTargets {
     fn collect(self, world: &crate::World) -> Pulses {
         let mut units = Vec::new();
         let radius = match self {
-            Self::Exploration(unit) => {
+            Self::Exploration { player, unit } => {
+                if !super::player_civ::has_power_in(world, player, super::player_units::POWER_EXPLORATION) {
+                    return Pulses { units: units.into_iter(), radius: 0., current: None };
+                }
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
                 let handle = super::uu_cases::world_unit_in(world, id);
@@ -1388,89 +1503,188 @@ pub mod game {
         upgrade_media,
     };
 
-    /// Register before group creation. The original named constructor
-    /// binds the technology tree to the player only after Reset.
-    pub fn construct(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: Box<crate::world::Player>,
+    use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
+    use std::ops::ControlFlow::{self, Break, Continue};
+
+    enum ResetPhase {
+        Register(Box<crate::world::Player>),
+        Records(u64),
+        Trade(u64),
+        Effects(u64, PlayerEffects),
+    }
+
+    enum ResetCallback {
+        Groups(u64),
+        Clear(u64, player_events::PendingClear),
+        Load(u64, PlayerEffects, u64),
+    }
+
+    /// Registration precedes group creation. Named players bind the database
+    /// tree only after the final effect has been installed.
+    pub struct Construction {
+        phase: ResetPhase,
         kind: NewKind,
         named: bool,
-    ) -> u64 {
-        let p = owner.update(|world| {
-            let player = RegisterPlayer(player).install(world);
-            go::ResetGroups(player).apply_in(world);
-            player
-        });
-        let h = &mut GameGroups::for_owner(owner);
-        reset_after_groups(h, p);
-        let mut warnings = crate::ai::personality::Warnings::default();
-        owner.update(|w| {
-            FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.finish(w);
-            if kind == NewKind::Computer {
-                crate::cp::player_game::construct_in(w, p, &mut warnings);
-            }
-        });
-        warnings.report();
-        p
     }
 
-    /// Lua finalizers and gameplay resource releases run while the player
-    /// is registered. Queue the alert close only after detaching the player.
-    pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
-        retire(owner, p, crate::ai::units_state::Retirement::Destroy)
+    pub struct ConstructionPause {
+        callback: ResetCallback,
+        kind: NewKind,
+        named: bool,
     }
 
-    /// Lua close and unit releases may re-enter the live roster. Reset
-    /// stops after script cleanup, while destruction also releases resources
-    /// before the final detach and alert shutdown.
-    pub(crate) fn retire(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        p: u64,
-        reason: crate::ai::units_state::Retirement,
-    ) -> Option<Box<crate::world::Player>> {
-        use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
-        use std::ops::ControlFlow::{Break, Continue};
-        let mut scripts = match reason {
-            Retirement::Reset => Scripts::Detach(reason),
-            Retirement::Destroy => Scripts::Delete,
-        };
-        let mut detach = false;
-        loop {
-            let next = owner.update(|world| {
-                if detach {
-                    Break(RetirePlayer(p).detach(world))
-                } else {
-                    Continue(scripts.advance(world, crate::ai::CpHandle(p)))
+    pub struct Constructed {
+        player: u64,
+        warnings: crate::ai::personality::Warnings,
+    }
+
+    impl Constructed {
+        pub fn report(self) -> u64 {
+            self.warnings.report();
+            self.player
+        }
+    }
+
+    impl Construction {
+        pub fn new(player: Box<crate::world::Player>, kind: NewKind, named: bool) -> Self {
+            Self { phase: ResetPhase::Register(player), kind, named }
+        }
+
+        pub fn advance(self, world: &mut crate::World) -> ControlFlow<Constructed, ConstructionPause> {
+            let Self { phase, kind, named } = self;
+            let pause = |callback| Continue(ConstructionPause { callback, kind, named });
+            let (player, mut effects) = match phase {
+                ResetPhase::Register(player) => {
+                    let handle = RegisterPlayer(player).install(world);
+                    go::ResetGroups(handle).apply_in(world);
+                    return pause(ResetCallback::Groups(handle));
                 }
-            });
-            let step = match next {
-                Break(player) => return player,
-                Continue(step) => step?,
+                ResetPhase::Records(player) => {
+                    if let Some(clear) = reset_records(world, player) {
+                        return pause(ResetCallback::Clear(player, clear));
+                    }
+                    (player, PlayerEffects::begin(world, player))
+                }
+                ResetPhase::Trade(player) => (player, PlayerEffects::begin(world, player)),
+                ResetPhase::Effects(player, effects) => (player, effects),
             };
-            match step {
-                Continue(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
-                Continue(Pause::Close(vm)) => vm.close(),
-                Break(released) => {
+            if let Some(media) = effects.advance(world, player) {
+                return pause(ResetCallback::Load(player, effects, media));
+            }
+            FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
+            let mut warnings = crate::ai::personality::Warnings::default();
+            if kind == NewKind::Computer {
+                crate::cp::player_game::construct_in(world, player, &mut warnings);
+            }
+            Break(Constructed { player, warnings })
+        }
+    }
+
+    impl ConstructionPause {
+        pub fn resume(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Construction {
+            let phase = match self.callback {
+                ResetCallback::Groups(player) => {
+                    clear_reset_groups(&mut GameGroups::for_owner(owner), player);
+                    ResetPhase::Records(player)
+                }
+                ResetCallback::Clear(player, clear) => {
+                    clear.run(owner, player);
+                    ResetPhase::Trade(player)
+                }
+                ResetCallback::Load(player, effects, media) => {
+                    effects.assets.object_media(owner, media as usize, true);
+                    ResetPhase::Effects(player, effects)
+                }
+            };
+            Construction { phase, kind: self.kind, named: self.named }
+        }
+    }
+
+    enum Phase {
+        Scripts(Scripts),
+        Resources(RetireAssets, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+        Detach,
+    }
+
+    enum Callback {
+        Script(Pause),
+        Released(Box<crate::ai::units_state::Released>),
+        Asset(ReleaseAsset),
+        Areas,
+    }
+
+    /// Keep the allocation registered until the script and all gameplay
+    /// resources are released. A script reset never detaches the player.
+    pub struct PlayerRetirement {
+        player: u64,
+        reason: Retirement,
+        phase: Phase,
+    }
+
+    pub struct RetirementPause {
+        cursor: PlayerRetirement,
+        callback: Callback,
+    }
+
+    impl PlayerRetirement {
+        pub fn reset_scripts(player: u64) -> Self {
+            Self { player, reason: Retirement::Reset, phase: Phase::Scripts(Scripts::Detach(Retirement::Reset)) }
+        }
+        pub fn destroy(player: u64) -> Self {
+            Self { player, reason: Retirement::Destroy, phase: Phase::Scripts(Scripts::Delete) }
+        }
+        pub fn advance(
+            mut self,
+            world: &mut crate::World,
+        ) -> ControlFlow<Option<Box<crate::world::Player>>, RetirementPause> {
+            let callback = match &mut self.phase {
+                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
+                    None => return Break(None),
+                    Some(Continue(pause)) => Callback::Script(pause),
+                    Some(Break(released)) => Callback::Released(Box::new(released)),
+                },
+                Phase::Resources(cursor, _) => {
+                    cursor.advance(world, self.player).map_or(Callback::Areas, Callback::Asset)
+                }
+                Phase::Detach => return Break(RetirePlayer(self.player).detach(world)),
+            };
+            Continue(RetirementPause { cursor: self, callback })
+        }
+    }
+
+    impl RetirementPause {
+        pub fn resume(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<PlayerRetirement> {
+            let Self { mut cursor, callback } = self;
+            let p = cursor.player;
+            match callback {
+                Callback::Script(Pause::ReleaseUnit(unit)) => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit)
+                }
+                Callback::Script(Pause::Close(vm)) => vm.close(),
+                Callback::Released(released) => {
                     drop(released);
-                    if reason == Retirement::Reset {
+                    if cursor.reason == Retirement::Reset {
                         return None;
                     }
-                    release_resources(&mut GameGroups::for_owner(owner), p);
-                    detach = true;
+                    let assets = release_before_tree(&mut GameGroups::for_owner(owner), p);
+                    cursor.phase = Phase::Resources(RetireAssets::Tree, assets);
+                }
+                Callback::Asset(ReleaseAsset::Tree(id)) => to::delete_tree_in(owner, id),
+                Callback::Asset(ReleaseAsset::Airport(airport)) => airport.release(owner),
+                Callback::Asset(ReleaseAsset::Upgrade(session)) => {
+                    upgrade_media::game::unload_player_upgrade(owner, session)
+                }
+                Callback::Areas => {
+                    let Phase::Resources(_, assets) = cursor.phase else { unreachable!() };
+                    release_after_upgrades(&mut GameGroups::for_owner(owner), p, assets);
+                    cursor.phase = Phase::Detach;
                 }
             }
+            Some(cursor)
         }
     }
 
-    pub(crate) struct CreateTechTree(pub u64);
-    impl PlayerMutation for CreateTechTree {
-        type Output = crate::ids::TechTreeId;
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            let id = world.tech_mut().create_player_tree();
-            world.player_by_handle_mut(self.0).expect("creating player tree").objects.mTechnologies = Some(id);
-            id
-        }
-    }
+    pub(crate) use super::CreateTechTree;
     struct CamouflageUnits;
     impl PlayerQuery for CamouflageUnits {
         type Output = u64;
@@ -1508,19 +1722,6 @@ pub mod game {
             Some(complex)
         }
     }
-    struct CreateUpgrade {
-        player: u64,
-        index: usize,
-    }
-    impl PlayerMutation for CreateUpgrade {
-        type Output = ();
-        fn apply_in(self, world: &mut crate::World) {
-            let upgrade = u16::try_from(self.index)
-                .map_or(0, |index| crate::units::uc_rest::create_upgrade(world, crate::ids::ClassId::new(index)));
-            world.player_by_handle_mut(self.player).expect("live player").objects.upgrades[self.index] = upgrade;
-        }
-    }
-
     struct Camouflage {
         player: u64,
         on: bool,
@@ -1548,61 +1749,6 @@ pub mod game {
                 }
             }
         }
-    }
-
-    use std::ops::ControlFlow::{self, Break, Continue};
-
-    enum ResetPhase {
-        Record,
-        Controls,
-        Trade,
-    }
-
-    enum ResetCallback {
-        Copy(crate::ids::TechTreeId),
-        Clear(player_events::PendingClear),
-    }
-
-    impl ResetPhase {
-        /// Only tree copying and event cleanup can call the game. With no events
-        /// pending the trade reset belongs to the same edit as the controls.
-        fn advance(
-            self,
-            world: &mut crate::World,
-            player: u64,
-        ) -> ControlFlow<ResetCallback, std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-            match self {
-                Self::Record => {
-                    crate::units::players::reset_record(world, player);
-                    for index in 0..world.unit_classes().len() {
-                        CreateUpgrade { player, index }.apply_in(world);
-                    }
-                    return Break(ResetCallback::Copy(CreateTechTree(player).apply_in(world)));
-                }
-                Self::Controls => {
-                    crate::units::atc::initialize_player(world, player);
-                    let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
-                    let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
-                    if let Some(pl) = world.player_by_handle_mut(player) {
-                        player::reset_fields(&mut pl.fields, starting, limit);
-                        pl.objects.mHealedUnitSet = crate::units::player_objects::UnitSetHandle::NONE;
-                        if let Some(clear) = player_events::PendingClear::take(pl) {
-                            return Break(ResetCallback::Clear(clear));
-                        }
-                    }
-                }
-                Self::Trade => {}
-            }
-            if let Some(p) = world.player_by_handle_mut(player) {
-                crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
-            }
-            Continue(world.shared.clone())
-        }
-    }
-
-    /// The fast client path already has its network group active.
-    pub fn mark_local_selection(owner: &dyn crate::world::game_hooks::GameWorld, local: bool) {
-        owner.update(|world| world.executing_local_selection = local);
     }
 
     macro_rules! impl_player_body_host {
@@ -1637,72 +1783,14 @@ pub mod game {
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     player_events::clear(self.world_owner(),player, owned);
                 }
-                fn release_technology_and_upgrades(&mut self, player: u64) {
-                    let owner = self.world_owner();
-                    let mut phase = RetireAssets::Tree;
-                    while let Some(callback) = owner.update(|world| phase.advance(world, player)) {
-                        match callback {
-                            ReleaseAsset::Tree(id) => to::delete_tree_in(owner, id),
-                            ReleaseAsset::Airport(airport) => airport.release(owner),
-                            ReleaseAsset::Upgrade(session) => upgrade_media::game::unload_player_upgrade(owner, session),
-                        }
-                    }
-                }
-                fn reset_player_state(&mut self, player: u64) -> Self::MediaOwner {
-                    let owner = self.world_owner();
-                    let mut phase = ResetPhase::Record;
-                    loop {
-                        phase = match owner.update(|world| phase.advance(world, player)) {
-                            Continue(assets) => return assets,
-                            Break(ResetCallback::Copy(tree)) => {
-                                to::copy_database_in(owner, tree);
-                                ResetPhase::Controls
-                            }
-                            Break(ResetCallback::Clear(clear)) => {
-                                clear.run(owner, player);
-                                ResetPhase::Trade
-                            }
-                        };
-                    }
-                }
-                fn repair_links(&mut self, repair: &mut PlayerRepair) {
-                    use crate::units::player_areas::Areas;
-                    let owner = self.world_owner();
-                    let player = repair.player;
-                    loop {
-                        match owner.update(|world| repair.advance_links(world)) {
-                            RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
-                                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                                unit,
-                                group,
-                            ),
-                            RepairCallback::AddBuilding(unit) => {
-                                if player != 0 {
-                                    native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
-                                }
-                            }
-                            RepairCallback::Refresh(town) => native::refresh_town_in(owner, town),
-                            RepairCallback::Diagnostic(text) => {
-                                ee_base::error::debug_out(text.as_bytes());
-                            }
-                            RepairCallback::Done => return,
-                        }
-                    }
-                }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
-                }
-                fn media_load(&mut self, assets: &Self::MediaOwner, media: u64) {
-                    assets.object_media(self.world_owner(), media as usize, true);
                 }
                 fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64) {
                     assets.object_media(self.world_owner(), media as usize, false);
                 }
                 fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
                     player_units::repair_pointers(self.world_owner(),player, version);
-                }
-                fn restore_placements(&mut self, player: u64) {
-                    self.update_world(|world| restore_placements(world, player));
                 }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
@@ -1730,8 +1818,26 @@ pub mod game {
                         (world.shared.clone(), lists[PlayerList::Media].len())
                     })
                 }
-                fn repatrol_target(&mut self, player: u64, index: usize) -> Option<PatrolTarget> {
-                    self.inspect(|world, _| repatrol_target(world, player, index))
+                fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64> {
+                    self.inspect(|world, _| {
+                        player_lists::with_player_lists_in(world, player, |lists| walk.next(&lists[list]))
+                            .expect("live player for mLists")
+                    })
+                }
+                fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget> {
+                    self.inspect(|world, _| {
+                        let count = remaining.get_or_insert_with(|| {
+                            player_lists::with_player_lists_in(world, player, |lists| lists[PlayerList::Repatrol].len())
+                                .expect("live player for mLists")
+                        });
+                        while *count != 0 {
+                            *count -= 1;
+                            if let Some(target) = repatrol_target(world, player, *count) {
+                                return Some(target);
+                            }
+                        }
+                        None
+                    })
                 }
                 fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
                     crate::units::goal_calls::patrol_in(self.world_owner(),true, patrol, point)
@@ -2286,6 +2392,36 @@ mod borrowed_player_tests {
     use crate::world::{game_hooks::WorldStore, Player, Unit, UnitClass, UnitClassUpgrade};
 
     #[test]
+    fn client_selection_keeps_the_active_group_and_does_not_restore_the_old_view() {
+        let mut world = crate::World::new();
+        let (id, local) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut pl = Box::new(Player::new());
+        pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(7);
+        pl.objects.mSelectedGroup = SelectedGroupHandle::from_raw(11);
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(local as usize);
+        let player = world.register_unplaced_player(pl);
+        let store = WorldStore::new(world);
+        let mut groups = OwnedGroups::for_owner(&store);
+        LocalSelection::Client.execute(&mut groups, || {
+            store.update(|world| {
+                assert!(world.executing_local_selection);
+                assert_eq!(world.units().holders(id), Some(1));
+                let pl = world.player_by_handle_mut(player).unwrap();
+                assert_eq!(pl.objects.mActiveGroup.raw(), 7);
+                pl.objects.mActiveGroup = SelectedGroupHandle::from_raw(9);
+                pl.objects.mViewedUnit = RtsUnitHandle::NONE;
+            });
+        });
+        store.inspect(|world| {
+            assert!(!world.executing_local_selection);
+            let objects = &world.player_by_handle(player).unwrap().objects;
+            assert_eq!((objects.mActiveGroup.raw(), objects.mSelectedGroup.raw()), (9, 11));
+            assert_eq!(objects.mViewedUnit.raw(), 0);
+            assert_eq!(world.units().holders(id), Some(1));
+        });
+    }
+
+    #[test]
     fn network_message_restores_local_view_and_moves_the_network_holder() {
         let mut world = crate::World::new();
         let [(local_id, local), (old_id, old), (next_id, next)] =
@@ -2299,7 +2435,7 @@ mod borrowed_player_tests {
         let store = WorldStore::new(world);
         let mut h = OwnedGroups::for_owner(&store);
         set_selected_viewed_unit(&mut h, player, old);
-        execute_selection_message(&mut h, player, |_| {
+        LocalSelection::Server(player).execute(&mut h, || {
             store.update(|world| {
                 assert!(world.executing_local_selection);
                 assert_eq!(world.units().holders(local_id), Some(3));
@@ -2430,14 +2566,13 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
         blink: false,
         phase: LinkPhase::Routes(Routes::default()),
     };
-    assert!(matches!(repair.advance_links(&mut world), RepairCallback::Done));
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
     assert_eq!(repair.air_traffic, OK);
-    assert!(repair.needs_blink());
     let lists = world.player_by_handle(handle).unwrap().lists.as_ref().unwrap();
     assert!(lists[PlayerList::LoadedIds].is_empty());
     assert_eq!(lists[PlayerList::WonderIds], [9]);
     assert_eq!(lists[PlayerList::SiteIds], [8]);
-    restore_placements(&mut world, handle);
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Groups));
     let player = world.player_by_handle(handle).unwrap();
     assert_eq!(player.saved.mPopulationCount, 0);
     assert_eq!(player.fields.mNumHeroes, 5);
@@ -2445,8 +2580,7 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     for list in [PlayerList::WonderIds, PlayerList::SiteIds, PlayerList::Wonders, PlayerList::Sites] {
         assert!(lists[list].is_empty());
     }
-    repair.phase = LinkPhase::Technologies;
-    assert!(matches!(repair.advance_links(&mut world), RepairCallback::Done));
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Done));
     assert_eq!(world.player_by_handle(handle).unwrap().fields.mNumHeroes, 0);
 }
 
@@ -2469,10 +2603,13 @@ fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),
     );
-    let mut pulse = PulseTargets::Exploration(source).collect(&world);
+    let targets = PulseTargets::Exploration { player: handle, unit: source };
+    assert!(targets.collect(&world).advance(&mut world).is_none());
+    super::player_civ::grant_for_test(&mut world, handle, super::player_units::POWER_EXPLORATION);
+    let mut pulse = targets.collect(&world);
     assert!(!pulse.advance(&mut world).unwrap().on);
     world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;
-    assert!(PulseTargets::Exploration(source).collect(&world).advance(&mut world).is_none());
+    assert!(targets.collect(&world).advance(&mut world).is_none());
     for on in [true, false, true] {
         assert_eq!(pulse.advance(&mut world).unwrap().on, on);
     }
@@ -2545,4 +2682,61 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     let records = &world.player_by_handle(player).unwrap().objects;
     assert!(records.mAirTraffic.iter().all(Option::is_none));
     assert!(records.upgrades.is_empty());
+}
+
+#[test]
+fn construction_copies_the_database_and_sets_up_controls_before_clearing_events() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let cell = TestOwner::default();
+    let owner: &dyn GameWorld = &cell;
+    let (player, clear) = owner.update(|world| {
+        let global = world.tech_mut().global_tree();
+        world.tech_mut().tree_fields_mut(global).mStartEpoch = 3;
+        let mut player = Box::new(crate::world::Player::new());
+        player.fields.mHeroLimit = 19;
+        player.saved.mNumVitalBuildings = 8;
+        let handle = RegisterPlayer(player).install(world);
+        let clear = reset_records(world, handle).expect("registered alert list");
+        let pl = world.player_by_handle(handle).unwrap();
+        let tree = pl.objects.mTechnologies.unwrap();
+        assert_ne!(tree, global);
+        assert_eq!(world.tech().tree_fields(tree).mStartEpoch, 3);
+        assert!(pl.objects.mAirTraffic.iter().all(Option::is_some));
+        assert_eq!(pl.fields.mHeroLimit, 1);
+        assert_eq!(pl.saved.mNumVitalBuildings, 8);
+        (handle, clear)
+    });
+    clear.run(owner, player);
+    owner.update(|world| {
+        let mut effects = PlayerEffects::begin(world, player);
+        assert_eq!(world.player_by_handle(player).unwrap().saved.mNumVitalBuildings, 0);
+        assert_eq!(effects.advance(world, player), None);
+    });
+}
+
+#[test]
+fn effect_loading_records_only_successive_nonempty_handles_after_each_callback() {
+    let mut world = crate::World::new();
+    let player = RegisterPlayer(Box::new(crate::world::Player::new())).install(&mut world);
+    let entries = (0..=275)
+        .map(|index| {
+            matches!(index, 271 | 275).then(|| crate::world::graphic_effects::EffectRow {
+                fields: Default::default(),
+                object: 0,
+                linked: [0; 3],
+            })
+        })
+        .collect();
+    world.shared.graphic_effects.replace(entries);
+    let mut effects = PlayerEffects::begin(&mut world, player);
+    let first = effects.advance(&mut world, player).unwrap();
+    assert_eq!(first, world.shared.graphic_effects.get(271) as u64);
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap();
+    assert!(lists[PlayerList::Media].is_empty());
+    lists[PlayerList::Media].push(42);
+    let last = effects.advance(&mut world, player).unwrap();
+    assert_eq!(last, world.shared.graphic_effects.get(275) as u64);
+    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first]);
+    assert_eq!(effects.advance(&mut world, player), None);
+    assert_eq!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Media], [42, first, last]);
 }

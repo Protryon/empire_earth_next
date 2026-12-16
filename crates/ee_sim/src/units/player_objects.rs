@@ -198,104 +198,15 @@ pub struct CivRefusal {
     pub random: std::sync::Arc<ee_base::random::RandomStream>,
 }
 
-struct RefusalNames(u64);
-
-impl super::player::PlayerQuery for RefusalNames {
-    type Output = CivRefusal;
-    fn read(self, world: &crate::World, requester: u64) -> CivRefusal {
-        let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
-        CivRefusal { requester: name(requester), local: name(self.0), random: world.shared.random.clone() }
-    }
-}
-
 impl CivRefusal {
-    pub fn snapshot(owner: &dyn crate::world::game_hooks::GameWorld, requester: u64, local: u64) -> Self {
-        use super::player::PlayerQuery;
-        owner.inspect(|w| RefusalNames(local).read(w, requester))
+    pub fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
+        let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
+        Self { requester: name(requester), local: name(local), random: world.shared.random.clone() }
     }
 }
 
-enum PlayerText {
-    Name,
-    HumanName,
-    Civilization,
-    CivilizationFile,
-}
-
-impl PlayerText {
-    fn copy(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Vec<u8> {
-        owner
-            .inspect(|w| {
-                crate::units::player::with_player_in(w, player, |pl| match self {
-                    Self::Name => pl.names.mName.bytes_vec(),
-                    Self::HumanName => pl.names.mHumanName.bytes_vec(),
-                    Self::Civilization => pl.civilization.mName.bytes_vec(),
-                    Self::CivilizationFile => pl.names.mCivilizationFile.bytes_vec(),
-                })
-            })
-            .unwrap_or_default()
-    }
-}
-
-/// Resolve the world-owned player once. The returned value cannot borrow
-/// the player's records. Finish the update before applying game callbacks.
-fn edit_profile<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    edit: impl FnOnce(&mut crate::world::player::Player) -> R,
-) -> Option<R> {
-    owner.update(|w| crate::units::player::with_player_mut_in(w, player, edit))
-}
-
-/// Read a snapshot without lending out any part of the player.
-pub fn with_player_civ<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    read: impl FnOnce(u32, &crate::units::player_civ::EeGameCivFields) -> R,
-) -> Option<R> {
-    owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| read(pl.rts.mPlayerID, &pl.civilization)))
-}
-
-/// The civilization's owner id and its data come from the same live player.
-pub fn with_player_civ_mut<R>(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    edit: impl FnOnce(u32, &mut crate::units::player_civ::EeGameCivFields) -> R,
-) -> Option<R> {
-    edit_profile(owner, player, |pl| edit(pl.rts.mPlayerID, &mut pl.civilization))
-}
-
-/// Player `p`'s name (`GetName()`; empty for 0 or a player the world does not hold).
-pub fn player_name(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Vec<u8> {
-    PlayerText::Name.copy(owner, p)
-}
-
-/// The human participant name, independent of the scenario player name.
-pub fn human_name(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Vec<u8> {
-    PlayerText::HumanName.copy(owner, p)
-}
-
-/// The civilization's display name is independent of the scenario filename.
-pub fn civilization_name(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Vec<u8> {
-    PlayerText::Civilization.copy(owner, p)
-}
-
-/// Change the saved scenario name of a world-owned player.
-pub fn set_player_name(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, name: &[u8]) {
-    edit_profile(owner, p, |pl| pl.names.mName.assign_bytes(name));
-}
-
-/// Copy the scenario civilization filename while the player is borrowed.
-pub fn player_civ_file(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Vec<u8> {
-    PlayerText::CivilizationFile.copy(owner, p)
-}
-
-/// Store the editor's choice. Clearing a civilization also refunds its purchased upgrades.
-pub fn set_player_civ_file(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, file: &[u8]) {
-    edit_profile(owner, p, |pl| assign_civ_file(pl, file));
-}
-
-fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
+/// Clearing the saved filename also refunds purchased upgrades.
+pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
     if file.is_empty() {
         let civ = &mut pl.civilization;
         crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.mPurchasedUpgrades);
@@ -416,7 +327,6 @@ mod tests {
 
     #[test]
     fn refusal_keeps_the_names_and_stream_across_chat_callbacks() {
-        use crate::units::player::PlayerQuery;
         let mut game = crate::World::new();
         let mut requester = Box::<crate::world::Player>::default();
         requester.names.mName = WideText::new();
@@ -426,24 +336,12 @@ mod tests {
         local.names.mName = WideText::new();
         local.names.mName.assign_bytes(b"local");
         let current = game.register_unplaced_player(local);
-        let snapshot = RefusalNames(current).read(&game, remote);
+        let snapshot = CivRefusal::snapshot(&game, remote, current);
         let random = game.shared.random.clone();
         drop(game);
         assert_eq!(snapshot.requester, b"requester");
         assert_eq!(snapshot.local, b"local");
         assert!(std::sync::Arc::ptr_eq(&snapshot.random, &random));
-    }
-
-    #[test]
-    fn missing_player_text_is_empty_and_ignores_assignments() {
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
-        assert!(with_player_civ_mut::<()>(&owner, 0, |_, _| panic!("missing player")).is_none());
-        set_player_name(&owner, 0, b"absent");
-        set_player_civ_file(&owner, 0, b"absent.civ");
-        assert!(player_name(&owner, 0).is_empty());
-        assert!(human_name(&owner, 0).is_empty());
-        assert!(civilization_name(&owner, 0).is_empty());
-        assert!(player_civ_file(&owner, 0).is_empty());
     }
 
     #[test]

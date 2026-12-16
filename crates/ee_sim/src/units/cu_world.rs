@@ -324,6 +324,7 @@ enum TileReach {
     Ranged { range: f32, distance_squared: f32 },
 }
 
+#[cfg(test)]
 fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
@@ -340,23 +341,22 @@ impl TileReach {
         (self, check)
     }
 
-    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
-        use super::cu_records::RecordQuery;
-        if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
+    fn read(source: &super::unit_queries::Target<'_>, [x, y]: super::uu_tiles::Tile) -> Self {
+        let world = source.world;
+        let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+        if class.is_some_and(|c| c.fields.mIsMelee) {
             return Self::Melee;
         }
-        if ballistic(|q| q.get(world, unit)) {
+        let projectile = class.and_then(|c| world.class(c.links.mProjectileClass?));
+        if projectile.is_some_and(|c| matches!(i64::from(c.fields.mCategory), CATEGORY_PROJECTILE | CATEGORY_BOMB)) {
             let point = world
                 .map()
                 .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
                 .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
             return Self::Ballistic(point);
         }
-        let range = FloatField::Range.resolve(world, unit);
-        let from = super::rec::unit_in(world, unit).map_or([0.; 2], |u| {
-            let m = &u.physical_model.location.m;
-            [m[0][3], m[1][3]]
-        });
+        let range = source.stats().map_or(0., |stats| stats.mRange);
+        let from = super::unit_geom::physical_xy(source.unit());
         Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
     #[cfg(test)]
@@ -380,10 +380,11 @@ impl TileReach {
 /// Keep the source position live until the attachment callback has finished.
 pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     #[cfg(not(test))]
-    let (reach, continent) = h.world_owner().inspect(|world| {
-        let reach = TileReach::read(world, unit, [x as i32, y as i32]);
-        reach.plan(|| Continent::read(world, unit, (x, y)))
-    });
+    let (reach, continent) =
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(h.world_owner(), |source| {
+            let reach = TileReach::read(&source, [x as i32, y as i32]);
+            reach.plan(|| Continent::read(source.world, unit, (x, y)))
+        });
     #[cfg(test)]
     let (reach, continent) =
         TileReach::recorded(h, unit, [x, y]).plan(|| Continent::Different(is_on_other_continent(h, unit, x, y)));
@@ -700,20 +701,30 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// The squadron queues: 1..3, 1..4 with the paratroopers power.
-fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.h.has_paratroopers(s.unit) {
-        4
-    } else {
-        3
+/// Freeze the queue range before the first goal callback.
+#[derive(Clone, Copy)]
+struct SquadronQueues;
+
+impl super::cu_records::RecordQuery for SquadronQueues {
+    type Value = std::ops::RangeInclusive<i64>;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
+        let extra = super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power);
+        1..=3 + i64::from(extra)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        let extra = read(super::cu_records::Trace::HasParatroopers, 0, 0) != 0;
+        1..=3 + i64::from(extra)
     }
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
 pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
     let s = &mut S { h, unit };
-    let last = last_squadron(s);
-    for i in 1..=last {
+    for i in s.h.read_record(s.unit, SquadronQueues) {
         let g = if !clone && i <= 1 { goal } else { s.h.goal_clone(s.unit, goal) };
         if s.h.queued_goal(s.unit, i) != 0 {
             s.h.queue_goal(s.unit, (g, i));
@@ -725,8 +736,7 @@ pub fn queue_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64,
 
 /// `SetSquadronGoals(goal, clone)`: the squadron queues' goals replaced by the goal or clones of it.
 pub fn set_squadron_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal: u64, clone: bool) {
-    let last = last_squadron(&mut S { h: &mut *h, unit });
-    for i in 1..=last {
+    for i in h.read_record(unit, SquadronQueues) {
         clear_goals(h, unit, i);
         let s = &mut S { h: &mut *h, unit };
         s.h.clear_goal_queue(s.unit, i as usize);
@@ -768,9 +778,10 @@ pub fn apply_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, unit:
     let mut cursor = None;
     // Commit through the next graphic, then let its delivery reenter before
     // resolving any more targets or generated effects.
-    while owner.update(|world| {
+    while super::step::UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
         if cursor.is_none() {
-            cursor = area_collect::Cursor::start(world, unit);
+            cursor = step.key.and_then(|id| area_collect::Cursor::start(world, id));
         }
         let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) else {
             return false;
@@ -805,7 +816,10 @@ pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
         area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
         area_records::AreaLinks,
     };
-    let links = owner.inspect(|world| AreaLinks::capture(world, unit, UnitEffectList::Affecting))?;
+    let links = super::rec::with_world_unit_in(owner, unit, |world, _, u| AreaLinks {
+        records: world.shared.areas.clone(),
+        items: UnitEffectList::Affecting.get(&u.complex).items.clone(),
+    })?;
     matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
         links.records.affecting_template(effect)
     })
@@ -1357,12 +1371,16 @@ pub fn set_home_base<H: CuHost + ?Sized>(h: &mut H, unit: u64, base: u64) {
 
 /// `SetPatrolGroup(group)`: the unit's patrol group (reference counted).
 pub fn set_patrol_group<H: CuHost + ?Sized>(h: &mut H, unit: u64, group: u64) {
-    let s = &mut S { h, unit };
-    let old = s.h.read_record(s.unit, Query::PatrolGroup) as u64;
-    if old != 0 {
-        s.h.patrol_dereference(s.unit, old);
+    #[cfg(not(test))]
+    super::patrol_group::relink_point(h.world_owner(), unit, group);
+    #[cfg(test)]
+    {
+        let old = h.read_record(unit, Query::PatrolGroup) as u64;
+        if old != 0 {
+            h.patrol_dereference(unit, old);
+        }
+        h.write_record(unit, Change::PatrolGroup(group));
     }
-    s.h.write_record(s.unit, Change::PatrolGroup(group));
 }
 
 /// `FindPassenger(id)`: the cargo unit of an id, or 0.

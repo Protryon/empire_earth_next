@@ -252,6 +252,7 @@ pub(super) fn finish_rebuild<T>(fields: &mut EeScenarioObjectFields, shuffled: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scenario::placement::{NearScan, NearStep, Proximity};
 
     /// Units by id: (state, class type, player, command, attribute); players' unit chains; the object's list; a
     /// log of the parent's evaluations and the shuffles.
@@ -284,11 +285,20 @@ mod tests {
         }
     }
 
-    impl Host for World {
-        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-            self.units.get(id.max(0) as usize)?.0
+    impl Proximity for World {
+        fn members(&self, _: i32) -> &[u32] {
+            &[1]
         }
-        fn unit_tile(&mut self, id: i32) -> (i32, i32) {
+        fn exists(&self, id: i32) -> bool {
+            self.units.get(id.max(0) as usize).is_some_and(|u| u.0.is_some())
+        }
+        fn complex(&self, id: i32) -> u64 {
+            id as u64
+        }
+        fn handle(&self, id: i32) -> u64 {
+            id as u64
+        }
+        fn unit_tile(&self, id: i32) -> (i32, i32) {
             match id {
                 0 => (0, 0),
                 1 => (5, 1),
@@ -296,11 +306,23 @@ mod tests {
                 _ => (20, 20),
             }
         }
-        fn nearest_tile(&mut self, id: i32, _: i32) -> (i32, i32) {
+        fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
             self.unit_tile(id)
         }
-        fn line_of_sight(&mut self, _: i32) -> f32 {
+        fn line_of_sight(&self, _: i32) -> f32 {
             1.5
+        }
+        fn footprint_distance(&self, _: i32, _: (i32, i32)) -> f32 {
+            unreachable!()
+        }
+    }
+
+    impl Host for World {
+        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
+            self.units.get(id.max(0) as usize)?.0
+        }
+        fn proximity(&mut self, scan: &mut NearScan) -> NearStep {
+            scan.step(self)
         }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0, 0, 0));

@@ -12,11 +12,22 @@ pub enum ErrorArgs<'a> {
     Name(&'a [u8], &'a [u8]),
 }
 
-pub trait FormatError {
-    fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8>;
+/// State retained across localization. Neither the world nor its records
+/// are borrowed while the editor formats a validation error.
+pub struct Transfer<'a> {
+    view: Option<crate::world::WorldView<'a>>,
+    manager: ScenarioManagerId,
+    file: &'a mut EeFsSpec,
+    action: Action,
+    import: Import,
 }
 
-pub(super) struct Document<'a> {
+pub enum Action {
+    Export,
+    Import { kind: u32, validate: bool },
+}
+
+struct Document<'a> {
     world: &'a mut crate::World,
     view: Option<crate::world::WorldView<'a>>,
     manager: ScenarioManagerId,
@@ -24,32 +35,24 @@ pub(super) struct Document<'a> {
     eof: bool,
 }
 
-/// File access is synchronous. Only localization can call back into the
-/// session. Publish each localized message before checking the next line.
-pub(super) fn transfer<F: FormatError>(
-    scene: world_views::ScenarioContext<'_>,
-    manager: ScenarioManagerId,
-    file: &mut EeFsSpec,
-    export_file: bool,
-    kind: u32,
-    validate: bool,
-) -> i32 {
-    let mut import = Import::default();
-    let mut pending: Option<Vec<u8>> = None;
-    loop {
-        let result = scene.edit(|mut edit| {
-            let mut doc = edit.document(manager, file, pending.take());
-            if export_file {
-                Ok(export(&mut doc))
-            } else {
-                import.resume(&mut doc, kind, validate)
-            }
-        });
-        match result {
-            Ok(status) => return status,
-            Err(error) => {
-                pending = Some(error_message::<F>(error.kind, error.id, &error.line, &error.name));
-            }
+impl<'a> Transfer<'a> {
+    pub fn new(
+        view: Option<crate::world::WorldView<'a>>,
+        manager: Option<ScenarioManagerId>,
+        file: &'a mut EeFsSpec,
+        action: Action,
+    ) -> Self {
+        let manager = manager.or_else(|| world_views::published_manager(view)).expect("live text manager");
+        Self { view, manager, file, action, import: Import::default() }
+    }
+
+    /// Run to completion or the next localization request. Publish the last
+    /// localized message before looking up the next line in the live scenario.
+    pub fn resume(&mut self, world: &mut crate::World, message: Option<Vec<u8>>) -> Result<i32, ValidationError> {
+        let mut doc = Document::resume(world, self.view, self.manager, self.file, message);
+        match self.action {
+            Action::Export => Ok(export(&mut doc)),
+            Action::Import { kind, validate } => self.import.resume(&mut doc, kind, validate),
         }
     }
 }
@@ -58,30 +61,31 @@ fn before_nul(bytes: &[u8]) -> &[u8] {
     bytes.split(|&b| b == 0).next().unwrap_or_default()
 }
 
-fn error_message<F: FormatError>(kind: u32, id: i32, line: &[u8], name: &[u8]) -> Vec<u8> {
-    let line = before_nul(line);
-    let args = if matches!(
-        kind,
-        EE_SCENARIO_TEXT_ERROR_EFFECT_ID | EE_SCENARIO_TEXT_ERROR_CONDITION_ID | EE_SCENARIO_TEXT_ERROR_PLAYER
-    ) {
-        ErrorArgs::Id(id, line)
-    } else {
-        ErrorArgs::Name(line, before_nul(name))
-    };
-    let mut message = F::format(ERROR_FORMATS[kind as usize] as u16, args);
-    message.truncate(2047);
-    message
+impl ValidationError {
+    pub fn details(&self) -> (u16, ErrorArgs<'_>) {
+        let line = before_nul(&self.line);
+        let args = if matches!(
+            self.kind,
+            EE_SCENARIO_TEXT_ERROR_EFFECT_ID | EE_SCENARIO_TEXT_ERROR_CONDITION_ID | EE_SCENARIO_TEXT_ERROR_PLAYER
+        ) {
+            ErrorArgs::Id(self.id, line)
+        } else {
+            ErrorArgs::Name(line, before_nul(&self.name))
+        };
+        (ERROR_FORMATS[self.kind as usize] as u16, args)
+    }
 }
 
 impl<'a> Document<'a> {
-    pub(super) fn resume(
+    fn resume(
         world: &'a mut crate::World,
         view: Option<crate::world::WorldView<'a>>,
         manager: ScenarioManagerId,
         file: &'a mut EeFsSpec,
         message: Option<Vec<u8>>,
     ) -> Self {
-        if let Some(message) = message {
+        if let Some(mut message) = message {
+            message.truncate(2047);
             if let Some(mgr) = world.scenario_mut().manager_mut(manager) {
                 mgr.data.mImportErrors.push(&message);
             }
@@ -200,22 +204,6 @@ impl Text for Document<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    struct Format;
-    impl FormatError for Format {
-        fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8> {
-            match resource {
-                10056 => {
-                    assert_eq!(args, ErrorArgs::Id(9, b"line"));
-                    b"invalid player".to_vec()
-                }
-                10030 => {
-                    assert_eq!(args, ErrorArgs::Name(b"line", b"name"));
-                    vec![b'!'; 2048]
-                }
-                _ => panic!("unexpected resource {resource}"),
-            }
-        }
-    }
     fn temporary_file(label: &str) -> (ee_base::fs::spec::TempSpec, std::path::PathBuf) {
         use ee_base::fs::spec::TempSpec;
         let dir = std::env::temp_dir();
@@ -257,32 +245,8 @@ mod tests {
     #[test]
     fn import_releases_the_manager_for_localization_and_resumes_with_live_records() {
         use ee_base::fs::status;
-        use world_views::write_world;
-        struct Reentrant;
-        impl FormatError for Reentrant {
-            fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8> {
-                assert_eq!(resource, 10027);
-                let ErrorArgs::Name(token, _) = args else { panic!("expected token") };
-                let (which, raw) = std::str::from_utf8(token).unwrap().split_once('-').unwrap();
-                let id = ScenarioManagerId::from_raw(raw.parse().unwrap()).unwrap();
-                write_world(|world| {
-                    let store = world.scenario_mut();
-                    let mgr = store.manager(id).unwrap();
-                    let errors = mgr.data.mImportErrors.as_slice();
-                    if which == "first" {
-                        assert!(errors.is_empty());
-                        let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
-                        store.element_mut(effect).unwrap().name_mut().assign_bytes(b"renamed");
-                    } else {
-                        assert_eq!(which, "last");
-                        assert_eq!(errors.len(), 1);
-                        assert_eq!(errors[0].bytes(), b"first");
-                    }
-                });
-                which.as_bytes().to_vec()
-            }
-        }
-        let id = write_world(|world| {
+        let mut world = crate::World::new();
+        let id = {
             let store = world.scenario_mut();
             let id = store.new_manager();
             let effect = store.new_element(ScenarioElementKind::Effects);
@@ -295,30 +259,41 @@ mod tests {
             mgr.lists.list_mut(ScenarioElementKind::Effects).push(effect);
             mgr.data.mImportErrors.push(b"old error");
             id
-        });
-        let scene = world_views::fixture_scene(None);
+        };
         let (mut file, path) = temporary_file("validation");
-        let raw = id.to_raw();
-        let data = format!("{{first-{raw}}}\n{{5_Effect:renamed}}\nnew text\n{{last-{raw}}}\n");
+        let data = "{first}\n{5_Effect:renamed}\nnew text\n{last}\n";
         assert_eq!(file.0.fopen(c"wb"), status::OK);
         assert_eq!(file.0.write_stream(data.as_bytes()), data.len());
         assert_eq!(file.0.close(), status::OK);
         assert_eq!(file.0.fopen(c"rb"), status::OK);
-        assert_eq!(transfer::<Reentrant>(scene, id, &mut file.0, false, 1, true), 9);
+        let mut transfer = Transfer::new(None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
+        let first = transfer.resume(&mut world, None).unwrap_err();
+        assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
+        let store = world.scenario_mut();
+        let mgr = store.manager(id).unwrap();
+        assert!(mgr.data.mImportErrors.as_slice().is_empty());
+        let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
+        store.element_mut(effect).unwrap().name_mut().assign_bytes(b"renamed");
+        let last = transfer.resume(&mut world, Some(b"first".to_vec())).unwrap_err();
+        assert_eq!(last.details(), (10027, ErrorArgs::Name(b"last", b"")));
+        let errors = world.scenario().manager(id).unwrap().data.mImportErrors.as_slice();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].bytes(), b"first");
+        assert_eq!(transfer.resume(&mut world, Some(vec![b'!'; 2048])).unwrap(), 9);
         assert_eq!(file.0.close(), status::OK);
         std::fs::remove_file(path).unwrap();
-        write_world(|world| {
+        {
             let store = world.scenario_mut();
             let mgr = store.manager(id).unwrap();
             let errors = mgr.data.mImportErrors.as_slice();
             assert_eq!(errors.len(), 2);
-            assert_eq!(errors[1].bytes(), b"last");
+            assert_eq!(errors[1].bytes(), vec![b'!'; 2047]);
             let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
             let e = store.element(effect).unwrap().as_effect().unwrap();
             assert_eq!(e.mName.bytes(), b"renamed");
             assert_eq!(e.mMessage.bytes(), b"original");
             store.remove_manager(id);
-        });
+        }
     }
 
     #[test]
@@ -344,11 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn import_errors_keep_the_localized_arguments_and_buffer_limit() {
-        assert_eq!(error_message::<Format>(EE_SCENARIO_TEXT_ERROR_PLAYER, 9, b"line\0tail", b""), b"invalid player");
-        assert_eq!(
-            error_message::<Format>(EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, b"line", b"name\0suffix"),
-            vec![b'!'; 2047]
-        );
+    fn import_errors_keep_the_localized_arguments() {
+        let error = ValidationError {
+            kind: EE_SCENARIO_TEXT_ERROR_PLAYER,
+            id: 9,
+            line: b"line\0tail".to_vec(),
+            name: b"name\0suffix".to_vec(),
+        };
+        assert_eq!(error.details(), (10056, ErrorArgs::Id(9, b"line")));
+        let error = ValidationError { kind: EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, ..error };
+        assert_eq!(error.details(), (10030, ErrorArgs::Name(b"line", b"name")));
     }
 }

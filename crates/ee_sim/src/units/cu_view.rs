@@ -49,13 +49,6 @@ impl RecordQuery for LocalOwnership {
 }
 
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
-    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
-            crate::world::unit_fields::behavior_fields(w, u.complex.mBehavior)
-        })
-        .flatten()
-        .unwrap_or_default()
-    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         crate::units::ucp_people::game::conversion(self.owner, priest, target)
     }
@@ -63,19 +56,11 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
-    fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
-        self.owner.inspect(|world| crate::units::uai_cond::NearbySearch::read(world, unit, goal))
-    }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::Search(self.owner),
-            unit,
-            [x, y],
-            radius,
-        )
+        crate::units::uu_body::game::Search::Near([x, y], radius).run(self.owner, unit)
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
+        crate::units::uu_body::game::Search::Nearby.run(self.owner, unit)
     }
     fn target_decision(&mut self, unit: u64, target: u64) -> crate::units::uai_cond::TargetDecision {
         crate::units::uai_cond::NearbyTarget(target).live_in(self.owner, unit)
@@ -87,7 +72,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep);
     }
     fn notice_foreign(&mut self, unit: u64, target: u64) {
-        crate::units::uai_fwd_view::notice_foreign(self.owner, LocalOwnership.live_in(self.owner, unit).owner, target);
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.notice_foreign(target));
     }
     fn restart_search(&mut self, unit: u64) {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |mut step| {
@@ -373,10 +358,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let frame = crate::units::host_fwd::unit_frame(self.world_owner(), other);
         crate::units::cu_small::set_animation_frame(self, unit, ulong(frame));
     }
-    fn patrol_dereference(&mut self, _unit: u64, group: u64) {
-        crate::units::patrol_group::game_dereference(self.world_owner(), group);
-    }
-
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64) {
         atc::remove_airport(self.world_owner(), unit, traffic_type);
     }
@@ -422,7 +403,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         crate::combat::cg_query::cgq_in_reach(self.world_owner(), unit, target)
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(self.world_owner(), unit)
+        crate::units::uu_reads::CloakedFromViewer.live_in(self.world_owner(), unit)
     }
     fn not_current_player(&mut self, unit: u64) -> bool {
         let Ownership { viewer, owner } = LocalOwnership.live_in(self.world_owner(), unit);
@@ -438,11 +419,8 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
-        rec::TileSource::Unit(unit)
-            .read(self.world_owner(), |tile| {
-                crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
-            })
-            .flatten()
+        let tile = rec::TileSource::Unit(unit).sample(self.world_owner())?;
+        crate::units::cu_misc::water_or_space(tile.terrain).then_some(tile.ai)
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)

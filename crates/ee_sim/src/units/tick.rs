@@ -82,25 +82,22 @@ fn step_target(world: &World, index: usize) -> (u32, usize, UnitTurn) {
     (id, address, turn)
 }
 
-/// Player callbacks have completed. Release the read before each unit step.
-pub(super) fn run_ordered_units(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    mut step: impl FnMut(u32, usize, UnitTurn),
-) {
-    // Freeze the count with the first target after the player callbacks.
-    // Later steps re-resolve the current contents of each original slot.
-    let mut remaining = None;
-    loop {
-        let target = owner.inspect(|world| {
-            let count = remaining.unwrap_or_else(|| world.update_order.len());
-            count.checked_sub(1).map(|index| (index, step_target(world, index)))
-        });
-        let Some((index, (id, address, run_ai))) = target else { break };
-        step(id, address, run_ai);
-        if index == 0 {
-            break;
-        }
-        remaining = Some(index);
+/// The player sweep supplies the first borrow after its last callback. Only
+/// the remaining count crosses a unit callback, never a cached address.
+#[derive(Default)]
+pub(super) struct UnitSweep {
+    remaining: Option<usize>,
+}
+
+impl UnitSweep {
+    pub(super) fn finished(&self) -> bool {
+        self.remaining == Some(0)
+    }
+
+    pub(super) fn next(&mut self, world: &World) -> Option<(u32, usize, UnitTurn)> {
+        let remaining = self.remaining.get_or_insert_with(|| world.update_order.len());
+        *remaining = remaining.checked_sub(1)?;
+        Some(step_target(world, *remaining))
     }
 }
 
@@ -123,16 +120,21 @@ mod tests {
         }
         let mut seen = Vec::new();
         owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
-        run_ordered_units(&owner, |id, address, _| {
+        let mut sweep = UnitSweep::default();
+        while !sweep.finished() {
+            let (id, address, _) = sweep.next(&owner.0.try_lock().unwrap()).unwrap();
             seen.push((id, address));
             if id == second {
-                owner.0.try_lock().unwrap().unit_ids.register(first, replacement);
+                let mut world = owner.0.try_lock().unwrap();
+                world.unit_ids.register(first, replacement);
+                world.update_order.reset(&[first, second, 0xf1000003]);
             }
-        });
+        }
         let mut world = owner.0.into_inner().unwrap();
         assert_eq!(world.collision_period, 1);
         begin_unit_tick(&mut world, 1);
-        assert_eq!(world.collision_period, 2);
+        // Growth is deferred for this sweep, then counted at the start of the next tick.
+        assert_eq!(world.collision_period, 3);
         assert_eq!(seen, [(second, b), (first, replacement)]);
     }
 
@@ -155,9 +157,12 @@ mod tests {
         w.update_order.reset(&[11, 12, 13]);
         begin_unit_tick(&mut w, 2000);
         assert_eq!(w.tick_count(), 1);
-        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+        let mut sweep = UnitSweep::default();
         let mut seen = Vec::new();
-        run_ordered_units(&owner, |id, _, _| seen.push(id));
+        while let Some((id, _, _)) = sweep.next(&w) {
+            seen.push(id);
+        }
+        assert!(sweep.finished());
         assert_eq!(seen, [13, 12, 11]);
     }
 }

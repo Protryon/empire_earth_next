@@ -6,8 +6,6 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Mock {
-    reads: usize,
-    writes: usize,
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), i32>,
     goals: BTreeMap<u64, (u64, u64, bool)>,
@@ -53,6 +51,15 @@ impl CitizenRecords for Mock {
     fn can_gather(&mut self, _: u64, _: u64, tile: CzTile) -> bool {
         self.gathered.push(tile);
         true
+    }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = vec![[x + size, y], [x - 1, y]];
+    }
+    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
+        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
     }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         self.units.get(&u).copied().unwrap_or_default()
@@ -128,37 +135,12 @@ impl StorageRecords for Mock {
         self.units.get_mut(&u).unwrap().resource_type = t;
     }
 }
-impl CzHost for Mock {
-    fn farm_drop_sites(&mut self, _farm: u64) -> Vec<u64> {
-        self.drop_sites.clone()
-    }
-    type Records<'w> = Self;
-    type Storage<'w> = Self;
-    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
-        self.reads += 1;
-        f(self)
-    }
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
-        self.writes += 1;
-        f(self)
-    }
+impl WoodSite for Mock {
     fn class_tile_size(&mut self, _t: i32) -> i32 {
         1
     }
     fn square_ring_tiles(&mut self, x: i32, y: i32, r: i32) -> Vec<CzTile> {
         vec![[x + r, y], [x - r, y]]
-    }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = vec![[x + size, y], [x - 1, y]];
-    }
-    fn ring_corners(&mut self, _c: i32, x: i32, y: i32, w: i32, h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x - 1, y - 1], [x + w, y + h]]);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, w: i32, _h: i32, tiles: &mut Vec<CzTile>) {
-        tiles.extend([[x + w, y], [x - 1, y], [x, y + 1]]);
-    }
-    fn shuffle(&mut self, tiles: &mut Vec<CzTile>, _: &ee_base::random::RandomStream) {
-        tiles.reverse();
     }
     fn tile_continent(&mut self, x: i32, _y: i32) -> u16 {
         (x >= 0) as u16
@@ -168,10 +150,6 @@ impl CzHost for Mock {
     }
     fn block_takes(&mut self, _u: u64, _t: i32, x: i32, _y: i32, _s: i32) -> bool {
         x > 12
-    }
-    fn can_reach(&mut self, _: u64, tile: CzTile) -> bool {
-        self.paths.push(tile);
-        true
     }
 }
 
@@ -234,6 +212,60 @@ fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 11.5, 1.1]);
 }
 
+fn search(m: &mut Mock, range: i32, taken: &[u64]) -> u64 {
+    let mut search = ResourceSearch::start(
+        m,
+        ResourceRequest {
+            category: CATEGORY_LAND_CITIZEN,
+            worker: 1,
+            center: 1,
+            wanted: 0,
+            range,
+            kind: 3,
+            taken,
+            farms: false,
+        },
+    );
+    while search.next_ring(m) {
+        search.shuffle();
+        while let Some(candidate) = search.candidate(m) {
+            let (x, y) = candidate.destination();
+            m.paths.push([x, y]);
+            search.rank(m, candidate);
+        }
+    }
+    search.result
+}
+
+#[test]
+fn search_keeps_the_tile_list_but_rechecks_eligibility_after_pathfinding() {
+    let mut m = Mock::default();
+    m.put(1, 5, 5, |_| {});
+    for id in [10, 11, 12] {
+        m.put(id, 6, 5, |u| u.resource_type = 3);
+    }
+    m.overlaps.insert([6, 5], vec![10, 11, 12]);
+    let mut search = ResourceSearch::start(
+        &mut m,
+        ResourceRequest {
+            category: CATEGORY_LAND_CITIZEN,
+            worker: 1,
+            center: 1,
+            wanted: 0,
+            range: 1,
+            kind: 3,
+            taken: &[],
+            farms: false,
+        },
+    );
+    assert!(search.next_ring(&mut m));
+    assert_eq!(search.candidate(&mut m).unwrap().handle, 10);
+    m.overlaps.insert([6, 5], Vec::new());
+    m.units.get_mut(&11).unwrap().resource_type = 4;
+    assert_eq!(search.candidate(&mut m).unwrap().handle, 12);
+    assert!(search.candidate(&mut m).is_none());
+}
+
 #[test]
 fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     let mut m = Mock::default();
@@ -241,14 +273,14 @@ fn resource_of_kind_takes_the_nearest_in_the_shuffled_rings() {
     // the side tiles of (5, 5): (6, 5), (4, 5); a tree at each, the corners empty
     m.put(10, 6, 5, |u| (u.resource_type, u.category) = (3, 2));
     m.put(11, 4, 5, |u| (u.resource_type, u.category) = (3, 2));
-    let found = find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 1, 3, &[], false);
+    let found = search(&mut m, 1, &[]);
     assert!(found == 10 || found == 11);
     // the taken one is skipped
     // (range 2: the farther tree's floor(2.5) is not under range 1's best, 2)
-    let other = find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 2, 3, &[found], false);
+    let other = search(&mut m, 2, &[found]);
     assert!(other != found && other != 0);
     // no range: none
-    assert_eq!(find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 0, 3, &[], false), 0);
+    assert_eq!(search(&mut m, 0, &[]), 0);
 }
 
 #[test]
@@ -257,9 +289,33 @@ fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
     m.put(1, 5, 5, |u| u.category = CATEGORY_LAND_CITIZEN);
     m.put(10, 3, 5, |u| (u.resource_type, u.category, u.tile_size) = (3, 2, 2));
     m.overlaps.insert([4, 5], vec![10]);
-    find_resource_of_kind(&mut m, CATEGORY_LAND_CITIZEN, 1, 1, 0, 1, 3, &[], false);
+    search(&mut m, 1, &[]);
     assert_eq!(m.gathered, [[4, 5]]);
     assert_eq!(m.paths, [[3, 5]]);
+}
+
+fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
+    match storage_search(m, u, any) {
+        StoragePhase::Found(result) => result,
+        StoragePhase::Farm(search) => {
+            let sites = m.drop_sites.clone();
+            search.finish(m, sites)
+        }
+    }
+}
+
+#[test]
+fn farm_storage_rechecks_sites_after_the_utility_callback() {
+    let mut m = Mock::default();
+    m.put(1, 0, 0, |u| (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 50, GOAL_GATHER));
+    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(31, 3, 0, |_| {});
+    m.put(32, 4, 0, |_| {});
+    m.goals.insert(50, (0, 30, true));
+    let StoragePhase::Farm(search) = storage_search(&mut m, 1, false) else { panic!("expected farm") };
+    assert_eq!(search.farm, 30);
+    m.units.get_mut(&31).unwrap().disabled = 1;
+    assert_eq!(search.finish(&mut m, vec![31, 32]), 32);
 }
 
 #[test]
@@ -272,7 +328,6 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     m.player_list = vec![20, 21, 22];
     m.takes = true;
     assert_eq!(find_storage(&mut m, 1, false), 21);
-    assert_eq!((m.reads, m.writes), (1, 0));
     // a gather goal's storage is kept unless asked for any
     m.goals.insert(50, (20, 0, true));
     m.units.get_mut(&1).unwrap().goal_state = 50;
@@ -296,7 +351,6 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     m.player_list = vec![];
     assert_eq!(find_storage(&mut m, 1, false), 31);
     assert_eq!(m.log, vec!["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
 }
 
 #[test]
@@ -312,5 +366,4 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     m.drop_sites = vec![31, 32];
     assert_eq!(find_storage(&mut m, 1, false), 32);
     assert_eq!(m.log, ["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
 }

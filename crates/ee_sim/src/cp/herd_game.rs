@@ -14,23 +14,19 @@ use crate::world::game_hooks::GameWorld;
 fn edit_herd_in<'a, R>(
     owner: &'a dyn GameWorld,
     edit: AreaEdit<EeHerdFields>,
-    body: impl FnOnce(&mut Herd<'_, Game<&'a dyn GameWorld>>) -> R,
+    body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R,
 ) -> (u64, R) {
     edit.run_with_in(
         owner,
         |world| world.shared.clone(),
         |herd, fields, runtime, assets| {
-            let mut game = Game { tick: owner, herd, runtime, assets };
+            let mut game = Game { owner, herd, runtime, assets };
             (herd, body(&mut Herd::new(&mut game, fields)))
         },
     )
 }
 
-fn with_herd_in<'a, R>(
-    owner: &'a dyn GameWorld,
-    h: u64,
-    body: impl FnOnce(&mut Herd<'_, Game<&'a dyn GameWorld>>) -> R,
-) -> R {
+fn with_herd_in<'a, R>(owner: &'a dyn GameWorld, h: u64, body: impl FnOnce(&mut Herd<'_, Game<'a>>) -> R) -> R {
     edit_herd_in(owner, AreaEdit::Update(h), body).1
 }
 
@@ -84,11 +80,11 @@ pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,
     step: crate::astar::objects::HerdSnapshot,
     time: u32,
-) {
-    step.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { tick: owner, herd, runtime, assets };
+) -> Option<Box<crate::astar::objects::HerdWrite>> {
+    step.tick(|herd, fields, runtime, assets| {
+        let mut game = Game { owner, herd, runtime, assets };
         Herd::new(&mut game, fields).update(time);
-    });
+    })
 }
 
 /// `Create` (the area's override) over `tiles` in `owner`.
@@ -107,7 +103,7 @@ pub(crate) fn transfer(
 ) -> i32 {
     let mut file = SaveFile::new(&mut stream);
     snapshot.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { tick: owner, herd, runtime, assets };
+        let mut game = Game { owner, herd, runtime, assets };
         let mut h = Herd::new(&mut game, fields);
         if save {
             h.save(major, minor, &mut file)

@@ -194,8 +194,6 @@ pub enum UnitEdit {
         rank: i32,
     },
     EmptyLoad(u32),
-    BuilderDelta(i32),
-    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -339,8 +337,6 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
-            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
@@ -592,6 +588,18 @@ impl GarrisonScan {
             ))
         })
     }
+}
+
+/// A published map has to match the installed one. Before publication,
+/// use the active map, as the original tile lookup did.
+pub(super) fn placement_tile(
+    world: &crate::World,
+    [x, y]: [i32; 2],
+) -> Option<(&crate::world::Map, &crate::world::Tile)> {
+    use super::rec::MapSource;
+    let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let map = MapSource::Active(handle).select(world)?;
+    Some((map, map.tile(x.into(), y.into())?))
 }
 
 /// Data and operations consumed by unit-class behavior.
@@ -928,10 +936,11 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
-                self.action_owner().emit_effect(EffectRequest {
+                crate::world::outputs::MediaRequest::effect(EffectRequest {
                     graphic_effect: ripple.handle,
                     place: EffectPlace::Transformation(*at),
-                });
+                })
+                .submit(self.action_owner());
             }
         }
         #[cfg(test)]
@@ -1037,18 +1046,8 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
-    fn ground_type(&mut self, tile: u64) -> i32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0, |t| t.terrain_type()))
-    }
-    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                world.map().is_some_and(|map| crate::terrain::ground::is_edge_tile(&map.rts, x, y))
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected edge read at {x},{y}")
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        self.map_records(|world| super::uc_rest::tile_free_in_world(world, xy))
     }
     #[cfg(test)]
     fn unit_tile(&mut self, unit: u64) -> u64 {
@@ -1075,26 +1074,14 @@ pub trait UcHost {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
             .unwrap_or_default()
     }
-    fn ground_height(&mut self, tile: u64) -> f32 {
-        self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0.0, |t| t.height()))
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        self.map_records(|world| placement_tile(world, xy).map_or(0., |(_, tile)| tile.height()))
     }
     fn unit_ground_height(&mut self, unit: u64) -> f32 {
         self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0.0, |t| t.height()))
     }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.map_records(|world| {
-                use crate::units::rec::MapSource;
-                let handle = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                MapSource::Active(handle)
-                    .select(world)
-                    .and_then(|m| m.tile(xy[0].into(), xy[1].into()))
-                    .map_or(0, |t| t.as_handle())
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected tile read at {xy:?}");
+        self.map_records(|world| placement_tile(world, xy).map_or(0, |(_, tile)| tile.as_handle()))
     }
 
     /// Set the complex unit's transformation, updating tile membership.
@@ -1196,11 +1183,6 @@ pub trait UcHost {
                 self.class_action_changed(class, unit);
             }
         }
-    }
-    fn human_owner(&mut self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            target.owner().is_some_and(crate::world::Player::is_human)
-        })
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType).unwrap_or_default()
@@ -1339,13 +1321,15 @@ pub trait UcHost {
         audio.sample().unwrap_or(u32::MAX)
     }
     fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
-        if let Some(id) = self.unit_audio(unit).current {
-            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Parameters(params));
-        }
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.adjust_sound(params));
     }
     fn stop_unit_sound(&mut self, unit: u64, audio: &crate::units::audio::UnitAudio) {
         if let Some(id) = audio.current {
-            super::audio::voice(self.action_owner(), id, super::audio::VoiceAction::Stop { unless_looping: true });
+            crate::world::outputs::MediaRequest::audio(super::audio::Audio::Voice {
+                id,
+                action: super::audio::VoiceAction::Stop { unless_looping: true },
+            })
+            .submit(self.action_owner());
         }
         #[cfg(not(test))]
         crate::units::cu_small::release_sound(
@@ -1356,24 +1340,7 @@ pub trait UcHost {
         panic!("unexpected sound stop on {unit}");
     }
     fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        #[cfg(not(test))]
-        {
-            // SetSound retains its own reference before we release the temporary one.
-            let id = catalog.referenced(self.action_owner(), sound as usize, params);
-            crate::units::cu_small::set_sound(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-                unit,
-                crate::ids::SoundInstanceHandle::opt_u64(id),
-            );
-            if let Some(id) = id {
-                super::audio::release(self.action_owner(), id);
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = catalog;
-            panic!("unexpected playback on {unit}: {sound} {params:?}");
-        }
+        super::audio::VoiceStart::Animation(catalog).play(self.action_owner(), unit, sound as usize, params);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1399,20 +1366,8 @@ pub trait UcHost {
         panic!("unexpected path drop on unit {unit}");
     }
 
-    fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
-        let (graphic, effects) =
-            crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, _, class| {
-                let graphic = class?.links.mHealEffect.raw() as u64;
-                (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone()))
-            })??;
-        let fields = effects.active_fields(graphic).unwrap_or_default();
-        Some((graphic, fields.mKind as u32))
-    }
-    fn create_effect_at(&mut self, request: EffectRequest<'static>) -> EffectCreated {
-        self.action_owner().create_effect(request)
-    }
     fn emit_effect_at(&mut self, request: EffectRequest<'static>) {
-        self.action_owner().emit_effect(request);
+        crate::world::outputs::MediaRequest::effect(request).submit(self.action_owner());
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| EffectHandle(u.complex.mHealEffect.mValue))
@@ -1512,6 +1467,22 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+            let healer = step.world.units().get(step.key?)?;
+            let graphic = step.world.class(healer.unit.mUnitClass?)?.links.mHealEffect.raw() as u64;
+            if graphic == 0 {
+                return None;
+            }
+            let fields = step.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
+            let request =
+                heal_request(unit, (graphic, fields.mKind as u32), || match step.world.goals().kind_state(goal) {
+                    Some(crate::world::GoalKind::Heal(h)) => h.target,
+                    _ => 0,
+                });
+            Some(request.map_or_else(EffectCreated::default, |req| step.world.create_effect(req)))
+        })
+    }
     fn transfer_passengers(&mut self, from: u64, to: u64) {
         #[cfg(not(test))]
         {
@@ -1542,13 +1513,6 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected attack target query for {goal}")
     }
-    fn heal_target(&self, goal: u64) -> u64 {
-        #[cfg(not(test))]
-        return crate::combat::goal_heal::heal_target_for(self.action_owner(), goal);
-        #[cfg(test)]
-        panic!("unexpected heal target query for {goal}")
-    }
-
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
@@ -1604,13 +1568,13 @@ pub trait UnitActionHost: UcHost {
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
     }
-    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+    fn can_reach_patient(&self, unit: u64, goal: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::heal_in_range_for(self.action_owner(), unit, target)
+            crate::combat::goal_heal::patient_in_range(self.action_owner(), unit, goal)
         }
         #[cfg(test)]
-        panic!("unexpected range query on {unit} for {target}");
+        panic!("unexpected range query on {unit} for goal {goal}");
     }
 }
 
@@ -1623,31 +1587,31 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let goal = h.current_goal(unit);
     let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
     h.drop_unit_path(unit);
-    if !healing || !h.can_reach_patient(unit, h.heal_target(goal)) {
+    if !healing || !h.can_reach_patient(unit, goal) {
         return;
     }
     h.play_animation(unit, 3);
-    let Some((graphic_effect, kind)) = h.healing_graphic(unit) else { return };
-    // Starting the animation can re-enter the simulation. Resolve the target again.
-    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
-        Some(EffectPlace::BetweenUnits { from: unit, to: h.heal_target(goal) })
-    } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
-        Some(EffectPlace::Unit { unit: h.heal_target(goal), keeps_unit: false, tag_point: 0, goal_index: 0 })
-    } else {
-        None
-    };
-    let handle = if let Some(place) = place {
-        let created = h.create_effect_at(EffectRequest { graphic_effect, place });
-        if created.result != 0 {
-            return;
-        }
-        created.handle
-    } else {
-        EffectHandle::NONE
-    };
-    if h.active_heal_effect(unit) != handle {
-        h.edit_unit(unit, UnitEdit::HealEffect(handle.0));
+    // The animation may have replaced either participant. Resolve the
+    // graphic and target again before reserving the effect.
+    let Some(created) = h.start_heal_effect(unit, goal) else { return };
+    if created.result == 0 && h.active_heal_effect(unit) != created.handle {
+        h.edit_unit(unit, UnitEdit::HealEffect(created.handle.0));
     }
+}
+
+fn heal_request(
+    unit: u64,
+    (graphic_effect, kind): (u64, u32),
+    target: impl FnOnce() -> u64,
+) -> Option<EffectRequest<'static>> {
+    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
+        EffectPlace::BetweenUnits { from: unit, to: target() }
+    } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
+        EffectPlace::Unit { unit: target(), keeps_unit: false, tag_point: 0, goal_index: 0 }
+    } else {
+        return None;
+    };
+    Some(EffectRequest { graphic_effect, place })
 }
 
 impl super::step::UnitStep<'_> {

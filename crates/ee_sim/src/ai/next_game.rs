@@ -2054,11 +2054,11 @@ fn last_error(h: &LuaHost) -> (u32, Vec<u8>) {
 ///
 /// No `&mut NextState` reference lives across a Lua call: the script's top level and its steps call the bindings,
 /// which reach the state again (the gather safety's tests).
-fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>) -> bool {
+fn open(session: &Arc<Session>, me: CpHandle, id: u32, scripts: ScriptInputs<'_>, script: &[u8]) -> bool {
     let seed = scripts.game_seed.expect("game seed when opening a computer player script");
     let mut lua = new_host(session, lua_value::seed(seed, id as u32), me, Some(scripts));
-    let (module, name) =
-        with_next_mut(scripts.owner, me, |s| (cstr(&s.script), String::from_utf8_lossy(&s.script).into_owned()));
+    let module = cstr(script);
+    let name = String::from_utf8_lossy(script);
     if !lua.load(Some(&module), false) {
         let (st, e) = last_error(&lua);
         with_next_mut(scripts.owner, me, |s| {
@@ -2105,7 +2105,8 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
     let (id, state) = LiveNext::ensure(scripts.owner, me);
-    let (need_open, ok_early) = state.apply(|s| {
+    use std::ops::ControlFlow::{Break, Continue};
+    let script = state.apply(|s| {
         if s.script.is_empty() {
             s.script = choose_script(session, id, s, scripts.catalog);
             if s.script.is_empty() {
@@ -2117,19 +2118,19 @@ fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> b
                     ),
                 );
                 s.failed = true;
-                return (false, false);
+                return Break(false);
             }
         }
         if s.lua.is_some() || s.failed {
-            return (false, true);
+            return Break(true);
         }
-        s.bind_manifest(scripts.catalog);
-        (true, true)
+        Continue(s.bind_script(scripts.catalog))
     });
-    if !need_open {
-        return ok_early;
-    }
-    if !open(session, me, id, scripts) {
+    let script = match script {
+        Break(ok) => return ok,
+        Continue(script) => script,
+    };
+    if !open(session, me, id, scripts, &script) {
         with_next_mut(scripts.owner, me, |s| {
             engine_log(
                 session,
@@ -2202,13 +2203,12 @@ fn strategy_step(session: &Arc<Session>, me: CpHandle, id: u32, view: &View, scr
         if s.lua.is_some() {
             return Break(take_step(s));
         }
-        s.bind_manifest(scripts.catalog);
-        Continue(())
+        Continue(s.bind_script(scripts.catalog))
     });
     let step = match ready {
         Break(step) => step,
-        Continue(()) if open(session, me, id, scripts) => with_next_mut(scripts.owner, me, take_step),
-        Continue(()) => {
+        Continue(script) if open(session, me, id, scripts, &script) => with_next_mut(scripts.owner, me, take_step),
+        Continue(_) => {
             with_next_mut(scripts.owner, me, |s| s.failed = true);
             return;
         }
@@ -2492,20 +2492,29 @@ pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, 
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    session: &Arc<Session>,
-    time: u32,
-    cp: CpHandle,
-    mut lua: LuaHost,
-) -> Option<MicroDeadline> {
+fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
-    let err = if ok { None } else { Some(last_error(&lua)) };
-    with_next_mut(owner, cp, |s| s.lua = Some(lua));
-    if let Some((st, e)) = err {
+    let outcome = if ok {
+        Ok((!found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false }))
+    } else {
+        let (status, message) = last_error(&lua);
+        Err(MicroError { player: cp, status, message })
+    };
+    (lua, outcome)
+}
+
+struct MicroError {
+    player: CpHandle,
+    status: u32,
+    message: Vec<u8>,
+}
+
+impl MicroError {
+    fn report(self, session: &Session) {
+        let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
         let sim = session.shared.log.diagnostics();
@@ -2522,7 +2531,6 @@ fn micro_script(
             }
         }
     }
-    (ok && !found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false })
 }
 
 // ---------------------------------------------------------------------------------------------------------------

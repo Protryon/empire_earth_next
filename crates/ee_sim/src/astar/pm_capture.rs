@@ -68,13 +68,17 @@ pub(crate) struct Scope<'a> {
     before: Vec<Entry>,
 }
 
+impl Scope<'_> {
+    /// Transfer the held queue references to the caller's final edit.
+    /// Unwinding before transfer still releases them in Drop.
+    pub(super) fn take_requests(&mut self) -> impl Iterator<Item = u64> + 'static {
+        std::mem::take(&mut self.before).into_iter().map(|e| e.request)
+    }
+}
+
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        for e in &self.before {
-            if e.request != 0 {
-                request::dereference(self.owner, e.request);
-            }
-        }
+        request::release_many(self.owner, self.before.iter().map(|e| e.request));
     }
 }
 
@@ -177,50 +181,55 @@ pub(super) fn open_update<'a>(world: &mut crate::World, m: &PathManager, host: &
     open(world, host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
-pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
+pub(super) fn close<'a>(mut s: Scope<'a>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> Scope<'a> {
     drop(s.active.take());
-    let emit = s.owner.inspect(|world| {
-        if let Some((c, reply)) = result {
-            let r = &mut s.rec;
-            match (c, *reply) {
-                (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
-                (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
-                    let (x, y) = goal.unwrap_or((0, 0));
-                    r.u32(u32::from(goal.is_none()));
-                    r.i32(x);
-                    r.i32(y);
-                }
-                (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(world, r, request),
-                _ => {}
-            }
-        }
-        let after = entries(world, m);
-        let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
-        if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
-            s.rec.u32(0x2d2d_2d2d);
-            s.rec.u32(after.len() as u32);
-            for e in &after {
-                for w in e.words {
-                    s.rec.i32(w);
-                }
-            }
-            s.rec.u32(left.len() as u32);
-            for e in &left {
-                for w in e.words {
-                    s.rec.i32(w);
-                }
-                write_unit(&mut s.rec, world, e.words[1] as u32);
-                if e.request != 0 {
-                    write_request(world, &mut s.rec, e.request);
-                }
-            }
-            true
-        } else {
-            false
-        }
-    });
+    let emit = s.owner.inspect(|world| close_in(world, &mut s, m, result));
     if emit {
         s.rec.commit();
+    }
+    s
+}
+
+/// Serialize one queue generation while it is still borrowed. Only the
+/// caller may commit it, after all world and queue borrows have ended.
+fn close_in(world: &crate::World, s: &mut Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) -> bool {
+    if let Some((c, reply)) = result {
+        let r = &mut s.rec;
+        match (c, *reply) {
+            (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
+            (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
+                let (x, y) = goal.unwrap_or((0, 0));
+                r.u32(u32::from(goal.is_none()));
+                r.i32(x);
+                r.i32(y);
+            }
+            (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(world, r, request),
+            _ => {}
+        }
+    }
+    let after = entries(world, m);
+    let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
+    if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
+        s.rec.u32(0x2d2d_2d2d);
+        s.rec.u32(after.len() as u32);
+        for e in &after {
+            for w in e.words {
+                s.rec.i32(w);
+            }
+        }
+        s.rec.u32(left.len() as u32);
+        for e in &left {
+            for w in e.words {
+                s.rec.i32(w);
+            }
+            write_unit(&mut s.rec, world, e.words[1] as u32);
+            if e.request != 0 {
+                write_request(world, &mut s.rec, e.request);
+            }
+        }
+        true
+    } else {
+        false
     }
 }
 
@@ -290,7 +299,7 @@ pub(crate) fn open_call<'a>(
                 }
                 rec.i32(kind as i32);
                 rec.i32(revs as i32);
-                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(unlimited));
             }
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
@@ -301,7 +310,7 @@ pub(crate) fn open_call<'a>(
                 rec.u32(u32::from(unlimited));
                 rec.i32(revs as i32);
                 rec.u32(u32::from(graph));
-                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(arg8));
                 write_unit(rec, world, id);
             }
@@ -326,7 +335,19 @@ pub(super) fn bounded<R>(
         return Some(search(&mut host, None));
     };
     let result = search(&mut host, Some(&mut scope.rec));
-    with_manager(owner, |m, _| close(scope, m, None));
+    // Reacquiring the queue and taking its closing snapshot are one edit.
+    // Keep it unavailable until the writer and release of retained requests finish.
+    if let Some((_, _running, emit)) = prepare_path(owner, |world, m, _| {
+        drop(scope.active.take());
+        close_in(world, &mut scope, m, None)
+    })
+    .and_then(Prepared::into_manager)
+    {
+        if emit {
+            scope.rec.commit();
+        }
+        drop(scope);
+    }
     Some(result)
 }
 

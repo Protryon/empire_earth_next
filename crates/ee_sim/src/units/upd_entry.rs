@@ -56,9 +56,7 @@ impl UpdateTarget {
                 }
             },
             |target| {
-                sequence.run(host, owner, &random, capture.as_deref(), &mut || {
-                    owner.inspect(|world| world.update_record(target.id, target.unit))
-                });
+                sequence.run(host, owner, &random, capture.as_deref(), target.id);
             },
             || {
                 if let Some(owner) = &capture {

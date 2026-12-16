@@ -1,7 +1,9 @@
 //! The game retains ownership of native sample lifetimes. Simulation reads the
 //! same rows during class construction and playback, even with the arena borrowed.
+use super::step::UnitStep;
 use crate::ids::SoundInstanceHandle;
 use crate::world::game_hooks::GameWorld;
+use crate::world::outputs::MediaRequest;
 use ee_data::tables::EeDataSoundFields;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -65,7 +67,7 @@ impl Voices {
     }
 }
 
-impl super::step::UnitStep<'_> {
+impl UnitStep<'_> {
     /// Resolve the unit's current sound at the point its holder changes.
     fn sound(&self) -> Option<SoundInstanceHandle> {
         self.world.units().get(self.key?)?.complex.mSound
@@ -85,6 +87,12 @@ impl super::step::UnitStep<'_> {
         }
     }
 
+    pub(super) fn adjust_sound(self, params: [f32; 3]) {
+        if let Some(id) = self.sound() {
+            self.world.request_audio(Audio::Voice { id, action: VoiceAction::Parameters(params) });
+        }
+    }
+
     #[cfg(not(test))]
     pub(super) fn stop_sound(self, unless_looping: bool) {
         if let Some(id) = self.sound() {
@@ -93,25 +101,83 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-fn release_in(world: &mut crate::World, id: SoundInstanceHandle) {
-    let Some(voice) = world.voices.active.get_mut(&id) else { return };
+/// Returns true only when releasing this reference queues a native callback.
+/// The old unit field must stay visible through that callback.
+fn release_in(world: &mut crate::World, id: SoundInstanceHandle) -> bool {
+    let Some(voice) = world.voices.active.get_mut(&id) else { return false };
     voice.holders -= 1;
-    if voice.holders == 0 {
-        world.voices.active.remove(&id);
-        world.request_audio(Audio::Voice { id, action: VoiceAction::Release });
+    if voice.holders != 0 {
+        return false;
     }
+    world.voices.active.remove(&id);
+    world.request_audio(Audio::Voice { id, action: VoiceAction::Release });
+    true
 }
 
-pub(super) fn release(owner: &dyn GameWorld, id: SoundInstanceHandle) {
-    owner.update(|world| release_in(world, id));
+/// A frame caller releases its temporary reference explicitly after playback.
+/// Animation transfers that reference directly to the unit.
+#[derive(Clone, Copy)]
+pub(super) enum VoiceStart<'a> {
+    Frame,
+    Animation(&'a Sounds),
 }
 
-fn send(owner: &dyn GameWorld, request: Audio) {
-    owner.update(|w| w.request_audio(request));
+enum VoicePhase {
+    Start,
+    Played(SoundInstanceHandle),
+    Released(Option<SoundInstanceHandle>),
 }
 
-pub(super) fn voice(owner: &dyn GameWorld, id: SoundInstanceHandle, action: VoiceAction) {
-    send(owner, Audio::Voice { id, action });
+impl VoiceStart<'_> {
+    pub(super) fn play(self, owner: &dyn GameWorld, unit: u64, handle: usize, params: [f32; 3]) {
+        let mut phase = Some(VoicePhase::Start);
+        while let Some(current) = phase {
+            phase = UnitStep::for_owner(owner, unit, |step| self.advance(step, current, handle, params));
+        }
+    }
+
+    /// Pause for native playback before reading the unit's old voice, then
+    /// again for a final release before overwriting the sound field. If no
+    /// sample was found, clear the old voice in this same borrow.
+    fn advance(self, step: UnitStep<'_>, phase: VoicePhase, handle: usize, params: [f32; 3]) -> Option<VoicePhase> {
+        let next = match phase {
+            VoicePhase::Start => {
+                let local;
+                let sounds = match self {
+                    Self::Frame => {
+                        local = step.world.shared.sounds.clone();
+                        local.as_ref()
+                    }
+                    Self::Animation(catalog) => catalog,
+                };
+                if let Some(id) = sounds.start_in(step.world, handle, params) {
+                    return Some(VoicePhase::Played(id));
+                }
+                None
+            }
+            VoicePhase::Played(id) => Some(id),
+            VoicePhase::Released(next) => {
+                self.attach(step, next);
+                return None;
+            }
+        };
+        if step.sound().is_some_and(|id| release_in(step.world, id)) {
+            return Some(VoicePhase::Released(next));
+        }
+        self.attach(step, next);
+        None
+    }
+
+    fn attach(self, step: UnitStep<'_>, next: Option<SoundInstanceHandle>) {
+        if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
+            unit.complex.mSound = next;
+            if matches!(self, Self::Frame) {
+                step.retain_sound();
+            }
+        } else if let (Self::Animation(_), Some(id)) = (self, next) {
+            release_in(step.world, id);
+        }
+    }
 }
 
 #[derive(Default, Debug)]
@@ -176,21 +242,19 @@ impl Sounds {
 
     pub fn play(&self, owner: &dyn GameWorld, handle: usize, playback: Playback) {
         if let Some(request) = self.playback(handle, playback) {
-            send(owner, request);
+            MediaRequest::audio(request).submit(owner);
         }
     }
 
-    pub fn referenced(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) -> Option<SoundInstanceHandle> {
+    fn start_in(&self, world: &mut crate::World, handle: usize, params: [f32; 3]) -> Option<SoundInstanceHandle> {
+        if !std::ptr::eq(self, world.shared.sounds.as_ref()) {
+            return None;
+        }
         let (row, sample) = self.lookup(handle)?;
         let looping = row.snapshot().mLooping;
-        owner.update(|world| {
-            if !std::ptr::eq(self, world.shared.sounds.as_ref()) {
-                return None;
-            }
-            let id = world.voices.start(sample, looping);
-            world.request_audio(Audio::Play { handle, params, looping, voice: Some(id) });
-            Some(id)
-        })
+        let id = world.voices.start(sample, looping);
+        world.request_audio(Audio::Play { handle, params, looping, voice: Some(id) });
+        Some(id)
     }
 }
 
@@ -223,13 +287,13 @@ impl Sounds {
         if self.record(handle).is_none() {
             return false;
         }
-        owner.update(|world| world.sound_media(handle, load, None));
+        MediaRequest::sound(handle, load, None).submit(owner);
         true
     }
 
     pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) {
         if self.record(handle).is_some() {
-            send(owner, Audio::OneShot { handle, params });
+            MediaRequest::audio(Audio::OneShot { handle, params }).submit(owner);
         }
     }
     pub fn volume(&self, handle: u64) -> f32 {
@@ -324,7 +388,7 @@ impl UnitAudio {
         if !self.playing.is_some_and(|voice| voice.looping) {
             return false;
         }
-        send(owner, Audio::Play { handle, params, looping: true, voice: Some(id) });
+        MediaRequest::audio(Audio::Play { handle, params, looping: true, voice: Some(id) }).submit(owner);
         true
     }
 }
@@ -400,8 +464,8 @@ mod tests {
         let sounds = first.shared().sounds.clone();
         let row = install(&sounds);
         let params = [0.25, -0.5, 1.5];
-        assert_eq!(sounds.referenced(&second, 7, params), None);
-        let id = sounds.referenced(&first, 7, params).unwrap();
+        assert_eq!(second.update(|world| sounds.start_in(world, 7, params)), None);
+        let id = first.update(|world| sounds.start_in(world, 7, params)).unwrap();
         let bind = |host: &WorldStore| {
             host.update(|world| {
                 let mut unit = Box::new(crate::world::Unit::new(true));
@@ -419,17 +483,79 @@ mod tests {
         let _next = install(&sounds);
         assert_ne!(snapshot().sample(), sounds.sample_id(7));
         first.update(|world| super::super::step::UnitStep::for_tick(world, a).retain_sound());
-        release(&first, id);
+        first.update(|world| release_in(world, id));
         assert_eq!(snapshot().sample(), Some(0));
-        release(&first, id);
+        first.update(|world| release_in(world, id));
         assert_eq!(snapshot().sample(), None);
-        release(&first, id);
+        first.update(|world| release_in(world, id));
         let play = || Output::Audio(Audio::Play { handle: 7, params, looping: true, voice: Some(id) });
         assert_eq!(
             first.update(World::take_outputs).unwrap(),
             [play(), play(), Output::Audio(Audio::Voice { id, action: VoiceAction::Release })]
         );
         assert!(second.update(World::take_outputs).is_none());
+    }
+
+    #[test]
+    fn animation_replacement_delivers_play_then_release_before_installing_the_new_voice() {
+        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+        use crate::world::outputs::Output;
+        struct Host {
+            world: WorldStore,
+            unit: u64,
+            seen: Mutex<Vec<(Audio, Option<SoundInstanceHandle>)>>,
+        }
+        impl GameWorld for Host {
+            fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+                Access::Connected { store: &self.world, sink: self }
+            }
+        }
+        impl OutputSink for Host {
+            fn deliver(&self, batch: OutputBatch<'_>) {
+                let current = self.world.inspect(|w| UnitAudio::read(w, self.unit).current);
+                for record in batch.into_records() {
+                    let Output::Audio(request) = record else { panic!() };
+                    self.seen.lock().unwrap().push((request, current));
+                }
+            }
+        }
+        let world = WorldStore::default();
+        let unit = world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
+        let host = Host { world, unit, seen: Mutex::default() };
+        let sounds = host.world.shared().sounds.clone();
+        let _row = install(&sounds);
+        let params = [0.25, 0., 1.];
+        VoiceStart::Frame.play(&host, unit, 7, params);
+        let old = host.world.update(|world| {
+            let old = UnitAudio::read(world, unit).current.unwrap();
+            assert_eq!(world.voices.active[&old].holders, 2);
+            assert!(!release_in(world, old));
+            old
+        });
+        VoiceStart::Animation(&sounds).play(&host, unit, 7, params);
+        let new = host.world.inspect(|world| {
+            let id = UnitAudio::read(world, unit).current.unwrap();
+            assert_eq!(world.voices.active[&id].holders, 1);
+            assert!(!world.voices.active.contains_key(&old));
+            id
+        });
+        let play = |id| Audio::Play { handle: 7, params, looping: true, voice: Some(id) };
+        assert_eq!(
+            *host.seen.lock().unwrap(),
+            [
+                (play(old), None),
+                (play(new), Some(old)),
+                (Audio::Voice { id: old, action: VoiceAction::Release }, Some(old)),
+            ]
+        );
+        VoiceStart::Animation(&sounds).play(&host, unit, 0, params);
+        assert!(host
+            .world
+            .inspect(|world| UnitAudio::read(world, unit).current.is_none() && world.voices.active.is_empty()));
+        assert_eq!(
+            host.seen.lock().unwrap().last(),
+            Some(&(Audio::Voice { id: new, action: VoiceAction::Release }, Some(new)))
+        );
     }
 
     #[test]
@@ -457,7 +583,7 @@ mod tests {
         let host = Host::default();
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
-        let id = sounds.referenced(&host, 7, [1., 0., 1.]).unwrap();
+        let id = (&host as &dyn GameWorld).update(|world| sounds.start_in(world, 7, [1., 0., 1.])).unwrap();
         assert_eq!(sounds.handle(0), 0);
         assert!(host.world.inspect(|w| w.voices.active[&id].looping));
     }
@@ -477,7 +603,7 @@ mod tests {
         );
         assert_eq!(sounds.sample_id(7), sounds.sample_id(9));
         assert_ne!(sounds.sample_id(7), sounds.sample_id(8));
-        let play = || sounds.referenced(&owner, 7, [1., 0., 1.]).unwrap();
+        let play = || owner.update(|world| sounds.start_in(world, 7, [1., 0., 1.])).unwrap();
         let old = play();
         owner.update(World::take_outputs);
         owner.update(World::clear);
@@ -487,7 +613,7 @@ mod tests {
         );
         let new = play();
         assert_ne!(new, old);
-        release(&owner, old);
+        owner.update(|world| release_in(world, old));
         assert!(owner.inspect(|world| world.voices.active.contains_key(&new)));
     }
 }

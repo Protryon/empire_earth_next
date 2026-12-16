@@ -309,8 +309,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn acknowledge_group(&mut self, player: u32) {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        crate::units::upgrade_media::GroupCue::ScenarioOrder(group as u64)
-            .play(self.scene.owner(), crate::units::player_units::Roster::Slot(player as usize));
+        self.scene.edit(|phase| phase.acknowledge_group(group as u64, player));
     }
     fn group_patrol_point(&mut self, target: u32) {
         self.group_keep_mobile();

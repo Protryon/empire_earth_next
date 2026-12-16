@@ -17,11 +17,9 @@ use std::sync::Arc;
 use ee_base::math::um;
 use ee_sim::app::storm::{self as st, EeAppStormFields, StormHost};
 use ee_sim::app::{capture::Recording, capture_record::Payload};
-use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
+use ee_sim::astar::modifier_obj::{GraphPlanner, TilePlan};
 use ee_sim::records::EeEnvironmentFields;
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
-
-use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::persistent::Pf;
 use super::P;
@@ -136,18 +134,6 @@ fn largest_continent(world: &dyn ee_sim::world::game_hooks::GameWorld, continent
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
-fn random_terrain_area(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, hill: bool) -> P {
-    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
-        super::global_objects::gContinentManager.as_mut_ptr() as P,
-        0,
-    );
-    if hill {
-        cm.random_area(world, 7, 0, &env.random) as P
-    } else {
-        cm.random_continent(world, 3, &env.random) as P
-    }
-}
-
 fn effect_reference(eff: P) {
     ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
 }
@@ -183,12 +169,12 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         [p.mX, p.mY]
     };
     let pl = super::app_direct::random_player(&env.random);
-    let mut a: P = 0;
-    let town = pl != 0 && player_op_in(world, pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
-        a = super::app_direct::random_town(world, pl, &env.random);
-        a != 0
+    let mut a = if pl == 0 {
+        0
+    } else {
+        world.inspect(|arena| ee_sim::units::player_lists::random_town(arena, pl as u64, &env.random)) as P
     };
-    if !town {
+    if a == 0 {
         a = largest_continent(world, 1);
         if a == 0 {
             a = largest_continent(world, 0);
@@ -196,27 +182,24 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     }
     sm(s).goal = sample(a);
     let kind = fields(s).mType;
-    a = 0;
-    if is_rain(kind) {
-        a = largest_continent(world, 2);
+    let start = if is_rain(kind) {
+        let water = largest_continent(world, 2);
+        (water != 0).then(|| sample(water))
     } else if is_snow(kind) {
-        if env.random.generate() <= 0.5 {
-            a = random_terrain_area(world, env, false);
-        } else {
-            a = random_terrain_area(world, env, true);
-        }
-    }
-    if a == 0 {
-        a = largest_continent(world, 0);
-    }
-    sm(s).start = sample(a);
+        use ee_sim::astar::cm_inline::{random_terrain_point, TerrainRegion};
+        let region = if env.random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
+        random_terrain_point(world, region, &env.random).map(|p| [p.mX, p.mY])
+    } else {
+        None
+    };
+    sm(s).start = start.unwrap_or_else(|| sample(largest_continent(world, 0)));
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;
     let inner = StormRect::at(start).grown(4, size);
     let outer = inner.grown(4, size);
     let steps = env.random.generate_int(0x2d, 0x87);
-    let shaper = new_storm_shaper(world, inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
+    let shaper = TilePlan::storm(inner.astar(), outer.astar(), steps as i32, is_rain(kind), is_snow(kind));
     let bounds = StormRect::at(start).grown(30, size);
     let map = super::records::g_rts().mMap as usize as u64;
     let window = ee_sim::astar::pm_entry::EePathWindow {
@@ -234,7 +217,7 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
         window,
         4,
         0x6e,
-        handle(&shaper) as usize as u64,
+        Some(shaper),
         true,
     );
     let visited: Vec<[i32; 2]> = seen.iter().map(|t| [t.x, t.y]).collect();
@@ -255,7 +238,6 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     effect_reference(*effect(s));
     effect_bounds(s);
     effect_record(s).storm.sustained = true;
-    drop(shaper);
     storm_request_route(world, s);
     fields(s).mState = 2;
 }
@@ -276,7 +258,7 @@ fn cancel_request(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
 /// `RequestRoute`: the old request cancelled, a route requested with the kind's planner.
 fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
     cancel_request(world, s);
-    let planner = new_storm_planner(world, is_rain(fields(s).mType));
+    let planner = GraphPlanner::storm(is_rain(fields(s).mType));
     let flags = ee_sim::astar::request::EePathAsgFlags { player: 0, flags: [true; 17] };
     let from = sm(s).start;
     let to = sm(s).goal;
@@ -289,12 +271,11 @@ fn storm_request_route(world: &dyn ee_sim::world::game_hooks::GameWorld, s: P) {
             flags,
             kind: 1,
             revs: 500,
-            modifier: handle(&planner) as usize as u64,
+            modifier: Some(planner),
             unlimited: false,
         },
     )
     .request() as P;
-    drop(planner);
 }
 
 /// `Release`: the route request cancelled, the effect ended and released.
@@ -447,7 +428,7 @@ impl StormHost for Host<'_> {
     fn move_to(&mut self, goal: bool) {
         let t = target(self.storm, goal);
         let mut bounds = area(self.storm);
-        super::ro_views::ee_gamecpp_fx_storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
+        super::ro_views::storm_move(*effect(self.storm) as *mut c_void, t[0], t[1], &mut bounds);
         sm(self.storm).area.set(bounds);
     }
     fn tile_count(&mut self) -> u32 {
@@ -492,11 +473,11 @@ fn end_effect(s: P) {
     r.storm.elapsed = r.storm.duration as f32; // the C++'s implicit unsigned -> float
 }
 
-/// The storm's area from its effect's tiles (`ee_gamecpp_fx_storm_bounds`).
+/// The storm's area from its effect's tiles (`storm_bounds`).
 fn effect_bounds(s: P) {
     let record = effect_record(s) as *mut EeGfxEffectRecord as *const c_void;
     let mut bounds = area(s);
-    super::ro_views::ee_gamecpp_fx_storm_bounds(record, &mut bounds);
+    super::ro_views::storm_bounds(record, &mut bounds);
     sm(s).area.set(bounds);
 }
 
@@ -758,16 +739,14 @@ pub(super) fn load(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let mut c = [ef(m).mC24.red, ef(m).mC24.green, ef(m).mC24.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
         ef(m).mC24.red = c[0];
         ef(m).mC24.green = c[1];
         ef(m).mC24.blue = c[2];
         r == 0
     } && {
         let mut c = [ef(m).mC18.red, ef(m).mC18.green, ef(m).mC18.blue];
-        r = ee_render::geval::values::ee_ge_color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize))
-            as _;
+        r = ee_data::value_codecs::color_load(&mut c, &mut ee_base::fs::FileHandle::from_raw(f.0 as usize)) as _;
         ef(m).mC18.red = c[0];
         ef(m).mC18.green = c[1];
         ef(m).mC18.blue = c[2];
@@ -827,14 +806,14 @@ pub(super) fn save(m: P, f: Pf) -> i32 {
         r == 0
     } && {
         let c = ef(m).mC24;
-        r = ee_render::geval::values::ee_ge_color_save(
+        r = ee_data::value_codecs::color_save(
             &[c.red, c.green, c.blue],
             &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
         ) as _;
         r == 0
     } && {
         let c = ef(m).mC18;
-        r = ee_render::geval::values::ee_ge_color_save(
+        r = ee_data::value_codecs::color_save(
             &[c.red, c.green, c.blue],
             &mut ee_base::fs::FileHandle::from_raw(f.0 as usize),
         ) as _;

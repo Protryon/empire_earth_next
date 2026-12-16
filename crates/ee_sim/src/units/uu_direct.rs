@@ -146,12 +146,42 @@ pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32) -
     })
 }
 
-/// `EEGetSquareRing` (`sides` false) and `EEGetSideTiles` (true, a square of `width`).
-pub fn square_ring(owner: &dyn GameWorld, x: i32, y: i32, width: i32, height: i32, sides: bool) -> Vec<Tile> {
-    game!({
-        let recording = owner.inspect(|world| world.shared.recording.clone());
-        ffi::square_ring(&recording, x, y, width, height, sides)
-    })
+/// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
+pub(crate) fn square_ring(
+    recording: &crate::app::capture::Recording,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    use super::uu_note::{Note, Session};
+    let n = Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(recording)));
+    n.i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    let tiles = super::uu_tiles::square_ring(x, y, width, height);
+    n.t(&tiles);
+    tiles
+}
+
+pub(super) fn corners_in(
+    world: &crate::World,
+    corners: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
+    square: bool,
+) -> Vec<Tile> {
+    use super::uu_note::{Note, Session};
+    let n = Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(&world.shared.recording)));
+    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    let tiles = super::uu::ring_corners_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height]);
+    n.t(&tiles);
+    tiles
 }
 
 /// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
@@ -175,11 +205,6 @@ pub fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: 
 /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.
 pub fn farm_drop_sites(owner: &dyn GameWorld, farm: u64) -> (bool, Vec<u64>) {
     game!(ffi::farm_drop_sites_in(owner, farm))
-}
-
-/// `EEFindFreeFarm(unit, free_only, ring)`: the farm's complex unit (0: none), the ring reached in `ring`.
-pub fn find_free_farm(owner: &dyn GameWorld, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    game!(ffi::find_free_farm_in(owner, unit, free_only, ring))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`

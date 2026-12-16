@@ -206,7 +206,11 @@ impl Driver {
         // interval puts the following deadline just beyond the checkpoint.
         let deadline = (n > 1).then_some(self.next_environment);
         let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
-        ee_sim::astar::pm::update(owner);
+        if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(owner) {
+            while let Some(phase) = paths.run() {
+                owner.inspect(|world| phase.prepare(world));
+            }
+        }
         let area_due = tick.area_check_due();
         let shift_due = tick.shift_check_due();
         tick.player_tick().update_units(owner, None, 16).unwrap();
@@ -498,4 +502,27 @@ fn restored_units_step_backwards_through_the_saved_order() {
     payload.extend(2_u32.to_le_bytes());
     payload.extend(hash.to_le_bytes());
     assert_eq!(bytes, ee_sim::app::capture::record_bytes(tag, &payload));
+}
+
+#[test]
+fn restored_computer_can_scan_before_collection_without_a_game_driver() {
+    use ee_sim::ai::next_game::schedule::Tick;
+
+    let mut world = World::new();
+    let slot = PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::new(Player::new()));
+    assert!(Tick::begin_in(&world, 10_000, false, &7).is_none());
+
+    // A restored computer can already have micro work before the published
+    // roster gets rebuilt. With no VM, its scan finishes in a single edit.
+    let mut restored = World::new();
+    let mut seat = Box::new(Player::new_computer());
+    seat.rts.mPlayerID = 1;
+    restored.set_player(slot, seat);
+    let tick = Tick::begin_in(&restored, 10_000, true, &7).expect("unscheduled computer");
+    assert!(tick.trace_line().is_none());
+    let mut run = tick.start(None);
+    assert!(Tick::begin_in(&world, 11_000, false, &8).is_none());
+    assert!(!run.advance_in(&mut restored));
+    assert!(Tick::begin_in(&restored, 11_000, false, &8).is_some());
 }

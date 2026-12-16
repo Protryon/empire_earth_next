@@ -158,6 +158,9 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     class.fields.mUnitType = UNIT_TYPE_FARM as u32;
     world.unit_classes_mut().insert(id, class);
     let mut record = Box::new(crate::world::Unit::new(true));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(slot, Box::default());
+    record.rts.mPlayer = Some(slot);
     record.unit.mUnitClass = Some(id);
     record.complex.mIsBuilt = false;
     let (uid, unit) = world.units_mut().insert(record, true);
@@ -167,6 +170,12 @@ fn insurance_uses_the_live_power_set_and_unrounded_amount() {
     world.tech_mut().civ_mut().powers[index] =
         crate::tech::civ::EeTechCivPower { mID: Insurance::POWER, mUnitSet: 0, mAmount: 0.375, ..Default::default() };
     assert_eq!(Insurance.resolve(&world, unit), None);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
+    assert_eq!(Insurance.resolve(&world, unit), None, "without the purchased power");
+    let player = world.player_handle(slot);
+    crate::units::player_civ::grant_for_test(&mut world, player, Insurance::POWER);
+    world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = false;
+    assert_eq!(Insurance.resolve(&world, unit), None, "unbuilt farm");
     world.units_mut().get_mut(uid).unwrap().complex.mIsBuilt = true;
     assert_eq!(Insurance.resolve(&world, unit), Some(0.375));
     world.tech_mut().civ_mut().powers[index].mUnitSet = -1;

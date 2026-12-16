@@ -93,17 +93,17 @@ pub fn geometry_in<R>(
     project(world, &source)
 }
 
-/// Resolves `unit` and its projection under a single `owner.inspect` read.
+/// Use the same unit resolution as other record reads. The generational
+/// ID, view and any linked geometry all belong to this one borrow.
 pub fn geometry_for<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: impl Into<UnitKey>,
     project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
 ) -> Option<R> {
-    let key = unit.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
-        return None;
-    }
-    owner.inspect(|world| geometry_in(world, key, project))
+    super::rec::with_world_unit_in(owner, unit, |world, id, _| {
+        let source = UnitView::from_world_id(world, id)?;
+        project(world, &source)
+    })?
 }
 
 pub fn position_of_in(world: &crate::World, unit: impl Into<UnitKey>) -> [f32; 3] {
@@ -279,6 +279,8 @@ mod tests {
 
         // `_in` and `_for` helpers read strictly from the supplied world/owner.
         first.inspect(|w| {
+            // A null unit must short-circuit before borrowing the owner again.
+            assert_eq!(geometry_for(first, UnitKey::ComplexOf(0), |_, _| Some(())), None);
             assert_eq!(position_of_in(w, cx_a), [1.0, 2.0, 3.0]);
             assert_eq!(position_of_in(w, simple_a), [4.5, 6.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_a, simple_a), 25.0);

@@ -54,36 +54,19 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }
-        ScenarioRead::UnitAttribute(a, b, c) => {
-            scene.records(|records| i64::from(records.saved(a as u32).attribute(b as u32, c != 0)))
+        ScenarioRead::CaptureSeed => {
+            if scene.capturing() {
+                scene.seed() as i64
+            } else {
+                -1
+            }
+        }
+        ScenarioRead::AreaContainsUnit(index, unit) => {
+            super::object_reads::area_result(super::entry::area_contains_unit(scene, index as u32, unit))
         }
         ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {
             i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
-        }
-        ScenarioRead::UnitCanReachTile(a, b, c) => {
-            let cu = scene.complex_unit(a as u32);
-            (cu != 0
-                && crate::units::cu_world::can_reach_tile(
-                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
-                    cu,
-                    b as i64,
-                    c as i64,
-                )) as i64
-        }
-        ScenarioRead::UnitInReach(a, b) => {
-            let (cu, target) = scene.records(|records| {
-                let cu = records.complex_handle(a as u32);
-                let target = if cu == 0 { 0 } else { records.saved(b as u32).handle };
-                (cu, target)
-            });
-            (cu != 0
-                && crate::units::u12a_small::is_in_reach(
-                    Default::default(),
-                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
-                    cu,
-                    target,
-                )) as i64
         }
         _ => 0,
     }

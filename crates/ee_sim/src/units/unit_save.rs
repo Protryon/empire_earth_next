@@ -12,6 +12,8 @@
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use crate::units::save_prim::SaveIo;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SavedId {
     Frame,
@@ -53,8 +55,6 @@ pub(super) trait Writer: SaveIo {
     fn id(&mut self, key: SavedId) -> i64;
     fn maximum(&mut self, key: Maximum) -> i64;
     fn scale(&mut self) -> f32;
-    fn contact(&mut self, axis: usize) -> f32;
-    fn collision_tile(&mut self) -> (i64, i64);
     fn save_build_queue(&mut self) -> i32;
     fn save_citizen_queue(&mut self) -> i32;
     fn save_cargo(&mut self) -> i32;
@@ -63,18 +63,18 @@ pub(super) trait Writer: SaveIo {
     fn save_goal_queues(&mut self) -> i32;
     fn save_held_units(&mut self) -> i32;
     fn save_unit_variables(&mut self) -> i32;
-    fn save_ignored_targets(&mut self) -> i32;
+    fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32;
     fn save_bounded_path_tiles(&mut self) -> i32;
     fn save_contacts(&mut self) -> i32;
-    fn save_projectile_start(&mut self) -> i32;
+    fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32;
     fn save_location(&mut self) -> i32;
-    fn save_angular_velocity(&mut self) -> i32;
-    fn save_orientation(&mut self) -> i32;
-    fn save_pair(&mut self) -> i32;
-    fn save_color(&mut self) -> i32;
-    fn save_fire_effect(&mut self) -> i32;
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32;
+    fn save_orientation(&mut self, v: GeOrientation) -> i32;
+    fn save_pair(&mut self, p: U2DPointFloat) -> i32;
+    fn save_color(&mut self, c: GeColor) -> i32;
+    fn save_fire_effect(&mut self, v: u32) -> i32;
     fn save_path(&mut self) -> i32;
-    fn save_last_map_position(&mut self) -> i32;
+    fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32;
 }
 /// The writer: the host and the primitives.
 struct W<'a, H: Writer> {
@@ -237,7 +237,7 @@ pub(super) fn complex_save_rest<H: Writer>(
     r = chain!(
         w.long(get!(cx, mFormationRank) as i64),
         w.long(get!(cx, mWaterState) as i64),
-        w.host.save_last_map_position(),
+        w.host.save_last_map_position(cx.mLastMapPosition),
         w.ulong(get!(cx, mCloaked) as i64),
         w.ulong(get!(cx, mCamouflageTimer) as i64),
         w.bool(flag!(cx, mIsSpecialAttack)),
@@ -256,7 +256,7 @@ pub(super) fn complex_save_rest<H: Writer>(
             w.float(get!(cx, mF24C)),
             w.long(get!(cx, mAIState) as i64),
             w.ulong(get!(cx, mNextTriggerTime) as i64),
-            w.host.save_ignored_targets(),
+            w.host.save_ignored_targets(&cx.mIgnoredTargets),
         );
         if r == 0 {
             r = w.host.save_bounded_path_tiles();
@@ -289,7 +289,11 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     if r != 0 {
         return r;
     }
-    r = chain!(w.host.save_projectile_start(), w.host.save_location(), w.bool(flag!(cx, mIsFiringHigh)),);
+    r = chain!(
+        w.host.save_projectile_start(cx.mProjectileStart),
+        w.host.save_location(),
+        w.bool(flag!(cx, mIsFiringHigh)),
+    );
     if r != 0 {
         return r;
     }
@@ -299,14 +303,16 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
         return r;
     }
     let frame = w.host.id(SavedId::Frame);
-    r = chain!(w.ulong(frame), w.host.save_angular_velocity(), w.host.save_orientation(),);
+    r = chain!(
+        w.ulong(frame),
+        w.host.save_angular_velocity(cx.mAngularVelocity),
+        w.host.save_orientation(cx.mOrientation),
+    );
     if r != 0 {
         return r;
     }
-    let tile_x = w.host.collision_tile().0;
-    w.long(tile_x);
-    let tile_y = w.host.collision_tile().1;
-    r = w.long(tile_y);
+    w.long(i64::from(cx.mCollisionTile.mX));
+    r = w.long(i64::from(cx.mCollisionTile.mY));
     if r != 0 {
         return r;
     }
@@ -416,9 +422,9 @@ fn save_to_goals<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) -> 
     let mine = w.host.id(SavedId::Mine);
     r = chain!(
         w.ulong(mine),
-        w.host.save_pair(),
+        w.host.save_pair(cx.mU0DC),
         w.bool(flag!(cx, mIsDetachedFromAI)),
-        w.host.save_color(),
+        w.host.save_color(cx.mColor),
         w.bool(flag!(cx, mIsTinted)),
         w.bool(flag!(cx, mIsLocked)),
         w.ulong(get!(cx, mGateDirection) as i64),
@@ -440,7 +446,7 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
         w.ulong(get!(cx, mNumAttackers) as i64),
         w.ulong(get!(cx, mGrowTime) as i64),
         w.ulong(get!(cx, mGrazeTime) as i64),
-        w.host.save_fire_effect(),
+        w.host.save_fire_effect(cx.mFireEffect.mValue),
         w.host.save_path(),
         w.long(get!(cx, mPositiveMorale) as i64),
         w.long(get!(cx, mNegativeMorale) as i64),
@@ -455,14 +461,8 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
     if r != 0 {
         return;
     }
-    for index in [0, 1] {
-        let v = w.host.contact(index);
-        if w.float(v) != 0 {
-            return;
-        }
-    }
-    let z = w.host.contact(2);
-    if chain!(w.float(z), w.float(get!(cx, mInitialContactHeading))) != 0 {
+    let contact = cx.mInitialContactLocation;
+    if chain!(w.float(contact.x), w.float(contact.y), w.float(contact.z), w.float(cx.mInitialContactHeading)) != 0 {
         return;
     }
     let behavior = w.host.id(SavedId::Behavior);
@@ -484,6 +484,10 @@ pub(super) struct UnitSnapshot {
 }
 
 impl UnitSnapshot {
+    pub(super) fn depth(&self) -> i32 {
+        i32::from(self.rts.mObjectKind.mValue)
+    }
+
     pub(super) fn capture(u: &crate::world::Unit) -> Self {
         let depth = u.rts.mObjectKind.mValue;
         Self { rts: u.rts, unit: (depth >= 1).then_some(u.unit), complex: (depth >= 2).then(|| u.complex.clone()) }

@@ -64,7 +64,7 @@ impl EconHost for Econ {
     fn commit(&mut self, record: &[i32]) {
         self.records.push(record.to_vec());
     }
-    fn node_id(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32 {
+    fn node_id(&mut self, node: u64) -> i32 {
         if node == 0 {
             -1
         } else {
@@ -74,8 +74,8 @@ impl EconHost for Econ {
     fn reason_text(&mut self, _: &mut UWideString, _: Option<Rejection>) -> i32 {
         12
     }
-    fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-        (3, [1, 2, 3, 4, 5], 9)
+    fn player_record(&mut self, payment: Option<u64>) -> Balance {
+        Balance { player: 3, caps: [1, 2, 3, 4, 5], population: 9, technology: payment.map(|node| self.node_id(node)) }
     }
 }
 
@@ -265,7 +265,7 @@ fn overlapping_threads_own_separate_outer_scopes_and_only_the_latest_tick_record
             .unwrap();
     });
     assert_eq!(outer.host.records.len(), 1);
-    outer.record(Trace::Population, &[0, 0], 42, None);
+    outer.record(Trace::Population, &[0, 0], 42, None, None);
     assert_eq!(e.records.len(), 1);
 }
 
@@ -282,5 +282,45 @@ fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
         );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
         assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
+    });
+}
+
+#[test]
+fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
+    let mut world = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new_computer());
+    p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    p.saved.mResourceCaps = [99, 98, 5, 4, 3, 2, 1];
+    p.saved.mPopulationCount = 15;
+    let handle = world.register_unplaced_player(p);
+    let node = world.tech_mut().new_node(true);
+    let data = world.tech_mut().new_data();
+    world.tech_mut().fields_mut(node).mData = Some(data);
+    world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
+    assert_eq!(
+        crate::units::player::AffordQuote { node: 0, unit_class: 8, count: 1 }.read(&world, handle),
+        (-1, false)
+    );
+    let participant = DecisionContext.read(&world, handle);
+    assert!(participant.computer);
+    assert!(participant.recording.is_none());
+    let pending = Receipt(Some(node.to_raw())).read(&world, handle);
+    assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
+    world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
+    world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
+    let paid = Receipt(Some(node.to_raw())).read(&world, handle);
+    assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
+    assert_eq!(Receipt(Some(0)).read(&world, handle).technology, Some(-1));
+    assert_eq!(Receipt(None).read(&world, handle).technology, None);
+}
+
+#[test]
+fn a_missing_payment_still_records_the_null_technology_sentinel() {
+    with_player(|p| {
+        let mut e = Econ { on: true, ..Default::default() };
+        e.session.note_tick();
+        Economy { p, e: &mut e }.pay(0, 2, 0.5);
+        assert!(p.h.calls.is_empty());
+        assert_eq!(e.records, [vec![6, 3, -1, 2, 0x3f000000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });
 }

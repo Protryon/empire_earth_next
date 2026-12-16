@@ -3,7 +3,6 @@ use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
 pub(crate) struct Transport {
-    boarding: Boarding,
     adjacent: Option<(u64, u64)>,
     passengers: Vec<u64>,
     released: Vec<(u64, u64)>,
@@ -11,7 +10,6 @@ pub(crate) struct Transport {
     height: f32,
     resource_at_lift: bool,
     landing: Option<(u64, [f32; 3])>,
-    population: i32,
     cleared: Option<(u64, usize)>,
     fortress: Fortress,
     event: Option<(u64, [i32; 2])>,
@@ -27,9 +25,6 @@ impl HelicopterPath for Mock {
     }
 }
 impl TransportCargo for Mock {
-    fn boarding(&self, _: u64) -> Boarding {
-        self.transport.boarding
-    }
     fn pick_adjacent(&mut self, transport: u64, cargo: u64, out: &mut [f32; 3]) -> bool {
         self.transport.adjacent = Some((transport, cargo));
         *out = [4.0, 5.0, 1.0];
@@ -54,10 +49,6 @@ impl UcxRust for Mock {
         self.transport.resource_at_lift = self.edited(unit, UnitEdit::ResourceFrom(class));
         self.transport.height
     }
-    fn population_with_cargo(&mut self, _: u64, cargo: u64) -> i32 {
-        let class = self.class_of_unit(cargo);
-        self.transport.population.wrapping_add(self.class_profile(class).weight)
-    }
     fn clear_built(&mut self, unit: u64) {
         self.transport.cleared = Some((unit, self.log.len()))
     }
@@ -67,7 +58,8 @@ impl UcxRust for Mock {
 fn a_cargo_that_cannot_move_leaves_by_a_tile_around() {
     let mut h = Mock::default();
     let mut out = [0.0f32; 3];
-    assert!(boarding_location(&mut h, 1, 2, 3, [4.5, 5.5, 0.0], &mut out));
+    let boarding = Boarding::read(&crate::World::new(), 2, 3);
+    assert!(boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.0], &mut out));
     assert_eq!(h.transport.adjacent, Some((2, 3)));
     assert_eq!(out, [4.0, 5.0, 1.0]);
     assert!(h.placements.is_empty());
@@ -76,18 +68,19 @@ fn a_cargo_that_cannot_move_leaves_by_a_tile_around() {
 #[test]
 fn a_moving_cargo_takes_a_free_placement_or_the_location() {
     let mut h = Mock::default();
-    h.transport.boarding = Boarding { velocity: 1.0, domains: 4, size: 1 };
+    let boarding = Boarding::Moving { domains: 4, size: 1, position: [9., 8., 7.] };
     h.placement = true;
     let mut out = [0.0f32; 3];
-    assert!(boarding_location(&mut h, 1, 2, 3, [4.5, 5.5, 0.0], &mut out));
+    assert!(boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.0], &mut out));
+    assert_eq!(h.placements[0].point, [9., 8., 7.]);
     assert_eq!((h.placements[0].x, h.placements[0].y), (4, 5));
     assert_eq!(h.placements[0].flags, [false, true, false, true]);
     // the mock's placement leaves z at -1
     assert_eq!(out[2], -1.0);
     let mut h = Mock::default();
-    h.transport.boarding.velocity = 1.0;
+    let boarding = Boarding::Moving { domains: 0, size: 0, position: [0.; 3] };
     let mut out = [0.0f32; 3];
-    assert!(!boarding_location(&mut h, 1, 2, 3, [4.5, 5.5, 0.25], &mut out));
+    assert!(!boarding_location(&mut h, boarding, 2, 3, [4.5, 5.5, 0.25], &mut out));
     assert_eq!(out, [4.5, 5.5, 0.25]);
 }
 
@@ -155,14 +148,7 @@ fn a_space_transport_sits_on_its_own_tile() {
 }
 
 #[test]
-fn a_fortress_has_room_within_the_limit() {
-    let mut h = Mock::default().weight(2);
-    h.limit = 50;
-    h.transport.population = 48;
-    assert!(fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
-    let mut h = Mock::default().weight(2);
-    h.transport.population = 49;
-    assert!(!fortress_has_room(&mut h, 2, 3, |h, _| h.limit));
+fn a_fortress_clears_built_before_setting_its_timer() {
     let mut h = Mock::default();
     fortress_created(&mut h, 1, 2);
     assert_eq!(h.transport.cleared, Some((2, 0)));

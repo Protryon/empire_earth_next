@@ -203,7 +203,7 @@ fn sound_kind(k: u64) -> SoundKind {
     }
 }
 
-fn class_kinds(world: &crate::World, class: u64) -> u64 {
+pub(super) fn class_kinds(world: &crate::World, class: u64) -> u64 {
     world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
 }
 
@@ -371,15 +371,31 @@ pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries:
     }
 }
 
+enum CreationPlayer {
+    Explicit(i64),
+    Producer,
+    Handle(u64),
+}
+
+impl CreationPlayer {
+    fn resolve(self, world: &crate::World, creator: u64) -> Option<i64> {
+        Some(match self {
+            Self::Explicit(id) => id,
+            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Handle(player) => {
+                i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
+            }
+        })
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::uc_rest::{self, SoundOuts};
     use std::os::raw::c_void;
 
-    pub(crate) fn kinds_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64) -> u64 {
-        owner.inspect(|world| class_kinds(world, class))
-    }
+    use crate::units::uc_body::UcHost;
 
     pub(crate) fn remove_from_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let mut resume = None;
@@ -465,11 +481,12 @@ pub mod game {
     }
     pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {
         use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
-        let kinds = kinds_in(owner, class);
+        let h = &mut Game::for_owner(owner);
+        let kinds = h.map_records(|world| class_kinds(world, class));
         if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            ucx_transports::fortress_unload_at(&mut Game::for_owner(owner), class, unit, x, y);
+            ucx_transports::fortress_unload_at(h, class, unit, x, y);
         } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            ucx_transports::unload_at(&mut Game::for_owner(owner), class, unit, x, y);
+            ucx_transports::unload_at(h, class, unit, x, y);
         }
     }
     pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
@@ -489,19 +506,20 @@ pub mod game {
     }
     pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
         use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
-        let kinds = kinds_in(owner, class);
-        if kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-            crate::units::cls_host::has_sunk(owner, unit)
-        } else {
-            kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
-        }
+        use crate::units::{uai_fwd_view::SinkingModel, unit_queries::UnitQueries};
+        let (model, space) = UnitQueries { unit, class }.inspect_target_for(owner, |target| {
+            let kinds = class_kinds(target.world, class);
+            let model = (kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0).then(|| SinkingModel::read(target));
+            (model, kinds & EE_CLASS_KIND_SPACE_BUILDING != 0)
+        });
+        model.map_or(space, |model| model.top_z() < 0.)
     }
     pub(in crate::units) fn simple_unit_created(
         host: &mut crate::units::uc_body::game::SessionGame<'_>,
         class: u64,
         unit: u64,
     ) {
-        use crate::units::uc_body::{UcHost, UnitEdit};
+        use crate::units::uc_body::UnitEdit;
         let (resource, panel) = crate::units::step::UnitStep::for_owner(host.records.owner, unit, |step| {
             let world = step.world;
             let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
@@ -529,8 +547,7 @@ pub mod game {
         use crate::units::{
             uc_create, uca_air, ucb_gate, ucb_gate::game::OwnedGate, ucb_release, ucg_ground, ucs_shots, ucx_transports,
         };
-        let flags = kinds_in(host.records.owner, class);
-        match initializer(flags) {
+        match host.map_records(|world| initializer(class_kinds(world, class))) {
             Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(host, class, unit),
             Initializer::Gate => ucb_gate::gate_unit_created(&mut OwnedGate(host.records.owner), class, unit),
@@ -549,40 +566,47 @@ pub mod game {
         }
     }
 
-    enum CreationPlayer {
-        Explicit(i64),
-        Producer,
-    }
-
     enum Site {
         Tile([i32; 2]),
         Matrix([[f32; 4]; 4]),
     }
+    enum Placement {
+        Exact(Site),
+        Ground([f32; 2]),
+    }
+
     /// Resolve the placement and class in one session, then release the lookup before
     /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: crate::units::rec::ClassRef,
         creator: u64,
-        site: Site,
+        placement: Placement,
         player: CreationPlayer,
         found: i64,
     ) -> Option<i64> {
         use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
         use ee_base::math::types::GeTransformation;
 
-        let tile = match site {
-            Site::Tile(xy) => Some(xy),
-            Site::Matrix(_) => None,
-        };
-        use crate::units::uc_body::UcHost;
         let h = &mut Game::for_owner(owner);
-        let (player, (class, kind, z)) = h.map_records(|world| {
-            let slot = match player {
-                CreationPlayer::Explicit(id) => id,
-                CreationPlayer::Producer => i64::from(crate::units::uc_body::spawn_owner_in(world, creator)? as i32),
+        let (site, player, (class, kind, z)) = h.map_records(|world| {
+            let site = match placement {
+                Placement::Exact(site) => site,
+                Placement::Ground([x, y]) => {
+                    let map = crate::units::rec::MapSource::Published.select(world).expect("terrain map");
+                    let point = crate::terrain::ground::ground_point(
+                        &map.terrain,
+                        &ee_base::math::types::Ge3DPoint::new(x, y, 0.),
+                    );
+                    Site::Matrix(crate::units::uh_body::ground_transform([point.x, point.y, point.z]))
+                }
             };
-            Some((slot, creation_at(world, class, tile)?))
+            let tile = match site {
+                Site::Tile(xy) => Some(xy),
+                Site::Matrix(_) => None,
+            };
+            let slot = player.resolve(world, creator)?;
+            Some((site, slot, creation_at(world, class, tile)?))
         })?;
         let foundation = found != 0;
         let unit = match site {
@@ -633,7 +657,7 @@ pub mod game {
             owner,
             crate::units::rec::ClassRef::Slot(id),
             0,
-            Site::Tile(tile),
+            Placement::Exact(Site::Tile(tile)),
             CreationPlayer::Explicit(i64::from(player)),
             0,
         )
@@ -651,11 +675,29 @@ pub mod game {
             owner,
             class.into(),
             creator,
-            Site::Tile(tile),
+            Placement::Exact(Site::Tile(tile)),
             CreationPlayer::Explicit(i64::from(player)),
             i64::from(foundation),
         )
         .expect("creation by handle")
+    }
+
+    pub(in crate::units) fn create_wall(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        player: u64,
+        tile: [i32; 2],
+        foundation: bool,
+    ) -> u64 {
+        create_resolved(
+            owner,
+            class.into(),
+            0,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Handle(player),
+            i64::from(foundation),
+        )
+        .expect("creation by handle") as u64
     }
 
     pub(in crate::units) fn produce_at(
@@ -664,8 +706,18 @@ pub mod game {
         class: u64,
         matrix: [[f32; 4]; 4],
     ) -> u64 {
-        create_resolved(owner, class.into(), unit, Site::Matrix(matrix), CreationPlayer::Producer, 0)
+        create_resolved(owner, class.into(), unit, Placement::Exact(Site::Matrix(matrix)), CreationPlayer::Producer, 0)
             .unwrap_or_default() as u64
+    }
+
+    pub(in crate::units) fn create_on_ground(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: crate::units::rec::ClassRef,
+        player: i32,
+        point: [f32; 2],
+    ) -> u64 {
+        create_resolved(owner, class, 0, Placement::Ground(point), CreationPlayer::Explicit(i64::from(player)), 0)
+            .expect("ground placement resolves missing classes as base units") as u64
     }
 
     pub fn create_unit_at(
@@ -677,7 +729,7 @@ pub mod game {
         found: i64,
     ) -> i64 {
         let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
-        create_resolved(owner, class.into(), creator, site, CreationPlayer::Explicit(player), found)
+        create_resolved(owner, class.into(), creator, Placement::Exact(site), CreationPlayer::Explicit(player), found)
             .expect("matrix placement resolves missing classes as base units")
     }
     pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
@@ -697,7 +749,7 @@ pub mod game {
     ) -> bool {
         use crate::units::{uc_body::game::Game, ucs_shots};
         let h = &mut Game::for_owner(owner);
-        let k = kinds_in(owner, class);
+        let k = h.map_records(|world| class_kinds(world, class));
         if k & EE_CLASS_KIND_BOMB != 0 {
             ucs_shots::bomb_launch(h, class, unit)
         } else if k & EE_CLASS_KIND_MISSILE != 0 {
@@ -712,7 +764,7 @@ pub mod game {
     pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
         use crate::units::{uc_body::game::Game, ucs_impact};
         let h = &mut Game::for_owner(owner);
-        let k = kinds_in(owner, class);
+        let k = h.map_records(|world| class_kinds(world, class));
         if k & EE_CLASS_KIND_TORPEDO != 0 {
             !water && ucs_impact::torpedo_ground(h, class, unit)
         } else if k & EE_CLASS_KIND_MISSILE != 0 {
@@ -738,7 +790,7 @@ pub mod game {
         outs: &mut SoundOuts<'_>,
     ) {
         let h = &mut crate::units::uc_body::game::Game::for_owner(owner);
-        match sound_kind(kinds_in(owner, class)) {
+        match h.map_records(|world| sound_kind(class_kinds(world, class))) {
             SoundKind::Air => crate::units::uc_host_fwd::air_sound(owner, class, unit, sound, outs),
             SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
             SoundKind::Moving => uc_rest::moving_sound(h, class, unit, sound, outs),

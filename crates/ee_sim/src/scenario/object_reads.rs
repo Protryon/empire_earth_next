@@ -4,8 +4,6 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
@@ -26,30 +24,12 @@ pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool 
         || p.objects.mViewedUnit.raw() as u64 == unit
 }
 
-fn dry_tile(terrain: Option<i32>) -> bool {
+pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
     terrain.is_some_and(|t| !matches!(i64::from(t), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
 }
 
-fn area_result(result: Option<bool>) -> i64 {
+pub(super) fn area_result(result: Option<bool>) -> i64 {
     result.map_or(-1, i64::from)
-}
-
-#[cfg(not(test))]
-pub(super) fn compose(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    use super::entry;
-    Some(match op {
-        ScenarioRead::UnitSelectedBy(slot, unit) => {
-            let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(scene.records(|records| records.saved(unit as u32).selected_by(player)))
-        }
-        ScenarioRead::AreaContainsUnit(index, unit) => {
-            area_result(entry::area_contains_unit(scene, index as u32, unit))
-        }
-        ScenarioRead::MapTileDry(x, y) => scene.records(|records| {
-            i64::from(dry_tile(records.geography().tile(x, y).map(crate::world::Tile::terrain_type)))
-        }),
-        _ => return None,
-    })
 }
 
 /// The condition and last chat are copied together, then folded outside the world borrow.
@@ -68,7 +48,9 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 /// Produce a fresh list in the order emitted by each geometry query.
 pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(scene.owner(), a, b, c, c, true),
+        TileQuery::Side(a, b, c) => {
+            crate::units::uu_direct::square_ring(scene.recording.expect("live scenario recording"), a, b, c, c, true)
+        }
         TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true),
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();

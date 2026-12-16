@@ -655,8 +655,8 @@ pub fn sed_direct_text(
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => ee_sim::units::player_objects::player_name(owner, p as u64),
-        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(owner, p as u64),
+        O::PlayerName => crate::civilization::profile::Text::Name.read(owner, p as u64),
+        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(owner, p as u64),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
                 owner.update(std::panic::Location::caller(), |world| {

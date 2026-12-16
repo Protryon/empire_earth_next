@@ -217,6 +217,21 @@ impl EeUnitsPlayerEvents {
         text: i32,
         force: bool,
     ) {
+        if self.insert(h, tile, from, kind, text, force) {
+            self.announce_current(h);
+        }
+    }
+
+    // A live add must finish sight before it resolves the local player.
+    fn insert<H: EventHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        tile: (i32, i32),
+        from: (i32, i32),
+        kind: i32,
+        text: i32,
+        force: bool,
+    ) -> bool {
         let mut found = force;
         let mut i = 0usize;
         while !found && i < self.events.len() {
@@ -244,11 +259,15 @@ impl EeUnitsPlayerEvents {
             }
             if !removed {
                 self.next_index = 0;
-                return;
+                return false;
             }
         }
         self.next_index = 0;
         self.current = Some(new);
+        true
+    }
+
+    fn announce_current<H: EventHost + ?Sized>(&mut self, h: &mut H) {
         Self::stop_ping(h);
         let e = self.events[0].1;
         self.announce(h, &e);
@@ -448,7 +467,7 @@ pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
 pub struct EeUnitsPlayerEventList {
     pub events: Option<Box<EeUnitsPlayerEvents>>,
     channel: Option<AlertChannel>,
-    /// Set on the World's placeholder while the list itself is out of the World ([`with_list_out`]): the adds made
+    /// Set on the World's placeholder while the list itself is out of the World: the adds made
     /// meanwhile, made on the list once it is back (in order).
     pub deferred: Option<Vec<DeferredAdd>>,
 }
@@ -512,7 +531,7 @@ impl UnitAlert {
     #[cfg(not(test))]
     pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
         if unit != 0 {
-            PostAlert { alert: self, unit, damage: None }.post(session);
+            Delivery::Unit(PostAlert { alert: self, unit, damage: None }).run(session);
         }
     }
 }
@@ -524,7 +543,7 @@ pub(super) fn post_attack(session: &dyn GameWorld, unit: u64, attacker: u64, hit
     let recipient = super::player_kind::damage_taken(session, unit, hit);
     let damage = Some(Damage { recipient, attacker: hit.0, amount: hit.1 });
     if unit != 0 {
-        PostAlert { alert: UnitAlert::Attack(attacker), unit, damage }.post(session);
+        Delivery::Unit(PostAlert { alert: UnitAlert::Attack(attacker), unit, damage }).run(session);
     }
 }
 
@@ -544,25 +563,9 @@ struct PostAlert {
 
 type ReservedEvent = (ListAccess, DeferredAdd);
 
-/// Reserve just the next list before releasing the world for delivery.
-/// A callback may change the remaining recipients' live player records.
-trait Alerts: Sized {
-    fn reserve(self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>);
-    fn post(mut self, session: &dyn GameWorld) {
-        loop {
-            let (pending, next) = session.update(|world| self.reserve(world));
-            if let Some((access, add)) = pending {
-                access.deliver(session, add);
-            }
-            let Some(next) = next else { break };
-            self = next;
-        }
-    }
-}
-
 #[cfg(not(test))]
-impl Alerts for PostAlert {
-    fn reserve(self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>) {
+impl PostAlert {
+    fn reserve(self, world: &mut crate::World) -> Option<ReservedEvent> {
         if let Some(Damage { recipient, attacker, amount }) = self.damage {
             if let Some(player) = recipient {
                 super::player_body::record_damage(world, player, attacker as usize, amount);
@@ -571,7 +574,7 @@ impl Alerts for PostAlert {
                 crate::ai::units_bind::on_dealt_in(world, id, amount, self.unit);
             }
         }
-        (self.alert.begin(world, self.unit), None)
+        self.alert.begin(world, self.unit)
     }
 }
 
@@ -597,7 +600,7 @@ struct Flare {
     notify: Option<u64>,
 }
 
-impl Alerts for Flare {
+impl Flare {
     fn reserve(mut self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>) {
         loop {
             // Notify even when the event list was absent or already busy.
@@ -624,23 +627,71 @@ impl Alerts for Flare {
 
 /// Show the sender's flare, then show and notify allies in the original list order.
 pub fn send_flare(session: &dyn GameWorld, sender: u64, tile: (i32, i32)) {
-    Flare { sender, tile, allies: None, notify: None }.post(session);
+    Delivery::Flare(Flare { sender, tile, allies: None, notify: None }).run(session);
 }
 
+#[derive(Clone, Copy)]
+struct Sight {
+    tile: [i32; 2],
+    show: bool,
+}
+
+struct SightCall {
+    player: u64,
+    sight: Sight,
+    source: Option<(u64, crate::world::view::WorldPublication)>,
+    display: Option<crate::app::minimap::SightDisplay>,
+}
+
+impl Sight {
+    // Read the viewer and the published map anew for every sight change.
+    fn prepare(self, world: &crate::World, player: u64) -> SightCall {
+        let view = crate::world::WorldView::from_world(world);
+        let local = view.and_then(|w| w.current_player()).map(|p| p.handle());
+        let shared = local.is_some_and(|owner| owner == player || allied_sight(world, owner, player));
+        let [x, y] = self.tile;
+        // A published world without a tile still captures a null tile.
+        let source = view.map(|w| {
+            let tile = w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle());
+            (tile, crate::world::view::WorldPublication::from_world(world))
+        });
+        SightCall {
+            player,
+            sight: self,
+            source,
+            display: shared.then(|| crate::app::minimap::SightDisplay::new(world)),
+        }
+    }
+
+    fn finish(self, world: &mut crate::World) {
+        super::tile_sight_host::terrain_sight(world, super::rec::MapSource::Published, self.tile, self.show);
+    }
+}
+
+impl SightCall {
+    fn deliver(self, session: &dyn GameWorld) {
+        #[cfg(test)]
+        let _ = (session, self.player, self.sight, self.source, self.display);
+        #[cfg(not(test))]
+        if let Some((tile, publication)) = self.source {
+            use crate::units::tile_sight_host::{player_change, OwnedGame};
+            let token = publication.read_for(session);
+            let Sight { tile: coords, show } = self.sight;
+            player_change(&mut OwnedGame { owner: session, token: &token }, self.player, tile, coords, true, show);
+            if let Some(display) = self.display {
+                crate::app::minimap::live::count_cell(&display, token.view(), coords[0], coords[1], show);
+            }
+        }
+    }
+}
+
+// Keep the list detached until every sight call and presentation output
+// has been delivered. Both can cause reentrant additions to this list.
 struct LiveEvents<'a> {
-    session: &'a dyn GameWorld,
+    world: &'a crate::World,
     player: u64,
     channel: Option<AlertChannel>,
-}
-
-impl LiveEvents<'_> {
-    fn emit(&self, alert: PlayerAlert) {
-        self.session.update(|world| world.player_alert(alert));
-    }
-
-    fn audience(&self, query: Audience) -> <Audience as PlayerQuery>::Output {
-        self.session.inspect(|world| query.query_in(world, self.player))
-    }
+    effects: &'a mut VecDeque<Effect>,
 }
 
 impl EventHost for LiveEvents<'_> {
@@ -648,89 +699,24 @@ impl EventHost for LiveEvents<'_> {
         self.player != 0
     }
     fn sight(&mut self, e: &EeUnitsPlayerEvent, show: bool) {
-        // Determine visibility before applying sight. No World borrow may
-        // survive the callbacks below.
-        let (shared, _sight, _display) = self.audience(Audience::Shared([e.x, e.y]));
-        #[cfg(not(test))]
-        if let Some((tile, publication)) = _sight {
-            use crate::units::tile_sight_host::{player_change, OwnedGame};
-            let token = publication.read_for(self.session);
-            player_change(
-                &mut OwnedGame { owner: self.session, token: &token },
-                self.player,
-                tile,
-                [e.x, e.y],
-                true,
-                show,
-            );
-            if let Some(display) = _display {
-                crate::app::minimap::live::count_cell(&display, token.view(), e.x, e.y, show);
-            }
-        }
-        if shared {
-            // The next sight capture reads this count. Update the published
-            // terrain after player sight and minimap accounting, even when
-            // presentation alerts are waiting for the end of the phase.
-            super::rec::MapSource::Published
-                .edit(self.session, |map| {
-                    let (x, y) = (e.x as u32, e.y as u32);
-                    if show {
-                        map.terrain.reference_tile(x, y);
-                    } else {
-                        map.terrain.dereference_tile(x, y);
-                    }
-                })
-                .expect("sight terrain");
-        }
+        self.effects.push_back(Effect::Sight(Sight { tile: [e.x, e.y], show }));
     }
     fn is_local(&mut self) -> bool {
-        self.audience(Audience::Owner).0
+        super::player_units::Roster::Current.resolve(self.world) == self.player
     }
     fn play_if_idle(&mut self, sound: AlertSound) {
         if let Some(channel) = self.channel {
-            self.emit(PlayerAlert::PlayIfIdle { channel, sound });
+            self.effects.push_back(Effect::Alert(PlayerAlert::PlayIfIdle { channel, sound }));
         }
     }
     fn ping(&mut self, x: i32, y: i32) {
-        self.emit(PlayerAlert::Ping { x, y });
+        self.effects.push_back(Effect::Alert(PlayerAlert::Ping { x, y }));
     }
     fn stop_ping(&mut self) {
-        self.emit(PlayerAlert::StopPing);
+        self.effects.push_back(Effect::Alert(PlayerAlert::StopPing));
     }
     fn text(&mut self, id: i32) {
-        self.emit(PlayerAlert::Text(id));
-    }
-}
-
-use super::player::PlayerQuery;
-
-enum Audience {
-    Owner,
-    Shared([i32; 2]),
-}
-
-/// Sight and sound callbacks can re-enter the game. Sample the current viewer,
-/// diplomacy and the published tile together, releasing the guard before sight.
-impl PlayerQuery for Audience {
-    type Output =
-        (bool, Option<(u64, crate::world::view::WorldPublication)>, Option<crate::app::minimap::SightDisplay>);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let view = crate::world::WorldView::from_world(world);
-        let local = view.and_then(|w| w.current_player()).map(|p| p.handle());
-        match self {
-            Audience::Owner => (local.unwrap_or(0) == player, None, None),
-            Audience::Shared([x, y]) => {
-                let shared = local.is_some_and(|owner| owner == player || allied_sight(world, owner, player));
-                // No world means no sight call. A published world without a tile
-                // still emits the capture for a null tile.
-                let tile = view.map(|w| w.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.handle()));
-                (
-                    shared,
-                    tile.map(|t| (t, crate::world::view::WorldPublication::from_world(world))),
-                    shared.then(|| crate::app::minimap::SightDisplay::new(world)),
-                )
-            }
-        }
+        self.effects.push_back(Effect::Alert(PlayerAlert::Text(id)));
     }
 }
 
@@ -752,16 +738,6 @@ impl EeUnitsPlayerEventList {
         self.events = None;
         if let Some(channel) = self.channel.take() {
             world.player_alert(PlayerAlert::Close(channel));
-        }
-    }
-    fn process(
-        &mut self,
-        session: &dyn GameWorld,
-        player: u64,
-        body: impl FnOnce(&mut EeUnitsPlayerEvents, &mut LiveEvents<'_>),
-    ) {
-        if let Some(events) = &mut self.events {
-            body(events, &mut LiveEvents { session, player, channel: self.channel });
         }
     }
 }
@@ -786,50 +762,166 @@ impl ListAccess {
         pl.events.deferred = Some(Vec::new());
         Some(Self::Owned { owner: pl.as_handle(), list })
     }
+}
 
-    fn deliver(self, session: &dyn GameWorld, add: DeferredAdd) {
-        let DeferredAdd { tile, from, kind, player, text, force } = add;
-        self.run(session, |list| {
-            list.process(session, player, |events, h| events.add(h, tile, from, kind, text, force))
-        })
+enum Edit {
+    Add(DeferredAdd),
+    Clear(u64),
+    #[cfg(not(test))]
+    Show(bool),
+    #[cfg(not(test))]
+    Repair,
+    Tick(f32),
+}
+
+enum Delivery {
+    #[cfg(not(test))]
+    Unit(PostAlert),
+    Flare(Flare),
+    Player(u64, Edit),
+    Detached(ListAccess, u64),
+}
+
+impl Delivery {
+    fn reserve(self, world: &mut crate::World, next: &mut Option<Self>) -> Option<(ListAccess, Edit)> {
+        let event = match self {
+            Self::Player(owner, edit) => {
+                let add = match &edit {
+                    Edit::Add(add) => Some(*add),
+                    _ => None,
+                };
+                let access = super::player::with_player_mut_in(world, owner, |pl| ListAccess::take(pl, add))??;
+                return Some((access, edit));
+            }
+            Self::Detached(access, player) => return Some((access, Edit::Clear(player))),
+            #[cfg(not(test))]
+            Self::Unit(post) => post.reserve(world),
+            Self::Flare(flare) => {
+                let (event, remaining) = flare.reserve(world);
+                *next = remaining.map(Self::Flare);
+                event
+            }
+        };
+        event.map(|(access, add)| (access, Edit::Add(add)))
     }
 
-    fn run(self, session: &dyn GameWorld, body: impl FnOnce(&mut EeUnitsPlayerEventList)) {
-        let Self::Owned { owner, mut list } = self else { return };
-        body(&mut list);
-        let deferred = edit_list(session, owner, |pl| {
-            if pl.events.channel != list.channel {
-                return None;
+    fn run(self, session: &dyn GameWorld) -> Option<()> {
+        let mut batch = Batch { next: Some(self), ..Batch::default() };
+        while let Some(call) = session.update(|world| batch.advance(world)) {
+            if let Boundary::Sight(call) = call {
+                call.deliver(session);
             }
-            let deferred = pl.events.deferred.take();
-            pl.events = list;
-            deferred
-        })
-        .flatten()
-        .unwrap_or_default();
-        for add in deferred {
-            add_event(session, owner, add);
+        }
+        batch.accepted
+    }
+}
+
+struct Active {
+    owner: u64,
+    player: u64,
+    list: EeUnitsPlayerEventList,
+}
+
+enum Effect {
+    Sight(Sight),
+    Alert(PlayerAlert),
+    StartAnnouncement,
+    Announce,
+}
+
+enum Boundary {
+    Sight(SightCall),
+    // Connected owners deliver the output when the update returns.
+    Alert,
+}
+
+#[derive(Default)]
+struct Batch {
+    next: Option<Delivery>,
+    accepted: Option<()>,
+    active: Option<Active>,
+    effects: VecDeque<Effect>,
+    terrain: Option<Sight>,
+    deferred: Vec<(u64, DeferredAdd)>,
+}
+
+impl Batch {
+    // Advance until a callback needs to run. A reentrant add sees the
+    // placeholder and is delivered before the next ally, in insertion order.
+    fn advance(&mut self, world: &mut crate::World) -> Option<Boundary> {
+        // Sight and minimap work precede terrain, which the next capture reads.
+        if let Some(previous) = self.terrain.take() {
+            previous.finish(world);
+        }
+        loop {
+            if let Some(Active { player, list, .. }) = &mut self.active {
+                while let Some(effect) = self.effects.pop_front() {
+                    let mut host =
+                        LiveEvents { world, player: *player, channel: list.channel, effects: &mut self.effects };
+                    match effect {
+                        Effect::Sight(change) => {
+                            let call = change.prepare(world, *player);
+                            self.terrain = call.display.is_some().then_some(change);
+                            return Some(Boundary::Sight(call));
+                        }
+                        Effect::Alert(alert) => {
+                            world.player_alert(alert);
+                            return Some(Boundary::Alert);
+                        }
+                        Effect::StartAnnouncement => {
+                            EeUnitsPlayerEvents::stop_ping(&mut host);
+                            // StopPing may change the current viewer before announce.
+                            self.effects.push_back(Effect::Announce);
+                        }
+                        Effect::Announce => {
+                            let events = list.events.as_mut().expect("reserved events");
+                            let e = events.events[0].1;
+                            events.announce(&mut host, &e);
+                        }
+                    }
+                }
+            }
+            if let Some(Active { owner, list, .. }) = self.active.take() {
+                if let Some(pl) = world.player_by_handle_mut(owner) {
+                    // A callback may have closed or replaced the list.
+                    if pl.events.channel == list.channel {
+                        if let Some(queued) = pl.events.deferred.take() {
+                            self.deferred.extend(queued.into_iter().rev().map(|add| (owner, add)));
+                        }
+                        pl.events = list;
+                    }
+                }
+            }
+            let work = match self.deferred.pop() {
+                Some((owner, add)) => Delivery::Player(owner, Edit::Add(add)),
+                None => self.next.take()?,
+            };
+            let Some((access, edit)) = work.reserve(world, &mut self.next) else { continue };
+            self.accepted = Some(());
+            let ListAccess::Owned { owner, mut list } = access else { continue };
+            let player = match &edit {
+                Edit::Add(add) => add.player,
+                Edit::Clear(player) => *player,
+                _ => owner,
+            };
+            let mut host = LiveEvents { world, player, channel: list.channel, effects: &mut self.effects };
+            let events = list.events.as_mut().expect("reserved events");
+            match edit {
+                Edit::Add(add) => {
+                    if events.insert(&mut host, add.tile, add.from, add.kind, add.text, add.force) {
+                        self.effects.push_back(Effect::StartAnnouncement);
+                    }
+                }
+                Edit::Clear(_) => events.clear(&mut host),
+                #[cfg(not(test))]
+                Edit::Show(show) => events.show(&mut host, show),
+                #[cfg(not(test))]
+                Edit::Repair => events.repair(&mut host),
+                Edit::Tick(elapsed) => events.tick(&mut host, elapsed),
+            }
+            self.active = Some(Active { owner, player, list });
         }
     }
-}
-
-// Keep the list, its callbacks and its deferred queue on the same owner.
-fn edit_list<R>(session: &dyn GameWorld, player: u64, edit: impl FnOnce(&mut crate::world::Player) -> R) -> Option<R> {
-    session.update(|w| super::player::with_player_mut_in(w, player, edit))
-}
-
-/// Read or edit the list outside the World so alerts can call back into it.
-#[cfg(not(test))]
-fn with_list_out(session: &dyn GameWorld, p: u64, body: impl FnOnce(&mut EeUnitsPlayerEventList)) -> Option<()> {
-    let access = edit_list(session, p, |pl| ListAccess::take(pl, None))??;
-    access.run(session, body);
-    Some(())
-}
-
-fn add_event(session: &dyn GameWorld, p: u64, add: DeferredAdd) -> Option<()> {
-    let access = edit_list(session, p, |pl| ListAccess::take(pl, Some(add)))??;
-    access.deliver(session, add);
-    Some(())
 }
 
 /// Detach during the player edit, then release the borrow before clearing alerts.
@@ -839,31 +931,27 @@ impl PendingClear {
     pub(super) fn take(player: &mut crate::world::Player) -> Option<Self> {
         ListAccess::take(player, None).map(Self)
     }
-
     pub(super) fn run(self, session: &dyn GameWorld, player: u64) {
-        self.0.run(session, |list| list.process(session, player, |events, h| events.clear(h)));
+        Delivery::Detached(self.0, player).run(session);
     }
 }
 
 pub(crate) fn clear(owner: &dyn GameWorld, p: u64, owned: bool) -> Option<()> {
-    let pending = edit_list(owner, p, PendingClear::take)??;
-    pending.run(owner, if owned { p } else { 0 });
-    Some(())
+    Delivery::Player(p, Edit::Clear(if owned { p } else { 0 })).run(owner)
 }
 
 #[cfg(not(test))]
 pub(crate) fn show(owner: &dyn GameWorld, p: u64, show: bool) {
-    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.show(h, show)));
+    Delivery::Player(p, Edit::Show(show)).run(owner);
 }
 
 #[cfg(not(test))]
 pub(crate) fn repair(owner: &dyn GameWorld, p: u64) {
-    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.repair(h)));
+    Delivery::Player(p, Edit::Repair).run(owner);
 }
 
-#[cfg(not(test))]
 pub(crate) fn tick(owner: &dyn GameWorld, p: u64, elapsed: f32) {
-    with_list_out(owner, p, |list| list.process(owner, p, |events, h| events.tick(h, elapsed)));
+    Delivery::Player(p, Edit::Tick(elapsed)).run(owner);
 }
 
 /// Add an event to the player's list, with no source location.
@@ -876,7 +964,7 @@ pub fn player_add(
     text: i32,
     force: bool,
 ) -> Option<()> {
-    add_event(owner, p, DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })
+    Delivery::Player(p, Edit::Add(DeferredAdd { tile, from: (-10000, -10000), kind, player, text, force })).run(owner)
 }
 
 /// Add a unit event on its own player's list.
@@ -888,7 +976,7 @@ pub fn player_add_from(
     kind: i32,
     text: i32,
 ) -> Option<()> {
-    add_event(session, p, DeferredAdd { tile, from, kind, player: p, text, force: false })
+    Delivery::Player(p, Edit::Add(DeferredAdd { tile, from, kind, player: p, text, force: false })).run(session)
 }
 
 /// `GetNextEvent`'s source tile, or `None` without an event.

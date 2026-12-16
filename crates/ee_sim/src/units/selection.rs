@@ -18,13 +18,12 @@ pub trait SelectionRecords: GroupRecords {
 
 /// Effects run only after releasing the selection records.
 pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
-    fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
+    fn play_sound(&mut self, player: u64, speaker: Speaker, cue: Sound);
     fn viewed_unit(&self, player: u64) -> u64 {
         self.inspect(|_, records| records.viewed_unit(player))
     }
     /// Store and retain the new unit after the previous reference is released.
     fn set_viewed_unit(&mut self, player: u64, unit: u64);
-    fn acknowledge(&mut self, player: u64, speaker: Speaker);
     /// Finish the USPK capture before adding any members.
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
@@ -145,7 +144,7 @@ fn select_resolved(h: &mut impl SelectionHost, player: u64, unit: u64, flag: boo
             return;
         };
         if selected && owner == player {
-            h.play_sound(player, unit, Sound::Selection);
+            h.play_sound(player, Speaker::Unit(unit), Sound::Selection);
             return;
         }
         if selected && h.inspect(|_, records| records.player_id(owner) == 0) {
@@ -216,7 +215,7 @@ pub fn add_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32], toggle: 
         }
     }
     if last != 0 {
-        h.play_sound(player, last, Sound::Selection);
+        h.play_sound(player, Speaker::Unit(last), Sound::Selection);
     }
 }
 
@@ -234,7 +233,7 @@ pub fn select_units<H: SelectionHost>(h: &mut H, player: u64, ids: &[i32]) {
         last = complex;
     }
     if last != 0 {
-        h.play_sound(player, last, Sound::Selection);
+        h.play_sound(player, Speaker::Unit(last), Sound::Selection);
     }
 }
 
@@ -316,7 +315,7 @@ impl Speaker {
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: u64) {
-        h.acknowledge(player, self);
+        h.play_sound(player, self, Sound::Acknowledgement);
     }
 }
 

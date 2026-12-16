@@ -152,6 +152,7 @@ pub trait UnitProperties {
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn patrol_remove(&mut self, unit: u64, group: u64);
+    #[cfg(test)]
     fn patrol_dereference(&mut self, unit: u64, group: u64);
 
     fn atc_remove_airport(&mut self, unit: u64, traffic_type: i64);
@@ -180,6 +181,33 @@ pub trait UnitProperties {
     fn unit_goal_queue_count(&mut self, unit: u64, other: u64) -> usize;
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64;
     fn refresh_goals(&mut self, unit: u64);
+}
+
+#[derive(Clone, Copy)]
+pub enum DeathCount {
+    Unit { special: bool },
+    Cargo { dead: u64, special: bool },
+    Garrison { dead: u64 },
+}
+
+impl DeathCount {
+    pub(super) fn target(self, unit: u64) -> u64 {
+        match self {
+            Self::Unit { .. } => unit,
+            Self::Cargo { dead, .. } | Self::Garrison { dead } => dead,
+        }
+    }
+    pub(super) fn loss(self, mut read: impl FnMut(Query) -> i64) -> Option<i32> {
+        let special = match self {
+            Self::Unit { special } | Self::Cargo { special, .. } => special,
+            Self::Garrison { .. } => return None,
+        };
+        if read(Query::Class(ClassField::UnitType)) == UNIT_TYPE_PATH_POINT || special {
+            return None;
+        }
+        let category = read(Query::Class(ClassField::Category));
+        Some(if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 })
+    }
 }
 
 pub trait UnitServices {
@@ -252,8 +280,7 @@ pub trait UnitServices {
     fn sight_on_here(&mut self, unit: u64);
     fn part_sight_off(&mut self, unit: u64, part: u64);
     fn part_sight_on(&mut self, unit: u64, part: u64);
-    fn add_dead_statistic(&mut self, unit: u64) -> i32;
-    fn unit_dead_statistic(&mut self, unit: u64, cargo: u64) -> i32;
+    fn record_death(&mut self, unit: u64, count: DeathCount);
     fn dereference(&mut self, unit: u64, other: u64);
     #[cfg(test)]
     fn unit_free_node(&mut self, unit: u64);
@@ -272,8 +299,6 @@ pub trait UnitActions {
     #[cfg(test)]
     fn area_effect_radius(&mut self, unit: u64, index: usize) -> f32;
     fn detach_affecting_effects(&mut self, unit: u64);
-    fn unit_stats_reset(&mut self, other: u64, series: i64);
-    fn unit_stats_lower(&mut self, other: u64, series: i32);
     fn take_over_load(&mut self, unit: u64, other: u64);
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
@@ -314,14 +339,7 @@ pub trait UnitActions {
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
-    fn has_camouflage(&mut self, unit: u64) -> bool;
-    fn camouflage_set(&mut self, unit: u64) -> u64;
-
     fn model(&mut self, unit: u64) -> AnimationModel;
-    fn has_insurance(&mut self, unit: u64) -> bool;
-    fn has_paratroopers(&mut self, unit: u64) -> bool;
-    fn reset_statistics(&mut self, unit: u64, series: i64);
-    fn lower_statistics(&mut self, unit: u64, series: i32);
     fn notice_if_selected(&mut self, unit: u64, passenger: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
@@ -809,6 +827,32 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
     }
 }
 
+/// The purchased upgrade and its linked set must belong to the same world.
+#[derive(Clone, Copy)]
+pub(super) struct CamouflageSet;
+
+impl RecordQuery for CamouflageSet {
+    type Value = u64;
+    fn resolve(self, world: &crate::World, unit: u64) -> u64 {
+        let power = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), power) {
+            return 0;
+        }
+        let index = world.tech().civ.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+        crate::app::unit_sets::set_handle_in(world, index)
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> u64 {
+        use super::cu_records::Trace;
+        if read(Trace::HasCamouflage, 0, 0) != 0 {
+            read(Trace::CamouflageSet, 0, 0) as u64
+        } else {
+            0
+        }
+    }
+}
+
 /// A policy covers only members of its unit set. A farm must also be built.
 /// Copy the amount before paying, since the refund can reenter the simulation.
 #[derive(Clone, Copy)]
@@ -827,6 +871,9 @@ impl Insurance {
 impl RecordQuery for Insurance {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if !super::player_civ::has_power_in(world, super::player_units::Roster::OwnerOf(unit), Self::POWER) {
+            return None;
+        }
         let power = world.tech().civ.power(Self::POWER)?;
         Self::coverage(power, |q| q.get(world, unit))
     }
@@ -837,7 +884,8 @@ impl RecordQuery for Insurance {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
-        if read(crate::units::cu_records::Trace::GetInsurance, 0, 0) == 0 {
+        use crate::units::cu_records::Trace;
+        if read(Trace::HasInsurance, 0, 0) == 0 || read(Trace::GetInsurance, 0, 0) == 0 {
             return None;
         }
         Self::coverage(&Default::default(), |q| q.recorded(peer, &mut read))
@@ -920,21 +968,13 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !special {
-                    let category = h.read_record(unit, Query::Class(ClassField::Category));
-                    let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
-                    h.reset_statistics(unit, series);
-                }
-                let series = h.add_dead_statistic(unit);
-                if series != 0 {
-                    h.lower_statistics(unit, series);
-                }
+                h.record_death(unit, DeathCount::Unit { special });
             } else {
                 refund = false;
             }
         }
     }
-    if refund && killed && !suppress && h.has_insurance(unit) {
+    if refund && killed && !suppress {
         if let Some(amount) = h.read_record(unit, Insurance) {
             h.pay_insurance(unit, amount);
         }

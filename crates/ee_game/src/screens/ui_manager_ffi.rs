@@ -47,7 +47,7 @@ pub(crate) fn start_editor(manager: usize) {
 
 /// `EEResetGraphicsValues()` (EERenderObject.cpp): the game's render objects posted, not all.
 pub fn ee_screens_reset_graphics_values() {
-    crate::gamecpp::render_object::ee_gamecpp_ro_post_render_objects(false);
+    crate::gamecpp::render_object::post_render_objects(false);
 }
 
 /// `EEChangeGameScreen(width, height, flag)` (Empire Earth.cpp).

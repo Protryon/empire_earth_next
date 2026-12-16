@@ -163,44 +163,91 @@ pub(super) fn ee_gamecpp_pph_load(
     file: *mut c_void,
 ) -> i32 {
     let (helper, file) = (helper as P, Pf(file as P));
+    let mut count = 0;
     let mut r = PF_OK;
     if fields(helper).mIsForLoading {
-        let mut count: u32 = 0;
         r = file.read_ulong(&mut count);
         if r == PF_OK {
             r = file.read_ulong(&mut fields(helper).mMaxPlayers);
-            if r == PF_OK {
-                r = file.read_ulong(&mut fields(helper).mLocalPlayerIndex);
-                if r == PF_OK {
-                    let mut i = 0;
-                    while i < count && r == PF_OK {
-                        r = load_player(destination, helper, file, major, minor);
-                        fields(helper).mLoaded = true;
-                        i += 1;
-                    }
-                }
-            }
+        }
+        if r == PF_OK {
+            r = file.read_ulong(&mut fields(helper).mLocalPlayerIndex);
         }
     }
-    ee_sim::units::player_diplomacy::restore_shared_sight(destination.owner, players(helper));
+    if r != PF_OK || count == 0 {
+        chunk(helper).publish(destination.owner, None, true);
+        return r as i32;
+    }
+    for index in 0..count {
+        let loaded = load_player(destination, file, major, minor);
+        r = chunk(helper).publish(destination.owner, Some(loaded), index + 1 == count);
+        if r != PF_OK {
+            break;
+        }
+    }
     r as i32
+}
+
+struct StagedPlayer {
+    player: P,
+    script: Option<(ee_sim::ai::CpHandle, Vec<u8>)>,
+}
+
+impl PlayerChunk {
+    /// File and AI callbacks finish before borrowing the destination. Only
+    /// successful seats enter the roster. Even a failed read restores sight
+    /// for the prefix already present, in archive order.
+    fn publish(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        loaded: Option<Result<StagedPlayer, i64>>,
+        last: bool,
+    ) -> i64 {
+        let mut status = PF_OK;
+        let mut script = None;
+        if let Some(read) = loaded {
+            match read {
+                Ok(StagedPlayer { player, script: Some(data) }) => script = Some((player, data)),
+                Ok(staged) => self.players.push(staged.player),
+                Err(error) => status = error,
+            }
+            if script.is_none() {
+                self.fields.mLoaded = true;
+            }
+        }
+        if script.is_some() || ((last || status != PF_OK) && self.players.len() > 1) {
+            owner.update(std::panic::Location::caller(), |world| {
+                if let Some((player, (computer, bytes))) = script {
+                    if ee_sim::ai::units_bind::units_load(world, computer, &bytes) {
+                        self.players.push(player);
+                    } else {
+                        status = PF_FAILED;
+                    }
+                    self.fields.mLoaded = true;
+                }
+                if last || status != PF_OK {
+                    ee_sim::units::player_diplomacy::restore_shared_sight(world, &self.players);
+                }
+            });
+        }
+        status
+    }
 }
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
 /// next engine's state (0.252) and the per-unit Lua state (0.280).
 fn load_player(
     destination: super::persistent::LoadDestination<'_>,
-    helper: P,
     file: Pf,
     major: u32,
     minor: u32,
-) -> i64 {
+) -> Result<StagedPlayer, i64> {
     let owner = destination.owner;
     let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
-        return r;
+        return Err(r);
     }
     let pl = match kind {
         0 => super::player_alloc::new(owner, super::player_alloc::NewKind::Human, 0, 0),
@@ -212,13 +259,7 @@ fn load_player(
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 {
-        PF_FAILED
-    } else if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
-        ee_sim::cp::player_game::ee_cp_pl_load(owner, pl as u64, archive) as i64
-    } else {
-        ee_sim::units::player_save::player_load(owner, pl as u64, archive) as i64
-    };
+    r = if pl == 0 { PF_FAILED } else { ee_sim::cp::player_game::load_player(owner, pl as u64, archive) as i64 };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
@@ -259,23 +300,20 @@ fn load_player(
             r = PF_FAILED;
         }
     }
-    // port: from 0.280 the per-unit Lua interface's state (0 for none; EESaveHasUnitsLuaState)
-    if r == PF_OK && kind == 1 && cp != 0 && ee_sim::save_versions::EESaveHasUnitsLuaState(major, minor) {
-        let (rr, bytes) = read_block(file, PP_STATE_LIMIT, false, b' ');
-        r = rr;
-        if r == PF_OK
-            && !bytes.is_empty()
-            && !owner.update(std::panic::Location::caller(), |world| {
-                ee_sim::ai::units_bind::units_load(world, ee_sim::ai::CpHandle::from(cp as u64), &bytes)
-            })
-        {
-            r = PF_FAILED;
+    if r != PF_OK {
+        return Err(r);
+    }
+    // The optional per-unit Lua payload first appeared in 0.280.
+    let script = if kind == 1 && cp != 0 && ee_sim::save_versions::EESaveHasUnitsLuaState(major, minor) {
+        let (status, bytes) = read_block(file, PP_STATE_LIMIT, false, b' ');
+        if status != PF_OK {
+            return Err(status);
         }
-    }
-    if r == PF_OK {
-        players(helper).push(pl);
-    }
-    r
+        (!bytes.is_empty()).then_some((ee_sim::ai::CpHandle::from(cp as u64), bytes))
+    } else {
+        None
+    };
+    Ok(StagedPlayer { player: pl, script })
 }
 
 fn write_block(file: Pf, bytes: &[u8]) -> i64 {
@@ -321,20 +359,16 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
-                ee_sim::cp::player_game::ee_cp_pl_save(owner, pl as u64, major, minor, file.0 as u64) as i64
-            } else {
-                ee_sim::units::player_save::player_save(
-                    owner,
-                    pl as u64,
-                    ee_sim::units::player_save::SaveFile {
-                        file: file.0,
-                        major,
-                        minor,
-                        source: ee_sim::save_versions::LoadSource::SavedGame,
-                    },
-                ) as i64
-            };
+            r = ee_sim::cp::player_game::save_player(
+                owner,
+                pl as u64,
+                ee_sim::units::player_save::SaveFile {
+                    file: file.0,
+                    major,
+                    minor,
+                    source: ee_sim::save_versions::LoadSource::SavedGame,
+                },
+            ) as i64;
         }
         let cp = pobj(pl).mComputerPlayer.raw();
         if r == PF_OK && kind == 1 {
@@ -1187,6 +1221,39 @@ mod tests {
         assert_eq!(pch_repair(&owner, helper), 0);
         assert_eq!(pch(helper).calamities.as_deref(), Some(&[0, 0][..]));
         delete_calamities(helper);
+    }
+
+    #[test]
+    fn failed_seat_publishes_sight_for_the_loaded_prefix_only() {
+        use ee_sim::units::player_lists::PlayerList;
+        let owner = crate::sim_world::WorldCell::isolated();
+        let [first, second] = owner.update(std::panic::Location::caller(), |world| {
+            [1, 2].map(|id| {
+                let mut player = Box::new(ee_sim::world::Player::new());
+                player.rts.mPlayerID = id;
+                player.saved.mSharedLOS = true;
+                player.lists = Some(Box::default());
+                world.register_unplaced_player(player) as P
+            })
+        });
+        let helper = new_players(None);
+        let roster = chunk(helper);
+        assert_eq!(roster.publish(&owner, None, true), PF_OK);
+        assert!(!roster.fields.mLoaded);
+        for player in [first, second] {
+            let read = Ok(StagedPlayer { player, script: None });
+            assert_eq!(roster.publish(&owner, Some(read), false), PF_OK);
+        }
+        assert!(roster.fields.mLoaded);
+        assert_eq!(roster.publish(&owner, Some(Err(PF_FAILED)), false), PF_FAILED);
+        assert_eq!(roster.players, [first, second]);
+        owner.inspect(std::panic::Location::caller(), |world| {
+            for (me, other) in [(first, second), (second, first)] {
+                let lists = world.player_by_handle(me as u64).unwrap().lists.as_ref().unwrap();
+                assert_eq!(lists[PlayerList::Allies], [other as u64]);
+            }
+        });
+        delete_players(helper);
     }
 
     #[test]

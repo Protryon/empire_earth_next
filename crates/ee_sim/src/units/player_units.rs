@@ -138,6 +138,7 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn camouflage(&mut self, on: bool);
+    #[cfg(test)]
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     #[cfg(test)]
     fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -146,23 +147,6 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
     fn hit_points(&mut self, unit: u64, value: i32);
-}
-
-/// The footprint callback may have replaced the building. Resolve both
-/// the house refresh and the wall check from its new record.
-#[cfg(not(test))]
-struct CompletedFootprint(u64);
-
-#[cfg(not(test))]
-impl super::player::PlayerQuery for CompletedFootprint {
-    type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
-        let unit = super::player_views::unit_info(world, self.0);
-        if unit.unit_type == TYPE_HOUSE {
-            super::player::PlayerQuery::read(super::uu_body::GeneratedEffects, world, player);
-        }
-        unit.wall
-    }
 }
 
 #[cfg(not(test))]
@@ -195,7 +179,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         );
     }
     fn pulse(&mut self, unit: u64) {
-        super::player_body::PulseTargets::Exploration(unit).run(&super::group_host::GameGroups::for_owner(self.owner));
+        super::player_body::PulseTargets::Exploration { player: self.player as u64, unit }
+            .run(&super::group_host::GameGroups::for_owner(self.owner));
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
@@ -206,9 +191,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
             self.player as u64,
             on,
         );
-    }
-    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        super::player_rest::clear_footprint(&mut super::player_rest::game::ClearFootprint(owner), unit);
     }
     fn hit_points(&mut self, unit: u64, value: i32) {
         super::eu_body::game::set_hit_points_in(self.owner, unit, i64::from(value));
@@ -551,74 +533,63 @@ pub(super) fn queue_kill_key(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum PendingPass {
+pub(super) enum PendingPass {
     Add { release: bool },
     Release,
 }
 
-/// Re-read the next pending entry after every callback. Unit creation and
-/// dereferencing may both append to the list. Empty queues, common on
-/// physics ticks, need only one player lookup for both groups and units.
-fn visit_pending(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    mut pass: PendingPass,
-    mut visit: impl FnMut(PendingPass, u64),
-) {
-    let mut index = 0;
-    while let Some(unit) = owner
-        .update(|world| {
-            super::player::with_player_mut_in(world, player, |pl| loop {
-                if index == 0 {
-                    if let Some(groups) = pl.group_lists.as_mut() {
-                        match pass {
-                            PendingPass::Add { .. } => groups.start_pending(),
-                            PendingPass::Release => groups.pending.clear(),
-                        }
+/// No list borrow crosses a sight, placement, or final-release callback.
+/// Additions made during either pass participate in that pass.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct PendingCursor {
+    pass: PendingPass,
+    index: usize,
+    pub(super) keep_id: bool,
+}
+impl PendingCursor {
+    pub(super) fn new(pass: PendingPass, keep_id: bool) -> Self {
+        Self { pass, index: 0, keep_id }
+    }
+    pub(super) fn next(&mut self, world: &mut crate::World, player: u64) -> Option<(PendingPass, u64)> {
+        let pl = world.player_by_handle_mut(player)?;
+        loop {
+            if self.index == 0 {
+                if let Some(groups) = pl.group_lists.as_mut() {
+                    match self.pass {
+                        PendingPass::Add { .. } => groups.start_pending(),
+                        PendingPass::Release => groups.pending.clear(),
                     }
                 }
-                if let Some(unit) = pending_at(pl, index) {
-                    return Some(unit);
+            }
+            if let Some(unit) = pending_at(pl, self.index) {
+                self.index += 1;
+                return Some((self.pass, unit));
+            }
+            match self.pass {
+                PendingPass::Add { release: true } => {
+                    self.pass = PendingPass::Release;
+                    self.index = 0;
                 }
-                match pass {
-                    PendingPass::Add { release: true } => {
-                        pass = PendingPass::Release;
-                        index = 0;
+                PendingPass::Add { release: false } => return None,
+                PendingPass::Release => {
+                    if let Some(lists) = pl.lists.as_deref_mut() {
+                        lists[super::player_lists::PlayerList::Pending].clear();
                     }
-                    PendingPass::Add { release: false } => return None,
-                    PendingPass::Release => {
-                        if let Some(lists) = pl.lists.as_deref_mut() {
-                            lists[super::player_lists::PlayerList::Pending].clear();
-                        }
-                        return None;
-                    }
+                    return None;
                 }
-            })
-        })
-        .flatten()
-    {
-        visit(pass, unit);
-        index += 1;
+            }
+        }
     }
 }
 
 #[cfg(not(test))]
 pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, keep_id: bool, release: bool) {
-    visit_pending(owner, player, PendingPass::Add { release }, |pass, unit| match pass {
-        PendingPass::Add { .. } => {
-            if let Some(refs) = crate::units::player::refs_of(owner, player) {
-                super::player::with_ref(&refs, |p| p.add_unit(owner, unit, keep_id));
-            }
-        }
-        PendingPass::Release => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
-    });
+    super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Add { release }, keep_id));
 }
 
 #[cfg(not(test))]
 pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    visit_pending(owner, player, PendingPass::Release, |_, unit| {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit)
-    });
+    super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Release, false));
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
@@ -1314,9 +1285,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     fn exploration_pulse(&mut self, unit: u64, unit_type: u32) {
-        if self.h.civ_power(POWER_EXPLORATION) && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL) {
-            self.h.changes().pulse(unit);
+        if unit_type != TYPE_TOWN_CENTER && unit_type != TYPE_CAPITOL {
+            return;
         }
+        #[cfg(test)]
+        if !self.h.civ_power(POWER_EXPLORATION) {
+            return;
+        }
+        self.h.changes().pulse(unit);
     }
     #[cfg(test)]
     fn is_wonder_node(&mut self, node: u64) -> bool {
@@ -1375,6 +1351,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if complex != 0 && self.unit(complex).starts_active() {
             self.h.changes().activate(complex);
         }
+        self.finish_registration(owner, x);
+    }
+
+    /// Roster links and activation are already published. The technology
+    /// change can reenter the unit list before placement accounting.
+    pub(super) fn finish_registration(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         self.h.unit_technology(owner, x);
         self.h.changes().placed(owner, x);
         self.account_unit(x, CapitolChange::Placed);
@@ -1556,16 +1538,39 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             unit_type = self.unit(c).unit_type;
         }
         self.exploration_pulse(c, unit_type);
-        self.h.changes().clear_footprint(owner, c);
         #[cfg(test)]
         let wall = {
+            self.h.changes().clear_footprint(owner, c);
             if self.unit(c).unit_type == TYPE_HOUSE {
                 self.h.changes().recompute();
             }
             self.unit(c).wall
         };
         #[cfg(not(test))]
-        let wall = self.h.live().read(CompletedFootprint(c));
+        let wall = {
+            use super::player::PlayerQuery;
+            use std::ops::ControlFlow::{Break, Continue};
+            let player = self.h.live().player as u64;
+            let mut scan = super::player_rest::game::BuildingClearance::default();
+            loop {
+                let next = super::step::UnitStep::for_owner(owner, c, |mut step| {
+                    if let Some(movement) = scan.advance(&mut step) {
+                        return Continue(movement);
+                    }
+                    // A movement callback can replace the building. Read the
+                    // final class and house effects in the last building step.
+                    let unit = step.roster_info();
+                    if unit.unit_type == TYPE_HOUSE {
+                        super::uu_body::GeneratedEffects.read(step.world, player);
+                    }
+                    Break(unit.wall)
+                });
+                match next {
+                    Break(wall) => break wall,
+                    Continue(movement) => movement.run(owner),
+                }
+            }
+        };
         if wall {
             self.h.changes().remove_site(owner, c);
         }

@@ -339,3 +339,15 @@ fn pointer_pass_draws_color_keyed_sprite_and_shift_overlay() {
     assert_eq!(pixel(&px, 16, 0, 0), [200, 100, 50, 255], "outside pointer preserves background");
     r.end_frame();
 }
+
+#[test]
+fn an_effect_line_is_white_fading_blended_and_tested_against_zero() {
+    let mut draws = World2dDraws::default();
+    draws.push_effect_line([10.0, 20.0], [30.0, 40.0], (1.0, 0.3));
+    let l = draws.lines[0];
+    assert_eq!((l.start_color, l.end_color), (Rgba::new(1.0, 1.0, 1.0, 1.0), Rgba::new(1.0, 1.0, 1.0, 0.3)));
+    assert!(l.blended && l.depth_test_zero && l.texture.is_none());
+    let v = build_line_vertices(&draws.lines, (100, 100));
+    assert_eq!((v[0].color[3], v[1].color[3]), (1.0, 0.3));
+    assert!((v[1].position[1] - (1.0 - (40.0 + LINE_OFFSET + 0.5) / 100.0 * 2.0)).abs() < 1e-6);
+}

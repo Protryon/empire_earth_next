@@ -235,7 +235,7 @@ impl Shot<'_> {
 impl Shot<'_> {
     pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        self.owner.emit_effect(EffectRequest { graphic_effect: effect, place });
+        crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: effect, place }).submit(self.owner);
     }
     pub(super) fn death_effect(&self, effect: u64) {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
@@ -357,7 +357,9 @@ impl Shot<'_> {
         })
     }
     pub(super) fn opacity(&self, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(step.world.units_mut(), step.handle)
+        });
     }
     pub(super) fn water_plane(&self) {
         let mut m = self.source().inspect_target_for(self.owner, |source| {

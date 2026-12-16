@@ -1,8 +1,8 @@
 //! `EESMObject::FindPlacement`, `IsNearTile` and `IsNearUnit`: where a Create effect puts a new unit (a free spot
 //! that meets the object's area and nearness filters) and whether an object's units are near a tile or a unit. The
 //! tile lists come from the world (`EEGetTilesNearPoint`, the side and corner tiles, an area's tiles) through
-//! [`Host::tiles`]; every other world value (footprints, line of sight, reach, the blocking test, the terrain) is one
-//! read. The membership tests the original made with `std::find` over vectors are set lookups here (the same
+//! [`Host::tiles`]. Proximity checks borrow geometry until the next callback.
+//! The membership tests the original made with `std::find` over vectors are set lookups here (the same
 //! answers; no set is ever iterated).
 
 #![allow(clippy::unnecessary_cast)]
@@ -62,71 +62,166 @@ const EE_SCENARIO_NO_TILE: i32 = -10000;
 const EE_SCENARIO_TYPE_COAST_24: u32 = 0x24;
 const EE_SCENARIO_TYPE_COAST_41: u32 = 0x41;
 
-fn unit_exists<H: Host>(h: &mut H, id: i32) -> bool {
-    h.object_unit(id).is_some()
+#[derive(Clone, Copy)]
+enum Target {
+    Unit { id: i32, from_unit: bool },
+    Tile((i32, i32)),
 }
 
-/// `EESMObject::IsNearUnit(unit, mode, from_unit)` of object `object` (not NULL): whether one of its units, after an
-/// `Evaluate(0)`, is within line of sight (mode 0; the unit's own sight when `from_unit`, else the object unit's),
-/// within reach (1) or adjacent (2) of unit `unit` (not NULL); false for a unit off the map.
+#[derive(Debug, PartialEq)]
+pub enum ReachTarget<T = u64> {
+    Unit(T),
+    Tile((i32, i32)),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum NearStep {
+    Done(bool),
+    Evaluate(i32),
+    Reach(u64, ReachTarget),
+}
+
+/// Only the index and original count survive a reach callback. The next
+/// element and its player bucket must come from the newly published list.
+pub struct NearScan {
+    object: i32,
+    target: Target,
+    mode: i32,
+    evaluate_from: Option<i32>,
+    next: usize,
+    count: Option<usize>,
+}
+
+pub(super) trait Proximity {
+    fn members(&self, object: i32) -> &[u32];
+    fn exists(&self, id: i32) -> bool;
+    fn unit_tile(&self, id: i32) -> (i32, i32);
+    fn line_of_sight(&self, id: i32) -> f32;
+    fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32);
+    fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32;
+    fn complex(&self, id: i32) -> u64;
+    fn handle(&self, id: i32) -> u64;
+}
+
+#[cfg(not(test))]
+impl Proximity for super::world_views::ScenarioRecords<'_> {
+    fn members(&self, object: i32) -> &[u32] {
+        use crate::world::unit_arrays::VecMember;
+        self.current_lists().object(object as usize).expect("live object").mUnits.as_slice()
+    }
+    fn exists(&self, id: i32) -> bool {
+        self.saved(id as u32).object_unit().is_some()
+    }
+    fn unit_tile(&self, id: i32) -> (i32, i32) {
+        self.saved(id as u32).unit_tile()
+    }
+    fn line_of_sight(&self, id: i32) -> f32 {
+        self.saved(id as u32).line_of_sight()
+    }
+    fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32) {
+        self.saved(id as u32).nearest_tile(other as u32)
+    }
+    fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32 {
+        self.saved(id as u32).footprint_distance(tile)
+    }
+    fn complex(&self, id: i32) -> u64 {
+        self.complex_handle(id as u32)
+    }
+    fn handle(&self, id: i32) -> u64 {
+        self.saved(id as u32).handle
+    }
+}
+
+impl NearScan {
+    fn new(object: i32, target: Target, mode: i32) -> Self {
+        let evaluate_from = match target {
+            Target::Unit { id, .. } => Some(id),
+            Target::Tile(_) => None,
+        };
+        Self { object, target, mode, evaluate_from, next: 0, count: None }
+    }
+
+    pub(super) fn step(&mut self, records: &impl Proximity) -> NearStep {
+        if let Some(id) = self.evaluate_from.take() {
+            if records.unit_tile(id).0 == EE_SCENARIO_NO_TILE {
+                return NearStep::Done(false);
+            }
+            return NearStep::Evaluate(self.object);
+        }
+        let members = records.members(self.object);
+        let count = *self.count.get_or_insert(members.len());
+        while self.next < count {
+            let other = members[self.next] as i32;
+            self.next += 1;
+            if !records.exists(other) {
+                continue;
+            }
+            let (source, target, distance) = match self.target {
+                Target::Unit { id, from_unit } => {
+                    if other == id || records.unit_tile(other).0 == EE_SCENARIO_NO_TILE {
+                        continue;
+                    }
+                    let (ox, oy) = records.nearest_tile(id, other);
+                    let (x, y) = records.nearest_tile(other, id);
+                    let (dx, dy) = (ox.wrapping_sub(x), oy.wrapping_sub(y));
+                    let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32;
+                    let (a, b) = if from_unit { (id, other) } else { (other, id) };
+                    (a, ReachTarget::Unit(b), distance)
+                }
+                Target::Tile(tile) => (other, ReachTarget::Tile(tile), records.footprint_distance(other, tile)),
+            };
+            match self.mode {
+                0 => {
+                    let range = records.line_of_sight(source);
+                    if distance <= range * range {
+                        return NearStep::Done(true);
+                    }
+                }
+                1 => {
+                    let unit = records.complex(source);
+                    if unit != 0 {
+                        let target = match target {
+                            ReachTarget::Unit(id) => ReachTarget::Unit(records.handle(id)),
+                            ReachTarget::Tile(tile) => ReachTarget::Tile(tile),
+                        };
+                        return NearStep::Reach(unit, target);
+                    }
+                }
+                2 if distance <= 2.0 => return NearStep::Done(true),
+                _ => {}
+            }
+        }
+        NearStep::Done(false)
+    }
+
+    fn run(mut self, h: &mut impl Host) -> bool {
+        loop {
+            match h.proximity(&mut self) {
+                NearStep::Done(result) => return result,
+                NearStep::Evaluate(object) => {
+                    h.read(ScenarioRead::EvaluateObject(object, 0));
+                }
+                NearStep::Reach(unit, target) => {
+                    if h.reaches(unit, target) {
+                        return true;
+                    }
+                    if self.count == Some(self.next) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Evaluate the object after checking that the reference unit is on the map.
 pub fn near_unit<H: Host>(h: &mut H, object: i32, unit: i32, mode: i32, from_unit: bool) -> bool {
-    let mut result = false;
-    if h.unit_tile(unit).0 == EE_SCENARIO_NO_TILE {
-        return result;
-    }
-    h.read(ScenarioRead::EvaluateObject(object, 0));
-    let count = h.read(ScenarioRead::ObjectUnitCount(object)) as i32;
-    let mut i = 0;
-    while i < count && !result {
-        let other = h.read(ScenarioRead::ObjectUnitAt(object, i)) as i32;
-        i += 1;
-        if !unit_exists(h, other) || other == unit || h.unit_tile(other).0 == EE_SCENARIO_NO_TILE {
-            continue;
-        }
-        let (other_x, other_y) = h.nearest_tile(unit, other);
-        let (x, y) = h.nearest_tile(other, unit);
-        let (dx, dy) = (other_x.wrapping_sub(x), other_y.wrapping_sub(y));
-        let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32;
-        match mode {
-            0 => {
-                let range = h.line_of_sight(if from_unit { unit } else { other });
-                result = distance <= range * range;
-            }
-            1 => {
-                let (a, b) = if from_unit { (unit, other) } else { (other, unit) };
-                result = h.read(ScenarioRead::UnitInReach(a, b)) != 0;
-            }
-            2 => result = distance <= 2.0,
-            _ => {}
-        }
-    }
-    result
+    NearScan::new(object, Target::Unit { id: unit, from_unit }, mode).run(h)
 }
 
-/// `EESMObject::IsNearTile(x, y, mode, false)` of object `object` (not NULL): whether one of its units (as listed;
-/// no `Evaluate`) has the tile within line of sight (mode 0), can reach it (1) or is adjacent to it (2).
+/// Use the object's existing list without evaluating it.
 pub fn near_tile<H: Host>(h: &mut H, object: i32, x: i32, y: i32, mode: i32) -> bool {
-    let count = h.read(ScenarioRead::ObjectUnitCount(object)) as i32;
-    let mut result = false;
-    let mut i = 0;
-    while i < count && !result {
-        let unit = h.read(ScenarioRead::ObjectUnitAt(object, i)) as i32;
-        i += 1;
-        if !unit_exists(h, unit) {
-            continue;
-        }
-        let distance = h.footprint_distance(unit, (x, y));
-        match mode {
-            0 => {
-                let range = h.line_of_sight(unit);
-                result = distance <= range * range;
-            }
-            1 => result = h.read(ScenarioRead::UnitCanReachTile(unit, x, y)) != 0,
-            2 => result = distance <= 2.0,
-            _ => {}
-        }
-    }
-    result
+    NearScan::new(object, Target::Tile((x, y)), mode).run(h)
 }
 
 /// The map's tiles as the original walks them: `width` diagonal rows of `height` tiles from (row, row + height),
@@ -339,7 +434,7 @@ mod tests {
 
     struct World {
         units: BTreeMap<i32, Unit>,
-        object: Vec<i32>,
+        object: Vec<u32>,
         selected_by: i64,
         area: Vec<(i32, i32)>,
         draws: Vec<i64>,
@@ -365,6 +460,35 @@ mod tests {
         }
     }
 
+    impl Proximity for World {
+        fn members(&self, _: i32) -> &[u32] {
+            &self.object
+        }
+        fn exists(&self, id: i32) -> bool {
+            self.units.contains_key(&id)
+        }
+        fn complex(&self, id: i32) -> u64 {
+            id as u64
+        }
+        fn handle(&self, id: i32) -> u64 {
+            id as u64
+        }
+        fn unit_tile(&self, id: i32) -> (i32, i32) {
+            self.units.get(&id).map_or((0, 0), |u| u.1)
+        }
+        fn line_of_sight(&self, id: i32) -> f32 {
+            self.units.get(&id).map_or(0.0, |u| u.2)
+        }
+        fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
+            self.unit_tile(id)
+        }
+        fn footprint_distance(&self, id: i32, (x, y): (i32, i32)) -> f32 {
+            let (tx, ty) = self.unit_tile(id);
+            let (dx, dy) = ((tx - x) as f32, (ty - y) as f32);
+            dx * dx + dy * dy
+        }
+    }
+
     impl Host for World {
         fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
             self.units.get(&id).map(|u| ObjectUnit { alive: u.0, ..Default::default() })
@@ -372,17 +496,21 @@ mod tests {
         fn map_size(&mut self) -> (i32, i32) {
             (4, 3)
         }
-        fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-            self.units.get(&id).map_or((0, 0), |u| u.1)
+        fn proximity(&mut self, scan: &mut NearScan) -> NearStep {
+            scan.step(self)
         }
-        fn line_of_sight(&mut self, id: i32) -> f32 {
-            self.units.get(&id).map_or(0.0, |u| u.2)
+        fn reaches(&mut self, unit: u64, target: ReachTarget) -> bool {
+            let u = self.units[&(unit as i32)];
+            u.5 && match target {
+                ReachTarget::Unit(_) => true,
+                ReachTarget::Tile((x, _)) => x == u.1 .0,
+            }
         }
         fn placement_sources(&mut self, _object: i32, mode: u32) -> Vec<PlacementSource> {
             self.object
                 .iter()
                 .map(|id| {
-                    let Some(&(true, (x, y), sight, range, size, _)) = self.units.get(id) else {
+                    let Some(&(true, (x, y), sight, range, size, _)) = self.units.get(&(*id as i32)) else {
                         return PlacementSource::Reuse;
                     };
                     match mode {
@@ -394,16 +522,7 @@ mod tests {
                 })
                 .collect()
         }
-        fn nearest_tile(&mut self, id: i32, _: i32) -> (i32, i32) {
-            self.unit_tile(id)
-        }
-        fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-            let (tx, ty) = self.unit_tile(id);
-            let (dx, dy) = ((tx - x) as f32, (ty - y) as f32);
-            dx * dx + dy * dy
-        }
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            let u = |a: i32| self.units.get(&a).copied().unwrap_or((false, (0, 0), 0.0, 0.0, 1, false));
             match op {
                 ScenarioRead::ObjectExists(a) => (a == 1) as i64,
                 ScenarioRead::EvaluateObject(a, _b) => {
@@ -413,8 +532,6 @@ mod tests {
                 ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
                 ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
-                ScenarioRead::UnitInReach(a, _b) => u(a).5 as i64,
-                ScenarioRead::UnitCanReachTile(a, b, _c) => (u(a).5 && b == u(a).1 .0) as i64,
                 ScenarioRead::AreaContainsTile(_a, b, c) => {
                     self.log.push(format!("contains {b} {c}"));
                     self.area.contains(&(b, c)) as i64
@@ -488,6 +605,17 @@ mod tests {
         let mut v = vec![];
         map_walk(1, 1, true, |t| v.push(t));
         assert_eq!(v, [(0, 1), (1, 1)]);
+    }
+
+    #[test]
+    fn reach_resumes_on_the_current_list_with_the_initial_count() {
+        let mut w = world();
+        w.object = vec![6, 6];
+        let mut scan = NearScan::new(1, Target::Tile((2, 6)), 1);
+        assert_eq!(scan.step(&w), NearStep::Reach(6, ReachTarget::Tile((2, 6))));
+        w.object = vec![6, 5, 7];
+        assert_eq!(scan.step(&w), NearStep::Reach(5, ReachTarget::Tile((2, 6))));
+        assert_eq!(scan.step(&w), NearStep::Done(false));
     }
 
     #[test]

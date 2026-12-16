@@ -20,17 +20,16 @@ const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 
-/// Retain the session while clearing each occupant. Placement callbacks can
+/// Placement callbacks can
 /// replace the building, so the ring must keep the original dimensions.
-pub struct Footprint {
-    pub x: i32,
-    pub y: i32,
-    pub size: i32,
-    pub recording: std::sync::Arc<crate::app::capture::Recording>,
+struct Footprint {
+    x: i32,
+    y: i32,
+    size: i32,
 }
 
 #[derive(Clone, Copy)]
-pub enum FootprintTarget {
+enum FootprintTarget {
     Waypoint([f32; 3]),
     Ring { tile: [i32; 2], valid: bool },
 }
@@ -47,26 +46,17 @@ impl FootprintTarget {
     }
 }
 
-pub trait FootprintHost {
+trait FootprintRecords {
     fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]>;
     /// No result for an occupied or impassable tile. A valid mesh supplies the height.
     fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
-    fn drop_path(&mut self, unit: u64);
-    fn start_idle(&mut self, unit: u64);
-    fn action_changed(&mut self, unit: u64);
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: u64) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
     fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
-    fn move_unit_to(&mut self, unit: u64, target: FootprintTarget);
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
-    fn units_in_rectangle(
-        &mut self,
-        recording: &crate::app::capture::Recording,
-        bounds: [f32; 4],
-        units: &mut Vec<u64>,
-    );
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
@@ -74,13 +64,6 @@ pub trait FootprintHost {
 pub trait ListHost {
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`: length and entry
-    fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
-        self.list_op(p, list, ListOp::Len) as usize
-    }
-    fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
-        self.list_op(p, list, ListOp::At(i))
-    }
     fn pg_dereference(&mut self, g: u64);
 }
 pub trait MediaCheck {
@@ -223,10 +206,7 @@ pub fn remove_ally<H: ListHost + ?Sized>(h: &mut H, p: u64, other: u64) {
 
 /// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
 pub fn remove_patrol_group<H: ListHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    let n = h.list_len(p, PlayerList::Patrols);
-    if let Some(i) = (0..n).find(|&i| h.list_at(p, PlayerList::Patrols, i) == group) {
-        h.list_op(p, PlayerList::Patrols, ListOp::EraseAt(i));
-    }
+    h.list_op(p, PlayerList::Patrols, ListOp::EraseFirst(group));
     h.pg_dereference(group);
 }
 
@@ -463,7 +443,8 @@ pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
 
 /// Silent results are stored immediately. Keep an owned name across
 /// chat delivery and resolve the player's allocation again for the write.
-struct GameResult {
+pub struct GameResult {
+    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
     player: u64,
     state: u32,
     announcement: Vec<u8>,
@@ -495,7 +476,7 @@ impl GameResult {
                 [&civ[..], b" - (", &name[..], b")"].concat()
             }
         };
-        Some(Self { player, state, announcement })
+        Some(Self { shared: world.shared.clone(), player, state, announcement })
     }
 
     fn store(self, world: &mut crate::World) {
@@ -503,18 +484,31 @@ impl GameResult {
     }
 }
 
-/// Post the result before committing it. String lookup and the chat queue
-/// run outside both the read of the old result and the following write.
-#[cfg(not(test))]
-pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
-    let Some((change, shared)) =
-        game.0.update(|world| GameResult::prepare(world, player, state).map(|change| (change, world.shared.clone())))
-    else {
-        return;
-    };
-    {
-        let name = &change.announcement;
-        let id = if change.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
+/// Resolve the allocation once before posting, then recheck that allocation
+/// in a fresh borrow for the commit. Silent changes need only the first edit.
+pub enum ResultChange {
+    Request { player: u64, state: i32 },
+    Announced(GameResult),
+}
+impl ResultChange {
+    pub fn advance(self, world: &mut crate::World) -> Option<GameResult> {
+        match self {
+            Self::Request { player, state } => GameResult::prepare(world, player, state),
+            Self::Announced(change) => {
+                change.store(world);
+                None
+            }
+        }
+    }
+}
+
+impl GameResult {
+    /// String lookup and posting both run without a World borrow.
+    #[cfg(not(test))]
+    pub fn post(self) -> ResultChange {
+        let name = &self.announcement;
+        let shared = &self.shared;
+        let id = if self.state == 1 { IDS_PLAYER_IS_VICTORIOUS } else { IDS_PLAYER_HAS_BEEN_DEFEATED };
         let resource = |id: i64| {
             let mut text = ee_base::util::strings::resource_string_for_get(id as u16).unwrap_or_default();
             text.pop();
@@ -524,8 +518,8 @@ pub fn set_game_result(game: &mut game::Game<'_>, player: u64, state: i32) {
         let line = format_s(&reason, name);
         let message = crate::world::ui_posts::ChatMessage::announcement(&shared.data(), [1.0; 3], &title, &line);
         shared.ui.post_chat(message);
+        ResultChange::Announced(self)
     }
-    game.0.update(|world| change.store(world));
 }
 
 /// `sprintf(out, format, text)` for a format of `%s` and `%%` conversions (each `%s` takes `text`).
@@ -556,37 +550,55 @@ pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
 const TYPE_ROBOTIC_FARM: i32 = 0x33a;
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
-/// `ClearFootprint(building)`: each movable unit standing in the building's tiles (not the building) goes to the first
-/// waypoint of its path outside them, else to every free tile of the ring around the building it can stand on, the
-/// nearest to the building's top right first (the last one taken wins), its path dropped and idle there.
-pub fn clear_footprint<H: FootprintHost + ?Sized>(h: &mut H, building: u64) {
-    let Some(footprint) = h.footprint(building) else { return };
-    let Footprint { x, y, size, .. } = footprint;
-    let right = (size - 1).wrapping_add(x);
-    // the GERectangle: bottom, left, right, top
-    let (bottom, top, left, right_f) = ((size - 1).wrapping_add(y) as f32, y as f32, x as f32, right as f32);
-    let mut units = Vec::new();
-    let mut tiles = Vec::new();
-    h.units_in_rectangle(&footprint.recording, [left, top, right_f, bottom], &mut units);
-    for u in units {
-        let Some(unit) = h.movable_complex(u, building) else { continue };
-        if let Some(point) = h.advance_outside(unit, [left, top, right_f, bottom]) {
-            h.move_unit_to(unit, FootprintTarget::Waypoint(point));
-            continue;
-        }
-        h.block_ring(&footprint, &mut tiles);
-        // std::sort by EETileDistanceLess(right, y) (MSVC's: the ties' order is its)
-        let d = |t: &[i32; 2]| {
-            let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
-            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-        };
-        crate::units::msvc_sort::sort_by(&mut tiles, |a, b| d(a) < d(b));
-        for &[tx, ty] in &tiles {
-            let Some(valid) = h.free_tile(unit, (tx, ty)) else { continue };
-            h.move_unit_to(unit, FootprintTarget::Ring { tile: [tx, ty], valid });
-            h.drop_path(unit);
-            h.start_idle(unit);
-            h.action_changed(unit);
+/// Keep the initial dimensions, occupant order and sorted ring across moves.
+/// Occupancy and path state are live again after each movement callback.
+struct Clearance {
+    building: u64,
+    footprint: Footprint,
+    bounds: [f32; 4],
+    units: std::vec::IntoIter<u64>,
+    tiles: Vec<[i32; 2]>,
+    ring: Option<(u64, usize)>,
+}
+
+impl Clearance {
+    fn begin(records: &mut impl FootprintRecords, building: u64) -> Option<Self> {
+        let footprint = records.footprint(building)?;
+        let Footprint { x, y, size } = footprint;
+        let right = (size - 1).wrapping_add(x);
+        let bottom = (size - 1).wrapping_add(y);
+        let bounds = [x as f32, y as f32, right as f32, bottom as f32];
+        let mut units = Vec::new();
+        records.units_in_rectangle(bounds, &mut units);
+        Some(Self { building, footprint, bounds, units: units.into_iter(), tiles: Vec::new(), ring: None })
+    }
+
+    /// Visit every free tile in order, even after the first successful move.
+    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(u64, FootprintTarget)> {
+        loop {
+            if let Some((unit, start)) = self.ring.take() {
+                for (index, &[x, y]) in self.tiles.iter().enumerate().skip(start) {
+                    if let Some(valid) = records.free_tile(unit, (x, y)) {
+                        self.ring = Some((unit, index + 1));
+                        return Some((unit, FootprintTarget::Ring { tile: [x, y], valid }));
+                    }
+                }
+            }
+            let occupant = self.units.next()?;
+            let Some(unit) = records.movable_complex(occupant, self.building) else { continue };
+            if let Some(point) = records.advance_outside(unit, self.bounds) {
+                return Some((unit, FootprintTarget::Waypoint(point)));
+            }
+            // The capture includes the previous ring before it is replaced.
+            records.block_ring(&self.footprint, &mut self.tiles);
+            let Footprint { x, y, size } = self.footprint;
+            let right = (size - 1).wrapping_add(x);
+            let d = |t: &[i32; 2]| {
+                let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
+                dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+            };
+            crate::units::msvc_sort::sort_by(&mut self.tiles, |a, b| d(a) < d(b));
+            self.ring = Some((unit, 0));
         }
     }
 }
@@ -617,6 +629,7 @@ trait ReloadHost {
     fn unload_player_class(&mut self, player: u64, class: i32);
 }
 
+#[derive(Clone, Copy)]
 enum ReloadStep {
     Capture,
     Reset,
@@ -625,7 +638,8 @@ enum ReloadStep {
     Restore,
 }
 
-enum ReloadWork {
+/// Work that can call back into the editor. Run it after releasing the arena.
+pub enum ReloadWork {
     Save(crate::ids::TechTreeId),
     Copy(crate::ids::TechTreeId),
     Refresh,
@@ -637,11 +651,31 @@ enum ReloadWork {
 /// callbacks. The player's installed tree can change at every boundary.
 pub struct TechTreeReload {
     player: u64,
+    skip_research: bool,
+    file: MemoryFile,
+    step: ReloadStep,
     epoch_range: (i32, i32),
     media: Vec<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReloadProgress {
+    Continue,
+    RefreshPurchased,
+    Finished,
+}
 impl TechTreeReload {
+    pub fn new(player: u64, skip_research: bool) -> Self {
+        Self {
+            player,
+            skip_research,
+            epoch_range: (0, 0),
+            media: Vec::new(),
+            file: MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1)),
+            step: ReloadStep::Capture,
+        }
+    }
+
     fn capture(&mut self, world: &crate::World) {
         // Media belongs to this allocation, even if a different player
         // currently occupies its slot and supplies the serialized tree.
@@ -657,7 +691,8 @@ impl TechTreeReload {
             .collect();
     }
 
-    fn advance(&mut self, world: &mut crate::World, mut step: ReloadStep) -> ReloadWork {
+    pub fn advance(&mut self, world: &mut crate::World) -> ReloadWork {
+        let mut step = self.step;
         use crate::tech::nodes::active_tree;
         loop {
             step = match step {
@@ -680,6 +715,7 @@ impl TechTreeReload {
                     return ReloadWork::Refresh;
                 }
                 ReloadStep::Load => {
+                    self.file.state_mut().set_position(0, 0);
                     if let Some(tree) = active_tree(world, self.player) {
                         return ReloadWork::Load(tree);
                     }
@@ -697,59 +733,46 @@ impl TechTreeReload {
     }
 
     #[cfg(not(test))]
-    pub fn run(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        Self::run_with(owner, &mut game::Reload(owner), player, skip_research, refresh)
+    pub fn apply(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, work: ReloadWork) -> ReloadProgress {
+        self.apply_with(&mut game::Reload(owner), work)
     }
 
-    fn run_with(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        host: &mut impl ReloadHost,
-        player: u64,
-        skip_research: bool,
-        refresh: impl FnOnce(u64),
-    ) {
-        let mut reload = Self { player, epoch_range: (0, 0), media: Vec::new() };
-        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
-        let mut step = ReloadStep::Capture;
-        let mut refresh = Some(refresh);
-        loop {
-            step = match owner.update(|world| reload.advance(world, step)) {
-                ReloadWork::Save(tree) => {
-                    host.save_tree(tree, &mut file);
-                    ReloadStep::Reset
+    fn apply_with(&mut self, host: &mut impl ReloadHost, work: ReloadWork) -> ReloadProgress {
+        self.step = match work {
+            ReloadWork::Save(tree) => {
+                host.save_tree(tree, &mut self.file);
+                ReloadStep::Reset
+            }
+            ReloadWork::Copy(tree) => {
+                host.copy_database(tree);
+                ReloadStep::Bind
+            }
+            ReloadWork::Refresh => {
+                host.refresh_upgrades(self.player);
+                self.step = ReloadStep::Load;
+                return ReloadProgress::RefreshPurchased;
+            }
+            ReloadWork::Load(tree) => {
+                if host.load_tree(tree, &mut self.file) != 0 {
+                    return self.finish(host);
                 }
-                ReloadWork::Copy(tree) => {
-                    host.copy_database(tree);
-                    ReloadStep::Bind
+                ReloadStep::Restore
+            }
+            ReloadWork::Apply(tree) => {
+                if let Some(tree) = tree {
+                    host.apply_research(tree, !self.skip_research);
                 }
-                ReloadWork::Refresh => {
-                    host.refresh_upgrades(player);
-                    refresh.take().expect("single editor refresh")(player);
-                    file.state_mut().set_position(0, 0);
-                    ReloadStep::Load
-                }
-                ReloadWork::Load(tree) => {
-                    if host.load_tree(tree, &mut file) != 0 {
-                        break;
-                    }
-                    ReloadStep::Restore
-                }
-                ReloadWork::Apply(tree) => {
-                    if let Some(tree) = tree {
-                        host.apply_research(tree, !skip_research);
-                    }
-                    break;
-                }
-            };
+                return self.finish(host);
+            }
+        };
+        ReloadProgress::Continue
+    }
+
+    fn finish(&mut self, host: &mut impl ReloadHost) -> ReloadProgress {
+        for class in self.media.drain(..) {
+            host.unload_player_class(self.player, class);
         }
-        for class in reload.media {
-            host.unload_player_class(player, class);
-        }
+        ReloadProgress::Finished
     }
 }
 
@@ -832,7 +855,17 @@ pub enum CloakChange {
     Cloaked(bool),
 }
 impl CloakChange {
-    pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
+    /// Editor actions address a source unit, possibly a building part.
+    pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
+        let units = world.units_mut();
+        let Some(complex) =
+            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.handle_of(id))
+        else {
+            return;
+        };
+        self.apply_in(units, complex);
+    }
+    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
             Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
@@ -925,17 +958,13 @@ impl PlayerMedia {
     }
 }
 
-struct CaptureMedia<'a> {
-    players: &'a [u64],
-    leaks: bool,
-}
-
-impl super::player::PlayerQuery for CaptureMedia<'_> {
-    type Output = MediaReport;
-    fn read(self, w: &crate::World, _: u64) -> MediaReport {
-        let players = self.players.iter().map(|&handle| PlayerMedia::capture(w, handle)).collect();
+impl MediaReport {
+    /// Read the roster in header order, including empty player slots, and
+    /// snapshot pooled units in the same world before the driver writes files.
+    pub fn capture(w: &crate::World, players: impl IntoIterator<Item = u64>, include_leaks: bool) -> Self {
+        let players = players.into_iter().map(|handle| PlayerMedia::capture(w, handle)).collect();
         let mut leaks = Vec::new();
-        if self.leaks {
+        if include_leaks {
             for (_, entry) in w.units().entries().filter(|(_, e)| e.pooled) {
                 let unit = &entry.unit;
                 let class_name = unit
@@ -956,13 +985,6 @@ impl super::player::PlayerQuery for CaptureMedia<'_> {
             leaks.reverse();
         }
         MediaReport { players, leaks }
-    }
-}
-
-impl MediaReport {
-    pub fn capture(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64], leaks: bool) -> Self {
-        use super::player::PlayerQuery;
-        owner.inspect(|w| CaptureMedia { players, leaks }.read(w, 0))
     }
 }
 
@@ -1106,109 +1128,111 @@ pub mod game {
         }
     }
 
-    pub(in crate::units) struct ClearFootprint<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
-    impl FootprintHost for ClearFootprint<'_> {
+    impl FootprintRecords for crate::World {
         fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
-                crate::units::waypoints::advance_outside(rec::unit_mut_in(step.world, unit)?, bounds)
-            })
+            crate::units::waypoints::advance_outside(rec::unit_mut_in(self, unit)?, bounds)
         }
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // The original occupancy check used the published map. The movement
-            // check additionally requires that map to be the active one.
-            self.0.inspect(|w| {
-                super::super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
-                    let map = crate::world::WorldView::from_world(world)?.map()?;
-                    let tile = map.tile(x.into(), y.into())?;
-                    if !tile.as_tile().is_units_empty() {
-                        return None;
-                    }
-                    let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
-                    let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                    let tile = if active { tile.handle() } else { 0 };
-                    crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(world), [x, y], unit, tile)
-                        .then_some(valid)
-                })
-            })?
-        }
-        fn drop_path(&mut self, unit: u64) {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |mut step| step.drop_path());
-        }
-        fn start_idle(&mut self, unit: u64) {
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::for_owner(self.0), unit, 5000);
-        }
-        fn action_changed(&mut self, unit: u64) {
-            crate::units::uck_kinds::game::action_changed_in(
-                self.0,
-                crate::units::cu_fwd_view::class_for(self.0, unit),
-                unit,
-            );
+            // Occupancy uses the published map. Movement additionally requires it to be active.
+            let map = crate::world::WorldView::from_world(self)?.map()?;
+            let tile = map.tile(x.into(), y.into())?;
+            if !tile.as_tile().is_units_empty() {
+                return None;
+            }
+            let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+            let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
+            let tile = if active { tile.handle() } else { 0 };
+            crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
+                .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
-            rec::with_unit_and_class_in(self.0, building, |world, unit, class| {
-                let class = class?;
-                let kind = class.fields.mUnitType;
-                if kind == TYPE_ROBOTIC_FARM as u32
-                    || crate::app::unit_sets::contains_in(world, SET_NO_FOOTPRINT as usize, kind)
-                {
-                    return None;
-                }
-                Some(Footprint {
-                    x: unit.rts.mTileX,
-                    y: unit.rts.mTileY,
-                    size: class.fields.mTileSize,
-                    recording: world.shared.recording.clone(),
-                })
-            })?
+            let (unit, class) = rec::unit_and_class_in(self, building)?;
+            let class = class?;
+            let kind = class.fields.mUnitType;
+            if kind == TYPE_ROBOTIC_FARM as u32
+                || crate::app::unit_sets::contains_in(self, SET_NO_FOOTPRINT as usize, kind)
+            {
+                return None;
+            }
+            Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
         fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
-            rec::with_unit_and_class_in(self.0, rec::UnitKey::ComplexOf(u), |_, unit, class| {
-                let handle = unit.as_handle();
-                if handle == building {
-                    return None;
-                }
-                let fields = &class.expect("a unit has a class").fields;
-                crate::units::uu_reads::is_unit_movable(
-                    unit.unit.mHitPoints.into(),
-                    fields.mCategory.into(),
-                    fields.mMaxVelocity,
-                )
-                .then_some(handle)
-            })?
-        }
-        fn move_unit_to(&mut self, unit: u64, target: FootprintTarget) {
-            // The stand check can move the unit. Re-read both its orientation
-            // and the published terrain before entering the movement callback.
-            let Some((mut matrix, point)) = rec::with_world_unit_in(self.0, unit, |world, _, u| {
-                let matrix = u.physical_model.location.m;
-                let point = target.point(matrix[2][3], |x, y| {
-                    rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
-                });
-                (matrix, point)
-            }) else {
-                return;
-            };
-            for (row, value) in matrix.iter_mut().zip(point) {
-                row[3] = value;
+            let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
+            let handle = unit.as_handle();
+            if handle == building {
+                return None;
             }
-            crate::units::u12a_small::set_transformation(
-                &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                &matrix,
-                true,
+            let fields = &unit.unit.mUnitClass.and_then(|cid| self.class(cid)).expect("a unit has a class").fields;
+            crate::units::uu_reads::is_unit_movable(
+                unit.unit.mHitPoints.into(),
+                fields.mCategory.into(),
+                fields.mMaxVelocity,
+            )
+            .then_some(handle)
+        }
+        fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+            crate::units::uu_ffi::units_in_rectangle_in(
+                &mut crate::units::uu_cases::View(self),
+                &self.shared.recording,
+                bounds,
+                units,
             );
         }
-        fn units_in_rectangle(
-            &mut self,
-            recording: &crate::app::capture::Recording,
-            b: [f32; 4],
-            units: &mut Vec<u64>,
-        ) {
-            crate::units::uu_ffi::units_in_rectangle(self.0, recording, b, units);
-        }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
-            let Footprint { x, y, size, .. } = *footprint;
-            crate::units::uu_ffi::block_ring(self.0, 0, x, y, size, size, tiles, false, true);
+            let Footprint { x, y, size } = *footprint;
+            crate::units::uu_ffi::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
+        }
+    }
+
+    #[derive(Default)]
+    pub(in crate::units) struct BuildingClearance(Option<Clearance>);
+
+    pub(in crate::units) struct Displacement {
+        unit: u64,
+        matrix: Option<[[f32; 4]; 4]>,
+        idle: bool,
+    }
+
+    impl BuildingClearance {
+        pub(in crate::units) fn advance(
+            &mut self,
+            step: &mut crate::units::step::UnitStep<'_>,
+        ) -> Option<Displacement> {
+            if self.0.is_none() {
+                self.0 = Clearance::begin(step.world, step.handle);
+            }
+            let (unit, target) = self.0.as_mut()?.next(step.world)?;
+            let matrix = rec::unit_in(step.world, unit).map(|u| {
+                let mut matrix = u.physical_model.location.m;
+                let point = target.point(matrix[2][3], |x, y| {
+                    rec::MapSource::Published.select(step.world).expect("terrain map").terrain.mesh_z(x, y)
+                });
+                for (row, value) in matrix.iter_mut().zip(point) {
+                    row[3] = value;
+                }
+                matrix
+            });
+            Some(Displacement { unit, matrix, idle: matches!(target, FootprintTarget::Ring { .. }) })
+        }
+    }
+
+    impl Displacement {
+        pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+            use crate::units::step::UnitStep;
+            let Self { unit, matrix, idle } = self;
+            let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
+            if let Some(matrix) = matrix {
+                crate::units::u12a_small::set_transformation(game, unit, &matrix, true);
+            }
+            if idle {
+                UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+                crate::units::cu_body::start_action(game, unit, 5000);
+                crate::units::uck_kinds::game::action_changed_in(
+                    owner,
+                    crate::units::cu_fwd_view::class_for(owner, unit),
+                    unit,
+                );
+            }
         }
     }
 
@@ -1273,23 +1297,6 @@ pub mod game {
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);
-        }
-    }
-
-    /// `EEAddDeadUnitStatistic(unit)` (an `EEComplexUnit*` as its `RTSUnit` address; see [`dead_unit_statistic`]).
-    pub fn ee_units_dead_unit_statistic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-        crate::world::RecordRead::scope_for(owner, |t| {
-            let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0 };
-            let Some(c) = u.class() else { return 0 };
-            let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
-            dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
-        })
-    }
-
-    pub use super::CloakChange;
-    impl CloakChange {
-        pub fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-            owner.update(|world| self.apply_in(world.units_mut(), unit));
         }
     }
 }

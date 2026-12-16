@@ -114,7 +114,7 @@ fn a_unit_holds_the_lone_patrol_allocated_for_its_staged_owner() {
     owner.rts.mPlayerID = 7;
     let player = world.register_unplaced_player(owner);
     let at = [3, 4];
-    let (group, action) = RouteCursor::Lone { owner: player, at }.advance(&mut world, &mut RouteEdit::Single);
+    let (group, action) = (RouteCursor::Lone { owner: player, at }, &mut RouteEdit::Single).prepare_in(&mut world);
     assert_eq!(action, Some(RouteAction::Create { at, after: 0, player: 7 }));
     let (unit, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     Change::PatrolGroup(group).apply(&mut world, handle);
@@ -404,8 +404,8 @@ fn adding_on_the_first_tile_only_closes_the_loop() {
     world.install_map(Box::new(map));
     world.patrol_groups_mut().get_raw_mut(group).unwrap().points.push(a);
     assert_eq!(
-        RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: 1 })
-            .advance(&mut world, &mut RouteEdit::Single),
+        (RouteCursor::Existing(group, Resume::Append { at: [0, 0], player: 1 }), &mut RouteEdit::Single)
+            .prepare_in(&mut world),
         (group, None)
     );
     let route = world.patrol_groups().get_raw(group).unwrap();
@@ -478,17 +478,19 @@ fn relinking_waits_for_release_and_inserts_against_the_changed_route() {
         edit.advance(&mut world, group, Resume::Append { at: [1, 0], player: 1 }),
         Some(RouteAction::Create { at: [1, 0], after: a, player: 1 })
     );
-    super::super::cu_records::Change::PatrolGroup(old).apply(&mut world, b);
-    assert_eq!(
-        edit.advance(&mut world, group, Resume::Created { after: a, unit: b }),
-        Some(RouteAction::Relink { after: a, unit: b })
-    );
+    world.units_mut().get_by_handle_mut(b).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
+    set_group_points(&mut world, old, &[c]);
+    let Some(RouteAction::Detach { after, unit, retire, points }) =
+        edit.advance(&mut world, group, Resume::Created { after: a, unit: b })
+    else {
+        panic!("expected old route to detach")
+    };
+    assert_eq!((after, unit, points), (a, b, vec![c]));
     assert_eq!(world.patrol_groups().get_raw(group).unwrap().points(), [a]);
     assert_eq!(world.patrol_groups().get_raw(group).unwrap().refs, 1);
-    assert!(ReleaseRoute(PatrolGroupId::from_raw(old).unwrap()).apply_in(&mut world).is_none());
-    super::super::cu_records::Change::PatrolGroup(group).apply(&mut world, b);
     set_group_points(&mut world, group, &[a, c]);
-    assert_eq!(edit.advance(&mut world, group, Resume::Relinked { after: a, unit: b }), None);
+    assert_eq!(edit.advance(&mut world, group, Resume::Detached { after, unit, retire }), None);
+    assert!(world.patrol_groups().get_raw(old).is_none());
     let route = world.patrol_groups().get_raw(group).unwrap();
     assert_eq!(route.points(), [a, b, c]);
     assert_eq!(route.refs, 2);
@@ -541,7 +543,7 @@ fn removing_the_final_patrol_point_releases_its_link_and_the_list_reference() {
     let route = world.patrol_groups_mut().get_raw_mut(group.to_raw()).unwrap();
     route.retain();
     route.points.push(unit);
-    assert!(matches!(Release::Point(unit).advance(&mut world), std::ops::ControlFlow::Break(false)));
+    assert!(matches!(Release::Point(unit).prepare_in(&mut world), std::ops::ControlFlow::Break(false)));
     assert_eq!(world.units().get(id).unwrap().complex.mPatrolGroup, None);
     assert!(world.player_by_handle(owner).unwrap().lists.as_deref().unwrap()[PlayerList::Patrols].is_empty());
     assert_eq!(world.patrol_groups().get(group).unwrap().refs, 1);
@@ -568,4 +570,52 @@ fn invalidation_keeps_other_points_visible_during_reentrant_release() {
         assert!(w.patrol_groups().get_raw(group).is_none());
         assert!(w.units().get_by_handle(unit).unwrap().complex.mPatrolGroup.is_none());
     });
+}
+
+#[test]
+fn replacing_a_last_link_waits_for_detach_before_retaining_its_successor() {
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut world = crate::World::new();
+    let old = new_group_in(world.patrol_groups_mut());
+    let next = new_group_in(world.patrol_groups_mut());
+    let unit = point(&mut world, 3, 4);
+    world.units_mut().get_by_handle_mut(unit).unwrap().complex.mPatrolGroup = PatrolGroupId::from_raw(old);
+    set_group_points(&mut world, old, &[unit]);
+    let Continue((retire, points)) = (Release::Relink { unit, next }).prepare_in(&mut world) else {
+        panic!("expected detach")
+    };
+    assert_eq!(points, [unit]);
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(old));
+    assert_eq!(world.patrol_groups().get_raw(next).unwrap().refs, 1);
+    assert!(matches!(Release::Relink { unit, next: 0 }.prepare_in(&mut world), Break(false)));
+    assert!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup.is_none());
+    assert!(matches!(retire.prepare_in(&mut world), Break(true)));
+    assert!(world.patrol_groups().get_raw(old).is_none());
+    assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mPatrolGroup, PatrolGroupId::from_raw(next));
+    assert_eq!(world.patrol_groups().get_raw(next).unwrap().refs, 2);
+}
+
+#[test]
+fn ordered_points_resolve_the_saved_target_and_sender_before_creation() {
+    let mut w = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 1;
+    let handle = player.as_handle();
+    w.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    let group = new_group_in(w.patrol_groups_mut());
+    let a = point(&mut w, 0, 0);
+    let b = point(&mut w, 3, 7);
+    set_group_points(&mut w, group, &[a]);
+    super::super::cu_records::Change::PatrolGroup(group).apply(&mut w, a);
+    for (saved, unit) in [(13, a), (17, b)] {
+        let id = w.units().id_of_handle(unit).unwrap();
+        w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), id);
+    }
+    for command in [PatrolAppend::Target { unit: 13, target: 17 }, PatrolAppend::Tile { group, at: [3, 7] }] {
+        let cursor = RouteCursor::Ordered { player: handle, command };
+        assert_eq!(
+            (cursor, &mut RouteEdit::Single).prepare_in(&mut w),
+            (group, Some(RouteAction::Create { at: [3, 7], after: a, player: 1 }))
+        );
+    }
 }

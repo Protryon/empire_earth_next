@@ -13,8 +13,6 @@ use std::ffi::c_void;
 use crate::rts::graphics::signals;
 use std::sync::atomic::Ordering;
 
-#[cfg(not(test))]
-use super::rast::rast;
 use super::P;
 
 /// `kErrorAlreadyExists`.
@@ -54,7 +52,7 @@ pub fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     }
     super::globals::set!(gB529066, false);
     super::globals::set!(gB529068, false);
-    super::ro_views::ee_gamecpp_sn_take();
+    super::ro_views::take_render_snapshot();
     engine_pass(g, 0);
     let mode = lock_mode(g);
     if mode == 0 {
@@ -91,22 +89,22 @@ pub fn ee_gamecpp_gfx_handle_message(
     let (g, p1, p2) = (g as P, p1 as P, p2 as P);
     match message {
         0x506 => {
-            super::render_object::ee_gamecpp_ro_light_fade(false, p1 as u32);
+            super::render_object::light_fade(false, p1 as u32);
         }
         0x507 => {
-            super::render_object::ee_gamecpp_ro_light_fade(true, p1 as u32);
+            super::render_object::light_fade(true, p1 as u32);
         }
         0x508 => {
-            super::render_object::ee_gamecpp_ro_letterbox(false, p1 as u32);
+            super::render_object::letterbox(false, p1 as u32);
         }
         0x509 => {
-            super::render_object::ee_gamecpp_ro_letterbox(true, p1 as u32);
+            super::render_object::letterbox(true, p1 as u32);
         }
         0x503 => {
-            super::render_object::ee_gamecpp_ro_initialise_scene(&session.camera);
+            super::render_object::initialise_scene(&session.camera);
         }
         0x504 => {
-            super::render_object::ee_gamecpp_ro_release_scene();
+            super::render_object::release_scene();
         }
         0x50b => crate::frame::request_redraw(),
         0x505 => screenshot(owner, g, p1, session),
@@ -132,50 +130,18 @@ pub fn ee_gamecpp_gfx_handle_message(
     }
 }
 
-/// `RTSMouse::BeginFrame` (`begin`) or `EndFrame` on gMouse (an EEMouse, its RTSMouse base first).
-fn mouse_frame(begin: bool) {
-    #[cfg(not(test))]
-    {
-        let mouse = super::globals::get!(gMouse) as usize;
-        if begin {
-            crate::rts::mouse::begin_frame_direct(mouse)
-        } else {
-            crate::rts::mouse::end_frame_direct(mouse)
-        }
-    }
-    #[cfg(test)]
-    let _ = begin;
-}
-
-/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the mouse pointer hidden, the UI redrawn (two more
-/// redraws posted), the cursor reloaded and the pointer shown again if it was; the restore's result.
+/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the UI redrawn (two more redraws posted); the
+/// restore's result. (The renderer draws the pointer each frame: nothing of it to reload.)
 pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
     let g = g as P;
-    let was_drawing = crate::rts::mouse_pointer::shown();
     #[cfg(not(test))]
     let result = crate::rts::graphics::restore_surfaces_direct(g);
     #[cfg(test)]
     let result: i32 = 0;
     if result == 0 {
-        crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
-        while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::sleep(1);
-        }
-        while crate::rts::mouse_pointer::shown() {
-            ee_base::plat_core::time::sleep(1);
-        }
-        super::world_write_lock(true);
         crate::frame::request_redraw();
         post(g, 0x50b);
         post(g, 0x50b);
-        mouse_frame(true);
-        #[cfg(not(test))]
-        super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse) as *mut c_void, rast().screen_object());
-        mouse_frame(false);
-        super::world_write_lock(false);
-        if was_drawing {
-            crate::rts::mouse_pointer::post(0x404, core::ptr::null_mut());
-        }
     }
     result
 }
@@ -204,7 +170,7 @@ fn screenshot(owner: &crate::sim_world::WorldCell, g: P, id: usize, session: &ee
             break;
         }
     }
-    super::render_to::ee_gamecpp_gfx_render_to(owner, g, &mut capture, session);
+    super::render_to::render_to(owner, g, &mut capture, session);
     #[cfg(not(test))]
     {
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;

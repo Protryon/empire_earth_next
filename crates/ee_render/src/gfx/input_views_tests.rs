@@ -2,14 +2,9 @@ use super::*;
 
 // one test: the registrations are process-wide
 #[test]
-fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
-    // SAFETY: none registered
-    unsafe {
-        unregister_mouse();
-        ee_gfx_main_viewport_set(std::ptr::null_mut());
-    }
+fn the_registered_mouse_is_read_and_written_in_place() {
+    unregister_mouse();
     assert_eq!(mouse_position(), None);
-    assert!(main_viewport().is_none());
     let m = Arc::new(MouseSignals::new(8, 1.0));
     let bounds = GeRectangle { bottom: 100.0, left: 0.0, right: 200.0, top: 0.0 };
     m.set_bounds(bounds, true);
@@ -41,16 +36,7 @@ fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
     let (pointer, position) = (m.pointer(), m.position());
     assert_eq!(pointer, 4);
     assert_eq!(position, mouse::clamp_position(Ge2DPoint { x: 250.0, y: -3.0 }, &bounds));
-    let mut viewport = Box::new(crate::ge::viewport::GeViewport::default());
-    viewport.view_rectangle.right = 1024.0;
-    // SAFETY: the fake lives through the test
-    unsafe { ee_gfx_main_viewport_set(&mut *viewport) };
-    assert_eq!(main_viewport().map(|v| v.view_rectangle.right), Some(1024.0));
-    // SAFETY: unregistered before the fakes go
-    unsafe {
-        unregister_mouse();
-        ee_gfx_main_viewport_set(std::ptr::null_mut());
-    }
+    unregister_mouse();
     let retired = m;
     set_mouse_pointer(9);
     set_mouse_frozen(false);

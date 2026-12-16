@@ -242,14 +242,16 @@ fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a:
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
             return Some(crate::sim_world::WorldScope::with_current(|scope| {
                 spec.with(|file| {
-                    ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    crate::gamecpp::scenario_text::transfer_text(
                         scope.owner.expect("live text session"),
                         scope.view(),
                         None,
                         file.spec_mut(),
-                        export,
-                        if export { 0 } else { a[0] as u32 },
-                        !export && a[1] != 0,
+                        if export {
+                            ee_sim::scenario::text_file::Action::Export
+                        } else {
+                            ee_sim::scenario::text_file::Action::Import { kind: a[0] as u32, validate: a[1] != 0 }
+                        },
                     )
                 })
             }) as i64);
@@ -332,9 +334,17 @@ pub(crate) fn run_worker(
                 0
             } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
                 let _world = WorldWriteIfUnlocked::acquire();
-                ee_sim::units::player_rest::TechTreeReload::run(owner, p[1] as u64, a[0] != 0, |player| {
-                    crate::civilization::refresh_purchased(owner, player)
-                });
+                use ee_sim::units::player_rest::{ReloadProgress, TechTreeReload};
+                let player = p[1] as u64;
+                let mut reload = TechTreeReload::new(player, a[0] != 0);
+                loop {
+                    let work = owner.update(std::panic::Location::caller(), |world| reload.advance(world));
+                    match reload.apply(owner, work) {
+                        ReloadProgress::Continue => {}
+                        ReloadProgress::RefreshPurchased => crate::civilization::refresh_purchased(owner, player),
+                        ReloadProgress::Finished => break,
+                    }
+                }
                 0
             } else if op == EE_SCREENS_SELTX_GHOST {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();

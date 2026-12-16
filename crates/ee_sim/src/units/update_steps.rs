@@ -60,6 +60,21 @@ impl LiveUpdate<'_> {
 }
 
 impl TickData for LiveTick<'_> {
+    type Heal = super::goal_obj::GoalCall;
+    fn prepare_heal(&mut self) -> Self::Heal {
+        let step = super::step::UnitStep::for_tick(self.world, self.queries.unit);
+        if step.capture {
+            step.world.shared.recording.unit_notes().update(36, 0, 0);
+        }
+        step.current_goal_call(super::rust_goal::GoalAction::Work)
+    }
+    fn production_pending(&mut self) -> bool {
+        self.timer_note(41);
+        self.queries
+            .resolve(self.world)
+            .unit()
+            .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+    }
     fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
         self.world.update_record(self.id, self.queries.unit)
     }
@@ -268,9 +283,16 @@ impl TickData for LiveTick<'_> {
             UpdateTrace { code: 58, value: i64::from(fraction.to_bits()) },
         );
     }
+    fn opacity_chain(&mut self, opacity: f32) {
+        if let Some(owner) = self.capture {
+            owner.unit_notes().update(52, i64::from(opacity.to_bits()), 0);
+        }
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit);
+    }
 }
 
 impl UpdateSteps for LiveUpdate<'_> {
+    type Heal = super::goal_obj::GoalCall;
     type Data<'w> = LiveTick<'w>;
     fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
         self.owner
@@ -278,10 +300,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn calamity_camouflage(&self) -> bool {
         self.calamities.is_active(0x17)
-    }
-    fn opacity_chain(&mut self, opacity: f32) {
-        self.note(52, i64::from(opacity.to_bits()), 0);
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.queries.unit);
     }
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
@@ -302,34 +320,17 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-    fn continue_production(&mut self) {
-        self.note(41, 0, 0);
-        let should_start = self.owner.inspect(|world| {
-            self.queries
-                .resolve(world)
-                .unit()
-                .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-        });
-        if should_start {
-            crate::units::cu_body::start_production(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                self.queries.unit,
-            );
-        }
+    fn start_production(&mut self) {
+        crate::units::cu_body::start_production(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            self.queries.unit,
+        );
     }
     fn done(&mut self) {
         self.note(38, 0, 0);
     }
-    fn goal_work(&mut self) {
-        let unit = self.queries.unit;
-        let call = self.owner.update(|world| {
-            let step = crate::units::step::UnitStep::for_tick(world, unit);
-            if step.capture {
-                step.world.shared.recording.unit_notes().update(36, 0, 0);
-            }
-            step.current_goal_call(crate::units::rust_goal::GoalAction::Work)
-        });
-        call.invoke_in(self.owner, (unit, 0));
+    fn goal_work(&mut self, heal: Self::Heal) {
+        heal.invoke_in(self.owner, (self.queries.unit, 0));
     }
     fn regenerate_power(&mut self) {
         self.note(31, 0, 0);

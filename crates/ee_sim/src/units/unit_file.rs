@@ -16,9 +16,11 @@ use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::units::unit_save_views::{self as views, Collection, RetainedLink};
 use crate::world::game_hooks::GameWorld;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
 use crate::world::view::UnitView;
 use ee_base::fs::FsFile;
 use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
@@ -33,15 +35,15 @@ struct Context<'a> {
 }
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
-pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
-    let (kind, snapshot) = owner.inspect(|world| {
-        let record = world.units().get_by_handle(u).expect("unit file");
-        (record.rts.mObjectKind.mValue, (!load).then(|| UnitSnapshot::capture(record)))
-    });
-    let depth = i32::from(kind);
+pub(super) fn transfer_unit(owner: &dyn GameWorld, u: u64, archive: SaveFile, snapshot: Option<&UnitSnapshot>) -> i32 {
+    let depth = match snapshot {
+        Some(saved) => saved.depth(),
+        None => rec::with_unit_in(owner, u, |record| i32::from(record.rts.mObjectKind.mValue)).expect("unit file"),
+    };
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
-    let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
+    let spare = (snapshot.is_none() && is_complex)
+        .then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
     let mut ctx = Context { owner, unit: u, file, major, minor, spare, source: archive.source };
     let input = EeUnitsUnitSaveIn {
         major,
@@ -52,7 +54,11 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: 
     let r = if let Some(snapshot) = snapshot {
         snapshot.write(&mut ctx, &input)
     } else {
-        load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input)
+        let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input);
+        if let Some(loaded) = pending {
+            loaded.queue();
+        }
+        status
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
@@ -88,28 +94,12 @@ impl RecordQuery for Maximum {
 }
 
 #[derive(Clone, Copy)]
-enum SavedFloat {
-    Scale,
-    Contact(usize),
-}
-impl RecordQuery for SavedFloat {
+struct SavedScale;
+impl RecordQuery for SavedScale {
     type Value = Option<f32>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
         let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| match self {
-            Self::Scale => u.model_scale_in(world),
-            Self::Contact(axis) => u.contact_location()[axis],
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CollisionTile;
-impl RecordQuery for CollisionTile {
-    type Value = Option<(i64, i64)>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| u.collision_tile())
+        u.is_complex().then(|| u.model_scale_in(world))
     }
 }
 
@@ -163,9 +153,6 @@ impl RecordQuery for RetainedLink {
 }
 
 impl Context<'_> {
-    fn read<R>(&self, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-        self.owner.inspect(|world| rec::unit_in(world, self.unit).map(f))
-    }
     fn collection(&mut self, collection: Collection) -> i32 {
         collection.live_in(self.owner, self.unit).map_or(0, |s| s.write(self))
     }
@@ -188,13 +175,7 @@ impl Writer for Context<'_> {
         key.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        SavedFloat::Scale.live_in(self.owner, self.unit).unwrap_or_default()
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        CollisionTile.live_in(self.owner, self.unit).unwrap_or_default()
-    }
-    fn contact(&mut self, axis: usize) -> f32 {
-        SavedFloat::Contact(axis).live_in(self.owner, self.unit).unwrap_or_default()
+        SavedScale.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -220,9 +201,12 @@ impl Writer for Context<'_> {
         dop_save::citizens(self, counts, |ctx, slot| CitizenAt(slot).live_in(ctx.owner, ctx.unit))
     }
     fn save_waypoints(&mut self) -> i32 {
-        let n = self.read(|u| u.waypoints.as_deref().map_or(0, |v| v.len())).unwrap_or_default();
+        let n = rec::with_unit_in(self.owner, self.unit, |u| u.waypoints.as_deref().map_or(0, |v| v.len()))
+            .unwrap_or_default();
         dop_save::waypoints(self, n, |ctx, i| {
-            let p = ctx.read(|u| u.waypoints.as_deref().map(|v| v[i])).flatten().unwrap_or_default();
+            let p = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.waypoints.as_deref().map(|v| v[i]))
+                .flatten()
+                .unwrap_or_default();
             let [x, y, z] = p.location;
             let pt = ee_base::math::types::Ge3DPoint { x, y, z };
             (ee_data::value_codecs::point_3d_save(&pt, &mut ctx.file.file()), p)
@@ -236,17 +220,15 @@ impl Writer for Context<'_> {
     }
     fn save_goal_queues(&mut self) -> i32 {
         let unit = self.unit;
-        let count = self.read(|u| u.goal_queues().len()).unwrap_or_default();
+        let count = rec::with_unit_in(self.owner, self.unit, |u| u.goal_queues().len()).unwrap_or_default();
         dop_save::queues(self, count, |ctx, i| {
-            let q = ctx
-                .read(|u| u.owned_goal_queue(i).cloned())
+            let q = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.owned_goal_queue(i).cloned())
                 .flatten()
                 .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
             crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
         })
     }
-    fn save_ignored_targets(&mut self) -> i32 {
-        let targets = self.read(|u| u.complex.mIgnoredTargets.clone()).unwrap_or_default();
+    fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
         dop_save::ignored(self, targets.len(), |i| targets[i])
     }
     fn save_path(&mut self) -> i32 {
@@ -261,53 +243,36 @@ impl Writer for Context<'_> {
         let (x, y) = goal.unwrap_or_default();
         ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
-    fn save_projectile_start(&mut self) -> i32 {
-        let pt = self.read(|u| u.complex.mProjectileStart).unwrap_or_default();
+    fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
     fn save_location(&mut self) -> i32 {
-        let loc = self.read(|u| u.physical_model.location).unwrap_or_default();
+        let loc = rec::with_unit_in(self.owner, self.unit, |u| u.physical_model.location).unwrap_or_default();
         ee_data::value_codecs::transform_save(&loc, &mut self.file.file())
     }
-    fn save_angular_velocity(&mut self) -> i32 {
-        let v = self.read(|u| u.complex.mAngularVelocity).unwrap_or_default();
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32 {
         ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
-    fn save_orientation(&mut self) -> i32 {
-        let v = self.read(|u| u.complex.mOrientation).unwrap_or_default();
+    fn save_orientation(&mut self, v: GeOrientation) -> i32 {
         ee_data::value_codecs::orientation_save(&v, &mut self.file.file())
     }
-    fn save_pair(&mut self) -> i32 {
-        let p = self.read(|u| u.complex.mU0DC).unwrap_or_default();
+    fn save_pair(&mut self, p: U2DPointFloat) -> i32 {
         let mut pair = [p.x, p.y];
         ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, true)
     }
-    fn save_color(&mut self) -> i32 {
-        let c = self.read(|u| u.complex.mColor).unwrap_or_default();
+    fn save_color(&mut self, c: GeColor) -> i32 {
         ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], &mut self.file.file())
     }
-    fn save_fire_effect(&mut self) -> i32 {
-        let v = self.read(|u| u.complex.mFireEffect.mValue).unwrap_or(0);
+    fn save_fire_effect(&mut self, v: u32) -> i32 {
         self.write_ulong(v)
     }
-    fn save_last_map_position(&mut self) -> i32 {
-        let pt = self.read(|u| u.complex.mLastMapPosition).unwrap_or_default();
+    fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
 }
 impl Restore for Context<'_> {
     fn edit(&mut self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
-    }
-    fn turrets(&self) -> Vec<f32> {
-        self.read(|u| {
-            let x = &u.complex;
-            x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
-        })
-        .unwrap_or_default()
-    }
-    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        crate::units::dop_contacts::register_live_state(self.owner, self.unit, state);
     }
 }
 
@@ -340,7 +305,7 @@ impl Loader for Context<'_> {
             (r, pair)
         });
         if let Some([x, y]) = pending {
-            let id = self.read(|u| u.rts.mUnitID).unwrap_or_default();
+            let id = rec::with_unit_in(self.owner, self.unit, |u| u.rts.mUnitID).unwrap_or_default();
             crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::AddPending { unit: id, tile: (x, y) });
         }
         r
@@ -392,83 +357,65 @@ impl Loader for Context<'_> {
             r
         });
         if r == 0 {
-            let mut v = self.read(|u| u.complex.mConversionEffect.mValue).unwrap_or(0);
+            let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
             r = self.read_ulong(&mut v);
             self.edit(UnitEdit::ConversionEffect(v));
         }
         if r == 0 {
-            let mut v = self.read(|u| u.complex.mHealEffect.mValue).unwrap_or(0);
+            let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
             r = self.read_ulong(&mut v);
             self.edit(UnitEdit::HealEffect(v));
         }
         r
     }
     fn turret(&mut self, index: usize) -> i32 {
-        let mut v = self.read(|u| u.complex.mTurretAngles[index]).unwrap_or(0.0);
+        let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mTurretAngles[index]).unwrap_or(0.0);
         let r = self.file.file().read_f32(&mut v);
         self.edit(UnitEdit::TurretAngle(index, v));
         r
     }
     fn projectile_start(&mut self) -> i32 {
-        let mut pt = self.read(|u| u.complex.mProjectileStart).unwrap_or_default();
+        let mut pt = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();
         let r = ee_data::value_codecs::point_3d_load(&mut pt, &mut self.file.file());
         self.edit(UnitEdit::ProjectileStart(pt));
         r
     }
     fn angular_velocity(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mAngularVelocity).unwrap_or_default();
+        let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
         let r = ee_data::value_codecs::orientation_load(&mut v, &mut self.file.file());
         self.edit(UnitEdit::AngularVelocity(v));
         r
     }
     fn orientation(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mOrientation).unwrap_or_default();
+        let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mOrientation).unwrap_or_default();
         let r = ee_data::value_codecs::orientation_load(&mut v, &mut self.file.file());
         self.edit(UnitEdit::Orientation(v));
         r
     }
     fn pair(&mut self) -> i32 {
-        let p = self.read(|u| u.complex.mU0DC).unwrap_or_default();
+        let p = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mU0DC).unwrap_or_default();
         let mut pair = [p.x, p.y];
         let r = ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, false);
         self.edit(UnitEdit::Pair(pair));
         r
     }
     fn color(&mut self) -> i32 {
-        let c = self.read(|u| u.complex.mColor).unwrap_or_default();
+        let c = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mColor).unwrap_or_default();
         let mut rgb = [c.red, c.green, c.blue];
         let r = ee_data::value_codecs::color_load(&mut rgb, &mut self.file.file());
         self.edit(UnitEdit::Color(rgb));
         r
     }
     fn fire_effect(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mFireEffect.mValue).unwrap_or(0);
+        let mut v = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
         let r = self.file.file().read_u32(&mut v);
         self.edit(UnitEdit::FireEffect(v));
         r
     }
     fn last_map_position(&mut self) -> i32 {
-        let mut pt = self.read(|u| u.complex.mLastMapPosition).unwrap_or_default();
+        let mut pt = rec::with_unit_in(self.owner, self.unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
         let r = ee_data::value_codecs::point_3d_load(&mut pt, &mut self.file.file());
         self.edit(UnitEdit::LastMapPosition(pt));
-        r
-    }
-    fn contact_x(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
-        let r = self.file.file().read_f32(&mut v);
-        self.edit(UnitEdit::ContactX(v));
-        r
-    }
-    fn contact_y(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
-        let r = self.file.file().read_f32(&mut v);
-        self.edit(UnitEdit::ContactY(v));
-        r
-    }
-    fn contact_z(&mut self) -> i32 {
-        let mut v = self.read(|u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
-        let r = self.file.file().read_f32(&mut v);
-        self.edit(UnitEdit::ContactZ(v));
         r
     }
 }

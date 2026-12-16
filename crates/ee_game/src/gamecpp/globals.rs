@@ -181,7 +181,6 @@ ee_globals! {
     ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
-    ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     ptr gPhysics = "?gPhysics@@3PEAVEEPhysics@@EA";
@@ -312,7 +311,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 42);
+        assert_eq!(NAMES.len(), 41);
         for retired in [
             "gDataPath",
             "gPhysicsSteppingUnit",
@@ -322,6 +321,7 @@ mod tests {
             "gFreeCamera",
             "gCameraFollowing",
             "gDeferComputerPlayerRestore",
+            "gMousePointer",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

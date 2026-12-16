@@ -79,7 +79,6 @@ pub struct Mock {
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
     pub human: bool,
-    pub limit: i32,
     pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
@@ -278,10 +277,6 @@ impl Mock {
         self.creation.tile_size = size;
         self
     }
-    pub fn weight(mut self, weight: i32) -> Self {
-        self.creation.weight = weight;
-        self
-    }
     pub fn cruise(mut self, altitude: f32) -> Self {
         self.creation.cruise = altitude;
         self
@@ -431,12 +426,12 @@ impl UcHost for Mock {
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
-    fn ground_type(&mut self, _: u64) -> i32 {
-        self.rest.terrain
-    }
-    fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
+    fn tile_is_free(&mut self, xy: [i32; 2]) -> bool {
+        if self.tile_at(xy) == 0 || !super::uc_rest::free_terrain(self.rest.terrain) {
+            return false;
+        }
         self.rest.edges.push(xy);
-        false
+        true
     }
 
     fn next_part(&mut self, unit: u64) -> u64 {
@@ -681,7 +676,7 @@ impl UcHost for Mock {
             transform,
             tile: self.tile_coords(unit),
             size: self.class_profile(class).tile_size,
-            human: self.human_owner(unit),
+            human: self.human,
         })
     }
 
@@ -733,8 +728,12 @@ impl UcHost for Mock {
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
     }
-    fn ground_height(&mut self, _: u64) -> f32 {
-        self.elevation
+    fn ground_height_at(&mut self, xy: [i32; 2]) -> f32 {
+        if self.tile_at(xy) == 0 {
+            0.
+        } else {
+            self.elevation
+        }
     }
     fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation
@@ -783,9 +782,6 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
-    }
-    fn human_owner(&mut self, _: u64) -> bool {
-        self.human
     }
     fn unit_type_id(&mut self, _: u64) -> u32 {
         self.creation.unit_type as u32

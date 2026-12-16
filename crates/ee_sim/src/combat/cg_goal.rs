@@ -213,7 +213,7 @@ pub(crate) mod game {
                 .is_some_and(|aim| aim.faces(true))
         }
         fn heal_in_range(&mut self) -> bool {
-            heal_in_range_for(self.owner, self.unit, self.target())
+            crate::combat::goal_heal::patient_in_range(self.owner, self.unit, self.goal)
         }
         fn repairable(&mut self) -> bool {
             crate::combat::goal_objects::read_goal(self.owner, self.goal, |goal| {

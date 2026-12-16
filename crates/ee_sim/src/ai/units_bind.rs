@@ -83,25 +83,44 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
 /// Borrowed handle to a player's live `UnitsState` inside a Lua binding.
 /// Zero-cost, `Copy`, and has no `Drop` impl so it is safe across Lua `longjmp`.
 #[derive(Clone, Copy)]
-struct StateRef {
-    key: UnitsStateId,
+struct StateRef<K = UnitsStateId> {
+    key: K,
     pub(super) owner: &'static dyn crate::world::game_hooks::GameWorld,
 }
 
-impl StateRef {
-    fn enter(l: LuaCtx<'_>, entry: BindingEntry<'_>) -> (Self, usize) {
+impl<K> StateRef<K> {
+    fn change<C: Change>(&self, change: C) -> C::Output {
+        self.owner.update(|world| change.apply_in(world))
+    }
+}
+
+impl StateRef<CpHandle> {
+    /// Resolve the Lua upvalue once. Further changes target this exact
+    /// state generation, even if a callback later replaces the player.
+    fn enter(l: LuaCtx<'_>, player: CpHandle, input: BindingInput<'_>) -> (StateRef, usize) {
         let owner = crate::ai::lua_host::binding_owner(l);
-        let (key, n) = owner.update(|world| entry.begin_in(world));
-        (Self { key, owner }, n)
+        let seat = Self { key: player, owner };
+        let (key, n) = seat.change(BindingEntry { player: seat.key, input });
+        (StateRef { key, owner }, n)
+    }
+}
+
+impl StateRef {
+    /// The Lua arguments are plain IDs. Stage them and mark the call used
+    /// in one borrow after Lua reads and before any budget check.
+    fn with_ids(l: LuaCtx<'_>, player: CpHandle) -> (Self, usize) {
+        let mut ids = [0; MAX_IDS];
+        let (n, _) = units_lua::read_ids(l, 1, &mut ids);
+        StateRef::enter(l, player, BindingInput::Ids(&ids[..n]))
     }
 
     fn of(l: LuaCtx<'_>, me: CpHandle) -> Self {
-        Self::enter(l, BindingEntry { player: me, input: BindingInput::Open }).0
+        StateRef::enter(l, me, BindingInput::Open).0
     }
 
     /// A Lua budget error can longjmp, so release World before charging.
     fn charged(l: LuaCtx<'_>, me: CpHandle, amount: i64) -> Self {
-        let state = Self::enter(l, BindingEntry { player: me, input: BindingInput::Call }).0;
+        let state = StateRef::enter(l, me, BindingInput::Call).0;
         l.charge(amount);
         state
     }
@@ -114,10 +133,6 @@ impl StateRef {
     /// No Lua API or host calls are allowed in this scope.
     fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
         self.key.read_for(self.owner, f).expect("live UnitsState")
-    }
-
-    fn change<C: Change>(&self, change: C) -> C::Output {
-        self.owner.update(|world| change.apply_in(world))
     }
 
     fn scan<R>(self, f: impl FnOnce(&crate::World, &mut UnitsState) -> R) -> R {
@@ -824,13 +839,19 @@ fn passes(
     Some(0)
 }
 
+// Bindings with a known charge or an ID list publish their state at
+// the budget check. Preserve the uncharged Open on a missing game.
 macro_rules! game {
-    ($l:expr, $input:ident, $g:ident, $s:ident) => {
-        let $s = StateRef::of($l, $input.player);
+    ($l:expr, $input:ident, $g:ident) => {
         let Some($g) = $input.game() else {
+            StateRef::of($l, $input.player);
             $l.push_nil();
             return 1;
         };
+    };
+    ($l:expr, $input:ident, $g:ident, $s:ident) => {
+        game!($l, $input, $g);
+        let $s = StateRef::of($l, $input.player);
     };
 }
 
@@ -852,8 +873,8 @@ fn lua_time(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.players()`
 fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    charge(l, s, COST_CALL + 16 * COST_RECORD / 10);
+    game!(l, input, g);
+    let s = StateRef::charged(l, input.player, COST_CALL + 16 * COST_RECORD / 10);
     l.new_table();
     let mut n: i64 = 0;
     use crate::app::teams_ffi::Allies;
@@ -1207,10 +1228,10 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
 fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let n = read_ids(l, 1, s);
+    game!(l, input, g);
+    let (s, n) = StateRef::with_ids(l, input.player);
     let fields = if l.type_of(2) == LUA_TTABLE { l.raw_len(2) as i32 } else { 0 };
-    charge(l, s, COST_CALL + n as i64 * (fields as i64 * COST_FIELD + COST_ID));
+    l.charge(COST_CALL + n as i64 * (fields as i64 * COST_FIELD + COST_ID));
     l.new_table(); // the result
     let result = l.get_top();
     for f in 1..=fields {
@@ -1308,8 +1329,8 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    charge(l, s, COST_TILE);
+    game!(l, input, g);
+    let s = StateRef::charged(l, input.player, COST_TILE);
     let map = g.world.map();
     if !is_int(l, 1) || !is_int(l, 2) || map.is_none() {
         l.push_nil();
@@ -1326,8 +1347,11 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"explored", explored);
     set_bool(l, c"visible", g.tile_seen(&tile));
     if explored {
-        set_int(l, c"continent", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, false)))));
-        set_int(l, c"sea", s.read(|w, _| Areas::in_world(w).map_or(0, |a| i32::from(a.region(x, y, true)))));
+        let [land, sea] = s.read(|w, _| {
+            Areas::in_world(w).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))))
+        });
+        set_int(l, c"continent", land);
+        set_int(l, c"sea", sea);
         set_int(l, c"terrain", tile.terrain_type() as i32);
     }
     1
@@ -1337,7 +1361,7 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_events(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let mut events = [UnitsEvent::default(); MAX_EVENTS];
-    let (s, n) = StateRef::enter(l, BindingEntry { player: me_ptr, input: BindingInput::Events(&mut events) });
+    let (s, n) = StateRef::enter(l, me_ptr, BindingInput::Events(&mut events));
     l.charge(COST_CALL + n as i64 * COST_ID * 3);
     l.create_table(n as c_int, 0);
     for (k, e) in events[..n].iter().enumerate() {
@@ -1407,9 +1431,9 @@ fn lua_reach(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.strength(ids)`: hit points x attack of the units the player may know of
 fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    game!(l, input, g, s);
-    let n = read_ids(l, 1, s);
-    charge(l, s, COST_CALL + n as i64 * COST_FIELD);
+    game!(l, input, g);
+    let (s, n) = StateRef::with_ids(l, input.player);
+    l.charge(COST_CALL + n as i64 * COST_FIELD);
     let sum: i64 = s.read(|world, st| {
         st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u))).sum()
     });
@@ -1418,11 +1442,10 @@ fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
-    game!(l, input, g, s);
-    let work = !take_it && opt_bool(l, 2, c"gather", false);
-    let _ = work;
-    let n_ids = read_ids(l, 1, s);
-    charge(l, s, COST_CALL + n_ids as i64 * COST_ID);
+    game!(l, input, g);
+    let _work = !take_it && opt_bool(l, 2, c"gather", false);
+    let (s, n_ids) = StateRef::with_ids(l, input.player);
+    l.charge(COST_CALL + n_ids as i64 * COST_ID);
     let n = s.update_held(n_ids, take_it, |world, state, k| g.own_in(world, state, state.ids[k])?.unit_id());
     l.push_integer(n as i64);
     1
@@ -1440,8 +1463,10 @@ fn lua_release(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.reflex{naval_flee, danger, militia, held, memory_ms}`
 fn lua_reflex(l: LuaCtx<'_>) -> i32 {
-    let s = StateRef::charged(l, me_of(l), COST_CALL);
-    let (nf, dg, ml, hd) = s.with(|st| (st.reflex_naval_flee, st.reflex_danger, st.reflex_militia, st.reflex_held));
+    let mut defaults = [false; 4];
+    let (s, _) = StateRef::enter(l, me_of(l), BindingInput::Reflex(&mut defaults));
+    l.charge(COST_CALL);
+    let [nf, dg, ml, hd] = defaults;
     let nf = opt_bool(l, 1, c"naval_flee", nf);
     let dg = opt_bool(l, 1, c"danger", dg);
     let ml = opt_bool(l, 1, c"militia", ml);
@@ -1502,19 +1527,19 @@ fn lua_danger(l: LuaCtx<'_>) -> i32 {
 /// `ai.danger_box(x1, y1, x2, y2[, layer])` -> the highest and the summed value of the cells over the box
 fn lua_danger_box(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(l, me_of(l));
-    let layer = layer_arg(l, 5);
-    let empty = s.with(|st| st.danger_w <= 0 || layer.is_none_or(|y| st.layer(y).is_empty()));
-    for i in 1..=4 {
-        if !is_int(l, i) || empty {
-            l.push_integer(0);
-            l.push_integer(0);
-            return 2;
+    let result = layer_arg(l, 5).and_then(|layer| {
+        if !(1..=4).all(|i| is_int(l, i)) {
+            return None;
         }
-    }
-    let Some(layer) = layer else { return 0 };
-    let (x1, y1, x2, y2) = (int_at(l, 1), int_at(l, 2), int_at(l, 3), int_at(l, 4));
-    let (max, sum, cells) = s.with(|st| st.danger_box(layer, x1, y1, x2, y2));
-    charge(l, s, COST_CALL + cells as i64 * COST_SCAN);
+        let bounds = [1, 2, 3, 4].map(|i| int_at(l, i));
+        s.with_mut(|st| st.scan_danger(layer, bounds))
+    });
+    let Some((max, sum, cells)) = result else {
+        l.push_integer(0);
+        l.push_integer(0);
+        return 2;
+    };
+    l.charge(COST_CALL + cells as i64 * COST_SCAN);
     l.push_integer(max as i64);
     l.push_integer(sum as i64);
     2
@@ -1837,9 +1862,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
 /// Only the plain ID array crosses Lua reads. Publish the input and
 /// used flag before charging. A budget error must leave the old selection intact.
 fn begin(l: LuaCtx<'_>, g: &Game<'_>, inside: bool, test: Test, verb: &str) -> Result<StateRef, i32> {
-    let mut ids = [0; MAX_IDS];
-    let (n, _) = units_lua::read_ids(l, 1, &mut ids);
-    let (s, count) = StateRef::enter(l, BindingEntry { player: g.me_ptr, input: BindingInput::Command(&ids[..n]) });
+    let (s, count) = StateRef::with_ids(l, g.me_ptr);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
         trace_cmd(g, s, verb, reason, 0, 0, 0);

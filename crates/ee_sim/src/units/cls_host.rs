@@ -79,11 +79,6 @@ impl<'a> ClsGame<'a> {
     }
 }
 
-/// The naval building's `HasSunk` (the dock): the trigger's sunk test ([`cond::sunk`]) over the same statements.
-pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    cond::sunk(&mut ClsGame::new(owner), unit)
-}
-
 /// Registered terrain, continent and unit records for one uninterrupted search.
 pub struct TransportView<'w> {
     world: &'w crate::World,
@@ -303,11 +298,14 @@ impl AirHost for ClsGame<'_> {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, turn_speeds_in)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|reader| {
+            let map = reader.map_handle();
+            reader.tile_handle(map, [x, y])
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.queries.tile_height(tile)
+        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
     }
 }
 
@@ -627,10 +625,12 @@ impl CondHost for ClsGame<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
-        crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
+        UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)
+            .top_z()
     }
-    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        uai_cond::UaiHost::behavior(self, unit)
+    fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
+        UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
@@ -647,8 +647,10 @@ impl CondHost for ClsGame<'_> {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self.owner, unit)
     }
-    fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
-        uai_cond::attack_nearby(self, unit, goal)
+    fn attack_nearby(&mut self, unit: u64, _class: u64, request: cond::NearbyRequest) -> bool {
+        let search =
+            UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| request.plan(world, source));
+        uai_cond::attack_nearby(self, unit, request.goal, search)
     }
     fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
         uai_cond::UaiHost::ground_point(self, point)

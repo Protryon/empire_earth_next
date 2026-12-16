@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::cp::player_game::ScheduledPlayer;
-use crate::units::player_native::PlayerMutation;
+use crate::cp::player_ops::{finish_turn, TurnAction};
 use crate::units::world_save::SavedSchedule;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
@@ -36,30 +36,51 @@ pub fn collect_computer_players(world: &mut crate::World) {
 enum Work {
     Restore(MicroDeadline),
     Run(CpHandle, LuaHost),
-    Strategy(u64, Option<ScheduledPlayer>),
+    Release(LuaHost),
+    Error(MicroError),
+    Strategy(CpHandle, ScheduledPlayer),
+    Player(TurnAction),
+    Profile(u32, i64),
+    Finish,
 }
 
 /// Advance as many seats as possible without entering the host. Lua callbacks
 /// can replace the VM, its units or another seat, so never scan ahead of one.
-struct NextSeat<'a> {
-    time: u32,
-    scan: &'a mut crate::ai::units_bind::MicroScan,
+#[derive(Default)]
+struct Micro {
+    scan: crate::ai::units_bind::MicroScan,
     pending: Option<MicroDeadline>,
+    returned: Option<(CpHandle, LuaHost)>,
+    error: Option<MicroError>,
+    response: Option<crate::ai::llm::LlmResponse>,
 }
 
-impl PlayerMutation for NextSeat<'_> {
-    type Output = Option<Work>;
-    fn apply_in(self, w: &mut crate::World) -> Self::Output {
+impl Micro {
+    fn advance_in(&mut self, w: &mut crate::World, time: u32) -> Option<Work> {
+        // Publish the sampled reply once, before the first micro script.
+        if let Some(response) = self.response.take() {
+            w.llm.complete(response);
+        }
         let live = |w: &mut crate::World, cp: CpHandle| {
             let player = w.player_by_handle_mut(cp.0).expect("registered player");
             LiveNext::ensure_in(&mut player.computer_mut().expect("computer player").objects)
         };
-        if let Some(cp) = self.pending.and_then(|deadline| deadline.apply(w)) {
+        // A micro call hands its VM back in the same edit as
+        // the next scan. A VM displaced by re-entry must close outside it.
+        if let Some((cp, lua)) = self.returned.take() {
+            if let Some(previous) = live(w, cp).apply(|s| s.lua.replace(lua)) {
+                return Some(Work::Release(previous));
+            }
+        }
+        if let Some(error) = self.error.take() {
+            return Some(Work::Error(error));
+        }
+        if let Some(cp) = self.pending.take().and_then(|deadline| deadline.apply(w)) {
             if let Some(lua) = live(w, cp).apply(|s| s.lua.take()) {
                 return Some(Work::Run(cp, lua));
             }
         }
-        while let Some(deadline) = self.scan.next(w, self.time as i32) {
+        while let Some(deadline) = self.scan.next(w, time as i32) {
             let state = live(w, deadline.player);
             match state.apply(|s| micro_vm(s, deadline.due)) {
                 MicroVm::Wait => continue,
@@ -73,11 +94,16 @@ impl PlayerMutation for NextSeat<'_> {
             }
         }
         let s = &w.ai_schedule;
-        if self.time < s.cursor.next_time || s.players.is_empty() {
+        if time < s.cursor.next_time || s.players.is_empty() {
             return None;
         }
         let player = s.players.get(s.cursor.next_player as usize).copied().unwrap_or(0);
-        Some(Work::Strategy(player, ScheduledPlayer::active_in(w, player)))
+        if let Some(seat) = ScheduledPlayer::active_in(w, player) {
+            return Some(Work::Strategy(CpHandle(player), seat));
+        }
+        // No file, profiling or strategy callback for a skipped player.
+        w.ai_schedule.cursor = finish_turn(None, false, s.cursor, s.players.len(), s.interval, time);
+        None
     }
 }
 
@@ -85,22 +111,13 @@ impl PlayerMutation for NextSeat<'_> {
 pub struct Tick {
     time: u32,
     session: Arc<Session>,
+    trace: Option<String>,
 }
 
 impl Tick {
     /// A restored player may have a micro step before the first scheduled strategy update.
     /// Leave the game catalog unloaded when there is no computer player at all.
-    pub fn begin(owner: &dyn crate::world::game_hooks::GameWorld, time: u32, log: bool, inputs: &i32) -> Option<Self> {
-        let (tick, line) = owner.inspect(|world| trace::tick_in(world, time, log, inputs))?;
-        if let Some(line) = line {
-            debug_out(&cstr(line.as_bytes()));
-        }
-        Some(tick)
-    }
-
-    /// A scheduled player can be temporarily absent from the live slots.
-    /// Conversely a restored micro script may need work before collection.
-    pub(super) fn start_in(w: &crate::World, time: u32, log: bool) -> Option<(Self, bool)> {
+    pub fn begin_in(w: &crate::World, time: u32, log: bool, inputs: &i32) -> Option<Self> {
         let session = &w.ai_session;
         if log {
             crate::ai::personality::set_trace_on(session);
@@ -109,98 +126,174 @@ impl Tick {
         if !scheduled && !w.players().any(|(_, player)| player.computer().is_some()) {
             return None;
         }
-        let trace_hash = scheduled && crate::ai::personality::trace_hash_on(session);
-        Some((Self { time, session: session.clone() }, trace_hash))
-    }
-
-    /// Advance micro scripts, then prepare this interval's player, if due.
-    pub fn prepare<T: FnOnce() -> i64>(
-        self,
-        scripts: ScriptInputs<'_>,
-        mut response: Option<crate::ai::llm::LlmResponse>,
-        start_profile: impl FnOnce() -> T,
-    ) -> Option<Turn<'_, T>> {
-        let Self { time, session } = self;
-        let mut scan = crate::ai::units_bind::MicroScan::default();
-        let mut pending = None;
-        let (player, seat) = loop {
-            let work = scripts.owner.update(|world| {
-                // Publish the sampled reply once, before the first micro script.
-                if let Some(response) = response.take() {
-                    world.llm.complete(response);
-                }
-                NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world)
-            });
-            pending = match work? {
-                Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
-                Work::Run(cp, lua) => micro_script(scripts.owner, &session, time, cp, lua),
-                Work::Strategy(player, seat) => break (player, seat),
-            }
+        let trace = if scheduled && crate::ai::personality::trace_hash_on(session) {
+            trace::tick_line(w, time, inputs)
+        } else {
+            None
         };
-        let profile = (seat.is_some() && trace_on(&session)).then(start_profile);
-        let update = seat.map(|seat| crate::cp::player_game::Update::prepare(seat, scripts));
-        Some(Turn { time, session, player: CpHandle(player), profile, update, scripts })
+        Some(Self { time, session: session.clone(), trace })
+    }
+
+    /// Emit this line after releasing the read and before loading the AI catalog.
+    pub fn trace_line(&self) -> Option<&[u8]> {
+        self.trace.as_deref().map(str::as_bytes)
+    }
+
+    pub fn start<'a>(self, response: Option<crate::ai::llm::LlmResponse>) -> Run<'a> {
+        Run {
+            tick: self,
+            pending: None,
+            player: CpHandle::default(),
+            profiling: false,
+            phase: Phase::Micro(Micro { response, ..Default::default() }),
+        }
     }
 }
 
-/// A scheduled turn, including inactive players whose slot still advances.
-#[must_use = "finish the scheduled turn after loading any selected civilization"]
-pub struct Turn<'a, T> {
-    time: u32,
-    session: Arc<Session>,
+/// The driver supplies the World only for Advance. All other requests
+/// may re-enter the simulation and must run outside the borrow.
+pub enum Request {
+    Advance,
+    StartProfile,
+    Civilization { player: u64, path: &'static [u8] },
+    EndProfile,
+}
+
+enum Phase<'a> {
+    Micro(Micro),
+    Prepare(Option<ScheduledPlayer>),
+    Active { turn: Box<crate::cp::player_game::Update<'a>>, scripts: ScriptInputs<'a>, bonus: Option<bool> },
+    Elapsed(i64),
+    Report,
+    Commit,
+    Done,
+}
+
+/// One simulation turn. The game can pause it for external inputs without
+/// keeping either a World borrow or a clock callback in the simulation.
+#[must_use]
+pub struct Run<'a> {
+    tick: Tick,
+    pending: Option<Work>,
     player: CpHandle,
-    profile: Option<T>,
-    update: Option<crate::cp::player_game::Update<'a>>,
-    scripts: ScriptInputs<'a>,
+    profiling: bool,
+    phase: Phase<'a>,
 }
 
-impl<T: FnOnce() -> i64> Turn<'_, T> {
-    pub fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
-        self.update.as_ref()?.civilization_file()
+impl<'a> Run<'a> {
+    /// Apply a single uninterrupted phase. Return false at the end of the
+    /// tick. Displaced VMs stay alive until the driver releases its borrow.
+    pub fn advance_in(&mut self, world: &mut crate::World) -> bool {
+        assert!(self.pending.is_none(), "undispatched AI work");
+        self.pending = self.step_in(world);
+        if self.pending.is_none() {
+            self.phase = Phase::Done;
+            return false;
+        }
+        true
     }
 
-    pub fn finish(self) {
-        let Self { time, session, player, mut profile, mut update, scripts } = self;
-        loop {
-            let bonus = update.as_mut().and_then(crate::cp::player_game::Update::start_bonus);
-            let action = scripts.owner.update(|w| {
-                let schedule = &w.ai_schedule;
-                let (cursor, seats, interval) = (schedule.cursor, schedule.players.len(), schedule.interval);
-                let active = if let Some(turn) = &mut update {
-                    if let Some(action) = turn.advance_in(w, time, bonus, scripts) {
-                        return Some(action);
+    fn step_in(&mut self, world: &mut crate::World) -> Option<Work> {
+        let time = self.tick.time;
+        match &mut self.phase {
+            Phase::Micro(micro) => micro.advance_in(world, time),
+            Phase::Active { turn, scripts, bonus } => {
+                let s = &world.ai_schedule;
+                let (cursor, seats, interval) = (s.cursor, s.players.len(), s.interval);
+                if let Some(action) = turn.advance_in(world, time, bonus.take(), *scripts) {
+                    return Some(Work::Player(action));
+                }
+                let p = world.player_by_handle_mut(self.player.0).expect("registered player");
+                let fields = &mut p.computer_mut().expect("computer player").fields;
+                world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
+                Some(Work::Finish)
+            }
+            Phase::Elapsed(micros) => {
+                let id = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
+                Some(Work::Profile(id, *micros))
+            }
+            Phase::Commit => {
+                let s = &mut world.ai_schedule;
+                s.cursor = finish_turn(None, false, s.cursor, s.players.len(), s.interval, time);
+                None
+            }
+            _ => unreachable!("external input pending"),
+        }
+    }
+
+    /// Deliver the last edit's work before requesting another World borrow.
+    /// Lua, profiling and civilization selection can all re-enter the game.
+    pub fn request(&mut self, scripts: ScriptInputs<'a>) -> Option<Request> {
+        let time = self.tick.time;
+        let session = &self.tick.session;
+        if let Some(work) = self.pending.take() {
+            match work {
+                Work::Restore(deadline) => {
+                    let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
+                    micro.pending = ee_ai_next_prepare(session, deadline.player, scripts).then_some(deadline);
+                }
+                Work::Run(player, lua) => {
+                    let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
+                    let (lua, outcome) = micro_script(time, player, lua);
+                    micro.returned = Some((player, lua));
+                    match outcome {
+                        Ok(pending) => micro.pending = pending,
+                        Err(error) => micro.error = Some(error),
                     }
-                    let p = w.player_by_handle_mut(player.0).expect("registered player");
-                    let fields = &mut p.computer_mut().expect("computer player").fields;
-                    if profile.is_some() {
-                        // The profile handler observes an empty kill list but
-                        // still sees the current seat. Advance after it returns.
-                        fields.lists_mut().kill.clear();
+                }
+                Work::Error(error) => error.report(session),
+                Work::Release(lua) => drop(lua),
+                Work::Strategy(player, seat) => {
+                    self.player = player;
+                    self.profiling = trace_on(session);
+                    self.phase = Phase::Prepare(Some(seat));
+                    if self.profiling {
+                        return Some(Request::StartProfile);
+                    }
+                }
+                Work::Player(action) => {
+                    let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
+                    turn.dispatch(action, time, *scripts);
+                }
+                Work::Profile(id, micros) => {
+                    trace::ee_ai_trace_profile(session, id, time, micros);
+                    self.phase = Phase::Commit;
+                }
+                Work::Finish => {
+                    let Phase::Active { turn, .. } = std::mem::replace(&mut self.phase, Phase::Done) else {
+                        unreachable!()
+                    };
+                    turn.finish();
+                    if !self.profiling {
                         return None;
                     }
-                    Some(fields)
-                } else {
-                    None
-                };
-                w.ai_schedule.cursor = crate::cp::player_ops::finish_turn(active, cursor, seats, interval, time);
-                None
-            });
-            if let Some(action) = action {
-                update.as_mut().expect("active seat").dispatch(action, time, scripts);
-                continue;
+                    self.phase = Phase::Report;
+                    return Some(Request::EndProfile);
+                }
             }
-            if let Some(turn) = update.take() {
-                turn.finish();
-            }
-            let Some(elapsed_us) = profile.take() else { return };
-            let microseconds = elapsed_us();
-            trace::ee_ai_trace_profile(
-                &session,
-                player.read_for(scripts.owner, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0),
-                time,
-                microseconds,
-            );
         }
+        if let Phase::Prepare(seat) = &mut self.phase {
+            let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
+            let choice = turn.civilization_file();
+            self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None };
+            if let Some((player, path)) = choice {
+                return Some(Request::Civilization { player, path });
+            }
+        }
+        match &mut self.phase {
+            Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),
+            Phase::Report => return Some(Request::EndProfile),
+            Phase::Done => return None,
+            _ => {}
+        }
+        Some(Request::Advance)
+    }
+
+    /// Resolve the current player ID in the first edit after the clock
+    /// sample. The cursor advances only once the profile line is delivered.
+    pub fn report_profile(&mut self, micros: i64) {
+        assert!(matches!(self.phase, Phase::Report));
+        self.phase = Phase::Elapsed(micros);
     }
 }
 

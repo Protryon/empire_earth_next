@@ -14,6 +14,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::units::commands::{CastCheck, CastRequest, Eligibility};
+use crate::units::group::RallySource;
 use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
@@ -72,6 +73,38 @@ pub trait Host {
     /// supply their own deterministic draws and need no shared state.
     type Draw;
     fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw;
+    /// Snapshot selection order and target hostility before any visibility callback.
+    fn airport_selection(
+        &mut self,
+        selection: HostRef,
+        player: HostRef,
+        target: Option<u32>,
+        ids: &mut Vec<u32>,
+    ) -> Option<(EeUnitRecord, bool)> {
+        ids.clear();
+        if !selection.0.is_null() {
+            self.group_ids(selection, ids);
+        }
+        let id = target?;
+        self.command_unit(id, Some(player.0 as u64)).target(id)
+    }
+    /// Resolve the selected part and then its complex building in the player's list.
+    fn rally_source(&mut self, id: u32, target: Option<u32>) -> Option<RallySource> {
+        let part = self.unit(id).filter(|u| u.owner == id >> 24)?;
+        let complex = self.unit_complex_id(part.id);
+        let building = self.unit(complex)?;
+        let target = match target {
+            Some(id) => Some(self.command_unit(id, Some(building.player)).target(id)?),
+            None => None,
+        };
+        Some(RallySource { building, target })
+    }
+    /// Capture the post-spread order before the unload constructor may change the group.
+    fn unload_goal(&mut self, group: HostRef, tile: [f32; 2], ids: &mut Vec<u32>) -> Option<GoalHandle> {
+        self.group_ids(group, ids);
+        let first = *ids.first()?;
+        self.goal_new(&EeGoalSpec::Unload { first, tile, b1c: false })
+    }
     /// A new goal, or None when the host builds no goal of that constructor (or a unit it names is gone).
     fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle>;
     /// Deletes a goal no call consumed.
@@ -245,8 +278,8 @@ pub trait Host {
     fn unit_garrison_capacity(&mut self, unit: u32) -> i32;
     /// `unit->mTileNode != NULL`
     fn unit_has_tile_node(&mut self, unit: u32) -> bool;
-    /// `unit->mUnitClass->SharesRallyPoint(unit_type)`
-    fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool;
+    /// Category of a same-type or rally-sharing member, if eligible.
+    fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64>;
     /// `unit->GetNumGoalQueues()`
     fn unit_num_goal_queues(&mut self, unit: u32) -> usize;
     /// `unit->ClearGoalQueue(queue)`
@@ -433,38 +466,53 @@ pub mod game {
         }
     }
 
-    fn order_unit(world: &crate::World, id: u32) -> Option<crate::world::UnitView<'_>> {
-        if id == u32::MAX {
-            return None;
-        }
-        let key = crate::units::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
-        let (unit, _) = key.resolve(world)?;
-        crate::world::UnitView::from_world_id(world, unit)
-    }
-
     use crate::units::uh_body::{self as uh, game::UhGame};
 
     /// Freeze IDs before an order can change membership, preserving holes.
     fn member_ids(world: &crate::World, group: HostRef, out: &mut Vec<u32>) {
         out.clear();
-        if let Some(group) = world.groups().get_raw(grp(group) as u64) {
-            out.extend(group.units.iter().map(|&member| {
-                if member == 0 {
-                    u32::MAX
-                } else {
-                    world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
-                }
-            }));
-        }
+        out.extend(go::members(world, grp(group)).iter().map(|&member| {
+            if member == 0 {
+                u32::MAX
+            } else {
+                world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
+            }
+        }));
     }
 
     impl Host for GameHost<&dyn GameWorld> {
         fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
-            self.owner.inspect(|world| world.command_unit(id, viewer))
+            GameGroups::for_owner(self.owner).inspect(|world, _| world.command_unit(id, viewer))
+        }
+        fn airport_selection(
+            &mut self,
+            selection: HostRef,
+            player: HostRef,
+            target: Option<u32>,
+            ids: &mut Vec<u32>,
+        ) -> Option<(EeUnitRecord, bool)> {
+            GameGroups::for_owner(self.owner).inspect(|world, _| {
+                member_ids(world, selection, ids);
+                let id = target?;
+                world.command_unit(id, Some(player.0 as u64)).target(id)
+            })
+        }
+        fn rally_source(&mut self, id: u32, target: Option<u32>) -> Option<RallySource> {
+            GameGroups::for_owner(self.owner).inspect(|world, _| world.rally_source(id, target))
+        }
+        fn unload_goal(&mut self, group: HostRef, tile: [f32; 2], ids: &mut Vec<u32>) -> Option<GoalHandle> {
+            use crate::units::goal_obj::GoalMutation;
+            use crate::units::goal_spec::{finish, Order};
+            let prepared = GameGroups::for_owner(self.owner).update_world(|w| {
+                member_ids(w, group, ids);
+                let first = *ids.first()?;
+                Order::Spec(&EeGoalSpec::Unload { first, tile, b1c: false }).prepare_in(w)
+            })?;
+            goal_from_u64(finish(self.owner, prepared))
         }
         type Draw = std::sync::Arc<ee_base::random::RandomStream>;
         fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) -> Self::Draw {
-            self.owner.inspect(|world| {
+            GameGroups::for_owner(self.owner).inspect(|world, _| {
                 member_ids(world, group, out);
                 world.shared.random.clone()
             })
@@ -564,14 +612,7 @@ pub mod game {
             uh::town_patrol_point(&mut UhGame(self.owner), unit, town)
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-            let (route, (x, y), sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                (
-                    order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle()),
-                    order_unit(order.world, target).map_or((0, 0), |u| u.tile_xy()),
-                    order.sender_id(player.0 as u64),
-                )
-            });
-            pg::game_add_point(self.owner, route, x as f32, y as f32, sender)
+            pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
         }
         fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
             href(self.view_of(unit, |_, u| u.patrol_group_handle()).unwrap_or(0))
@@ -624,7 +665,7 @@ pub mod game {
         }
         fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
             let (object, route, sender) = UhGame(self.owner).inspect_order(unit, |order| {
-                let route = order_unit(order.world, unit).map_or(0, |u| u.patrol_group_handle());
+                let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
                 (order.handle, route, order.sender_id(player.0 as u64))
             });
             pg::game_insert_at(self.owner, route, x, y, sender, object)
@@ -633,7 +674,8 @@ pub mod game {
             href(UhGame(self.owner).unit_goal_patrol_route(unit))
         }
         fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(self.owner, route.0 as usize as u64, x, y, self.sender(player).0)
+            pg::PatrolAppend::Tile { group: route.0 as u64, at: [x as i32, y as i32] }
+                .issue(self.owner, player.0 as u64)
         }
         fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
             // a goal the host created and nothing consumed yet
@@ -688,7 +730,7 @@ pub mod game {
             self.choose_transport(&[unit], None).is_some()
         }
         fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
-            let (unit, assignment) = self.owner.inspect(|world| {
+            let (unit, assignment) = GameGroups::for_owner(self.owner).inspect(|world, _| {
                 let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
                 let assignment =
                     goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.as_ptr() as usize as u64, id));
@@ -875,7 +917,7 @@ pub mod game {
         }
         fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
             UhGame(self.owner).inspect_order(unit, |order| {
-                let Some(target) = order_unit(order.world, target).and_then(|u| u.class_in(order.world)) else {
+                let Some(target) = order.world.command_member(target).and_then(|u| u.class_in(order.world)) else {
                     return false;
                 };
                 crate::world::UnitView::from_world_handle(order.world, order.handle).is_some_and(|actor| {
@@ -893,13 +935,8 @@ pub mod game {
         fn unit_has_tile_node(&mut self, unit: u32) -> bool {
             self.view_of(unit, |_, u| u.has_tile_node()).unwrap_or(false)
         }
-        fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-            self.view_of(unit, |world, u| {
-                u.class_in(world).is_some_and(|c| {
-                    crate::units::cls_answers::shares_rally_point(&c.unit_class().fields, unit_type as u64)
-                })
-            })
-            .unwrap_or(false)
+        fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
+            GameGroups::for_owner(self.owner).inspect(|w, _| w.rally_member_category(unit, building_type))
         }
         fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
             // mGoalQueues.size()
@@ -1786,9 +1823,15 @@ pub(crate) mod tests {
             self.calls.push(Call::TileNode(unit));
             !self.off_tiles.contains(&unit)
         }
-        fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-            self.calls.push(Call::SharesRally(unit, unit_type));
-            self.shares_rally.contains(&unit)
+        fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
+            let selected = self.command_unit(unit, None);
+            if selected.unit_type != building_type {
+                self.calls.push(Call::SharesRally(unit, building_type));
+                if !self.shares_rally.contains(&unit) {
+                    return None;
+                }
+            }
+            Some(selected.record.map_or(-1, |u| u.category))
         }
         fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
             self.calls.push(Call::NumQueues(unit));

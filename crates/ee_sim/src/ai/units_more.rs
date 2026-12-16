@@ -1857,7 +1857,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
 fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64 {
-    use crate::astar::modifier_obj::{handle, new_wall_pather};
+    use crate::astar::modifier_obj::TilePlan;
     let (from, to) = ((ends[0][0] as i32, ends[0][1] as i32), (ends[1][0] as i32, ends[1][1] as i32));
     // `EEAIAStarBounds::Set(from)` then `Extend(to)`
     let window = crate::astar::pm_entry::EePathWindow {
@@ -1866,10 +1866,8 @@ fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64
         bottom: from.1.max(to.1),
         right: from.0.max(to.0),
     };
-    let pather = new_wall_pather(s.owner);
-    // SAFETY: live unit, map and wall pather on simulation thread
-    let path = { crate::astar::pm_entry::find_path(s.owner, unit, map, from, to, window, 1, 0x32, handle(&pather)) };
-    drop(pather);
+    let path =
+        crate::astar::pm_entry::find_path(s.owner, unit, map, from, to, window, 1, 0x32, Some(TilePlan::wall_pather()));
     s.with_mut(|st| {
         let v = &mut st.tiles;
         v.clear();
@@ -1889,14 +1887,13 @@ fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> 
 /// planner, 1)`) -> its handle (0: none).
 #[cfg(not(test))]
 fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32; 2]) -> i64 {
-    use crate::astar::modifier_obj::{handle, new_wall_planner};
+    use crate::astar::modifier_obj::GraphPlanner;
     use crate::astar::request;
     s.change(RouteChange::Clear(s.key));
     let flags = request::EePathAsgFlags {
         player: 0,
         flags: crate::units::gather_spot::class_terrain_flags(s.owner, citizen, 0),
     };
-    let planner = new_wall_planner(s.owner, enemy as u32, 0);
     let r = request::request_path(
         s.owner,
         enemy as i32 as i64,
@@ -1905,10 +1902,9 @@ fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32
         &flags,
         2,
         -1,
-        handle(&planner),
+        Some(GraphPlanner::wall(enemy as u32, 0)),
         true,
     );
-    drop(planner);
     if r == 0 {
         return 0;
     }

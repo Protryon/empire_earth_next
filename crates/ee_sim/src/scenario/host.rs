@@ -1,8 +1,8 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
-use crate::scenario::placement::TileQuery;
-use crate::scenario::player::PlayerChange;
+use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
+use crate::scenario::player::SetAttribute;
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ScenarioRead {
@@ -41,8 +41,6 @@ pub enum ScenarioRead {
     ObjectFirstUnitType(i32),
     ObjectPick(i32),
     CaptureSeed,
-    ShareBonus(i32),
-    WorldPopulationLimit,
     PlayerId(i32),
     ContextUnitCount,
     ContextUnitAt(i32),
@@ -61,8 +59,6 @@ pub enum ScenarioRead {
     ClassTileSize(i32),
     BlockTakes(i32, i32, i32, i32),
     MapTileDry(i32, i32),
-    UnitCanReachTile(i32, i32, i32),
-    UnitInReach(i32, i32),
     MapTileExists(i32, i32),
     World,
 }
@@ -126,28 +122,21 @@ pub trait Host {
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
-    fn unit_tile(&mut self, _id: i32) -> (i32, i32) {
-        panic!("unexpected unit_tile query")
+    fn proximity(&mut self, _scan: &mut NearScan) -> NearStep {
+        panic!("unexpected proximity query")
     }
-    fn line_of_sight(&mut self, _id: i32) -> f32 {
-        panic!("unexpected line_of_sight query")
+    fn reaches(&mut self, _unit: u64, _target: ReachTarget) -> bool {
+        panic!("unexpected reach query")
     }
     fn placement_sources(&mut self, _object: i32, _mode: u32) -> Vec<super::placement::PlacementSource> {
         panic!("unexpected placement query")
     }
-    fn footprint_distance(&mut self, _id: i32, _tile: (i32, i32)) -> f32 {
-        panic!("unexpected footprint_distance query")
-    }
-    fn nearest_tile(&mut self, _id: i32, _other: i32) -> (i32, i32) {
-        panic!("unexpected nearest_tile query")
-    }
-
     fn read(&mut self, op: ScenarioRead) -> i64;
     /// TEST ONLY: a player choice's capture record (SMCP: the choice, the single flag, the result, the players or
     /// `None` for a caller without a list, the seed before).
     fn players(&mut self, _kind: i32, _single: bool, _result: i32, _players: Option<&[i32]>, _seed: u32) {}
     /// A read of two arguments.
-    fn change_player(&mut self, _player: i32, _change: PlayerChange) {}
+    fn set_player_attribute(&mut self, _player: i32, _change: SetAttribute) {}
     fn create_unit(&mut self, _player: i32, _unit_type: i32, _create: bool, _index: u32) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery) -> Vec<(i32, i32)> {
@@ -243,13 +232,6 @@ pub struct EeScenarioHost<'a, G> {
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
-    fn call_read(&mut self, op: ScenarioRead) -> i64 {
-        crate::scenario::entry::read::<G>(self.scene, &mut self.ctx, op)
-    }
-}
-
-#[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
         self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
@@ -282,26 +264,26 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }
 
-    fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        self.scene.records(|records| records.saved(id as u32).unit_tile())
+    fn proximity(&mut self, scan: &mut NearScan) -> NearStep {
+        self.scene.records(|records| scan.step(&records))
     }
 
-    fn line_of_sight(&mut self, id: i32) -> f32 {
-        self.scene.records(|records| records.saved(id as u32).line_of_sight())
+    fn reaches(&mut self, unit: u64, target: ReachTarget) -> bool {
+        let mut game = crate::units::cu_body::game::Game::for_owner(self.scene.owner());
+        match target {
+            ReachTarget::Unit(other) => {
+                crate::units::u12a_small::is_in_reach(Default::default(), &mut game, unit, other)
+            }
+            ReachTarget::Tile((x, y)) => {
+                crate::units::cu_world::can_reach_tile(&mut game, unit, i64::from(x), i64::from(y))
+            }
+        }
     }
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode))
     }
 
-    fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        let unit = self.scene.records(|records| records.saved(id as u32).handle);
-        crate::units::uu_adapt::footprint_distance_in(self.scene.owner(), unit, x, y)
-    }
-
-    fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        self.scene.records(|records| records.saved(id as u32).nearest_tile(other as u32))
-    }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         self.scene.records(|records| {
             records.geography().tile(x, y).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
@@ -309,23 +291,18 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        use crate::scenario::{object_reads, read_compose, unit_views, world_views};
-        if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
-            return 0;
-        }
-        if let Some(value) = unit_views::read(self.scene, op) {
+        let ctx = self.ctx.host();
+        let object = match op {
+            ScenarioRead::ContextUnitCount | ScenarioRead::ContextUnitAt(_) => super::entry::opt_elem_id(ctx.object),
+            _ => None,
+        };
+        if let Some(value) = super::world_views::read_from(self.scene, op, object) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene, op) {
+        if let Some(value) = super::read_compose::compose::<G>(self.scene, op, ctx.difficulty) {
             return value;
         }
-        if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
-            return value;
-        }
-        if let Some(value) = object_reads::compose(self.scene, op) {
-            return value;
-        }
-        self.call_read(op)
+        super::host_native::read::<G>(self.scene, ctx, op)
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
@@ -334,65 +311,13 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
     }
-    fn change_player(&mut self, player: i32, change: PlayerChange) {
-        use crate::units::player_stats::{series, Tribute};
-        let slot = i64::from(player);
-        match change {
-            PlayerChange::SetAttribute(attribute, mode, amount) => {
-                crate::scenario::entry::ee_scenario_en_effect_set_player_attribute::<G>(
-                    self.scene,
-                    self.ctx.host_mut().effect,
-                    player,
-                    attribute,
-                    mode,
-                    amount,
-                )
-            }
-            PlayerChange::PendingPopulation(id, amount) => {
-                let source = crate::scenario::entry::opt_elem_id(self.ctx.host().effect);
-                self.scene.edit(|edit| {
-                    let (store, manager) = edit.current().expect("live manager");
-                    crate::scenario::read_compose::pending_population(store, manager, source, id, amount);
-                });
-            }
-            PlayerChange::AddTribute(direction, resource, amount) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    Tribute { resource, amount }.record(self.scene.owner(), handle, direction != 0);
-                }
-            }
-            PlayerChange::StatisticAdd(index, value) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).raise(self.scene.owner(), value);
-                }
-            }
-            PlayerChange::StatisticSet(index, value) => {
-                if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).set(self.scene.owner(), value);
-                }
-            }
-            PlayerChange::Resource(index, cap) => {
-                self.scene.update_player(slot, |p| p.saved.mResourceCaps[index] = cap);
-            }
-            PlayerChange::ShareBonus(bonus) => {
-                self.scene.update_player(slot, |p| p.fields.mShareBonus = bonus);
-            }
-            PlayerChange::Variable(index, value) => {
-                self.scene.update_player(slot, |p| p.saved.mScenarioVariables[index] = value);
-            }
-            PlayerChange::Tribute(index, value) => {
-                self.scene.update_player(slot, |p| p.saved.mTributes[index] = value);
-            }
-            PlayerChange::MiningLimit(limit) => {
-                self.scene.update_player(slot, |p| p.fields.mMiningLimit = limit);
-            }
-            PlayerChange::Difficulty(difficulty) => {
-                self.scene.update_player(slot, |p| {
-                    if let Some(cp) = p.computer.as_deref_mut() {
-                        cp.fields.mDifficulty = difficulty as u32;
-                    }
-                });
-            }
-        }
+    fn set_player_attribute(&mut self, player: i32, request: SetAttribute) {
+        crate::scenario::entry::set_player_attribute::<G>(
+            self.scene,
+            crate::scenario::entry::opt_elem_id(self.ctx.host().effect),
+            player,
+            request,
+        )
     }
     fn tiles(&mut self, op: TileQuery) -> Vec<(i32, i32)> {
         if let TileQuery::Area(index) = op {

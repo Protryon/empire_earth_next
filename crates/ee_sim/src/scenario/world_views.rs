@@ -84,6 +84,20 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::sm_capture::Archive::new(self.world, files, version, record)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn player_result(
+        self,
+        slot: usize,
+        state: i32,
+        posted: Option<crate::units::player_rest::ResultChange>,
+    ) -> Option<crate::units::player_rest::GameResult> {
+        let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
+            player: self.view.and_then(|view| view.player(slot)).map_or(0, |pl| pl.handle()),
+            state,
+        });
+        change.advance(self.world)
+    }
+
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
         super::event::EventMutation::new(self.world)
     }
@@ -130,15 +144,6 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
 
-    pub(super) fn document<'d>(
-        &'d mut self,
-        manager: crate::ids::ScenarioManagerId,
-        file: &'d mut ee_base::fs::spec::EeFsSpec,
-        message: Option<Vec<u8>>,
-    ) -> super::text_file::Document<'d> {
-        super::text_file::Document::resume(self.world, self.view, manager, file, message)
-    }
-
     pub(super) fn object(
         self,
         id: crate::ids::ScenarioElementId,
@@ -150,7 +155,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
 
     /// Resolve a staged player through the published slot before validating
     /// its handle in the installed player arena.
-    fn player(self, index: i64) -> Option<&'a mut crate::world::Player> {
+    pub(super) fn player(&mut self, index: i64) -> Option<&mut crate::world::Player> {
         let handle = WorldView::from_world(self.world)?.player(usize::try_from(index).ok()?)?.handle();
         let id = self.world.player_id_of_addr(handle as usize)?;
         self.world.player_mut(id)
@@ -481,11 +486,6 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::current(self.world)
     }
 
-    #[cfg(not(test))]
-    fn camera_manager(&self, id: crate::ids::ScenarioManagerId) -> &'a super::store::ScenarioManager {
-        self.world.scenario().manager(id).expect("live manager")
-    }
-
     /// The manager is sampled before checksums and other callbacks. Those
     /// callbacks may publish a different manager before this read.
     pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
@@ -627,6 +627,66 @@ impl ScenarioEdit<'_, '_> {
         self.view?.player(slot as usize)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn acknowledge_group(self, group: u64, player: u32) {
+        crate::units::upgrade_media::GroupCue::ScenarioOrder(group)
+            .queue_in(self.world, crate::units::player_units::Roster::Slot(player as usize));
+    }
+
+    /// Statistic entries target the retained player handle. Saved fields
+    /// follow the installed slot, which can differ while loading a scenario.
+    pub(super) fn attribute(
+        mut self,
+        slot: i32,
+        source: Option<crate::ids::ScenarioElementId>,
+        change: super::player::Change,
+    ) {
+        use super::player::Change;
+        use crate::units::player_stats::{series, Tribute};
+        let handle = self.recipient(slot).map_or(0, |p| p.handle());
+        let slot = i64::from(slot);
+        match change {
+            Change::Population { bonus, pending_player, amount } => {
+                if let Some(p) = self.player(slot) {
+                    p.fields.mShareBonus = bonus;
+                }
+                let (store, manager) = self.current().expect("live manager");
+                super::read_compose::pending_population(store, manager, source, pending_player, amount);
+            }
+            Change::AddTribute { received, resource, amount } => {
+                Tribute { resource, amount }.record_in(self.world, handle, received)
+            }
+            Change::StatisticAdd(index, value) => series(handle, index).raise_in(self.world, value),
+            Change::StatisticSet(index, value) => series(handle, index).set_in(self.world, value),
+            Change::Tribute { index, series: stat, delta, value } => {
+                series(handle, stat).raise_in(self.world, delta);
+                if let Some(p) = self.player(slot) {
+                    p.saved.mTributes[index] = value;
+                }
+            }
+            Change::Resource(index, value) => {
+                if let Some(p) = self.player(slot) {
+                    p.saved.mResourceCaps[index] = value;
+                }
+            }
+            Change::Variable(index, value) => {
+                if let Some(p) = self.player(slot) {
+                    p.saved.mScenarioVariables[index] = value;
+                }
+            }
+            Change::MiningLimit(value) => {
+                if let Some(p) = self.player(slot) {
+                    p.fields.mMiningLimit = value;
+                }
+            }
+            Change::Difficulty(value) => {
+                if let Some(cp) = self.player(slot).and_then(|p| p.computer.as_deref_mut()) {
+                    cp.fields.mDifficulty = value;
+                }
+            }
+        }
+    }
+
     pub(super) fn change_technology(
         self,
         slot: i32,
@@ -720,9 +780,98 @@ impl Catalog<'_> {
     }
 }
 
-/// Published fields can be read without acquiring the unit and scenario arenas.
-pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    let Some(w) = scene.view else {
+/// Published fields and recursive queries never acquire the record arenas here.
+/// The rest of a scalar query runs to completion on a single borrowed generation.
+pub(super) fn read_from(
+    scene: ScenarioContext<'_>,
+    op: ScenarioRead,
+    context: Option<crate::ids::ScenarioElementId>,
+) -> Option<i64> {
+    use ScenarioRead::*;
+    match op {
+        ClassTileSize(_) if scene.view.is_none() => Some(0),
+        ObjectExists(_)
+        | ObjectSelectOnMap(_)
+        | ObjectSelectedByCheck(_)
+        | ObjectFirstUnitType(_)
+        | UnitClassType(_)
+        | UnitPlayer(_)
+        | UnitCommand(_)
+            if scene.view.is_none() =>
+        {
+            None
+        }
+        ClassCount
+        | ClassExists(_)
+        | ClassSelectable(_)
+        | ClassCategory(_)
+        | ClassEpoch(_)
+        | ClassFamily(_)
+        | ClassAiKind(_)
+        | ClassType(_)
+        | ClassTileSize(_)
+        | CategoryInSet(..)
+        | UnitSetCount
+        | UnitSetHas(..)
+        | ObjectExists(_)
+        | ObjectSelectOnMap(_)
+        | ObjectSelectedByCheck(_)
+        | ObjectFirstUnitType(_)
+        | UnitClassType(_)
+        | UnitPlayer(_)
+        | UnitCommand(_)
+        | UnitSelectedBy(..)
+        | MapTileDry(..)
+        | ContextUnitCount
+        | ContextUnitAt(_)
+        | ObjectUnitCount(_)
+        | ObjectUnitAt(..)
+        | UnitAttribute(..) => scene.records(|records| records.scalar(op, context)),
+        _ => published_field(scene.view, op),
+    }
+}
+
+impl ScenarioRecords<'_> {
+    fn scalar(&self, op: ScenarioRead, context: Option<crate::ids::ScenarioElementId>) -> Option<i64> {
+        use ScenarioRead::*;
+        Some(match op {
+            ContextUnitCount | ContextUnitAt(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {
+                let lists = self.current_lists();
+                let object = match op {
+                    ObjectUnitCount(index) | ObjectUnitAt(index, _) => lists.object(index as usize),
+                    _ => lists.object_by_id(context.expect("live scenario element id")),
+                }
+                .expect("live object");
+                let units = &object.mUnits.items;
+                match op {
+                    ObjectUnitAt(_, index) | ContextUnitAt(index) => i64::from(units[index as usize]),
+                    _ => units.len() as i64,
+                }
+            }
+            UnitSelectedBy(slot, unit) => {
+                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
+                i64::from(self.saved(unit as u32).selected_by(player))
+            }
+            MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
+                self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
+            )),
+            UnitAttribute(unit, attribute, percent) => {
+                i64::from(self.saved(unit as u32).attribute(attribute as u32, percent != 0))
+            }
+            ObjectExists(_)
+            | ObjectSelectOnMap(_)
+            | ObjectSelectedByCheck(_)
+            | ObjectFirstUnitType(_)
+            | UnitClassType(_)
+            | UnitPlayer(_)
+            | UnitCommand(_) => read_records(self, self.view?, op),
+            _ => return self.catalog().query(op),
+        })
+    }
+}
+
+fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64> {
+    let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
             ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
@@ -736,7 +885,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
     let fl = |v: bool| Some(v as i64);
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::WorldPopulationLimit => Some(w.player_population_limit()),
         ScenarioRead::NumPlayers => Some(w.num_players() as i64),
         ScenarioRead::PlayerExists(a) => fl(slot(a).is_some()),
         ScenarioRead::PlayerHuman(a) => fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null())),
@@ -749,7 +897,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         ScenarioRead::Variable(a, b) => Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
         ScenarioRead::Tribute(a, b) => Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
         ScenarioRead::MiningLimit(a) => Some(slot(a)?.player().fields.mMiningLimit as i64),
-        ScenarioRead::ShareBonus(a) => Some(slot(a)?.player().fields.mShareBonus as i64),
         ScenarioRead::PlayerId(a) => Some(slot(a)?.player().rts.mPlayerID as i64),
         ScenarioRead::PlayerComputer(a) => fl(slot(a).is_some_and(|p| p.has_computer_player())),
         ScenarioRead::ComputerDifficulty(a) => {
@@ -758,20 +905,13 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         ScenarioRead::MapTileExists(a, b) => {
             fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
-        ScenarioRead::ObjectExists(_)
-        | ScenarioRead::ObjectSelectOnMap(_)
-        | ScenarioRead::ObjectSelectedByCheck(_)
-        | ScenarioRead::ObjectFirstUnitType(_)
-        | ScenarioRead::UnitClassType(_)
-        | ScenarioRead::UnitPlayer(_)
-        | ScenarioRead::UnitCommand(_) => Some(scene.records(|records| read_records(records, w, op))),
         _ => None,
     }
 }
 
 /// Resolve object metadata and the first unit's player bucket from the same
 /// generation. A missing parent unit returns -1, a missing class returns 0.
-fn read_records(records: ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
+fn read_records(records: &ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
     let world = records.world;
     let id = match op {
         ScenarioRead::ObjectExists(a)
@@ -829,6 +969,8 @@ pub(crate) struct ScenarioContext<'w> {
     // Only live triggers and pending effects access the unit arena.
     // Media, text and snapshot contexts can run without a live world.
     pub(super) owner: Option<&'w dyn crate::world::game_hooks::GameWorld>,
+    #[cfg(not(test))]
+    pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
     pub random: Option<&'w ee_base::random::RandomStream>,
     pub recording: Option<&'w crate::app::capture::Recording>,
@@ -846,25 +988,6 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn update_player(self, index: i64, update: impl FnOnce(&mut crate::world::Player)) {
-        self.edit(|edit| {
-            if let Some(player) = edit.player(index) {
-                update(player);
-            }
-        });
-    }
-
-    /// Mutates player `player_index`'s `EeCpFields` under a single [`crate::World`] write lock.
-    #[cfg(not(test))]
-    pub(super) fn edit_computer(self, player_index: i64, f: &mut dyn FnMut(&mut crate::cp::fields::EeCpFields)) {
-        self.update_player(player_index, |p| {
-            if let Some(cp) = p.computer.as_deref_mut() {
-                f(&mut cp.fields);
-            }
-        });
-    }
-
-    #[cfg(not(test))]
     pub(super) fn live(
         view: WorldView<'w>,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
@@ -872,6 +995,7 @@ impl<'w> ScenarioContext<'w> {
     ) -> Self {
         Self {
             owner: Some(owner),
+            shared: Some(shared),
             view: Some(view),
             random: Some(&shared.random),
             recording: Some(&shared.recording),
@@ -883,6 +1007,11 @@ impl<'w> ScenarioContext<'w> {
     /// changes the World's current publication. No record outlives this phase.
     pub(super) fn records<R>(self, read: impl FnOnce(ScenarioRecords<'_>) -> R) -> R {
         self.owner().inspect(|world| read(ScenarioRecords { world, view: self.view }))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn session(self) -> super::entry::ScenarioSession<'w> {
+        super::entry::ScenarioSession { owner: self.owner(), shared: self.shared.expect("live scenario session") }
     }
 
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
@@ -936,10 +1065,7 @@ pub(crate) fn in_cinematic() -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn capture_clock(
-    world: Option<WorldView<'_>>,
-    progress: impl FnOnce() -> (u32, u32),
-) -> crate::scenario::sm_capture::CaptureClock {
+pub(super) fn capture_clock(world: Option<WorldView<'_>>) -> crate::scenario::sm_capture::CaptureClock {
     use crate::scenario::sm_capture::CaptureClock;
     let Some(w) = world else { return CaptureClock::default() };
     let fields = w.fields().get();
@@ -951,7 +1077,6 @@ pub(super) fn capture_clock(
         ..Default::default()
     };
     state.weather = w.weather_enabled();
-    (state.keys, state.path) = progress();
     state
 }
 
@@ -1118,97 +1243,6 @@ fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
         -1
     } else {
         crate::units::goal_obj::goal_kind_at_in(world, goal as usize) as i32
-    }
-}
-
-/// Cinematic key operations borrow the actual source or destination field for one call.
-pub enum ScenarioCameraCommand<'a> {
-    ResetPath,
-    ClearA,
-    ClearB,
-    TurnReset,
-    SetMode(i32),
-    SetChanged,
-    Update,
-    SetZoom(f32),
-    SetOffset(&'a ee_base::math::types::Ge3DPoint),
-    SetLocation(&'a ee_base::math::types::Ge3DPoint),
-    SetViewTurn(&'a ee_base::math::types::GeTransformation),
-    SetOffsetTurn(&'a ee_base::math::types::GeTransformation),
-    GetOffset(&'a mut ee_base::math::types::Ge3DPoint),
-    GetLocation(&'a mut ee_base::math::types::Ge3DPoint),
-    GetViewTurn(&'a mut ee_base::math::types::GeTransformation),
-    GetOffsetTurn(&'a mut ee_base::math::types::GeTransformation),
-}
-
-fn save_key(key: &mut crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
-    use ScenarioCameraCommand::*;
-    call(GetOffset(&mut key.offset));
-    call(GetLocation(&mut key.focus));
-    call(GetViewTurn(&mut key.view_turn));
-    call(GetOffsetTurn(&mut key.offset_turn));
-}
-fn restore_key(key: &crate::scenario::store::ScenarioCameraKey, mut call: impl FnMut(ScenarioCameraCommand<'_>)) {
-    use ScenarioCameraCommand::*;
-    call(SetOffset(&key.offset));
-    call(SetLocation(&key.focus));
-    call(SetViewTurn(&key.view_turn));
-    call(SetOffsetTurn(&key.offset_turn));
-}
-
-/// Camera operations supplied by the caller for this scenario step.
-pub struct ScenarioCamera {
-    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
-    pub command: fn(&crate::world::game_hooks::SharedWorld, ScenarioCameraCommand<'_>),
-    pub mode: fn(&crate::world::camera_targets::CameraTargets) -> i32,
-    pub path_progress: fn(&crate::world::camera_targets::CameraTargets) -> (u32, u32),
-}
-
-impl ScenarioCamera {
-    pub fn apply(&self, command: ScenarioCameraCommand<'_>) {
-        (self.command)(&self.session, command);
-    }
-}
-
-#[cfg(not(test))]
-impl ScenarioCamera {
-    pub(super) fn save_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
-        // Keep the path metadata that the camera getters do not write.
-        let mut key = scene.records(|records| records.camera_manager(mid).camera_key);
-        save_key(&mut key, |cmd| self.apply(cmd));
-        let mode = (self.mode)(&self.session.camera);
-        let zoom = self.session.camera.zoom();
-        scene.edit(|edit| {
-            let Some(manager) = edit.manager(mid) else { return };
-            manager.camera_key = key;
-            manager.fields.mSavedCameraMode = mode;
-            manager.fields.mSavedZoom = zoom;
-        });
-        self.reset_camera();
-    }
-    fn reset_camera(&self) {
-        self.apply(ScenarioCameraCommand::ResetPath);
-        self.apply(ScenarioCameraCommand::ClearB);
-        self.apply(ScenarioCameraCommand::ClearA);
-    }
-    pub(super) fn restore_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
-        self.reset_camera();
-        self.apply(ScenarioCameraCommand::TurnReset);
-        // Mode and zoom commands can run camera follow logic. Resolve the next
-        // field after each command, without holding the manager across it.
-        let mode = scene.records(|records| records.camera_manager(mid).fields.mSavedCameraMode);
-        self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = scene.records(|records| records.camera_manager(mid).fields.mSavedZoom);
-        self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = scene.records(|records| records.camera_manager(mid).camera_key);
-        restore_key(&key, |cmd| self.apply(cmd));
-        self.apply(ScenarioCameraCommand::SetChanged);
-        self.apply(ScenarioCameraCommand::Update);
-    }
-    pub fn clear_dialog_camera(&self) {
-        self.apply(ScenarioCameraCommand::ClearA);
-        self.apply(ScenarioCameraCommand::ClearB);
-        self.apply(ScenarioCameraCommand::SetMode(0));
     }
 }
 

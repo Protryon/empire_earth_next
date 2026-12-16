@@ -373,23 +373,17 @@ pub trait HerdHost {
     fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     fn set_herd(&mut self, u: u64, herd: u64);
-    fn join(&mut self, unit: u64, herd: u64) -> (bool, u32) {
-        self.set_herd(unit, herd);
-        let animal = self.unit(unit);
-        (animal.initialized, animal.graze_time)
-    }
+    /// Admission, continent and retained membership before any random draw.
+    fn admit(&mut self, unit: u64, fields: &EeHerdFields) -> Option<(EeHerdUnit, u16)>;
     fn set_graze(&mut self, u: u64, t: u32);
     fn set_growth(&mut self, u: u64, growth: f32);
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
     fn continent_of(&mut self, u: u64) -> u16;
-    fn continent_at(&mut self, x: i32, y: i32) -> u16;
+    fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)>;
     fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
-    fn area(&mut self, id: u32) -> u64;
-    fn map_edge(&mut self) -> u64;
+    fn map_edge_point(&mut self) -> Option<EeHerdPoint>;
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect;
-    fn num_tiles(&mut self) -> i64;
-    fn within_range(&mut self, tile: [i32; 2], continent: u16, radius_squared: i32) -> bool;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
     fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64>;
@@ -404,7 +398,7 @@ pub trait HerdHost {
     fn waypoint(&mut self, u: u64, index: usize) -> Ge3DPoint;
     fn position(&mut self, u: u64) -> Ge3DPoint;
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
-    fn map_z(&mut self, x: i32, y: i32) -> f32;
+    fn movement(&mut self, tile: [i32; 2], continent: u16) -> (f32, bool);
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
@@ -416,7 +410,6 @@ pub trait HerdHost {
     fn player(&mut self, index: u32) -> u64;
     fn player_id(&mut self, player: u64) -> u32;
     fn restored_handle(&mut self, id: u32) -> u32;
-    fn animal_on_map(&mut self, u: u64) -> bool;
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields;
 }
 
@@ -593,44 +586,37 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     /// again when it is adult or the territory small.
     pub fn add_unit(&mut self, unit: u64) -> bool {
         let mut tiles = Vec::new();
-        let mut result = false;
-        if self.h.num_tiles() != 0 || self.can_take(unit, true) {
-            result = true;
-            let u = self.h.unit(unit);
-            if u.growth != 1.0 {
-                self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
-            }
-            let continent = self.h.continent_of(unit);
-            self.f().mContinent = continent;
-            self.h.reference(unit);
-            let this = self.h.this();
-            let (initialized, graze_time) = self.h.join(unit, this);
-            self.lists().units.push(u.handle);
-            self.f().mIsActive = initialized;
-            let a = self.animal();
-            let now = self.h.game_time();
-            if now >= 0 {
-                let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
-                self.h.set_graze(unit, (now as i32).wrapping_add(r) as u32);
-            } else {
-                self.h.set_graze(unit, graze_time.wrapping_add(a.mMinGrazeTime as u32));
-            }
-            for i in (0..self.unit_count()).rev() {
-                let p = self.unit_at(i);
-                let t = self.h.unit(p);
-                tiles.push(EeHerdPoint::new(t.tile_x, t.tile_y));
-            }
-            let u = self.h.unit(unit);
-            self.set_unit_media(u.model, u.unit_id);
-            let b = self.f().mBounds2;
-            if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
-                self.create(&tiles);
-            }
-            if self.h.unit(unit).regrowing {
-                self.f().mState = 10;
-            }
+        let Some((u, continent)) = self.h.admit(unit, self.f) else { return false };
+        if u.growth != 1.0 {
+            self.f().mNumYoung = self.f().mNumYoung.wrapping_add(1);
         }
-        result
+        self.f().mContinent = continent;
+        self.lists().units.push(u.handle);
+        self.f().mIsActive = u.initialized;
+        let graze_time = u.graze_time;
+        let a = self.animal();
+        let now = self.h.game_time();
+        if now >= 0 {
+            let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
+            self.h.set_graze(unit, (now as i32).wrapping_add(r) as u32);
+        } else {
+            self.h.set_graze(unit, graze_time.wrapping_add(a.mMinGrazeTime as u32));
+        }
+        for i in (0..self.unit_count()).rev() {
+            let p = self.unit_at(i);
+            let t = self.h.unit(p);
+            tiles.push(EeHerdPoint::new(t.tile_x, t.tile_y));
+        }
+        let u = self.h.unit(unit);
+        self.set_unit_media(u.model, u.unit_id);
+        let b = self.f().mBounds2;
+        if u.growth == 1.0 || (b.mRight.wrapping_sub(b.mLeft) <= 4 && b.mBottom.wrapping_sub(b.mTop) <= 4) {
+            self.create(&tiles);
+        }
+        if self.h.unit(unit).regrowing {
+            self.f().mState = 10;
+        }
+        true
     }
 
     /// `HandleUnitHit`: a predator strikes back one time in four at an attacker it can hurt, else the animal flees;
@@ -744,12 +730,10 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     {
         let mut result = false;
         let mut center = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 };
-        let z = self.h.map_z(x, y);
+        let (z, place) = self.h.movement([x, y], self.f.mContinent);
         if z < 0.0 {
             center.z = z * 0.5;
         }
-        let continent = self.f().mContinent;
-        let place = self.h.destination_side(x, y, continent).is_some();
         let plan = Formation::MoveTo { center, radius: radius as f32, place };
         let (mut units, slots) = self.h.formation(plan, &self.f.mLists.units);
         if place {
@@ -877,14 +861,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     {
         let mut tried: Vec<EeHerdPoint> = Vec::new();
         let area_id = self.f().mGrazeAreaID;
-        let area = self.h.area(area_id);
+        let Some((area, mut tile, continent)) = self.h.grazing_start(unit, area_id) else { return };
         let mut found = false;
-        let u = self.h.unit(unit);
-        if u.holder != 0 {
-            return;
-        }
-        let mut tile = EeHerdPoint::new(u.tile_x, u.tile_y);
-        let continent = self.h.continent_at(tile.mX, tile.mY);
         if area != 0 {
             let mut i = 0;
             while i < 15 && !found {
@@ -911,7 +889,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         );
         let r = self.h.random_long(a.mMinGrazeTime, a.mMaxGrazeTime);
         self.h.set_graze(unit, (r as u32).wrapping_add(time));
-        if !moved || self.h.unit(unit).held == 0 {
+        let held = if moved { self.h.unit(unit).held } else { 0 };
+        if held == 0 {
             return;
         }
         let start = tile;
@@ -920,7 +899,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let limit = side.wrapping_sub(1);
         let right = start.mX.wrapping_add(1).min(limit);
         let bottom = start.mY.wrapping_add(1).min(limit);
-        let held = self.h.unit(unit).held;
         for k in (0..held).rev() {
             let young = self.h.held(unit, k as usize);
             tile = start;
@@ -1224,22 +1202,6 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         }
     }
 
-    /// `CanTake`: the same player and animal, room left, and no tiles yet or (`check_range`) on the herd's continent
-    /// within the herd radius of its hull.
-    pub fn can_take(&mut self, unit: u64, check_range: bool) -> bool {
-        let u = self.h.unit(unit);
-        let mut result = false;
-        if u.player == self.f().mPlayer && self.h.animal_on_map(unit) && self.f().has_room_for(&u) {
-            result = self.h.num_tiles() == 0;
-            if !result && check_range {
-                let continent = self.f().mContinent;
-                let radius = self.f().mRadiusSquared;
-                result = self.h.within_range([u.tile_x, u.tile_y], continent, radius);
-            }
-        }
-        result
-    }
-
     /// `Surround`: the herd on a ring round the target (the nearest animal to each slot, from the last); it becomes
     /// the target.
     fn surround(&mut self, target: u64)
@@ -1465,9 +1427,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 ExitState::Outside => off_map += 1,
                 ExitState::HeadingOut => {}
                 ExitState::NeedsGoal => {
-                    let area = self.h.map_edge();
-                    let exit = if area != 0 {
-                        let point = self.h.area_point(area);
+                    let exit = if let Some(point) = self.h.map_edge_point() {
                         self.h.exit_corner(point)
                     } else {
                         EeHerdPoint::new(OFF_MAP, OFF_MAP)

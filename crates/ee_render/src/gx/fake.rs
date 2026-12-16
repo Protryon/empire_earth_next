@@ -101,25 +101,16 @@ pub enum Call {
     Submit,
     DrawBlit(BlitDraw),
     Draw(DrawCall),
-    SwapCreate(SurfaceId),
-    SwapCaps(SurfaceId),
-    SwapConfigure(SurfaceId, wgpu::TextureFormat, u32, u32, wgpu::PresentMode),
-    SwapAcquire(SurfaceId),
-    SwapBeginPass(SurfaceId),
-    SwapPresent(SurfaceId),
 }
 
 #[derive(Default)]
 pub struct FakeBackend {
     pub calls: Vec<Call>,
-    pub start_result: Option<StartError>,
+    pub start_result: Option<GpuError>,
     pub info: AdapterInfo,
     pub uploads: HashMap<(SurfaceId, u32), Vec<u8>>,
     pub readback: HashMap<SurfaceId, ReadBack>,
     pub rings: HashMap<(u64, u64), Vec<u8>>,
-    pub swap_create_ok: Option<bool>,
-    pub caps: Option<SwapCaps>,
-    pub acquire_fails: bool,
     pub refuse_texture: bool,
 }
 
@@ -130,7 +121,7 @@ impl FakeBackend {
 }
 
 impl Backend for FakeBackend {
-    fn start(&mut self, _config: &StartConfig) -> Result<AdapterInfo, StartError> {
+    fn start(&mut self, _config: &GpuConfig) -> Result<AdapterInfo, GpuError> {
         self.calls.push(Call::Start);
         match self.start_result {
             Some(error) => Err(error),
@@ -170,37 +161,6 @@ impl Backend for FakeBackend {
     }
     fn draw(&mut self, draw: &DrawCall) {
         self.calls.push(Call::Draw(*draw));
-    }
-    fn swap_create(&mut self, primary: SurfaceId, _native: &NativeWindow) -> bool {
-        self.calls.push(Call::SwapCreate(primary));
-        self.swap_create_ok.unwrap_or(true)
-    }
-    fn swap_caps(&mut self, primary: SurfaceId) -> SwapCaps {
-        self.calls.push(Call::SwapCaps(primary));
-        self.caps.clone().unwrap_or(SwapCaps {
-            formats: vec![wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Bgra8Unorm],
-            present_modes: vec![wgpu::PresentMode::Fifo, wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate],
-        })
-    }
-    fn swap_configure(
-        &mut self,
-        primary: SurfaceId,
-        format: wgpu::TextureFormat,
-        w: u32,
-        h: u32,
-        mode: wgpu::PresentMode,
-    ) {
-        self.calls.push(Call::SwapConfigure(primary, format, w, h, mode));
-    }
-    fn swap_acquire(&mut self, primary: SurfaceId) -> bool {
-        self.calls.push(Call::SwapAcquire(primary));
-        !self.acquire_fails
-    }
-    fn swap_begin_pass(&mut self, primary: SurfaceId) {
-        self.calls.push(Call::SwapBeginPass(primary));
-    }
-    fn swap_present(&mut self, primary: SurfaceId) {
-        self.calls.push(Call::SwapPresent(primary));
     }
 }
 

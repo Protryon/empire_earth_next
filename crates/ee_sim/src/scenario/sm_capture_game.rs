@@ -86,9 +86,11 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
         G::restore_checksum(sum);
     }
     fn clock(&mut self) -> sm_capture::CaptureClock {
-        super::world_views::capture_clock(self.scene.view, || {
-            G::camera().map_or((0, 0), |camera| (camera.path_progress)(&camera.session.camera))
-        })
+        let mut clock = super::world_views::capture_clock(self.scene.view);
+        if self.scene.view.is_some() {
+            (clock.keys, clock.path) = G::camera_path_progress(self.scene.session());
+        }
+        clock
     }
 }
 

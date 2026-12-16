@@ -267,6 +267,28 @@ pub fn with_in<R>(
 pub(super) struct TechEdit<'a>(&'a mut crate::World);
 
 impl<'a> TechEdit<'a> {
+    pub(super) fn contagions(self) -> &'a mut super::contagion_store::EeContagionManager {
+        &mut self.0.contagions
+    }
+
+    pub(super) fn restore_helper(self, helper: &mut super::contagion_store::EeContagionHelper) {
+        helper.restore_units(self.0);
+    }
+
+    pub(super) fn advance_spread<W: super::contagion_store::ContagionIo>(
+        self,
+        spread: &mut super::contagion_store::Spread<'_, '_, W>,
+    ) -> Option<(u64, bool)> {
+        spread.advance(self.0)
+    }
+
+    pub(super) fn advance_tree(
+        self,
+        lifecycle: &mut super::tree_objects::lifecycle::TreeLifecycle,
+    ) -> Option<super::tree_objects::lifecycle::Release> {
+        lifecycle.advance(self.0)
+    }
+
     pub(super) fn civilization(
         self,
         source: crate::units::player_units::Roster,
@@ -341,18 +363,6 @@ pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) ->
 #[track_caller]
 pub fn tree_get_in(owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32) -> Option<TechNodeId> {
     with_in(owner, |s, _| s.tree_get(tree, id))
-}
-
-/// A copy of the node's plain members in `owner`'s tech store.
-#[track_caller]
-pub fn fields_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechNodeId) -> EeTechNodeFields {
-    with_in(owner, |s, _| *s.fields(id))
-}
-
-/// A copy of the node's data's plain members in `owner`'s tech store (None: no data).
-#[track_caller]
-pub fn data_fields_in(owner: &dyn crate::world::game_hooks::GameWorld, id: TechNodeId) -> Option<EeTechNodeDataFields> {
-    with_in(owner, |s, _| s.node_data(id).map(|d| d.fields))
 }
 
 /// A node with these members and data in the world's store (the tests' fixtures).

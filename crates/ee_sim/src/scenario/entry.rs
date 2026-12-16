@@ -111,7 +111,6 @@ pub use game::*;
 
 #[cfg(not(test))]
 pub mod game {
-    use crate::scenario::host::ScenarioRead;
     use std::ffi::c_void;
 
     use super::*;
@@ -125,7 +124,13 @@ pub mod game {
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement};
-    use crate::world::unit_arrays::VecMember;
+
+    /// Presentation commands use the same arena and shared records as their scenario.
+    #[derive(Clone, Copy)]
+    pub struct ScenarioSession<'w> {
+        pub owner: &'w dyn crate::world::game_hooks::GameWorld,
+        pub shared: &'w crate::world::game_hooks::SharedWorld,
+    }
 
     /// Engine-owned state and presentation for one scenario execution.
     pub trait ScenarioGame:
@@ -134,7 +139,12 @@ pub mod game {
         fn last_checksum() -> u32;
         fn checksum(flags: u32) -> u32;
         fn restore_checksum(value: u32) -> u32;
-        fn camera() -> Option<crate::scenario::world_views::ScenarioCamera>;
+        fn save_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
+        fn restore_camera(session: ScenarioSession<'_>, manager: crate::ids::ScenarioManagerId);
+        fn camera_path_progress(session: ScenarioSession<'_>) -> (u32, u32);
+        fn reset_camera_path(session: ScenarioSession<'_>);
+        fn reset_camera_turn(session: ScenarioSession<'_>);
+        fn cinematic_camera_mode(session: ScenarioSession<'_>, zoom: Option<f32>);
         fn latency(value: u32);
         fn hide_messages();
         fn stop_sounds();
@@ -159,9 +169,10 @@ pub mod game {
     /// manager anew even when a preceding operation used the same world.
     pub fn current_round<'w, G: ScenarioGame>(
         owner: &'w dyn crate::world::game_hooks::GameWorld,
+        shared: &'w crate::world::game_hooks::SharedWorld,
         view: crate::world::WorldView<'w>,
     ) -> EeScenarioRoundHost<'w, G> {
-        let scene = v::ScenarioContext { owner: Some(owner), ..v::ScenarioContext::from(view) };
+        let scene = v::ScenarioContext { owner: Some(owner), shared: Some(shared), ..v::ScenarioContext::from(view) };
         scene.round()
     }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
@@ -205,9 +216,7 @@ pub mod game {
             G::letterbox_out()
         }
         fn restore_camera(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.restore_camera(self.scene, self.manager)
-            }
+            G::restore_camera(self.scene.session(), self.manager);
         }
         fn restore_game_speed(&mut self) {
             G::restore_game_speed()
@@ -237,9 +246,7 @@ pub mod game {
             G::close_main_form()
         }
         fn save_camera(&mut self) {
-            if let Some(camera) = G::camera() {
-                camera.save_camera(self.scene, self.manager)
-            }
+            G::save_camera(self.scene.session(), self.manager);
         }
         fn unselect(&mut self, index: u32) {
             crate::units::player_body::unselect_all_units(
@@ -276,49 +283,6 @@ pub mod game {
             items
         });
         scene.edit(|phase| phase.object(id, edit, shuffled));
-    }
-
-    /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
-    /// the manager's object `a`; else None.
-    fn object_read(
-        scene: v::ScenarioContext<'_>,
-        ctx: &crate::scenario::host::ScenarioHostTarget<'_>,
-        op: ScenarioRead,
-    ) -> Option<i64> {
-        let (object, unit) = match op {
-            ScenarioRead::ContextUnitCount => (None, None),
-            ScenarioRead::ContextUnitAt(index) => (None, Some(index)),
-            ScenarioRead::ObjectUnitCount(index) => (Some(index), None),
-            ScenarioRead::ObjectUnitAt(index, unit) => (Some(index), Some(unit)),
-            _ => return None,
-        };
-        Some(scene.records(|records| {
-            let lists = records.current_lists();
-            let object = match object {
-                Some(index) => lists.object(index as usize),
-                None => lists.object_by_id(elem_id(ctx.host().object)),
-            }
-            .expect("live object");
-            let units = object.mUnits.as_slice();
-            unit.map_or(units.len() as i64, |index| i64::from(units[index as usize]))
-        }))
-    }
-
-    /// Reads still needed after the world and player queries in `Host::read`.
-    pub(crate) fn read<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: ScenarioRead,
-    ) -> i64 {
-        if let Some(v) = object_read(scene, ctx, op) {
-            return v;
-        }
-        if op == ScenarioRead::CaptureSeed {
-            // the capture's seed (-1 outside a capture)
-            return if scene.capturing() { scene.seed() as i64 } else { -1 };
-        }
-        let hctx = ctx.host_mut();
-        crate::scenario::host_native::read::<G>(scene, hctx, op)
     }
 
     pub(crate) fn host_object(
@@ -531,18 +495,26 @@ pub mod game {
 
     // ------------------------------------------------------------------------------------------ the effect
     /// `EESMEffect::SetPlayerAttribute` (with the SMPA record).
-    pub(crate) fn ee_scenario_en_effect_set_player_attribute<G: ScenarioGame>(
+    pub(crate) fn set_player_attribute<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        e: *mut c_void,
+        source: Option<crate::ids::ScenarioElementId>,
         player: i32,
-        attribute: u32,
-        mode: i32,
-        amount: i32,
+        request: crate::scenario::player::SetAttribute,
     ) {
-        let mut run = || {
-            let mut ctx = EeScenarioHostContext { effect: e, ..Default::default() };
-            let mut h = host::<G>(&mut ctx, scene);
-            crate::scenario::player::set_player_attribute(&mut h, player, attribute, mode, amount);
+        use crate::scenario::player::{Plan, SetAttribute};
+        let SetAttribute { attribute, mode, amount } = request;
+        let mut run = || match request.plan(scene.view, player) {
+            Plan::Skip => {}
+            Plan::RandomResource => {
+                let attribute = scene.draw(2, 6) as u32;
+                set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+            }
+            Plan::AllResources => {
+                for attribute in 2..=6 {
+                    set_player_attribute::<G>(scene, source, player, SetAttribute { attribute, ..request });
+                }
+            }
+            Plan::Apply(change) => scene.edit(|edit| edit.attribute(player, source, change)),
         };
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |(), s| {
             cap::ee_scenario_cap_player_attribute::<G>(
@@ -728,21 +700,6 @@ pub mod game {
             execute_effect::<G>(self.scene, effect, false);
         }
     }
-    /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        view: Option<crate::world::WorldView<'_>>,
-        manager: Option<crate::ids::ScenarioManagerId>,
-        file: &mut ee_base::fs::spec::EeFsSpec,
-        export: bool,
-        kind: u32,
-        validate: bool,
-    ) -> i32 {
-        let scene = v::ScenarioContext { view, owner: Some(owner), ..Default::default() };
-        let manager = manager.or_else(|| scene.manager()).expect("live text manager");
-        crate::scenario::text_file::transfer::<F>(scene, manager, file, export, kind, validate)
-    }
-
     // -------------------------------------------------------------------------------------------- the area
     fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
         if let (Some(sink), Some(record)) = (scene.recording, record) {

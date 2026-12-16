@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use crate::ge::rastobj::ee_ge_rast_list;
+use crate::ge::rastobj::list;
 
 ee_base::seam! {
     trait GeStartCpp;
@@ -23,8 +23,8 @@ ee_base::seam! {
 mod direct {
     use std::ffi::c_void;
 
-    use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
-    use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
+    use crate::dx7::rastobj::EeDx7Rasterizer;
+    use crate::ge::rastobj::{EeGeRasterizer, GameRasterizerHost};
 
     use ee_base::plat_ui::font::register_builtin_fonts;
 
@@ -53,11 +53,15 @@ mod direct {
         *TNL.get_or_init(|| {
             let name = ee_base::ustring::UString::from_str_bytes("Direct3D Hardware TnL");
             let p = Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
-            // SAFETY: ee_ge_game_rast_new copies the name (a live `UString`) via str_new_copy.
+            let rust = Box::into_raw(EeGeRasterizer::new(
+                &GameRasterizerHost,
+                p as usize,
+                core::ptr::from_ref(&name) as usize,
+            ));
+            // SAFETY: the record just made; the rasterizer copied the name (`str_new_copy`)
             unsafe {
-                let rust = crate::ge::game_hosts::ee_ge_game_rast_new(p.cast(), core::ptr::from_ref(&name).cast());
                 (*p).rust = rust;
-                (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);
+                (*p).dx7 = crate::ge::game_hosts::new_dx7_rasterizer(p.cast(), rust, true);
             }
             p as usize
         }) as *mut c_void
@@ -65,25 +69,27 @@ mod direct {
 
     pub fn activate(rasterizer: *mut c_void) -> i32 {
         // SAFETY: the rasterizer's Rust object
-        unsafe { crate::ge::rastobj::EeGeRasterizer::activate(of(rasterizer).rust) as i32 }
+        unsafe { EeGeRasterizer::activate(of(rasterizer).rust) as i32 }
     }
 
     pub fn screen_count(rasterizer: *mut c_void) -> u32 {
         // SAFETY: as above
-        unsafe { ee_ge_rast_get(of(rasterizer).rust, EeGeRastVal::ScreenCount) as u32 }
+        unsafe { (*of(rasterizer).rust).screen_count() as u32 }
     }
 
     pub fn deactivate(rasterizer: *mut c_void) {
         // SAFETY: the rasterizer's DX7 object
-        unsafe { ee_dx7r_deactivate(of(rasterizer).dx7) };
+        unsafe { (*of(rasterizer).dx7).deactivate() };
     }
 }
 
 /// The engine's own lists the start-up changes (Rust's: the shutdown list, the rasterizers).
 pub trait GeStartLists {
     fn register_shutdown(&mut self, function: fn(bool));
-    /// `ee_ge_rast_list`: 0 clears, 1 adds.
-    fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void);
+    /// Forgets the rasterizers ([`list::clear`]).
+    fn clear_rasterizers(&mut self);
+    /// Adds a rasterizer ([`list::add`]).
+    fn add_rasterizer(&mut self, rasterizer: *mut c_void);
 }
 
 #[cfg(not(test))]
@@ -94,14 +100,17 @@ impl GeStartLists for Lists {
     fn register_shutdown(&mut self, function: fn(bool)) {
         ee_base::util::system::register_shutdown(function);
     }
-    fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {
-        ee_ge_rast_list(op, rasterizer, 0);
+    fn clear_rasterizers(&mut self) {
+        list::clear();
+    }
+    fn add_rasterizer(&mut self, rasterizer: *mut c_void) {
+        list::add(rasterizer as usize);
     }
 }
 
 /// `GEShutdown`: forgets the rasterizers.
 fn shutdown(_forced: bool) {
-    ee_ge_rast_list(0, std::ptr::null_mut(), 0);
+    list::clear();
 }
 
 /// `GEInitialize`: always 0 (`kErrorOK`). A built-in font that does not register stops the game (ESVerify): its
@@ -111,19 +120,19 @@ pub fn initialize<C: GeStartCpp, L: GeStartLists>(c: &mut C, lists: &mut L) -> i
     if !c.fonts_register_builtin() {
         c.fonts_missing();
     }
-    lists.rasterizers(0, std::ptr::null_mut());
+    lists.clear_rasterizers();
     let rasterizer = c.tnl_rasterizer();
     let valid = c.activate(rasterizer) == 0 && c.screen_count(rasterizer) > 0;
     c.deactivate(rasterizer);
     if valid {
-        lists.rasterizers(1, rasterizer);
+        lists.add_rasterizer(rasterizer);
     }
     0
 }
 
 /// `GEInitialize(directory, instance)` (neither is read: the instance went to GEScreen::sInstance, which nothing read).
 #[cfg(not(test))]
-pub fn ee_ge_initialize(_instance: *mut c_void) -> i32 {
+pub fn initialize_game() -> i32 {
     initialize(&mut ee_base::seam::Live, &mut Lists)
 }
 
@@ -139,8 +148,11 @@ mod tests {
         fn register_shutdown(&mut self, _function: fn(bool)) {
             self.0.push("shutdown".into());
         }
-        fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {
-            self.0.push(format!("list({op}, {rasterizer:?})"));
+        fn clear_rasterizers(&mut self) {
+            self.0.push("clear".into());
+        }
+        fn add_rasterizer(&mut self, rasterizer: *mut c_void) {
+            self.0.push(format!("add({rasterizer:?})"));
         }
     }
 
@@ -156,7 +168,7 @@ mod tests {
             "fonts_register_builtin()\ntnl_rasterizer()\nactivate(0x40)\nscreen_count(0x40)\n\
              deactivate(0x40)"
         );
-        assert_eq!(l.0, ["shutdown", "list(0, 0x0)", "list(1, 0x40)"]);
+        assert_eq!(l.0, ["shutdown", "clear", "add(0x40)"]);
     }
 
     #[test]
@@ -170,12 +182,12 @@ mod tests {
             "fonts_register_builtin()\nfonts_missing()\ntnl_rasterizer()\nactivate(0x40)\n\
              deactivate(0x40)"
         );
-        assert_eq!(l.0, ["shutdown", "list(0, 0x0)"]);
+        assert_eq!(l.0, ["shutdown", "clear"]);
         let mut c = Fake::default();
         c.answer("fonts_register_builtin", &[1]).answer("tnl_rasterizer", &[0x40]);
         c.answer("activate", &[0]).answer("screen_count", &[0]);
         let mut l = FakeLists::default();
         initialize(&mut c, &mut l);
-        assert_eq!(l.0, ["shutdown", "list(0, 0x0)"]);
+        assert_eq!(l.0, ["shutdown", "clear"]);
     }
 }

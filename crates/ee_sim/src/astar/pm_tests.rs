@@ -69,8 +69,15 @@ impl Fake {
         Fake { next: 0x100, runs_per_search: runs, steps, ..Fake::default() }
     }
     fn update(&mut self, manager: &mut PathManager) {
-        let owner = self.owner.clone();
-        manager.update(self, owner.as_ref());
+        self.update_at(manager, self.time as u32);
+    }
+
+    fn update_at(&mut self, manager: &mut PathManager, time: u32) {
+        let mut work = Work::first(manager, time);
+        while let Some(resume) = work.and_then(|w| w.run(manager, self)) {
+            let clock = PathClock { time: self.time as u32, ..Default::default() };
+            work = self.session().inspect(|world| resume.read(world, manager, clock));
+        }
     }
 
     fn machine(&mut self, graph: bool) -> u64 {
@@ -114,16 +121,10 @@ impl SearchSession for Fake {
     }
 }
 impl PathHost for Fake {
-    fn request_endpoints(&self, map: u64, tiles: [(i32, i32); 2], graph_unit: Option<u64>) -> (Endpoints, i64) {
-        (Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }, i64::from(graph_unit.is_some()))
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+        Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
     }
-    fn clock(&self) -> PathClock {
-        PathClock { time: self.time as u32, ..Default::default() }
-    }
-    fn world_unit(&self, id: u32) -> u64 {
-        unit(u64::from(id))
-    }
-    fn unit_stranded(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64) {}
+    fn unit_stranded(&mut self, _unit: u64) {}
 }
 fn unit(id: u64) -> u64 {
     UNIT + id
@@ -136,7 +137,7 @@ fn tile_search_runs_until_done() {
     // 32 steps a run: one run per update (a lone search under the budget runs again in the same update)
     let mut host = Fake::new(3, 32);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, None, false);
     assert_eq!(m.paths.len(), 1);
     let n = m.paths[0];
     assert_eq!(m.node(n).tile, (5, 6));
@@ -160,7 +161,7 @@ fn tile_search_runs_until_done() {
     assert_eq!(m.spare_paths.len(), 1);
     assert!(m.is_path_done(&mut host, unit(7)));
     // the spare machine is the next search's
-    m.request_unit_path(&mut host, unit(8), (1, 2), (3, 3), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(8), (1, 2), (3, 3), false, -1, false, None, false);
     assert_eq!(m.node(m.paths[0]).path_machine, mach);
 }
 
@@ -170,7 +171,7 @@ fn update_spends_32_steps() {
     let mut host = Fake::new(100, 10);
     let mut m = PathManager::default();
     for id in 1..=5 {
-        m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, 0, false);
+        m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, None, false);
     }
     let first: Vec<u32> = m.paths.iter().copied().collect();
     host.update(&mut m);
@@ -188,16 +189,16 @@ fn short_path_settles() {
     let mut host = Fake::new(3, 1);
     host.short_done = true;
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), false, -1, false, None, false);
     assert!(m.paths.is_empty());
     // an unlimited request skips it
-    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), true, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), true, -1, false, None, false);
     assert_eq!(m.paths.len(), 1);
     let mach = m.node(m.paths[0]).path_machine;
     assert_eq!(host.machines[&mach].rev_limit, -1);
     // a start of -10000 asks nothing
     let calls = host.calls;
-    m.request_unit_path(&mut host, unit(1), (-10000, 0), (2, 2), true, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (-10000, 0), (2, 2), true, -1, false, None, false);
     assert_eq!(host.calls, calls);
 }
 
@@ -206,8 +207,17 @@ fn short_path_settles() {
 fn graph_requests() {
     let mut host = Fake::new(3, 1);
     let mut m = PathManager::default();
-    let r =
-        m.request_path(&mut host, 2, (0, 0), (9, 9), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
+    let r = m.request_path(
+        &mut host,
+        2,
+        (0, 0),
+        (9, 9),
+        crate::astar::request::EePathAsgFlags::default(),
+        1,
+        -1,
+        None,
+        false,
+    );
     assert_ne!(r, 0);
     assert_eq!(request::record(host.session(), r).r.id, 0);
     assert_eq!(m.next_request_id, 1);
@@ -216,8 +226,17 @@ fn graph_requests() {
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
     assert!(m.has_auto_path(&mut host, 0));
     assert!(!m.has_auto_path(&mut host, unit(3)));
-    let r2 =
-        m.request_path(&mut host, 2, (0, 0), (8, 8), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
+    let r2 = m.request_path(
+        &mut host,
+        2,
+        (0, 0),
+        (8, 8),
+        crate::astar::request::EePathAsgFlags::default(),
+        1,
+        -1,
+        None,
+        false,
+    );
     m.complete_auto_path(&mut host, r2);
     assert_eq!(m.auto_paths.len(), 1);
     assert_eq!(host.count(Event::ApplyGraph), 1);
@@ -241,7 +260,7 @@ fn spare_pool_caps() {
     let mut host = Fake::new(100, 1);
     let mut m = PathManager::default();
     for id in 0..40 {
-        m.request_unit_path(&mut host, unit(id), (0, 0), (1, 1), false, -1, false, 0, false);
+        m.request_unit_path(&mut host, unit(id), (0, 0), (1, 1), false, -1, false, None, false);
     }
     m.free_paths(&mut host);
     assert_eq!(m.spare_paths.len(), SPARE_PATH_MACHINES);
@@ -268,9 +287,8 @@ fn pending_last_first() {
 #[test]
 fn region_updates() {
     let mut host = Fake::new(3, 1);
-    host.time = 500;
     let mut m = PathManager::default();
-    m.set_region_updates(&mut host, true, true);
+    m.set_region_updates(PathClock { time: 500, ..Default::default() }, true, true);
     assert!(m.updating_regions);
     assert_eq!(m.next_region_time, 501);
     host.time = 501;
@@ -280,12 +298,59 @@ fn region_updates() {
     assert_eq!(m.next_region_time, 601);
 }
 
+#[test]
+fn region_checks_reuse_opening_time_only_until_tile_callbacks_run() {
+    let mut host = Fake::new(3, 32);
+    let mut manager = PathManager::default();
+    manager.set_region_updates(PathClock { time: 500, ..Default::default() }, true, true);
+    host.time = 501;
+    host.update_at(&mut manager, 500);
+    assert_eq!(manager.next_region_time, 501);
+
+    manager.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), true, -1, false, None, false);
+    assert!(!manager.paths.is_empty());
+    host.update_at(&mut manager, 500);
+    assert_eq!(manager.next_region_time, 601);
+}
+
+#[test]
+fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
+    use crate::astar::pm_record::TileKey;
+    let world = crate::World::new();
+    let mut manager = PathManager::default();
+    manager.record.regions.entry(17).or_default().insert(TileKey::new(1, 4), 8);
+    manager.set_region_updates(PathClock { time: 50, ..Default::default() }, true, true);
+    let mut pending = None;
+    let loading = PathClock { time: 50, loading: true, ..Default::default() };
+    assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
+    assert_eq!(manager.record.regions.len(), 1);
+    PathPhase { manager: &mut manager, work: &mut pending, resume: Resume::Prune { history: false, regions: true } }
+        .prepare(&world);
+    assert!(manager.record.regions.is_empty());
+    assert!(pending.is_none());
+    let resumed = Resume::AfterStranded(vec![17].into_iter());
+    let clock = PathClock { time: 51, ..Default::default() };
+    assert!(matches!(resumed.read(&world, &mut manager, clock), Some(Work::Rebuild(51))));
+}
+
+#[test]
+fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
+    let first = install_for_test();
+    let second = install_for_test();
+    let mut tick = PathUpdate::begin(first.as_ref()).unwrap();
+    assert!(PathUpdate::begin(first.as_ref()).is_none());
+    assert!(PathUpdate::begin(second.as_ref()).unwrap().run().is_none());
+    assert!(tick.run().is_none());
+    drop(tick);
+    assert!(PathUpdate::begin(first.as_ref()).is_some());
+}
+
 /// The dump's lines.
 #[test]
 fn dump_lines() {
     let mut host = Fake::new(3, 2);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, None, false);
     m.pending.push(Pending { unit: 9, x: 3, y: 4 });
     let mut world = crate::World::new();
     let mut live = Box::new(crate::world::Unit::new(true));
@@ -370,7 +435,7 @@ fn saved_layouts() {
 fn loaded_searches_go_first() {
     let mut host = Fake::new(5, 1);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(1), (0, 0), (1, 1), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (1, 1), false, -1, false, None, false);
     let s = SavedSearch { unit: 2, tile: [7, 7], ..SavedSearch::default() };
     let mut w: Vec<Item> = vec![Item::U32(1)];
     s.write(&mut w);
@@ -421,7 +486,7 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     let stale = manager.loaded_graphs[0].request_object;
     let live = manager.loaded_graphs[1].request_object;
     let waiting = host.session().update(request::begin_resolve);
-    manager.resolve_graphs(owner.as_ref(), &mut host, waiting);
+    manager.resolve_graphs(&mut host, waiting);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
     assert_eq!(manager.auto_paths.len(), 1);
@@ -472,7 +537,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
             call(owner, PathCall::AddPending { unit: 3, tile: (tile[0], tile[1]) });
         })
     };
-    request::queue_resolve(owner, None);
+    request::queue_resolve(owner, [], None);
     fixups.restore(RestoreRecord::Terrain(vec![1, 2]));
     crate::astar::request::await_request(
         owner,
@@ -529,7 +594,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
         with_manager(owner.as_ref(), |m, _| {
             let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
             for id in [7, 8] {
-                m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, 0, false);
+                m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, None, false);
             }
             let before = m.queued();
             assert_eq!(before.len(), 2);
@@ -554,7 +619,7 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
     with_manager(owner.as_ref(), |m, _| {
         let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
         for id in [7, 8] {
-            m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, 0, false);
+            m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, None, false);
         }
         let before = m.queued();
         host.cancel_on = Some((Event::TileRelease, unit(7)));
@@ -594,6 +659,42 @@ fn two_worlds_install_independent_path_queues_and_keep_their_first_service() {
 
 fn test_services(owner: &dyn GameWorld) -> PathServices<'_> {
     PathServices { owner, recording: owner.inspect(|w| w.shared.recording.clone()), closest_tile: unexpected_tile }
+}
+
+#[test]
+fn cancelling_still_releases_the_request_when_the_manager_is_missing_or_busy() {
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let cancel = || {
+        let handle = request::from_record(owner, &RequestRecord::default());
+        request::cancel_and_release(owner, handle);
+        assert_eq!(request::references(owner, handle), None);
+    };
+    cancel();
+    owner.update(|world| install(world, unexpected_tile));
+    with_manager(owner, |_, _| cancel()).unwrap();
+    cancel();
+}
+
+#[test]
+fn completion_returns_the_position_before_any_detour_or_snap() {
+    use crate::astar::pm_host::PathUnits;
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let (id, handle) = owner.update(|world| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mTileX = 17;
+        unit.rts.mTileY = 21;
+        unit.complex.mIsPathDone = false;
+        unit.complex.mBoundedPathTiles.push(Default::default());
+        world.units_mut().insert(unit, false)
+    });
+    let mut services = test_services(owner);
+    assert_eq!(services.path_done(handle).tile, (17, 21));
+    owner.update(|world| {
+        let unit = world.units_mut().remove(id).unwrap().unit;
+        assert!(unit.complex.mIsPathDone);
+        assert!(unit.complex.mBoundedPathTiles.is_empty());
+    });
+    assert_eq!(services.path_done(handle).tile, (0, 0));
 }
 
 #[test]
@@ -658,10 +759,15 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
     let counts = Arc::new(Mutex::new(Vec::new()));
     let recording = owner.inspect(|w| w.shared.recording.clone());
     recording.attach(Probe { cell: Arc::downgrade(&cell), request: handle, counts: counts.clone() }, &[]).unwrap();
-    let (reply, before) = call_with_inputs(owner, |world| {
-        (PathCall::PathGoal { unit: 0 }, request::get_in(world, handle).unwrap().references())
-    })
-    .unwrap();
+    let (reply, before) = call_then(
+        owner,
+        |world| (PathCall::PathGoal { unit: 0 }, request::get_in(world, handle).unwrap().references()),
+        |world, result| {
+            assert_eq!(request::get_in(world, handle).unwrap().references(), 2);
+            assert!(world.path_manager.as_ref().unwrap().slot.lock().unwrap().is_some());
+            result.unwrap()
+        },
+    );
     assert!(matches!(reply, PathReply::Goal(None)));
     assert_eq!(before, 2);
     assert_eq!(*counts.lock().unwrap(), [3]);
@@ -694,7 +800,7 @@ fn bounded_searches_use_the_manager_session_recording() {
 #[test]
 fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
     let owner: &dyn GameWorld = &TestOwner::default();
-    let (endpoints, player) = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], None, |map, point| {
+    let endpoints = endpoints_with(owner, 0x7000, [(-2, 4), (7, 8)], |map, point| {
         assert_eq!(map, 0x7000);
         let second = owner.inspect(|world| world.reported_missing_path_unit);
         assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
@@ -705,15 +811,15 @@ fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
             (-7, 9)
         }
     });
-    assert_eq!(player, 0);
     assert_eq!(endpoints, Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
     assert!(owner.inspect(|world| world.reported_missing_path_unit));
 }
 
 #[test]
 fn request_endpoints_resolve_the_current_map_before_clamping() {
+    use crate::astar::pm_host::PathUnits;
     let owner: &dyn GameWorld = &TestOwner::default();
-    let services = test_services(owner);
+    let mut services = test_services(owner);
     let tiles = [(1, 2), (2, 3)];
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: 0, tiles });
     let mut map = Box::new(crate::world::Map::new(1.0));
@@ -728,7 +834,12 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let handle = owner.update(|world| world.install_map(map));
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
+    let query = PathUnit::Request { unit: 0, tiles };
+    let bound = services.bindings(query, None);
+    assert_eq!((bound.map, bound.tiles, bound.player, bound.graph_size), (handle, tiles, 0, 1));
     owner.update(|world| world.remove_map(handle));
+    let unbound = services.bindings(query, None);
+    assert_eq!((unbound.map, unbound.tiles), (0, tiles));
 }
 
 impl crate::astar::path_search::Bounded for Fake {
@@ -742,7 +853,7 @@ impl crate::astar::path_search::Bounded for Fake {
     fn bounded_kind(&mut self, _: i64) {
         self.calls += 1;
     }
-    fn bounded_modifier(&mut self, _: u64) {
+    fn bounded_modifier(&mut self, _: crate::astar::modifier_obj::TilePlan) {
         self.calls += 1;
     }
     fn bounded_unit(&mut self, _: u64) {
@@ -814,23 +925,27 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         (unit - UNIT) as u32
     }
-    fn resolve_unit(&mut self, id: u32) -> u64 {
+    fn bindings(&mut self, walker: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings {
         self.calls += 1;
-        UNIT + u64::from(id)
+        PathBindings {
+            unit: match walker {
+                PathUnit::None => 0,
+                PathUnit::Live(id) | PathUnit::Held(id) => unit(u64::from(id)),
+                PathUnit::Request { unit, .. } => unit,
+            },
+            map: 0x77,
+            graph_size: 10,
+            player: 1,
+            tiles: if let PathUnit::Request { tiles, .. } = walker { tiles } else { [(0, 0); 2] },
+            goal_unit: graph.filter(|s| s.goal[14] != -1).map_or(0, |s| unit(u64::from(s.goal[14] as u32))),
+            endpoints_present: graph.is_some_and(|s| s.goal[15..=16] == [-1, -1]),
+        }
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
-    fn rebuild_regions(&mut self, _: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        self.calls += 1;
-        false
-    }
-    fn sub_sectors(&mut self) -> i64 {
-        self.calls += 1;
-        9
-    }
-    fn has_sector(&mut self, _: i32) -> bool {
+    fn rebuild_regions(&mut self) -> bool {
         self.calls += 1;
         false
     }
@@ -894,9 +1009,9 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.pending.push(unit);
         ((0, 0), false)
     }
-    fn path_done(&mut self, _: u64) {
-        self.calls += 1;
+    fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
         self.unit_ops += 1;
+        self.path_position(unit, None)
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
@@ -1024,7 +1139,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
     fn load_graph(
         &mut self,
         _: u64,
-        _: Option<&crate::astar::modifier_obj::Modifier>,
+        _: Option<crate::astar::modifier_obj::GraphPlanner>,
         _: u64,
         _: &EePathSavedGraph,
         _: &[u8],

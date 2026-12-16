@@ -13,7 +13,6 @@ pub mod graphics;
 pub mod map;
 pub mod minimap;
 pub mod mouse;
-pub mod mouse_pointer;
 pub mod physics;
 pub mod render_objects;
 pub mod tile;

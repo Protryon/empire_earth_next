@@ -238,7 +238,7 @@ enum PlayerResume {
     Start(u32),
     Unviewed(u64),
     Validated(u64),
-    HerdUpdated { player: u64, index: usize },
+    HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
     HerdKilled { player: u64, index: usize },
     Timers(u64, Resume),
 }
@@ -277,13 +277,19 @@ impl<'a> PlayerSweep<'a> {
             PlayerResume::Validated(player)
             | PlayerResume::HerdUpdated { player, .. }
             | PlayerResume::HerdKilled { player, .. } => {
+                let position = match resume {
+                    PlayerResume::HerdUpdated { index, write, .. } => {
+                        if let Some(change) = write {
+                            change.publish(world);
+                        }
+                        Some((index, true))
+                    }
+                    PlayerResume::HerdKilled { index, .. } => Some((index, false)),
+                    _ => None,
+                };
                 let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
                 let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
-                let (end, recheck) = match resume {
-                    PlayerResume::HerdUpdated { index, .. } => (index, true),
-                    PlayerResume::HerdKilled { index, .. } => (index, false),
-                    _ => (herds.expect("live player for mLists").len(), false),
-                };
+                let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
                 return Some((player, self.herds(world, herds.unwrap_or_default(), end, recheck)));
             }
             PlayerResume::Timers(player, resume) => {
@@ -341,8 +347,8 @@ impl PlayerTick {
                 PlayerResume::Validated(player)
             }
             PlayerAction::UpdateHerd { index, herd } => {
-                crate::cp::herd_game::update(owner, *herd, self.game_time);
-                PlayerResume::HerdUpdated { player, index }
+                let write = crate::cp::herd_game::update(owner, *herd, self.game_time);
+                PlayerResume::HerdUpdated { player, index, write }
             }
             PlayerAction::KillHerd { index, members } => {
                 super::player_rest::kill_herd_units(&mut super::player_rest::game::Game(owner), &members, false);
@@ -376,32 +382,45 @@ impl PlayerTick {
         }
     }
 
-    /// Only the player count is fixed at entry. After player callbacks the
-    /// unit loop takes its own read-only snapshots of the active order.
+    /// Only the player count is fixed at entry. The last player phase also
+    /// resolves the first unit, after all player callbacks have completed.
     pub fn update_units(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         roster: Option<crate::world::WorldView<'_>>,
         detection_unit: u32,
     ) -> Result<(), crate::app::capture::Divergence> {
+        enum Work {
+            Player(u64, PlayerAction),
+            Unit(u32, usize, super::tick::UnitTurn),
+        }
         let mut sweep = PlayerSweep::new(self, roster);
-        let mut resume = PlayerResume::Start(detection_unit);
+        let mut resume = Some(PlayerResume::Start(detection_unit));
+        let mut units = super::tick::UnitSweep::default();
         let mut session = None;
-        loop {
+        while !units.finished() {
             let next = owner.update(|world| {
                 session.get_or_insert_with(|| world.shared.clone());
-                sweep.advance(world, resume)
+                if let Some(state) = resume.take() {
+                    if let Some((player, action)) = sweep.advance(world, state) {
+                        return Some(Work::Player(player, action));
+                    }
+                }
+                units.next(world).map(|(id, address, turn)| Work::Unit(id, address, turn))
             });
-            let Some((player, action)) = next else { break };
-            resume = self.run_action(owner, player, action);
+            match next {
+                Some(Work::Player(player, action)) => resume = Some(self.run_action(owner, player, action)),
+                Some(Work::Unit(id, address, turn)) => {
+                    let shared = session.as_ref().expect("tick began");
+                    let unit = address as u64;
+                    shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
+                    turn.run(owner, unit);
+                    super::notes::ee_units_note_update_commit(id, &shared.recording);
+                }
+                None => break,
+            }
         }
         let shared = session.expect("tick began");
-        super::tick::run_ordered_units(owner, |id, address, turn| {
-            let unit = address as u64;
-            shared.stepping_unit.store(if unit == 0 { 0 } else { id }, std::sync::atomic::Ordering::Relaxed);
-            turn.run(owner, unit);
-            super::notes::ee_units_note_update_commit(id, &shared.recording);
-        });
         shared.stepping_unit.store(0, std::sync::atomic::Ordering::Relaxed);
         super::notes::ee_units_note_step_commit(shared.clock.saved().mNumTicksDone, &shared.recording)
     }

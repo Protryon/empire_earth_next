@@ -197,9 +197,12 @@ pub fn isqrt(v: i64) -> i32 {
 }
 
 impl NextState {
-    pub(crate) fn bind_manifest(&mut self, entries: &[crate::ai::manifest::Entry]) {
+    /// Capture the exact script bytes together with the permissions for this AI.
+    /// Opening the VM must not keep a player record or require another lookup.
+    pub(crate) fn bind_script(&mut self, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
         self.capabilities = crate::ai::manifest::find_id(entries, &self.ai)
             .map(|i| Capabilities { sees_all: entries[i].sees_all, fills_garrison: entries[i].fills_garrison });
+        self.script.clone()
     }
 
     /// `EECPNextIncome`'s body: a resource index 0..4 got `amount`
@@ -611,14 +614,16 @@ mod tests {
             Entry { id: b"override".to_vec(), fills_garrison: true, ..Default::default() },
             Entry { id: b"scout".to_vec(), sees_all: true, ..Default::default() },
         ];
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         let expected = Some(Capabilities { sees_all: true, fills_garrison: false });
         assert_eq!(state.capabilities, expected);
         state.from_save(saved);
         assert_eq!(state.capabilities, None);
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         assert_eq!(state.capabilities, expected);
-        state.bind_manifest(&entries[..1]);
+        let module = state.bind_script(&entries[..1]);
+        state.script.clear();
+        assert_eq!(module, b"override");
         assert_eq!(state.capabilities, None);
     }
 

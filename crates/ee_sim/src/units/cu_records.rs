@@ -16,6 +16,7 @@ pub(super) enum Release<R> {
 
 /// Decrement during the edit which found the link. Only the last holder
 /// needs a callback, and the link remains observable until that callback ends.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(super) struct FinalRelease {
     pub unit: u64,
     pub release: Release<()>,
@@ -96,6 +97,7 @@ pub enum ClassField {
     WaterKind,
     IsWall,
     ShootsHigh,
+    #[cfg(test)]
     IsMelee,
     Family,
     Pitches,
@@ -127,6 +129,7 @@ impl ClassField {
             Self::WaterKind => i64::from(cls.fields.mWaterKind),
             Self::IsWall => i64::from(cls.fields.mIsWall),
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            #[cfg(test)]
             Self::IsMelee => i64::from(cls.fields.mIsMelee),
             Self::Family => i64::from(cls.fields.mFamily),
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
@@ -153,6 +156,7 @@ pub enum Query {
     PlayerAt(u16),
     ComplexCommand,
     ComplexLocation(usize),
+    #[cfg(test)]
     ProjectileClass,
     BuildQueueIndex(u64),
     Class(ClassField),
@@ -209,6 +213,7 @@ pub enum Query {
     Built,
     Research,
     Sound,
+    #[cfg(test)]
     PatrolGroup,
     Foundation,
     #[cfg(test)]
@@ -562,6 +567,7 @@ impl Query {
             Self::ComplexLocation(axis) => {
                 complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
             }
+            #[cfg(test)]
             Self::ProjectileClass => x
                 .unit
                 .mUnitClass
@@ -653,6 +659,7 @@ impl Query {
             Self::Built => i64::from(cx.mIsBuilt),
             Self::Research => i64::from(cx.mCurrentResearch),
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
+            #[cfg(test)]
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             Self::Foundation => i64::from(cx.mIsFoundation),
             #[cfg(test)]

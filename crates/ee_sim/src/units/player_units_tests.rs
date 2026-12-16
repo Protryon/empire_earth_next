@@ -793,6 +793,18 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
     assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), 0);
 }
 
+fn visit_pending(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    pass: PendingPass,
+    mut visit: impl FnMut(PendingPass, u64),
+) {
+    let mut cursor = PendingCursor::new(pass, false);
+    while let Some((pass, unit)) = owner.update(|world| cursor.next(world, player)) {
+        visit(pass, unit);
+    }
+}
+
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};

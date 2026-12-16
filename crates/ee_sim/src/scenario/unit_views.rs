@@ -19,6 +19,10 @@ impl<'a> SavedUnit<'a> {
         Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
     }
 
+    pub(super) fn selected_by(&self, player: u64) -> bool {
+        super::object_reads::selected_by(self.world, player, self.handle)
+    }
+
     pub(super) fn attribute(&self, attribute: u32, percent: bool) -> i32 {
         read_attribute(self.world, self.handle, attribute, percent)
     }
@@ -85,8 +89,8 @@ impl SavedUnit<'_> {
     pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
         views::object_unit(self.world, self.handle)
     }
-    pub(super) fn selected_by(&self, player: u64) -> bool {
-        super::object_reads::selected_by(self.world, player, self.handle)
+    pub(super) fn footprint_distance(&self, tile: (i32, i32)) -> f32 {
+        crate::units::uu_ffi::footprint_distance_in(self.world, self.handle, tile)
     }
     pub(super) fn nearest_tile(&self, other: u32) -> (i32, i32) {
         let other = Self::resolve(self.world, other);
@@ -127,19 +131,6 @@ pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, pe
     crate::scenario::world_views::unit_id_in(world, unit)
         .and_then(|id| UnitParts::resolve(world, id))
         .map_or(0, |parts| parts.attribute(attribute, percent))
-}
-
-/// Resolve class queries without a second host read.
-pub(super) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    // Unrelated requests (including recursive host reads) must not borrow the class table.
-    use ScenarioRead::*;
-    match op {
-        ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
-        | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
-            scene.records(|records| records.catalog().query(op))
-        }
-        _ => None,
-    }
 }
 
 /// Class filters only inspect the class table and unit sets. These reads can
@@ -191,7 +182,7 @@ mod tests {
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
         use ScenarioRead::*;
-        let query = |op| read(owner.scene(), op);
+        let query = |op| owner.inspect(|world| class_read(world, op));
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));

@@ -795,12 +795,6 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn unit_player(&mut self, object: u64) -> u64 {
         self.query.unit_player(object)
     }
-    fn previous_on_tile(&mut self, object: u64) -> u64 {
-        self.query.previous_on_tile(object)
-    }
-    fn next_on_tile(&mut self, object: u64) -> u64 {
-        self.query.next_on_tile(object)
-    }
     fn attack_target(&mut self) -> u64 {
         self.query.attack_target()
     }
@@ -854,7 +848,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
                 path.window,
                 0xb,
                 path.limit,
-                modifier,
+                Some(modifier),
                 false,
             )
             .0

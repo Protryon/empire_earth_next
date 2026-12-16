@@ -20,15 +20,6 @@ fn tile_of(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (i32, 
     rec::with_unit_in(owner, unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0))
 }
 
-/// A unit's player's id (`mPlayer->GetPlayerID()`).
-fn player_of(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i64 {
-    rec::with_unit_and_class_in(owner, unit, |w, u, _| {
-        u.rts.mPlayer.and_then(|id| w.player(id)).map(|pl| i64::from(pl.raw_id()))
-    })
-    .flatten()
-    .unwrap_or(0)
-}
-
 fn point(p: [f32; 3]) -> Ge3DPoint {
     Ge3DPoint { x: p[0], y: p[1], z: p[2] }
 }
@@ -89,22 +80,29 @@ impl MoveHost for ClsGame<'_> {
         self.queries.location(unit)
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        let map = self.queries.map();
-        self.queries.map_tile(map, x, y)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|reader| {
+            let map = reader.map_handle();
+            reader.tile_handle(map, [x, y])
+        })
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.queries.tile_height(tile)
+        rec::TileSource::Handle(tile).sample(self.owner).map_or(0., |t| t.height)
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        let mut out = Vec::new();
-        if tile != 0 {
-            self.queries.tile_units(tile, &mut out);
+        use super::uu::PlacementRead;
+        if tile == 0 {
+            return Vec::new();
         }
-        out
+        self.queries.read_placement(|reader| reader.tile_occupants(tile))
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
-        let tile = crate::terrain::ground::closest_tile(self.owner, [p.x, p.y, p.z]).0;
-        (tile != 0).then(|| self.queries.tile_height(tile))
+        rec::MapSource::Published
+            .read(self.owner, |_, map| {
+                let (x, y) = map.terrain.closest_tile_to_point(p);
+                map.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height())
+            })
+            .expect("terrain map")
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         self.queries.passable_by(obj, by)
@@ -345,7 +343,7 @@ impl MoveHost for ClsGame<'_> {
         crate::units::waypoints::cancel_paths(self.owner, unit);
     }
     fn request_path(&mut self, unit: u64, goal: u64, to: Tile, location: &GeTransformation) {
-        use crate::astar::modifier_obj::{handle_of, new_enemy_avoidance};
+        use crate::astar::modifier_obj::GraphPlanner;
         use crate::units::step::UnitStep;
         let owner = self.owner;
         let (origin, mv::PathOptions { revs, graph, arg8 }) =
@@ -353,10 +351,17 @@ impl MoveHost for ClsGame<'_> {
         let (from, modifier) = match origin {
             mv::PathOrigin::Ready(tile) => (tile, None),
             mv::PathOrigin::CheckAvoidance(player) => {
-                let modifier = crate::cp::player_game::avoids_enemies_in(owner, player, unit)
-                    .then(|| new_enemy_avoidance(self.owner, player_of(self.owner, unit) as u32));
-                let tile = UnitStep::for_owner(owner, unit, |step| step.finish_path_request(goal));
-                (tile, modifier)
+                let avoid = crate::cp::player_game::avoids_enemies_in(owner, player, unit);
+                UnitStep::for_owner(owner, unit, |step| {
+                    let modifier = avoid.then(|| {
+                        let id = rec::unit_in(step.world, unit)
+                            .and_then(|u| u.rts.mPlayer)
+                            .and_then(|id| step.world.player(id))
+                            .map_or(0, |p| p.raw_id());
+                        GraphPlanner::enemy_avoidance(id)
+                    });
+                    (step.finish_path_request(goal), modifier)
+                })
             }
         };
         crate::astar::pm::call(
@@ -368,11 +373,10 @@ impl MoveHost for ClsGame<'_> {
                 unlimited: false,
                 revs: i64::from(revs),
                 graph,
-                modifier: handle_of(modifier.as_ref()),
+                modifier,
                 arg8,
             },
         );
-        drop(modifier);
     }
     fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
         use goal_obj::GoalMutation;

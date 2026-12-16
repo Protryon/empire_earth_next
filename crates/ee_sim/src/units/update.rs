@@ -79,6 +79,9 @@ pub(super) struct MiningTick {
 
 /// Reads and edits available during one World borrow. No callback can run here.
 pub(super) trait TickData {
+    type Heal;
+    fn prepare_heal(&mut self) -> Self::Heal;
+    fn production_pending(&mut self) -> bool;
     #[cfg(not(test))]
     fn record(&self) -> Option<EeUnitRecord>;
     fn animal_on_map(&self) -> bool;
@@ -125,20 +128,21 @@ pub(super) trait TickData {
     fn heal_search_timer(&mut self);
     fn resources_rotting(&mut self);
     fn set_open_fraction(&mut self, fraction: f32);
+    fn opacity_chain(&mut self, opacity: f32);
 }
 
 /// Operations which can reenter the simulation run between borrowed phases.
 pub(super) trait UpdateSteps {
-    type Data<'w>: TickData;
+    type Heal;
+    type Data<'w>: TickData<Heal = Self::Heal>;
     fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R;
     fn calamity_camouflage(&self) -> bool;
-    fn opacity_chain(&mut self, opacity: f32);
     fn goal_queues(&mut self);
     fn hide_conversion_effects(&mut self);
     fn release_conversion_effect(&mut self);
-    fn continue_production(&mut self);
+    fn start_production(&mut self);
     fn done(&mut self);
-    fn goal_work(&mut self);
+    fn goal_work(&mut self, heal: Self::Heal);
     fn regenerate_power(&mut self);
     fn refresh_sound(&mut self);
     fn turrets(&mut self);
@@ -270,6 +274,18 @@ impl<T: TickData> Tick<'_, T> {
         }
     }
 
+    fn attack_frame(&mut self, face: bool) -> bool {
+        match self.command() {
+            ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => true,
+            ACTION_FACE_LOCATION => face,
+            ACTION_UNIT_ROTTING => {
+                self.host.rotting();
+                false
+            }
+            _ => false,
+        }
+    }
+
     /// the class has a physics model and the unit is on the map
     fn can_step(&mut self) -> bool {
         self.host.physics_model() && self.tile_x() != OFF_MAP
@@ -321,15 +337,7 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
     }
     /// the command's attack frame (`face`: the face-location command fires too) or rotting countdown
     fn attack_or_rot(&mut self, steps: u32, frame: u32, face: bool) {
-        let fire = self.phase(|t| match t.command() {
-            ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => true,
-            ACTION_FACE_LOCATION => face,
-            ACTION_UNIT_ROTTING => {
-                t.host.rotting();
-                false
-            }
-            _ => false,
-        });
+        let fire = self.phase(|t| t.attack_frame(face));
         if fire {
             self.host.fire_on_attack_frame(steps, frame);
         }
@@ -349,13 +357,13 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
     fn medic(&mut self) {
         let work = self.phase(|t| {
             if !t.host.medic() {
-                return false;
+                return None;
             }
             t.host.heal_search_timer();
-            t.goal_kind() == GOAL_HEAL_UNIT
+            (t.goal_kind() == GOAL_HEAL_UNIT).then(|| t.host.prepare_heal())
         });
-        if work {
-            self.host.goal_work();
+        if let Some(heal) = work {
+            self.host.goal_work(heal);
         }
     }
 }
@@ -444,8 +452,16 @@ fn land_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.effects();
     u.timers();
     let steps = u.animate();
-    u.attack_or_rot(steps, frame, false);
-    u.host.continue_production();
+    // Firing may change the build queue. Only that path needs a fresh
+    // borrow before checking whether to start the next order.
+    let pending = u.phase(|t| (!t.attack_frame(false)).then(|| t.host.production_pending()));
+    let pending = pending.unwrap_or_else(|| {
+        u.host.fire_on_attack_frame(steps, frame);
+        u.phase(|t| t.host.production_pending())
+    });
+    if pending {
+        u.host.start_production();
+    }
     u.host.update_citizen();
 }
 
@@ -559,24 +575,24 @@ fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.effects();
     u.timers();
     let steps = u.animate();
-    enum FlightAction {
-        Fire,
-        Fade(f32),
-        Done,
-    }
-    let action = u.phase(|t| match t.command() {
-        ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => FlightAction::Fire,
-        ACTION_UNIT_ROTTING => {
-            t.host.rotting();
-            FlightAction::Done
+    let fire = u.phase(|t| {
+        match t.command() {
+            ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => return true,
+            ACTION_UNIT_ROTTING => {
+                t.host.rotting();
+            }
+            ACTION_FADING_OUT_IN_SPACE => {
+                let z = t.host.position_z();
+                if z < 0.0 {
+                    t.host.opacity_chain(1.0f32 - z * -0.16666667f32);
+                }
+            }
+            _ => {}
         }
-        ACTION_FADING_OUT_IN_SPACE => FlightAction::Fade(t.host.position_z()),
-        _ => FlightAction::Done,
+        false
     });
-    match action {
-        FlightAction::Fire => u.host.fire_on_attack_frame(steps, frame),
-        FlightAction::Fade(z) if z < 0.0 => u.host.opacity_chain(1.0f32 - z * -0.16666667f32),
-        _ => {}
+    if fire {
+        u.host.fire_on_attack_frame(steps, frame);
     }
     u.host.done();
 }
@@ -828,6 +844,8 @@ mod tests {
         log: Vec<(i32, i64, i64)>,
         /// a command the animation switches to (the record's, read after it)
         after_animate: Option<u32>,
+        queued: bool,
+        started: bool,
         next_state: u32,
     }
 
@@ -874,6 +892,12 @@ mod tests {
     const TRACE_ADD_RESOURCE: i32 = 55;
     const TRACE_SET_OPEN_FRACTION: i32 = 58;
     impl TickData for Mock {
+        type Heal = ();
+        fn prepare_heal(&mut self) {}
+        fn production_pending(&mut self) -> bool {
+            self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
+            self.queued
+        }
         fn animal_on_map(&self) -> bool {
             self.animal_on_map
         }
@@ -1012,8 +1036,12 @@ mod tests {
         fn set_open_fraction(&mut self, fraction: f32) {
             self.log.push((TRACE_SET_OPEN_FRACTION, i64::from(fraction.to_bits()), 0));
         }
+        fn opacity_chain(&mut self, opacity: f32) {
+            self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
+        }
     }
     impl UpdateSteps for Mock {
+        type Heal = ();
         type Data<'w> = Self;
         fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
             self.phases += 1;
@@ -1021,9 +1049,6 @@ mod tests {
         }
         fn calamity_camouflage(&self) -> bool {
             self.calamity_camouflage
-        }
-        fn opacity_chain(&mut self, opacity: f32) {
-            self.log.push((TRACE_OPACITY_CHAIN, i64::from(opacity.to_bits()), 0));
         }
         fn goal_queues(&mut self) {
             self.log.push((TRACE_GOAL_QUEUES, 0, 0));
@@ -1034,13 +1059,13 @@ mod tests {
         fn release_conversion_effect(&mut self) {
             self.log.push((TRACE_RELEASE_CONVERSION_EFFECT, 0, 0));
         }
-        fn continue_production(&mut self) {
-            self.log.push((TRACE_CONTINUE_PRODUCTION, 0, 0));
+        fn start_production(&mut self) {
+            self.started = true;
         }
         fn done(&mut self) {
             self.log.push((TRACE_DONE, 0, 0));
         }
-        fn goal_work(&mut self) {
+        fn goal_work(&mut self, (): ()) {
             self.log.push((TRACE_GOAL_WORK, 0, 0));
         }
         fn regenerate_power(&mut self) {
@@ -1084,6 +1109,7 @@ mod tests {
             self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
         }
         fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
+            self.queued = true;
             self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
         }
         fn regenerate(&mut self) {
@@ -1228,6 +1254,19 @@ mod tests {
     }
 
     #[test]
+    fn citizen_resamples_production_only_after_a_firing_callback() {
+        let mut idle = soldier();
+        idle.command = ACTION_UNIT_ROTTING;
+        run(UpdateSequence::LandCitizen, &mut idle);
+        assert!(!idle.started);
+        let mut firing = soldier();
+        firing.command = ACTION_ATTACK_LOCATION;
+        run(UpdateSequence::LandCitizen, &mut firing);
+        assert!(firing.started);
+        assert_eq!(firing.phases, idle.phases + 1);
+    }
+
+    #[test]
     fn citizens_and_transports() {
         let mut m = soldier();
         m.after_animate = Some(ACTION_ATTACK_LOCATION);
@@ -1369,12 +1408,14 @@ mod tests {
             m.command = ACTION_FADING_OUT_IN_SPACE;
             m.position_z = z;
             run(UpdateSequence::Landable, &mut m);
-            m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32))
+            let opacity = m.log.iter().find(|l| l.0 == TRACE_OPACITY_CHAIN).map(|l| f32::from_bits(l.1 as u32));
+            (opacity, m.phases)
         };
-        assert_eq!(fade(1.0), None);
-        assert_eq!(fade(0.0), None);
-        assert_eq!(fade(-3.0), Some(1.0f32 - -3.0f32 * -0.16666667f32));
-        assert_eq!(fade(-3.0).unwrap().to_bits(), 0.5f32.to_bits());
+        let (opacity, phases) = fade(-3.0);
+        assert_eq!(fade(1.0), (None, phases));
+        assert_eq!(fade(0.0), (None, phases));
+        assert_eq!(opacity, Some(1.0f32 - -3.0f32 * -0.16666667f32));
+        assert_eq!(opacity.unwrap().to_bits(), 0.5f32.to_bits());
     }
 
     fn building_mock() -> Mock {
