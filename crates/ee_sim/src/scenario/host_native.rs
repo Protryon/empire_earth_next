@@ -1,7 +1,6 @@
 //! Scenario queries and unit changes backed by the live simulation.
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::scenario::entry::pick_object_type;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::unit_change::*;
 use crate::units::goal_calls as gc;
@@ -29,7 +28,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
             };
             value as i32 as i64
         }
-        ScenarioRead::ObjectPick(a) => pick_object_type(scene, a as u32) as i64,
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }
