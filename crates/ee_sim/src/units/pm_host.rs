@@ -12,27 +12,28 @@ use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation
 use crate::app::capture_record;
 use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
-use crate::astar::world_view::RegisteredWorld;
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec;
 use crate::world::effects::{EffectPlace, EffectRequest, Provider};
+use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 
-fn owner() -> &'static dyn crate::world::game_hooks::GameWorld {
-    &RegisteredWorld
-}
-
 fn with_unit_and_class<R>(
+    owner: &dyn GameWorld,
     unit: u64,
     f: impl FnOnce(&crate::World, &crate::world::Unit, Option<&crate::world::UnitClass>) -> R,
 ) -> Option<R> {
-    rec::with_unit_and_class_in(owner(), unit, f)
+    rec::with_unit_and_class_in(owner, unit, f)
 }
 
-fn with_unit_class<R>(unit: u64, f: impl FnOnce(&crate::world::Unit, &crate::world::UnitClass) -> R) -> Option<R> {
-    rec::with_unit_and_class_in(owner(), unit, |_, u, class| class.map(|c| f(u, c)))?
+fn with_unit_class<R>(
+    owner: &dyn GameWorld,
+    unit: u64,
+    f: impl FnOnce(&crate::world::Unit, &crate::world::UnitClass) -> R,
+) -> Option<R> {
+    rec::with_unit_and_class_in(owner, unit, |_, u, class| class.map(|c| f(u, c)))?
 }
 
 const GRAPHIC_EFFECT_LAND_RIPPLE: u32 = 13;
@@ -43,15 +44,15 @@ const CATEGORY_GATE: u64 = 0x19;
 
 /// Copy the manager and class link together. The renderer can immediately
 /// refresh another effect or create several new ones, so call it after the read.
-fn class_effect(unit: u64, slot: usize) -> (Provider, u64) {
-    with_unit_and_class(unit, |world, _, class| {
+fn class_effect(owner: &dyn GameWorld, unit: u64, slot: usize) -> (Provider, u64) {
+    with_unit_and_class(owner, unit, |world, _, class| {
         (world.shared.effects, class.map_or(0, |class| class.effect_handle(slot)))
     })
     .unwrap_or_default()
 }
 
-pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
-    let (effects, graphic_effect) = class_effect(unit, CLASS_EFFECT_SHELL_HOLE);
+pub(super) fn impact_decal(owner: &dyn GameWorld, unit: u64, at: Ge3DPoint) {
+    let (effects, graphic_effect) = class_effect(owner, unit, CLASS_EFFECT_SHELL_HOLE);
     if graphic_effect != 0 {
         effects.create(&EffectRequest { graphic_effect, place: EffectPlace::ImpactDecal { at } });
     }
@@ -60,28 +61,32 @@ pub(super) fn impact_decal(unit: u64, at: Ge3DPoint) {
 /// Copy a prepared call from the same generation as the unit's goal link.
 /// Its handler can replace or release the goal, so invoke it after the read.
 fn current_call(
+    owner: &dyn GameWorld,
     unit: u64,
     kind: Option<EEUnitGoalKind>,
     action: GoalAction,
 ) -> Option<crate::units::goal_obj::GoalCall> {
-    UnitQueries { unit, class: 0 }.inspect_target_for(owner(), |target| {
+    UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
         let goal = target.current_goal();
         (goal.handle != 0 && kind.is_none_or(|kind| goal.is_kind(kind))).then(|| goal.prepare(action))
     })
 }
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
-pub(crate) fn model_parts(obj: u64) -> i32 {
-    let model = crate::units::host_fwd::unit_model_state(obj);
+pub(crate) fn model_parts(owner: &dyn GameWorld, obj: u64) -> i32 {
+    let model = owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, obj)));
     model.assets.graphics.turret_count(model.handle) as i32
 }
 
 /// `HasSwimAnimation()`: the unit can move on terrain kind 1 and its model has more than one frame of animation 2.
-pub fn has_swim_animation(obj: u64) -> bool {
-    if !Game(None).can_move_on_terrain(obj, 1) {
+pub(crate) fn has_swim_animation_in(w: &crate::World, obj: u64) -> bool {
+    let Some(u) = rec::unit_in(w, obj) else { return false };
+    let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
+    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
         return false;
     }
-    let model = crate::units::host_fwd::unit_model_state(obj);
+    let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
     model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1)
 }
 
@@ -92,12 +97,7 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 pub(crate) fn is_swimming_in(w: &crate::World, obj: u64) -> bool {
     let Some(u) = crate::units::rec::unit_in(w, obj) else { return false };
     let Some(c) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
-    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-    if !crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), 1) {
-        return false;
-    }
-    let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if !model.assets.graphics.fields(model.handle).is_some_and(|g| g.mFrameCounts[2] > 1) {
+    if !has_swim_animation_in(w, obj) {
         return false;
     }
     let deep = u
@@ -113,37 +113,19 @@ pub(crate) fn is_swimming_in(w: &crate::World, obj: u64) -> bool {
     c.fields.mCruiseAltitude > z
 }
 
-pub fn is_swimming(obj: u64) -> bool {
-    if !has_swim_animation(obj) {
-        return false;
-    }
-    let (deep, cruise, at) = with_unit_and_class(obj, |w, u, cls| {
-        let deep = u
-            .rts
-            .mTile
-            .and_then(|pos| w.map()?.tile_at_pos(pos))
-            .is_some_and(|t| i64::from(t.terrain_type()) == TERRAIN_DEEP_WATER);
-        let cruise = cls.map_or(0., |c| c.fields.mCruiseAltitude);
-        let m = &u.physical_model.location.m;
-        (deep, cruise, [m[0][3], m[1][3]])
-    })
-    .unwrap_or_default();
-    deep && cruise > crate::terrain::ground::mesh_z(at[0], at[1])
-}
-
 /// The class's effects (`GetEffects()` indexes): the death, splash and shell hole effects
 const CLASS_EFFECT_DEATH: usize = 1;
 const CLASS_EFFECT_SPLASH: usize = 8;
 const CLASS_EFFECT_SHELL_HOLE: usize = 26;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
-fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    owner().inspect(|w| UnitView::from_world_handle(w, obj).map(|u| f(&u))).unwrap_or_default()
+fn with_unit<R: Default>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
+    owner.inspect(|w| UnitView::from_world_handle(w, obj).map(|u| f(&u))).unwrap_or_default()
 }
 
 /// The unit's `mUnitClass` (0: none).
-fn class_of(obj: u64) -> u64 {
-    owner().inspect(|w| rec::unit_class_handle_in(w, obj))
+fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
+    owner.inspect(|w| rec::unit_class_handle_in(w, obj))
 }
 
 /// `unit->IsPassableBy(obj)` (a unit's virtual).
@@ -165,12 +147,15 @@ fn point(p: [f32; 3]) -> Ge3DPoint {
 }
 
 /// The game's host: the C++ functions.
-pub struct Game<'a>(pub(super) Option<&'a std::sync::Arc<crate::app::capture::Recording>>);
+pub struct Game<'a> {
+    pub(super) owner: &'a dyn GameWorld,
+    pub(super) recording: Option<&'a std::sync::Arc<crate::app::capture::Recording>>,
+}
 
 impl PmHost for Game<'_> {
     fn collapse_pose(&mut self, obj: u64, step: f32, epsilon: f32) -> (GeTransformation, bool) {
         let (original, kind, gate, random) = crate::units::unit_queries::UnitQueries { unit: obj, class: 0 }
-            .inspect_link_for(owner(), |world, unit| {
+            .inspect_link_for(self.owner, |world, unit| {
                 let class = unit.and_then(|u| world.class(u.unit.mUnitClass?));
                 (
                     unit.map(|u| u.physical_model.location).unwrap_or_default(),
@@ -182,10 +167,10 @@ impl PmHost for Game<'_> {
         (super::pm_ground::collapse_pose(original, kind, step, epsilon, || random.generate()), gate)
     }
     fn noting(&mut self) -> bool {
-        self.0.is_some()
+        self.recording.is_some()
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        if let Some(owner) = self.0 {
+        if let Some(owner) = self.recording {
             owner.unit_notes().state(kind, id, words);
         }
     }
@@ -193,29 +178,30 @@ impl PmHost for Game<'_> {
         EeUnitsPmUnit { obj }
     }
     fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&crate::units::unit_fields::EeUnitsComplexUnitFields)) {
-        read_unit(obj, |u| f(&u.complex));
+        read_unit(self.owner, obj, |u| f(&u.complex));
     }
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
         if obj == 0 {
             return;
         }
-        crate::units::step::UnitStep::live(obj, |step| {
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 f(&mut unit.complex);
             }
         });
     }
     fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
-        read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
+        read_unit(self.owner, obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
     }
     fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32) {
-        read_unit(obj, |u| (u.rts.mUnitID as u32, u.rts.mTileX as i32, u.rts.mTileY as i32)).unwrap_or((0, 0, 0))
+        read_unit(self.owner, obj, |u| (u.rts.mUnitID as u32, u.rts.mTileX as i32, u.rts.mTileY as i32))
+            .unwrap_or((0, 0, 0))
     }
     fn hit_points(&mut self, obj: u64) -> i64 {
-        read_unit(obj, |u| u.unit.mHitPoints as i64).unwrap_or(0)
+        read_unit(self.owner, obj, |u| u.unit.mHitPoints as i64).unwrap_or(0)
     }
     fn class(&mut self, obj: u64) -> EeUnitsPmClass {
-        with_unit_class(obj, |_, class| {
+        with_unit_class(self.owner, obj, |_, class| {
             let f = &class.fields;
             let b = |v: bool| u8::from(v);
             EeUnitsPmClass {
@@ -246,7 +232,7 @@ impl PmHost for Game<'_> {
         .unwrap_or_default()
     }
     fn stats(&mut self, obj: u64) -> EeUnitsPmStats {
-        with_unit(obj, |u| {
+        with_unit(self.owner, obj, |u| {
             let Some(stats) = u.stats() else { return EeUnitsPmStats::default() };
             let f = &stats.upgrade().fields;
             EeUnitsPmStats {
@@ -259,7 +245,7 @@ impl PmHost for Game<'_> {
         })
     }
     fn location(&mut self, obj: u64) -> GeTransformation {
-        read_unit(obj, |u| u.physical_model.location).unwrap_or_default()
+        read_unit(self.owner, obj, |u| u.physical_model.location).unwrap_or_default()
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
         crate::units::u12a_small::game::set_transformation_of(obj, &t.m, true);
@@ -284,29 +270,29 @@ impl PmHost for Game<'_> {
         crate::units::uu_body::game::update_tile(obj, &t.m);
     }
     fn carrier_scale(&mut self, obj: u64, z: f32, animal: bool) {
-        super::step::UnitStep::live(obj, |step| step.scale_on_carrier(z, animal));
+        super::step::UnitStep::for_owner(self.owner, obj, |step| step.scale_on_carrier(z, animal));
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        read_unit(obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
+        read_unit(self.owner, obj, |u| u.complex.mAngularVelocity).unwrap_or_default()
     }
     fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>) {
-        super::step::UnitStep::live(obj, |step| step.steer(rate, facing));
+        super::step::UnitStep::for_owner(self.owner, obj, |step| step.steer(rate, facing));
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        read_unit(obj, |u| u.complex.mOrientation).unwrap_or_default()
+        read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        super::step::UnitStep::live(obj, |step| {
+        super::step::UnitStep::for_owner(self.owner, obj, |step| {
             if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 u.complex.mOrientation = o;
             }
         });
     }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
-        with_unit_and_class(obj, crate::units::pm::MotionSample::read).unwrap_or_default()
+        with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()
     }
     fn steady_turn_inputs(&mut self, obj: u64) -> crate::units::pm::SteadyTurnInputs {
-        with_unit(obj, |u| {
+        with_unit(self.owner, obj, |u| {
             let (accel, max) = u.stats().map_or((0., 0.), |s| {
                 let f = &s.upgrade().fields;
                 (f.mAngularAcceleration, f.mMaxAngularVelocity)
@@ -323,61 +309,64 @@ impl PmHost for Game<'_> {
         })
     }
     fn turn_input(&mut self, obj: u64, facing: bool) -> crate::units::physics::EeUnitsTurnIn {
-        with_unit_and_class(obj, |w, u, cls| pm_flight::turn_input_in(w, u, cls, facing))
+        with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::turn_input_in(w, u, cls, facing))
             .unwrap_or(crate::units::physics::EeUnitsTurnIn { use_facing: u8::from(facing), ..Default::default() })
     }
     fn speed_input(&mut self, obj: u64, helicopter: bool) -> crate::units::physics::EeUnitsSpeedIn {
-        with_unit_and_class(obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter)).unwrap_or_default()
+        with_unit_and_class(self.owner, obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter))
+            .unwrap_or_default()
     }
     // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
     fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
-        read_unit(obj, |u| {
+        read_unit(self.owner, obj, |u| {
             let next = u.waypoints.as_deref()?.front()?;
             Some((u.physical_model.location, point(next.location)))
         })
         .flatten()
     }
     fn waypoint_count(&mut self, obj: u64) -> i32 {
-        read_unit(obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
+        read_unit(self.owner, obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
     }
     fn next_waypoint(&mut self, obj: u64) -> Option<Ge3DPoint> {
-        read_unit(obj, |u| u.waypoints.as_deref()?.front().map(|wp| point(wp.location))).flatten()
+        read_unit(self.owner, obj, |u| u.waypoints.as_deref()?.front().map(|wp| point(wp.location))).flatten()
     }
     fn first_waypoint_z(&mut self, obj: u64) -> f32 {
-        read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))
+        read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.front()).map_or(0.0, |wp| wp.location[2]))
             .unwrap_or(0.0)
     }
     fn path_length(&mut self, obj: u64, io: &mut f32) {
-        if let Some((_, l)) = read_unit(obj, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten() {
+        if let Some((_, l)) =
+            read_unit(self.owner, obj, |u| u.waypoints.as_deref().and_then(|w| w.path_start())).flatten()
+        {
             *io = l;
         }
     }
     fn path_start(&mut self, obj: u64) -> Ge3DPoint {
         // the list's start (the origin for an empty list)
-        read_unit(obj, |u| {
+        read_unit(self.owner, obj, |u| {
             u.waypoints.as_deref().and_then(|w| w.path_start()).map_or(Ge3DPoint::default(), |(p, _)| point(p))
         })
         .unwrap_or_default()
     }
     fn command_type(&mut self, obj: u64) -> u32 {
-        with_unit(obj, |u| u.command_type())
+        with_unit(self.owner, obj, |u| u.command_type())
     }
     fn model_parts(&mut self, obj: u64) -> i32 {
-        model_parts(obj)
+        model_parts(self.owner, obj)
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = crate::units::host_fwd::unit_model_state(obj);
+        let model = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, obj)));
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         crate::units::rec::TileSource::Unit(obj).handle()
     }
     fn goal_kind(&mut self, unit: u64) -> u8 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(owner(), |t| t.current_goal().record.map_or(0, |g| g.kind))
+        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| t.current_goal().record.map_or(0, |g| g.kind))
     }
     fn attack_target(&mut self, unit: u64) -> u64 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(owner(), |t| {
+        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| {
             let goal = t.current_goal();
             match goal.record.map(|g| &g.state) {
                 Some(crate::world::GoalKind::AttackUnit(a)) if goal.is_kind(EEUnitGoalKind::kGoalAttackUnit) => {
@@ -388,7 +377,7 @@ impl PmHost for Game<'_> {
         })
     }
     fn heal_target(&mut self, unit: u64) -> u64 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(owner(), |t| {
+        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| {
             let goal = t.current_goal();
             match goal.record.map(|g| &g.state) {
                 Some(crate::world::GoalKind::Heal(h)) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) => h.target,
@@ -398,20 +387,22 @@ impl PmHost for Game<'_> {
     }
     fn is_cast_goal(&mut self, unit: u64) -> bool {
         UnitQueries { unit, class: 0 }
-            .inspect_target_for(owner(), |t| t.current_goal().is_kind(EEUnitGoalKind::kGoalCastCalamity))
+            .inspect_target_for(self.owner, |t| t.current_goal().is_kind(EEUnitGoalKind::kGoalCastCalamity))
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] = current_call(obj, None, GoalAction::Location).map_or([0.; 3], |call| call.location());
+        let [x, y, z] = current_call(self.owner, obj, None, GoalAction::Location)
+            .map_or([0.; 3], |call| call.location_for_owner(Some(self.owner)));
         Ge3DPoint::new(x, y, z)
     }
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint {
-        let [x, y, z] = current_call(obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
-            .map_or([0.; 3], |call| call.location());
+        let [x, y, z] =
+            current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
+                .map_or([0.; 3], |call| call.location_for_owner(Some(self.owner)));
         Ge3DPoint::new(x, y, z)
     }
     fn goal_facing(&mut self, unit: u64, yaw: &mut f32) -> bool {
         let Some(movement) =
-            (UnitQueries { unit, class: 0 }).inspect_target_for(owner(), |t| t.current_goal().movement())
+            (UnitQueries { unit, class: 0 }).inspect_target_for(self.owner, |t| t.current_goal().movement())
         else {
             return false;
         };
@@ -419,30 +410,30 @@ impl PmHost for Game<'_> {
         true
     }
     fn gather_resource(&mut self, obj: u64) -> u64 {
-        current_call(obj, Some(EEUnitGoalKind::kGoalGather), GoalAction::GatherFields)
-            .map_or(0, |call| call.invoke((0, 0)) as u64)
+        current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalGather), GoalAction::GatherFields)
+            .map_or(0, |call| call.invoke_in(self.owner, (0, 0)) as u64)
     }
     fn build_target(&mut self, obj: u64) -> u64 {
-        current_call(obj, Some(EEUnitGoalKind::kGoalBuildRepair), GoalAction::BuildFields)
-            .map_or(0, |call| call.invoke((0, 0)) as u64)
+        current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalBuildRepair), GoalAction::BuildFields)
+            .map_or(0, |call| call.invoke_in(self.owner, (0, 0)) as u64)
     }
     fn resource_type(&mut self, unit: u64) -> u32 {
-        with_unit(unit, |u| u.resource_type() as u32)
+        with_unit(self.owner, unit, |u| u.resource_type() as u32)
     }
     fn unit_complex(&mut self, unit: u64) -> u64 {
-        owner().inspect(|w| rec::complex_handle_in(w, unit))
+        self.owner.inspect(|w| rec::complex_handle_in(w, unit))
     }
     fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
-        with_unit(unit, |u| {
+        with_unit(self.owner, unit, |u| {
             let (x, y) = u.tile_xy();
             (x as i32, y as i32)
         })
     }
     fn unit_category(&mut self, unit: u64) -> u32 {
-        with_unit_class(unit, |_, c| c.fields.mCategory).unwrap_or(0)
+        with_unit_class(self.owner, unit, |_, c| c.fields.mCategory).unwrap_or(0)
     }
     fn flies_over(&mut self, unit: u64) -> bool {
-        with_unit_class(unit, |_, c| {
+        with_unit_class(self.owner, unit, |_, c| {
             crate::units::cls_dispatch::flies_over(c.fields.mCategory as usize, c.fields.mDomains)
         })
         .unwrap_or(false)
@@ -451,13 +442,13 @@ impl PmHost for Game<'_> {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(obj, distance)
     }
     fn is_swimming(&mut self, obj: u64) -> bool {
-        is_swimming(obj)
+        self.owner.inspect(|w| is_swimming_in(w, obj))
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), obj, [p.x, p.y, p.z]);
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
-        crate::units::ucn_noted::ee_units_ucn_height_at(class_of(obj), obj, p.x, p.y, p.z)
+        crate::units::ucn_noted::ee_units_ucn_height_at(class_of(self.owner, obj), obj, p.x, p.y, p.z)
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
@@ -482,7 +473,7 @@ impl PmHost for Game<'_> {
         crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), obj, action as i64);
     }
     fn action_changed(&mut self, obj: u64) {
-        let class = class_of(obj);
+        let class = class_of(self.owner, obj);
         // SAFETY: the live unit and its class
         crate::units::uck_kinds::game::action_changed(class, obj);
     }
@@ -490,15 +481,17 @@ impl PmHost for Game<'_> {
         crate::units::uu_ffi::ee_units_uu_can_stand_on(x, y, obj) != 0
     }
     fn push_inputs(&mut self, obj: u64, other: u64) -> crate::units::pm::PushInputs {
-        with_unit_and_class(obj, |world, unit, class| crate::units::pm::PushInputs::read(world, unit, class, other))
-            .unwrap_or_default()
+        with_unit_and_class(self.owner, obj, |world, unit, class| {
+            crate::units::pm::PushInputs::read(world, unit, class, other)
+        })
+        .unwrap_or_default()
     }
     fn trample(&mut self, obj: u64, other: u64) {
         // the shared damage function (ee_combat damage.rs; combat.yaml trample_damage/_threshold), then the hit
         let mut amount: i32 = 0;
         // `EECombatComputeDamage(kDamageTrample, unit, other, mStats->GetAttack(), mUnitClass->mAmmoType,
         // mUnitClass->mWeapon, 0.0f, amount)`
-        let (class, attack, ammo, weapon) = with_unit_and_class(obj, |w, u, cls| {
+        let (class, attack, ammo, weapon) = with_unit_and_class(self.owner, obj, |w, u, cls| {
             let attack = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mAttack);
             cls.map_or((0, attack, 0, 0), |c| (c.as_handle(), attack, c.fields.mAmmoType, c.fields.mWeapon))
         })
@@ -516,15 +509,15 @@ impl PmHost for Game<'_> {
             &mut amount,
         );
         if hit {
-            let player = with_unit(obj, |u| u.player().map_or(0, |p| p.id()));
+            let player = with_unit(self.owner, obj, |u| u.player().map_or(0, |p| p.id()));
             run_take_hit((other, obj), amount as i64, player, 1);
         }
     }
     fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {
-        with_unit_and_class(obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
+        with_unit_and_class(self.owner, obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
     }
     fn collision_at_rest(&mut self, obj: u64) -> bool {
-        with_unit_and_class(obj, |w, u, class| {
+        with_unit_and_class(self.owner, obj, |w, u, class| {
             let cx = &u.complex;
             crate::units::pm::linear_rest(cx, class.map_or(0., |c| c.fields.mMaxVelocity))
                 && cx.mAngularVelocity.yaw == 0.
@@ -537,7 +530,9 @@ impl PmHost for Game<'_> {
         .unwrap_or(true)
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
-        with_unit(obj, |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd)
+        with_unit(self.owner, obj, |u| {
+            u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd
+        })
     }
     fn push_motion(
         &mut self,
@@ -545,16 +540,16 @@ impl PmHost for Game<'_> {
         speed: f32,
         tick: &EeUnitsPmTick,
     ) -> (crate::units::motion::EeUnitsPushIn, crate::units::motion::EeUnitsPush) {
-        crate::units::step::UnitStep::live(unit, |step| step.push_motion(speed, tick))
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.push_motion(speed, tick))
     }
     fn level_roll(&mut self, unit: u64, before: f32, elapsed: f32) -> f32 {
-        crate::units::step::UnitStep::live(unit, |step| step.level_roll(before, elapsed))
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.level_roll(before, elapsed))
     }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
-        read_unit(obj, |u| u.contacts().to_vec()).unwrap_or_default()
+        read_unit(self.owner, obj, |u| u.contacts().to_vec()).unwrap_or_default()
     }
     fn after_step_inputs(&mut self, obj: u64) -> (f32, bool, bool) {
-        read_unit(obj, |u| {
+        read_unit(self.owner, obj, |u| {
             let cx = &u.complex;
             let collidable = cx.mIsCollidable != 0;
             let needs_resolution = cx.mCollisionResolutionCount != 0. || (collidable && !u.contacts().is_empty());
@@ -563,11 +558,11 @@ impl PmHost for Game<'_> {
         .unwrap_or_default()
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
-        read_unit(obj, |u| u.contacts().len() as i32).unwrap_or(0)
+        read_unit(self.owner, obj, |u| u.contacts().len() as i32).unwrap_or(0)
     }
     fn contact_gate(&mut self, obj: u64) -> i32 {
         // 0 none, 1 a gate the unit collides with, 2 a closed gate
-        let (category, gate, command) = with_unit(obj, |u| {
+        let (category, gate, command) = with_unit(self.owner, obj, |u| {
             let Some(class) = u.class() else { return (0, false, 0) };
             let gate = crate::units::cls_condition::class_kinds(&class.unit_class().fields)
                 & crate::units::kinds::EE_CLASS_KIND_GATE
@@ -605,7 +600,7 @@ impl PmHost for Game<'_> {
             .unwrap_or(false)
     }
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
-        with_unit_and_class(obj, |w, u, cls| {
+        with_unit_and_class(self.owner, obj, |w, u, cls| {
             let Some(c) = cls else { return false };
             let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
             crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), terrain)
@@ -618,7 +613,7 @@ impl PmHost for Game<'_> {
     }
     fn unbuilt_land_building(&mut self, unit: u64) -> bool {
         // `mUnitClass->IsLandBuilding() && !mComplexUnit->mIsBuilt`
-        with_unit_and_class(unit, |w, u, cls| {
+        with_unit_and_class(self.owner, unit, |w, u, cls| {
             cls.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
                 && !u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|linked| linked.complex.mIsBuilt)
         })
@@ -661,21 +656,21 @@ impl PmHost for Game<'_> {
         io.z = crate::units::uu_ffi::adjust_dive_depth(obj, p);
     }
     fn splash(&mut self, obj: u64, p: Ge3DPoint) {
-        let (effects, graphic_effect) = class_effect(obj, CLASS_EFFECT_SPLASH);
+        let (effects, graphic_effect) = class_effect(self.owner, obj, CLASS_EFFECT_SPLASH);
         effects.create(&EffectRequest { graphic_effect, place: EffectPlace::Placed { at: p } });
     }
     fn death_effect(&mut self, obj: u64) {
-        let (effects, graphic_effect) = class_effect(obj, CLASS_EFFECT_DEATH);
+        let (effects, graphic_effect) = class_effect(self.owner, obj, CLASS_EFFECT_DEATH);
         effects.create(&EffectRequest {
             graphic_effect,
             place: EffectPlace::Unit { unit: obj, keeps_unit: false, tag_point: 0, goal_index: 0 },
         });
     }
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
-        impact_decal(obj, p)
+        impact_decal(self.owner, obj, p)
     }
     fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
-        let placement = super::step::UnitStep::live(obj, |step| {
+        let placement = super::step::UnitStep::for_owner(self.owner, obj, |step| {
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 unit.complex.mHasArrived = arrived;
             }
@@ -688,15 +683,15 @@ impl PmHost for Game<'_> {
     }
     fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
         // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
-        let m = crate::units::host_fwd::unit_model_state(carrier);
+        let m = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, carrier)));
         let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
         part.tag_count.map_or(-1, |n| n as i32)
     }
     fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
-        let m = crate::units::host_fwd::unit_model_state(carrier);
+        let m = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, carrier)));
         let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
         let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
-        let Some((mut location, scale, frame)) = with_unit_and_class(carrier, |world, u, _| {
+        let Some((mut location, scale, frame)) = with_unit_and_class(self.owner, carrier, |world, u, _| {
             let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
             let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
             (u.physical_model.location, scale, u.physical_model.frame)
@@ -707,14 +702,14 @@ impl PmHost for Game<'_> {
         location.apply_point(m.assets.models.tag_chain(tag, frame).offset())
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        let class = crate::units::step::UnitStep::live(obj, |step| step.orient_on_deck(orientation));
+        let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
         crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class, obj)
     }
     fn home_base(&mut self, obj: u64) -> crate::units::pm::HomeBase {
         crate::units::player_units::UnitQuery::Unit(obj).read(crate::units::pm::HomeBase::read).unwrap_or_default()
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]> {
-        crate::units::step::UnitStep::live(obj, |step| step.collapse(transform, gate))
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.collapse(transform, gate))
     }
     fn projectile_step0(&mut self, obj: u64) {
         pm_flight::projectile_step0(self, obj)
@@ -727,27 +722,27 @@ impl PmHost for Game<'_> {
     }
 }
 
-fn read_unit<R>(obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    rec::with_unit_in(owner(), obj, f)
+fn read_unit<R>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
+    rec::with_unit_in(owner, obj, f)
 }
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).
 impl FlightHost for Game<'_> {
     fn begin_flight(&mut self, obj: u64) -> i32 {
-        super::step::UnitStep::live(obj, |mut step| step.begin_flight())
+        super::step::UnitStep::for_owner(self.owner, obj, |mut step| step.begin_flight())
     }
     fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn {
-        super::step::UnitStep::live(obj, |step| step.launch_arc())
+        super::step::UnitStep::for_owner(self.owner, obj, |step| step.launch_arc())
     }
     fn launch_origin(&mut self, obj: u64) -> ([f32; 3], f32) {
-        read_unit(obj, |u| {
+        read_unit(self.owner, obj, |u| {
             let p = u.complex.mProjectileStart;
             ([p.x, p.y, p.z], u.complex.mOrientation.yaw)
         })
         .unwrap_or_default()
     }
     fn projectile_motion(&mut self, obj: u64) -> EeCombatFlightIn {
-        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link_for(owner(), |world, unit| {
+        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link_for(self.owner, |world, unit| {
             let step = EeUnitsPmTick::from_world(world).tick_seconds;
             let Some(u) = unit else { return EeCombatFlightIn { step, ..Default::default() } };
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -765,7 +760,7 @@ impl FlightHost for Game<'_> {
         obj: u64,
         target: Option<[f32; 3]>,
     ) -> (EeCombatFlightIn, crate::combat::flight::EeCombatFlightOut) {
-        crate::units::step::UnitStep::live(obj, |step| {
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
             let seconds = EeUnitsPmTick::from_world(step.world).tick_seconds;
             step.move_missile(seconds, target)
         })
@@ -786,7 +781,7 @@ impl FlightHost for Game<'_> {
         crate::units::uu_body::game::update_tile(obj, &matrix);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
-        let Some(owner) = self.0 else { return };
+        let Some(owner) = self.recording else { return };
         let mut r = capture_record::Record::for_recording(tag, owner.clone());
         r.bytes(input);
         r.bytes(output);

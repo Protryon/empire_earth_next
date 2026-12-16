@@ -374,7 +374,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             let model = rec::uc_links(p).mPhysicsModel.raw();
             if let Some(kind) = ee_sim::units::pm::model_kind_of_raw(model) {
-                sys::ee_units_pm_step0(kind, ptr(a[0] as usize));
+                sys::ee_units_pm_step0(crate::sim_world::cell(), kind, ptr(a[0] as usize));
             }
             0
         }

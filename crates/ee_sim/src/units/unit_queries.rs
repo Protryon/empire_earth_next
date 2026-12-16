@@ -208,10 +208,7 @@ impl ActionQueries<'_> {
         })
     }
     pub(crate) fn swimming(&self) -> bool {
-        match self.owner {
-            Some(owner) => owner.inspect(|w| crate::units::pm_host::is_swimming_in(w, self.unit)),
-            None => crate::units::pm_host::is_swimming(self.unit),
-        }
+        self.inspect_target(|t| crate::units::pm_host::is_swimming_in(t.world, self.unit))
     }
     pub(crate) fn can_idle_armed(&self) -> bool {
         self.inspect(|_, _, _, host| {

@@ -307,7 +307,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn physics_step(&mut self) {
         self.note(21, 0, 0);
-        crate::units::pm::step_of_class(self.queries.class, self.queries.unit);
+        crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit);
     }
 
     fn wheels(&mut self) {

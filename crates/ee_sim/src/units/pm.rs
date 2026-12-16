@@ -1928,12 +1928,13 @@ impl StepStart {
     #[cfg(not(test))]
     fn run(
         self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         obj: u64,
         kind: Kind,
         full_step: Option<StepInputs>,
         recording: Option<&std::sync::Arc<crate::app::capture::Recording>>,
     ) {
-        let mut host = super::pm_host::Game(recording);
+        let mut host = super::pm_host::Game { owner, recording };
         match self {
             // Neither flight model has an AfterStep operation.
             Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
@@ -1953,21 +1954,25 @@ impl StepStart {
 
 /// The kind's `Step0(unit)` alone (EE-SIM's missile sweep).
 #[cfg(not(test))]
-pub fn ee_units_pm_step0(kind: i32, obj: *mut std::ffi::c_void) {
+pub fn ee_units_pm_step0(owner: &dyn crate::world::game_hooks::GameWorld, kind: i32, obj: *mut std::ffi::c_void) {
     let Some(k) = Kind::from_index(kind) else { return };
-    let (recording, start) =
-        super::step::UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, obj as u64, |step| {
-            let recording = step.capture.then(|| step.world.shared.recording.clone());
-            (recording, StepStart::prepare(step, k, 0))
-        });
-    start.run(obj as u64, k, None, recording.as_ref());
+    let (recording, start) = super::step::UnitStep::for_owner(owner, obj as u64, |step| {
+        let recording = step.capture.then(|| step.world.shared.recording.clone());
+        (recording, StepStart::prepare(step, k, 0))
+    });
+    start.run(owner, obj as u64, k, None, recording.as_ref());
 }
 
 /// The kind's `ComputeRoll(unit, value)` (the airplane classes' death roll).
 #[cfg(not(test))]
-pub fn ee_units_pm_compute_roll(kind: i32, obj: *mut std::ffi::c_void, value: f32) -> f32 {
+pub fn ee_units_pm_compute_roll(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: i32,
+    obj: *mut std::ffi::c_void,
+    value: f32,
+) -> f32 {
     let Some(k) = Kind::from_index(kind) else { return 0.0 };
-    model_roll(&mut super::pm_host::Game(None), k, EeUnitsPmUnit { obj: obj as u64 }, value)
+    model_roll(&mut super::pm_host::Game { owner, recording: None }, k, EeUnitsPmUnit { obj: obj as u64 }, value)
 }
 
 /// The twelve physics model singletons (the original's `gPhysicsModels[12]` of `new EEPM*`; game core round 27:
@@ -2015,7 +2020,7 @@ pub(crate) fn step_of_class_in(owner: &dyn crate::world::game_hooks::GameWorld, 
     }) else {
         return;
     };
-    start.run(unit, kind, Some(input), recording.as_ref());
+    start.run(owner, unit, kind, Some(input), recording.as_ref());
     if let Some(recording_owner) = recording {
         if let Some(out) = UnitStep::for_owner(owner, unit, |step| {
             if step.key != key {
