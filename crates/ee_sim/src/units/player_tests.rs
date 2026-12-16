@@ -151,7 +151,7 @@ impl PlayerHost for World {
         }
         self.log.push(format!("take {resource} {amount}"));
     }
-    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
+    fn add(&mut self, resource: i32, amount: i32) {
         self.saved.borrow_mut().mResourceCaps[resource as usize] += amount;
         self.log.push(format!("add {resource} {amount}"));
     }
@@ -509,7 +509,9 @@ fn equal_metals_debit_gold_first_and_refresh_iron_after_the_callback() {
     run.caps([0, 0, 0, 0, 0, 20, 20]);
     run.p(|p| {
         let metals = p.saved_ref(Metals::read);
-        p.take_gold_and_iron(30, metals);
+        use super::payment::Ledger;
+        let price = Price { node: 0, unit_class: 0 };
+        TestAccount { player: p, price }.take_gold_and_iron(30, metals);
     });
     assert_eq!(run.w.log, ["take 5 10", "take 6 12"]);
     assert_eq!(run.w.saved.borrow().mResourceCaps, [0, 0, 0, 0, 0, 10, 0]);
@@ -541,4 +543,58 @@ fn player_handle_follows_installation_only_in_its_own_world() {
         assert_eq!(p.fields_ref(|f| f.mNumHeroes), 3);
         assert_eq!(p.saved_ref(|s| s.mResourceCaps[2]), 19);
     });
+}
+
+#[test]
+fn live_prices_use_class_costs_and_charge_the_required_statistic_once() {
+    let mut world = crate::World::new();
+    let tech = world.tech_mut();
+    let tree = tech.new_tree();
+    let node = tech.new_node(false);
+    let data = tech.new_data();
+    tech.fields_mut(node).mTree = Some(tree);
+    tech.fields_mut(node).mData = Some(data);
+    let data = tech.data_mut(data).unwrap();
+    data.fields.mCostResource = 2;
+    data.fields.mRequiredStatistic = 3;
+    data.fields.mRequiredStatisticValue = 4;
+    data.fields.mCosts = [0, 0, 90, 90, 90, 90, 90];
+    data.classes.costs.push((9, [0, 0, 20, 30, 40, 50, 60]));
+
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mTechnologies = Some(tree);
+    pl.saved.mResourceCaps[2] = 35;
+    pl.stats_store.set(3, 7, 0, 0);
+    let player = world.register_unplaced_player(pl);
+    use std::panic::Location;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Session {
+        world: std::sync::Mutex<crate::World>,
+        reads: AtomicUsize,
+        writes: AtomicUsize,
+    }
+    impl crate::world::game_hooks::GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            f(&self.world.try_lock().unwrap());
+        }
+        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.writes.fetch_add(1, Ordering::Relaxed);
+            f(&mut self.world.try_lock().unwrap());
+        }
+    }
+    let owner =
+        Session { world: std::sync::Mutex::new(world), reads: AtomicUsize::new(0), writes: AtomicUsize::new(0) };
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        assert!(p.can_afford(node.to_raw(), 9, 1));
+        p.pay(node.to_raw(), 9, 0.5);
+        assert!(!p.can_afford_single(node.to_raw(), 9, 1));
+    });
+    assert_eq!(owner.reads.into_inner(), 2);
+    assert_eq!(owner.writes.into_inner(), 1);
+    let world = owner.world.into_inner().unwrap();
+    let p = world.player_by_handle(player).unwrap();
+    assert_eq!(p.saved.mResourceCaps[2], 25);
+    assert_eq!(p.stats_store.last(3), 3);
 }

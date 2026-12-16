@@ -13,9 +13,9 @@
 //!   `AdvanceImprovement`, the queue's erase and move, the portrait's progress, `RepairPointers`' requeue, the tick's
 //!   walk (player_tick.rs) and the saved game's entries (player_save.rs's operations answered here).
 //!
-//! The virtuals the computer player overrides (`ScaleCost`, `TakeResource`, `AddResource`, `CanAfford`,
-//! `GetExtraPopulation`, `GetPopulationLimit`, `GetHeroCount`, `PayImprovement`) are host calls, so its overrides run
-//! as before; the tech nodes' `GetCost` (the TCST capture's) is called in the original's order and count.
+//! Each affordability check reads one world. Payments and refunds edit the live
+//! stock and statistics together. Each resource still calls GetCost at its
+//! original position so TCST and income records preserve their order.
 //!
 //! Kept: the `+ 0.0001f` of the scaled and improvement costs (none in `Pay`'s), the costs' `long` products wrapping,
 //! `CanBuy`'s unsigned compare with the improvement points' maximum where `CanImprove` and `IsImprovementMaxed`
@@ -152,48 +152,27 @@ pub trait PlayerHost {
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
         panic!("unexpected citizen check {unit_type}");
     }
+    #[cfg(test)]
     fn cost(&mut self, node: u64, resource: i32, unit_class: i32) -> i32 {
-        let cost =
-            self.live().read(Price { node: crate::ids::TechNodeId::from_raw(node).expect("live node"), unit_class });
-        cost.resource(resource, 1.0)
+        panic!("missing cost {node} {resource} {unit_class}")
     }
+    #[cfg(test)]
     fn scale_cost(&mut self, cost: i32) -> i32 {
-        self.live()
-            .owner
-            .inspect(|w| {
-                with_player_in(w, self.live().player as u64, |pl| {
-                    pl.computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
-                })
-            })
-            .unwrap_or(cost)
+        panic!("missing cost scale {cost}")
     }
     fn civ_power(&mut self, power: i32) -> bool {
         super::player_civ::has_power(self.live().owner, self.live().player as usize, power)
     }
+    #[cfg(test)]
     fn take(&mut self, resource: i32, amount: i32) {
-        let p = self.live().player as u64;
-        self.live().owner.update(|world| {
-            let computer = with_player_mut_in(world, p, |pl| {
-                super::player_objects::take_resource(pl, i64::from(resource), amount)
-            });
-            if computer == Some(true) && amount > 0 {
-                super::player_kind::debit_stock(world, p, resource, amount);
-            }
-        });
+        panic!("unexpected resource debit {resource} {amount}");
     }
-    fn add(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, resource: i32, amount: i32) {
-        #[cfg(not(test))]
-        super::player_kind::add_resource(owner, self.live().player as u64, resource, amount);
-        #[cfg(test)]
-        {
-            let _ = owner;
-            panic!("unexpected resource credit {resource} {amount}");
-        }
+    #[cfg(test)]
+    fn add(&mut self, resource: i32, amount: i32) {
+        panic!("unexpected resource credit {resource} {amount}");
     }
+    #[cfg(test)]
     fn lower_stat(&mut self, series: i32, value: i32) {
-        #[cfg(not(test))]
-        super::player_stats::series(self.live().player as u64, series).lower(self.live().owner, value);
-        #[cfg(test)]
         panic!("unexpected statistic debit {series} {value}");
     }
 
@@ -547,6 +526,12 @@ impl Metals {
     }
 }
 
+#[path = "player_payment.rs"]
+mod payment;
+#[cfg(test)]
+use payment::TestAccount;
+use payment::{Account, Afford, Payment, Price};
+
 /// The decisions over the host and the player's records.
 pub struct Player<'a, H: PlayerHost + ?Sized> {
     pub h: &'a mut H,
@@ -554,9 +539,6 @@ pub struct Player<'a, H: PlayerHost + ?Sized> {
 }
 
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
-    fn cap(&mut self, resource: i32) -> i32 {
-        usize::try_from(resource).ok().and_then(|r| self.saved_ref(|s| s.mResourceCaps.get(r).copied())).unwrap_or(0)
-    }
     pub(crate) fn fields_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
             PlayerBacking::World(handle) => self
@@ -577,109 +559,37 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn queued_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsQueued) -> R) -> R {
         self.fields_mut(|fl| f(&mut fl.mQueued))
     }
-    fn stats_last(&mut self, series: usize) -> u32 {
-        match &self.backing {
-            PlayerBacking::World(handle) => self
-                .h
-                .live()
-                .owner
-                .inspect(|w| with_player_in(w, *handle, |pl| pl.stats_store.last(series)))
-                .unwrap_or(0),
-            #[cfg(test)]
-            PlayerBacking::Test { stats, .. } => stats.map_or(0, |s| s.last(series)),
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => 0,
-        }
-    }
-
     fn tech_of(&mut self, unit_type: i64) -> (Option<Class>, i32) {
         let class = self.h.class(unit_type);
         let tech = class.map_or(crate::tech::tree::TECH_NONE, |c| c.tech);
         (class, tech)
     }
 
-    /// `ScaleCost((long)(GetCost(r) * scale + 0.0001f)) * count`
-    fn scaled_cost(&mut self, node: u64, resource: i32, unit_class: i32, scale: f32, count: i32) -> i32 {
-        let cost = self.h.cost(node, resource, unit_class) as f32 * scale + 0.0001;
-        self.h.scale_cost(trunc_long(cost)).wrapping_mul(count)
+    fn check_price(&mut self, price: Price, count: i32, check: Afford) -> bool {
+        if price.node == 0 {
+            return false;
+        }
+        match &self.backing {
+            PlayerBacking::World(player) => {
+                self.h.live().owner.inspect(|world| check.test(&mut Account::new(world, *player, price), count))
+            }
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => check.test(&mut TestAccount { player: self, price }, count),
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
+        }
     }
 
-    /// `CanAffordScaled`: every resource covers its scaled cost (with metallurgy iron and gold together).
     pub fn can_afford_scaled(&mut self, node: u64, unit_class: i32, scale: f32, count: i32) -> bool {
-        if node == 0 {
-            return false;
-        }
-        let mut result = true;
-        let mut i: i32 = 2;
-        while i < 7 && result {
-            let amount = self.cap(i);
-            result = amount >= self.scaled_cost(node, i, unit_class, scale, count);
-            if !result
-                && (i == 6 || i == 5)
-                && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
-            {
-                let cost = self
-                    .scaled_cost(node, IRON, unit_class, scale, count)
-                    .wrapping_add(self.scaled_cost(node, GOLD, unit_class, scale, count));
-                if self.saved_ref(Metals::read).covers(cost) {
-                    result = true;
-                }
-            }
-            i += 1;
-        }
-        result
+        self.check_price(Price { node, unit_class }, count, Afford::Scaled(scale))
     }
 
-    /// `CanAffordSingleResource`: the node's cost resource alone (or any one of the five, or iron and gold together
-    /// with metallurgy) covers the cost, and the required statistic is reached.
     pub fn can_afford_single(&mut self, node: u64, unit_class: i32, count: i32) -> bool {
-        if node == 0 {
-            return false;
-        }
-        let n = self.h.node_info(node);
-        let mut result = false;
-        if n.cost_resource == 0 || n.required_value == 0 {
-            return false;
-        }
-        if n.cost_resource != 1 && {
-            let have = self.cap(n.cost_resource);
-            let cost = self.h.cost(node, n.cost_resource, unit_class);
-            have >= self.h.scale_cost(cost).wrapping_mul(count)
-        } {
-            result = true;
-        } else {
-            let mut i: i32 = 2;
-            while i < 7 && !result {
-                let amount = self.cap(i);
-                let cost = self.h.cost(node, i, unit_class);
-                result = amount >= self.h.scale_cost(cost).wrapping_mul(count);
-                if !result
-                    && (i == 6 || i == 5)
-                    && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
-                {
-                    let iron = self.h.cost(node, IRON, unit_class) as f32 + 0.0001;
-                    let iron = self.h.scale_cost(trunc_long(iron)).wrapping_mul(count);
-                    let gold = self.h.cost(node, GOLD, unit_class) as f32 + 0.0001;
-                    let cost = iron.wrapping_add(self.h.scale_cost(trunc_long(gold)).wrapping_mul(count));
-                    if self.saved_ref(Metals::read).covers(cost) {
-                        result = true;
-                    }
-                }
-                i += 1;
-            }
-        }
-        if result {
-            let last = usize::try_from(n.required_statistic).map_or(0, |s| self.stats_last(s));
-            if last < n.required_value as u32 {
-                result = false;
-            }
-        }
-        result
+        self.check_price(Price { node, unit_class }, count, Afford::Single)
     }
 
-    /// `EEPlayer::CanAfford`: the scaled cost at 1, else a single resource.
-    pub fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
-        self.can_afford_scaled(node, unit_type, 1.0, count) || self.can_afford_single(node, unit_type, count)
+    pub fn can_afford(&mut self, node: u64, unit_class: i32, count: i32) -> bool {
+        self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
 
     /// `CanAffordTechnology`
@@ -768,109 +678,36 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         allowed
     }
 
-    /// `TakeResource` of iron and gold for `cost`, the larger of the two paying what the other cannot.
-    fn take_gold_and_iron(&mut self, cost: i32, metals: Metals) {
-        let (larger, smaller, balance) =
-            if metals.gold >= metals.iron { (GOLD, IRON, metals.iron) } else { (IRON, GOLD, metals.gold) };
-        self.h.take(larger, cost.wrapping_sub(balance));
-        // The first debit may have changed the other balance.
-        let remaining = self.cap(smaller);
-        self.h.take(smaller, remaining);
-    }
-
-    /// `ScaleCost((long)(GetCost(r) * fraction))` (`Pay`'s: no `+ 0.0001f`)
-    fn pay_cost(&mut self, node: u64, resource: i32, unit_type: i32, fraction: f32) -> i32 {
-        let cost = self.h.cost(node, resource, unit_type) as f32 * fraction;
-        self.h.scale_cost(trunc_long(cost))
-    }
-
-    /// `EEPlayer::Pay`: a single resource's cost when it can be paid so (and the required statistic lowered), else
-    /// each resource's, iron and gold covering each other with metallurgy.
-    pub fn pay(&mut self, node: u64, unit_type: i32, fraction: f32) {
-        if node == 0 {
-            return;
-        }
-        if self.can_afford_single(node, unit_type, 1) {
-            let n = self.h.node_info(node);
-            if n.cost_resource == 1 {
-                for i in 2..7 {
-                    let cost = self.pay_cost(node, i, unit_type, fraction);
-                    if self.cap(i) >= cost {
-                        self.h.take(i, cost);
-                        break;
-                    }
-                }
-            } else {
-                let cost = self.pay_cost(node, n.cost_resource, unit_type, fraction);
-                let resource = n.cost_resource;
-                if cost > self.cap(resource) {
-                    if (resource == 5 || resource == 6)
-                        && self.saved_ref(Metals::read).covers(cost)
-                        && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32)
-                    {
-                        let metals = self.saved_ref(Metals::read);
-                        self.take_gold_and_iron(cost, metals);
-                    }
-                } else {
-                    self.h.take(resource, cost);
-                }
+    fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
+        match &self.backing {
+            PlayerBacking::World(player) => {
+                let owner = match owner {
+                    Some(owner) => owner,
+                    None => self.h.live().owner,
+                };
+                owner.update(|world| payment.apply(&mut Account::new(world, *player, price)))
             }
-            self.h.lower_stat(n.required_statistic, n.required_value);
-            return;
-        }
-        let mut insufficient = false;
-        let mut only_interchangeable = true;
-        for i in 2..7 {
-            let cost = self.pay_cost(node, i, unit_type, fraction);
-            if cost <= self.cap(i) {
-                continue;
-            }
-            insufficient = true;
-            if i != 6 && i != 5 {
-                only_interchangeable = false;
-                break;
-            }
-        }
-        if insufficient {
-            if only_interchangeable && self.h.civ_power(crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32) {
-                let gold = self.pay_cost(node, GOLD, unit_type, fraction);
-                let iron = self.pay_cost(node, IRON, unit_type, fraction);
-                let cost = gold.wrapping_add(iron);
-                let metals = self.saved_ref(Metals::read);
-                if metals.covers(cost) {
-                    self.take_gold_and_iron(cost, metals);
-                    for i in 2..7 {
-                        if i != 5 && i != 6 {
-                            let other = self.pay_cost(node, i, unit_type, fraction);
-                            self.h.take(i, other);
-                        }
-                    }
-                }
-            }
-        } else {
-            for i in 2..7 {
-                let cost = self.pay_cost(node, i, unit_type, fraction);
-                if cost > self.cap(i) {
-                    return;
-                }
-                self.h.take(i, cost);
-            }
+            #[cfg(test)]
+            PlayerBacking::Test { .. } => payment.apply(&mut TestAccount { player: self, price }),
+            #[cfg(not(test))]
+            PlayerBacking::_Marker(_) => unreachable!(),
         }
     }
 
-    /// `RefundTechnology`: each resource's cost times `fraction` added back.
+    pub fn pay(&mut self, node: u64, unit_class: i32, fraction: f32) {
+        if node != 0 {
+            self.settle(Price { node, unit_class }, Payment::Technology(fraction), None);
+        }
+    }
+
     pub fn refund_technology(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         node: u64,
-        unit_type: i32,
+        unit_class: i32,
         fraction: f32,
     ) {
-        for i in 2..7 {
-            let cost = self.h.cost(node, i, unit_type);
-            let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
-            self.h.add(owner, i, amount);
-        }
+        self.settle(Price { node, unit_class }, Payment::Refund { fraction, improvement: None }, Some(owner));
     }
 
     /// The node and the cost scale of unit type `unit_type`'s improvement at its queued level (`PayImprovement`'s
@@ -888,32 +725,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         Some((node, factor * self.level(unit_type, improvement) as f32))
     }
 
-    /// `ScaleCost((long)(GetCost(r, 0) * scale + 0.0001f))`
-    fn improvement_cost(&mut self, node: u64, resource: i32, scale: f32) -> i32 {
-        let cost = self.h.cost(node, resource, 0) as f32 * scale + 0.0001;
-        self.h.scale_cost(trunc_long(cost))
-    }
-
-    /// `EEPlayer::PayImprovement`: each resource's cost at the queued level; a short gold or iron paid by the other.
     pub fn pay_improvement(&mut self, unit_type: u32, improvement: i32) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
-        for i in 2..7 {
-            let cost = self.improvement_cost(node, i, scale);
-            let balance = self.cap(i);
-            if balance.wrapping_sub(cost) < 0 {
-                if i == IRON || i == GOLD {
-                    let other = if i == IRON { GOLD } else { IRON };
-                    self.h.take(other, cost.wrapping_sub(balance));
-                    let remaining = self.cap(i);
-                    self.h.take(i, remaining);
-                }
-            } else {
-                self.h.take(i, cost);
-            }
-        }
+        self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale), None);
     }
 
-    /// `RefundImprovement`: each resource's cost at the queued level times `fraction` added back.
     pub fn refund_improvement(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -922,11 +738,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         fraction: f32,
     ) {
         let Some((node, scale)) = self.improvement_scale(unit_type, improvement) else { return };
-        for i in 2..7 {
-            let cost = trunc_long(self.h.cost(node, i, 0) as f32 * scale + 0.0001);
-            let amount = trunc_long(self.h.scale_cost(cost) as f32 * fraction);
-            self.h.add(owner, i, amount);
-        }
+        self.settle(Price { node, unit_class: 0 }, Payment::Refund { fraction, improvement: Some(scale) }, Some(owner));
     }
 
     // ---- the improvements
@@ -1480,17 +1292,6 @@ impl PlayerQuery for CitizenContains {
         let node =
             PlayerNode(crate::tech_tree_ids::EETechTreeTechID::kTechCitizen as i32).read(w, p).expect("the citizen");
         w.tech().node_data(node).expect("the citizen's data").contains_class(self.0)
-    }
-}
-
-struct Price {
-    node: crate::ids::TechNodeId,
-    unit_class: i32,
-}
-impl PlayerQuery for Price {
-    type Output = crate::tech::pricing::PreparedCost;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
-        Self::Output::in_world(w, self.node, self.unit_class)
     }
 }
 

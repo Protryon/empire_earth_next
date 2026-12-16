@@ -39,7 +39,7 @@ impl PlayerHost for Host {
     fn take(&mut self, _: i32, _: i32) {
         self.calls.push("take");
     }
-    fn add(&mut self, _: &dyn crate::world::game_hooks::GameWorld, _: i32, _: i32) {
+    fn add(&mut self, _: i32, _: i32) {
         self.calls.push("add");
     }
 }
