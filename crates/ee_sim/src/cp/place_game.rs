@@ -514,7 +514,7 @@ impl PlaceHost for Game<'_> {
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
         crate::units::uu_cloak::space_dock_site_open(
-            &mut crate::units::uu_cloak::game::Game,
+            &mut crate::units::uu_cloak::game::Dock(self.owner),
             t[0],
             t[1],
             self.ctx.player,

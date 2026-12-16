@@ -2095,7 +2095,7 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    if !host_ops::can_place(g.me_ptr, unit_type, x, y) {
+    if !host_ops::can_place(g.world_owner(), g.me_ptr, unit_type, x, y) {
         trace_cmd(&g, s, "build", CANNOT_PLACE, 0, unit_type, x);
         return result(l, CANNOT_PLACE, 0, 0);
     }
@@ -2825,7 +2825,7 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 if safe && s.with(|st| st.layer_at(Layer::Threat, tx, ty)) > 0 {
                     continue;
                 }
-                if host_ops::can_place(me_ptr, unit_type, tx, ty)
+                if host_ops::can_place(g.world_owner(), me_ptr, unit_type, tx, ty)
                     && (!margin || case_ops::block_takes(me_ptr.as_ptr(), unit_type, tx, ty, size))
                 {
                     found = Some((tx, ty));
@@ -2952,7 +2952,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"can_hurt", Binding::World(more::lua_can_hurt)),
     (c"wonders", Binding::World(more::lua_wonders)),
     (c"events", Binding::Local(lua_events)),
-    (c"can_place", Binding::Local(more::lua_can_place)),
+    (c"can_place", Binding::World(more::lua_can_place)),
     (c"reach", Binding::Local(lua_reach)),
     (c"strength", Binding::World(lua_strength)),
     (c"move", Binding::World(lua_move)),

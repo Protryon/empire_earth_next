@@ -196,13 +196,12 @@ impl MsgHost for Network<'_> {
             return false;
         }
         let free_camera = self.shared.camera.free();
-        ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
+        ee_sim::units::uu_adapt::can_place_at(
+            self.owner,
             free_camera,
-            player,
-            kind as i32,
+            (player, kind as i32),
             [at[0] as f32, at[1] as f32, 0.0],
-            tile[0] as i32,
-            tile[1] as i32,
+            [tile[0] as i32, tile[1] as i32],
             false,
             0,
         )

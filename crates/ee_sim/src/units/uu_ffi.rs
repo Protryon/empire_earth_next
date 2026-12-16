@@ -755,7 +755,7 @@ pub fn ee_units_uu_jitter_heading(random: &ee_base::random::RandomStream, angle:
     r
 }
 
-/// Inputs for [`can_place_unit_on_tile`].
+/// Inputs for [`can_place_unit_on_tile_in`].
 pub(crate) struct PlaceTileCheck {
     pub player: u64,
     pub unit: u64,
@@ -785,35 +785,13 @@ pub(crate) fn can_place_unit_on_tile_in(owner: &dyn GameWorld, req: PlaceTileChe
     (ok, f)
 }
 
-/// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
-pub(crate) fn can_place_unit_on_tile(req: PlaceTileCheck) -> (bool, Option<bool>) {
-    can_place_unit_on_tile_in(&crate::astar::world_view::RegisteredWorld, req)
-}
-
-/// `EECanPlaceUnitOnTile` (49): `flag` written as the C++ wrote it (only when the tile's blockers were asked).
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_can_place_unit_on_tile(
-    player: u64,
-    unit: u64,
-    unit_type: i32,
-    x: i32,
-    y: i32,
-    skip_player_checks: u8,
-    ignore_owner: i32,
-    flag: Option<&mut u8>,
-) -> u8 {
-    let (ok, f) = can_place_unit_on_tile(PlaceTileCheck {
-        player,
-        unit,
-        unit_type,
-        tile: [x, y],
-        skip_player_checks: skip_player_checks != 0,
-        ignore_owner: ignore_owner != 0,
-    });
-    if let (Some(f), Some(out)) = (f, flag) {
-        *out = u8::from(f);
-    }
-    u8::from(ok)
+/// Check a new building without an existing unit or blocker flag.
+pub fn can_build_at(owner: &dyn GameWorld, player: u64, unit_type: i32, tile: Tile, ignore_owner: bool) -> bool {
+    can_place_unit_on_tile_in(
+        owner,
+        PlaceTileCheck { player, unit: 0, unit_type, tile, skip_player_checks: false, ignore_owner },
+    )
+    .0
 }
 
 /// `EEPlayerBlockTakes` (13).

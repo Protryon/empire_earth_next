@@ -1271,15 +1271,15 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 // The view's safety tests and the searches
 
 /// `ai.can_place(type, x, y)` -> whether the class can be placed there now
-pub(super) fn lua_can_place(l: LuaCtx<'_>) -> i32 {
-    let me_ptr = me_of(l);
+pub(super) fn lua_can_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_COMMAND);
     let unit_type = class_arg(l, s, 1);
     if unit_type < 0 || !is_int(l, 2) || !is_int(l, 3) {
         l.push_boolean(false);
         return 1;
     }
-    let ok = host_ops::can_place(me_ptr, unit_type, int_at(l, 2), int_at(l, 3));
+    let ok = host_ops::can_place(input.owner, me_ptr, unit_type, int_at(l, 2), int_at(l, 3));
     l.push_boolean(ok);
     1
 }
