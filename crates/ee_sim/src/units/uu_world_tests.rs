@@ -171,9 +171,6 @@ impl UuHost for World {
     fn passable_by(&mut self, _obj: u64, _by: u64) -> bool {
         false
     }
-    fn is_foundation(&mut self, _obj: u64) -> bool {
-        false
-    }
     fn can_move_on_terrain(&mut self, _class: u64, unit: u64, terrain: i32) -> bool {
         // the even units move on terrain 1
         terrain == 1 && h_of(unit).is_multiple_of(2)

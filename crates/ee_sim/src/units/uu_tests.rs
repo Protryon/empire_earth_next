@@ -246,6 +246,8 @@ impl UuHost for Mock {
             player_id: u.player as i32,
             on_map: 1,
             location: u.position,
+            foundation: u.foundation,
+            own_foundation: u.foundation,
             ..Default::default()
         }
     }
@@ -266,9 +268,6 @@ impl UuHost for Mock {
     }
     fn passable_by(&mut self, obj: u64, _by: u64) -> bool {
         self.u(obj).passable
-    }
-    fn is_foundation(&mut self, obj: u64) -> bool {
-        self.u(obj).foundation
     }
     fn can_move_on_terrain(&mut self, _class: u64, _unit: u64, terrain: i32) -> bool {
         terrain == 0
@@ -995,4 +994,20 @@ fn placement_walk_retains_stale_slots_and_distinguishes_installed_from_published
     assert_eq!(units, [second]);
     w.install_map(Box::new(Map::new(2.0)));
     assert!(crate::units::uu_cases::View(&w).occupants(map, [4, 5]).is_empty());
+}
+
+#[test]
+fn a_plain_piece_only_inherits_foundation_through_its_link() {
+    let mut world = crate::World::new();
+    let mut building = Box::new(crate::world::Unit::new(true));
+    building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    building.complex.mIsFoundation = true;
+    let (key, building) = world.units_mut().insert(building, true);
+    let mut piece = Box::new(crate::world::Unit::new(false));
+    piece.unit.mComplexUnit = Some(key);
+    let (_, piece) = world.units_mut().insert(piece, false);
+    let linked = unit_record(&world, piece);
+    assert!(linked.foundation);
+    assert!(!linked.own_foundation);
+    assert!(unit_record(&world, building).own_foundation);
 }

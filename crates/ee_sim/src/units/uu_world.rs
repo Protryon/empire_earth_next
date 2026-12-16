@@ -635,7 +635,7 @@ pub fn step_aside_from_site<H: UuWorld + ?Sized>(h: &mut H, unit: u64, class: u6
                 continue;
             }
             let o = h.unit(other);
-            if o.complex == 0 || h.is_foundation(o.complex) {
+            if o.complex == 0 || o.foundation {
                 continue;
             }
             let c = h.unit(o.complex);

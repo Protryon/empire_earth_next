@@ -90,6 +90,9 @@ pub struct EeUnitsUuUnit {
     pub class_fields: Option<EeUnitsUnitClassFields>,
     pub class_obj: u64,
     pub complex: u64,
+    /// The linked complex unit answers IsFoundation. Plain units always answer false.
+    pub foundation: bool,
+    pub own_foundation: bool,
     pub player: u64,
     /// `mTile` (`EETile*`)
     pub tile: u64,
@@ -122,6 +125,8 @@ impl Default for EeUnitsUuUnit {
             class_fields: None,
             class_obj: 0,
             complex: 0,
+            foundation: false,
+            own_foundation: false,
             player: 0,
             tile: 0,
             active_group: 0,
@@ -162,6 +167,8 @@ pub(crate) fn unit_record(world: &crate::World, obj: u64) -> EeUnitsUuUnit {
         class_fields: class.as_ref().map(|c| c.unit_class().fields),
         class_obj: class.as_ref().map_or(0, |c| c.handle()),
         complex: complex.map_or(0, |c| c.handle()),
+        own_foundation: u.is_complex() && u.complex_fields().mIsFoundation,
+        foundation: complex.is_some_and(|c| c.is_complex() && c.complex_fields().mIsFoundation),
         player: player.as_ref().map_or(0, |p| p.handle()),
         tile: u.tile_in(world).map_or(0, |t| t.handle()),
         player_id: player.as_ref().map_or(-1, |p| p.id() as i32),
@@ -527,8 +534,6 @@ pub trait UuHost {
     fn position(&mut self, obj: u64) -> [f32; 3];
     /// `obj->IsPassableBy(by)` (virtual; `by` an `EEComplexUnit*` or 0)
     fn passable_by(&mut self, obj: u64, by: u64) -> bool;
-    /// `obj->IsFoundation()` (virtual)
-    fn is_foundation(&mut self, obj: u64) -> bool;
     /// `class->CanMoveOnTerrain(unit, terrain)`
     fn can_move_on_terrain(&mut self, class: u64, unit: u64, terrain: i32) -> bool;
     /// `class->GetPassableFlags(unit)`
@@ -1031,7 +1036,7 @@ pub fn resource_spots<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, out
             let category = other.class().category();
             if category != UU_CATEGORY_LAND_CITIZEN
                 && category != UU_CATEGORY_NAVAL_CITIZEN
-                && !(h.passable_by(u, unit.0.complex) && !h.is_foundation(u))
+                && !(h.passable_by(u, unit.0.complex) && !other.0.own_foundation)
             {
                 free = false;
             }
@@ -1494,13 +1499,7 @@ pub(super) fn standing_of<H: UuHost + ?Sized>(
     if cls.can_fly() && complex && unit.0.location[2] > h.tile_height(unit.0.tile) {
         return 0;
     }
-    if unit.land_building()
-        && complex
-        && h.is_foundation(unit.0.complex)
-        && player != 0
-        && h.is_human(player)
-        && owner != player
-    {
+    if unit.land_building() && complex && unit.0.foundation && player != 0 && h.is_human(player) && owner != player {
         return 0;
     }
     if overlap {
@@ -1746,7 +1745,7 @@ pub(super) fn place_on_tile<H: UuHost + ?Sized>(
                 found = !oc.is_tree()
                     && (obj == u
                         || (h.passable_by(u, obj)
-                            && (!other.on_map() || !h.is_foundation(other.0.complex))
+                            && (!other.on_map() || !other.0.foundation)
                             && oc.unit_type() != UU_TYPE_AIRPORT_RUNWAY));
             }
         }

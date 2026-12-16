@@ -94,10 +94,6 @@ impl UuHost for Game {
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         crate::units::unit_calls::game::is_passable_by(obj, by)
     }
-    fn is_foundation(&mut self, obj: u64) -> bool {
-        (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld)
-            .inspect(|w| super::cu_fwd_view::is_foundation_in(w, obj))
-    }
     fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
         class_read(class_obj, |c| {
             RecordRead::scope(|t| {
