@@ -1574,10 +1574,6 @@ pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
     h
 }
 
-#[cfg(test)]
-#[path = "player_tests.rs"]
-mod tests;
-
 /// Recorders own their players and must never access a live world.
 #[cfg(test)]
 pub(crate) struct UnusedWorld;
@@ -1590,3 +1586,7 @@ impl crate::world::game_hooks::GameWorld for UnusedWorld {
         unreachable!()
     }
 }
+
+#[cfg(test)]
+#[path = "player_tests.rs"]
+mod tests;

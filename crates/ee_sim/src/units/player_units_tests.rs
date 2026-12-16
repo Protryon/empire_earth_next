@@ -762,59 +762,67 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut pl = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending] = vec![11, 12];
     pl.lists = Some(lists);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
-    visit_pending(player, PendingPass::Add { release: false }, |_, unit| {
+    visit_pending(owner, player, PendingPass::Add { release: false }, |_, unit| {
         seen.push(unit);
         if unit == 11 {
-            crate::units::player::with_player_mut(player, |p| {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+            owner.update(|world| {
+                crate::units::player::with_player_mut_in(world, player, |p| {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(13)
+                })
             });
         }
     });
     assert_eq!(seen, [11, 12, 13]);
-    with_world_mut(|w| assert_eq!(pending_unit(w, player, 3), None));
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 3), None));
+    owner.update(|w| {
         assert_eq!(UnitQuery::Pending { player, index: 2 }.resolve(w), Some(13));
         assert_eq!(UnitQuery::Pending { player, index: 3 }.resolve(w), None);
     });
-    with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
 }
 
 #[test]
 fn pending_groups_and_units_transition_together_but_callbacks_may_append() {
     use crate::units::player_lists::PlayerList;
-    use crate::world::game_hooks::with_world_mut;
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     use PendingPass::{Add, Release};
     let mut pl = Box::new(crate::world::Player::new());
     let groups = pl.group_lists.get_or_insert_with(Default::default);
     groups.pending.push(20);
     pl.lists = Some(Box::default());
     pl.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(1);
-    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let player = owner.update(|w| w.register_unplaced_player(pl));
     let mut seen = Vec::new();
     let add = Add { release: true };
-    visit_pending(player, add, |pass, u| {
+    visit_pending(owner, player, add, |pass, u| {
         seen.push((pass, u));
-        crate::units::player::with_player_mut(player, |p| {
-            let groups = p.group_lists.as_ref().unwrap();
-            assert_eq!(groups.running, [20]);
-            assert_eq!(groups.pending.is_empty(), pass == Release);
-            if pass == Release && u == 1 {
-                p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
-            }
+        owner.update(|world| {
+            crate::units::player::with_player_mut_in(world, player, |p| {
+                let groups = p.group_lists.as_ref().unwrap();
+                assert_eq!(groups.running, [20]);
+                assert_eq!(groups.pending.is_empty(), pass == Release);
+                if pass == Release && u == 1 {
+                    p.lists.as_deref_mut().unwrap()[PlayerList::Pending].push(2);
+                }
+            })
         });
     });
     assert_eq!(seen, [(add, 1), (Release, 1), (Release, 2)]);
-    with_world_mut(|w| assert_eq!(pending_unit(w, player, 0), None));
-    crate::units::player::with_player_mut(player, |p| p.group_lists.as_mut().unwrap().pending.push(21));
-    visit_pending(player, add, |_, _| panic!("no units queued"));
-    with_world_mut(|w| {
+    owner.update(|w| assert_eq!(pending_unit(w, player, 0), None));
+    owner.update(|world| {
+        crate::units::player::with_player_mut_in(world, player, |p| p.group_lists.as_mut().unwrap().pending.push(21))
+    });
+    visit_pending(owner, player, add, |_, _| panic!("no units queued"));
+    owner.update(|w| {
         let p = w.take_player_by_addr(player as usize).unwrap();
         let groups = p.group_lists.as_ref().unwrap();
         assert_eq!(groups.running, [20, 21]);

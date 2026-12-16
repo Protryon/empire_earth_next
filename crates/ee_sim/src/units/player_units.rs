@@ -538,35 +538,43 @@ enum PendingPass {
 /// Re-read the next pending entry after every callback. Unit creation and
 /// dereferencing may both append to the list. Empty queues, common on
 /// physics ticks, need only one player lookup for both groups and units.
-fn visit_pending(player: u64, mut pass: PendingPass, mut visit: impl FnMut(PendingPass, u64)) {
+fn visit_pending(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    mut pass: PendingPass,
+    mut visit: impl FnMut(PendingPass, u64),
+) {
     let mut index = 0;
-    while let Some(unit) = super::player::with_player_mut(player, |pl| loop {
-        if index == 0 {
-            if let Some(groups) = pl.group_lists.as_mut() {
+    while let Some(unit) = owner
+        .update(|world| {
+            super::player::with_player_mut_in(world, player, |pl| loop {
+                if index == 0 {
+                    if let Some(groups) = pl.group_lists.as_mut() {
+                        match pass {
+                            PendingPass::Add { .. } => groups.start_pending(),
+                            PendingPass::Release => groups.pending.clear(),
+                        }
+                    }
+                }
+                if let Some(unit) = pending_at(pl, index) {
+                    return Some(unit);
+                }
                 match pass {
-                    PendingPass::Add { .. } => groups.start_pending(),
-                    PendingPass::Release => groups.pending.clear(),
+                    PendingPass::Add { release: true } => {
+                        pass = PendingPass::Release;
+                        index = 0;
+                    }
+                    PendingPass::Add { release: false } => return None,
+                    PendingPass::Release => {
+                        if let Some(lists) = pl.lists.as_deref_mut() {
+                            lists[super::player_lists::PlayerList::Pending].clear();
+                        }
+                        return None;
+                    }
                 }
-            }
-        }
-        if let Some(unit) = pending_at(pl, index) {
-            return Some(unit);
-        }
-        match pass {
-            PendingPass::Add { release: true } => {
-                pass = PendingPass::Release;
-                index = 0;
-            }
-            PendingPass::Add { release: false } => return None,
-            PendingPass::Release => {
-                if let Some(lists) = pl.lists.as_deref_mut() {
-                    lists[super::player_lists::PlayerList::Pending].clear();
-                }
-                return None;
-            }
-        }
-    })
-    .flatten()
+            })
+        })
+        .flatten()
     {
         visit(pass, unit);
         index += 1;
@@ -575,7 +583,7 @@ fn visit_pending(player: u64, mut pass: PendingPass, mut visit: impl FnMut(Pendi
 
 #[cfg(not(test))]
 pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, keep_id: bool, release: bool) {
-    visit_pending(player, PendingPass::Add { release }, |pass, unit| match pass {
+    visit_pending(owner, player, PendingPass::Add { release }, |pass, unit| match pass {
         PendingPass::Add { .. } => {
             if let Some(refs) = crate::units::player::refs_of(player) {
                 super::player::with_ref(&refs, |p| p.add_unit(owner, unit, keep_id));
@@ -587,7 +595,9 @@ pub fn add_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player
 
 #[cfg(not(test))]
 pub fn release_pending_units(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    visit_pending(player, PendingPass::Release, |_, unit| crate::units::cu_fwd_view::release_unit_ref_in(owner, unit));
+    visit_pending(owner, player, PendingPass::Release, |_, unit| {
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit)
+    });
 }
 
 /// RTSPlayer::GetChecksum writes the name before the two fixed tags.
