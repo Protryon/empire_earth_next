@@ -1144,30 +1144,6 @@ fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, ent
     crate::ai::trace_line::trace_out(crate::ai::CpHandle(cp.me()), None, b"start", &text);
 }
 
-/// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
-/// population cap), then the engine's tick.
-fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    let mut tick = ops::Tick::Begin;
-    loop {
-        tick = scripts.owner.update(|world| {
-            let player = world.player_by_handle_mut(cp.me()).expect("registered player");
-            if matches!(tick, ops::Tick::Begin) {
-                crate::ai::next_game::ensure_next_state(player);
-            }
-            tick.resume(player, time)
-        });
-        match tick {
-            ops::Tick::Regroup => update_groups_in(cp, scripts.owner),
-            ops::Tick::Population => work_out_population_in(cp, scripts.owner),
-            ops::Tick::Engine => {
-                return crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts)
-            }
-            ops::Tick::Skip => return,
-            ops::Tick::Begin => unreachable!("strategy tick did not advance"),
-        }
-    }
-}
-
 /// Owned facts captured when the schedule selects an active seat.
 pub(crate) struct ScheduledPlayer {
     ctx: EeCpPlaceCtx,
@@ -1197,6 +1173,8 @@ pub(crate) struct Update {
     saved: &'static str,
     starting: bool,
     choice: Option<CivilizationChoice>,
+    cursor: ops::TurnCursor,
+    strategy_scope: Option<&'static str>,
 }
 
 impl Update {
@@ -1224,70 +1202,79 @@ impl Update {
                 choice = Some(choose_civilization(&cp, scripts.owner));
             }
         }
-        Self { cp, saved, starting, choice }
+        Self { cp, saved, starting, choice, cursor: Default::default(), strategy_scope: None }
     }
 
     pub(crate) fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
         Some((self.cp.me(), self.choice.as_ref()?.file?))
     }
 
-    pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>, profiled: bool) {
-        let Self { cp, saved, starting, choice } = self;
-        let player = cp.me();
-        if let Some(CivilizationChoice { scope, file }) = choice {
-            let civ_bytes = scripts.owner.update(|w| {
-                let p = w.player_by_handle_mut(player).expect("registered player");
-                if let Some(name) = file {
-                    // As before, remember the selection even if the file couldn't be loaded.
-                    p.names.mCivilizationFile.assign_bytes(name);
-                }
-                p.names.mCivilizationFile.bytes_vec()
-            });
-            scope.i(ops::civ_hash(&civ_bytes) as i32 as i64);
-            scope.close_in(scripts.owner);
+    /// Consult lobby switches outside the edit and only after the choice
+    /// capture has closed.
+    pub(crate) fn start_bonus(&mut self) -> Option<bool> {
+        (self.choice.is_none() && std::mem::take(&mut self.starting)).then(|| self.cp.cheat_on(ops::CHEAT_EXTRA))
+    }
+
+    /// Commit the choice before closing its capture, then the bonus and
+    /// strategy bookkeeping together. Only external actions leave the edit.
+    pub(crate) fn advance_in(
+        &mut self,
+        world: &mut crate::World,
+        time: u32,
+        bonus: Option<bool>,
+    ) -> Option<ops::TurnAction> {
+        let player = self.cp.me();
+        if let Some(choice) = &self.choice {
+            let p = world.player_by_handle_mut(player).expect("registered player");
+            if let Some(name) = choice.file {
+                // Remember the choice even if the file failed to load.
+                p.names.mCivilizationFile.assign_bytes(name);
+            }
+            return Some(ops::TurnAction::Civilization(ops::civ_hash(&p.names.mCivilizationFile.bytes_vec())));
         }
-        // Take the first action with the start bonus already committed.
-        // Every kill, release and strategy callback gets a new lookup.
-        let mut start = starting.then(|| cp.cheat_on(ops::CHEAT_EXTRA));
-        let mut cursor = ops::TurnCursor::default();
-        while let Some(action) = scripts.owner.update(|world| {
-            if let Some(extra) = start.take() {
-                ops::start_player(world.player_by_handle_mut(player).expect("registered player"), extra);
-            }
-            if let Some(action) = cursor.next_in(world, player) {
-                return Some(action);
-            }
-            if profiled {
-                // Leave the cursor untouched until the debug handler has run.
-                world
-                    .player_by_handle_mut(player)
-                    .expect("registered player")
-                    .computer_mut()
-                    .expect("computer player")
-                    .fields
-                    .lists_mut()
-                    .kill
-                    .clear();
-            } else {
-                crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
-            }
-            None
-        }) {
-            match action {
-                ops::TurnAction::Update => {
-                    let outer = trace_manager(&cp, "next");
-                    next_update(&cp, time, scripts);
-                    trace_manager(&cp, outer);
-                }
-                ops::TurnAction::Kill(unit) => {
-                    crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
-                }
-                ops::TurnAction::Release(unit) => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
-                }
+        if let Some(p) = self.cursor.begin_in(world, player, bonus) {
+            self.strategy_scope = Some(trace_manager(&self.cp, "next"));
+            crate::ai::next_game::ensure_next_state(p);
+        }
+        let action = self.cursor.next_in(world, player, time);
+        if !matches!(action, Some(ops::TurnAction::Regroup | ops::TurnAction::Population | ops::TurnAction::Engine)) {
+            // A missing placement or technology tree skips the engine entirely.
+            if let Some(outer) = self.strategy_scope.take() {
+                trace_manager(&self.cp, outer);
             }
         }
-        trace_manager(&cp, saved);
+        action
+    }
+
+    /// The driver releases the World before capture, Lua, or any unit action.
+    pub(crate) fn dispatch(
+        &mut self,
+        action: ops::TurnAction,
+        time: u32,
+        scripts: crate::ai::next_game::ScriptInputs<'_>,
+    ) {
+        let cp = &self.cp;
+        match action {
+            ops::TurnAction::Civilization(hash) => {
+                let scope = self.choice.take().expect("pending civilization").scope;
+                scope.i(hash as i32 as i64);
+                scope.close_in(scripts.owner);
+            }
+            ops::TurnAction::Regroup => update_groups_in(cp, scripts.owner),
+            ops::TurnAction::Population => work_out_population_in(cp, scripts.owner),
+            ops::TurnAction::Engine => {
+                crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
+                trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
+            }
+            ops::TurnAction::Kill(unit) => {
+                crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false)
+            }
+            ops::TurnAction::Release(unit) => crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit),
+        }
+    }
+
+    pub(crate) fn finish(self) {
+        trace_manager(&self.cp, self.saved);
     }
 }
 
