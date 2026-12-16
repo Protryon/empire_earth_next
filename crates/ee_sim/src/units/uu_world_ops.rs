@@ -53,10 +53,9 @@ pub trait UuOps {
     fn clear_goals(&mut self, unit: u64);
     fn start_idle(&mut self, unit: u64);
     fn action_changed(&mut self, unit: u64);
-    fn prepare_ambient_removal(&mut self, unit: u64) -> bool;
     fn kill(&mut self, unit: u64);
     fn player_kill(&mut self, unit: u64);
-    fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
+    fn step_aside(&mut self, movement: super::uu_world::SiteMove);
     fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64;
     fn set_hit_points(&mut self, unit: u64, amount: i32);
     fn add_unseen(&mut self, unit: u64);
@@ -99,20 +98,20 @@ pub(super) fn ambient_resource(r: &mut dyn Records, unit: u64) -> Option<bool> {
     Some(r.resource_amount(unit) != 0)
 }
 
-/// `EEClearUnderBuilding`'s unit: a deletable ambient object (not a path point) emptied and killed
-pub fn clear_ambient<H: UuOps + ?Sized>(h: &mut H, unit: u64) {
-    if !h.prepare_ambient_removal(unit) {
-        return;
-    }
+/// Complete removal after the borrowed scan has emptied the unit.
+pub(super) fn kill_ambient(h: &mut impl UuOps, unit: u64) {
     h.kill(unit);
     h.player_kill(unit);
 }
 
-/// `StepAside` with its UUTL note
-pub fn step_aside<H: UuOps + ?Sized>(h: &mut H, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
-    let (a, stream) = h.read(|r| (r.unit_id(complex), r.utility_stream()));
-    h.note_event(stream, [a, x, y]);
-    h.step_aside(complex, player, class, x, y, force);
+pub(super) fn step_aside(
+    h: &mut impl UuOps,
+    movement: super::uu_world::SiteMove,
+    stream: Option<super::notes::NoteStream<128>>,
+) {
+    let [x, y] = movement.at;
+    h.note_event(stream, [movement.id, x, y]);
+    h.step_aside(movement);
 }
 
 /// `EEEditorCanPlace`'s transport under the mouse takes a unit of the type

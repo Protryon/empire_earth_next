@@ -329,11 +329,6 @@ impl super::uu_world::InteractionHost for Session<'_> {
     }
 }
 
-impl super::uu_world::StepAsideHost for Session<'_> {
-    fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
-        uu_world_ops::step_aside(&mut super::uu_cases::OwnedOps(self.0), complex, player, class, x, y, force);
-    }
-}
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         rec::MapSource::terrain(0).select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
@@ -386,13 +381,6 @@ impl UuWorld for Session<'_> {
     }
     fn restart_idle(&mut self, unit: u64) {
         uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
-    }
-    fn clear_ambient(&mut self, unit: u64) {
-        uu_world_ops::clear_ambient(&mut super::uu_cases::OwnedOps(self.0), unit);
-    }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        use crate::units::uu_cases::Updates;
-        crate::units::eu_more::Game::for_owner(self.0).change_footprint([x, y], size, complex, add)
     }
     fn wall_rise(&mut self, wall: u64) -> f32 {
         uu_world_ops::wall_rise(&mut super::uu_cases::OwnedOps(self.0), wall)

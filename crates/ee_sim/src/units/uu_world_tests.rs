@@ -32,7 +32,6 @@ struct World {
     units: Vec<Unit>,
     acts: Vec<String>,
     near: Vec<u64>,
-    loading: bool,
     group: Vec<u64>,
     path: Option<Tile>,
     map_reads: u32,
@@ -352,12 +351,6 @@ impl InteractionHost for World {
     }
 }
 
-impl StepAsideHost for World {
-    fn step_aside(&mut self, complex: u64, _player: u64, _class: u64, x: i32, y: i32, force: bool) {
-        self.acts.push(format!("aside {} {x} {y} {force}", h_of(complex)));
-    }
-}
-
 impl WorldSearch for World {
     fn valid_ground(&mut self, [x, y]: Tile) -> bool {
         self.valid_tile(x as u32, y as u32)
@@ -412,13 +405,6 @@ impl UuWorld for World {
     }
     fn restart_idle(&mut self, unit: u64) {
         self.acts.push(format!("restart {}", h_of(unit)));
-    }
-    fn clear_ambient(&mut self, unit: u64) {
-        self.acts.push(format!("clear {}", h_of(unit)));
-    }
-    fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) -> bool {
-        self.acts.push(format!("regions {x} {y} {size} {} {add}", h_of(complex)));
-        add && !self.loading
     }
     fn wall_rise(&mut self, _wall: u64) -> f32 {
         2.0
@@ -613,23 +599,53 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
 }
 
 #[test]
-fn a_footprint_is_linked_tile_by_tile_its_own_tile_first() {
-    let mut w = World::new(8, 8);
-    let fort = w.add(6, 6, 0x50, 1, |c| c.mTileSize = 2);
-    let fort_view = UuView(w.unit(fort));
+fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() {
+    use crate::units::kinds::{EE_CLASS_KIND_AMBIENT, EE_UNIT_CLASS_KINDS};
     assert_eq!(footprint_order([6, 6], 2).collect::<Vec<_>>(), [[6, 6], [6, 7], [7, 6], [7, 7]]);
     assert_eq!(footprint_order([6, 6], 0).collect::<Vec<_>>(), [[6, 6]]);
-    let tree = w.add(7, 7, 2, 0, |_| {});
-    building_region(&mut w, fort, fort_view, true);
-    assert_eq!(w.acts, vec!["regions 6 6 2 0 true", "clear 0", "clear 1"]);
-    w.acts.clear();
-    building_region(&mut w, fort, fort_view, false);
-    assert_eq!(w.acts, vec!["regions 6 6 2 0 false"]);
-    w.acts.clear();
-    w.loading = true;
-    building_region(&mut w, fort, fort_view, true);
-    assert_eq!(w.acts, vec!["regions 6 6 2 0 true"]);
-    let _ = tree;
+    let mut world = crate::World::new();
+    let mut map = footprint_map();
+    map.init_unit_regions(2, 1);
+    world.install_map(map);
+    let class = crate::ids::ClassId::new(4);
+    let mut tree = crate::world::UnitClass::new();
+    tree.fields.mCategory = EE_UNIT_CLASS_KINDS.iter().position(|k| k & EE_CLASS_KIND_AMBIENT != 0).unwrap() as u32;
+    tree.fields.mIsDeletable = true;
+    tree.fields.mUnitType = 0;
+    world.unit_classes_mut().insert(class, tree);
+    let plant = |world: &mut crate::World, x: i64, y: i64| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.unit.mUnitClass = Some(class);
+        u.unit.mResourceAmount = 25;
+        let (id, handle) = world.units_mut().insert(u, true);
+        world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(handle);
+        (id, handle)
+    };
+    let (first, tree) = plant(&mut world, 0, 0);
+    let building = crate::ids::ClassId::new(5);
+    let mut c = crate::world::UnitClass::new();
+    c.fields.mTileSize = 2;
+    c.fields.mCategory = 2;
+    world.unit_classes_mut().insert(building, c);
+    let (id, fort) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(id).unwrap();
+    unit.rts.mTileX = 0;
+    unit.rts.mTileY = 0;
+    unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    unit.unit.mUnitClass = Some(building);
+    unit.unit.mComplexUnit = Some(id);
+    let fort_view = UuView(unit_record(&world, fort));
+    let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
+    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[fort]);
+    assert_eq!(scan.next_removal(&mut world), Some(tree));
+    assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
+    let (_, same_tile) = plant(&mut world, 0, 0);
+    let (_, later_tile) = plant(&mut world, 1, 1);
+    assert_eq!(scan.next_removal(&mut world), Some(later_tile));
+    assert_eq!(scan.next_removal(&mut world), None);
+    assert_eq!(world.units().get_by_handle(same_tile).unwrap().unit.mResourceAmount, 25);
+    assert!(BuildingClearance::begin(&mut world, fort_view, false).is_none());
+    assert!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap().is_empty());
 }
 
 #[test]
@@ -643,12 +659,29 @@ fn the_units_on_a_site_step_aside_unless_busy_or_hostile() {
     let flier = w.add(4, 4, 1, 1, |c| c.mCanFly = true);
     w.units[h_of(flier)].location[2] = 3.0;
     // the class's square around (4, 4): tiles 3..5
-    step_aside_from_site(&mut w, 0, class_unit + 1, 1, [4, 4], false);
-    assert_eq!(w.acts, vec![format!("aside {} 3 3 false", h_of(idle))]);
-    w.acts.clear();
-    step_aside_from_site(&mut w, 0, class_unit + 1, 1, [4, 4], true);
-    assert_eq!(w.acts.len(), 3, "{:?}", w.acts);
-    let _ = enemy;
+    let mut site = SiteClearance::new(&mut w, 0, (class_unit + 1, 1, [4, 4]), false);
+    let mover = site.next_move(&mut w).unwrap();
+    assert_eq!((mover.complex, mover.at, mover.id), (idle, [3, 3], 20));
+    assert_eq!(site.next_move(&mut w), None);
+    let mut forced = SiteClearance::new(&mut w, 0, (class_unit + 1, 1, [4, 4]), true);
+    let moved: Vec<_> = std::iter::from_fn(|| forced.next_move(&mut w)).map(|m| m.complex).collect();
+    assert_eq!(moved, [idle, enemy, busy]);
+    assert_eq!(w.placement_reads, 0);
+}
+
+#[test]
+fn movement_resumes_with_live_commands_but_the_original_tile_roster() {
+    let mut w = World::new(8, 8);
+    let class = w.add(0, 0, 0x60, 1, |c| c.mTileSize = 2) + 1;
+    let first = w.add(3, 3, 1, 1, |_| {});
+    let waiting = w.add(3, 3, 1, 1, |_| {});
+    let mut site = SiteClearance::new(&mut w, 0, (class, 1, [4, 4]), false);
+    assert_eq!(site.next_move(&mut w).unwrap().complex, first);
+    w.units[h_of(waiting)].command = 1;
+    w.add(3, 3, 1, 1, |_| {});
+    let later = w.add(3, 4, 1, 1, |_| {});
+    assert_eq!(site.next_move(&mut w).unwrap().complex, later);
+    assert_eq!(site.next_move(&mut w), None);
 }
 
 #[test]
@@ -710,13 +743,14 @@ fn the_path_length_is_the_straight_distance_when_the_path_arrives() {
     let mut tile = [8, 10];
     let record = w.record(unit);
     let origin = [record.tile_x(), record.tile_y()];
+    let map = w.published_map();
     w.path = Some([8, 10]);
-    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 100, false), 10.0);
+    assert_eq!(path_length_to(&mut w, unit, map, origin, &mut tile, 100, false), 10.0);
     assert_eq!(w.map_reads, 1);
     assert_eq!(tile, [8, 10]);
     assert_eq!(w.acts, vec!["path [2, 2] [8, 10] [0, 0, 12, 14] 50"]);
     w.path = Some([7, 10]);
-    assert_eq!(path_length_to(&mut w, unit, origin, &mut tile, 3, false), 10000.0);
+    assert_eq!(path_length_to(&mut w, unit, map, origin, &mut tile, 3, false), 10000.0);
     assert_eq!(tile, [-1, -1]);
 }
 

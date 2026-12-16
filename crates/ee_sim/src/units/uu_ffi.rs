@@ -376,11 +376,6 @@ pub(super) fn units_of_player(
 }
 
 /// Use the utility's initial unit read for both its inputs and its replay id.
-/// The note can call into diagnostics, so open it after releasing the records.
-fn recorded_actor_in(owner: &dyn GameWorld, unit: u64) -> (uu::UuView, Session<'static>) {
-    owner.inspect(|world| recorded_actor(world, unit))
-}
-
 pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Session<'static>) {
     (uu::UuView(uu::unit_record(world, unit)), Session::from_world(world))
 }
@@ -1041,36 +1036,6 @@ pub fn escape_point_in(owner: &dyn GameWorld, unit: u64, io: &mut [f32; 2]) -> b
     result
 }
 
-fn note_footprint(owner: &dyn GameWorld, note: &Note, record: &uu::UuView) {
-    if let Some(class) = record.0.class_fields.as_ref() {
-        note.foot(owner, record.tile_x().into(), record.tile_y().into(), class.mTileSize.into());
-    }
-}
-
-pub fn footprint_link_in(owner: &dyn GameWorld, unit: u64, add: bool) {
-    let (map, record, session) = super::uu_cases::read_records_in(owner, |view| {
-        let (record, session) = recorded_actor(view.0, unit);
-        (view.map_handle(), record, session)
-    });
-    let n = Note::for_session(if add { 66 } else { 67 }, Some(session));
-    n.i(recorded_id(&record));
-    let mut tiles = uu_world::footprint_order([record.tile_x(), record.tile_y()], record.class().tile_size());
-    while super::step::UnitStep::for_owner(owner, unit, |step| uu_world::link_footprint(step, map, &mut tiles, add)) {
-        super::cu_fwd_view::release_unit_ref_in(owner, unit);
-    }
-    note_footprint(owner, &n, &record);
-}
-
-pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
-    let (record, session) = recorded_actor_in(owner, unit);
-    let n = Note::for_session(if add { 69 } else { 70 }, Some(session));
-    n.i(recorded_id(&record));
-    uu_world::building_region(&mut Scoped(owner), unit, record, add);
-    if add {
-        note_footprint(owner, &n, &record);
-    }
-}
-
 /// Record the unit, class and player in one visit. The movement calls run
 /// afterwards because they can change the site and its occupants.
 fn note_site(w: &crate::World, unit: u64, class: u64, player: u64, [x, y]: Tile, force: bool) -> Note<'static> {
@@ -1100,15 +1065,27 @@ pub(super) fn clear_site(owner: &dyn GameWorld, unit: u64) {
 }
 
 fn move_from_site(owner: &dyn GameWorld, unit: u64, site: Option<(u64, u64, Tile)>, force: bool) {
-    let (class, player, at, _note) = owner.inspect(|w| {
-        let (class, player, at) = site.unwrap_or_else(|| {
-            let u = UnitView::from_world_handle(w, unit).expect("a unit");
-            let (x, y) = u.tile_xy();
-            (u.class_in(w).map_or(0, |c| c.handle()), u.player_in(w).map_or(0, |p| p.handle()), [x as i32, y as i32])
+    use super::uu_world_ops::Records;
+    let mut state = None;
+    while let Some((movement, stream)) = super::uu_cases::read_records_in(owner, |reader| {
+        let (_, scan) = state.get_or_insert_with(|| {
+            let w = reader.0;
+            let (class, player, at) = site.unwrap_or_else(|| {
+                let u = UnitView::from_world_handle(w, unit).expect("a unit");
+                let (x, y) = u.tile_xy();
+                (
+                    u.class_in(w).map_or(0, |c| c.handle()),
+                    u.player_in(w).map_or(0, |p| p.handle()),
+                    [x as i32, y as i32],
+                )
+            });
+            let note = note_site(w, unit, class, player, at, force);
+            (note, uu_world::SiteClearance::new(reader, unit, (class, player, at), force))
         });
-        (class, player, at, note_site(w, unit, class, player, at, force))
-    });
-    uu_world::step_aside_from_site(&mut Scoped(owner), unit, class, player, at, force);
+        Some((scan.next_move(reader)?, reader.utility_stream()))
+    }) {
+        super::uu_world_ops::step_aside(&mut super::uu_cases::OwnedOps(owner), movement, stream);
+    }
 }
 
 /// `EEBuildWall` (73).
@@ -1213,10 +1190,18 @@ pub fn line_blocked_in(owner: &dyn GameWorld, [x1, y1]: Tile, [x2, y2]: Tile) ->
 
 /// `EEGetPathLengthTo` (80) (`tile` in and out).
 pub fn path_length_to_in(owner: &dyn GameWorld, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-    let (record, session) = recorded_actor_in(owner, unit);
+    let (record, map, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let (record, session) = recorded_actor(reader.0, unit);
+        let map = super::rec::MapSource::Published
+            .select(reader.0)
+            .map(|m| uu::PublishedMap { handle: m.as_handle(), size: m.size() as i32 })
+            .unwrap_or_default();
+        (record, map, session)
+    });
     let n = Note::for_session(80, Some(session));
     n.i(recorded_id(&record)).i(tile[0].into()).i(tile[1].into()).i(limit.into()).i(i64::from(walls));
-    let r = uu_world::path_length_to(&mut Scoped(owner), unit, [record.tile_x(), record.tile_y()], tile, limit, walls);
+    let r =
+        uu_world::path_length_to(&mut Scoped(owner), unit, map, [record.tile_x(), record.tile_y()], tile, limit, walls);
     n.f(r).i(tile[0].into()).i(tile[1].into());
     r
 }

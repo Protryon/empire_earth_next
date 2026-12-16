@@ -251,12 +251,34 @@ fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool)
     Some(())
 }
 
-/// Building footprints have a separate recorded operation. Other classes
-/// can apply all tile links directly until a final holder needs teardown.
+/// Building captures start before the first edit. Keep them alive through
+/// final releases and ambient kills, then read the resulting tile chains.
+struct FootprintNote {
+    note: super::uu_note::Note<'static>,
+    at: [i32; 2],
+    size: Option<i64>,
+}
+
+impl FootprintNote {
+    fn begin(world: &crate::World, unit: u64, tag: u32) -> (super::uu::UuView, Self) {
+        use super::uu_note::{Note, Session};
+        let record = super::uu::UuView(super::uu::unit_record(world, unit));
+        let note = Note::for_session(tag, Some(Session::from_world(world)));
+        note.i(if record.obj() == 0 { -2 } else { i64::from(record.id()) });
+        let size = record.0.class_fields.as_ref().map(|class| i64::from(class.mTileSize));
+        (record, Self { note, at: [record.tile_x(), record.tile_y()], size })
+    }
+
+    fn finish(&self, world: &crate::World) {
+        if let Some(size) = self.size {
+            self.note.foot(world, self.at[0].into(), self.at[1].into(), size);
+        }
+    }
+}
+
 enum TileWork<I> {
-    Building,
     Done,
-    Release { unit: u64, remaining: I },
+    Release { unit: u64, remaining: I, fixed_map: Option<u64> },
 }
 
 fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
@@ -264,14 +286,14 @@ fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
     unit: u64,
     mut tiles: I,
     add: bool,
-    base: bool,
+    fixed_map: Option<u64>,
 ) -> TileWork<I> {
-    // Base units use mTile on the active map. Coordinate queries first
-    // check the published map handle, which may change during teardown.
-    let map = if base { 0 } else { super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()) };
+    // Buildings keep their initial map. Ambient units recheck the published
+    // map after teardown. A base unit's mTile uses the active map (0).
+    let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
     let step = super::step::UnitStep::for_tick(world, unit);
     if super::uu_world::link_footprint(step, map, &mut tiles, add) {
-        TileWork::Release { unit, remaining: tiles }
+        TileWork::Release { unit, remaining: tiles, fixed_map }
     } else {
         TileWork::Done
     }
@@ -281,12 +303,19 @@ fn begin_tiles(
     world: &mut crate::World,
     actor: super::unit_queries::UnitQueries,
     add: bool,
+    capture: &mut Option<FootprintNote>,
 ) -> TileWork<impl Iterator<Item = [i32; 2]>> {
     let placement = tile_placement(class_kinds(world, actor.class), add);
     let source = super::rec::unit_in(world, actor.unit);
     let origin = source.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
     let (handle, at, size) = match placement {
-        TilePlacement::Footprint => return TileWork::Building,
+        TilePlacement::Footprint => {
+            let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
+            let size = record.class().tile_size();
+            let at = note.at;
+            *capture = Some(note);
+            (actor.unit, at, size)
+        }
         TilePlacement::Base => {
             let Some(tile) = source.and_then(|u| u.rts.mTile) else { return TileWork::Done };
             (actor.unit, [i32::from(tile.x), i32::from(tile.y)], 1)
@@ -303,7 +332,12 @@ fn begin_tiles(
         }
     };
     let tiles = super::uu_world::footprint_order(at, size);
-    edit_tiles(world, handle, tiles, add, placement == TilePlacement::Base)
+    let fixed_map = match placement {
+        TilePlacement::Base => Some(0),
+        TilePlacement::Footprint => Some(super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())),
+        _ => None,
+    };
+    edit_tiles(world, handle, tiles, add, fixed_map)
 }
 
 #[cfg(not(test))]
@@ -319,29 +353,53 @@ pub mod game {
     pub(crate) fn tile_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
         let actor = crate::units::unit_queries::UnitQueries { unit, class };
         let mut resume = None;
+        let mut capture = None;
         loop {
-            let work = owner.update(|world| match resume.take() {
-                None => begin_tiles(world, actor, add),
-                // Only an ambient footprint can have more than one tile.
-                Some((handle, tiles)) => edit_tiles(world, handle, tiles, false, false),
+            let work = owner.update(|world| {
+                let work = match resume.take() {
+                    None => begin_tiles(world, actor, add, &mut capture),
+                    Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
+                };
+                if matches!(work, TileWork::Done) {
+                    if let Some(note) = &capture {
+                        note.finish(world);
+                    }
+                }
+                work
             });
             match work {
                 TileWork::Done => return,
-                TileWork::Building => return crate::units::uu_ffi::footprint_link_in(owner, unit, add),
-                TileWork::Release { unit, remaining } => {
+                TileWork::Release { unit, remaining, fixed_map } => {
                     crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
-                    resume = Some((unit, remaining));
+                    resume = Some((unit, remaining, fixed_map));
                 }
             }
         }
     }
     pub(crate) fn region_membership(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, add: bool) {
-        use crate::units::kinds::*;
-        let kinds = kinds_in(owner, class);
-        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
-            crate::units::uu_ffi::building_region_in(owner, unit, add);
-        } else if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, add);
+        use crate::units::{uu_cases::OwnedOps, uu_world::BuildingClearance, uu_world_ops::kill_ambient};
+        let mut state = None;
+        while let Some(ambient) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let world = step.world;
+            if state.is_none() {
+                let kinds = class_kinds(world, class);
+                if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
+                    if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+                        crate::units::uc_anim::region(world, unit, add);
+                    }
+                    return None;
+                }
+                let (record, note) = FootprintNote::begin(world, unit, if add { 69 } else { 70 });
+                state = Some((note, BuildingClearance::begin(world, record, add)));
+            }
+            let (note, scan) = state.as_mut()?;
+            let removal = scan.as_mut().and_then(|scan| scan.next_removal(world));
+            if removal.is_none() && add {
+                note.finish(world);
+            }
+            removal
+        }) {
+            kill_ambient(&mut OwnedOps(owner), ambient);
         }
     }
     pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {

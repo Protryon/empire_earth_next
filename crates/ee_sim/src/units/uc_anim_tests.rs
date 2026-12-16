@@ -160,15 +160,31 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
 
 #[test]
 fn a_placed_unit_joins_the_region_of_its_tile() {
-    let mut h = Mock::default().placed().with_coords(17, 9).with_complex(55);
-    h.regions = crate::combat::regions::EeCombatUnitRegions::new(3, 8);
-    region(&mut h, 1, 2, true);
-    assert_eq!(h.regions.region(2, 1).unwrap(), &[55]);
-    region(&mut h, 1, 2, false);
-    assert!(h.regions.region(2, 1).unwrap().is_empty());
-    h.path_marker = true;
-    region(&mut h, 1, 2, true);
-    assert!(h.regions.region(2, 1).unwrap().is_empty());
+    let mut w = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.init_unit_regions(3, 8);
+    w.install_map(map);
+    let class = crate::ids::ClassId::new(1);
+    w.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (id, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = w.units_mut().get_mut(id).unwrap();
+    u.rts.mTileX = 17;
+    u.rts.mTileY = 9;
+    u.unit.mUnitClass = Some(class);
+    u.unit.mComplexUnit = Some(id);
+    let members = |w: &crate::World| w.map().unwrap().unit_regions_ref().unwrap().region(2, 1).unwrap().clone();
+    region(&mut w, handle, true);
+    assert!(members(&w).is_empty());
+    w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+    region(&mut w, handle, true);
+    assert_eq!(members(&w), [handle]);
+    region(&mut w, handle, false);
+    assert!(members(&w).is_empty());
+    for kind in [0x104, 0xdf] {
+        w.class_mut(class).unwrap().fields.mUnitType = kind;
+        region(&mut w, handle, true);
+        assert!(members(&w).is_empty());
+    }
 }
 
 #[test]

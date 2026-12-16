@@ -320,7 +320,7 @@ impl UnitStep<'_> {
 
     /// The checks and the resource write have no intervening game calls.
     /// Both kill callbacks run after releasing this borrow.
-    fn prepare_ambient_removal(self) -> bool {
+    pub(super) fn prepare_ambient_removal(self) -> bool {
         let Some(has_resource) = super::uu_world_ops::ambient_resource(&mut View(self.world), self.handle) else {
             return false;
         };
@@ -425,9 +425,6 @@ mod game {
             });
             crate::units::uck_kinds::game::action_for_owner(self.0, class, unit);
         }
-        fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
-            self.0.update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal())
-        }
         fn kill(&mut self, unit: u64) {
             crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false);
         }
@@ -439,13 +436,13 @@ mod game {
                 false,
             );
         }
-        fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
+        fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
                 self.0,
-                unit,
-                (player, class),
-                (i64::from(x), i64::from(y)),
-                force,
+                movement.complex,
+                (movement.player, movement.class),
+                (i64::from(movement.at[0]), i64::from(movement.at[1])),
+                movement.force,
             );
         }
         fn create_unit(&mut self, class: u64, player: u64, x: i32, y: i32, foundation: bool) -> u64 {
