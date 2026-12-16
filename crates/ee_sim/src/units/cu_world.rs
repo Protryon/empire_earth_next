@@ -62,13 +62,6 @@ pub fn condition_target<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
 
 /// `ReplaceUnit(old, new)`: the old unit in the cargo replaced (references moved, the new one's container this
 /// unit), and this unit relinked to the new one if the old one was its previous part.
-#[cfg(not(test))]
-pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
-    if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
-        h.relink_inactive_part(unit, new);
-    }
-}
-
 #[cfg(test)]
 pub fn replace_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
@@ -119,6 +112,11 @@ pub fn replace_units<H: CuHost + ?Sized>(h: &mut H, unit: u64, pairs: &[(u64, u6
     }
     if h.read_record(unit, Query::CargoCount) > 0 || h.read_record(unit, Query::Container) != 0 {
         for &(old, new) in pairs {
+            #[cfg(not(test))]
+            if (super::cu_cargo::CargoTransfer::Relink { old, new }).run(h.world_owner(), unit) {
+                h.relink_inactive_part(unit, new);
+            }
+            #[cfg(test)]
             replace_unit(h, unit, old, new);
         }
     }

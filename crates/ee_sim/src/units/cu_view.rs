@@ -199,7 +199,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
         let (container, other) = replacement;
-        crate::units::cu_cargo::replace_cargo(self, container, other, unit);
+        super::cu_cargo::CargoTransfer::Replace { old: other, new: unit }.run(self.owner, container);
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);

@@ -1257,11 +1257,6 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
 }
 
 /// `ReplaceCargo(old, new)`: `new` takes `old`'s place aboard (the room adjusted, never below 0).
-#[cfg(not(test))]
-pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
-    CargoTransfer::Replace { old, new }.run(h.world_owner(), unit);
-}
-
 #[cfg(test)]
 pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let index = h.read_record(unit, CargoIndex::First(old));
