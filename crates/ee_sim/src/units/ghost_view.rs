@@ -104,7 +104,7 @@ mod live {
         }
         fn classes<const N: usize>(&self, indices: [i64; N]) -> [Class; N] {
             use crate::units::uu::PlacementRead;
-            crate::units::uu_host::Game.read_placement(|reader| {
+            crate::units::uu_host::Session(self.owner).read_placement(|reader| {
                 indices.map(|index| {
                     reader.class_at(index as usize).map(|c| Class::from_fields(c.obj, &c.fields)).unwrap_or_default()
                 })
@@ -147,7 +147,7 @@ mod live {
             self.owner.inspect(|w| rec::MapSource::Active(0).select(w)?.tile(x, y).map(|t| t.terrain_type()))
         }
         fn terrain_height(&self, x: i32, y: i32) -> f32 {
-            crate::units::uu_host::ee_units_uu_host_mesh_z(0, x, y)
+            crate::units::uu_host::ee_units_uu_host_mesh_z(self.owner, 0, x, y)
         }
         fn mesh_height(&self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)

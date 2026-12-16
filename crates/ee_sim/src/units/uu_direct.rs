@@ -25,10 +25,9 @@ macro_rules! game {
     }};
 }
 
-/// Runs `f` over the unit utilities' game host (`uu_host::Game`: the C++ world calls one host serves for every
-/// Rust body); a unit test never calls it.
-pub fn with_game<R>(f: impl FnOnce(&mut dyn crate::units::uu::UuHost) -> R) -> R {
-    game!(f(&mut crate::units::uu_host::Game))
+/// Run the utility with the goal's session, borrowing the world only for each read.
+pub fn with_game<R>(owner: &dyn GameWorld, f: impl FnOnce(&mut dyn crate::units::uu::UuHost) -> R) -> R {
+    game!(f(&mut crate::units::uu_host::Session(owner)))
 }
 
 /// `EECanStandOn`.

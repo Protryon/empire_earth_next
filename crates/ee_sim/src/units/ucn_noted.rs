@@ -167,6 +167,7 @@ enum ClassNote {
     HeightAt = 11,
     SurroundingTiles = 31,
     NearestTargetBuilding = 35,
+    HasGatherPoint = 45,
 }
 
 fn class_unit_note(owner: &dyn crate::world::game_hooks::GameWorld, kind: ClassNote, class: u64, unit: u64) -> Note {
@@ -403,17 +404,21 @@ pub fn ee_units_ucn_find_storage(
 
 /// `HasGatherPoint` (note 45).
 pub fn ee_units_ucn_has_gather_point(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     class: u64,
     unit: u64,
     resource: u64,
 ) -> bool {
-    let mut n = note(45);
-    n.c(&mut W, class).u(&mut W, unit).u(&mut W, resource);
-    let r = match owner {
-        Some(owner) => crate::units::citizen_host::has_gather_point_in(owner, unit, resource),
-        None => crate::units::citizen_host::ee_units_cz_has_gather_point(unit, resource) != 0,
-    };
+    let mut n = class_unit_note(owner, ClassNote::HasGatherPoint, class, unit);
+    if n.is_on() {
+        let id = if resource == 0 {
+            -2
+        } else {
+            owner.inspect(|w| w.units().get_by_handle(resource).map_or(0, |u| i64::from(u.rts.mUnitID)))
+        };
+        n.i(id);
+    }
+    let r = crate::units::citizen_host::has_gather_point_in(owner, unit, resource);
     n.i(i64::from(r));
     done(n);
     r

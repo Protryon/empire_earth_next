@@ -179,7 +179,7 @@ pub(crate) mod game {
         }
         fn has_gather_point(&mut self, unit: u64, tree: u64) -> bool {
             crate::units::ucn_noted::ee_units_ucn_has_gather_point(
-                Some(self.owner),
+                self.owner,
                 self.owner.inspect(|w| rec::unit_class_handle_in(w, unit)),
                 unit,
                 tree,

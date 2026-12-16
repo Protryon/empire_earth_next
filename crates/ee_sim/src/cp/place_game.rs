@@ -402,7 +402,7 @@ impl PlaceHost for Game<'_> {
         self.select(pw::Grid, |_, grid| Some(pw::tile_in(grid.map?, t)?.units().is_empty())).flatten()
     }
     fn is_edge(&mut self, t: Tile) -> bool {
-        crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Game, t[0], t[1])
+        crate::units::uu::UuHost::is_edge_tile(&mut crate::units::uu_host::Session(self.owner), t[0], t[1])
     }
     fn largest_continent(&mut self, kind: i32) -> i32 {
         self.manager(|w, r| r.largest_continent_in(w, kind))
