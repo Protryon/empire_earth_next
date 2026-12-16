@@ -21,31 +21,6 @@ pub(super) fn refresh_town_in(owner: &dyn crate::world::game_hooks::GameWorld, t
 
 pub(crate) use super::player::PlayerMutation;
 
-/// Player operations which must resolve a linked record before writing it.
-pub(super) enum PlayerEdit {
-    LocalSelection(bool),
-    Stance { player: u64, target: usize, stance: u32 },
-    TerrainVisibility { player: u64 },
-}
-
-impl PlayerMutation for PlayerEdit {
-    type Output = Option<()>;
-    fn apply_in(self, world: &mut crate::World) -> Option<()> {
-        match self {
-            Self::LocalSelection(local) => world.executing_local_selection = local,
-            Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::TerrainVisibility { player } => {
-                // Use the published RTS map, which can be behind an editor test map.
-                let handle = crate::world::WorldView::from_world(world)?.map()?.handle();
-                let index = world.player_by_handle(player)?.raw_id() as usize;
-                let map = world.map_by_handle_mut(handle)?;
-                crate::units::player_body::copy_visibility(map, index);
-            }
-        }
-        Some(())
-    }
-}
-
 use super::patrol_group;
 use super::player::PlayerQuery;
 use super::player_areas::{

@@ -691,19 +691,15 @@ impl Roster {
     }
 }
 
-/// Use the exact handles from the requested world. A staged player can
-/// already be in the game roster before it is installed in its final slot.
-struct ActivePopulation<'a>(&'a [u64]);
-impl super::player::PlayerQuery for ActivePopulation<'_> {
-    type Output = u32;
-    fn read(self, w: &crate::World, _: u64) -> u32 {
-        self.0.iter().filter_map(|&handle| w.player_by_handle(handle)).filter(|p| p.is_active()).count() as u32
+/// Split the limit before recounting. The RTS roster excludes player zero
+/// and can contain staged players that do not yet own an installed slot.
+pub fn update_population_limit(world: &mut crate::World, players: &[u64], total: i32, limit: &mut i32, recount: bool) {
+    let active =
+        players.iter().filter_map(|&handle| world.player_by_handle(handle)).filter(|p| p.is_active()).count() as u32;
+    *limit = (total as u32).checked_div(active).map_or(0, |v| v as i32);
+    if recount {
+        RecountRoster(players).apply_in(world);
     }
-}
-
-pub fn active_player_count(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64]) -> u32 {
-    use super::player::PlayerQuery;
-    owner.inspect(|w| ActivePopulation(players).query_in(w, 0))
 }
 
 #[derive(Default)]
@@ -959,12 +955,6 @@ impl PlayerMutation for RecountRoster<'_> {
                 count.save(&mut player.saved);
             }
         }
-    }
-}
-
-pub fn recount_roster(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64]) {
-    if players.iter().any(|&p| p != 0) {
-        owner.update(|w| RecountRoster(players).apply_in(w));
     }
 }
 

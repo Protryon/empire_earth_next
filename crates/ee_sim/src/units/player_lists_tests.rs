@@ -233,14 +233,14 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         world.patrol_groups_mut().remove_raw(patrol.to_raw()).unwrap();
     });
     assert_eq!(first_town_patrol(owner, player), None);
-    let snapshot = player_area_snapshot(owner, player).towns;
+    let snapshot = owner.inspect(|world| player_area_snapshot(world, player).towns);
     assert_eq!(snapshot.len(), 1);
     assert_eq!(snapshot[0].id, 16);
     owner.update(|world| {
         world.towns_mut().remove_town(town).unwrap();
     });
     assert_eq!(center_x(1), None);
-    assert!(player_area_snapshot(owner, player).towns.is_empty());
+    assert!(owner.inspect(|world| player_area_snapshot(world, player).towns).is_empty());
     assert_eq!(snapshot[0].hull, [vertex]);
     owner.update(|world| {
         world.take_player_by_addr(player as usize).unwrap();

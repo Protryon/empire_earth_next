@@ -509,8 +509,8 @@ impl PlayerQuery for Areas {
 }
 
 /// Capture towns, patrols and point units in list order from one generation.
-pub fn player_area_snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> AreaSnapshot {
-    owner.inspect(|w| Areas.read(w, player))
+pub fn player_area_snapshot(world: &crate::World, player: u64) -> AreaSnapshot {
+    Areas.read(world, player)
 }
 
 struct FirstPatrol;
