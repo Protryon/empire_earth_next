@@ -24,7 +24,6 @@ struct Mock {
     gather: Option<(u64, u64)>,
     kind_six: Option<(u64, u64)>,
     reach: Vec<(u64, [i32; 2])>,
-    targetable: Vec<(u64, u64)>,
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     records: Vec<Record>,
 }
@@ -64,17 +63,8 @@ impl SrHost for Mock {
     fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
     }
-    fn foundation(&mut self, _t: u64) -> bool {
-        panic!()
-    }
-    fn seen(&mut self, _uni_t: u64, _t: u64) -> bool {
-        false
-    }
-    fn other_continent(&mut self, _uni_t: u64, _t: u64) -> bool {
-        false
-    }
-    fn part_left_out(&mut self, _t: u64, _complex: u64) -> bool {
-        false
+    fn visible_target(&mut self, _unit: u64, t: u64, mode: TargetMode) -> bool {
+        mode != TargetMode::List || self.complex(t) != 0
     }
     fn priest(&mut self, _class: u64) -> bool {
         false
@@ -121,14 +111,9 @@ impl SrHost for Mock {
     fn footprint_tile(&mut self, _unit: u64, _target: u64, tile: &mut [i32; 2]) {
         *tile = [3, 4];
     }
-    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64) -> bool {
+    fn screen_unit(&mut self, unit: u64, screen: u64, candidate: u64, _hp: i32) -> bool {
         self.log.push(Event::Screen(unit, screen, candidate));
         false
-    }
-    fn can_target(&mut self, unit: u64, target: u64) -> bool {
-        let class = self.class(target);
-        self.targetable.push((unit, class));
-        true
     }
     fn begin_record(&self, tag: u32) -> Option<Record> {
         Some(Record::for_recording(tag, self.capture.clone()?))
@@ -207,7 +192,7 @@ fn region_and_list_priests_read_different_classes() {
 fn list_tests_guard_a_missing_complex_unit() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::AlongList, UNIT);
-    assert!(!s.foundation(5));
+    assert!(!s.visible_target(5, true));
     assert!(!s.attacks_unit(5));
     assert!(!s.pursues(5));
     assert!(m.log.iter().all(|c| *c == Event::Complex(5)));
@@ -326,7 +311,7 @@ fn find_new_target_retargets_the_choice() {
     let found = find_new_target(&mut m, 40, 41, UNIT, (10, 20), 3, false, 1, &mut |i, calls| {
         assert_eq!((i.left, i.top, i.right, i.bottom), (7, 17, 13, 23));
         assert!(!calls.check_target(2, false).enemy);
-        assert!(!calls.screen(5));
+        assert!(!calls.screen(5, 1));
         (vec![1, 2], Some(1))
     });
     assert!(found);

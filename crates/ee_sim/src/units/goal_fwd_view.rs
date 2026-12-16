@@ -74,16 +74,6 @@ pub(crate) fn goal_fwd(
                 );
                 0
             }
-            GoalOp::CreateUnitCalamity | GoalOp::CreateLocationCalamity | GoalOp::CreateGlobalCalamity => {
-                use crate::tech::calamity_record::{CastOrder, CastTarget};
-                let (target, player) = match op {
-                    GoalOp::CreateUnitCalamity => (CastTarget::Unit(io.i[2] as u32), io.i[3]),
-                    GoalOp::CreateLocationCalamity => (CastTarget::Location(io.i[2] as i32, io.i[3] as i32), io.i[4]),
-                    _ => (CastTarget::Global, io.i[3]),
-                };
-                let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                i64::from(world_owner.update(|world| order.issue(world)))
-            }
             GoalOp::ResetSavedGroup => {
                 crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6)
                     .raise(world_owner, 1);
@@ -109,9 +99,6 @@ pub(crate) fn goal_fwd(
                 let cost = pricing.resource(io.i[0] as i32, 1.0);
                 i64::from(computer.map_or(cost, |scale| scale.apply(cost)))
             }
-            GoalOp::CpActiveGroup => world_owner
-                .inspect(|w| crate::units::player::with_player_in(w, a, |pl| pl.objects.mActiveGroup.raw() as i64))
-                .unwrap_or(0),
             GoalOp::HighTechTools => {
                 i64::from(world_owner.inspect(|world| crate::units::host_fwd::high_tech_tools(world, a)))
             }
@@ -145,11 +132,6 @@ pub(crate) fn goal_fwd(
                 io.f[1],
                 false,
             )),
-            // `gContinentManager.GetPathAreaAt(unit)`
-            GoalOp::PathAreaAt => world_owner.inspect(|w| {
-                let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
-                Some(r.unit_area_at_in(w, crate::astar::cm_queries::CmArea::PathArea, a) as i64)
-            })?,
             // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (tiles in `io.i[0..8]`)
             GoalOp::TransportUnloadTiles | GoalOp::AirplaneUnloadTiles => {
                 let dest = [io.i[0] as i32, io.i[1] as i32];
@@ -175,15 +157,6 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::FindStorage => {
                 crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
-            }
-            // units round 21 (fork B): GoalOp's one-call statements and record reads
-            GoalOp::FindComplex | GoalOp::FindPlain => {
-                let complex = matches!(op, GoalOp::FindComplex);
-                world_owner.inspect(|w| {
-                    let lookup =
-                        if complex { crate::units::ffi::UnitLookup::Live } else { crate::units::ffi::UnitLookup::Held };
-                    w.unit_ids.resolve(a as u32, lookup) as i64
-                })
             }
             GoalOp::InContactRange => {
                 i64::from(crate::combat::cg_query::in_contact_range_for(world_owner, a, b, io.f[0]))
@@ -226,19 +199,6 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::TransportCanLoad => {
                 i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(world_owner, class_of(a), a, b))
-            }
-            GoalOp::GroupNumUnits => {
-                world_owner.inspect(|w| crate::units::group_obj::len(w, a as usize as *mut _) as u32 as i64)
-            }
-            GoalOp::GroupClear => {
-                crate::units::group_obj::clear(
-                    &mut crate::units::group_host::GameGroups::for_owner(world_owner),
-                    a as usize as *mut _,
-                );
-                0
-            }
-            GoalOp::CitizenFindStorage => {
-                crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
             }
             GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(world_owner, a, b) as i64,
             GoalOp::SetAttackGoal => {
@@ -315,13 +275,6 @@ pub(crate) fn goal_fwd(
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(world_owner, a, b)),
             GoalOp::NoticeForeignUnit => {
                 crate::units::uai_fwd_view::notice_foreign(world_owner, cu_fwd_view::owner_in(world_owner, a), b);
-                0
-            }
-            GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live_in(world_owner, a),
-            GoalOp::AreaRandomPoint => {
-                let at = crate::astar::cm_inline::continent_point_in(world_owner, a);
-                io.i[0] = at.mX as i32 as i64;
-                io.i[1] = at.mY as i32 as i64;
                 0
             }
             // `gSpaceUnloadSoundID` (0x4c8fa8, the teleporter's unload sound: never written)
@@ -404,30 +357,6 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part_for(world_owner, a)?),
-            // area `a`'s `GetHullBounds()`' sides; `GetContinentAt(a)` as an area
-            GoalOp::AreaTop | GoalOp::AreaBottom | GoalOp::AreaLeft | GoalOp::AreaRight => {
-                let read = |w: &crate::World| {
-                    crate::astar::objects::area_ref_in(w.areas(), w.towns(), a).map(|r| r.area.hull_bounds)
-                };
-                let bounds = world_owner.inspect(read);
-                bounds.map_or(0, |bounds| match op {
-                    GoalOp::AreaTop => bounds.top as i64,
-                    GoalOp::AreaBottom => bounds.bottom as i64,
-                    GoalOp::AreaLeft => bounds.left as i64,
-                    _ => bounds.right as i64,
-                })
-            }
-            GoalOp::ContinentAt => world_owner.inspect(|w| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(w, a);
-                crate::astar::world_view::RegisteredManager::in_world(w)
-                    .record()
-                    .expect("live continent manager")
-                    .continent_at_in(w, crate::astar::continent_grid::TilePoint { x, y }) as i64
-            }),
-            GoalOp::TileVisible => {
-                i64::from(world_owner.inspect(|world| crate::units::tile_sight::VisibleTile(b).for_owner(world, a)))
-            }
-            GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map(world_owner)),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
                 let (tx, ty) = read_unit(world_owner, b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));

@@ -188,6 +188,127 @@ impl Change for JoinHerd {
     }
 }
 
+/// Save repair starts from the player bucket, then resolves the resulting ID
+/// through the shadow-aware roster before adding a reference.
+struct RestoredMember(u32);
+
+impl Selection for RestoredMember {
+    type Matched<'w> = u32;
+
+    fn select_in(self, world: &crate::World) -> Option<u32> {
+        let handle = crate::units::player_units::UnitQuery::WorldComplex(self.0).resolve(world)?;
+        Some(world.units().get_by_handle(handle)?.rts.mUnitID)
+    }
+}
+
+/// Growth callbacks can replace the holder. Read the resulting growth and
+/// holder alongside the timer write, before running any release callbacks.
+struct FinishGrowth {
+    unit: u64,
+    time: u32,
+}
+
+impl Change for FinishGrowth {
+    type Output = u64;
+    fn apply_in(self, world: &mut crate::World) -> u64 {
+        super::UnitKey::Handle(self.unit).edit_in(world, |unit| {
+            unit.complex.mGrowTime = self.time;
+            if unit.complex.mGrowth >= 1. {
+                unit.complex.mHolder
+            } else {
+                None
+            }
+        })
+    }
+}
+
+fn tile_exists(world: &crate::World, x: i32, y: i32) -> bool {
+    world.map().is_some_and(|map| map.tile(i64::from(x), i64::from(y)).is_some())
+}
+
+/// Check the current position first, then the queued location goals in
+/// reverse. An animal already on its way out requires no new edge draw.
+fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
+    use super::herd::ExitState;
+    use ee_base::math::um;
+    let placed = |x, y| tile_exists(world, um::floor(x) as i32, um::floor(y) as i32);
+    let [x, y, _] =
+        crate::world::UnitView::from_world_handle(world, unit).map(|u| u.location_in(world)).unwrap_or_default();
+    if !placed(x, y) {
+        return ExitState::Outside;
+    }
+    let leaving = crate::units::goals::with_queue_in(world, unit, 0, |q| {
+        q.goals.iter().rev().any(|&goal| {
+            if goal == 0
+                || crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
+                    != crate::units::location::GOAL_LOCATION
+            {
+                return false;
+            }
+            let p = crate::units::goal_calls::location_goal_point_in(world, goal);
+            !placed(p.x, p.y)
+        })
+    })
+    .unwrap_or(false);
+    if leaving {
+        ExitState::HeadingOut
+    } else {
+        ExitState::NeedsGoal
+    }
+}
+
+/// Copy only the parent and species data needed across creation.
+struct Birth {
+    parent: u64,
+    animal: u64,
+}
+struct BirthPlan {
+    class: u64,
+    tile: [i32; 2],
+    player: i32,
+    growth: f32,
+}
+
+impl Selection for Birth {
+    type Matched<'w> = BirthPlan;
+    fn select_in(self, w: &crate::World) -> Option<BirthPlan> {
+        let fields = w.data.animal_fields(self.animal)?;
+        let u = w.units().get_by_handle(self.parent)?;
+        Some(BirthPlan {
+            class: w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
+            tile: [u.rts.mTileX, u.rts.mTileY],
+            player: u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
+            growth: fields.mNewbornGrowth,
+        })
+    }
+}
+
+fn newborn_handle(handle: u64, unit: &crate::world::Unit) -> u64 {
+    use crate::units::kinds::{object_kinds_of, EE_OBJECT_KIND_COMPLEX_UNIT};
+    if object_kinds_of(unit.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
+        handle
+    } else {
+        0
+    }
+}
+
+struct NewbornTimers {
+    class: u64,
+    young: u64,
+    now: u32,
+}
+impl Change for NewbornTimers {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let search = crate::world::ClassView::from_world_handle(world, self.class)
+            .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
+        if let Some(u) = world.units_mut().get_by_handle_mut(self.young) {
+            u.complex.mGrowTime = self.now.wrapping_add(4000);
+            u.complex.mTargetSearchTimer = search as i32;
+        }
+    }
+}
+
 struct Circle {
     handle: u64,
     retain: bool,
@@ -285,11 +406,6 @@ pub mod game {
             read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
         ) -> Option<R>;
         fn change<C: Change>(&self, edit: C) -> C::Output;
-        fn unit_by_id(&self, id: u32) -> u64;
-        fn hull_contains(&self, herd: u64, point: EeHullPoint) -> bool;
-        fn closest_hull(&self, herd: u64, point: EeHullPoint) -> Option<EeHullPoint>;
-        fn active_map<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> Option<R>;
-        fn map_size(&self) -> MapSize;
     }
 
     impl HerdAccess for &dyn crate::world::game_hooks::GameWorld {
@@ -312,35 +428,13 @@ pub mod game {
         fn change<C: Change>(&self, edit: C) -> C::Output {
             self.update(|world| edit.apply_in(world))
         }
-        fn unit_by_id(&self, id: u32) -> u64 {
-            self.inspect(|world| crate::units::player_units::UnitQuery::WorldComplex(id).resolve(world))
-                .unwrap_or_default()
-        }
-        fn hull_contains(&self, herd: u64, point: EeHullPoint) -> bool {
-            self.inspect(|world| crate::astar::area_ops::hull_contains_in(world, herd, point))
-        }
-        fn closest_hull(&self, herd: u64, point: EeHullPoint) -> Option<EeHullPoint> {
-            self.inspect(|world| crate::astar::area_ops::closest_in(world, herd, point))
-        }
-        fn active_map<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> Option<R> {
-            self.inspect(|world| world.map().map(read))
-        }
-        fn map_size(&self) -> MapSize {
-            self.inspect(|world| {
-                let (width, height) = crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .map_or((0, 0), |r| (r.width, r.height));
-                let side = world.map().map_or(0, |m| m.size() as i32);
-                MapSize { width, height, side }
-            })
-        }
     }
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: u32 = 0x11;
     const FAMILY_FISH: u32 = 0x12;
 
-    fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
+    pub(crate) fn is_placed_animal(w: &crate::World, u: &crate::world::Unit) -> bool {
         let Some(class) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return false };
         matches!(class.fields.mFamily, FAMILY_ANIMAL | FAMILY_FISH)
             && w.data.find_animal_id(class.fields.mUnitType as i32).is_some()
@@ -362,17 +456,19 @@ pub mod game {
         pub(crate) runtime: objects::AreaRuntime,
     }
 
+    fn bounds_in(w: &crate::World, area: u64) -> EeHerdRect {
+        let b = objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
+        EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
+    }
+
     impl<T: HerdAccess> Game<T> {
-        fn bounds(&self, area: u64) -> EeHerdRect {
-            let b = self.tick.inspect_world(|w| {
-                objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
-            });
-            EeHerdRect { mBottom: b.bottom as i32, mLeft: b.left as i32, mRight: b.right as i32, mTop: b.top as i32 }
-        }
         // Return the map handle only for an existing tile. Terrain callbacks run
         // after the borrow ends.
         fn map_at(&self, x: i32, y: i32) -> Option<u64> {
-            self.tick.active_map(|map| map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())).flatten()
+            self.tick.inspect_world(|w| {
+                let map = w.map()?;
+                map.tile(i64::from(x), i64::from(y)).map(|_| map.as_handle())
+            })
         }
 
         fn read_unit<R>(
@@ -442,72 +538,48 @@ pub mod game {
         /// map's unit regions, each region's units from its last.
         fn units_in_rect(&self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             let EeHerdRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top } = rect;
-            let Some(cm) =
-                self.tick.inspect_world(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-            else {
-                return Vec::new();
-            };
-            let mut units = Vec::new();
-            let mut pending = Vec::new();
-            self.tick.select(crate::cp::place_world::Grid, |_, grid| {
-                grid.visit_units((left, top, right, bottom), |w, v, x, y| {
-                    let c = v.class_in(w);
-                    let facts = FilterUnit {
-                        on_map: (x as u32) < cm.width && (y as u32) < cm.height,
-                        domains: c.map_or(0, |c| c.domains()),
-                        unit_type: c.map_or(0, |c| c.unit_type()) as u32,
-                        category: c.map_or(0, |c| c.category()) as u32,
-                        player_id: v.player_in(w).map_or(0, |p| p.id()),
-                        hit_points: v.hit_points() as i32,
+            self.tick
+                .select(crate::cp::place_world::Grid, |world, grid| {
+                    let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                        return Vec::new();
                     };
-                    // Without the grid, continent tests consult the area store and
-                    // emit hull notes. Keep that entire ordered pass outside World.
-                    if continent != 0 && cm.continent_ids.is_none() {
-                        let waypoints = if moving { v.waypoint_count() as i64 } else { 0 };
-                        pending.push((v.handle(), x, y, facts, waypoints));
-                    } else if herd_filter(
-                        huntable,
-                        moving,
-                        continent,
-                        &facts,
-                        || cm.grid_continent_id(x, y).unwrap_or_default(),
-                        || v.waypoint_count() as i64,
-                    ) {
-                        units.push(v.handle());
-                    }
+                    let mut units = Vec::new();
+                    grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+                        let c = v.class_in(w);
+                        let facts = FilterUnit {
+                            on_map: (x as u32) < cm.width && (y as u32) < cm.height,
+                            domains: c.map_or(0, |c| c.domains()),
+                            unit_type: c.map_or(0, |c| c.unit_type()) as u32,
+                            category: c.map_or(0, |c| c.category()) as u32,
+                            player_id: v.player_in(w).map_or(0, |p| p.id()),
+                            hit_points: v.hit_points() as i32,
+                        };
+                        // The manager reads the grid first, falling back to sector
+                        // hulls. Keep its notes in the same region and unit order.
+                        if herd_filter(
+                            huntable,
+                            moving,
+                            continent,
+                            &facts,
+                            || cm.continent_id_at_in(w, TilePoint { x, y }),
+                            || v.waypoint_count() as i64,
+                        ) {
+                            units.push(v.handle());
+                        }
+                    });
+                    units
                 })
-            });
-            for (unit, x, y, facts, waypoints) in pending {
-                if herd_filter(
-                    huntable,
-                    moving,
-                    continent,
-                    &facts,
-                    || self.tick.inspect_world(|w| cm.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 })),
-                    || waypoints,
-                ) {
-                    units.push(unit);
-                }
-            }
-            units
+                .unwrap_or_default()
         }
     }
 
-    impl<T: HerdAccess> AreaBounds for Game<T> {
-        fn hull_contains(&mut self, x: i32, y: i32) -> bool {
-            self.tick.hull_contains(self.herd, EeHullPoint::new(x, y))
-        }
+    impl<T: HerdAccess> HerdHost for Game<T> {
         fn hull_bounds(&mut self) -> EeHerdRect {
-            self.bounds(self.herd)
+            self.tick.inspect_world(|w| bounds_in(w, self.herd))
         }
         fn random_long(&mut self, min: i32, max: i32) -> i32 {
             self.assets.random.generate_int(min, max)
         }
-        fn map_tile(&mut self, x: i32, y: i32) -> bool {
-            self.map_at(x, y).is_some()
-        }
-    }
-    impl<T: HerdAccess> HerdHost for Game<T> {
         fn cancel_request(&mut self, request: u64) {
             crate::astar::request::cancel_and_release(self.tick.owner(), request);
         }
@@ -557,8 +629,8 @@ pub mod game {
             self.runtime.time.unwrap_or(-1)
         }
         fn continent_of(&mut self, u: u64) -> u16 {
-            let (x, y) = self.read_unit(u, |_, u| u.tile_xy()).unwrap_or_default();
             self.tick.inspect_world(|w| {
+                let (x, y) = crate::world::UnitView::from_world_handle(w, u).map(|u| u.tile_xy()).unwrap_or_default();
                 let Some(r) = crate::astar::world_view::RegisteredManager::in_world(w).record() else { return 0 };
                 if (x as u32) < r.width && (y as u32) < r.height {
                     r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 })
@@ -575,16 +647,15 @@ pub mod game {
             })
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
-            let (c, category) = self.tick.inspect_world(|w| {
+            self.tick.inspect_world(|w| {
                 let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
                 let c = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize]
                     .get(id as usize)
                     .copied()
                     .filter(|&h| h != 0)?;
                 let cat = w.areas().continent(c).map_or(0, |co| i64::from(co.rec.category));
-                Some((c, cat))
-            })?;
-            Some((category, self.bounds(c)))
+                Some((cat, bounds_in(w, c)))
+            })
         }
         fn area(&mut self, id: u32) -> u64 {
             self.tick.inspect_world(|w| {
@@ -607,8 +678,21 @@ pub mod game {
                 objects::area_ref_in(w.areas(), w.towns(), self.herd).map_or(0, |a| i64::from(a.tiles.set.size()))
             })
         }
-        fn closest_hull(&mut self, x: i32, y: i32) -> (i32, i32) {
-            self.tick.closest_hull(self.herd, EeHullPoint::new(x, y)).map(|p| (p.x, p.y)).unwrap_or_default()
+        fn within_range(&mut self, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
+            let herd = self.herd;
+            self.tick.inspect_world(|w| {
+                let id = crate::astar::world_view::RegisteredManager::in_world(w)
+                    .record()
+                    .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
+                if id != continent && continent != 0 {
+                    return false;
+                }
+                let point = EeHullPoint::new(x, y);
+                let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
+                within_radius([x, y], radius_squared, inside, || {
+                    crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
+                })
+            })
         }
         fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
             let (members, measurements) =
@@ -688,8 +772,15 @@ pub mod game {
         fn map_z(&mut self, x: i32, y: i32) -> f32 {
             self.map_at(x, y).map_or(0., |m| crate::units::uu_host::ee_units_uu_host_mesh_z(self.tick.owner(), m, x, y))
         }
-        fn map_size(&mut self) -> MapSize {
-            self.tick.map_size()
+        fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32> {
+            self.tick.inspect_world(|w| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(w).record()?;
+                if x as u32 >= r.width || y as u32 >= r.height {
+                    return None;
+                }
+                let side = w.map().map_or(0, |map| map.size() as i32);
+                (r.continent_id_at_in(w, TilePoint { x, y }) == continent).then_some(side)
+            })
         }
         fn other_herds(&mut self, player: u64) -> Vec<Candidate> {
             self.tick
@@ -712,23 +803,11 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn goals(&mut self, u: u64) -> usize {
-            crate::units::goals::queue_len(self.tick.owner(), u, 0).unwrap_or(0)
+        fn exit_state(&mut self, u: u64) -> ExitState {
+            self.tick.inspect_world(|world| exit_state_in(world, u))
         }
-        fn goal_location(&mut self, u: u64, index: usize) -> Option<[f32; 2]> {
-            let goal = crate::units::goals::with_queue(self.tick.owner(), u, 0, |q| q.goals[index])?;
-            if goal == 0
-                || self.tick.inspect_world(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
-                    != crate::units::location::GOAL_LOCATION
-            {
-                return None;
-            }
-            let p = crate::units::goal_calls::location_goal_point_for(self.tick.owner(), goal);
-            Some([p.x, p.y])
-        }
-        fn physical(&mut self, u: u64) -> [f32; 2] {
-            let [x, y, _] = self.read_unit(u, |_, u| u.location()).unwrap_or_default();
-            [x, y]
+        fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
+            self.tick.inspect_world(|world| exit_tile(point, |x, y| tile_exists(world, x, y)))
         }
         fn flags(&mut self) -> (bool, bool) {
             self.runtime.transition
@@ -757,8 +836,8 @@ pub mod game {
         fn player_id(&mut self, player: u64) -> u32 {
             self.tick.select(Owner::Player(player), |_, p| p.raw_id()).unwrap_or(0)
         }
-        fn unit_by_id(&mut self, id: u32) -> u64 {
-            self.tick.unit_by_id(id)
+        fn restored_handle(&mut self, id: u32) -> u32 {
+            self.tick.select(RestoredMember(id), |_, handle| handle).unwrap_or(NO_UNIT)
         }
         fn animal_on_map(&mut self, u: u64) -> bool {
             self.with_unit(u, is_placed_animal).unwrap_or(false)
@@ -769,12 +848,8 @@ pub mod game {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
             crate::astar::cm_inline::sample_point(self.tick, area)
         }
-        fn set_grow_time(&mut self, u: u64, t: u32) {
-            self.tick.update(|world| {
-                if let Some(unit) = world.units_mut().get_by_handle_mut(u) {
-                    unit.complex.mGrowTime = t;
-                }
-            });
+        fn finish_growth(&mut self, unit: u64, time: u32) -> u64 {
+            self.tick.change(FinishGrowth { unit, time })
         }
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
@@ -788,70 +863,102 @@ pub mod game {
                 }
             }
         }
-        fn release_holder(&mut self, u: u64) {
-            let holder = self.tick.inspect(|world| {
-                let units = world.units();
-                units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder))
-            });
+        fn release_holder(&mut self, u: u64, holder: u64) {
             crate::units::cu_world::release_held(
                 &mut crate::units::cu_body::game::Game::for_owner(self.tick.owner()),
                 holder,
                 u,
             );
-            let holder = self.tick.update(|world| UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take()));
+            let holder = self.detach_unit(u, |unit| unit.complex.mHolder.take());
             if holder != 0 {
                 self.dereference(holder)
             }
         }
         fn birth(&mut self, parent: u64, animal: u64) {
-            birth(self.tick, parent, animal, self.runtime.time.unwrap_or(0) as u32)
+            let now = self.runtime.time.unwrap_or(0) as u32;
+            let Some(plan) = self.tick.select(Birth { parent, animal }, |_, plan| plan) else { return };
+            let created =
+                crate::units::uck_dispatch::game::create_unit(self.tick, plan.class, 0, plan.tile, plan.player, false)
+                    as u64;
+            // Creation can reenter AssignHerds. Validate the returned object
+            // before applying growth, which can itself change the class data.
+            let young = self.with_unit(created, |_, unit| newborn_handle(created, unit)).unwrap_or(0);
+            self.set_growth(young, plan.growth);
+            self.tick.change(NewbornTimers { class: plan.class, young, now });
+            crate::units::cu_small::hold_unit(
+                &mut crate::units::cu_body::game::Game::for_owner(self.tick),
+                parent,
+                young,
+            );
         }
-    }
-
-    /// `GiveBirth`'s newborn (0xa3d9c): the animal's class made at the parent's tile for its player, its growth,
-    /// grow time and search timer, held by the parent.
-    fn birth(owner: &dyn crate::world::game_hooks::GameWorld, parent: u64, animal: u64, now: u32) {
-        let Some((class, x, y, player, growth)) = owner.inspect(|w| {
-            let fields = w.data.animal_fields(animal)?;
-            let u = w.units().get_by_handle(parent)?;
-            Some((
-                w.unit_classes().handle_at(fields.mUnitType as usize).unwrap_or(0),
-                u.rts.mTileX,
-                u.rts.mTileY,
-                u.rts.mPlayer.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
-                fields.mNewbornGrowth,
-            ))
-        }) else {
-            return;
-        };
-        let new = crate::units::uck_dispatch::game::create_unit(owner, class, 0, [x, y], player, false) as u64;
-        let young = owner.inspect(|world| {
-            if world.units().get_by_handle(new).is_some_and(|u| {
-                crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
-                    & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
-                    != 0
-            }) {
-                new
-            } else {
-                0
-            }
-        });
-        crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::for_owner(owner), young, growth);
-        owner.update(|world| {
-            let search = crate::world::ClassView::from_world_handle(world, class)
-                .map_or(0, |c| c.unit_class().fields.mTargetSearchInterval);
-            if let Some(u) = world.units_mut().get_by_handle_mut(young) {
-                u.complex.mGrowTime = now.wrapping_add(4000) as u32;
-                u.complex.mTargetSearchTimer = search as i32;
-            }
-        });
-        crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::for_owner(owner), parent, young);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
+        use crate::cp::herd::ExitState;
+        use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+        let mut w = crate::World::new();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        map.set_grid_slot(0, 0, Some(0));
+        w.install_map(map);
+        let mut animal = Box::new(crate::world::Unit::new(true));
+        animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        animal.physical_model.location.m[0][3] = 0.5;
+        animal.physical_model.location.m[1][3] = 0.5;
+        let goal = w.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+        let other = w.goals_mut().alloc(2, false, 0).to_raw();
+        animal.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+            goals: vec![goal, 0, other],
+            ..Default::default()
+        }));
+        let (id, unit) = w.units_mut().insert(animal, false);
+        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal);
+        let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
+        w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
+        assert_eq!(exit_state_in(&w, unit), ExitState::HeadingOut);
+        w.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = -0.1;
+        assert_eq!(exit_state_in(&w, unit), ExitState::Outside);
+    }
+
+    #[test]
+    fn birth_and_growth_read_the_post_callback_records() {
+        let mut w = crate::World::new();
+        let species = ee_data::tables::EeDataAnimalFields { mUnitType: 3, mNewbornGrowth: 0.25, ..Default::default() };
+        std::sync::Arc::make_mut(&mut w.data).animals = vec![(species, 0)];
+        let class = w.unit_classes_mut().insert(crate::ids::ClassId::new(3), crate::world::UnitClass::new());
+        let mut mother = Box::new(crate::world::Unit::new(true));
+        mother.rts.mTileX = 8;
+        mother.rts.mTileY = 4;
+        let (id, parent) = w.units_mut().insert(mother, false);
+        assert!(Birth { parent, animal: 0 }.select_in(&w).is_none());
+        let plan = Birth { parent, animal: 1 }.select_in(&w).unwrap();
+        assert_eq!((plan.class, plan.tile, plan.player, plan.growth), (class, [8, 4], 0, 0.25));
+        let mut child = Box::new(crate::world::Unit::new(true));
+        child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        assert_eq!(newborn_handle(11, &child), 0);
+        child.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        child.complex.mHolder = Some(id);
+        child.complex.mGrowth = plan.growth;
+        let (child, young) = w.units_mut().insert(child, false);
+        assert_eq!(newborn_handle(young, w.units().get(child).unwrap()), young);
+        w.unit_classes_mut().by_handle_mut(class).unwrap().fields.mTargetSearchInterval = 37;
+        NewbornTimers { class, young, now: u32::MAX }.apply_in(&mut w);
+        let fields = &w.units().get(child).unwrap().complex;
+        assert_eq!((fields.mGrowTime, fields.mTargetSearchTimer), (3999, 37));
+        assert_eq!(FinishGrowth { unit: young, time: 5000 }.apply_in(&mut w), 0);
+        w.units_mut().get_mut(child).unwrap().complex.mGrowth = 1.;
+        assert_eq!(FinishGrowth { unit: young, time: 6000 }.apply_in(&mut w), parent);
+        let fields = &w.units().get(child).unwrap().complex;
+        assert_eq!((fields.mGrowTime, fields.mHolder), (6000, Some(id)));
+    }
 
     #[test]
     fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
@@ -903,6 +1010,7 @@ mod tests {
         let mut w = crate::World::new();
         let (_, prior) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (_, current) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        assert_eq!(RestoredMember(42).select_in(&w), None);
         let generations = [(42, prior), (42, current)];
         w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&generations, false);
         let ids = [0xffff_ffff, 42, 7, 42];

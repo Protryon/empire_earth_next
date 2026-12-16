@@ -293,12 +293,13 @@ impl SoundCache {
         }
         #[cfg(not(test))]
         {
-            let manager = crate::gamecpp::globals::get!(gSoundManager) as usize;
+            let manager = crate::gamecpp::globals::sound_manager();
+            // (the ids as the cache keeps them: none is `Self::NONE`)
             self.play_with(
-                manager != 0,
+                manager.is_some(),
                 sound_path,
-                |name| ee_audio::sound::managerobj::ee_sound_manager_load(manager, name, 0, 1),
-                |id| ee_audio::sound::managerobj::ee_sound_manager_play(manager, id, 1.0, 0.0, 1.0, false),
+                |name| manager.and_then(|m| m.load(name, 0, 1)).unwrap_or(Self::NONE),
+                |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)).unwrap_or(Self::NONE),
             )
         }
     }

@@ -212,6 +212,14 @@ impl TargetCheck {
     }
 }
 
+/// A region entry read before running the screen outside the world borrow.
+pub struct RegionCandidate {
+    pub tile: (i32, i32),
+    pub id: u32,
+    pub hp: i32,
+    pub multiple: bool,
+}
+
 /// The world `find_new_target` walks.
 pub trait TargetHost {
     /// `mUnitRegions->GetRegions(area)`: the regions' rectangle (left, top, right, bottom).
@@ -220,26 +228,14 @@ pub trait TargetHost {
     fn region_len(&mut self, x: i32, y: i32) -> i32;
     /// The `index`th unit of region (x, y).
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
-    /// The unit's tile.
-    fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
-    /// The screen's `Virtual08(unit)`.
-    fn screen(&mut self, unit: EeCombatHandle) -> bool;
-    /// The unit's class's `mTileSize > 1`.
-    fn multiple(&mut self, unit: EeCombatHandle) -> bool;
-    /// The unit's id (`mUnitID`).
-    fn unit_id(&mut self, unit: EeCombatHandle) -> u32;
+    fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate;
+    fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
     /// Check the observer's technology tree unless skipped, excluding disabled enemies.
     fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
     /// `EEIsAttackedBy(unit, candidate)`.
     fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EECanTargetClass(unit, candidate's class)`.
-    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate `IsFoundation`.
-    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EEIsSeenBy(candidate, unit's player, true)`.
-    fn seen(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's class `IsPartLeftOut(candidate)`.
-    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    /// Targetable, built and visible, including the search-specific health or continent check.
+    fn visible_target(&mut self, unit: EeCombatHandle) -> bool;
     /// `unit->CanAttackClass(candidate's class)`.
     fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
     /// The unit has ignored targets and `IsTargetIgnored(candidate, inArg7 != 0)` (which may drop expired ones).
@@ -261,13 +257,11 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
             let mut n = len.wrapping_sub(1);
             while len >= 0 && n >= 0 {
                 let unit = host.region_unit(x, y, n);
-                let (tile_x, tile_y) = host.unit_tile(unit);
+                let RegionCandidate { tile: (tile_x, tile_y), id, hp, multiple: big } = host.candidate(unit);
                 let inside = tile_x >= i.left && tile_x <= i.right && tile_y >= i.top && tile_y <= i.bottom;
-                if inside && host.screen(unit) {
-                    if host.multiple(unit) {
-                        multiple = true;
-                    }
-                    out.push(unit);
+                if inside && host.screen(unit, hp) {
+                    multiple |= big;
+                    out.push((id, unit));
                 }
                 n -= 1;
             }
@@ -277,12 +271,10 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
     }
     if multiple {
         // `EESortUnique(EEUUUnitIDLess, EEUUUnitIDEqual)`: equal ids are the same unit, so any sort gives this
-        let mut keyed: Vec<(u32, EeCombatHandle)> = out.iter().map(|&u| (host.unit_id(u), u)).collect();
-        keyed.sort_by_key(|&(id, _)| id);
-        keyed.dedup_by_key(|&mut (id, _)| id);
-        out = keyed.into_iter().map(|(_, u)| u).collect();
+        out.sort_by_key(|&(id, _)| id);
+        out.dedup_by_key(|&mut (id, _)| id);
     }
-    out
+    out.into_iter().map(|(_, unit)| unit).collect()
 }
 
 /// `EEFindNewTarget`'s choice among the candidates (in their order): the first enemy that is not disabled (nor an
@@ -291,10 +283,10 @@ pub fn units_in_area(i: &EeCombatFindTargetIn, host: &mut dyn TargetHost) -> Vec
 pub fn choose_target(candidates: &[EeCombatHandle], skip_kind: bool, host: &mut dyn TargetHost) -> Option<usize> {
     for (n, &unit) in candidates.iter().enumerate() {
         let check = host.check_target(unit, skip_kind);
-        if !check.acceptable(|| host.attacked_by(unit)) || !host.can_target_class(unit) {
+        if !check.acceptable(|| host.attacked_by(unit)) || !host.visible_target(unit) {
             continue;
         }
-        if host.foundation(unit) || !host.seen(unit) || host.part_left_out(unit) || !host.can_attack_class(unit) {
+        if !host.can_attack_class(unit) {
             continue;
         }
         if host.ignored(unit) {

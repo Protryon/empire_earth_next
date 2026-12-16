@@ -355,11 +355,19 @@ impl Attachment {
     }
 }
 
-pub(super) fn last_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> (u64, Attachment) {
-    read_records_in(owner, |v| {
-        let resource = unit_in(v.0, unit).map_or(0, |u| v.0.units().handle_of_opt(u.complex.mLastResource));
-        (resource, Attachment::capture(v.0, unit))
-    })
+impl super::uu_world::DepositReader for View<'_> {
+    type Target = Attachment;
+    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
+        let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
+        (factor, super::uu::unit_record(self.0, container))
+    }
+    fn last_resource(&mut self, unit: u64) -> (u64, Self::Target) {
+        let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));
+        (resource, Attachment::capture(self.0, unit))
+    }
+    fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
+        super::unit_geom::distance_squared_to_unit_of_in(self.0, complex, other)
+    }
 }
 
 #[cfg(not(test))]
@@ -499,20 +507,6 @@ mod game {
         }
         fn ensure_paid(&mut self, unit: u64) {
             self.0.update(|w| UnitStep::for_tick(w, unit).ensure_paid());
-        }
-        fn path_area(&mut self, x: i32, y: i32) -> u64 {
-            self.0.inspect(|w| {
-                crate::astar::world_view::RegisteredManager::in_world(w).record().map_or(0, |r| {
-                    r.area_at_in(
-                        w,
-                        crate::astar::cm_queries::CmArea::PathArea,
-                        crate::astar::continent_grid::TilePoint { x, y },
-                    )
-                })
-            })
-        }
-        fn path_area_id(&mut self, area: u64) -> u16 {
-            self.0.inspect(|w| w.areas().path_area(area).map_or(0, |pa| pa.rec.id))
         }
         fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
             let model = host_fwd::unit_model_state(self.0, unit);
@@ -816,11 +810,14 @@ mod tests {
         assert!(sight_updates_enabled_in(&owner_b));
         assert_eq!(sight_ready_in(&owner_a, u_a), 0);
 
-        let (last_a, _) = last_resource_in(&owner_a, u_a);
-        let (last_b, _) = last_resource_in(&owner_b, u_b);
-        assert_eq!(last_a, res_a);
-        assert_eq!(last_b, res_b);
-        assert_eq!(read_records_in(&owner_a, |v| v.resource_amount(last_a)), 111);
-        assert_eq!(read_records_in(&owner_b, |v| v.resource_amount(last_b)), 222);
+        use super::super::uu_world::DepositReader;
+        let site = |owner: &dyn GameWorld, unit| {
+            read_records_in(owner, |reader| {
+                let (last, target) = reader.last_resource(unit);
+                (last, reader.resource_amount(last), target.generation)
+            })
+        };
+        assert_eq!(site(&owner_a, u_a), (res_a, 111, Some(uid_a)));
+        assert_eq!(site(&owner_b, u_b), (res_b, 222, Some(uid_b)));
     }
 }

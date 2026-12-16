@@ -111,20 +111,13 @@ impl SearchHost for World {
     fn wall(&mut self, t: u64) -> bool {
         self.check("wall", t)
     }
-    fn can_target_class(&mut self, t: u64) -> bool {
+    fn visible_target(&mut self, t: u64, list: bool) -> bool {
         self.check("can_target_class", t)
-    }
-    fn foundation(&mut self, t: u64) -> bool {
-        self.check("foundation", t)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        self.check("seen", t)
-    }
-    fn other_continent(&mut self, t: u64) -> bool {
-        self.check("other_continent", t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        self.check("part_left_out", t)
+            && !self.check("foundation", t)
+            && (!list || self.check("alive", t))
+            && self.check("seen", t)
+            && (list || !self.check("other_continent", t))
+            && !self.check("part_left_out", t)
     }
     fn priest(&mut self, t: u64) -> bool {
         self.check("priest", t)
@@ -146,9 +139,6 @@ impl SearchHost for World {
         let enemy = !self.check("not_enemy", t);
         let nature = enemy && self.check("nature", t);
         TargetCheck { kind_six, enemy, nature }
-    }
-    fn alive(&mut self, t: u64) -> bool {
-        self.check("alive", t)
     }
     fn pursues(&mut self, t: u64) -> bool {
         self.check("pursues", t)

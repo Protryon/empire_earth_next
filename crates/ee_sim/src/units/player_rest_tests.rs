@@ -16,9 +16,6 @@ enum Call {
     StatsLoadMedia,
     StatsType,
     ClassUnloadMedia,
-    GameTime,
-    Cloaked,
-    SetCloaked,
     RemoveFromTile,
     RemoveFromRegion,
     InfluenceRemove,
@@ -60,8 +57,6 @@ struct World {
     goal_queues: u32,
     stats: Vec<u64>,
     media: Vec<(u64, i32, u64)>,
-    game_time: u32,
-    wonder_start: u32,
     waypoint_unit: Option<u64>,
     valid_mesh_x: Option<i32>,
     tiles_empty: bool,
@@ -112,13 +107,8 @@ impl ReloadHost for World {
         self.observe(TechLoad, 0, 0, 0);
         self.tech_load_result
     }
-    fn remove_shared_bonus(&mut self) {
-        self.observe(ShareRemove, 0, 0, 0);
-    }
-    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
+    fn restore_research(&mut self, _: u64, (start, end): (i32, i32), research: bool) {
         self.observe(TechResetRange, 0, start as i64, end as i64);
-    }
-    fn apply_saved_tech(&mut self, _: u64, research: bool) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
     fn unload_player_class(&mut self, _: u64, class: i32) {
@@ -128,6 +118,7 @@ impl ReloadHost for World {
         ((2, 9), vec![31, 32])
     }
     fn reset_tech_tree(&mut self, _: u64) {
+        self.observe(ShareRemove, 0, 0, 0);
         self.refs.push(('t', 0));
     }
     fn refresh_upgrades(&mut self, _: u64) {
@@ -139,15 +130,16 @@ impl UnitRemoval for World {
     fn remove_from_tile(&mut self, unit: u64) {
         self.observe(RemoveFromTile, unit, 0, 0);
     }
-    fn remove_from_region(&mut self, unit: u64) {
+    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+        if !self.on_tile {
+            return false;
+        }
         self.observe(RemoveFromRegion, unit, 0, 0);
+        true
     }
     fn remove_influence(&mut self, unit: u64) {
         let (x, y) = self.tile(unit);
         self.observe(InfluenceRemove, unit, x as i64, y as i64);
-    }
-    fn on_tile(&mut self, _: u64) -> bool {
-        self.on_tile
     }
     fn influence(&mut self, _: u64) -> i32 {
         1
@@ -155,15 +147,12 @@ impl UnitRemoval for World {
 }
 
 impl FootprintHost for World {
-    fn has_waypoints(&mut self, unit: u64) -> bool {
+    fn advance_outside(&mut self, unit: u64, _: [f32; 4]) -> Option<[f32; 3]> {
         self.observe(Waypoints, unit, 0, 0);
-        self.waypoint_unit == Some(unit)
-    }
-    fn advance_waypoint(&mut self, unit: u64) -> bool {
+        if self.waypoint_unit != Some(unit) {
+            return None;
+        }
         self.observe(NextWaypoint, unit, 0, 0);
-        true
-    }
-    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
         self.observe(PathStart, unit, 0, 0);
         Some([0.; 3])
     }
@@ -192,14 +181,8 @@ impl FootprintHost for World {
     fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
         (u != 0 && u != building && u != 0x66).then_some(u)
     }
-    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-        self.moves.push((unit, point));
-    }
-    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
-        x + y
-    }
-    fn location_z(&mut self, _: u64) -> f32 {
-        1.0
+    fn move_unit_to(&mut self, unit: u64, target: FootprintTarget) {
+        self.moves.push((unit, target.point(1.0, |x, y| x + y)));
     }
     fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
         self.refs.push(('r', bounds[2] as u64));
@@ -218,10 +201,6 @@ impl ListHost for World {
     fn unload_media(&mut self, index: usize) {
         self.observe(ClassUnloadMedia, 0, index as i64, 0);
     }
-    fn wonder_start(&mut self, wonder: u64) -> u32 {
-        self.observe(Cloaked, wonder, 0, 0);
-        self.wonder_start
-    }
     fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
             PlayerList::Towns => &mut self.towns,
@@ -235,9 +214,6 @@ impl ListHost for World {
     }
     fn pg_dereference(&mut self, g: u64) {
         self.refs.push(('-', g));
-    }
-    fn unit_player(&mut self, u: u64) -> u64 {
-        u & 0xff
     }
 }
 impl MediaCheck for World {
@@ -287,7 +263,15 @@ impl RemovedUnitOrders for World {
 }
 
 impl RestHost for World {
-    fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
+    fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass> {
+        let start = if let Some(media) = previous {
+            self.observe(StatsType, media.stats, 0, 0);
+            let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
+            self.list_add(player, PlayerList::SoundClasses, kind);
+            media.index + 1
+        } else {
+            0
+        };
         for i in start..self.stats.len() {
             self.observe(ClassCount, 0, 0, 0);
             self.observe(ClassStats, 0, i as i64, 0);
@@ -302,23 +286,11 @@ impl RestHost for World {
         self.observe(ClassCount, 0, 0, 0);
         None
     }
-    fn load_media(&mut self, player: u64, media: LoadedClass) {
+    fn load_media(&mut self, media: LoadedClass) {
         self.observe(StatsLoadMedia, media.class, 0, 0);
-        self.observe(StatsType, media.stats, 0, 0);
-        let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
-        self.list_add(player, PlayerList::SoundClasses, kind);
     }
-    fn change_wonders(&mut self, player: u64, change: WonderChange) {
-        for wonder in self.list_all(player, PlayerList::Wonders) {
-            let time = match change {
-                WonderChange::Restart => {
-                    self.observe(GameTime, 0, 0, 0);
-                    self.game_time
-                }
-                WonderChange::Delay(amount) => self.wonder_start(wonder).wrapping_add(amount as u32),
-            };
-            self.observe(SetCloaked, wonder, time as i64, 0);
-        }
+    fn change_wonders(&mut self, _: u64, _: WonderChange) {
+        unreachable!()
     }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
@@ -468,13 +440,18 @@ fn delay_visits_repeated_wonders_and_wraps_time() {
 }
 
 #[test]
-fn wonder_timers() {
-    let mut w = World { wonders: vec![30], wonder_start: 100, game_time: 555, ..Default::default() };
-    delay_wonder_timers(&mut w, 1, -10);
-    assert!(w.calls.contains(&(SetCloaked, 30, 90, 0)));
-    reset_wonder_timers(&mut w, 1, 2);
-    assert_eq!(w.calls.iter().filter(|c| *c == &(SetCloaked, 30, 555, 0)).count(), 2);
-    assert_eq!(wonder_time(&mut w, 1, 0), 100);
+fn alliance_resets_both_wonder_lists() {
+    let mut world = crate::World::new();
+    let [a, b, c] = [(); 3].map(|_| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mCloaked = 77;
+        let (_, handle) = world.units_mut().insert(u, false);
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.lists.get_or_insert_with(Default::default)[PlayerList::Wonders].push(handle);
+        world.register_unplaced_player(pl)
+    });
+    WonderChange::Restart { other: b }.update(&mut world, a);
+    assert_eq!([a, b, c].map(|p| wonder_time(&world, p, 0)), [0, 0, 77]);
 }
 
 #[test]
@@ -722,12 +699,41 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
 }
 
 #[test]
-fn only_own_units_repatrol() {
-    let mut w = World::default();
-    add_to_repatrol(&mut w, 1, 0x201);
-    add_to_repatrol(&mut w, 1, 0x202);
-    add_to_repatrol(&mut w, 1, 0);
-    assert_eq!(w.list, vec![0x201]);
+fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
+    let mut world = crate::World::new();
+    let [first, second] = [1, 2].map(|n| {
+        let slot = crate::ids::PlayerId::new(n).unwrap();
+        let mut pl = Box::new(crate::world::Player::new());
+        pl.lists = Some(Box::default());
+        let handle = world.register_unplaced_player(pl);
+        world.stage_player(slot, handle as usize);
+        slot
+    });
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for slot in [first, first, second] {
+        world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(slot);
+        add_to_repatrol(&mut world, unit);
+    }
+    for slot in [first, second] {
+        let pl = world.player_by_handle(world.player_handle(slot)).unwrap();
+        assert_eq!(pl.lists.as_ref().unwrap()[PlayerList::Repatrol], [unit]);
+    }
+    assert_eq!(world.units().holders(id), Some(3));
+}
+
+#[test]
+fn editor_restores_epochs_only_for_an_installed_tree() {
+    let mut world = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    let tree = world.tech_mut().new_tree();
+    pl.objects.mTechnologies = Some(tree);
+    let player = world.register_unplaced_player(pl);
+    assert!(restore_epochs(&mut world, player, (2, 9)).is_none());
+    world.install_player_from_handle(crate::ids::PlayerId::new(2).unwrap(), player);
+    let (_, owner) = restore_epochs(&mut world, player, (2, 9)).unwrap();
+    let fields = world.tech().tree_fields(tree);
+    assert_eq!(owner, fields.mPlayer.raw() as u64);
+    assert_eq!((fields.mCurrentEpoch, fields.mStartEpoch, fields.mEndEpoch), (2, 2, 9));
 }
 
 #[test]

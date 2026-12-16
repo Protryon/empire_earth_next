@@ -184,7 +184,12 @@ impl<T: FnOnce() -> i64> Turn<'_, T> {
             // Unprofiled updates already committed their cursor with the kill list.
             let Some(elapsed_us) = profile else { return };
             let microseconds = elapsed_us();
-            trace::ee_ai_trace_profile(&session, player_id(scripts.owner, player), time, microseconds);
+            trace::ee_ai_trace_profile(
+                &session,
+                NextSlot::read(scripts.owner, player).map_or(0, |slot| slot.player_id),
+                time,
+                microseconds,
+            );
         }
         scripts.owner.update(|world| {
             FinishSeat { clear_kills: None, time }.apply_in(world);

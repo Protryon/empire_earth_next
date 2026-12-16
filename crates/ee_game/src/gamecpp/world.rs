@@ -420,8 +420,8 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     super::app_direct_ops::w_delete_influence(w);
     wf(w).mInfluenceTable = core::ptr::null_mut();
     wf(w).mLagStatus = 0;
-    if crate::gamecpp::globals::have!(gSoundManager) {
-        ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
+    if let Some(sm) = super::globals::sound_manager() {
+        sm.set_muted(false);
     }
     crate::screens::civ_whole::free_editable();
     owner.update(std::panic::Location::caller(), |world| ee_sim::units::ffi::set_clearing_in(world, false));

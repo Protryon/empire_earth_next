@@ -187,13 +187,13 @@ fn load_elements<S: Stream>(q: &mut Seq<S>, kind: ScenarioElementKind) {
     }
 }
 
-/// `EEScenarioManager::Load` after its `Reset`: the first error. The timed effects go into `push` (the queue, by
-/// one short borrow each).
+/// Load after reset, retaining each complete timed entry even if a later read fails.
+/// The metadata scanner passes `None` to skip storing the queue.
 pub fn load<S: Stream>(
     s: &mut S,
     f: &mut EeScenarioManagerFields,
     minor: u32,
-    push: &mut dyn FnMut(EeScenarioTimedEntry),
+    mut timed: Option<&mut Vec<EeScenarioTimedEntry>>,
 ) -> i32 {
     let mut q = Seq::new(s);
     load_elements(&mut q, ScenarioElementKind::Triggers);
@@ -212,7 +212,14 @@ pub fn load<S: Stream>(
         if !q.ok() {
             return q.r;
         }
-        push(EeScenarioTimedEntry { mEffectIndex: effect, mTime: time, mIsInCinematic: cinematic, mHasRun: false });
+        if let Some(entries) = &mut timed {
+            entries.push(EeScenarioTimedEntry {
+                mEffectIndex: effect,
+                mTime: time,
+                mIsInCinematic: cinematic,
+                mHasRun: false,
+            });
+        }
         i += 1;
     }
     load_elements(&mut q, ScenarioElementKind::Pending);
@@ -473,7 +480,7 @@ mod tests {
         r.data = b.data.clone();
         let mut g = EeScenarioManagerFields::default();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 0);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 0);
         assert_eq!(g, f);
         assert_eq!(got, timed);
         assert_eq!(r.elements, b.elements);
@@ -489,7 +496,7 @@ mod tests {
         let mut r = fresh();
         r.data = b.data.clone();
         let mut g = EeScenarioManagerFields::default();
-        assert_eq!(load(&mut r, &mut g, 0x13, &mut |_| {}), 0);
+        assert_eq!(load(&mut r, &mut g, 0x13, None), 0);
         assert_eq!((g.mIsMovingCamera, g.mStartX, g.mStartY, g.mShowDebugIDs), (false, 0.0, 0.0, true));
         assert_eq!(r.at, r.data.len());
     }
@@ -503,7 +510,7 @@ mod tests {
         r.fail_element_after = Some(3);
         let mut g = EeScenarioManagerFields::default();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 9);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 9);
         assert_eq!(r.elements[0], vec![10, 11]);
         assert_eq!(r.elements[1], vec![0, 20]);
         assert_eq!(r.elements[2], vec![0]);
@@ -514,7 +521,7 @@ mod tests {
         // the five sections (5 counts, 6 elements), the timed count, one entry and the next one's index
         r.data = b.data[..5 * 4 + 6 * 4 + 4 + 9 + 4].to_vec();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 9);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 9);
         assert_eq!(got, vec![timed[0]]);
     }
 }

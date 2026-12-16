@@ -12,6 +12,7 @@ use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
 use crate::astar::world_view::RegisteredManager;
+use crate::units::rec;
 use crate::world::UnitView;
 
 /// `kMovementSea`
@@ -28,12 +29,13 @@ use crate::world::game_hooks::GameWorld;
 /// The registered record outlives an individual read. Only project the
 /// requested sector data while its owning world is still borrowed.
 fn sub_sectors<R>(owner: &dyn GameWorld, read: impl FnOnce(&[u64]) -> R) -> R {
-    owner.inspect(|world| {
-        let manager = RegisteredManager::in_world(world);
-        let table =
-            manager.record().map_or(&[][..], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice());
-        read(table)
-    })
+    owner.inspect(|world| read(sub_sectors_in(world)))
+}
+
+pub(super) fn sub_sectors_in(world: &crate::World) -> &[u64] {
+    RegisteredManager::in_world(world)
+        .record()
+        .map_or(&[], |r| r.tables().tables[EeAStarCmTable::PathSubSectors as usize].as_slice())
 }
 
 /// `U2DPoint<long>::DistanceTo`: the root of the squared distance, truncated.
@@ -123,14 +125,8 @@ fn points(tiles: Vec<(i64, i64)>) -> Vec<TilePoint> {
 }
 
 impl TileWorld for PathServices<'_> {
-    fn map(&self) -> u64 {
-        self.owner.inspect(|w| w.map().map_or(0, |m| m.as_handle()))
-    }
-    fn map_size(&self, map: u64) -> i32 {
-        if map == 0 {
-            return 0;
-        }
-        self.owner.inspect(|w| w.map().map_or(0, |m| m.size() as i32))
+    fn map_info(&self) -> (u64, i32) {
+        rec::MapSource::Active(0).read(self.owner, |_, m| (m.as_handle(), m.size() as i32)).unwrap_or_default()
     }
     fn new_view(&mut self, map: u64) -> crate::astar::world_view::EeAStarWorldView {
         crate::astar::world_view::EeAStarWorldView {
@@ -144,8 +140,8 @@ impl TileWorld for PathServices<'_> {
         reference(self.owner, unit, add)
     }
     fn goal_unit(&self, unit: u64) -> (u16, bool) {
-        self.owner.inspect(|w| {
-            let Some(u) = UnitView::from_world_handle(w, unit) else { return (0, false) };
+        rec::with_world_unit_in(self.owner, unit, |w, id, _| {
+            let u = UnitView::from_world_id(w, id)?;
             let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
             let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
             let (x, y) = u.tile_xy();
@@ -153,15 +149,14 @@ impl TileWorld for PathServices<'_> {
                 .record()
                 .filter(|r| (x as u32) < r.width && (y as u32) < r.height)
                 .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
-            (continent, !computer || transport)
+            Some((continent, !computer || transport))
         })
+        .flatten()
+        .unwrap_or_default()
     }
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint> {
-        let sea = self.owner.inspect(|w| {
-            UnitView::from_world_handle(w, unit)
-                .and_then(|u| u.class_in(w))
-                .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
-        });
+        let sea = rec::with_unit_class_in(self.owner, unit, |_, class| class.fields.mDomains & MOVEMENT_SEA != 0)
+            .unwrap_or(false);
         if sea {
             points(unit_tiles(self.owner, unit, 0.0))
         } else {
@@ -169,10 +164,7 @@ impl TileWorld for PathServices<'_> {
         }
     }
     fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint> {
-        points(
-            blocked_tiles(self.owner, unit, (goal.x.into(), goal.y.into()), wide, self.clock().time)
-                .unwrap_or_default(),
-        )
+        points(blocked_tiles(self.owner, unit, (goal.x.into(), goal.y.into()), wide).unwrap_or_default())
     }
 }
 
@@ -183,10 +175,10 @@ fn blocked_tiles(
     handle: u64,
     goal: (i64, i64),
     wide: bool,
-    game_time: u32,
 ) -> Option<Vec<(i64, i64)>> {
-    let (mut blocked, contacts) = owner.inspect(|world| {
-        let walker = UnitView::from_world_handle(world, handle)?;
+    let (mut blocked, contacts) = rec::with_world_unit_in(owner, handle, |world, id, _| {
+        let walker = UnitView::from_world_id(world, id)?;
+        let game_time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
         let wc = walker.class_in(world);
         let mut contacts = Vec::new();
         if let Some(class) = wc.filter(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0) {
@@ -202,7 +194,7 @@ fn blocked_tiles(
             }
         }
         Some((walker.bounded_path_tiles(), contacts))
-    })?;
+    })??;
     let margin = if wide { 2.0 } else { 1.0 };
     let mut found = Vec::new();
     for h in contacts {
@@ -225,17 +217,25 @@ pub(crate) fn sub_sector_at(world: &crate::World, (x, y): (i32, i32)) -> u64 {
 
 /// The unit id of a handle (`EEUnitHandleID`): reported once when the unit has none.
 fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) -> u32 {
-    let id = owner.inspect(|w| w.units().get_by_handle(h).map(|u| u.rts.mUnitID)).unwrap_or(u32::MAX);
+    let id = rec::with_unit_in(owner, h, |u| u.rts.mUnitID).unwrap_or(u32::MAX);
     if id == u32::MAX {
-        let reported = owner.update(|world| std::mem::replace(&mut world.reported_missing_path_unit, true));
-        if !reported {
-            eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
-        }
+        report_missing(owner, h);
     }
     id
 }
 
-fn resolve(world: &crate::World, id: u32) -> u64 {
+pub(super) fn unit_id_in(world: &crate::World, h: u64) -> u32 {
+    world.units().get_by_handle(h).map_or(u32::MAX, |u| u.rts.mUnitID)
+}
+
+pub(super) fn report_missing(owner: &dyn GameWorld, h: u64) {
+    let reported = owner.update(|world| std::mem::replace(&mut world.reported_missing_path_unit, true));
+    if !reported {
+        eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
+    }
+}
+
+pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     // a node holds a reference: a unit it invalidated but has not freed is still reachable (the original's
     // nodes kept the pointer)
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
@@ -322,9 +322,11 @@ pub struct PathPosition {
 }
 
 impl PathPosition {
-    fn read(world: &crate::World, handle: u64) -> Self {
-        let Some(unit) = world.units().get_by_handle(handle) else { return Self::default() };
+    fn read(unit: &crate::world::Unit, points: Option<&mut Vec<EePathPoint>>) -> Self {
         let path = unit.waypoints.as_deref();
+        if let Some((out, list)) = points.zip(path) {
+            out.extend(list.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }));
+        }
         let m = &unit.physical_model.location.m;
         Self {
             tile: (unit.rts.mTileX, unit.rts.mTileY),
@@ -339,7 +341,10 @@ impl TileRequest {
     /// Sample the current goal, waypoints and movement class and account
     /// for an accepted request before cancellation can re-enter the manager.
     fn prepare(w: &mut crate::World, unit: u64, mut to: Tile, graph: GraphAttempt) -> Option<Self> {
-        if graph != GraphAttempt::Skipped && unit != 0 && PathPosition::read(w, unit).count != 0 {
+        if graph != GraphAttempt::Skipped
+            && unit != 0
+            && w.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()).is_some_and(|p| !p.is_empty())
+        {
             return None;
         }
         let kind = UnitView::from_world_handle(w, unit).map_or(0, |u| {
@@ -387,11 +392,10 @@ pub trait PathUnits {
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
-    fn path_position(&mut self, unit: u64) -> PathPosition;
+    fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
     fn unit_player(&mut self, unit: u64) -> i64;
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
     fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32;
-    fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint>;
     fn drop_path(&mut self, unit: u64);
     fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
     fn snap_path(&mut self, unit: u64, taken: bool);
@@ -424,7 +428,7 @@ impl PathUnits for PathServices<'_> {
         self.object(id) != 0
     }
     fn current_map(&mut self) -> u64 {
-        self.map()
+        self.map_info().0
     }
     fn map_extent(&mut self, map: u64) -> i32 {
         self.map_size(map)
@@ -435,8 +439,8 @@ impl PathUnits for PathServices<'_> {
     fn commit_record(&mut self, tag: u32, bytes: &[u8]) {
         self.recording.commit(tag, bytes);
     }
-    fn path_position(&mut self, unit: u64) -> PathPosition {
-        self.owner.inspect(|w| PathPosition::read(w, unit))
+    fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition {
+        rec::with_unit_in(self.owner, unit, |u| PathPosition::read(u, points)).unwrap_or_default()
     }
     fn unit_player(&mut self, unit: u64) -> i64 {
         self.owner
@@ -459,15 +463,6 @@ impl PathUnits for PathServices<'_> {
             };
             let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
             path_revs(tile_distance(from, to) as i32, amphibious, same)
-        })
-    }
-    fn waypoints(&mut self, unit: u64) -> Vec<EePathPoint> {
-        self.owner.inspect(|w| {
-            w.units()
-                .get_by_handle(unit)
-                .and_then(|u| u.waypoints.as_deref())
-                .map(|l| l.locations().iter().map(|p| EePathPoint { x: p[0], y: p[1], z: p[2] }).collect())
-                .unwrap_or_default()
         })
     }
     fn drop_path(&mut self, unit: u64) {
@@ -502,22 +497,17 @@ impl PathUnits for PathServices<'_> {
         }
     }
     fn auto_path(&mut self, unit: u64) -> Option<(Tile, Tile)> {
-        let ((x, y), goal, on_tile) = self.owner.inspect(|w| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            Some((u.tile_xy(), auto_waypoint(w, &u), u.tile_in(w).is_some()))
-        })?;
-        let at = goal.filter(|_| on_tile)?;
+        let route = rec::with_world_unit_in(self.owner, unit, PathRoute::read)??;
+        let at = route.auto.filter(|_| route.on_tile)?;
         let to = (ee_base::math::um::floor(at[0]), ee_base::math::um::floor(at[1]));
         self.drop_path(unit);
-        Some(((x as i32, y as i32), to))
+        Some((route.from, to))
     }
     fn pending_path(&mut self, unit: u64) -> (Tile, bool) {
         self.drop_path(unit);
-        self.owner.inspect(|w| {
-            let Some(u) = UnitView::from_world_handle(w, unit) else { return Default::default() };
-            let (x, y) = u.tile_xy();
-            ((x as i32, y as i32), u.goal_handle() != 0 && auto_waypoint(w, &u).is_none())
-        })
+        rec::with_world_unit_in(self.owner, unit, PathRoute::read)
+            .flatten()
+            .map_or_else(Default::default, |r| (r.from, r.has_goal && r.auto.is_none()))
     }
     fn path_done(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -528,6 +518,24 @@ impl PathUnits for PathServices<'_> {
         {
             let _ = unit;
         }
+    }
+}
+struct PathRoute {
+    from: Tile,
+    auto: Option<[f32; 3]>,
+    on_tile: bool,
+    has_goal: bool,
+}
+impl PathRoute {
+    fn read(w: &crate::World, id: crate::ids::UnitId, _: &crate::world::Unit) -> Option<Self> {
+        let u = UnitView::from_world_id(w, id)?;
+        let (x, y) = u.tile_xy();
+        Some(Self {
+            from: (x as i32, y as i32),
+            auto: auto_waypoint(w, &u),
+            on_tile: u.tile_in(w).is_some(),
+            has_goal: u.goal_handle() != 0,
+        })
     }
 }
 /// Resolve the goal header and location from the same borrowed simulation.
@@ -562,7 +570,10 @@ mod tests {
         });
         unit.waypoints = Some(path);
         let (id, handle) = world.units_mut().insert(unit, false);
-        let pos = PathPosition::read(&world, handle);
+        let mut points = Vec::new();
+        let pos = PathPosition::read(world.units().get_by_handle(handle).unwrap(), Some(&mut points));
+        assert_eq!(points.len(), 1);
+        assert_eq!((points[0].x, points[0].y, points[0].z), (3.5, 6., 0.));
         assert_eq!(pos.tile, (1, 4));
         assert_eq!(pos.location, (1.5, 4.25));
         assert_eq!(pos.count, 1);
@@ -573,7 +584,7 @@ mod tests {
         assert_eq!(next.to, (8, 9));
         assert_eq!(world.units().get(id).unwrap().complex.mNumPathRequests, 1);
         world.units_mut().remove(id).unwrap();
-        assert_eq!(PathPosition::read(&world, handle), PathPosition::default());
+        assert!(world.units().get_by_handle(handle).is_none());
     }
 
     #[test]

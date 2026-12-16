@@ -1115,7 +1115,9 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
 
 #[cfg(not(test))]
 fn music_volume(v: f32) -> isize {
-    ee_audio::sound::menu_music::set_volume(crate::gamecpp::globals::get!(gSoundManager) as usize, v);
+    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        ee_audio::sound::menu_music::set_volume(m, v);
+    }
     0
 }
 
@@ -1123,24 +1125,28 @@ fn music_volume(v: f32) -> isize {
 /// the sound manager's menu music and samples.
 #[cfg(not(test))]
 fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, name: &[u8]) -> isize {
-    use crate::gamecpp::globals::{get, have};
-    use ee_audio::sound::managerobj as sm;
+    use crate::gamecpp::globals::have;
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
-    let m = || get!(gSoundManager) as usize;
+    let m = crate::gamecpp::globals::sound_manager;
     match op {
         S::MusicVolumeOn => music_volume(crate::gamecpp::global_objects::with_settings(|p| p.mMusicVolume)),
         S::MusicVolumeOff => music_volume(0.0),
         S::HasSoundManager => have!(gSoundManager) as isize,
         S::Unload => {
-            sm::ee_sound_manager_unload(m(), a as u32);
+            if let Some(m) = m() {
+                let _ = m.unload(a as u32);
+            }
             0
         }
-        S::Play => sm::ee_sound_manager_play(m(), a as u32, 1.0, 0.0, 1.0, false) as isize,
+        // (the ids as the C++ answered them: none is u32::MAX)
+        S::Play => m().and_then(|m| m.play(a as u32, 1.0, 0.0, 1.0, false)).unwrap_or(u32::MAX) as isize,
         S::Stop => {
-            sm::ee_sound_manager_stop(m(), a as u32, false);
+            if let Some(m) = m() {
+                m.stop(a as u32, false);
+            }
             0
         }
-        S::Load => sm::ee_sound_manager_load(m(), name, 0, 1) as isize,
+        S::Load => m().and_then(|m| m.load(name, 0, 1)).unwrap_or(u32::MAX) as isize,
     }
 }
 

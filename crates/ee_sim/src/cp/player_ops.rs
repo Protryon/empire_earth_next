@@ -45,6 +45,55 @@ impl TickTimers {
     }
 }
 
+/// Resume only after the previous operation has returned. The regroup
+/// callback may replace the player records or change either deadline.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Tick {
+    Begin,
+    Regroup,
+    Population,
+    Engine,
+    Skip,
+}
+
+impl Tick {
+    pub(super) fn resume(self, player: &mut crate::world::Player, time: u32) -> Self {
+        match self {
+            Self::Begin => {
+                let computer = player.computer().expect("computer player");
+                if computer.objects.placement.is_none() || player.objects.mTechnologies.is_none() {
+                    return Self::Skip;
+                }
+                if computer.fields.mRegroupPending {
+                    return Self::Regroup;
+                }
+            }
+            Self::Regroup => {}
+            Self::Population => {
+                player.computer_mut().expect("computer player").fields.mNextPopulationTime =
+                    time.wrapping_add(60000) as _;
+                return Self::Engine;
+            }
+            Self::Engine | Self::Skip => unreachable!("completed strategy tick"),
+        }
+        if TickTimers::finish(player, time, self == Self::Regroup) {
+            Self::Population
+        } else {
+            Self::Engine
+        }
+    }
+}
+
+/// Grant the lobby bonus exactly once before the first activity check.
+pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
+    let bonus = if extra { player.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
+    let caps = &mut player.saved.mResourceCaps;
+    for resource in [RESOURCE_GOLD, RESOURCE_IRON] {
+        caps[resource] = caps[resource].wrapping_add(bonus);
+    }
+    player.computer_mut().expect("computer player").fields.mIsStarted = true;
+}
+
 /// Resume a seat after each callback. Retain only the index: killing a
 /// unit can change both the list's contents and the live ID mapping.
 #[derive(Default)]
@@ -430,6 +479,32 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {
+        let mut player = crate::world::Player::new_computer();
+        player.computer_mut().unwrap().fields.mExtraResources = 5;
+        player.saved.mResourceCaps[RESOURCE_GOLD] = i32::MAX;
+        start_player(&mut player, true);
+        assert!(player.computer().unwrap().fields.mIsStarted);
+        assert_eq!(player.saved.mResourceCaps[RESOURCE_GOLD], i32::MIN + 4);
+        assert_eq!(player.saved.mResourceCaps[RESOURCE_IRON], 5);
+        assert_eq!(Tick::Begin.resume(&mut player, 7), Tick::Skip);
+    }
+
+    #[test]
+    fn regroup_resumes_population_and_rebases_only_after_the_callback() {
+        let mut player = crate::world::Player::new_computer();
+        let fields = &mut player.computer_mut().unwrap().fields;
+        fields.mRegroupPending = true;
+        fields.mNextPopulationTime = 7;
+        assert_eq!(Tick::Regroup.resume(&mut player, 7), Tick::Population);
+        let fields = &player.computer().unwrap().fields;
+        assert!(!fields.mRegroupPending);
+        assert_eq!(fields.mNextPopulationTime, 7);
+        assert_eq!(Tick::Population.resume(&mut player, u32::MAX), Tick::Engine);
+        assert_eq!(player.computer().unwrap().fields.mNextPopulationTime, 59_999);
+    }
 
     #[test]
     fn turn_reads_kills_after_update_and_resolves_each_release_again() {

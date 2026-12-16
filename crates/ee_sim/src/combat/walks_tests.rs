@@ -286,17 +286,11 @@ impl TargetHost for Regions {
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle {
         self.regions[&(x, y)][index as usize]
     }
-    fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32) {
-        self.tiles[&unit]
+    fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate {
+        RegionCandidate { tile: self.tiles[&unit], id: (1000 - unit) as u32, hp: 1, multiple: self.big.contains(&unit) }
     }
-    fn screen(&mut self, unit: EeCombatHandle) -> bool {
+    fn screen(&mut self, unit: EeCombatHandle, _: i32) -> bool {
         !self.screened.contains(&unit)
-    }
-    fn multiple(&mut self, unit: EeCombatHandle) -> bool {
-        self.big.contains(&unit)
-    }
-    fn unit_id(&mut self, unit: EeCombatHandle) -> u32 {
-        (1000 - unit) as u32
     }
     fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
         let kind_six = !skip_kind && self.check("tech_kind_6", t);
@@ -307,17 +301,11 @@ impl TargetHost for Regions {
     fn attacked_by(&mut self, t: u64) -> bool {
         self.check("attacked_by", t)
     }
-    fn can_target_class(&mut self, t: u64) -> bool {
+    fn visible_target(&mut self, t: u64) -> bool {
         self.check("can_target_class", t)
-    }
-    fn foundation(&mut self, t: u64) -> bool {
-        self.check("foundation", t)
-    }
-    fn seen(&mut self, t: u64) -> bool {
-        self.check("seen", t)
-    }
-    fn part_left_out(&mut self, t: u64) -> bool {
-        self.check("part_left_out", t)
+            && !self.check("foundation", t)
+            && self.check("seen", t)
+            && !self.check("part_left_out", t)
     }
     fn can_attack_class(&mut self, t: u64) -> bool {
         self.check("can_attack_class", t)

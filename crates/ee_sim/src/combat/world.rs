@@ -305,45 +305,6 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected firing_ring")
         }
     }
-    /// None selects the current published player, including staged slots.
-    /// Visibility storage remains attached to installed players only.
-    fn tracked_viewer(&mut self, requested: Option<u64>) -> Option<u64> {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| {
-                w.map()?;
-                let viewer = match requested {
-                    Some(player) => player,
-                    None => crate::world::WorldView::from_world(w)?.current_player()?.handle(),
-                };
-                w.player(w.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected viewer query {requested:?}")
-    }
-    fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_direct::footprint_tiles(self.action_session(), unit)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected footprint")
-        }
-    }
-    fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::units::tile_sight::sees_tile_in(w, player, at, explored))
-        }
-        #[cfg(test)]
-        {
-            let _ = (player, at, explored);
-            panic!("unexpected sees_tile")
-        }
-    }
     fn goal_location(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
@@ -372,18 +333,6 @@ pub trait WorldHost: QueryHost {
         #[cfg(test)]
         panic!("unexpected drop_input: {target} {complex}")
     }
-    fn hit_position(&mut self, unit: u64) -> Ge3DPoint {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::combat::cg_world::hit_position(w, unit))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected hit_position")
-        }
-    }
-
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {

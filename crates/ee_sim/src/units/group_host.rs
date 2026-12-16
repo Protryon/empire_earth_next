@@ -249,6 +249,9 @@ mod live {
             })
             .unwrap_or(0)
         }
+        fn area_effect_radius(&self, template: i64) -> f32 {
+            self.shared.areas.template_radius(template as u32)
+        }
         fn current_selection(&self) -> Option<(u64, u64)> {
             let p = WorldView::from_world(self)?.current_player()?;
             Some((p.handle(), p.selected_group_handle()))
@@ -269,7 +272,7 @@ mod live {
                 let member = go::GroupRecords::snapshot(step.world, unit);
                 let added = step.append_member(group, &member, sort);
                 if update_speeds {
-                    update_group_speeds(step.world, group);
+                    go::update_group_speeds(step.world, group);
                 }
                 added
             })
@@ -293,7 +296,7 @@ mod live {
                 let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                 let id = step.change_membership(change);
                 let go::Membership::Remove(group) = change else { return None };
-                update_group_speeds(step.world, group);
+                go::update_group_speeds(step.world, group);
                 go::remove_path_member(step.world, group as G, id)
             })
         }
@@ -363,9 +366,6 @@ mod live {
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
             with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
         }
-        fn compute_values(&mut self, group: u64) {
-            self.world_owner().update(|world| update_group_speeds(world, group));
-        }
         fn goal_location(&mut self, goal: u64) -> [f32; 3] {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
             crate::units::goal_obj::invoke_io_in(
@@ -388,16 +388,17 @@ mod live {
                 })
             })
         }
-        fn clear_area_outlines_if_shown(&mut self) {
-            self.world_owner().update(|w| {
-                crate::units::rec::MapWrite::ClearOutlines.edit_in(w, |m| m.tile_runs.clear());
-            });
-        }
-        fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
+        fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
             use crate::units::rec::{MapSource, MapWrite};
-            // End the mutable map projection before resolving each edge against
-            // the same world's continent manager. No callbacks are dispatched.
-            self.world_owner().update(|world| {
+            self.update_world(|world| {
+                let (areas, continents) = match go::selection_outlines(world, world, group, changed) {
+                    go::Outlines::Keep => return,
+                    go::Outlines::Clear => {
+                        MapWrite::ClearOutlines.edit_in(world, |m| m.tile_runs.clear());
+                        return;
+                    }
+                    go::Outlines::Draw { areas, continents } => (areas, continents),
+                };
                 let Some((handle, space, mut runs)) = MapWrite::Plain(MapSource::Published).edit_in(world, |map| {
                     (map.as_handle(), map.terrain.is_space_map(), std::mem::take(&mut map.tile_runs))
                 }) else {
@@ -405,8 +406,8 @@ mod live {
                     return;
                 };
                 crate::terrain::raise::selection_runs(
-                    areas,
-                    continents,
+                    &areas,
+                    &continents,
                     space,
                     &mut |x, y| {
                         crate::astar::world_view::RegisteredManager::in_world(world)
@@ -418,9 +419,6 @@ mod live {
                 );
                 MapWrite::ShowOutlines(Some(handle)).edit_in(world, |map| map.tile_runs = runs);
             });
-        }
-        fn area_effect_radius(&mut self, records: &crate::tech::area_records::AreaRecords, template: i64) -> f32 {
-            records.template_radius(template as u32)
         }
     }
 
@@ -541,24 +539,6 @@ mod live {
     #[cfg(not(test))]
     pub(crate) fn path_area_id_at_in(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u16 {
         owner.inspect(|world| go::GroupRecords::path_area_at(world, i64::from(x), i64::from(y)))
-    }
-
-    fn update_group_speeds(world: &mut crate::World, group: u64) {
-        use ee_data::world_constants::EEWorldConstant;
-        let cap = world.data.entry(EEWorldConstant::kWorldGroupSpeedCapFactor as u32).mFloatValue;
-        let members = world.groups().get_raw(group).map_or(&[][..], |g| g.units.as_slice());
-        let values = crate::units::ag::compute_values(
-            cap,
-            members.iter().map(|&handle| {
-                let Some(unit) = UnitView::from_world_handle(world, handle) else { return [0.0; 4] };
-                let Some(stats) = unit.stats() else { return [0.0; 4] };
-                let f = &stats.upgrade().fields;
-                [f.mMaxVelocity, f.mAcceleration, f.mMaxAngularVelocity, f.mAngularAcceleration]
-            }),
-        );
-        if let Some(gr) = world.groups_mut().get_raw_mut(group) {
-            gr.fields.set_values(&values);
-        }
     }
 
     #[cfg(not(test))]

@@ -82,7 +82,8 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         super::scenario_host::graphics_post(if visible { 0x506 } else { 0x507 }, 3000);
     }
     fn register_sound(sample: u32, instance: u32) {
-        let manager = super::globals::get!(gSoundManager) as usize;
-        ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, instance);
+        if let Some(manager) = super::globals::sound_manager() {
+            manager.register_one_shot(sample, instance);
+        }
     }
 }

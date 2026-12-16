@@ -690,7 +690,7 @@ pub fn scan_manager_effects(
 
     let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), effects: Vec::new() };
     let mut mgr_fields = crate::scenario::manager::EeScenarioManagerFields::default();
-    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, &mut |_| {});
+    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, None);
     if r == 0 {
         Ok(scan.effects)
     } else {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::player_units::EeUnitsPlayerUnit;
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
 /// changes.
@@ -10,6 +11,7 @@ struct World {
     holds: Vec<(u64, u64)>,
     tiles: Vec<(u64, i32)>,
     contains: Vec<(u64, (i32, i32))>,
+    after_removal: Option<(u64, (i32, i32))>,
     units: Vec<EeUnitsPlayerUnit>,
     town_units: Vec<u64>,
     animals: Vec<u64>,
@@ -37,17 +39,37 @@ impl World {
     }
 }
 impl Areas for World {
-    fn next_unit_info(&self, previous: u64) -> Option<(u64, EeUnitsPlayerUnit)> {
-        self.units.get(previous as usize).map(|u| (previous + 1, *u))
+    fn unassigned(&self, kind: AreaKind) -> Vec<u64> {
+        self.units
+            .iter()
+            .enumerate()
+            .filter_map(|(i, unit)| {
+                let c = unit.complex;
+                if c == 0 {
+                    return None;
+                }
+                match kind {
+                    Town => {
+                        let cu = self.units[c as usize - 1];
+                        let x = (i as i32 + 1) * 10;
+                        (cu.land_building
+                            && cu.container == 0
+                            && self.previous_area(Town, usize::MAX, Some((x, x + 1))).is_none())
+                        .then_some(c)
+                    }
+                    Herd => (self.animal(c) && !self.herds.iter().any(|&herd| self.herd_has(herd, c))).then_some(c),
+                }
+            })
+            .collect()
     }
-    fn complex_of(&self, unit: u64) -> EeUnitsPlayerUnit {
-        self.units[unit as usize - 1]
-    }
-    fn count(&self, kind: AreaKind) -> usize {
-        self.list(kind).len()
-    }
-    fn at(&self, kind: AreaKind, index: usize) -> u64 {
-        self.list(kind)[index]
+    fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)> {
+        self.list(kind)
+            .iter()
+            .copied()
+            .enumerate()
+            .take(before)
+            .rev()
+            .find(|&(_, area)| tile.is_none_or(|t| self.contains.contains(&(area, t))))
     }
     fn town_unit(&self, unit: u64) -> bool {
         self.town_units.contains(&unit)
@@ -67,6 +89,9 @@ impl Areas for World {
     }
     fn remove(&mut self, kind: AreaKind, area: u64, unit: u64) {
         self.log.push(format!("remove {kind:?} {area} {unit}"));
+        if let Some(entry) = self.after_removal.take() {
+            self.contains.push(entry);
+        }
     }
     fn choose_herd(&mut self, _: u64, candidates: &[u64]) -> u64 {
         select_herd(
@@ -82,13 +107,7 @@ impl Areas for World {
     fn tiles(&self, area: u64) -> i32 {
         self.tiles.iter().find(|t| t.0 == area).map_or(1, |t| t.1)
     }
-    fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool {
-        self.contains.contains(&(town, tile))
-    }
     fn area_tile(&mut self, unit: u64) -> (i32, i32) {
-        self.assignment_tile(unit)
-    }
-    fn assignment_tile(&self, unit: u64) -> (i32, i32) {
         (unit as i32 * 10, unit as i32 * 10 + 1)
     }
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64 {
@@ -108,9 +127,11 @@ impl Areas for World {
     fn unregister(&mut self, area: u64) {
         self.log.push(format!("unregister {area}"));
     }
-    fn erase(&mut self, kind: AreaKind, index: usize) {
+    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
+        let Some(index) = index.or_else(|| self.list(kind).iter().position(|&a| a == area)) else { return false };
         self.log.push(format!("erase {kind:?} {index}"));
         self.list_mut(kind).remove(index);
+        true
     }
     fn delete(&mut self, _: AreaKind, area: u64) {
         self.log.push(format!("delete {area}"));
@@ -369,4 +390,17 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     assert_eq!(reserve(&mut world, Herd, 77, handle), Some(Reservation::Herd { animal: 32, id: 0 }));
     assert_eq!(other.area_ids, AreaIds::default());
     assert_eq!(world.area_ids.town, i32::MIN);
+}
+
+#[test]
+fn town_removal_rechecks_earlier_areas_after_membership_changes() {
+    let mut w = World {
+        towns: vec![100, 101, 102],
+        town_units: vec![1],
+        contains: vec![(102, (10, 11))],
+        after_removal: Some((100, (10, 11))),
+        ..Default::default()
+    };
+    w.remove_unit_from_town(1);
+    assert_eq!(w.log, ["remove Town 102 1", "remove Town 100 1"]);
 }

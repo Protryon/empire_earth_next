@@ -288,11 +288,8 @@ impl UuHost for World {
     fn tile_visible_to(&mut self, tile: u64, _player: u64) -> bool {
         tile_of(tile).0 >= 3
     }
-    fn group_units(&mut self, _player: u64) -> i32 {
-        0
-    }
-    fn group_continent(&mut self, _player: u64) -> u16 {
-        1
+    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
+        None
     }
     fn citizen_passability(&mut self, _player: u64) -> i32 {
         1
@@ -368,24 +365,57 @@ impl StepAsideHost for World {
     }
 }
 
-impl UuWorld for World {
+impl WorldSearch for World {
+    fn placement_position(&mut self, unit: u64) -> [f32; 3] {
+        self.position(unit)
+    }
     fn group_len(&mut self, _group: u64) -> i32 {
         self.group.len() as i32
     }
     fn group_unit(&mut self, _group: u64, i: i32) -> u64 {
         self.group[i as usize]
     }
-    fn add_build_target(&mut self, unit: u64, piece: u64) {
-        self.acts.push(format!("build {} {}", h_of(unit), h_of(piece)));
-    }
-    fn restart_idle(&mut self, unit: u64) {
-        self.acts.push(format!("restart {}", h_of(unit)));
-    }
     fn line_of_sight(&mut self, _complex: u64) -> f32 {
         self.sight
     }
     fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
         self.near.clone()
+    }
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
+            units.extend(
+                (0..self.units.len())
+                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
+                    .map(|i| (i as u64 + 1) * 0x100),
+            );
+        })
+    }
+}
+
+impl DepositReader for World {
+    fn deposit_site(&mut self, container: u64) -> (f32, EeUnitsUuUnit) {
+        (1.5, self.unit(container))
+    }
+    type Target = u64;
+    fn last_resource(&mut self, unit: u64) -> (u64, u64) {
+        // the unit's site: the unit after it
+        (unit + 0x100, unit)
+    }
+    fn distance_squared_to_unit(&mut self, _complex: u64, _other: u64) -> f32 {
+        4.0
+    }
+}
+
+impl UuWorld for World {
+    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R) -> R {
+        read(self)
+    }
+
+    fn add_build_target(&mut self, unit: u64, piece: u64) {
+        self.acts.push(format!("build {} {}", h_of(unit), h_of(piece)));
+    }
+    fn restart_idle(&mut self, unit: u64) {
+        self.acts.push(format!("restart {}", h_of(unit)));
     }
     fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
         let (x, y) = tile_of(tile);
@@ -418,16 +448,6 @@ impl UuWorld for World {
     fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
         unit_type == 0x70
     }
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
-            units.extend(
-                (0..self.units.len())
-                    .filter(|&i| self.units[i].rts.mTileX as i32 / 4 == rx && self.units[i].rts.mTileY as i32 / 4 == ry)
-                    .map(|i| (i as u64 + 1) * 0x100),
-            );
-        })
-    }
-
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
     }
@@ -445,30 +465,17 @@ impl UuWorld for World {
         self.add(x, y, 0x60, player, |c| c.mIsWall = true)
     }
 
-    fn can_take(&mut self, _container: u64, _unit: u64, kind: u32) {
-        self.acts.push(format!("take {kind}"));
-    }
-    fn deposit_site(&mut self, container: u64) -> (f32, EeUnitsUuUnit) {
-        (1.5, self.unit(container))
-    }
     type DepositTarget = u64;
-    fn last_resource(&mut self, unit: u64) -> (u64, u64) {
-        // the unit's site: the unit after it
-        (unit + 0x100, unit)
-    }
-    fn distance_squared_to_unit(&mut self, _complex: u64, _other: u64) -> f32 {
-        4.0
-    }
     fn deposit_effect(&mut self, unit: u64) {
         self.acts.push(format!("effect {}", h_of(unit)));
     }
     fn add_resource(&mut self, _container: u64, _unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
         self.acts.push(format!("resource {amount} {carried} {near} {bonus}"));
     }
-    fn statistic(&mut self, _container: u64, series: i32, amount: i32) {
-        self.acts.push(format!("statistic {series} {amount}"));
-    }
-    fn clear_resource_amount(&mut self, unit: u64) {
+    fn finish_deposit(&mut self, _container: u64, unit: u64, series: i32, amount: i32) {
+        if series != 0 {
+            self.acts.push(format!("statistic {series} {amount}"));
+        }
         let u = &mut self.units[(unit / 0x100) as usize - 1];
         if u.unit.mResourceAmount != 0 {
             u.unit.mResourceAmount = 0;
@@ -721,9 +728,12 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     w.units[h_of(miner)].unit.mResourceAmount = 10;
     w.add(3, 3, 3, 0, |_| {}); // the miner's site (the mock's last resource)
     let load = UuView(w.unit(miner));
-    deposit_load(&mut w, miner, town, load);
+    let deposit = deposit_load(&mut w, miner, town, load);
+    assert!(w.acts.is_empty());
+    assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 10);
+    apply_deposit(&mut w, miner, town, deposit);
     // 15 carried after the factor; levels 2 (settlement) and 2 (town centre): bonus 0.3, 15 * 1.3 = 19.5 -> 20
-    assert_eq!(w.acts, vec!["take 5", "effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
+    assert_eq!(w.acts, vec!["effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 0);
 }
 

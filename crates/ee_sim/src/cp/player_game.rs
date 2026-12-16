@@ -490,7 +490,10 @@ pub fn can_produce_in(
     if !(0..15).contains(&tech) {
         r = pk::own_can_produce(owner, player, (tech, class, count), check_cost, wonder_mode, reason);
         if r {
-            r = pw::tech_kind(cp.owner, player, tech).is_some_and(|kind| kind != 5);
+            r = cp
+                .select(super::Owner::Player(player), |w, p| pw::tech_kind(w, p, tech))
+                .flatten()
+                .is_some_and(|kind| kind != 5);
         }
     }
     s.i(r as i64);
@@ -1126,41 +1129,22 @@ fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, ent
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
     crate::ai::next_game::ensure_next_state(scripts.owner, cp.cp_handle());
-    let Some((regroup, timers)) = scripts.owner.inspect(|w| {
-        let p = w.player_by_handle(cp.me()).expect("registered player");
-        let computer = p.computer().expect("computer player");
-        if computer.objects.placement.is_none() || p.objects.mTechnologies.is_none() {
-            return None;
-        }
-        Some((computer.fields.mRegroupPending, ops::TickTimers::read(p, time)))
-    }) else {
-        return;
-    };
-    if regroup {
-        update_groups_in(cp, scripts.owner);
-    }
-    // An ordinary tick needs only the read above. After group callbacks,
-    // resolve both deadlines again before committing the pending changes.
-    let due_population = if regroup || timers.decay {
-        scripts.owner.update(|w| {
-            let p = w.player_by_handle_mut(cp.me()).expect("registered player");
-            ops::TickTimers::finish(p, time, regroup)
-        })
-    } else {
-        timers.population
-    };
-    if due_population {
-        work_out_population_in(cp, scripts.owner);
-        scripts.owner.update(|w| {
-            w.player_by_handle_mut(cp.me())
-                .expect("registered player")
-                .computer_mut()
-                .expect("computer player")
-                .fields
-                .mNextPopulationTime = time.wrapping_add(60000) as _;
+    let mut tick = ops::Tick::Begin;
+    loop {
+        tick = scripts.owner.update(|world| {
+            let player = world.player_by_handle_mut(cp.me()).expect("registered player");
+            tick.resume(player, time)
         });
+        match tick {
+            ops::Tick::Regroup => update_groups_in(cp, scripts.owner),
+            ops::Tick::Population => work_out_population_in(cp, scripts.owner),
+            ops::Tick::Engine => {
+                return crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts)
+            }
+            ops::Tick::Skip => return,
+            ops::Tick::Begin => unreachable!("strategy tick did not advance"),
+        }
     }
-    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
 }
 
 /// Owned facts captured when the schedule selects an active seat.
@@ -1230,47 +1214,29 @@ impl Update {
     pub(crate) fn finish(self, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>, profiled: bool) {
         let Self { cp, saved, starting, choice } = self;
         let player = cp.me();
-        if starting {
-            if let Some(CivilizationChoice { scope, file }) = choice {
-                let civ_bytes = scripts.owner.update(|w| {
-                    let p = w.player_by_handle_mut(player).expect("registered player");
-                    if let Some(name) = file {
-                        // As before, remember the selection even if the file couldn't be loaded.
-                        p.names.mCivilizationFile.assign_bytes(name);
-                    }
-                    p.names.mCivilizationFile.bytes_vec()
-                });
-                scope.i(ops::civ_hash(&civ_bytes) as i32 as i64);
-                scope.close_in(scripts.owner);
-            }
-            let extra = cp.cheat_on(ops::CHEAT_EXTRA);
-            scripts.owner.update(|w| {
+        if let Some(CivilizationChoice { scope, file }) = choice {
+            let civ_bytes = scripts.owner.update(|w| {
                 let p = w.player_by_handle_mut(player).expect("registered player");
-                let bonus =
-                    if extra { p.computer().expect("computer player").fields.mExtraResources as i32 } else { 0 };
-                let caps = &mut p.saved.mResourceCaps;
-                caps[ops::RESOURCE_GOLD] = caps[ops::RESOURCE_GOLD].wrapping_add(bonus);
-                caps[ops::RESOURCE_IRON] = caps[ops::RESOURCE_IRON].wrapping_add(bonus);
-                p.computer_mut().expect("computer player").fields.mIsStarted = true;
+                if let Some(name) = file {
+                    // As before, remember the selection even if the file couldn't be loaded.
+                    p.names.mCivilizationFile.assign_bytes(name);
+                }
+                p.names.mCivilizationFile.bytes_vec()
             });
+            scope.i(ops::civ_hash(&civ_bytes) as i32 as i64);
+            scope.close_in(scripts.owner);
         }
+        // Take the first action with the start bonus already committed.
+        // Every kill, release and strategy callback gets a new lookup.
+        let mut start = starting.then(|| cp.cheat_on(ops::CHEAT_EXTRA));
         let mut cursor = ops::TurnCursor::default();
-        while let Some(action) = scripts.owner.inspect(|world| cursor.next_in(world, player)) {
-            match action {
-                ops::TurnAction::Update => {
-                    let outer = trace_manager(&cp, "next");
-                    next_update(&cp, time, scripts);
-                    trace_manager(&cp, outer);
-                }
-                ops::TurnAction::Kill(unit) => {
-                    crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
-                }
-                ops::TurnAction::Release(unit) => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
-                }
+        while let Some(action) = scripts.owner.update(|world| {
+            if let Some(extra) = start.take() {
+                ops::start_player(world.player_by_handle_mut(player).expect("registered player"), extra);
             }
-        }
-        scripts.owner.update(|world| {
+            if let Some(action) = cursor.next_in(world, player) {
+                return Some(action);
+            }
             if profiled {
                 // Leave the cursor untouched until the debug handler has run.
                 world
@@ -1285,7 +1251,22 @@ impl Update {
             } else {
                 crate::ai::next_game::schedule::FinishSeat { clear_kills: Some(player), time }.apply_in(world);
             }
-        });
+            None
+        }) {
+            match action {
+                ops::TurnAction::Update => {
+                    let outer = trace_manager(&cp, "next");
+                    next_update(&cp, time, scripts);
+                    trace_manager(&cp, outer);
+                }
+                ops::TurnAction::Kill(unit) => {
+                    crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false);
+                }
+                ops::TurnAction::Release(unit) => {
+                    crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit);
+                }
+            }
+        }
         trace_manager(&cp, saved);
     }
 }

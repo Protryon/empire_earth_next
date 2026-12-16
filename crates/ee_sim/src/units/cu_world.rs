@@ -249,41 +249,81 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
     true
 }
 
-/// `CanReachTile(x, y)`: whether the unit can attack a tile from where it stands (melee: next to it; ballistic: a
-/// clear arc; else in range and on the same continent).
-pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
-    if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
-        return is_next_to_tile(h, unit, x, y);
+/// Classify the reach test before any continent, attachment or ray query.
+#[derive(Debug, PartialEq)]
+enum TileReach {
+    Melee,
+    Ballistic([f32; 3]),
+    Ranged { range: f32, distance_squared: f32 },
+}
+
+fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
+    let projectile = read(Query::ProjectileClass) as u64;
+    projectile != 0
+        && matches!(read(Query::SelectedClass(projectile, ClassField::Category)), CATEGORY_PROJECTILE | CATEGORY_BOMB)
+}
+
+impl TileReach {
+    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
+        use super::cu_records::RecordQuery;
+        if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
+            return Self::Melee;
+        }
+        if ballistic(|q| q.get(world, unit)) {
+            let point = world
+                .map()
+                .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
+                .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
+            return Self::Ballistic(point);
+        }
+        let range = FloatField::Range.resolve(world, unit);
+        let from = super::rec::unit_in(world, unit).map_or([0.; 2], |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3]]
+        });
+        Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
-    let projectile = h.read_record(unit, Query::ProjectileClass) as u64;
-    if projectile != 0 {
-        let category = h.read_record(unit, Query::SelectedClass(projectile, ClassField::Category));
-        if category == CATEGORY_PROJECTILE || category == CATEGORY_BOMB {
-            // the destination and the position (the C++ statics until units round 14; the pitch is f[0])
-            let mut to = [0.0f32; 4];
-            h.tile_destination(x, y, &mut to);
+    #[cfg(test)]
+    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
+        use super::cu_records::Trace;
+        if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
+            return Self::Melee;
+        }
+        if ballistic(|q| h.read_record(unit, q)) {
+            let mut to = [0.; 4];
+            h.record(Trace::TileDestination, 0, 0, x, y, &mut to);
+            return Self::Ballistic([to[0], to[1], to[2]]);
+        }
+        let range = h.read_record(unit, FloatField::Range);
+        let distance_squared =
+            f32::from_bits(h.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.; 4]) as u32);
+        Self::Ranged { range, distance_squared }
+    }
+}
+
+/// Keep the source position live until the attachment callback has finished.
+pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
+    #[cfg(not(test))]
+    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, [x as i32, y as i32]));
+    #[cfg(test)]
+    let reach = TileReach::recorded(h, unit, [x, y]);
+    match reach {
+        TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Ballistic(to) => {
             if is_on_other_continent(h, unit, x, y) {
                 return false;
             }
-            let s = &mut S { h, unit };
-            s.h.approach_attach(s.unit);
-            let mut from = [0.0f32; 4];
-            s.h.get_position(unit, &mut from);
-            if !s.h.ballistic_pitch(unit, [from[0], from[1], from[2]], [to[0], to[1], to[2]]) {
+            h.approach_attach(unit);
+            h.ballistic_pitch(unit, to)
+                && (h.read_record(unit, Query::FiresOverWalls) != 0 || !h.line_blocked(unit, x, y))
+        }
+        TileReach::Ranged { range, distance_squared } => {
+            if distance_squared > range * range {
                 return false;
             }
-            if s.h.read_record(s.unit, Query::FiresOverWalls) != 0 {
-                return true;
-            }
-            return !s.h.line_blocked(unit, x, y);
+            !is_on_other_continent(h, unit, x, y)
         }
     }
-    let range = h.read_record(unit, FloatField::Range);
-    let distance = h.distance_squared_to_tile(unit, (x, y));
-    if distance > range * range {
-        return false;
-    }
-    !is_on_other_continent(h, unit, x, y)
 }
 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the

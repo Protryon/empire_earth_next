@@ -163,6 +163,7 @@ impl ContinentSample {
 
 /// Sample a random point on `area` in `owner`, snapshotting the sparse tile set
 /// before drawing so a random-stream observer can mutate or delete the area.
+#[cfg(test)]
 pub(crate) fn continent_point_in(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
     RegionOwner(owner).inspect(|w| ContinentSample::read(w, area)).draw()
 }

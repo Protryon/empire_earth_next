@@ -141,8 +141,8 @@ impl PlaceHost for Fake {
     fn range(&mut self, class: i32) -> f32 {
         self.ranges.iter().find(|r| r.0 == class).map_or(4.0, |r| r.1)
     }
-    fn tech_kind(&mut self, _id: i32) -> Option<i32> {
-        None
+    fn wonders(&mut self) -> Vec<u64> {
+        Vec::new()
     }
     fn has_pathfinding(&mut self) -> bool {
         false
@@ -212,8 +212,17 @@ impl PlaceHost for Fake {
     fn resolve(&mut self, id: u32) -> u64 {
         self.units.iter().position(|u| u.id == id).map_or(0, |i| i as u64 + 1)
     }
-    fn world_unit(&mut self, id: u32) -> u64 {
+    fn restored_member(&mut self, id: u32) -> u64 {
         self.resolve(id)
+    }
+    fn adjacent_footprints(&mut self, ids: &[i64]) -> Vec<(Tile, i32)> {
+        ids.iter()
+            .filter_map(|&id| {
+                let handle = self.resolve(id as u32);
+                let u = self.unit(handle);
+                (u.valid != 0 && u.has_tile != 0).then_some((u.tile, u.tile_size))
+            })
+            .collect()
     }
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
         if unit == 0 {
@@ -243,8 +252,8 @@ impl PlaceHost for Fake {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool {
         border_passes(tiles, site, |t| self.can_stand(builder, t))
     }
-    fn class_technology(&mut self, _class: i32) -> i32 {
-        0
+    fn site_class(&mut self, class: i32) -> Option<(i32, Option<i32>)> {
+        self.class_exists(class).then(|| (self.class_tile_size(class), None))
     }
     fn map_flags(&mut self) -> Option<u32> {
         Some(0)

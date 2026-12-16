@@ -588,9 +588,6 @@ mod tests {
         fn resource(&mut self, _: usize) -> Vec<u8> {
             unimplemented!()
         }
-        fn set_anchor(&mut self, _: Element, _: i32, _: i32) {
-            unimplemented!()
-        }
         fn load_media(
             &mut self,
             _: Option<crate::world::PlayerView<'_>>,

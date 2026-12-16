@@ -310,6 +310,11 @@ impl PlayerSeries {
         self.write(owner, SeriesChange::Raise(amount as u32));
     }
 
+    pub(super) fn set_in(self, world: &mut crate::World, value: i32) {
+        use super::player_native::PlayerMutation;
+        Record { series: self, change: SeriesChange::Set(value as u32) }.apply_in(world);
+    }
+
     pub(super) fn raise_in(self, world: &mut crate::World, amount: i32) {
         use super::player_native::PlayerMutation;
         Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);

@@ -1,10 +1,6 @@
-//! The last three goal-giving group commands over the unit store and host calls (RUST_PLAN R5b.4 leaf 4 (c)):
-//! Build Unit (`EEMBuildUnit::Execute`), Smart Farmers (`EEMSmartFarmers::Execute`) and Cast Calamity
-//! (`EEMCastCalamity::Execute`). Their calls are the original's, in its order, with its draws; the reads of plain
-//! state (hit points, tiles, goal kinds, resource amounts, unit types) come from the store, every other read and
-//! every world change is a host call (EEUnitHost.cpp). The farm sorts stay the C++ `std::sort`s (an unstable sort:
-//! equal keys keep the order the C++ algorithm gives them); the calamity classes stay C++ (`CanCastAt`, the cost,
-//! the casters' split are host calls).
+//! Building, farming and calamity orders. Resolve each player's technology,
+//! unit records and class data together before issuing actions. Recheck the
+//! selection after a cast because the command can change membership.
 
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef, EE_UNIT_ID_NONE};
@@ -34,11 +30,132 @@ fn tile(host: &mut impl Host, id: u32) -> (i64, i64) {
     host.unit(id).map_or((0, 0), |u| (u.tile_x, u.tile_y))
 }
 
-/// A unit's hit points: the store's, else (a selected unit already out of its list) the object's.
-fn hit_points(host: &mut impl Host, id: u32) -> i64 {
-    match host.unit(id) {
-        Some(unit) => unit.hit_points,
-        None => i64::from(host.object_hit_points(id)),
+/// The class and the player's capitol count must describe the same technology tree.
+pub(super) struct BuildingTechnology(pub i32);
+impl super::player::PlayerQuery for BuildingTechnology {
+    type Output = Option<(i32, i32)>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let player = world.player_by_handle(player)?;
+        let tech = world.tech();
+        let node = tech.tree_get(player.objects.mTechnologies?, self.0)?;
+        Some((tech.node_data(node).map_or(-1, |d| d.fields.mUnitClass), player.saved.mNumCapitols))
+    }
+}
+
+/// Resolve a split against the active tree and a reload-aware live target.
+/// Neither lookup should outlive the read before group membership changes.
+pub(super) struct SplitTarget {
+    pub technology: i32,
+    pub target: u32,
+}
+impl super::player::PlayerQuery for SplitTarget {
+    type Output = (u64, u64);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let node =
+            super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
+        (
+            node.map_or(0, crate::ids::TechNodeId::to_raw),
+            super::ffi::UnitLookup::Live.resolve_in(world, self.target) as u64,
+        )
+    }
+}
+
+/// The single-caster command has already checked the target. Group casts
+/// check eligibility first and never compare power with cost.
+#[derive(Clone, Copy, Debug)]
+pub enum CastCheck {
+    RejectedTarget,
+    Single(u64),
+    All,
+    Split(u64),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Eligibility {
+    pub kind: i64,
+    pub contains: bool,
+    pub power: Option<(i32, i32)>,
+}
+
+impl Eligibility {
+    pub(super) fn allowed(&self) -> bool {
+        self.contains && self.power.is_none_or(|(power, cost)| power >= cost)
+    }
+}
+
+/// A selected object can have left the store. Its saved identity still
+/// supplies hit points, type and power. The dry split checks the live class.
+pub(super) struct Caster {
+    pub unit: u32,
+    pub technology: i32,
+    pub check: CastCheck,
+}
+
+impl super::player::PlayerQuery for Caster {
+    type Output = Option<Eligibility>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let saved = if self.unit == EE_UNIT_ID_NONE {
+            None
+        } else {
+            let key = super::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(self.unit));
+            key.resolve(world).map(|(_, u)| u)
+        };
+        let kind = if matches!(self.check, CastCheck::Split(_)) {
+            let live = super::ffi::resolve_unit_in(world, self.unit)?;
+            let class = world.class(live.unit.mUnitClass?)?;
+            if !live.complex.mIsCommandable || live.unit.mHitPoints <= 0 || !class.fields.mHasSpecialAttack {
+                return None;
+            }
+            i64::from(class.fields.mUnitType)
+        } else {
+            let record = world.unit_record(self.unit);
+            let hp =
+                record.as_ref().map_or_else(|| saved.map_or(0, |u| i64::from(u.unit.mHitPoints)), |u| u.hit_points);
+            if hp <= 0 || matches!(self.check, CastCheck::RejectedTarget) {
+                return None;
+            }
+            record.map_or_else(
+                || saved.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(-1, |c| i64::from(c.fields.mUnitType)),
+                |u| u.unit_type,
+            )
+        };
+        let includes = || {
+            let tech = world.tech();
+            world
+                .player_by_handle(player)
+                .and_then(|p| p.objects.mTechnologies)
+                .and_then(|tree| tech.tree_get(tree, self.technology))
+                .and_then(|node| tech.node_data(node))
+                .is_some_and(|data| data.contains_class(kind as i32))
+        };
+        let price = |class| {
+            let power = saved.map_or(0, |u| u.complex.mPower);
+            let cost = world
+                .shared
+                .environment
+                .calamities
+                .class(crate::tech::calamity_class::ClassKey::Handle(class))
+                .map_or(0, |c| c.cost);
+            (power, cost)
+        };
+        let (contains, power) = match self.check {
+            CastCheck::Single(class) => {
+                let contains = includes();
+                (contains, contains.then(|| price(class)))
+            }
+            CastCheck::Split(class) => {
+                let (power, cost) = price(class);
+                if power < cost {
+                    return None;
+                }
+                (includes(), Some((power, cost)))
+            }
+            CastCheck::All => (includes(), None),
+            CastCheck::RejectedTarget => return None,
+        };
+        Some(Eligibility { kind, contains, power })
     }
 }
 
@@ -72,8 +189,8 @@ pub fn build_unit(
     host.group_ids(group, &mut ids);
     let Some(&first) = ids.first() else { return };
     // Behaviour change: a technology the player has no node of is refused (the original read through NULL)
-    let Some(class) = host.technology_unit_class(player, technology) else { return };
-    if class == EE_UNIT_TYPE_CAPITOL && host.player_num_capitols(player) != 0 {
+    let Some((class, capitols)) = host.building_technology(player, technology) else { return };
+    if class == EE_UNIT_TYPE_CAPITOL && capitols != 0 {
         return;
     }
     if !host.can_produce(player, technology) || !host.can_place_on_tile(player, class, x, y) {
@@ -280,13 +397,8 @@ pub fn cast_calamity(
             host.group_ids(selection, &mut ids);
             let Some(&unit) = ids.get(i) else { break };
             let result = host.calamity_can_cast_at(class, unit, x, y, target);
-            let casts = hit_points(host, unit) > 0 && result == 0 && {
-                let kind = unit_type(host, unit);
-                host.technology_contains(player, technology, kind) && {
-                    let (power, cost) = host.casting_power(unit, class);
-                    power >= cost
-                }
-            };
+            let check = if result == 0 { CastCheck::Single(class.0 as u64) } else { CastCheck::RejectedTarget };
+            let casts = host.caster(player, technology, unit, check).is_some_and(|status| status.allowed());
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
                     host.unit_set_goal(unit, goal);
@@ -309,11 +421,7 @@ pub fn cast_calamity(
         loop {
             host.group_ids(selection, &mut ids);
             let Some(&unit) = ids.get(i) else { break };
-            let casts = hit_points(host, unit) > 0
-                && {
-                    let kind = unit_type(host, unit);
-                    host.technology_contains(player, technology, kind)
-                }
+            let casts = host.caster(player, technology, unit, CastCheck::All).is_some_and(|status| status.allowed())
                 && host.calamity_can_cast_at(class, unit, x, y, target) == 0;
             if casts {
                 if let Some(goal) = cast_goal(host, unit, target, x, y, technology) {
@@ -326,6 +434,54 @@ pub fn cast_calamity(
         }
     }
     host.pending_push(player, group);
+}
+
+#[test]
+fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
+    use crate::units::player::PlayerQuery;
+    let mut world = crate::World::new();
+    let tech = world.tech_mut();
+    let tree = tech.new_tree();
+    let epoch = tech.new_node(true);
+    let data = tech.new_data();
+    let row = tech.data_mut(data).unwrap();
+    row.fields.mID = 0;
+    row.fields.mUnitClass = EE_UNIT_TYPE_CAPITOL;
+    row.classes.classes.push(3);
+    tech.fields_mut(epoch).mData = Some(data);
+    tech.tree_fields_mut(tree).epochs_mut().push(epoch);
+
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mTechnologies = Some(tree);
+    player.saved.mNumCapitols = 1;
+    let owner = player.as_handle();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    assert_eq!(BuildingTechnology(0).read(&world, owner), Some((EE_UNIT_TYPE_CAPITOL, 1)));
+    assert!(super::uh_body::ResearchOptions(0).read(&world, owner).unwrap().epoch);
+
+    let class = crate::ids::ClassId::new(1);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mUnitType = 3;
+    fields.fields.mHasSpecialAttack = true;
+    world.unit_classes_mut().insert(class, fields);
+    let mut caster = Box::new(crate::world::Unit::new(true));
+    caster.unit.mUnitClass = Some(class);
+    caster.unit.mHitPoints = 1;
+    caster.complex.mPower = 11;
+    let (id, _) = world.units_mut().insert(caster, false);
+    world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(22), id);
+    let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.unit_ids.register(22, replacement as usize);
+    world.shared.environment.calamities.replace_classes(vec![Some(crate::tech::calamity_class::ClassSnapshot {
+        handle: 5,
+        cost: 12,
+        ..Default::default()
+    })]);
+    let read = |check| Caster { unit: 22, technology: 0, check }.read(&world, owner);
+    assert_eq!(read(CastCheck::Single(5)), Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) }));
+    assert!(read(CastCheck::All).unwrap().allowed());
+    assert!(read(CastCheck::Split(5)).is_none());
+    assert_eq!(SplitTarget { technology: 0, target: 22 }.read(&world, owner), (epoch.to_raw(), replacement));
 }
 
 #[cfg(test)]

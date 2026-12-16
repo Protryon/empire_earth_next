@@ -459,8 +459,15 @@ mod imp {
         *rec::at_head_mut::<*mut EeGfxEffectManager>(rec::g_fields().mEffectManager as P, 0)
     }
 
-    fn sound_manager() -> usize {
-        super::super::globals::get!(gSoundManager) as usize
+    fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
+        super::super::globals::sound_manager()
+    }
+
+    /// The manager and the node `p` (`None` without either).
+    fn sound_instance(
+        p: P,
+    ) -> Option<(ee_audio::sound::managerobj::SoundManagerId, ee_audio::sound::managerobj::Node)> {
+        sound_manager().zip(ee_audio::sound::managerobj::Node::from_raw(p))
     }
 
     /// `ESVERIFY_AT(ok, line)`.
@@ -1166,27 +1173,17 @@ mod imp {
     pub(crate) fn so_play_node(p: P, _: &[i64], f: &[f32]) -> i64 {
         let Some(row) = crate::preload_media::sound_obj(p) else { return 0 };
         let (_, f) = pad(&[], f);
-        ee_audio::sound::managerobj::ee_sound_manager_play_node(
-            sound_manager(),
-            row.sample(),
-            f[0],
-            f[1],
-            f[2],
-            row.fields().mLooping,
-        ) as i64
+        sound_manager()
+            .and_then(|m| m.play_node(row.sample(), f[0], f[1], f[2], row.fields().mLooping))
+            .map_or(0, |n| n.0 as i64)
     }
 
     fn play_sample(p: P, f: &[f32], once: bool) -> i64 {
         let Some(row) = crate::preload_media::sound_obj(p) else { return i64::from(u32::MAX) };
         let (_, f) = pad(&[], f);
-        i64::from(ee_audio::sound::managerobj::ee_sound_manager_play(
-            sound_manager(),
-            row.sample(),
-            f[0],
-            f[1],
-            f[2],
-            !once && row.fields().mLooping,
-        ))
+        // (none: u32::MAX, as the C++ answered)
+        let looping = !once && row.fields().mLooping;
+        i64::from(sound_manager().and_then(|m| m.play(row.sample(), f[0], f[1], f[2], looping)).unwrap_or(u32::MAX))
     }
 
     pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> i64 {
@@ -1199,7 +1196,9 @@ mod imp {
 
     pub(crate) fn sound_unload_sample(p: P, _: &[i64], _: &[f32]) -> i64 {
         if let Some(row) = crate::preload_media::sound_obj(p) {
-            ee_audio::sound::managerobj::ee_sound_manager_unload(sound_manager(), row.sample());
+            if let Some(m) = sound_manager() {
+                let _ = m.unload(row.sample());
+            }
         }
         0
     }
@@ -1208,7 +1207,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn sound_stop(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::managerobj::ee_sound_manager_stop_node(sound_manager(), p, b(a[0]));
+        if let Some((m, n)) = sound_instance(p) {
+            m.stop_node(n, b(a[0]));
+        }
         0
     }
 
@@ -1216,7 +1217,9 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn so_set_params(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sound_manager(), p, f[0], f[1], f[2]);
+        if let Some((m, n)) = sound_instance(p) {
+            let _ = m.node_set_parameters(n, f[0], f[1], f[2]);
+        }
         0
     }
 

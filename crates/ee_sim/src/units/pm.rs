@@ -166,8 +166,44 @@ pub struct EeUnitsPmStats {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPmTile {
     pub terrain_type: i32,
-    pub ai_value: i8,
     pub height: f32,
+}
+
+/// A clipping attempt reads the position, terrain permissions and map
+/// edge together. Each retry uses the updated coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StepTile {
+    #[default]
+    Missing,
+    Current,
+    Blocked,
+    Open(i8),
+}
+
+impl StepTile {
+    pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: u64, [x, y]: [i32; 2]) -> Self {
+        let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { return Self::Missing };
+        let Some(unit) = world.units().get_by_handle(obj) else { return Self::Blocked };
+        if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.as_handle() == tile.as_handle()) {
+            return Self::Current;
+        }
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)) else { return Self::Blocked };
+        let stats = world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
+        if !crate::units::cls_answers::can_move_on_terrain(&class.fields, stats.map(|s| &s.fields), tile.terrain_type())
+            || crate::units::rec::MapSource::terrain(0)
+                .select(world)
+                .is_some_and(|published| crate::terrain::ground::is_edge_tile(&published.rts, x, y))
+        {
+            return Self::Blocked;
+        }
+        Self::Open(tile.ai_value())
+    }
+}
+
+/// A carrier's animated deck and the start of the taxi path in world space.
+pub struct CarrierDeck {
+    pub deck: Ge3DPoint,
+    pub start: Option<Ge3DPoint>,
 }
 
 /// Steady turns use individual statistics, even in a group moving together.
@@ -536,11 +572,9 @@ pub trait PmHost {
     /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
-    /// a tile's `mUnits`: its head node, a node's next and `EEUnit*`
-    fn tile_units(&mut self, tile: u64) -> Vec<u64>;
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
-    /// the class's `CanMoveOnTerrain(unit, terrain)`
-    fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool;
+    fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
+    /// Preserve tile order and release the arena before collision callbacks.
+    fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool;
     fn unbuilt_land_building(&mut self, unit: u64) -> bool;
@@ -559,13 +593,9 @@ pub trait PmHost {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
     fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>);
-    /// the carrier plane's deck walk (pm_air.rs `docked`, `follow_carrier`): `mHomeBase`; the carrier model's tag
-    /// points of its animation (`GetModel()->mTagPoints[mAnimation]`): their count (-1: no list) and point `index` at
-    /// the carrier's frame in its location scaled by its stats (`EETagPointList::Scale`, `GetPoint`); the class's
-    /// `RouteDockWaypoint(unit)`
     fn home_base(&mut self, obj: u64) -> HomeBase;
-    fn carrier_tag_count(&mut self, carrier: u64) -> i32;
-    fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint;
+    /// Point two is the deck. A nonempty list also has a taxi start at point zero.
+    fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
     /// Publish a collapse transform and select any gate parts to step next.
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]>;

@@ -92,7 +92,7 @@ fn prepare_unit_path(world: &mut crate::World, unit: u64) -> Option<UnitPath> {
 }
 
 /// A PMRQ record must describe one unit generation and its current goal.
-/// Snapshot these together after the waypoint callback has returned.
+/// Snapshot these together with the waypoints under the capture read.
 #[derive(Debug, PartialEq)]
 pub(super) struct PathCapture {
     pub done: bool,

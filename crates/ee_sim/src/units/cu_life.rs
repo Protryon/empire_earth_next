@@ -862,7 +862,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     let s = &mut S { h, unit };
-    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
+    let command = i64::from(s.h.read_record(s.unit, super::cu_body::CurrentCommand::ForMovement));
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
         && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)

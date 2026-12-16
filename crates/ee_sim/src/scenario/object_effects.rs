@@ -37,10 +37,7 @@ impl<G: super::entry::ScenarioGame> ObjectEffects for super::host::EeScenarioHos
     }
 
     fn pick_object_class(&mut self, index: u32) -> Option<u32> {
-        let id = super::entry::current_element(self.scene, ScenarioElementKind::Objects, index as usize)
-            .expect("live object");
-        u32::try_from(super::entry::ee_scenario_en_object_pick_unit_type::<G>(self.scene, super::entry::elem_ptr(id)))
-            .ok()
+        u32::try_from(super::entry::pick_object_type::<G>(self.scene, index)).ok()
     }
 }
 

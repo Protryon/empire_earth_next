@@ -160,9 +160,11 @@ pub(crate) fn sound_load_media(sound: usize) {
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn sound_play(sound: usize) {
-    let sm = get!(gSoundManager) as usize;
+    let sm = crate::gamecpp::globals::sound_manager();
     let sample = preload_media::sound_sample_id(sound);
-    ee_audio::sound::managerobj::ee_sound_manager_play(sm, sample, 1.0, 0.0, 1.0, false);
+    if let Some(sm) = sm {
+        sm.play(sample, 1.0, 0.0, 1.0, false);
+    }
 }
 
 /// `EESoundObject::Get(kSoundHotKeyAlarm)`.

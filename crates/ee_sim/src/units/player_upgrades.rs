@@ -144,30 +144,26 @@ pub struct LoadedClass {
     pub class: u64,
 }
 
-pub(super) struct RecordLoadedClass {
-    pub player: u64,
-    pub media: LoadedClass,
-}
-impl RecordLoadedClass {
-    pub fn record(self, world: &mut crate::World) {
+/// Finish the previous media callback before deciding which class is next.
+/// Both the class behind the upgrade and the later slots can change.
+pub(super) fn next_loaded_media(
+    world: &mut crate::World,
+    player: u64,
+    previous: Option<LoadedClass>,
+) -> Option<LoadedClass> {
+    let start = if let Some(media) = previous {
         let kind = world
-            .upgrade(self.media.stats)
+            .upgrade(media.stats)
             .and_then(|u| world.class(u.class_id()?))
             .map_or(0, |class| class.fields.mUnitType as u64);
-        let lists = world
-            .player_by_handle_mut(self.player)
-            .and_then(|p| p.lists.as_deref_mut())
-            .expect("live player for mLists");
-        // SoundClasses holds plain type ids, with no retain or deduplication.
+        let lists =
+            world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
         lists[super::player_lists::PlayerList::SoundClasses].push(kind);
-    }
-}
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for RecordLoadedClass {
-    type Output = ();
-    fn apply_in(self, w: &mut crate::World) {
-        self.record(w)
-    }
+        media.index + 1
+    } else {
+        0
+    };
+    LoadedMedia(start).read(world, player)
 }
 
 /// Returns the next slot with live media. Re-enter at the following index
