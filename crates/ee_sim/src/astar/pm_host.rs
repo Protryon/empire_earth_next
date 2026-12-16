@@ -425,6 +425,20 @@ impl PathBindings {
             PathUnit::None => 0,
             PathUnit::Live(id) => live(id),
             PathUnit::Held(id) => resolve(world, id),
+            PathUnit::Request { unit, tiles } => {
+                let player = UnitView::from_world_handle(world, unit)
+                    .and_then(|u| u.player_in(world))
+                    .map_or(0, |p| p.id() as i32);
+                let endpoints = world.map().map_or(Endpoints { map: 0, tiles }, |map| Endpoints::on_map(map, tiles));
+                return Self {
+                    unit,
+                    player,
+                    map: endpoints.map,
+                    tiles: endpoints.tiles,
+                    graph_size: (sub_sectors_in(world).len() + 1) as i32,
+                    ..Default::default()
+                };
+            }
         };
         let mut result = Self { unit, ..Default::default() };
         if graph.is_none() && !matches!(walker, PathUnit::None) {
