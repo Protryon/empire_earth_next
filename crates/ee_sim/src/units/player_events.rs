@@ -4,8 +4,8 @@
 //! made or folded into a recent one of its type near it, the newest first, the local player's sound, mini-map ping
 //! and chat text, the ping's and the events' timers, the attack event's sight shared at its location while it is
 //! active (on, then off five seconds after it started and when it ends), the trim of expired events past 15, the
-//! next event to jump to and the saved game's Load and Save. The list owns the
-//! player's presentation output separately from its saved events.
+//! next event to jump to and the saved game's Load and Save. The game consumes ordered presentation outputs
+//! separately from the saved events.
 //!
 //! The current event (`mCurrent`, a pointer in the original) is an event's serial number here; the original could
 //! compare it with a deleted event's address, which a serial does the same way.
@@ -22,6 +22,7 @@
 use std::collections::VecDeque;
 
 use crate::units::save_prim::SaveIo;
+use crate::world::outputs::{AlertChannel, PlayerAlert};
 
 /// One event (`EEPPlayerEvent`'s members).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,23 +67,11 @@ pub enum AlertSound {
     Flare,
 }
 
-/// Presentation state owned for the lifetime of one player's event list.
-pub trait PlayerAlerts: std::fmt::Debug + Send + Sync {
-    fn tile(&mut self, x: i32, y: i32, on: bool);
-    fn playing(&self) -> bool;
-    fn play(&mut self, sound: AlertSound);
-    fn ping(&mut self, x: i32, y: i32);
-    fn stop_ping(&mut self);
-    fn text(&mut self, id: i32);
-    fn shutdown(&mut self);
-}
-
 pub trait EventHost {
     fn has_player(&self) -> bool;
     fn sight(&mut self, event: &EeUnitsPlayerEvent, show: bool);
     fn is_local(&mut self) -> bool;
-    fn playing(&mut self) -> bool;
-    fn play(&mut self, sound: AlertSound);
+    fn play_if_idle(&mut self, sound: AlertSound);
     fn ping(&mut self, x: i32, y: i32);
     fn stop_ping(&mut self);
     fn text(&mut self, id: i32);
@@ -201,16 +190,13 @@ impl EeUnitsPlayerEvents {
         if !h.is_local() {
             return;
         }
-        let playing = h.playing();
         let sound = match e.kind {
             1 => AlertSound::UnderAttack,
             2 => AlertSound::Garrison,
             3 => AlertSound::Flare,
             _ => return,
         };
-        if !playing {
-            h.play(sound);
-        }
+        h.play_if_idle(sound);
         if sound == AlertSound::Garrison {
             h.text(e.text);
         } else {
@@ -457,11 +443,11 @@ pub fn save(list: &EeUnitsPlayerEvents, prim: &mut impl SaveIo) -> i32 {
     r
 }
 
-/// The alerts and the queue move out of the World together during callbacks.
+/// The list retains its playback identity while outside the world during delivery.
 #[derive(Debug, Default)]
 pub struct EeUnitsPlayerEventList {
     pub events: Option<Box<EeUnitsPlayerEvents>>,
-    alerts: Option<Box<dyn PlayerAlerts>>,
+    channel: Option<AlertChannel>,
     /// Set on the World's placeholder while the list itself is out of the World ([`with_list_out`]): the adds made
     /// meanwhile, made on the list once it is back (in order).
     pub deferred: Option<Vec<DeferredAdd>>,
@@ -569,10 +555,14 @@ impl super::player_native::PlayerMutation for PostAlert {
 struct LiveEvents<'a> {
     session: &'a dyn GameWorld,
     player: u64,
-    alerts: &'a mut dyn PlayerAlerts,
+    channel: Option<AlertChannel>,
 }
 
 impl LiveEvents<'_> {
+    fn emit(&self, alert: PlayerAlert) {
+        self.session.update(|world| world.player_alert(alert));
+    }
+
     fn audience(&self, query: Audience) -> <Audience as PlayerQuery>::Output {
         self.session.inspect(|world| query.query_in(world, self.player))
     }
@@ -603,26 +593,25 @@ impl EventHost for LiveEvents<'_> {
             }
         }
         if shared {
-            self.alerts.tile(e.x, e.y, show);
+            self.emit(PlayerAlert::Tile { x: e.x, y: e.y, show });
         }
     }
     fn is_local(&mut self) -> bool {
         self.audience(Audience::Owner).0
     }
-    fn playing(&mut self) -> bool {
-        self.alerts.playing()
-    }
-    fn play(&mut self, sound: AlertSound) {
-        self.alerts.play(sound);
+    fn play_if_idle(&mut self, sound: AlertSound) {
+        if let Some(channel) = self.channel {
+            self.emit(PlayerAlert::PlayIfIdle { channel, sound });
+        }
     }
     fn ping(&mut self, x: i32, y: i32) {
-        self.alerts.ping(x, y);
+        self.emit(PlayerAlert::Ping { x, y });
     }
     fn stop_ping(&mut self) {
-        self.alerts.stop_ping();
+        self.emit(PlayerAlert::StopPing);
     }
     fn text(&mut self, id: i32) {
-        self.alerts.text(id);
+        self.emit(PlayerAlert::Text(id));
     }
 }
 
@@ -669,13 +658,13 @@ fn allied_sight(world: &crate::World, local: u64, player: u64) -> bool {
 }
 
 impl EeUnitsPlayerEventList {
-    pub fn new(alerts: impl PlayerAlerts + 'static) -> Self {
-        Self { events: Some(Box::default()), alerts: Some(Box::new(alerts)), deferred: None }
+    pub fn new(world: &mut crate::World) -> Self {
+        Self { events: Some(Box::default()), channel: Some(world.open_alerts()), deferred: None }
     }
-    pub fn shutdown(&mut self) {
+    pub fn shutdown(&mut self, world: &mut crate::World) {
         self.events = None;
-        if let Some(mut alerts) = self.alerts.take() {
-            alerts.shutdown();
+        if let Some(channel) = self.channel.take() {
+            world.player_alert(PlayerAlert::Close(channel));
         }
     }
     fn process(
@@ -684,8 +673,8 @@ impl EeUnitsPlayerEventList {
         player: u64,
         body: impl FnOnce(&mut EeUnitsPlayerEvents, &mut LiveEvents<'_>),
     ) {
-        if let (Some(events), Some(alerts)) = (&mut self.events, self.alerts.as_deref_mut()) {
-            body(events, &mut LiveEvents { session, player, alerts });
+        if let Some(events) = &mut self.events {
+            body(events, &mut LiveEvents { session, player, channel: self.channel });
         }
     }
 }
@@ -703,8 +692,10 @@ impl ListAccess {
             queue.push(add?);
             return Some(Self::Queued);
         }
-        pl.events.alerts.as_ref()?;
+        pl.events.events.as_ref()?;
         let list = std::mem::take(&mut pl.events);
+        // A teardown during delivery must still close this channel.
+        pl.events.channel = list.channel;
         pl.events.deferred = Some(Vec::new());
         Some(Self::Owned { owner: pl.as_handle(), list })
     }
@@ -720,6 +711,9 @@ impl ListAccess {
         let Self::Owned { owner, mut list } = self else { return };
         body(&mut list);
         let deferred = edit_list(session, owner, |pl| {
+            if pl.events.channel != list.channel {
+                return None;
+            }
             let deferred = pl.events.deferred.take();
             pl.events = list;
             deferred

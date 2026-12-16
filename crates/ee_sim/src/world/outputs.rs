@@ -19,8 +19,24 @@ impl UnitSwap {
     }
 }
 
+/// One player's alert playback lifetime, independent of reusable player slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AlertChannel(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayerAlert {
+    Open(AlertChannel),
+    Close(AlertChannel),
+    Tile { x: i32, y: i32, show: bool },
+    PlayIfIdle { channel: AlertChannel, sound: crate::units::player_events::AlertSound },
+    Ping { x: i32, y: i32 },
+    StopPing,
+    Text(i32),
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Output {
+    PlayerAlert(PlayerAlert),
     Effect { request: EffectRequest<'static>, reply: Option<std::sync::Arc<std::sync::OnceLock<EffectCreated>>> },
     DestroyEffect(EffectHandle),
     Replant { unit_id: u32 },
@@ -35,6 +51,17 @@ pub enum Output {
 }
 
 impl crate::World {
+    pub(crate) fn open_alerts(&mut self) -> AlertChannel {
+        self.last_alert_channel = self.last_alert_channel.checked_add(1).expect("alert channel IDs exhausted");
+        let channel = AlertChannel(self.last_alert_channel);
+        self.player_alert(PlayerAlert::Open(channel));
+        channel
+    }
+
+    pub(crate) fn player_alert(&mut self, alert: PlayerAlert) {
+        self.outputs.push(Output::PlayerAlert(alert));
+    }
+
     #[cfg(not(test))]
     pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
         if crate::units::player_units::Roster::Current.resolve(self) == player {

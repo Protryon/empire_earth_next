@@ -25,8 +25,7 @@ mod game {
         player.names.mHumanName = WideText::new();
         crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
         player.statistics.mName = WideText::new();
-        player.events =
-            ee_sim::units::player_events::EeUnitsPlayerEventList::new(crate::gamecpp::player_hosts::Alerts::load());
+        player.events = owner.update(ee_sim::units::player_events::EeUnitsPlayerEventList::new);
         if name != 0 {
             player.names.mName.assign_bytes(&crate::gamecpp::wstr::bytes(name));
             player.rts.mPlayerID = id;
@@ -54,7 +53,7 @@ mod game {
         let Some(mut pl) = ee_sim::units::player_body::game::destroy(owner, pu) else {
             return;
         };
-        pl.events.shutdown();
+        owner.update(|world| pl.events.shutdown(world));
         ee_sim::units::player_civ::ee_civ_free(&mut pl.civilization);
     }
 }

@@ -41,6 +41,9 @@ pub struct World {
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    /// A player may be constructed before receiving a slot. Keep identities
+    /// unique across game resets for the lifetime of this session.
+    pub(super) last_alert_channel: u64,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -201,6 +204,7 @@ impl World {
             upgrade_locks: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            last_alert_channel: 0,
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
@@ -277,8 +281,10 @@ impl World {
     /// Resets all world state between games.
     pub fn clear(&mut self) {
         self.outputs.clear();
-        for slot in &mut self.players {
-            *slot = None;
+        for index in 0..self.players.len() {
+            if let Some(mut player) = self.players[index].take() {
+                player.events.shutdown(self);
+            }
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();

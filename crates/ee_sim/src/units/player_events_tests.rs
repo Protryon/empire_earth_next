@@ -36,12 +36,11 @@ impl EventHost for Log {
         self.ops.push(Alert::Local);
         self.local
     }
-    fn playing(&mut self) -> bool {
+    fn play_if_idle(&mut self, sound: AlertSound) {
         self.ops.push(Alert::Playing);
-        self.playing
-    }
-    fn play(&mut self, sound: AlertSound) {
-        self.ops.push(Alert::Play(sound));
+        if !self.playing {
+            self.ops.push(Alert::Play(sound));
+        }
     }
     fn ping(&mut self, x: i32, y: i32) {
         self.ops.push(Alert::Ping(x, y));
@@ -228,35 +227,41 @@ fn the_digest_follows_the_captures_words() {
     assert_eq!(empty, x);
 }
 
-#[derive(Debug)]
-struct AddingAlerts(u64, std::sync::Weak<crate::world::game_hooks::TestOwner>);
+/// Emulate the game boundary. The ping can trigger another alert only after
+/// the world lock is released, while the original list is still checked out.
+#[derive(Default)]
+struct AddingOwner {
+    world: std::sync::Mutex<crate::World>,
+    log: std::sync::Mutex<Vec<PlayerAlert>>,
+}
 
-impl PlayerAlerts for AddingAlerts {
-    fn tile(&mut self, _: i32, _: i32, _: bool) {}
-    fn playing(&self) -> bool {
-        false
+impl GameWorld for AddingOwner {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        f(&self.world.try_lock().expect("nested alert read"));
     }
-    fn play(&mut self, _: AlertSound) {}
-    fn ping(&mut self, x: i32, y: i32) {
-        if (x, y) == (40, 40) {
-            let player = self.0;
-            let session = self.1.upgrade().expect("active test session");
-            let owner: &dyn GameWorld = session.as_ref();
-            player_add_from(owner, player, (80, 80), NONE, 3, -1).expect("a live player");
-            assert_eq!(
-                owner.inspect(|world| crate::units::player::with_player_in(world, player, |pl| pl
-                    .events
-                    .deferred
-                    .as_ref()
-                    .map(Vec::len))),
-                Some(Some(1)),
-                "the nested event is pending while the list is out"
-            );
+
+    fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+        let outputs = {
+            let mut world = self.world.try_lock().expect("nested alert write");
+            f(&mut world);
+            world.take_outputs().unwrap_or_default()
+        };
+        for output in outputs {
+            let crate::world::outputs::Output::PlayerAlert(alert) = output else { panic!("unexpected output") };
+            self.log.lock().unwrap().push(alert);
+            if let PlayerAlert::Ping { x: 40, y: 40 } = alert {
+                let owner: &dyn GameWorld = self;
+                let slot = crate::ids::PlayerId::new(1).unwrap();
+                let player = owner.inspect(|w| w.player_handle(slot));
+                player_add_from(owner, player, (80, 80), NONE, 3, -1).expect("a live player");
+                assert_eq!(
+                    owner.inspect(|w| w.player(slot).unwrap().events.deferred.as_ref().map(Vec::len)),
+                    Some(1),
+                    "the nested event is pending while the list is out"
+                );
+            }
         }
     }
-    fn stop_ping(&mut self) {}
-    fn text(&mut self, _: i32) {}
-    fn shutdown(&mut self) {}
 }
 
 /// An event added by a host call made inside an operation on the player's own list (here another add, whose host
@@ -264,14 +269,16 @@ impl PlayerAlerts for AddingAlerts {
 /// out of the World. Runs through the World lock.
 #[test]
 fn an_event_added_during_the_lists_own_operation_is_kept() {
-    let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())));
-    let owner: &dyn GameWorld = session.as_ref();
-    let p = owner.update(|w| {
+    let session = AddingOwner::default();
+    let owner: &dyn GameWorld = &session;
+    let (p, channel) = owner.update(|w| {
         let mut pl = Box::new(crate::world::player::Player::new());
-        pl.events = EeUnitsPlayerEventList::new(AddingAlerts(pl.as_handle(), std::sync::Arc::downgrade(&session)));
-        w.register_unplaced_player(pl)
+        pl.events = EeUnitsPlayerEventList::new(w);
+        let result = (pl.as_handle(), pl.events.channel.unwrap());
+        w.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
+        result
     });
-    // Unplaced players have no current viewer. Use a null owner to deliver
+    // Unpublished worlds have no current viewer. Use a null owner to deliver
     // the outer alert locally. Its nested add still targets the actual player.
     player_add(owner, p, (1, 1), 3, 0, -1, false).unwrap();
     let tiles = || {
@@ -296,10 +303,41 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
         .unwrap());
     let mut player = owner.update(|w| w.take_player_by_addr(p as usize)).unwrap();
-    player.events.shutdown();
+    owner.update(|world| player.events.shutdown(world));
     assert!(player.events.events.is_none());
-    assert!(player.events.alerts.is_none());
-    player.events.shutdown();
+    assert!(player.events.channel.is_none());
+    owner.update(|world| player.events.shutdown(world));
+    assert_eq!(
+        session.log.into_inner().unwrap(),
+        [
+            PlayerAlert::Open(channel),
+            PlayerAlert::StopPing,
+            PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
+            PlayerAlert::Ping { x: 1, y: 1 },
+            PlayerAlert::StopPing,
+            PlayerAlert::PlayIfIdle { channel, sound: AlertSound::Flare },
+            PlayerAlert::Ping { x: 40, y: 40 },
+            PlayerAlert::Close(channel),
+        ]
+    );
+}
+
+#[test]
+fn clearing_a_session_retires_its_channels_without_recycling_them() {
+    use crate::world::outputs::Output;
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.events = EeUnitsPlayerEventList::new(&mut world);
+    let channel = player.events.channel.unwrap();
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    assert_eq!(world.take_outputs().unwrap(), [Output::PlayerAlert(PlayerAlert::Open(channel))]);
+    world.clear();
+    let next = EeUnitsPlayerEventList::new(&mut world).channel.unwrap();
+    assert_ne!(channel, next);
+    assert_eq!(
+        world.take_outputs().unwrap(),
+        [Output::PlayerAlert(PlayerAlert::Close(channel)), Output::PlayerAlert(PlayerAlert::Open(next))]
+    );
 }
 
 #[test]
@@ -373,7 +411,7 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     let mut player = Box::new(Player::new());
     let handle = player.as_handle();
     let slot = crate::ids::PlayerId::new(3).unwrap();
-    player.events = EeUnitsPlayerEventList::new(AddingAlerts(handle, std::sync::Weak::new()));
+    player.events = EeUnitsPlayerEventList::new(&mut w);
     w.set_player(slot, player);
     let mut unit = Box::new(Unit::new(false));
     unit.rts.mPlayer = Some(slot);
@@ -392,5 +430,5 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     }
     let deferred = w.player(slot).unwrap().events.deferred.as_ref().unwrap();
     assert_eq!(deferred.iter().map(|e| e.text).collect::<Vec<_>>(), [5, 6]);
-    list.shutdown();
+    list.shutdown(&mut w);
 }

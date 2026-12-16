@@ -132,6 +132,8 @@ impl RwGate {
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
+    #[cfg(not(test))]
+    alerts: crate::gamecpp::player_hosts::AlertChannels,
     gate: RwGate,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
     #[cfg(not(test))]
@@ -189,6 +191,8 @@ impl WorldCell {
         Self {
             gate: RwGate::new(),
             farms: Default::default(),
+            #[cfg(not(test))]
+            alerts: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -581,8 +585,10 @@ impl WorldCell {
                 }
                 #[cfg(not(test))]
                 Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(handle),
+                #[cfg(not(test))]
+                Output::PlayerAlert(alert) => self.alerts.deliver(alert),
                 #[cfg(test)]
-                Output::Effect { .. } | Output::DestroyEffect(_) => {}
+                Output::Effect { .. } | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::RefreshGroup => {
                     if crate::screens::ui_objects::main_game_form() as usize != 0 {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
