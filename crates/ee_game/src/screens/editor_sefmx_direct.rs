@@ -283,8 +283,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 .unwrap_or(0);
             return Some((n > 0) as i32);
         }
-        EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
-        EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
         // ---- the tab groups
         EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
             let mut index = i[2] as u32;

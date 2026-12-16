@@ -9,6 +9,20 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
+    fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange) {
+        if unit == 0 {
+            return;
+        }
+        crate::gamecpp::records::with_unit_mut_in(form.owner, unit, |u| {
+            u.rts.mIsEditorSelected = change == SelectionChange::Select;
+        });
+        match change {
+            SelectionChange::Select => crate::gamecpp::unit_reference(form.owner, unit),
+            SelectionChange::Unmark => {}
+            SelectionChange::Release => crate::gamecpp::unit_dereference(form.owner, unit),
+        }
+    }
+
     fn open_world(
         &mut self,
         camera: &ee_sim::world::camera_targets::CameraTargets,

@@ -288,7 +288,7 @@ impl SeplHost for Host<'_> {
         let unit = crate::screens::tk_direct::pick_at_mouse(0);
         if unit != 0 {
             crate::screens::ui15a_direct::delete_unit(unit);
-            crate::gamecpp::unit_dereference(unit as _);
+            crate::gamecpp::unit_dereference(self.1, unit);
         }
     }
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {

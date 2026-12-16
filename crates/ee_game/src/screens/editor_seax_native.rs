@@ -143,7 +143,10 @@ pub(crate) fn native(
             0
         }
         ROTATE => {
-            crate::screens::editor_actions_ffi::ee_screens_seu_rotate(f[0]);
+            crate::screens::editor_actions_ffi::ee_screens_seu_rotate(
+                owner.expect("editor rotation requires a world"),
+                f[0],
+            );
             0
         }
         PLAYER_COUNT => g_rts().mNumPlayers as i32 as isize,

@@ -136,6 +136,21 @@ struct Rec {
 }
 
 impl EditorFormHost for Rec {
+    fn mark(&mut self, _: &EditorForm, unit: usize, change: SelectionChange) {
+        let reference = match change {
+            SelectionChange::Select => 1,
+            SelectionChange::Unmark => 0,
+            SelectionChange::Release => -1,
+        };
+        op(
+            self,
+            EE_SCREENS_SEFM_OP_UNIT_SELECT,
+            [unit, 0, 0],
+            [i32::from(change == SelectionChange::Select), reference, 0, 0],
+            [0.0; 4],
+        );
+    }
+
     fn open_world(
         &mut self,
         _camera: &ee_sim::world::camera_targets::CameraTargets,

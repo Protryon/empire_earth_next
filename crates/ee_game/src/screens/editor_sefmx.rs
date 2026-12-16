@@ -80,11 +80,6 @@ pub const EE_SCREENS_SEFMX_REDRAW_ALL: u32 = 98;
 pub const EE_SCREENS_SEFMX_RESOLVE: u32 = 101;
 pub const EE_SCREENS_SEFMX_RESOLVED: u32 = 102;
 pub const EE_SCREENS_SEFMX_UNIT_ID: u32 = 103;
-/// The unit p0's `mIsEditorSelected = i0 != 0`, `Reference()`, `Dereference()`; its tile node != NULL, its complex
-/// unit's `mCargoRoom > 0`, `GetNumCargoUnits() > 0`.
-pub const EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED: u32 = 104;
-pub const EE_SCREENS_SEFMX_UNIT_REFERENCE: u32 = 105;
-pub const EE_SCREENS_SEFMX_UNIT_DEREFERENCE: u32 = 106;
 pub const EE_SCREENS_SEFMX_UNIT_PLACED: u32 = 107;
 pub const EE_SCREENS_SEFMX_UNIT_CARGO_ROOM: u32 = 108;
 pub const EE_SCREENS_SEFMX_UNIT_CARGO_COUNT: u32 = 109;
@@ -461,17 +456,6 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             0
         }
         EE_SCREENS_SEFM_OP_UNIT_ID => on(x, EE_SCREENS_SEFMX_UNIT_ID, out, form),
-        EE_SCREENS_SEFM_OP_UNIT_SELECT => {
-            if out != 0 {
-                st(x, EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED, [out, form, 0], [ii[0], 0, 0, 0], none);
-                if ii[1] > 0 {
-                    on(x, EE_SCREENS_SEFMX_UNIT_REFERENCE, out, form);
-                } else if ii[1] < 0 {
-                    on(x, EE_SCREENS_SEFMX_UNIT_DEREFERENCE, out, form);
-                }
-            }
-            0
-        }
         EE_SCREENS_SEFM_OP_UNIT_CARGO => {
             (on(x, EE_SCREENS_SEFMX_UNIT_PLACED, out, form) != 0
                 && (on(x, EE_SCREENS_SEFMX_UNIT_CARGO_ROOM, out, form) != 0
@@ -631,10 +615,6 @@ fn exists(x: &mut Sefmx, l: u32, k: i32) -> bool {
 fn record(owner: &crate::sim_world::WorldCell, op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_world::current_manager;
     match op {
-        EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
-            let owner = crate::screens::editor_form_ffi::editor_owner(p[1]).expect("registered editor form");
-            crate::gamecpp::records::with_unit_mut_in(owner, p[0], |u| u.rts.mIsEditorSelected = i[0] != 0);
-        }
         // a counted object's reference (UReferenceCounter's: Rust's)
         EE_SCREENS_SEFMX_REFERENCE => crate::gamecpp::game_actions_cpp_host::retain(p[2]),
         EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),
