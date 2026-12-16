@@ -637,12 +637,12 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
     next: u64,
-    bounded: u64,
+    pub(super) bounded: u64,
     machines: BTreeMap<u64, PathSearch>,
 }
 
 impl Searches {
-    fn insert(&mut self, machine: PathSearch) -> u64 {
+    pub(super) fn insert(&mut self, machine: PathSearch) -> u64 {
         self.next = self.next.wrapping_add(1).max(1);
         if machine.bounded {
             self.bounded = self.next;
@@ -993,8 +993,8 @@ impl PathSearch {
 }
 
 /// A search's members (`search` a path machine's handle or the bounded machine); with `storage` its storage digest.
-pub fn path_search_info(owner: &dyn GameWorld, search: u64, storage: bool) -> EeAStarPathSearchInfo {
-    owner.inspect(|world| world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default())
+pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> EeAStarPathSearchInfo {
+    world.tile_searches.machines.get(&search).map(|s| s.info(storage)).unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -14,8 +14,10 @@ use crate::app::capture::Recording;
 use crate::world::game_hooks::GameWorld;
 use std::sync::{atomic::Ordering, Arc};
 
+use super::pm_host::unit_id_in;
 use crate::app::capture_record::Record;
 use crate::astar::pm::*;
+use crate::astar::request;
 
 /// "PMRQ"
 const TAG: u32 = 0x5152_4d50;
@@ -76,8 +78,7 @@ impl Drop for Scope<'_> {
     }
 }
 
-use crate::astar::request;
-fn entries(owner: &dyn GameWorld, m: &PathManager) -> Vec<Entry> {
+fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
     let mut out = Vec::new();
     for q in m.queued() {
         let mut w = [0i32; 12];
@@ -86,12 +87,12 @@ fn entries(owner: &dyn GameWorld, m: &PathManager) -> Vec<Entry> {
         w[2] = q.x;
         w[3] = q.y;
         w[4] = q.passes;
-        w[5] = if q.request != 0 { request::record(owner, q.request).r.id } else { -1 };
+        w[5] = if q.request != 0 { request::get_in(world, q.request).expect("queued path request").r.id } else { -1 };
         if q.queue == 0 && q.machine != 0 {
-            let i = crate::astar::path_search::path_search_info(owner, q.machine, false);
+            let i = crate::astar::path_search::tile_info_in(world, q.machine, false);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         } else if q.queue == 1 && q.machine != 0 {
-            let i = crate::astar::graph_search::graph_search_info(owner, q.machine);
+            let i = crate::astar::graph_search::graph_info_in(world, q.machine);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         }
         out.push(Entry { words: w, request: q.request });
@@ -99,26 +100,24 @@ fn entries(owner: &dyn GameWorld, m: &PathManager) -> Vec<Entry> {
     out
 }
 
-/// `EEPathCaptureUnitID`: the unit's `mUnitID`, all ones for none.
-fn unit_id(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u32 {
-    owner.inspect(|w| w.units().get_by_handle(unit).map(|u| u.rts.mUnitID)).unwrap_or(u32::MAX)
-}
-
-/// `Unit(id)`: the unit's path state as it is now.
-fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
-    let unit = if id == u32::MAX { 0 } else { host.resolve_unit(id) };
+/// Resolve the held unit, waypoints and current goal as one snapshot.
+fn write_unit(rec: &mut Record, world: &crate::World, id: u32) {
+    let unit = if id == u32::MAX { 0 } else { super::pm_host::resolve(world, id) };
     rec.u32(if unit != 0 { id } else { u32::MAX });
     if unit == 0 {
         return;
     }
-    let points = host.waypoints(unit);
-    rec.u32(points.len() as u32);
-    for p in &points {
-        rec.f32(p.x);
-        rec.f32(p.y);
-        rec.f32(p.z);
+    if let Some(path) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) {
+        rec.u32(path.len() as u32);
+        for [x, y, z] in path.locations() {
+            rec.f32(x);
+            rec.f32(y);
+            rec.f32(z);
+        }
+    } else {
+        rec.u32(0);
     }
-    let Some(facts) = host.session().inspect(|w| super::pm_apply::capture_facts_in(w, unit)) else {
+    let Some(facts) = super::pm_apply::capture_facts_in(world, unit) else {
         return;
     };
     rec.u32(u32::from(facts.done));
@@ -132,12 +131,12 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
 }
 
 /// `Request(request)`: its id, path, length and done flag (-1 alone for none).
-fn write_request(owner: &dyn GameWorld, rec: &mut Record, request: u64) {
+fn write_request(world: &crate::World, rec: &mut Record, request: u64) {
     if request == 0 {
         rec.i32(-1);
         return;
     }
-    let r = request::record(owner, request);
+    let r = request::get_in(world, request).expect("live path request handle");
     rec.i32(r.r.id);
     rec.u32(r.path.len() as u32);
     for t in &r.path {
@@ -148,51 +147,81 @@ fn write_request(owner: &dyn GameWorld, rec: &mut Record, request: u64) {
     rec.u32(u32::from(r.r.done));
 }
 
-fn open<'a>(owner: &'a dyn GameWorld, m: &PathManager, recording: &Arc<Recording>, kind: u32) -> Option<Scope<'a>> {
+fn open<'a>(
+    owner: &'a dyn GameWorld,
+    m: &PathManager,
+    recording: &Arc<Recording>,
+    kind: u32,
+    inputs: impl FnOnce(&crate::World, &mut Record),
+) -> Option<Scope<'a>> {
     if !recording.active() || recording.path_query.swap(true, Ordering::AcqRel) {
         return None;
     }
     let active = ActivePath(recording.clone());
     let mut rec = Record::for_recording(TAG, recording.clone());
     rec.u32(kind);
-    let before = entries(owner, m);
-    for e in &before {
-        if e.request != 0 {
-            // Read after the call, whoever else let go of it.
-            request::reference(owner, e.request);
+    // Capture inputs and retain the same queue generation until the closing
+    // snapshot. No capture output or host callback runs during this borrow.
+    let before = owner.update(|world| {
+        let before = entries(world, m);
+        inputs(world, &mut rec);
+        for e in &before {
+            if e.request != 0 {
+                request::reference_in(world, e.request);
+            }
         }
-    }
+        before
+    });
     Some(Scope { owner, active: Some(active), kind, rec, before })
 }
 
 pub(super) fn open_update<'a>(m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
-    open(host.owner, m, &host.recording, KIND_UPDATE)
+    open(host.owner, m, &host.recording, KIND_UPDATE, |_, _| {})
 }
 
-pub(super) fn close(mut s: Scope<'_>, m: &PathManager, host: &mut dyn PathHost) {
-    // As with the old stack pop, callbacks resolving the results can
-    // initiate a new outer operation.
+pub(super) fn close(mut s: Scope<'_>, m: &PathManager, result: Option<(&PathCall, &PathReply)>) {
     drop(s.active.take());
-    let after = entries(s.owner, m);
-    let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
-    if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
-        s.rec.u32(0x2d2d_2d2d);
-        s.rec.u32(after.len() as u32);
-        for e in &after {
-            for w in e.words {
-                s.rec.i32(w);
+    let emit = s.owner.inspect(|world| {
+        if let Some((c, reply)) = result {
+            let r = &mut s.rec;
+            match (c, *reply) {
+                (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
+                (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
+                    let (x, y) = goal.unwrap_or((0, 0));
+                    r.u32(u32::from(goal.is_none()));
+                    r.i32(x);
+                    r.i32(y);
+                }
+                (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(world, r, request),
+                _ => {}
             }
         }
-        s.rec.u32(left.len() as u32);
-        for e in &left {
-            for w in e.words {
-                s.rec.i32(w);
+        let after = entries(world, m);
+        let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
+        if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
+            s.rec.u32(0x2d2d_2d2d);
+            s.rec.u32(after.len() as u32);
+            for e in &after {
+                for w in e.words {
+                    s.rec.i32(w);
+                }
             }
-            write_unit(&mut s.rec, host, e.words[1] as u32);
-            if e.request != 0 {
-                write_request(s.owner, &mut s.rec, e.request);
+            s.rec.u32(left.len() as u32);
+            for e in &left {
+                for w in e.words {
+                    s.rec.i32(w);
+                }
+                write_unit(&mut s.rec, world, e.words[1] as u32);
+                if e.request != 0 {
+                    write_request(world, &mut s.rec, e.request);
+                }
             }
+            true
+        } else {
+            false
         }
+    });
+    if emit {
         s.rec.commit();
     }
 }
@@ -215,90 +244,67 @@ pub(crate) fn open_call<'a>(m: &PathManager, host: &mut PathServices<'a>, c: &Pa
         C::RequestUnitPath { .. } => KIND_UNIT_PATH,
         _ => return None,
     };
-    let mut scope = open(host.owner, m, &host.recording, kind)?;
-    let tile = |r: &mut Record, t: (i32, i32)| {
-        r.i32(t.0);
-        r.i32(t.1);
-    };
-    let rec = &mut scope.rec;
-    match *c {
-        C::RequestPendingPaths => {
-            rec.u32(m.pending.len() as u32);
-            for p in &m.pending {
-                rec.u32(p.unit);
-                rec.i32(p.x);
-                rec.i32(p.y);
+    open(host.owner, m, &host.recording, kind, |world, rec| {
+        let tile = |r: &mut Record, t: (i32, i32)| {
+            r.i32(t.0);
+            r.i32(t.1);
+        };
+        match *c {
+            C::RequestPendingPaths => {
+                rec.u32(m.pending.len() as u32);
+                for p in &m.pending {
+                    rec.u32(p.unit);
+                    rec.i32(p.x);
+                    rec.i32(p.y);
+                }
             }
-        }
-        C::SetRegionUpdates { on, now } => {
-            rec.u32(u32::from(on));
-            rec.u32(u32::from(now));
-            rec.u32(u32::from(m.updating_regions));
-            rec.u32(m.next_region_time);
-        }
-        C::CancelPaths { unit, auto_paths } => {
-            rec.u32(unit_id(host.owner, unit));
-            rec.u32(u32::from(auto_paths));
-        }
-        C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => {
-            write_request(host.owner, rec, request)
-        }
-        C::CompletePath { unit } => {
-            let id = unit_id(host.owner, unit);
-            rec.u32(id);
-            write_unit(rec, host, id);
-        }
-        C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id(host.owner, unit)),
-        C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
-            rec.u32(player as u32);
-            tile(rec, from);
-            tile(rec, to);
-            rec.i32(i64::from(flags.player) as i32);
-            for b in flags.flags {
-                rec.u32(u32::from(b));
+            C::SetRegionUpdates { on, now } => {
+                rec.u32(u32::from(on));
+                rec.u32(u32::from(now));
+                rec.u32(u32::from(m.updating_regions));
+                rec.u32(m.next_region_time);
             }
-            rec.i32(kind as i32);
-            rec.i32(revs as i32);
-            rec.u32(u32::from(modifier != 0));
-            rec.u32(u32::from(unlimited));
+            C::CancelPaths { unit, auto_paths } => {
+                rec.u32(unit_id_in(world, unit));
+                rec.u32(u32::from(auto_paths));
+            }
+            C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => {
+                write_request(world, rec, request)
+            }
+            C::CompletePath { unit } => {
+                let id = unit_id_in(world, unit);
+                rec.u32(id);
+                write_unit(rec, world, id);
+            }
+            C::HasAutoPath { unit } | C::IsPathDone { unit } | C::PathGoal { unit } => rec.u32(unit_id_in(world, unit)),
+            C::RequestPath { player, from, to, flags, kind, revs, modifier, unlimited } => {
+                rec.u32(player as u32);
+                tile(rec, from);
+                tile(rec, to);
+                rec.i32(i64::from(flags.player) as i32);
+                for b in flags.flags {
+                    rec.u32(u32::from(b));
+                }
+                rec.i32(kind as i32);
+                rec.i32(revs as i32);
+                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(unlimited));
+            }
+            C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
+                let id = unit_id_in(world, unit);
+                rec.u32(id);
+                tile(rec, from);
+                tile(rec, to);
+                rec.u32(u32::from(unlimited));
+                rec.i32(revs as i32);
+                rec.u32(u32::from(graph));
+                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(arg8));
+                write_unit(rec, world, id);
+            }
+            _ => {}
         }
-        C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
-            let id = unit_id(host.owner, unit);
-            rec.u32(id);
-            tile(rec, from);
-            tile(rec, to);
-            rec.u32(u32::from(unlimited));
-            rec.i32(revs as i32);
-            rec.u32(u32::from(graph));
-            rec.u32(u32::from(modifier != 0));
-            rec.u32(u32::from(arg8));
-            write_unit(rec, host, id);
-        }
-        _ => {}
-    }
-    Some(scope)
-}
-
-pub(crate) fn close_call(
-    mut scope: Scope<'_>,
-    m: &PathManager,
-    host: &mut dyn PathHost,
-    c: &PathCall,
-    reply: &PathReply,
-) {
-    let r = &mut scope.rec;
-    match (c, *reply) {
-        (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
-        (PathCall::PathGoal { .. }, PathReply::Goal(goal)) => {
-            let (x, y) = goal.unwrap_or((0, 0));
-            r.u32(u32::from(goal.is_none()));
-            r.i32(x);
-            r.i32(y);
-        }
-        (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(scope.owner, r, request),
-        _ => {}
-    }
-    close(scope, m, host);
+    })
 }
 
 /// Keep the scope local while the manager remains available to callbacks.
@@ -306,16 +312,21 @@ pub(crate) fn close_call(
 pub(super) fn bounded<R>(
     host: &mut PathServices,
     kind: u32,
+    unit: u64,
+    inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, Option<&mut Record>) -> R,
 ) -> R {
     if !host.recording.active() {
         return search(host, None);
     }
-    let Some(mut scope) = with_manager(host.owner, |m, _| open(host.owner, m, &host.recording, kind)).flatten() else {
+    let Some(mut scope) = with_manager(host.owner, |m, _| {
+        open(host.owner, m, &host.recording, kind, |world, rec| inputs(unit_id_in(world, unit), rec))
+    })
+    .flatten() else {
         return search(host, None);
     };
     let result = search(host, Some(&mut scope.rec));
-    with_manager(host.owner, |m, host| close(scope, m, host));
+    with_manager(host.owner, |m, _| close(scope, m, None));
     result
 }
 
@@ -334,6 +345,55 @@ mod tests {
         let mut c = a;
         c.words[2] = 5;
         assert!(!a.same(&c));
+    }
+
+    #[test]
+    fn complete_path_captures_a_held_unit_and_its_waypoints_in_wire_order() {
+        use crate::app::capture::{record_bytes, tests::recorded};
+        use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
+        let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let unit = owner.update(|world| {
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mUnitID = 7;
+            u.complex.mNumPathRequests = 3;
+            u.complex.mIsPathDone = true;
+            let mut path = Box::<EeUnitsWaypoints>::default();
+            path.push_back(EeUnitsWaypoint { location: [1.25, -2., 0.], distance: 1., start_distance: 0. });
+            u.waypoints = Some(path);
+            let (_, handle) = world.units_mut().insert(u, false);
+            world.unit_ids.register(7, handle as usize);
+            assert!(world.unit_ids.unregister(7, handle as usize));
+            handle
+        });
+        let m = PathManager::default();
+        let bytes = recorded(|recording| {
+            let mut services =
+                PathServices { owner, recording: recording.clone(), closest_tile: |_, _| unreachable!() };
+            let call = PathCall::CompletePath { unit };
+            let scope = open_call(&m, &mut services, &call).unwrap();
+            close(scope, &m, Some((&call, &PathReply::Done)));
+        });
+        let words = [
+            KIND_COMPLETE_PATH,
+            7,
+            7,
+            1,
+            1.25f32.to_bits(),
+            (-2f32).to_bits(),
+            0,
+            1,
+            3,
+            0,
+            0,
+            u32::MAX,
+            0,
+            0,
+            0x2d2d_2d2d,
+            0,
+            0,
+        ];
+        let payload = words.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
+        assert_eq!(bytes, record_bytes(TAG, &payload));
     }
 
     #[test]
@@ -360,12 +420,12 @@ mod tests {
                     closest_tile: |_, _| unreachable!(),
                 };
                 let own = open_call(&m, &mut nested, &PathCall::Reset).unwrap();
-                close_call(own, &m, &mut nested, &PathCall::Reset, &PathReply::Done);
+                close(own, &m, Some((&PathCall::Reset, &PathReply::Done)));
             });
-            assert!(open(services.owner, &m, owner, KIND_UPDATE).is_none());
-            close_call(scope, &m, &mut services, &PathCall::Reset, &PathReply::Done);
-            drop(open(services.owner, &m, owner, 3).unwrap());
-            assert!(open(services.owner, &m, owner, 4).is_some());
+            assert!(open(services.owner, &m, owner, KIND_UPDATE, |_, _| {}).is_none());
+            close(scope, &m, Some((&PathCall::Reset, &PathReply::Done)));
+            drop(open(services.owner, &m, owner, 3, |_, _| {}).unwrap());
+            assert!(open(services.owner, &m, owner, 4, |_, _| {}).is_some());
         });
         let payload = [KIND_RESET, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         assert_eq!(bytes, record_bytes(TAG, &payload));
