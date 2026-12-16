@@ -143,7 +143,8 @@ impl ScreenHost for ScreenRef<*mut EeDx7Screen> {
         unsafe { self.objects.window_delete(window) };
     }
     fn dispatch_window_events(&mut self) {
-        self.objects.dispatch_events();
+        // SAFETY: the game's call takes no object
+        unsafe { self.objects.dispatch_events() };
     }
     fn mode_count(&mut self) -> u32 {
         // SAFETY: the object is live

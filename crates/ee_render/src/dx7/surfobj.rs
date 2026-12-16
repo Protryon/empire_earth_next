@@ -73,6 +73,8 @@ pub struct Objects {
     host: EeDx7ObjHostFn,
 }
 
+// Every call below is on an object the caller vouches for (each method's `# Safety`); in the game it goes to that
+// object directly, under `cargo test` to the host function (`cfg!(test)`: the fakes).
 impl Objects {
     pub fn new(host: EeDx7ObjHostFn) -> Objects {
         Objects { host }
@@ -81,8 +83,7 @@ impl Objects {
     /// # Safety
     /// `obj` and `a` are as [`EeDx7ObjOp`] says for `op`.
     unsafe fn call(self, op: EeDx7ObjOp, obj: H, a: isize, b: isize) -> isize {
-        // SAFETY: the caller's contract
-        unsafe { (self.host)(op, obj, a, b) }
+        (self.host)(op, obj, a, b)
     }
 
     /// The screen's copy of its name `name` (a `UString`; the game's host keeps none: null).
@@ -90,15 +91,13 @@ impl Objects {
     /// # Safety
     /// `name` is a live name.
     pub unsafe fn name_new(self, name: H) -> H {
-        // SAFETY: the caller's contract
-        unsafe { self.call(EeDx7ObjOp::NameNew, name, 0, 0) as H }
+        self.call(EeDx7ObjOp::NameNew, name, 0, 0) as H
     }
 
     /// # Safety
     /// `name` was made by [`Self::name_new`] and is not used again.
     pub unsafe fn name_delete(self, name: H) {
-        // SAFETY: the caller's contract
-        unsafe { self.call(EeDx7ObjOp::NameDelete, name, 0, 0) };
+        self.call(EeDx7ObjOp::NameDelete, name, 0, 0);
     }
 
     /// A new surface over GX surface `gx` (its `GESurface`).
@@ -107,13 +106,9 @@ impl Objects {
     /// `gx` is a live GX surface and `parent` a live screen.
     pub unsafe fn surface_new(self, gx: H, desc: &SurfaceDescription, parent: H) -> H {
         #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        return unsafe { crate::ge::cppobj::made::surface_make(self.host, gx, desc, parent) };
+        return crate::ge::cppobj::made::surface_make(self.host, gx, desc, parent);
         #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
-            self.call(EeDx7ObjOp::SurfaceNew, gx, desc as *const SurfaceDescription as isize, parent as isize) as H
-        }
+        return self.call(EeDx7ObjOp::SurfaceNew, gx, desc as *const SurfaceDescription as isize, parent as isize) as H;
     }
 
     /// The object of a surface (`static_cast<DX7Surface*>`).
@@ -121,29 +116,21 @@ impl Objects {
     /// # Safety
     /// `surface` is a live surface.
     pub unsafe fn surface_object(self, surface: H) -> *mut EeDx7Surface {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        return unsafe { crate::ge::cppobj::counted::<EeDx7Surface>(surface.expose_provenance()) };
-        #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
+        if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceObject, surface, 0, 0) as *mut EeDx7Surface
+        } else {
+            crate::ge::cppobj::counted::<EeDx7Surface>(surface.expose_provenance())
         }
     }
 
     /// # Safety
     /// `surface` is a live surface.
     pub unsafe fn surface_reference(self, surface: H) {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        unsafe {
-            crate::ge::cppobj::reference(surface.expose_provenance())
-        };
-        #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
-            self.call(EeDx7ObjOp::SurfaceReference, surface, 0, 0)
-        };
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceReference, surface, 0, 0);
+        } else {
+            crate::ge::cppobj::reference(surface.expose_provenance());
+        }
     }
 
     /// Drops a reference (the last one deletes the surface).
@@ -151,16 +138,11 @@ impl Objects {
     /// # Safety
     /// `surface` is a live surface the caller holds a reference to.
     pub unsafe fn surface_dereference(self, surface: H) {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        unsafe {
-            crate::ge::cppobj::release(surface.expose_provenance())
-        };
-        #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
-            self.call(EeDx7ObjOp::SurfaceDereference, surface, 0, 0)
-        };
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::SurfaceDereference, surface, 0, 0);
+        } else {
+            crate::ge::cppobj::release(surface.expose_provenance());
+        }
     }
 
     /// `GetAllocatedSize` of a surface and its attachments.
@@ -168,40 +150,31 @@ impl Objects {
     /// # Safety
     /// `surface` is a live surface.
     pub unsafe fn surface_allocated_size(self, surface: H) -> u32 {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        return unsafe { EeDx7Surface::allocated_size(self.surface_object(surface)) };
-        #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
+        if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceAllocatedSize, surface, 0, 0) as u32
+        } else {
+            EeDx7Surface::allocated_size(self.surface_object(surface))
         }
     }
 
     /// The surface's logical size members and its pixel size.
     ///
     /// # Safety
-    /// `surface` is a live surface.
+    /// `surface` is a live surface (in the game a `GESurface`: a `CppSurface` holding its object).
     pub unsafe fn surface_metrics(self, surface: H) -> LogicalMetrics {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract: a `GESurface` is a `CppSurface` holding its object
-        unsafe {
-            let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
-            let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
-            LogicalMetrics {
-                logical_width: c.logical_width,
-                logical_height: c.logical_height,
-                pixel_width: d.mWidth,
-                pixel_height: d.mHeight,
-                logical_shift: c.logical_shift,
-            }
-        }
-        #[cfg(test)]
-        {
+        if cfg!(test) {
             let mut m = LogicalMetrics::default();
-            // SAFETY: the caller's contract
-            unsafe { self.call(EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0) };
-            m
+            self.call(EeDx7ObjOp::SurfaceMetrics, surface, &mut m as *mut LogicalMetrics as isize, 0);
+            return m;
+        }
+        let c = &*surface.cast::<crate::ge::cppobj::CppSurface>();
+        let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
+        LogicalMetrics {
+            logical_width: c.logical_width,
+            logical_height: c.logical_height,
+            pixel_width: d.mWidth,
+            pixel_height: d.mHeight,
+            logical_shift: c.logical_shift,
         }
     }
 
@@ -211,16 +184,14 @@ impl Objects {
     /// `screen` is a live screen.
     pub unsafe fn probe_window(self, screen: H) -> (i32, H) {
         let mut window = NULL;
-        // SAFETY: the caller's contract
-        let result = unsafe { self.call(EeDx7ObjOp::ProbeWindow, screen, &mut window as *mut H as isize, 0) };
+        let result = self.call(EeDx7ObjOp::ProbeWindow, screen, &mut window as *mut H as isize, 0);
         (result as i32, window)
     }
 
     /// # Safety
     /// `window` was made by [`Self::probe_window`] and is not used again.
     pub unsafe fn window_delete(self, window: H) {
-        // SAFETY: the caller's contract
-        unsafe { self.call(EeDx7ObjOp::WindowDelete, window, 0, 0) };
+        self.call(EeDx7ObjOp::WindowDelete, window, 0, 0);
     }
 
     /// A `GEWindow`'s platform window.
@@ -228,25 +199,23 @@ impl Objects {
     /// # Safety
     /// `window` is a live `GEWindow`.
     pub unsafe fn window_os(self, window: H) -> H {
-        #[cfg(not(test))]
-        // SAFETY: the caller's contract
-        return unsafe { crate::ge::smallobj::ee_ge_win_os(window.cast()) };
-        #[cfg(test)]
-        // SAFETY: the caller's contract
-        unsafe {
+        if cfg!(test) {
             self.call(EeDx7ObjOp::WindowOs, window, 0, 0) as H
+        } else {
+            crate::ge::smallobj::ee_ge_win_os(window.cast())
         }
     }
 
     /// `TSThread::DispatchWindowEvents()`.
-    pub fn dispatch_events(self) {
-        #[cfg(not(test))]
-        ee_base::ts::ee_ts_dispatch_window_events();
-        #[cfg(test)]
-        // SAFETY: the operation takes no object
-        unsafe {
-            self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0)
-        };
+    ///
+    /// # Safety
+    /// None in the game; under `cargo test` the host's fake must accept the call.
+    pub unsafe fn dispatch_events(self) {
+        if cfg!(test) {
+            self.call(EeDx7ObjOp::DispatchEvents, NULL, 0, 0);
+        } else {
+            ee_base::ts::ee_ts_dispatch_window_events();
+        }
     }
 }
 
@@ -355,8 +324,7 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live.
     unsafe fn objects(p: *mut Self) -> Objects {
-        // SAFETY: the caller's contract (copied out: no reference lives across the call)
-        unsafe { sf(p).objects }
+        sf(p).objects // copied out: no reference lives across the call
     }
 
     /// The object of another surface (`static_cast<DX7Surface*>(surface)`).
@@ -364,8 +332,7 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live `DX7Surface`.
     pub unsafe fn object_of(p: *mut Self, surface: H) -> *mut Self {
-        // SAFETY: the caller's contract
-        unsafe { Self::objects(p).surface_object(surface) }
+        Self::objects(p).surface_object(surface)
     }
 
     /// `GESurface`'s logical members and the pixel size of `surface` (`DX7Metrics`).
@@ -373,8 +340,7 @@ impl EeDx7Surface {
     /// # Safety
     /// `p` is live; `surface` is a live surface.
     unsafe fn metrics(p: *mut Self, surface: H) -> LogicalMetrics {
-        // SAFETY: the caller's contract
-        unsafe { Self::objects(p).surface_metrics(surface) }
+        Self::objects(p).surface_metrics(surface)
     }
 
     /// `DX7Surface(inSurface, inDescription, inParentScreen)`: unlocked, no attachments.
