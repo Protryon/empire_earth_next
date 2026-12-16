@@ -815,6 +815,7 @@ fn route_keeps_dispatch_domains_separate_from_unit_domains() {
 fn fleeing_preserves_only_the_original_explore_generation() {
     use crate::units::goal_obj::GoalMutation;
     let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
     let explore = world.goals_mut().alloc(MV_GOAL_EXPLORE as u8, true, 0);
     let flee = || FleeGoal { previous: explore.to_raw(), to: [5., 6.] };
     let (location, keep) = flee().prepare_in(&mut world);
