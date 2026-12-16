@@ -240,7 +240,8 @@ pub trait GoalHost {
     fn verify_target(&mut self, attacker: u64, target: u64) {
         #[cfg(not(test))]
         {
-            let (valid, weapon) = rec::with_unit_class_in(self.session(), target, |world, class| {
+            let (valid, weapon) = rec::with_unit_and_class_in(self.session(), target, |world, _, class| {
+                let Some(class) = class else { return (false, -1) };
                 let input = crate::units::uh_body::targetable_input(
                     world,
                     attacker,
