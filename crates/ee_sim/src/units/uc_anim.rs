@@ -397,11 +397,8 @@ impl TurretAim {
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
 pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if h.advance_trail(unit) {
-        return;
-    }
-    if let Some(duration) = h.emit_trail(class, unit) {
-        h.edit_unit(unit, UnitEdit::TrailTimer(duration));
+    if let Some(reset) = h.trail_reset(class, unit) {
+        h.edit_unit(unit, reset);
     }
 }
 

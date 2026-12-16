@@ -869,3 +869,28 @@ fn placement_reads_height_from_the_installed_map_before_publication() {
     assert_eq!(launch_tile_in(&world, [1, 1], [0.; 3]), [1, 1]);
     assert!(placement_tile(&world, [0, 0]).is_none());
 }
+
+#[test]
+fn trail_uses_the_class_after_delivery_to_reset_its_delay() {
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let mut world = crate::World::new();
+    let row = EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mTime1: 75, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    };
+    world.shared.graphic_effects.replace(vec![Some(row)]);
+    let effect = world.shared.graphic_effects.get(0);
+    let class = crate::world::UnitClass::new();
+    let handle = class.as_handle();
+    world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert!(emit_trail_if_due(&mut world, handle, unit));
+    assert_eq!(world.take_outputs().unwrap().len(), 1);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().links.mTrailEffect = GraphicEffectHandle::from_raw(effect);
+    UnitEdit::ResetTrailFrom(handle).apply_in(&mut world, unit).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mTrailEffectTimer, 75);
+    assert!(!emit_trail_if_due(&mut world, handle, unit));
+    assert!(world.take_outputs().is_none());
+}

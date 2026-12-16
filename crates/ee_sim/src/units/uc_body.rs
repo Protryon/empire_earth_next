@@ -192,6 +192,8 @@ pub enum UnitEdit {
         next: i32,
         fraction: f32,
     },
+    ResetTrailFrom(u64),
+    #[cfg(test)]
     TrailTimer(i32),
     RememberHitPoints,
     RememberMaxHitPoints,
@@ -262,6 +264,25 @@ pub(super) fn ready_placed_unit(world: &mut crate::World, unit: u64) -> Option<(
 
 pub(super) fn trail_remaining(time: i32, step: i32) -> i32 {
     time.wrapping_sub(step).max(0)
+}
+
+/// The class may change during delivery. Queue the effect observed at
+/// expiry and leave the reset delay for the next borrow.
+fn emit_trail_if_due(world: &mut crate::World, class: u64, unit: u64) -> bool {
+    if let Some(id) = world.units().id_of_handle(unit) {
+        let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
+        if time > 0 {
+            let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+            world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
+            return false;
+        }
+    }
+    let Some(class) = world.unit_classes().by_handle(class) else { return false };
+    world.emit_effect(EffectRequest {
+        graphic_effect: class.links.mTrailEffect.raw() as u64,
+        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+    });
+    true
 }
 
 impl UnitEdit {
@@ -473,6 +494,12 @@ impl UnitEdit {
                 }
                 c.mNextFrame = next;
             }
+            Self::ResetTrailFrom(class) => {
+                let effect = world.unit_classes().by_handle(class)?.links.mTrailEffect.raw() as u64;
+                let duration = world.shared.graphic_effects.active_fields(effect).unwrap_or_default().mTime1;
+                world.units_mut().get_mut(id)?.complex.mTrailEffectTimer = duration as i32;
+            }
+            #[cfg(test)]
             Self::TrailTimer(time) => c.mTrailEffectTimer = time,
             Self::RememberHitPoints => c.mLastHitPoints = u.unit.mHitPoints,
             Self::OwnLauncher => c.mLauncherClass = u.unit.mUnitClass,
@@ -930,9 +957,16 @@ pub trait UcHost {
         0
     }
 
-    /// Returns true while a previous trail is still counting down.
+    /// Return the timer edit to apply after emission has completed.
     #[cfg(not(test))]
-    fn advance_trail(&mut self, unit: u64) -> bool;
+    fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit>;
+    #[cfg(test)]
+    fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
+        if self.advance_trail(unit) {
+            return None;
+        }
+        self.emit_trail(class, unit).map(UnitEdit::TrailTimer)
+    }
     #[cfg(test)]
     fn advance_trail(&mut self, unit: u64) -> bool {
         panic!("unexpected trail tick for {unit}")
@@ -940,15 +974,8 @@ pub trait UcHost {
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
     }
-    /// Emit first, then consult the class again for the reset delay.
+    #[cfg(test)]
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
-        #[cfg(not(test))]
-        {
-            let trail = crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?;
-            crate::units::host_fwd::emit_unit_effect(self.action_owner(), unit, trail.handle, false);
-            Some(crate::units::uc_view::ClassEffect::trail(self.action_owner(), class)?.fields().mTime1 as i32)
-        }
-        #[cfg(test)]
         panic!("unexpected trail for {class}, {unit}")
     }
     fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
@@ -2211,17 +2238,10 @@ pub(crate) mod game {
         fn world_position(&mut self, unit: u64) -> [f32; 3] {
             self.records.records(|world| crate::units::unit_geom::position_of_in(world, unit))
         }
-        fn advance_trail(&mut self, unit: u64) -> bool {
-            self.records.records(|world| {
-                let Some(id) = world.units().id_of_handle(unit) else { return false };
-                let time = world.units().get(id).unwrap().complex.mTrailEffectTimer;
-                if time <= 0 {
-                    return false;
-                }
-                let step = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
-                world.units_mut().get_mut(id).unwrap().complex.mTrailEffectTimer = trail_remaining(time, step);
-                true
-            })
+        fn trail_reset(&mut self, class: u64, unit: u64) -> Option<UnitEdit> {
+            self.records
+                .records(|world| emit_trail_if_due(world, class, unit))
+                .then_some(UnitEdit::ResetTrailFrom(class))
         }
 
         fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
