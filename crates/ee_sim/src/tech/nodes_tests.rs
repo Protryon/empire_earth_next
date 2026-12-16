@@ -47,10 +47,7 @@ pub(in crate::tech) struct World {
     unresearch_after_count: Option<i32>,
     delay_on_trigger: Option<(TechNodeId, i32)>,
     reads: usize,
-    effects: BTreeMap<i32, Vec<[i32; 3]>>,
     local: bool,
-    pub(in crate::tech) media_effects: Vec<crate::scenario::event::EeScenarioEvEffect>,
-    pub(in crate::tech) media_log: Vec<(Media, i32, bool)>,
 }
 
 impl World {
@@ -72,10 +69,7 @@ impl World {
             unresearch_after_count: None,
             delay_on_trigger: None,
             reads: 0,
-            effects: BTreeMap::new(),
             local: false,
-            media_effects: Vec::new(),
-            media_log: Vec::new(),
         };
         for e in 0..3 {
             let p = make(e, [0; 4], true);
@@ -214,21 +208,6 @@ impl TechHost for World {
     fn capture_research(&mut self, epoch: i32, local: bool) {
         self.log.push(format!("capture research {epoch} {local}"))
     }
-    fn effect_count(&mut self, n: TechNodeId) -> i32 {
-        if !self.media_effects.is_empty() {
-            return self.media_effects.len() as i32;
-        }
-        let id = self.node_id(n);
-        self.effects.get(&id).map_or(0, |v| v.len() as i32)
-    }
-    fn effect(&mut self, n: TechNodeId, index: i32) -> crate::scenario::event::EeScenarioEvEffect {
-        if !self.media_effects.is_empty() {
-            return self.media_effects[index as usize];
-        }
-        let id = self.node_id(n);
-        let [mKind, mUnitClass, mTechnology] = self.effects[&id][index as usize];
-        crate::scenario::event::EeScenarioEvEffect { mKind, mUnitClass, mTechnology, ..Default::default() }
-    }
     fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
         if let Some((node, delay)) = self.delay_on_trigger.take() {
             self.update_node(node, |fields| {
@@ -274,9 +253,6 @@ impl TechHost for World {
     }
     fn is_local(&mut self) -> bool {
         self.local
-    }
-    fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
-        self.media_log.push((kind, id, load));
     }
 }
 impl TechFile for World {
@@ -928,9 +904,11 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     assert_eq!(first_staged_tree, second_staged_tree);
 
     // Interleave tree walks across the two independent worlds without touching any global world.
-    TreeWalk::in_owner(first_owner, first_live_tree).set_epoch(0);
-    TreeWalk::in_owner(second_owner, second_live_tree).set_epoch(0);
-    TreeWalk::in_owner(first_owner, first_live_tree).research(1074, None);
+    let first_tree = first_owner.inspect(|w| BoundTree::resolve(w, first_live_tree).unwrap());
+    let second_tree = second_owner.inspect(|w| BoundTree::resolve(w, second_live_tree).unwrap());
+    first_tree.walk_in(first_owner).set_epoch(0);
+    second_tree.walk_in(second_owner).set_epoch(0);
+    first_tree.walk_in(first_owner).research(1074, None);
 
     first_owner.inspect(|w| {
         let live_node = w.tech().tree_get(first_live_tree, 1074).unwrap();
@@ -982,7 +960,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         )),
         0
     );
-    TreeWalk::in_owner(second_owner, second_staged_tree).apply_saved_state(false, true);
+    second_owner
+        .inspect(|w| BoundTree::resolve(w, second_staged_tree).unwrap())
+        .walk_in(second_owner)
+        .apply_saved_state(false, true);
     second_owner.inspect(|w| {
         let live_node = w.tech().tree_get(second_live_tree, 1074).unwrap();
         let staged_node = w.tech().tree_get(second_staged_tree, 1074).unwrap();
@@ -1260,10 +1241,10 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
     let cell = TestOwner::default();
     let owner: &dyn GameWorld = &cell;
     let tree = owner.update(|world| world.tech_mut().new_tree());
-    let mut walk = TreeWalk::in_owner(owner, tree);
-    walk.media(7, Media::Class, 14, true);
+    let mut walk = owner.inspect(|w| BoundTree::resolve(w, tree).unwrap()).walk_in(owner);
+    owner.update(|w| w.tech_media(7, Media::Class, 14, true));
     walk.refresh(TechRefresh::Title(2));
-    walk.media(7, Media::ClassButtons, 14, false);
+    owner.update(|w| w.tech_media(7, Media::ClassButtons, 14, false));
     owner.update(|world| {
         assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
         world.tech_mut().remove_tree(tree).unwrap();

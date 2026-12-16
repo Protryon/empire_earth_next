@@ -1059,7 +1059,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
 
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(EpochWalk, usize)>;
+    type Output = Option<(Vec<crate::ids::TechNodeId>, usize)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if !(0..world.tech().epoch_count()).contains(&self.0) {
             return None;
@@ -1067,16 +1067,23 @@ impl crate::units::player::PlayerQuery for MediaEpoch {
         let id = world.player_by_handle(player)?.objects.mTechnologies?;
         let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
         let owner = crate::tech::tree_objects::tree_owner_in(world, id);
-        let tree = crate::tech::nodes::BoundTree::of_node(world, node)?;
-        Some((EpochWalk { tree, node }, owner as usize))
+        world.tech().tree(world.tech().fields(node).mTree?)?;
+        Some((world.tech().epoch_nodes(node), owner as usize))
     }
 }
 
 pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
     use crate::units::player::PlayerQuery;
     let (_cp, resolved) = Cp::with_inputs(owner, player, |world, _| MediaEpoch(epoch).read(world, player));
-    if let Some((walk, tree_owner)) = resolved {
-        walk.tree.walk_in(owner).epoch_media(walk.node, 7, loaded, tree_owner);
+    if let Some((nodes, tree_owner)) = resolved {
+        // The epoch keeps its original order. Check each node's kind after
+        // processing the previous node's media and player callbacks.
+        for node in nodes {
+            let media = owner.inspect(|world| crate::tech::node_media::NodeMedia::for_kind(world.tech(), node, 7));
+            if let Some(media) = media {
+                media.apply(owner, tree_owner, loaded);
+            }
+        }
     }
 }
 
