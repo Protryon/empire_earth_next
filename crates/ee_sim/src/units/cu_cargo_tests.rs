@@ -596,7 +596,13 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     let (_, unit) = world.units_mut().insert(transport, true);
     Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert_eq!(Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo), None);
+    let carrier = world.units().id_of_handle(unit);
+    world.units_mut().get_mut(id).unwrap().complex.mContainer = carrier;
+    assert_eq!(
+        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo).map(|pair| pair.0),
+        Some(unit)
+    );
     assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));

@@ -12,7 +12,7 @@ use std::os::raw::c_void;
 
 use super::cu_small::ModelChange;
 use super::step::UnitStep;
-use crate::app::minimap::live::{move_unit, Movement};
+use crate::app::minimap::live::Movement;
 use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
@@ -461,10 +461,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
-    fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        audio::VoiceChange::Frame { handle: sound as usize, params: [parameters[0], parameters[1], parameters[2]] }
-            .apply(self.world_owner(), unit);
-    }
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
         let mut index = 0;
@@ -587,9 +583,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             player,
             [path[0], path[1], path[2], path[3], radius],
         );
-    }
-    fn show_on_minimap(&mut self, unit: u64) {
-        move_unit(crate::units::cu_body::CuHost::world_owner(self), unit, Movement::Show);
     }
     fn start_gathering(&mut self, unit: u64, resource: u64) {
         super::step::UnitStep::for_owner(self.world_owner(), unit, |worker| worker.acquire_resource(resource));

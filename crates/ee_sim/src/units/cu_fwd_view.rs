@@ -282,10 +282,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     fn unit_checksum(&mut self, _flags: i64) -> i32 {
         0
     }
-    fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let params = super::uck_dispatch::SoundClass(None, sound).live_in(self.world_owner(), unit);
-        parameters[..3].copy_from_slice(&params);
-    }
     fn reference_other(&mut self, _unit: u64, other: u64) {
         add_unit_ref_in(self.world_owner(), other);
     }

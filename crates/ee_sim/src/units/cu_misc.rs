@@ -296,6 +296,57 @@ impl crate::units::cu_records::RecordQuery for CamouflageCommand {
 
 /// `UpdateCamouflage(action)`: the camouflage power's units (without vital buildings, no camouflage: uncloaked,
 /// off an enemy's minimap) start or stop their camouflage clock as they go idle or move.
+#[cfg(not(test))]
+pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, command: CamouflageCommand) {
+    CommandChange::Camouflage { unit, command }.run(h.world_owner());
+}
+
+impl super::step::UnitStep<'_> {
+    fn camouflage_clock(&mut self, timer: u32, delay: u32) {
+        self.change(Change::Field(Field::CamouflageTimer(timer)));
+        self.change(Change::Field(Field::U32C(delay)));
+    }
+    pub(super) fn clear_camouflage(&mut self) {
+        self.change(Change::Field(Field::ClearCloakable));
+        self.change(Change::Field(Field::ClearCloaked));
+        self.camouflage_clock(0, 0);
+    }
+    #[cfg(not(test))]
+    pub(super) fn adjust_camouflage(
+        &mut self,
+        command: CamouflageCommand,
+    ) -> Option<crate::app::minimap::live::UnitDot> {
+        use super::cu_records::RecordQuery;
+        let unit = self.handle;
+        let set = CamouflageSet.resolve(self.world, unit);
+        if set == 0 || Query::SetHasType(set).get(self.world, unit) == 0 {
+            self.camouflage_clock(0, 0);
+        } else if (Query::VitalBuildings.get(self.world, unit) as i32) < 1 {
+            if Query::Cloakable.get(self.world, unit) != 0 && Query::Cloaked.get(self.world, unit) != 0 {
+                if let Some(dot) = self
+                    .world
+                    .units()
+                    .get_by_handle(unit)
+                    .filter(|u| super::uu_reads::cloaked_from_viewer(self.world, u))
+                    .and_then(|u| crate::app::minimap::live::UnitDot::read(self.world, u))
+                {
+                    return Some(dot);
+                }
+            }
+            self.clear_camouflage();
+        } else {
+            let (transition, duration) = command.resolve(self.world, unit);
+            match transition {
+                CamouflageClock::Keep => {}
+                CamouflageClock::EnterIdle => self.camouflage_clock(duration, 0),
+                CamouflageClock::LeaveIdle => self.camouflage_clock(0, duration),
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
 pub(super) fn update_camouflage<H: CuHost + ?Sized>(h: &mut H, unit: u64, action: CamouflageCommand) {
     let set = h.read_record(unit, CamouflageSet);
     if set == 0 || h.read_record(unit, Query::SetHasType(set)) == 0 {

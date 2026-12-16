@@ -268,7 +268,6 @@ impl SpatialSound {
         Self { assets: world.shared.clone(), point, camera, motion, visibility }
     }
 
-    #[cfg(not(test))]
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(sound);
         if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
