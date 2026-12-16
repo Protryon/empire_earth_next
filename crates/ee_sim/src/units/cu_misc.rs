@@ -203,6 +203,37 @@ pub(super) fn finish_media<H: CuHost + ?Sized>(h: &mut H, unit: u64, foundation:
 
 /// `SetDisabled(away, reason)`: the flag and reason (an air base leaves or rejoins the air traffic), the time warp's
 /// tint, or the tint cleared when not cloaked.
+#[cfg(not(test))]
+pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
+    set_actor_disabled(h, unit.into(), away, reason as i32);
+}
+
+impl super::step::UnitStep<'_> {
+    fn set_disabled(mut self, away: bool, reason: i32) -> Option<(u64, i64)> {
+        if (Query::Disabled.get(self.world, self.handle) != 0) == away {
+            return None;
+        }
+        let airport = Query::Class(ClassField::AirTrafficType).get(self.world, self.handle);
+        self.change(Change::Field(Field::Disabled(away)));
+        self.change(Change::Field(Field::DisabledReason(reason as u32)));
+        Some((self.handle, airport))
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn set_actor_disabled<H: CuHost + ?Sized>(
+    h: &mut H,
+    source: super::step::StepUnit,
+    away: bool,
+    reason: i32,
+) {
+    let change = super::step::UnitStep::for_owner(h.world_owner(), source, |step| step.set_disabled(away, reason));
+    if let Some(recipient) = change {
+        finish_disabled(h, recipient, away, reason);
+    }
+}
+
+#[cfg(test)]
 pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason: i64) {
     if (h.read_record(unit, Query::Disabled) != 0) == away {
         return;
@@ -210,6 +241,10 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
     let airport = h.read_record(unit, Query::Class(ClassField::AirTrafficType));
     h.write_record(unit, Change::Field(Field::Disabled(away)));
     h.write_record(unit, Change::Field(Field::DisabledReason(reason as u32)));
+    finish_disabled(h, (unit, airport), away, reason as i32);
+}
+
+fn finish_disabled<H: CuHost + ?Sized>(h: &mut H, (unit, airport): (u64, i64), away: bool, reason: i32) {
     if airport != 0 && h.is_air_base(unit) {
         if h.read_record(unit, Query::Disabled) != 0 {
             h.atc_remove_airport(unit, airport);
@@ -217,11 +252,9 @@ pub fn set_disabled<H: CuHost + ?Sized>(h: &mut H, unit: u64, away: bool, reason
             h.atc_add_airport(unit, airport);
         }
     }
-    let reason = reason as i32;
     if away {
         if reason == 0x1a || reason == 0x1c {
-            h.write_record(unit, Change::Field(Field::Tinted(true)));
-            h.write_record(unit, Change::Field(Field::TimeWarp));
+            h.write_records(unit, [Change::Field(Field::Tinted(true)), Change::Field(Field::TimeWarp)]);
         }
     } else if h.read_record(unit, Query::HasCloakTime) == 0 {
         h.write_record(unit, Change::Field(Field::Tinted(false)));

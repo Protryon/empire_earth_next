@@ -1658,18 +1658,26 @@ fn accepts_action(current: u32, wanted: u32) -> bool {
     !(ACTION_DYING..=ACTION_KILL).contains(&current) || (ACTION_DYING..=ACTION_KILL).contains(&wanted)
 }
 
-struct ActionRecipient {
-    id: u32,
-    linked: bool,
+enum ActionRecipient {
+    Live { id: u32, linked: bool },
+    Saved(u32),
 }
 
 impl ActionRecipient {
     fn change(&self, world: &crate::World) -> Option<super::uck_kinds::ActionChange> {
-        let handle = super::ffi::UnitLookup::Live.resolve_in(world, self.id) as u64;
+        let (id, linked) = match *self {
+            Self::Live { id, linked } => (id, linked),
+            Self::Saved(id) => {
+                use super::unit_queries::{SavedComplex, UnitAddress};
+                // Scenario changes dispatch even if the part has disappeared.
+                return Some(super::uck_kinds::ActionChange::for_unit(world, SavedComplex(id).handle(world)));
+            }
+        };
+        let handle = super::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
         if handle == 0 {
             return None;
         }
-        Some(if self.linked {
+        Some(if linked {
             super::uck_kinds::ActionChange::for_part(world, handle)
         } else {
             super::uck_kinds::ActionChange::for_unit(world, handle)
@@ -1680,6 +1688,7 @@ impl ActionRecipient {
 #[cfg(not(test))]
 pub(super) enum CommandChange {
     Start { unit: u64, action: i32 },
+    Saved { id: u32, action: i32 },
     Order { id: u32, request: super::uh_body::OrderAction },
     Camouflage { unit: u64, command: super::cu_misc::CamouflageCommand },
 }
@@ -1693,6 +1702,7 @@ impl CommandChange {
         use std::ops::ControlFlow;
         let mut source = match self {
             Self::Order { id, .. } => StepUnit::Live(id),
+            Self::Saved { id, .. } => StepUnit::SavedComplex(id),
             Self::Start { unit, .. } | Self::Camouflage { unit, .. } => StepUnit::Handle(unit),
         };
         let mut request = Some(self);
@@ -1707,7 +1717,7 @@ impl CommandChange {
                             return ControlFlow::Break(None);
                         }
                         let linked = matches!(request, OrderAction::Linked(_));
-                        recipient = Some(ActionRecipient { id, linked });
+                        recipient = Some(ActionRecipient::Live { id, linked });
                         let action = request.resolve(|| {
                             let stats =
                                 step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
@@ -1718,6 +1728,11 @@ impl CommandChange {
                         if linked {
                             actor = super::rec::complex_handle_in(step.world, actor);
                         }
+                        install = Some(action);
+                        Some(CamouflageCommand::Requested(action as u32))
+                    }
+                    Some(Self::Saved { id, action }) => {
+                        recipient = Some(ActionRecipient::Saved(id));
                         install = Some(action);
                         Some(CamouflageCommand::Requested(action as u32))
                     }
@@ -1766,6 +1781,11 @@ impl CommandChange {
             }
         }
     }
+}
+
+#[cfg(not(test))]
+pub(crate) fn start_saved_action(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, action: i32) {
+    CommandChange::Saved { id, action }.run(owner);
 }
 
 /// `StartAction(action)`: a dying unit (not a land building) refuses any non-dying action; else the camouflage

@@ -174,6 +174,20 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
 }
 
 #[test]
+fn repeating_a_disable_preserves_the_original_reason() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(true, 28), None);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mIsDisabled);
+    assert_eq!(fields.mDisabledReason, 26);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).set_disabled(false, 0), Some((unit, 0)));
+    assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
+}
+
+#[test]
 fn disabling_an_air_base_and_the_time_warp() {
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)

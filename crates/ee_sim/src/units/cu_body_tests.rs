@@ -7,7 +7,7 @@ fn order_action_follows_the_registration_after_camouflage() {
     let mut world = crate::World::new();
     let actor = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
     let (id, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let recipient = ActionRecipient { id: 7, linked: false };
+    let recipient = ActionRecipient::Live { id: 7, linked: false };
     assert_eq!(recipient.change(&world), None);
     world.unit_ids.register(7, actor as usize);
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
@@ -15,7 +15,9 @@ fn order_action_follows_the_registration_after_camouflage() {
     let key = world.units().id_of_handle(actor);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = key;
     assert_eq!(recipient.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, replacement)));
-    let linked = ActionRecipient { id: 7, linked: true };
+    let saved = ActionRecipient::Saved(7);
+    assert_eq!(saved.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, 0)));
+    let linked = ActionRecipient::Live { id: 7, linked: true };
     assert_eq!(linked.change(&world), Some(super::super::uck_kinds::ActionChange::for_unit(&world, actor)));
 }
 
