@@ -177,10 +177,12 @@ pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32
 pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
     let q = Query::new(r, cap::Kind::RepairPathArea);
     q.tile(x as i64, y as i64);
-    crate::astar::cm_repair::repair_path_area(session, r, x, y);
-    if q.on() {
-        session.inspect(|world| q.state_in(world, r));
-    }
+    // Publish the repaired tile and sample its digest in the same edit.
+    // Drop the query afterwards so CNTQ is committed outside the borrow.
+    session.update(|world| {
+        crate::astar::cm_repair::repair_path_area(world, r, x, y);
+        q.state_in(world, r);
+    });
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.

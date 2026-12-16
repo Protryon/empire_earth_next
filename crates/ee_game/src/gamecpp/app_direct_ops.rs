@@ -601,10 +601,8 @@ mod imp {
     }
 
     pub(crate) fn scenario_manager_new(owner: &crate::sim_world::WorldCell) -> *mut c_void {
-        let id = ee_sim::scenario::store::new_manager(owner);
-        let handle = id.to_raw() as usize as *mut c_void;
-        ee_sim::scenario::entry::reset_manager(owner, id);
-        handle
+        let id = owner.update(std::panic::Location::caller(), ee_sim::scenario::entry::create_manager);
+        id.to_raw() as usize as *mut c_void
     }
 
     #[repr(C)]

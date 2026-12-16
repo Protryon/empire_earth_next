@@ -1036,7 +1036,35 @@ pub(crate) enum AreaEdit<F: PlayerArea> {
     Delete(u64),
 }
 
+/// Changes stay private while a nested operation may still edit or retire
+/// this area. The generation also guards against a recycled handle on delete.
+struct AreaWrite<F: PlayerArea> {
+    handle: u64,
+    original: Option<(AreaId, F)>,
+    fields: F,
+    deleting: bool,
+}
+
+impl<F: PlayerArea> AreaWrite<F> {
+    fn changed(&self) -> bool {
+        self.original.as_ref().is_some_and(|(_, before)| self.deleting || *before != self.fields)
+    }
+
+    fn publish(self, world: &mut crate::World) -> Option<Box<F::Object>> {
+        let (id, before) = self.original?;
+        if self.deleting {
+            if F::lookup(world, self.handle)?.0 == id {
+                return F::remove(world, self.handle);
+            }
+        } else if self.fields != before {
+            F::merge(world, id, &before, self.fields);
+        }
+        None
+    }
+}
+
 impl<F: PlayerArea> AreaEdit<F> {
+    #[cfg(test)]
     pub(crate) fn run_in<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -1053,36 +1081,52 @@ impl<F: PlayerArea> AreaEdit<F> {
         inputs: impl FnOnce(&crate::World) -> T,
         body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
     ) -> R {
+        self.run_phase(
+            owner,
+            |world, handle, _, runtime| std::ops::ControlFlow::Continue((handle, runtime, inputs(world))),
+            |fields, (handle, runtime, companion)| body(handle, fields, runtime, companion),
+        )
+    }
+
+    /// Complete pure area work under one borrow. If a route or herd needs
+    /// game callbacks, release the borrow first and publish the changes last.
+    pub(crate) fn run_phase<T, R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        prepare: impl FnOnce(&mut crate::World, u64, &mut F, AreaRuntime) -> std::ops::ControlFlow<R, T>,
+        resume: impl FnOnce(&mut F, T) -> R,
+    ) -> R {
+        use std::ops::ControlFlow::{Break, Continue};
         let session = super::cm_passes::RegionOwner(owner);
         let deleting = matches!(self, Self::Delete(_));
         let timed = matches!(self, Self::TimedUpdate(_));
-        let (handle, before, runtime, companion) = session.update(|world| {
-            let h = match self {
+        let pending = session.update(|world| {
+            let handle = match self {
                 Self::Create(init) => F::allocate(world, init),
                 Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
             };
-            let before = F::lookup(world, h).map(|(id, fields)| (id, fields.clone()));
+            let original = F::lookup(world, handle).map(|(id, fields)| (id, fields.clone()));
+            let fields = original.as_ref().map(|(_, before)| before.clone()).unwrap_or_default();
+            let mut write = AreaWrite { handle, original, fields, deleting };
             let runtime = AreaRuntime::read(world, timed);
-            (h, before, runtime, inputs(world))
-        });
-        let Some((id, before)) = before else { return body(handle, &mut F::default(), runtime, companion) };
-        let mut fields = before.clone();
-        let result = body(handle, &mut fields, runtime, companion);
-        if !deleting && fields == before {
-            return result;
-        }
-        let removed = session.update(|world| {
-            if deleting {
-                if F::lookup(world, handle)?.0 == id {
-                    return F::remove(world, handle);
-                }
-            } else {
-                F::merge(world, id, &before, fields);
+            match prepare(world, handle, &mut write.fields, runtime) {
+                Break(result) => Break((result, write.publish(world))),
+                Continue(work) => Continue((write, work)),
             }
-            None
         });
-        drop(removed);
-        result
+        match pending {
+            Break((result, removed)) => {
+                drop(removed);
+                result
+            }
+            Continue((mut write, work)) => {
+                let result = resume(&mut write.fields, work);
+                if write.changed() {
+                    drop(session.update(|world| write.publish(world)));
+                }
+                result
+            }
+        }
     }
 }
 

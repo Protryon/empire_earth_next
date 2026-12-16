@@ -45,13 +45,6 @@ impl GoalSplitHost for Mock {
             GoalOp::SoundParameters => {
                 io.f[0] = self.float_answer;
             }
-            GoalOp::FindRendezvous => {
-                assert_eq!(io.list, [31, 11, 31]);
-                io.i[2] += 10;
-            }
-            GoalOp::TransportUnloadTiles => {
-                io.i[2] = (io.i[2] as i32 + 10) as i64;
-            }
             GoalOp::CalamityClassOf => {
                 io.i[1..6].copy_from_slice(&[2, 75, 12, 1, 25]);
             }
@@ -175,38 +168,15 @@ fn contact_range_hands_the_squared_distance() {
 }
 
 #[test]
-fn the_unload_tiles_go_through_the_buffer() {
-    let mut h = Mock::default().answer(GoalOp::IsTransport, 2, 1);
-    let mut io = io_ints(&[1, 2, 3, 4, 5, 6, 7, 8]);
-    split(&mut h, GoalOp::FindUnloadTiles, 2, 0, &mut io);
-    assert_eq!(io.i, [1, 2, 13, 4, 5, 6, 7, 8]);
-
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::FindUnloadTiles, 2, 0, &mut io);
-    assert_eq!(h.ops(), [GoalOp::IsTransport, GoalOp::AirplaneUnloadTiles]);
-    let mut io = EeUnitsGoalIo { list: vec![31, 11, 31], ..Default::default() };
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::Rendezvous, 2, 0, &mut io);
-    assert_eq!(io.i[2], 10);
-    assert_eq!(h.ops(), [GoalOp::FindRendezvous]);
-    // the transport base's rendezvous: the unit's own tile twice
-    let mut h = Mock::default().with_read(2, UnitRead::TileX, 11).with_read(2, UnitRead::TileY, 12);
-    let mut io = io_ints(&[0, 0, 0, 0, 1]);
-    split(&mut h, GoalOp::Rendezvous, 2, 0, &mut io);
-    assert_eq!(&io.i[..4], &[11, 12, 11, 12]);
-    assert!(h.log.is_empty());
-}
-
-#[test]
 fn sounds_play_with_the_units_parameters() {
     let mut h = Mock::default().answer(GoalOp::SoundGet, 0, 33);
-    split(&mut h, GoalOp::UnloadSound, 2, 0, &mut io_ints(&[0]));
+    split(&mut h, GoalOp::PlaySound, 2, 0, &mut io_ints(&[crate::units::unload::sound_id(false)]));
     assert_eq!(h.log[0].3[0], 0x184);
     assert_eq!(h.ops(), [GoalOp::SoundGet, GoalOp::SoundParameters, GoalOp::SoundPlay]);
-    let mut h = Mock::default().answer(GoalOp::SpaceUnloadSound, 0, 498);
-    split(&mut h, GoalOp::UnloadSound, 2, 0, &mut io_ints(&[1]));
-    assert_eq!(h.ops(), [GoalOp::SpaceUnloadSound, GoalOp::SoundGet]);
-    assert_eq!(h.log[1].3[0], 498);
+    let mut h = Mock::default();
+    split(&mut h, GoalOp::PlaySound, 2, 0, &mut io_ints(&[crate::units::unload::sound_id(true)]));
+    assert_eq!(h.ops(), [GoalOp::SoundGet]);
+    assert_eq!(h.log[0].3[0], 498);
 }
 
 #[test]

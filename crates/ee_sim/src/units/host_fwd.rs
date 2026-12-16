@@ -169,21 +169,13 @@ pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, play
     owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id())).unwrap_or(0)
 }
 
-/// Class placement may supply either the class or its known technology.
-/// Resolve the player's node before charging, since payment can reenter.
-enum Purchase {
-    Class(u64),
-    Technology(i32),
-}
+/// Resolve the placed class and the player's corresponding technology node
+/// together after creation callbacks. Charging can reenter.
+struct Purchase(u64);
 impl super::player::PlayerQuery for Purchase {
     type Output = u64;
     fn read(self, world: &crate::World, player: u64) -> u64 {
-        let technology = match self {
-            Self::Class(class) => {
-                super::rec::ClassRef::Handle(class).resolve(world).map_or(0, |c| c.fields.mTechnology as i32)
-            }
-            Self::Technology(id) => id,
-        };
+        let technology = super::rec::ClassRef::Handle(self.0).resolve(world).map_or(0, |c| c.fields.mTechnology);
         world
             .player_by_handle(player)
             .and_then(|p| p.objects.mTechnologies)
@@ -192,32 +184,9 @@ impl super::player::PlayerQuery for Purchase {
     }
 }
 
-impl Purchase {
-    fn pay(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let node = super::player::ee_units_player_refs(owner, p(player)).read(self);
-        super::player_kind::pay(owner, player, node, 0x20, 1.);
-    }
-}
-
 pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
-    Purchase::Class(class).pay(owner, player);
-}
-
-pub(super) fn pay_class_tech(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech_id: i64) {
-    Purchase::Technology(tech_id as i32).pay(owner, player);
-}
-
-/// Resolve the unit's tile and the observer under the same borrow.
-pub(super) struct Visibility(pub u64);
-impl crate::units::player::PlayerQuery for Visibility {
-    type Output = u32;
-    fn read(self, w: &crate::World, player: u64) -> u32 {
-        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
-        w.units()
-            .get_by_handle(self.0)
-            .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
-            .map_or(0, |tile| tile.visibility(pid))
-    }
+    let node = super::player::ee_units_player_refs(owner, p(player)).read(Purchase(class));
+    super::player_kind::pay(owner, player, node, 0x20, 1.);
 }
 
 pub(super) fn unit_request(

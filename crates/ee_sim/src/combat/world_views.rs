@@ -47,27 +47,6 @@ pub(crate) fn read_player_for<R>(
 #[cfg(not(test))]
 const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
-pub(super) fn last_attacker(w: &crate::World, unit: u64) -> u64 {
-    UnitView::from_world_handle(w, unit)
-        .and_then(|u| u.last_attacker_id())
-        .and_then(|id| w.units().handle_of(id))
-        .unwrap_or(0)
-}
-#[cfg(not(test))]
-pub(super) fn release_attacker(owner: &dyn GameWorld, unit: u64) {
-    let previous = owner.inspect(|w| {
-        w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
-    });
-    if let Some(previous) = previous {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
-    }
-    owner.update(|world| {
-        if let Some(u) = world.units_mut().get_by_handle_mut(unit) {
-            u.complex.mLastAttacker = None;
-        }
-    });
-}
-#[cfg(not(test))]
 pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
     capture_x_action_for(owner, XActionCapture { func: XA_APPLY_HIT, unit, target, before: 0 });

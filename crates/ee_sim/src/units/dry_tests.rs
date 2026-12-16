@@ -53,7 +53,7 @@ fn groups_get_tags_and_their_calls_log_them() {
     let selection = h.selection();
     let g = h.active_group_new(player());
     assert_ne!(g, selection);
-    h.group_set_action(g, 3);
+    h.group_order(g, None, false, 3);
     h.group_plan(g);
     h.pending_push(player(), g);
     h.group_add_unit(g, 0xffff_fff0);
@@ -94,7 +94,8 @@ fn goals_are_records_of_their_arguments() {
     let mut h = dry(&[]);
     let spec = EeGoalSpec::Explore { b1c: true };
     let goal = h.goal_new(&spec).expect("an explore goal is made");
-    assert_eq!(h.goal_kind(&goal), 10);
+    assert_eq!(goal_trace(spec).kind, 10);
+    assert_eq!(h.goal_of(goal.as_ptr()).ctor, goal_trace(spec).tag);
     let clone = h.goal_clone(&goal).unwrap();
     assert_ne!(clone, goal);
     h.goal_release(clone);
@@ -238,4 +239,17 @@ fn technology_and_caster_reads_preserve_capture_order_and_short_circuiting() {
             1
         ]
     );
+}
+
+#[test]
+fn group_acknowledgement_draws_only_for_nonempty_groups_in_member_order() {
+    let mut h = dry(&[5, 6]);
+    let selection = h.selection();
+    let empty = h.active_group_new(player());
+    h.acknowledge_group(player(), empty);
+    h.acknowledge_group(player(), selection);
+    h.acknowledge_group(player(), selection);
+    let (log, mismatches) = h.finish();
+    assert_eq!(mismatches, 0);
+    assert_eq!(log, [NEW_GROUP, 1, RANDOM, 0, 1, 0, ACKNOWLEDGE, 7, 0, 0, 5, RANDOM, 0, 1, 1, ACKNOWLEDGE, 7, 0, 1, 6]);
 }

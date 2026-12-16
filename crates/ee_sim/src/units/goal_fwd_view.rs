@@ -7,7 +7,7 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::rust_goal::GoalOp;
 use std::ffi::c_void;
 
-use crate::units::{cu_fwd_view, kinds, rec};
+use crate::units::{cu_fwd_view, rec};
 
 use crate::units::rust_goal::EeUnitsGoalIo;
 
@@ -125,29 +125,6 @@ pub(crate) fn goal_fwd(
                 io.f[1],
                 false,
             )),
-            // `FindUnloadTiles(unit, &tiles[0], &tiles[1], &tiles[2], &tiles[3])` (tiles in `io.i[0..8]`)
-            GoalOp::TransportUnloadTiles | GoalOp::AirplaneUnloadTiles => {
-                let dest = [io.i[0] as i32, io.i[1] as i32];
-                let mut out_unload = [io.i[2] as i32, io.i[3] as i32];
-                let mut out_first = [io.i[4] as i32, io.i[5] as i32];
-                let mut out_tile = [io.i[6] as i32, io.i[7] as i32];
-                crate::units::ucn_noted::ee_units_ucn_unload_tiles(
-                    world_owner,
-                    class_of(a),
-                    a,
-                    dest,
-                    &mut out_unload,
-                    &mut out_first,
-                    &mut out_tile,
-                );
-                io.i[2] = out_unload[0] as i64;
-                io.i[3] = out_unload[1] as i64;
-                io.i[4] = out_first[0] as i64;
-                io.i[5] = out_first[1] as i64;
-                io.i[6] = out_tile[0] as i64;
-                io.i[7] = out_tile[1] as i64;
-                0
-            }
             GoalOp::FindStorage => {
                 crate::units::ucn_noted::ee_units_ucn_find_storage(world_owner, class_of(a), a, io.i[0] != 0) as i64
             }
@@ -157,41 +134,6 @@ pub(crate) fn goal_fwd(
             GoalOp::FindNearbyTarget => {
                 crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(world_owner), a)
                     as i64
-            }
-            GoalOp::IsTransport => i64::from(world_owner.inspect(|w| {
-                crate::world::UnitView::from_world_handle(w, a)
-                    .and_then(|u| u.class_in(w))
-                    .is_some_and(|c| c.unit_class().fields.is_transport())
-            })),
-            GoalOp::TransportCanUnloadAt => {
-                let (x, y) = (io.i[0] as i32 as i32, io.i[1] as i32 as i32);
-                i64::from(crate::units::ucn_noted::ee_units_ucn_can_unload_at(world_owner, class_of(a), a, x, y))
-            }
-            GoalOp::TileFree => i64::from(crate::units::uc_rest::tile_free(
-                &mut crate::units::uc_body::game::Game::for_owner(world_owner),
-                io.i[0] as u32,
-                io.i[1] as u32,
-            )),
-            // `FindUnloadNear(unit, unit->GetCargo(0), &tiles[0], &tiles[1], &tiles[2])` (tiles in `io.i[0..6]`)
-            GoalOp::CanUnloadAtPoint => {
-                let t0 = [io.i[0] as i32, io.i[1] as i32];
-                let t1 = [io.i[2] as i32, io.i[3] as i32];
-                let t2 = [io.i[4] as i32, io.i[5] as i32];
-                let (cargo, class) = rec::with_unit_and_class_in(world_owner, a, |world, u, class| {
-                    (world.units().handle_of_opt(u.complex.mCargo[0]), class.map_or(0, |c| c.as_handle()))
-                })
-                .unwrap_or_default();
-                let ok =
-                    crate::units::ucn_noted::ee_units_ucn_can_unload_near(world_owner, class, a, cargo, t0, t1, t2);
-                i64::from(ok)
-            }
-            GoalOp::UnloadAt => {
-                let (x, y) = (io.i[0] as i32 as i64, io.i[1] as i32 as i64);
-                crate::units::uck_dispatch::game::unload_at(world_owner, class_of(a), a, x, y);
-                0
-            }
-            GoalOp::TransportCanLoad => {
-                i64::from(crate::units::ucn_noted::ee_units_ucn_can_load(world_owner, class_of(a), a, b))
             }
             GoalOp::NextTree => crate::units::uu_gather_tree::game::ee_units_gather_next_tree(world_owner, a, b) as i64,
             GoalOp::SetAttackGoal => {
@@ -270,16 +212,6 @@ pub(crate) fn goal_fwd(
                 crate::units::uai_fwd_view::notice_foreign(world_owner, cu_fwd_view::owner_in(world_owner, a), b);
                 0
             }
-            // `gSpaceUnloadSoundID` (0x4c8fa8, the teleporter's unload sound: never written)
-            GoalOp::SpaceUnloadSound => 498,
-            // container `b`'s transport class's `FindBoardingLocation(a, b, f[0..3], &f[3..6])`
-            GoalOp::BoardingFind => {
-                let at = [io.f[0], io.f[1], io.f[2]];
-                let mut out = [io.f[3], io.f[4], io.f[5]];
-                crate::units::ucn_noted::ee_units_ucn_boarding_location(world_owner, class_of(b), a, b, &at, &mut out);
-                io.f[3..6].copy_from_slice(&out);
-                0
-            }
             GoalOp::SelectNextResource | GoalOp::LookupResourceOfKind => {
                 let (class, category) = rec::with_unit_and_class_in(world_owner, a, |_, _, c| {
                     c.map(|c| (c.as_handle(), c.fields.mCategory))
@@ -324,29 +256,6 @@ pub(crate) fn goal_fwd(
             GoalOp::SurroundingFill => {
                 let tiles = crate::units::uu_host::surrounding_tiles_of(world_owner, class_of(a), a, 1);
                 io.tiles.extend(tiles.into_iter().map(|[x, y]| (x, y)));
-                0
-            }
-            GoalOp::FindRendezvous => {
-                let mut out_transport = [io.i[0] as i32, io.i[1] as i32];
-                let mut out_unit = [io.i[2] as i32, io.i[3] as i32];
-                let (class, cat) = rec::with_unit_and_class_in(world_owner, a, |_, _, c| {
-                    c.map(|c| (c.as_handle(), c.fields.mCategory))
-                })
-                .flatten()
-                .unwrap_or_default();
-                let class = if kinds::class_kinds_of(cat) & kinds::EE_CLASS_KIND_TRANSPORT != 0 { class } else { 0 };
-                crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(
-                    world_owner,
-                    class,
-                    &io.list,
-                    a,
-                    &mut out_transport,
-                    &mut out_unit,
-                );
-                io.i[0] = out_transport[0] as i64;
-                io.i[1] = out_transport[1] as i64;
-                io.i[2] = out_unit[0] as i64;
-                io.i[3] = out_unit[1] as i64;
                 0
             }
             GoalOp::GateSidePart => i64::from(crate::combat::cg_context::side_part_for(world_owner, a)?),

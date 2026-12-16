@@ -8,7 +8,6 @@ use crate::astar::objects;
 use crate::world::{MapView, TileView};
 
 const AREA_FOREST: i32 = 3;
-const AREA_HERD: i32 = 9;
 const RESOURCE_WOOD: i64 = 3;
 
 fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
@@ -99,22 +98,6 @@ pub(crate) fn set_ai_value(world: &mut crate::World, x: i32, y: i32, value: i8) 
     if let Some(tile) = world.map_mut().and_then(|m| m.tile_mut(i64::from(x), i64::from(y))) {
         tile.set_ai_value(value);
     }
-}
-
-/// Typed entry for `EEAIArea::Create(tiles)` in `owner` called from `cm_repair::create`.
-pub(crate) fn area_create_tiles_in(owner: &dyn crate::world::game_hooks::GameWorld, h: u64, tiles: &[EeHullPoint]) {
-    let area_type = owner.inspect(|w| objects::area_ref_in(w.areas(), w.towns(), h).map(|ar| ar.area.area_type));
-    if area_type == Some(AREA_HERD) {
-        #[cfg(not(test))]
-        {
-            let herd_pts: Vec<crate::cp::herd::EeHerdPoint> =
-                tiles.iter().map(|q| crate::cp::herd::EeHerdPoint { mX: q.x as i32, mY: q.y as i32 }).collect();
-            crate::cp::herd_game::herd_create_in(owner, h, &herd_pts);
-            return;
-        }
-    }
-    let points: Vec<TilePoint> = tiles.iter().map(|q| TilePoint { x: q.x as i32, y: q.y as i32 }).collect();
-    owner.update(|w| area_create_in(w, h, &points));
 }
 
 #[cfg(test)]

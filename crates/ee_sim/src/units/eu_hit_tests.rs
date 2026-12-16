@@ -45,11 +45,12 @@ impl Combatant for Mock {
     fn forward(&mut self, previous: u64, hit: Hit) {
         self.events.push(Forward(previous, hit))
     }
-    fn enemy_target(&self, attacker: u64) -> Option<u64> {
-        (attacker == 8).then_some(51)
+    fn enemy_target(&self, attacker: u64) -> Option<Threat> {
+        (attacker == 8).then_some(Threat { defender: 1, attacker: 51 })
     }
-    fn remember_attacker(&mut self, target: u64) -> bool {
-        self.events.push(Attacker(target));
+    fn remember_attacker(&mut self, target: Threat) -> bool {
+        assert_eq!(target.defender, 1);
+        self.events.push(Attacker(target.attacker));
         true
     }
     fn calculate(&mut self, hit_points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut {
@@ -90,23 +91,20 @@ impl Combatant for Mock {
         self.events.push(Kill)
     }
     type Explosion = ();
-    fn kind(&self) -> (u32, Self::Explosion) {
+    fn finish_kill(&mut self, points: i32) -> (u32, Self::Explosion) {
+        self.store_points(points, false);
         (if self.icbm { CP_ICBM } else { 0 }, ())
     }
     fn explode(&mut self, _: Self::Explosion) {
         self.events.push(Explosion)
     }
-    fn current(&self) -> bool {
-        self.local
-    }
     fn selected_panel(&self) -> Option<Self::Panel> {
         self.local.then_some(())
     }
-    fn resource(&self) -> bool {
-        self.loss.category == RESOURCE
-    }
-    fn ping(&mut self) {
-        self.events.push(Ping)
+    fn ping_if_local(&mut self) {
+        if self.local && self.loss.category != RESOURCE {
+            self.events.push(Ping)
+        }
     }
     fn refresh_selection(&mut self, _: Self::Panel) {
         self.events.push(Refresh)
@@ -186,4 +184,47 @@ fn a_dead_resource_just_drops_to_zero() {
     h.loss.category = RESOURCE;
     take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 });
     assert_eq!(h.events, [BadlyHurt, Taken(2, 200), Dealt(2, 200), From(10, 11), Points(0)]);
+}
+
+#[test]
+fn targetability_and_attacker_identity_follow_the_projectile_owner() {
+    use crate::ids::{ClassId, PlayerId, TileNodeHandle};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mine = PlayerId::new(1).unwrap();
+    let theirs = PlayerId::new(2).unwrap();
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 1;
+    player.saved.mEnemies[2] = 1;
+    world.set_player(mine, player);
+    let mut player = Box::new(Player::new());
+    player.rts.mPlayerID = 2;
+    world.set_player(theirs, player);
+    let ordinary = ClassId::new(1);
+    let projectile = ClassId::new(2);
+    world.unit_classes_mut().insert(ordinary, UnitClass::new());
+    let mut shot_class = UnitClass::new();
+    shot_class.fields.mCategory = 9;
+    world.unit_classes_mut().insert(projectile, shot_class);
+    let mut add = |player, class| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.rts.mTileNode = TileNodeHandle::from_u64(1);
+        unit.rts.mPlayer = Some(player);
+        let (id, handle) = world.units_mut().insert(unit, true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, handle)
+    };
+    let (victim, defender) = add(mine, ordinary);
+    let (owner, shooter) = add(theirs, ordinary);
+    let (missile, shot) = add(theirs, projectile);
+    let select = |world: &crate::World| threat(world, world.units().get(victim).unwrap(), shot);
+    assert!(select(&world).is_none());
+    world.units_mut().get_mut(missile).unwrap().complex.mOwner = Some(owner);
+    let target = select(&world).unwrap();
+    assert_eq!((target.defender, target.attacker), (defender, shooter));
+    world.units_mut().remove(owner);
+    world.units_mut().insert(Box::new(Unit::new(true)), true);
+    assert!(select(&world).is_none());
 }

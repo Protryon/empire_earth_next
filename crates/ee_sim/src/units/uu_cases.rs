@@ -163,7 +163,25 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
     })
 }
 
+/// Resolve the unit's tile and the observer under the same borrow.
+pub(super) struct Visibility(pub u64);
+impl crate::units::player::PlayerQuery for Visibility {
+    type Output = u32;
+    fn read(self, w: &crate::World, player: u64) -> u32 {
+        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
+        w.units()
+            .get_by_handle(self.0)
+            .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
+            .map_or(0, |tile| tile.visibility(pid))
+    }
+}
+
 impl Records for View<'_> {
+    fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
+        use crate::units::player::PlayerQuery;
+        Visibility(unit).read(self.0, player)
+    }
+
     fn utility_stream(&self) -> Option<super::notes::NoteStream<128>> {
         self.0.shared.recording.utilities.existing()
     }
@@ -407,40 +425,6 @@ mod game {
             });
             crate::units::uck_kinds::game::action_for_owner(self.0, class, unit);
         }
-        fn tile_add(&mut self, tile: u64, unit: u64) {
-            // Retain outside the map borrow. Reference accounting needs the World.
-            if tile != 0 {
-                if unit != 0 {
-                    crate::units::cu_fwd_view::add_unit_ref_in(self.0, unit);
-                }
-                let added = self.0.update(|w| {
-                    let m = w.map_mut()?;
-                    let idx = m.array_index_of_handle(tile)?;
-                    let t = m.tile_by_array_index_mut(idx as usize)?;
-                    t.add_unit_raw(unit);
-                    Some(())
-                });
-                if added.is_none() && unit != 0 {
-                    crate::units::cu_fwd_view::release_unit_ref_in(self.0, unit);
-                }
-            }
-        }
-        fn tile_remove(&mut self, tile: u64, unit: u64) {
-            let removed = if tile == 0 {
-                false
-            } else {
-                self.0
-                    .update(|w| {
-                        let m = w.map_mut()?;
-                        let idx = m.array_index_of_handle(tile)?;
-                        m.tile_by_array_index_mut(idx as usize).map(|t| t.remove_unit_raw(unit))
-                    })
-                    .unwrap_or(false)
-            };
-            if removed && unit != 0 {
-                crate::units::cu_fwd_view::release_unit_ref_in(self.0, unit);
-            }
-        }
         fn prepare_ambient_removal(&mut self, unit: u64) -> bool {
             self.0.update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal())
         }
@@ -474,17 +458,8 @@ mod game {
                 foundation,
             ) as u64
         }
-        fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
-            self.0
-                .inspect(|w| rec::MapSource::Active(0).select(w).map(|m| m.raised_corners(x as u32, y as u32)))
-                .unwrap_or(0) as i32
-        }
         fn set_hit_points(&mut self, unit: u64, amount: i32) {
             crate::units::eu_body::game::set_hit_points_in(self.0, unit, i64::from(amount));
-        }
-        fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
-            use crate::units::player::PlayerQuery;
-            self.0.inspect(|w| host_fwd::Visibility(unit).read(w, player)) as u32
         }
         fn add_unseen(&mut self, unit: u64) {
             crate::units::dm_body::add_for_unseen_unit(&mut crate::units::dm_body::game::Game::for_owner(self.0), unit);
@@ -514,19 +489,27 @@ mod game {
             part.main.is_some().then_some(part.top)
         }
         fn box_top(&mut self, unit: u64) -> [f32; 3] {
-            let (cxu, anim) = self.0.inspect(|w| {
-                let cxu = rec::unit_in(w, unit).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit));
-                let anim = rec::unit_in(w, cxu).map_or(0, |u| u.complex.mAnimation as usize);
-                (cxu, anim)
+            let (model, anim, frame) = read_records_in(self.0, |view| {
+                let model = host_fwd::UnitModel::linked(view.0, rec::unit_in(view.0, unit));
+                let complex = view.complex_record(unit);
+                (
+                    model,
+                    complex.map_or(0, |u| u.complex.mAnimation as usize),
+                    complex.map_or(0, |u| u.physical_model.frame),
+                )
             });
-            let model = host_fwd::unit_model_state(self.0, unit);
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, anim);
-            let pt = assets.models.frame(source, host_fwd::unit_frame(self.0, cxu)).bounds.top_right_back;
+            let pt = assets.models.frame(source, frame).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
         }
-        fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
-            crate::units::uu_ffi::shape_wall_in(self.0, complex, (corner, raised));
+        fn shape_new_wall(&mut self, piece: u64, [x, y]: [i32; 2], corner: i32) -> u64 {
+            let shape = read_records_in(self.0, |view| {
+                let complex = view.complex(piece);
+                let raised = view.0.map().map_or(0, |m| m.raised_corners(x as u32, y as u32));
+                crate::units::uu_ffi::WallShape::read(view.0, complex, raised)
+            });
+            shape.apply(self.0, corner)
         }
     }
 }

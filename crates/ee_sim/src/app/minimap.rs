@@ -822,7 +822,6 @@ pub mod live {
         Show,
         Hide,
         MoveTo([i32; 2]),
-        Place([i32; 2]),
     }
     pub fn move_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, movement: Movement) {
         let Some(Item { dot: item, display, publication, .. }) = item(owner, unit, None) else { return };
@@ -831,7 +830,6 @@ pub mod live {
             Movement::Show => ([OFF_MAP; 2], current),
             Movement::Hide => (current, [OFF_MAP; 2]),
             Movement::MoveTo(to) => (current, to),
-            Movement::Place(to) => ([OFF_MAP; 2], to),
         };
         edit(&display, publication.read().view(), |map, viewer| map.move_unit(viewer, &item, from, to));
     }

@@ -94,7 +94,7 @@ pub mod game {
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{self, EESMArea};
     use crate::scenario::host::EeScenarioHost;
-    use crate::scenario::lists::{self, LiveLists};
+    use crate::scenario::lists;
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::EeScenarioCapVersion;
     use crate::scenario::sm_capture_game as cap;
@@ -526,45 +526,6 @@ pub mod game {
         f(&mut h);
     }
 
-    /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
-    pub(crate) fn record_copy_in(
-        s: &mut store::ScenarioStore,
-        kind: lists::ScenarioElementKind,
-        (to_id, from_id): (crate::ids::ScenarioElementId, crate::ids::ScenarioElementId),
-    ) {
-        if matches!(kind, lists::ScenarioElementKind::Triggers) {
-            s.copy_trigger(to_id, from_id);
-            return;
-        }
-        let Some((dst, src)) = s.get2_mut(to_id, from_id) else { return };
-        match kind {
-            lists::ScenarioElementKind::Areas => {
-                let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
-                elements::assign_wide(&mut to.mName, &src.mName);
-                elements::assign_wide(&mut to.mText, &src.mText);
-                to.mFields.copy_from(&src.mFields);
-            }
-            lists::ScenarioElementKind::Objects => {
-                let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
-                elements::assign_wide(&mut to.mName, &src.mName);
-                to.mFields = src.mFields;
-                if src.mFields.mIsSelectOnMap {
-                    to.mUnits.assign(src.mUnits.as_slice());
-                }
-            }
-            lists::ScenarioElementKind::Effects | lists::ScenarioElementKind::Pending => {
-                dst.as_effect_mut().unwrap().copy_from(src.as_effect().unwrap());
-            }
-            _ => {
-                let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
-                elements::assign_wide(&mut to.mName, &src.mName);
-                elements::assign_wide(&mut to.mText, &src.mText);
-                elements::assign_wide(&mut to.mChatText, &src.mChatText);
-                to.mFields = src.mFields;
-            }
-        }
-    }
-
     pub fn destroy_manager_for<G: ScenarioGame>(
         owner: &dyn crate::world::game_hooks::GameWorld,
         manager: crate::ids::ScenarioManagerId,
@@ -601,21 +562,6 @@ pub mod game {
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |r, s| {
             cap::ee_scenario_cap_condition::<G>(scene, c, r, s)
         })
-    }
-
-    /// `EESMCondition::Copy`: the name, text and chat text, then every number.
-    pub fn ee_scenario_en_condition_copy(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        c: *mut c_void,
-        from: *mut c_void,
-    ) {
-        crate::scenario::store::with_two_elements(owner, elem_id(c), elem_id(from), |dst, src| {
-            let (to, src) = (dst.as_condition_mut().unwrap(), src.as_condition().unwrap());
-            elements::assign_wide(&mut to.mName, &src.mName);
-            elements::assign_wide(&mut to.mText, &src.mText);
-            elements::assign_wide(&mut to.mChatText, &src.mChatText);
-            to.mFields = src.mFields;
-        });
     }
 
     // ------------------------------------------------------------------------------------------ the object
@@ -710,60 +656,15 @@ pub mod game {
         result == placement::EE_SCENARIO_PLACEMENT_FOUND
     }
 
-    /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
-    pub fn ee_scenario_en_object_copy(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        o: *mut c_void,
-        from: *mut c_void,
-    ) {
-        crate::scenario::store::with_two_elements(owner, elem_id(o), elem_id(from), |dst, src| {
-            let (to, src) = (dst.as_object_mut().unwrap(), src.as_object().unwrap());
-            elements::assign_wide(&mut to.mName, &src.mName);
-            to.mFields = src.mFields;
-            if src.mFields.mIsSelectOnMap {
-                to.mUnits.assign(src.mUnits.as_slice());
-            }
-        });
+    /// Rename the object and the generated conditions of the published manager.
+    pub fn object_set_name_for(world: &mut crate::World, id: crate::ids::ScenarioElementId, name: &[u8]) {
+        let manager = current_manager_in(world);
+        lists::set_object_name(world.scenario_mut(), manager, id, name);
     }
 
-    pub(crate) fn object_set_name_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        id: crate::ids::ScenarioElementId,
-        name: &[u8],
-    ) {
-        owner.update(|world| {
-            let manager = current_manager_in(world);
-            lists::set_object_name(world.scenario_mut(), manager, id, name);
-        });
-    }
-
-    /// `EESMObject::SetName` (the manager renames the conditions that use the object).
-    pub fn ee_scenario_en_object_set_name(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        o: *mut c_void,
-        name: &[u8],
-    ) {
-        object_set_name_for(owner, elem_id(o), name);
-    }
-
-    pub fn object_set_parent_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        id: crate::ids::ScenarioElementId,
-        parent: i32,
-    ) {
-        owner.update(|world| {
-            let manager = current_manager_in(world);
-            lists::set_parent(world.scenario_mut(), manager, id, parent);
-        });
-    }
-
-    /// `EESMObject::SetParent` (the manager breaks a cycle).
-    pub fn ee_scenario_en_object_set_parent(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        o: *mut c_void,
-        parent: i32,
-    ) {
-        object_set_parent_for(owner, elem_id(o), parent);
+    pub fn object_set_parent_for(world: &mut crate::World, id: crate::ids::ScenarioElementId, parent: i32) {
+        let manager = current_manager_in(world);
+        lists::set_parent(world.scenario_mut(), manager, id, parent);
     }
 
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
@@ -991,25 +892,13 @@ pub mod game {
         update_round(&mut host);
     }
 
-    /// Queue a detached effect copy. Editor replay also uses this with no running game.
-    pub fn add_pending_copy(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-        effect: Option<crate::ids::ScenarioElementId>,
-    ) {
-        let add = |world: &mut crate::World| world.scenario_mut().add_pending_copy(mid, effect);
-        owner.update(add)
-    }
-
-    pub fn reset_manager(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-    ) -> std::sync::Arc<crate::app::capture::Recording> {
-        owner.update(|world| {
-            let current = current_manager_in(world);
-            lists::reset(world.scenario_mut(), mid, current);
-            world.shared.recording.clone()
-        })
+    /// Install the built-in entries before the new manager handle escapes.
+    pub fn create_manager(world: &mut crate::World) -> crate::ids::ScenarioManagerId {
+        let current = current_manager_in(world);
+        let store = world.scenario_mut();
+        let id = store.new_manager();
+        lists::reset(store, id, current);
+        id
     }
 
     pub fn prepare_and_apply_pending<G: ScenarioGame>(
@@ -1031,7 +920,21 @@ pub mod game {
         cinematic::unload_media(&mut h, true);
         let mut ctx = EeScenarioHostContext::default();
         let mut sh = host::<G>(&mut ctx, scene);
-        lists::prepare_media(sh.scene, &mut LiveLists::for_owner(sh.scene.owner(), manager), &mut sh);
+        let owner = scene.owner();
+        let mut cursor = lists::MediaCursor::default();
+        let mut loaded = None;
+        // RNG, capture and media callbacks can change the remaining entries.
+        while let Some(candidate) = owner.update(|world| cursor.resume(world.scenario_mut(), manager, loaded.take())) {
+            let Some(media) = candidate.resolve(&mut sh) else { continue };
+            let player = scene.view.and_then(|view| view.player(media.mPlayer as u32 as usize));
+            crate::units::host_fwd::player_class_media(
+                owner,
+                player.map_or(0, |p| p.handle()),
+                media.mUnitClass,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+            );
+            loaded = Some(media);
+        }
     }
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
@@ -1083,20 +986,6 @@ pub mod game {
         with_area(owner, a, |area| {
             area.mFields.set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
             area.mTiles.clear();
-        });
-    }
-
-    /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
-    pub fn ee_scenario_en_area_copy(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        a: *mut c_void,
-        from: *mut c_void,
-    ) {
-        crate::scenario::store::with_two_elements(owner, elem_id(a), elem_id(from), |dst, src| {
-            let (to, src) = (dst.as_area_mut().unwrap(), src.as_area().unwrap());
-            elements::assign_wide(&mut to.mName, &src.mName);
-            elements::assign_wide(&mut to.mText, &src.mText);
-            to.mFields.copy_from(&src.mFields);
         });
     }
 

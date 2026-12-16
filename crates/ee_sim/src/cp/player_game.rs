@@ -1129,11 +1129,13 @@ fn trace_start(cp: &Cp<'_>, owner: &dyn crate::world::game_hooks::GameWorld, ent
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp<'_>, time: u32, scripts: crate::ai::next_game::ScriptInputs<'_>) {
-    crate::ai::next_game::ensure_next_state(scripts.owner, cp.cp_handle());
     let mut tick = ops::Tick::Begin;
     loop {
         tick = scripts.owner.update(|world| {
             let player = world.player_by_handle_mut(cp.me()).expect("registered player");
+            if matches!(tick, ops::Tick::Begin) {
+                crate::ai::next_game::ensure_next_state(player);
+            }
             tick.resume(player, time)
         });
         match tick {

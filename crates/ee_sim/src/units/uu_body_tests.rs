@@ -11,6 +11,7 @@ enum Event {
 #[derive(Default)]
 struct Mock {
     world: Box<crate::World>,
+    site_reads: std::cell::Cell<usize>,
     actions: Vec<(u64, i64)>,
     changed: Vec<(u64, u64)>,
     assigned: Vec<(u64, u64, bool)>,
@@ -227,7 +228,34 @@ impl TileHost for Mock {
         self.applied.push((unit, *matrix, update_tiles));
     }
 }
+impl SiteData for Mock {
+    fn placement(&self, unit: u64) -> Placement {
+        self.placements.get(&unit).copied().unwrap_or_default()
+    }
+    fn player_id(&self, _player: u64) -> u32 {
+        0
+    }
+    fn unit_class(&self, unit: u64) -> ClassSummary {
+        self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
+    }
+    fn class_at(&self, unit_type: i64) -> ClassSummary {
+        self.class_ids
+            .get(&unit_type)
+            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
+            .unwrap_or_default()
+    }
+    fn health(&self, unit: u64) -> Health {
+        self.vitals.get(&unit).copied().unwrap_or_default()
+    }
+}
+
 impl UbHost for Mock {
+    type Site = Self;
+    fn read_site<R>(&self, read: impl FnOnce(&Self) -> R) -> R {
+        self.site_reads.set(self.site_reads.get() + 1);
+        read(self)
+    }
+
     fn utility_input(&self, unit: u64) -> UtilityInput {
         UtilityInput {
             session: crate::units::uu_note::Session::from_world(&self.world),
@@ -287,12 +315,6 @@ impl UbHost for Mock {
     }
     fn attack_goal(&self, _unit: u64) -> u64 {
         self.attack_goal
-    }
-    fn placement(&self, unit: u64) -> Placement {
-        self.placements.get(&unit).copied().unwrap_or_default()
-    }
-    fn player_id(&self, _player: u64) -> u32 {
-        0
     }
 
     fn visibility(&self, _unit: u64, _player: u64) -> u32 {
@@ -354,20 +376,8 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
         self.effects.push((unit, effect))
     }
-    fn unit_class(&self, unit: u64) -> ClassSummary {
-        self.class(*self.unit_classes.get(&unit).unwrap_or(&0))
-    }
     fn class(&self, handle: u64) -> ClassSummary {
         self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
-    }
-    fn class_at(&self, unit_type: i64) -> ClassSummary {
-        self.class_ids
-            .get(&unit_type)
-            .map(|&handle| ClassSummary { handle, kind: unit_type, ..Default::default() })
-            .unwrap_or_default()
-    }
-    fn health(&self, unit: u64) -> Health {
-        self.vitals.get(&unit).copied().unwrap_or_default()
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
         self.hits.push((unit, value));
@@ -505,6 +515,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     h.groups.insert(3, vec![9, UNIT]);
     let new = replace_unit(&mut h, UNIT, 1, CLASS);
     assert_eq!(new, NEW_UNIT);
+    // Source, copy, health transfer, post-child ownership and final wall state.
+    assert_eq!(h.site_reads.get(), 5);
     // lrintf(10 * 0.25) = 2 (round half to even)
     assert_eq!(h.hits, [(NEW_UNIT, 2)]);
     assert_eq!(h.groups[&3], [9, UNIT, NEW_UNIT]);
@@ -521,6 +533,29 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
         .place(UNIT, |p| p.complex = UNIT);
     assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: CLASS }, false), NEW_UNIT);
     assert!(h.children.is_empty());
+}
+
+#[test]
+fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
+    let mut h = Mock::default()
+        .with_class_at(UNIT_TYPE_FARM, CLASS)
+        .spawn(CLASS, UNIT)
+        .with_unit_class(UNIT, CLASS)
+        .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_FARM, ..Default::default() });
+    make_building(
+        &mut h,
+        PLAYER,
+        UNIT_TYPE_FARM,
+        1,
+        2,
+        |_, _, _| panic!("farm construction must skip payment"),
+        |h, _| {
+            h.classes.get_mut(&CLASS).unwrap().kind = UNIT_TYPE_GRANARY;
+            h.log.push(Event::Place(PLAYER));
+        },
+    );
+    assert_eq!(h.replanted, [(UNIT, h.log.len())]);
+    assert_eq!(h.site_reads.get(), 3);
 }
 
 #[test]

@@ -139,8 +139,10 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     fn hold_peer(&mut self, unit: u64, other: u64) {
         self.record(Trace::HoldPeer, unit, other, 0, 0, &mut [0.0; 4]);
     }
-    fn create_death_unit(&mut self, unit: u64) {
-        self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+    fn try_spawn_on_death(&mut self, unit: u64) {
+        if self.read_record(unit, super::DeathObject::Spawn) {
+            self.record(Trace::CreateDeathUnit, unit, 0, 0, 0, &mut [0.0; 4]);
+        }
     }
     fn start_action(&mut self, unit: u64, action: i64) {
         self.record(Trace::StartAction, unit, 0, action, 0, &mut [0.0; 4]);

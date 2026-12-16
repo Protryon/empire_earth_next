@@ -28,54 +28,24 @@ pub struct Reach {
     pub complex: Option<(u64, u8, u64)>,
 }
 
-/// The world `CanGetTo` asks, in the original's order.
-pub trait ReachWorld {
-    /// whether both tiles are on the manager's grid
-    fn on_grid(&mut self, from: (i32, i32), to: (i32, i32)) -> bool;
-    /// `GetContinentAt(unit)`, `GetContinentAt(x, y)`
-    fn continent_of_unit(&mut self) -> u64;
-    fn continent_at(&mut self, x: i32, y: i32) -> u64;
-    /// the terrain mesh's `GetIsSpaceMap()`
-    fn space_map(&mut self) -> bool;
-    /// the aircraft's `mPlanetID` (given one when 0)
-    fn planet(&mut self) -> u16;
-    /// `GetContinent(complex unit, kind)`, `GetContinent(tile, kind)`
-    fn region_of_complex(&mut self, kind: i32) -> u16;
-    fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16;
-    /// `GetFootprintContinent(kind)` of the complex unit
-    fn footprint_region(&mut self, kind: i32) -> u16;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::world_view::RegisteredManager;
+
+/// Only assigning a missing planet or recording a footprint requires
+/// leaving the initial World read. All other routes finish in that read.
+#[derive(Debug, PartialEq, Eq)]
+enum ReachDecision {
+    Done(bool),
+    AssignPlanet(u64),
+    Footprint { unit: u64, kind: i32 },
 }
 
-/// `EEAIContinentManager::CanGetTo(unit, x, y)`'s body (`tile` the unit's).
-pub fn can_get_to(w: &mut dyn ReachWorld, r: Reach, tile: (i32, i32), x: i32, y: i32) -> bool {
-    if !w.on_grid(tile, (x, y)) {
-        return false;
-    }
-    let from = w.continent_of_unit();
-    let to = w.continent_at(x, y);
-    let blocked = !(r.domains & MOVEMENT_AIR == 0 || r.can_space);
-    if from == to && !blocked {
-        return true;
-    }
-    let Some((category, domains, unit_type)) = r.complex else { return false };
-    if category == CATEGORY_PLANET_SPACESHIP {
-        return true;
-    }
-    if domains & MOVEMENT_SEA_OR_SPACE == 0 {
-        if domains & MOVEMENT_AIR == 0 && unit_type != TYPE_AIRPORT {
-            return false;
-        }
-        // a map without space tiles needs no planet check
-        if !w.space_map() || !blocked {
-            return true;
-        }
-        let id = if domains & MOVEMENT_AIR != 0 { w.planet() } else { w.region_of_complex(PATH_NON_SPACE) };
-        id != 0 && id == w.region_at(x, y, PATH_NON_SPACE)
-    } else {
-        let kind = if domains & MOVEMENT_SEA != 0 { 1 } else { 3 };
-        let id = w.footprint_region(kind);
-        id != 0 && id == w.region_at(x, y, kind)
-    }
+fn region_at(world: &crate::World, (x, y): (i32, i32), kind: i32) -> u16 {
+    RegisteredManager::in_world(world).record().map_or(0, |r| r.region_id_in(world, TilePoint { x, y }, kind))
+}
+
+fn region_matches(world: &crate::World, id: u16, to: (i32, i32), kind: i32) -> bool {
+    id != 0 && id == region_at(world, to, kind)
 }
 
 /// `GetFootprintContinent(kind)`'s choice: the first non-zero region of the footprint's tiles.
@@ -83,8 +53,8 @@ pub fn first_region(regions: impl IntoIterator<Item = u16>) -> u16 {
     regions.into_iter().find(|&r| r != 0).unwrap_or(0)
 }
 
-/// Owned inputs to the reach query. The terrain, planet and footprint callbacks
-/// run after the source World and all views into the unit arena have been released.
+/// Keep the part and its complex unit distinct. The grid check uses the
+/// part's location while the planet and footprint belong to its owner.
 struct ReachInput {
     id: u32,
     reach: Reach,
@@ -96,6 +66,46 @@ struct ReachInput {
 }
 
 impl ReachInput {
+    fn decide(&self, world: &crate::World, to: (i32, i32)) -> ReachDecision {
+        use ReachDecision::{AssignPlanet, Done, Footprint};
+        let Some(manager) = RegisteredManager::in_world(world).record() else { return Done(false) };
+        let on = |(x, y): (i32, i32)| (x as u32) < manager.width && (y as u32) < manager.height;
+        if !on(self.tile) || !on(to) {
+            return Done(false);
+        }
+        let at = |(x, y)| manager.continent_at_in(world, TilePoint { x, y });
+        let blocked = self.reach.domains & MOVEMENT_AIR != 0 && !self.reach.can_space;
+        if at(self.tile) == at(to) && !blocked {
+            return Done(true);
+        }
+        let Some((category, domains, unit_type)) = self.reach.complex else { return Done(false) };
+        if category == CATEGORY_PLANET_SPACESHIP {
+            return Done(true);
+        }
+        if domains & MOVEMENT_SEA_OR_SPACE != 0 {
+            let kind = if domains & MOVEMENT_SEA != 0 {
+                super::cm_query::PATH_WATER_BODY
+            } else {
+                super::cm_query::PATH_SPACE_REGION
+            };
+            return Footprint { unit: self.complex, kind };
+        }
+        if domains & MOVEMENT_AIR == 0 && unit_type != TYPE_AIRPORT {
+            return Done(false);
+        }
+        if !self.space_map || !blocked {
+            return Done(true);
+        }
+        let id = if domains & MOVEMENT_AIR == 0 {
+            region_at(world, self.complex_tile, PATH_NON_SPACE)
+        } else if self.planet != 0 {
+            self.planet
+        } else {
+            return AssignPlanet(self.complex);
+        };
+        Done(region_matches(world, id, to, PATH_NON_SPACE))
+    }
+
     fn read(world: &crate::World, unit: u64) -> Option<Self> {
         let u = crate::world::UnitView::from_world_handle(world, unit)?;
         let class = u.class_in(world);
@@ -144,8 +154,6 @@ fn connection_flags(world: &crate::World, unit: u64) -> (i64, i32) {
 mod game {
     use super::*;
     use crate::astar::cm_capture::{Kind, Query};
-    use crate::astar::continent_grid::TilePoint;
-    use crate::astar::world_view::RegisteredManager;
     use crate::world::{game_hooks::GameWorld, UnitView};
 
     /// Record every footprint tile in order, including those after the first match.
@@ -156,75 +164,21 @@ mod game {
         first_region(regions)
     }
 
-    struct World<'a> {
-        owner: &'a dyn GameWorld,
-        complex: u64,
-        complex_tile: (i32, i32),
-        planet: u16,
-        space_map: bool,
-        continents: (u64, u64),
-    }
-
-    impl ReachWorld for World<'_> {
-        fn on_grid(&mut self, from: (i32, i32), to: (i32, i32)) -> bool {
-            let Some(continents) = self.owner.inspect(|world| {
-                let r = RegisteredManager::in_world(world).record()?;
-                let on = |t: (i32, i32)| (t.0 as u32) < r.width && (t.1 as u32) < r.height;
-                if !on(from) || !on(to) {
-                    return None;
-                }
-                let at = |(x, y)| r.continent_at_in(world, TilePoint { x, y });
-                Some((at(from), at(to)))
-            }) else {
-                return false;
-            };
-            self.continents = continents;
-            true
-        }
-        fn continent_of_unit(&mut self) -> u64 {
-            self.continents.0
-        }
-        fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
-            self.continents.1
-        }
-        fn space_map(&mut self) -> bool {
-            self.space_map
-        }
-        fn planet(&mut self) -> u16 {
-            if self.planet == 0 {
-                self.planet =
-                    crate::units::uu_cloak::game::set_land_planet(self.owner, self.complex).expect("live aircraft");
-            }
-            self.planet
-        }
-        fn region_of_complex(&mut self, kind: i32) -> u16 {
-            let (x, y) = self.complex_tile;
-            self.region_at(x, y, kind)
-        }
-        fn region_at(&mut self, x: i32, y: i32, kind: i32) -> u16 {
-            self.owner.inspect(|world| {
-                RegisteredManager::in_world(world)
-                    .record()
-                    .map_or(0, |r| r.region_id_in(world, TilePoint { x, y }, kind))
-            })
-        }
-        fn footprint_region(&mut self, kind: i32) -> u16 {
-            let mut tiles = Vec::new();
-            crate::units::uu_ffi::footprint_tiles_in(self.owner, self.complex, &mut tiles);
-            self.owner.inspect(|world| footprint_region_in(world, &tiles, kind))
-        }
-    }
-
     pub(crate) enum Destination {
         Tile(i32, i32),
         Unit(u64),
     }
 
+    enum RegionSource {
+        Planet(u16),
+        Footprint(Vec<[i32; 2]>),
+    }
+
     /// Resolve both ends of a combat path from the same unit generation.
-    /// A vanished target does not emit a CNTQ record. Release the arena
-    /// before asking for region and footprint information.
+    /// A vanished target does not emit a CNTQ record. Keep the outer record
+    /// open across callbacks so their nested region queries remain suppressed.
     pub(crate) fn can_get_to_unit_safe(owner: &dyn GameWorld, unit: u64, destination: Destination) -> bool {
-        let Some((input, (x, y), q)) = owner.inspect(|world| {
+        let Some((decision, to, q)) = owner.inspect(|world| {
             let tile = match destination {
                 Destination::Tile(x, y) => (x, y),
                 Destination::Unit(target) => {
@@ -232,22 +186,36 @@ mod game {
                     (target.rts.mTileX, target.rts.mTileY)
                 }
             };
-            Some((ReachInput::read(world, unit).expect("a live unit"), tile, Query::in_world(world, Kind::CanGetTo)))
+            let input = ReachInput::read(world, unit).expect("a live unit");
+            let q = Query::in_world(world, Kind::CanGetTo);
+            q.i(i64::from(input.id));
+            q.tile(i64::from(tile.0), i64::from(tile.1));
+            Some((input.decide(world, tile), tile, q))
         }) else {
             return false;
         };
-        q.i(i64::from(input.id));
-        q.i(x as i64);
-        q.i(y as i64);
-        let mut w = World {
-            owner,
-            complex: input.complex,
-            complex_tile: input.complex_tile,
-            planet: input.planet,
-            space_map: input.space_map,
-            continents: (0, 0),
+        let (kind, source) = match decision {
+            ReachDecision::Done(result) => {
+                q.i(result as i64);
+                return result;
+            }
+            ReachDecision::AssignPlanet(unit) => {
+                let planet = crate::units::uu_cloak::game::set_land_planet(owner, unit).expect("live aircraft");
+                (PATH_NON_SPACE, RegionSource::Planet(planet))
+            }
+            ReachDecision::Footprint { unit, kind } => {
+                let mut tiles = Vec::new();
+                crate::units::uu_ffi::footprint_tiles_in(owner, unit, &mut tiles);
+                (kind, RegionSource::Footprint(tiles))
+            }
         };
-        let result = can_get_to(&mut w, input.reach, input.tile, x, y);
+        let result = owner.inspect(|world| {
+            let id = match source {
+                RegionSource::Planet(id) => id,
+                RegionSource::Footprint(tiles) => footprint_region_in(world, &tiles, kind),
+            };
+            region_matches(world, id, to, kind)
+        });
         q.i(result as i64);
         result
     }

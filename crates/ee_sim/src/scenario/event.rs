@@ -301,10 +301,143 @@ pub struct ConversionWalk {
 impl ConversionWalk {
     fn next<H: EvHost + ?Sized>(&mut self, h: &mut H) -> Option<(u64, EventUnit)> {
         if self.start.is_none() && self.restore.is_none() {
-            return self.units.next().map(|unit| (unit, h.unit_state(unit)));
+            return self.units.next().map(|unit| (unit, h.read_records(|records| records.unit_state(unit))));
         }
         h.edit_records(|records| records.advance_conversion(self))
     }
+}
+
+/// A read-only borrow of the roster, including its class and upgrade links.
+/// The cursor keeps handles and indices across calls, never borrowed records.
+pub trait EventRoster {
+    fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>);
+    fn unit_number(&self, unit: u64) -> u32;
+    fn unit_state(&self, unit: u64) -> EventUnit;
+    fn first_unit(&self, player: u64) -> u64;
+    fn unit_handles(&self, player: u64) -> Vec<u64>;
+    fn pending(&self, player: u64, index: usize) -> Option<u64>;
+    fn media_loaded(&self, upgrade: StatsHandle) -> bool;
+    fn group_starts_with(&self, target: GroupClass, index: usize) -> bool;
+}
+
+#[derive(Clone, Copy)]
+pub struct GroupClass {
+    pub player: u64,
+    pub class: u64,
+}
+
+impl EventRoster for crate::World {
+    fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
+        self.tech().events.event_step(event, Some(index), None)
+    }
+    fn unit_number(&self, unit: u64) -> u32 {
+        self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
+    }
+    fn unit_state(&self, unit: u64) -> EventUnit {
+        EventUnit::read(self, unit)
+    }
+    fn first_unit(&self, player: u64) -> u64 {
+        self.player_by_handle(player)
+            .and_then(|p| crate::world::PlayerView::from_player(p).first_unit_in(self))
+            .map_or(0, |u| u.handle())
+    }
+    fn unit_handles(&self, player: u64) -> Vec<u64> {
+        let Some(p) = self.player_by_handle(player) else { return Vec::new() };
+        crate::world::PlayerView::from_player(p).units_in(self).map(|u| u.handle()).collect()
+    }
+    fn pending(&self, player: u64, index: usize) -> Option<u64> {
+        let p = crate::world::PlayerView::from_player(self.player_by_handle(player)?);
+        (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
+    }
+    fn media_loaded(&self, upgrade: StatsHandle) -> bool {
+        self.upgrade(upgrade.raw_u64()).is_some_and(|u| u.fields.mMediaCount as u32 > 0)
+    }
+    fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
+        self.player_by_handle(target.player)
+            .and_then(|p| p.objects.mGroups.get(index))
+            .and_then(|handle| self.groups().get_raw(handle.raw() as u64))
+            .and_then(|group| group.units.first())
+            .is_some_and(|&first| {
+                first != 0
+                    && crate::world::UnitView::from_world_handle(self, first)
+                        .and_then(|u| u.class_in(self))
+                        .is_some_and(|class| class.handle() == target.class)
+            })
+    }
+}
+
+struct TargetUnit {
+    handle: u64,
+    state: EventUnit,
+}
+
+/// Models and rescaling follow live links after each mutation. Pending units
+/// use live positions. Sight and area effects fix only the order up front.
+enum RosterWalk {
+    Linked { player: u64, previous: Option<u64> },
+    Pending { player: u64, index: usize },
+    Snapshot { player: u64, handles: Option<std::vec::IntoIter<u64>> },
+}
+
+impl RosterWalk {
+    fn next(&mut self, records: &impl EventRoster) -> Option<TargetUnit> {
+        let handle = match self {
+            Self::Linked { player, previous } => {
+                let unit = match *previous {
+                    None => records.first_unit(*player),
+                    Some(handle) => records.unit_state(handle).next,
+                };
+                if unit == 0 {
+                    return None;
+                }
+                *previous = Some(unit);
+                unit
+            }
+            Self::Pending { player, index } => {
+                let unit = records.pending(*player, *index)?;
+                *index += 1;
+                unit
+            }
+            Self::Snapshot { player, handles } => {
+                handles.get_or_insert_with(|| records.unit_handles(*player).into_iter()).next()?
+            }
+        };
+        Some(TargetUnit { handle, state: records.unit_state(handle) })
+    }
+
+    /// Skip entries without observable work in this borrow. A captured
+    /// walk must stop even on a miss to preserve every EVUN record.
+    fn next_work<T>(
+        &mut self,
+        records: &impl EventRoster,
+        mut select: impl FnMut(&TargetUnit) -> Option<T>,
+    ) -> Option<(TargetUnit, T)> {
+        while let Some(unit) = self.next(records) {
+            if let Some(work) = select(&unit) {
+                return Some((unit, work));
+            }
+        }
+        None
+    }
+
+    /// A graphic callback can change the current unit's next link, the
+    /// class of another unit, or the upgrade's media count.
+    fn next_model(&mut self, records: &impl EventRoster, class: u64, upgrade: StatsHandle) -> Option<u64> {
+        self.next_work(records, |unit| {
+            let complex = unit.state.complex;
+            (complex != 0 && records.unit_state(complex).class == class && records.media_loaded(upgrade))
+                .then_some(complex)
+        })
+        .map(|(_, complex)| complex)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Rescale {
+    flight: bool,
+    unit_type: i32,
+    old: u32,
+    new: i32,
 }
 
 /// Effects read live records, post UI updates and mutate game objects through this host.
@@ -312,13 +445,8 @@ pub trait EventEffects {
     fn loading(&mut self) -> bool;
     fn player(&mut self, index: i32) -> u64;
     fn current_player(&mut self) -> u64;
-    fn unit_state(&mut self, unit: u64) -> EventUnit;
-    fn first_unit(&mut self, player: u64) -> u64;
-    fn unit_handles(&mut self, player: u64) -> Vec<u64>;
-    fn pending(&mut self, player: u64, index: usize) -> Option<u64>;
     fn tree_node(&mut self, player: u64, technology: i32) -> Option<TechNodeId>;
     fn button_class(&mut self, player: u64, node: TechNodeId) -> Option<ClassMedia>;
-    fn conversion_source(&mut self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn research(&mut self, player: u64, technology: i32) -> i32;
     fn tree_media(&mut self, player: u64, media: i32);
     fn media_target(&mut self, player: u64, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia>;
@@ -329,7 +457,6 @@ pub trait EventEffects {
     fn set_button(&mut self, node: TechNodeId, button: u32);
     fn button(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize);
-    fn group_starts_with(&mut self, player: u64, index: usize, class: u64) -> bool;
     fn refresh_group(&mut self, group: usize);
     fn background(&mut self);
     fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
@@ -373,7 +500,8 @@ pub struct EventStep {
 
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
-    type Records: EventEdits;
+    type Records: EventEdits + EventRoster;
+    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R;
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
@@ -388,20 +516,12 @@ pub trait EvHost: EventEffects {
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
     /// `ee_units_uu_player_units_of_type(unit_type, index)` into an empty list.
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64>;
-    fn event_step(&mut self, event: i32, index: usize, actor: &mut EventActor) -> (usize, Option<EventStep>);
-    /// Mutates `upgrade`'s `EeUnitsUnitClassUpgradeFields`.
-    fn with_upgrade_fields<R: Default>(
-        &mut self,
-        upgrade: Option<StatsHandle>,
-        f: impl FnOnce(&mut EeUnitsUnitClassUpgradeFields) -> R,
-    ) -> R {
-        self.edit_records(|records| records.fields(upgrade).map(f).unwrap_or_default())
-    }
 }
 
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
+    fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
     fn player_number(&self, player: u64) -> u32;
     fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<u64>;
     fn class_data(&mut self, player: u64, class: u64) -> (EeUnitsUnitClassFields, Option<StatsHandle>);
@@ -428,6 +548,10 @@ impl ClassTarget {
 }
 
 impl EventEdits for crate::World {
+    fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)> {
+        use crate::units::player::PlayerQuery;
+        source.read(self, player)
+    }
     fn player_number(&self, player: u64) -> u32 {
         self.player_by_handle(player).map_or(0, |p| p.raw_id())
     }
@@ -571,38 +695,39 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
-                step = self.h.event_step(event, i, &mut actor).1;
+                step = self.h.read_records(|records| actor.read_slot(records, event, i)).1;
             }
             if let Some(slot) = step {
-                result = self.run_effect(slot, actor.player_index, id, actor.player, actor.unit);
+                result = self.run_effect(slot, id, &actor);
             }
         }
         result
     }
 
     /// `EEEvent::RunEffect`: the EVRN record around the run.
-    fn run_effect(&mut self, step: EventStep, index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn run_effect(&mut self, step: EventStep, id: i32, actor: &EventActor) -> i32 {
         if !self.h.capturing() {
-            return self.run_uncaptured(step, index, id, player, unit);
+            return self.run_uncaptured(step, id, actor);
         }
         let mut r = self.h.record(tag(b"EVRN"));
         let EventStep { key, effect: e, enabled } = step;
         r.u32(key);
         r.i32(e.map_or(-1, |e| e.mKind));
         r.i32(e.map_or(-1, |e| e.mAttribute));
-        r.i32(index);
-        r.i32(id as i32);
-        r.i32(if unit != 0 { self.h.unit_state(unit).id as i32 } else { -1 });
+        r.i32(actor.player_index);
+        r.i32(id);
+        r.i32(actor.unit_number);
         let loading = self.h.loading();
         r.u32((if loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
-        let result = self.run_uncaptured(step, index, id, player, unit);
+        let result = self.run_uncaptured(step, id, actor);
         r.i32(result as i32);
         self.h.commit(&r);
         result
     }
 
     /// `EEEvent::RunEffectUncaptured`: the handler of the effect's kind.
-    fn run_uncaptured(&mut self, step: EventStep, player_index: i32, id: i32, player: u64, unit: u64) -> i32 {
+    fn run_uncaptured(&mut self, step: EventStep, id: i32, actor: &EventActor) -> i32 {
+        let EventActor { player_index, player, unit, .. } = *actor;
         let EventStep { key: k, effect, enabled } = step;
         let known = effect.is_some();
         let e = effect.unwrap_or_default();
@@ -673,10 +798,12 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 self.h.class_media(slot, MediaSlot::Button, button);
             }
             if !self.h.loading() && p == self.h.current_player() {
-                for i in 0..20 {
-                    if self.h.group_starts_with(p, i, class) {
-                        self.h.refresh_group(i + 1);
-                    }
+                let target = GroupClass { player: p, class };
+                let mut groups = 0..20;
+                while let Some(index) =
+                    self.h.read_records(|records| groups.find(|&i| records.group_starts_with(target, i)))
+                {
+                    self.h.refresh_group(index + 1);
                 }
             }
         }
@@ -694,16 +821,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if let Some(slot) = target.active {
             self.h.class_media(slot, MediaSlot::Model, model);
         }
-        let mut u = self.h.first_unit(p);
-        while u != 0 {
-            let complex = self.h.unit_state(u).complex;
-            if complex != 0
-                && self.h.unit_state(complex).class == class
-                && self.h.with_upgrade_fields(Some(upgrade), |f| f.mMediaCount) as u32 > 0
-            {
-                self.h.swap_graphic(complex, old, model);
-            }
-            u = self.h.unit_state(u).next;
+        let mut walk = RosterWalk::Linked { player: p, previous: None };
+        while let Some(complex) = self.h.read_records(|records| walk.next_model(records, class, upgrade)) {
+            self.h.swap_graphic(complex, old, model);
         }
         0
     }
@@ -735,20 +855,25 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let p = self.h.player(index);
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
-        let source = if unit != 0 && p != 0 {
-            self.h.conversion_source(p, ConversionSource { technology: id, unit, set: e.mUnitSet as u32 })
-        } else {
-            None
-        };
-        let (from, in_set) = source.unwrap_or((e.mUnitClass as u32, false));
-        let conversion = effects::conversion(unit != 0, in_set, true, id as i32);
-        let units = if conversion.single {
-            vec![unit]
-        } else {
-            let (from_class, technology) =
-                self.h.edit_records(|records| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
+        // Source resolution and level copying form one edit. The queued
+        // replacement may re-enter the event engine, so dispatch it afterwards.
+        let (from, in_set, conversion, queued) = self.h.edit_records(|records| {
+            let source = if unit != 0 && p != 0 {
+                records.conversion_source(p, ConversionSource { technology: id, unit, set: e.mUnitSet as u32 })
+            } else {
+                None
+            };
+            let (from, in_set) = source.unwrap_or((e.mUnitClass as u32, false));
+            let conversion = effects::conversion(unit != 0, in_set, true, id);
+            let queued =
+                (!conversion.single).then(|| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
+            (from, in_set, conversion, queued)
+        });
+        let units = if let Some((from_class, technology)) = queued {
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
+        } else {
+            vec![unit]
         };
         if !units.is_empty() {
             let mut walk = ConversionWalk {
@@ -788,70 +913,50 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         result
     }
 
-    /// `EERescaleUnit`.
-    #[allow(clippy::too_many_arguments)]
-    fn rescale_unit(
-        &mut self,
-        u: u64,
-        flight: bool,
-        walk: EeTechUnitWalk,
-        class_type: u32,
-        old: u32,
-        new: i32,
-        capture: bool,
-    ) {
-        let mut state = self.h.unit_state(u);
-        let EventUnit { id, view, .. } = state;
-        let step = effects::unit_step(walk, &view, class_type as i32, old as u32, new as i32);
-        if !step.rescaled {
-            self.step(state, false, 0);
-            return;
+    /// Follow current links, then pending slots. The EVHP callback precedes
+    /// EVUN, which samples fresh state before the actual unit mutation.
+    fn rescale_units(&mut self, player: u64, change: Rescale, capture: bool, effect: i32) {
+        let Rescale { flight, unit_type, old, new } = change;
+        for pending in [false, true] {
+            let mut roster = if pending {
+                RosterWalk::Pending { player, index: 0 }
+            } else {
+                RosterWalk::Linked { player, previous: None }
+            };
+            let walk = if flight {
+                EeTechUnitWalk::FlightTime
+            } else if pending {
+                EeTechUnitWalk::PendingHitPoints
+            } else {
+                EeTechUnitWalk::HitPoints
+            };
+            loop {
+                let record_steps = self.h.capturing();
+                let next = self.h.read_records(|records| {
+                    roster.next_work(records, |unit| {
+                        let step = effects::unit_step(walk, &unit.state.view, unit_type, old, new);
+                        (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
+                    })
+                });
+                let Some((TargetUnit { handle, mut state }, step)) = next else { break };
+                if !step.rescaled {
+                    self.step(state, false, 0);
+                    continue;
+                }
+                if capture {
+                    let value = if flight { state.view.flight_time } else { state.view.hit_points };
+                    self.h.rescale(i32::from(flight), state.id, value, old, new, step.amount);
+                    state = self.h.read_records(|records| records.unit_state(handle));
+                }
+                self.step(state, step.applies, step.value);
+                if step.applies && flight {
+                    self.h.set_flight(handle, step.value);
+                } else if step.applies {
+                    self.h.set_hit_points(handle, step.value);
+                }
+            }
+            self.h.unit_walk(WalkRecord::Rescale { effect, flight, pending, unit_type, old, new });
         }
-        if capture {
-            let value = if flight { view.flight_time } else { view.hit_points };
-            self.h.rescale(if flight { 1 } else { 0 }, id, value, old, new, step.amount);
-            // EVHP runs first. Preserve the fresh EVUN read after this callback.
-            state = self.h.unit_state(u);
-        }
-        self.step(state, step.applies, step.value as i32);
-        if step.applies && flight {
-            self.h.set_flight(u, step.value);
-        } else if step.applies {
-            self.h.set_hit_points(u, step.value);
-        }
-    }
-
-    /// `EERescaleUnits`: the player's units, then its pending units.
-    #[allow(clippy::too_many_arguments)]
-    fn rescale_units(&mut self, p: u64, flight: bool, class_type: u32, old: u32, new: i32, capture: bool, k: i32) {
-        let mut u = self.h.first_unit(p);
-        while u != 0 {
-            let walk = if flight { EeTechUnitWalk::FlightTime } else { EeTechUnitWalk::HitPoints };
-            self.rescale_unit(u, flight, walk, class_type, old, new, capture);
-            u = self.h.unit_state(u).next;
-        }
-        self.h.unit_walk(WalkRecord::Rescale {
-            effect: k,
-            flight,
-            pending: false,
-            unit_type: class_type as i32,
-            old,
-            new,
-        });
-        let mut j = 0;
-        while let Some(u) = self.h.pending(p, j) {
-            let walk = if flight { EeTechUnitWalk::FlightTime } else { EeTechUnitWalk::PendingHitPoints };
-            self.rescale_unit(u, flight, walk, class_type, old, new, capture);
-            j += 1;
-        }
-        self.h.unit_walk(WalkRecord::Rescale {
-            effect: k,
-            flight,
-            pending: true,
-            unit_type: class_type as i32,
-            old,
-            new,
-        });
     }
 
     /// `EETechCapturePlayer`.
@@ -953,30 +1058,24 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if let Some((upgrade, unit_type, work)) = follow {
                     match work {
                         UnitWork::Sight(base) => {
-                            self.sight_walk(p, k, unit_type, false);
-                            self.h.with_upgrade_fields(upgrade, |u| {
-                                u.mLineOfSight = effects::apply_f32(base, u.mLineOfSight, &values)
+                            self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(false));
+                            self.h.edit_records(|records| {
+                                if let Some(u) = records.fields(upgrade) {
+                                    u.mLineOfSight = effects::apply_f32(base, u.mLineOfSight, &values);
+                                }
                             });
-                            self.sight_walk(p, k, unit_type, true);
+                            self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(true));
                         }
                         UnitWork::Rescale { flight, old, new } => {
                             if !self.h.loading() {
-                                self.rescale_units(p, flight, unit_type, old, new, capture, k);
+                                let change = Rescale { flight, unit_type: unit_type as i32, old, new };
+                                self.rescale_units(p, change, capture, k);
                             }
                         }
                         UnitWork::Area => {
                             if !self.h.loading() {
-                                let target = self.player_or(player, index);
-                                for u in self.h.unit_handles(target) {
-                                    let state = self.h.unit_state(u);
-                                    let applies = effects::area_effect_applies(&state.view, unit_type as i32);
-                                    let complex = state.complex;
-                                    self.step(state, applies, 0);
-                                    if applies {
-                                        self.h.make_area_effects(complex);
-                                    }
-                                }
-                                self.h.unit_walk(WalkRecord::Area { effect: k, unit_type: unit_type as i32 });
+                                let target = ClassTarget { player: self.player_or(player, index), unit_type };
+                                self.refresh_units(target, k, Refresh::Area);
                             }
                         }
                     }
@@ -1001,17 +1100,41 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         result
     }
 
-    fn sight_walk(&mut self, p: u64, k: i32, unit_type: u32, enabled: bool) {
-        for u in self.h.unit_handles(p) {
-            let state = self.h.unit_state(u);
-            let applies = effects::sight_applies(&state.view, unit_type as i32);
+    fn refresh_units(&mut self, target: ClassTarget, effect: i32, refresh: Refresh) {
+        let unit_type = target.unit_type as i32;
+        let mut walk = RosterWalk::Snapshot { player: target.player, handles: None };
+        loop {
+            let record_steps = self.h.capturing();
+            let next = self.h.read_records(|records| {
+                walk.next_work(records, |unit| {
+                    let applies = match refresh {
+                        Refresh::Sight(_) => effects::sight_applies(&unit.state.view, unit_type),
+                        Refresh::Area => effects::area_effect_applies(&unit.state.view, unit_type),
+                    };
+                    (applies || record_steps).then_some(applies)
+                })
+            });
+            let Some((TargetUnit { handle, state }, applies)) = next else { break };
+            let complex = state.complex;
             self.step(state, applies, 0);
             if applies {
-                self.h.sight(u, enabled);
+                match refresh {
+                    Refresh::Sight(enabled) => self.h.sight(handle, enabled),
+                    Refresh::Area => self.h.make_area_effects(complex),
+                }
             }
         }
-        self.h.unit_walk(WalkRecord::Sight { effect: k, unit_type: unit_type as i32, enabled });
+        self.h.unit_walk(match refresh {
+            Refresh::Sight(enabled) => WalkRecord::Sight { effect, unit_type, enabled },
+            Refresh::Area => WalkRecord::Area { effect, unit_type },
+        });
     }
+}
+
+#[derive(Clone, Copy)]
+enum Refresh {
+    Sight(bool),
+    Area,
 }
 
 /// Work that can re-enter the simulation. Release all record borrows first.
@@ -1218,8 +1341,8 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 
 /// `EEEvent::Trigger` over a host.
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
-    let mut actor = EventActor { player_index: index, player, unit };
-    let first = h.event_step(event, 0, &mut actor);
+    let mut actor = EventActor { player_index: index, player, unit, unit_number: -1 };
+    let first = h.read_records(|records| actor.read_slot(records, event, 0));
     Ev { h }.trigger(event, id, actor, first)
 }
 
@@ -1369,13 +1492,28 @@ impl EvTable {
 
 /// A tree without a player uses its saved index. A bound player uses its
 /// own gameplay ID, even while staged outside the active roster.
-pub struct EventActor {
-    pub player_index: i32,
-    pub player: u64,
-    pub unit: u64,
+struct EventActor {
+    player_index: i32,
+    player: u64,
+    unit: u64,
+    unit_number: i32,
 }
 
 impl EventActor {
+    /// Refresh capture identities with the slot after every callback. The
+    /// original handles stay fixed, including an actor removed by an effect.
+    fn read_slot(
+        &mut self,
+        records: &(impl EventRoster + EventEdits),
+        event: i32,
+        index: usize,
+    ) -> (usize, Option<EventStep>) {
+        if self.player != 0 {
+            self.player_index = records.player_number(self.player) as i32;
+        }
+        self.unit_number = if self.unit == 0 { -1 } else { records.unit_number(self.unit) as i32 };
+        records.event_slot(event, index)
+    }
     fn from_tree(world: &crate::World, tree: crate::ids::TechTreeId, unit: Option<crate::ids::UnitId>) -> Self {
         let tree = world.tech().tree_fields(tree);
         let player = tree.mPlayer.raw() as u64;
@@ -1384,7 +1522,8 @@ impl EventActor {
         } else {
             world.player_by_handle(player).map_or(0, |p| p.raw_id() as i32)
         };
-        Self { player_index, player, unit: world.units().handle_of_opt(unit) }
+        let unit = world.units().handle_of_opt(unit);
+        Self { player_index, player, unit, unit_number: if unit == 0 { -1 } else { world.unit_number(unit) as i32 } }
     }
 }
 
@@ -1431,15 +1570,10 @@ impl EvHost for EeScenarioEvGame<'_> {
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index)
     }
-    fn event_step(&mut self, event: i32, index: usize, actor: &mut EventActor) -> (usize, Option<EventStep>) {
-        self.scene.owner().inspect(|world| {
-            if actor.player != 0 {
-                actor.player_index = world.player_number(actor.player) as i32;
-            }
-            world.tech().events.event_step(event, Some(index), None)
-        })
-    }
     type Records = crate::World;
+    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R {
+        self.scene.owner().inspect(read)
+    }
     fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
         self.scene.owner().update(edit)
     }
@@ -1458,7 +1592,7 @@ pub(crate) fn ee_scenario_ev_trigger(
     let (actor, first, owner, recording, publication) = arena.inspect(|world| {
         (
             EventActor::from_tree(world, tree, unit),
-            world.tech().events.event_step(event, Some(0), None),
+            world.event_slot(event, 0),
             world.shared.clone(),
             world.shared.recording.clone(),
             crate::world::view::WorldPublication::from_world(world),

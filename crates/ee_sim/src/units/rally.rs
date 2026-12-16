@@ -25,8 +25,7 @@ const CATEGORY_LAND_CITIZEN: i64 = 6;
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 /// `kUnitFamilyFish`
 const FAMILY_FISH: i64 = 0x12;
-/// `kGoalAttackUnit`, `kGoalLoadGarrison` (ee/EEUnitGoal.h)
-const GOAL_ATTACK_UNIT: u8 = 2;
+/// `kGoalLoadGarrison` (ee/EEUnitGoal.h)
 const GOAL_LOAD_GARRISON: i32 = 12;
 /// `kActionTakeoff`, `kActionPrepareToMove`, `kActionIdle` (ee/EEUnitAction.h)
 const ACTION_TAKEOFF: i32 = 1000;
@@ -45,15 +44,6 @@ const COMMAND_TARGET: i32 = 0xba;
 fn location_goal(host: &mut impl Host, x: f32, y: f32) -> Option<GoalHandle> {
     let spec = EeGoalSpec::Move { point: [x, y], b1c: true };
     host.goal_new(&spec)
-}
-
-/// `target->mPlayer != player && target->mPlayer->mEnemies[player->mPlayerID] != 0`: the target's owner is at war
-/// with the player (the tables by player object; a player with no table is at war with no one).
-fn at_war(host: &mut impl Host, target: &EeUnitRecord, player: u64) -> bool {
-    if target.player == player {
-        return false;
-    }
-    host.hostile_to(target.player, player)
 }
 
 /// The attack goal's copy for one airport (`EEAttackUnitCast(theGoal->Clone())`) and the goal a queue takes: the
@@ -104,10 +94,10 @@ pub fn set_airport_command(
     let mut attack = false;
     let mut found = true;
     if target_id != -1 {
-        match world_unit(host, target_id as u32) {
+        match host.command_unit(target_id as u32, Some(player.0 as u64)).target(target_id as u32) {
             None => found = false,
-            Some(target) => {
-                if at_war(host, &target, player.0 as u64)
+            Some((target, hostile)) => {
+                if hostile
                     && host.unit_seen_by(target.id, player)
                     && (host.unit_attackable(target.id, damage_index) || command == 0xf)
                 {
@@ -131,7 +121,7 @@ pub fn set_airport_command(
                 continue;
             }
             let Some(g) = goal.as_ref() else { continue };
-            let mut copy = if host.goal_kind(g) == GOAL_ATTACK_UNIT { host.goal_clone(g) } else { None };
+            let mut copy = if attack { host.goal_clone(g) } else { None };
             match command {
                 10 | 12 | 9 | 13 | 8 | 14 => {
                     let q = match command {
@@ -202,6 +192,7 @@ fn rally_goal(
     x: f32,
     y: f32,
     target: &EeUnitRecord,
+    hostile: bool,
 ) -> Option<Rally> {
     let mut rally = Rally { goal: None, has_goal: false, command: 0, target: EE_UNIT_ID_NONE, clear: false };
     // a resource left that is not a living citizen: fish, a resource off the tiles, or one of the owner's built
@@ -230,7 +221,7 @@ fn rally_goal(
         Some(rally)
     };
     if target.player != building.player {
-        if !at_war(host, target, building.player) {
+        if !hostile {
             return location(host, rally);
         }
         let seen = host.unit_seen_by(target.id, owner);
@@ -311,10 +302,10 @@ pub fn set_rally_goal(
     let Some(building) = host.unit(complex) else { return };
     let owner = HostRef(building.player as usize as *mut std::ffi::c_void);
     let rally = if target_id != -1 {
-        match world_unit(host, target_id as u32) {
+        match host.command_unit(target_id as u32, Some(building.player)).target(target_id as u32) {
             // no unit: nothing to issue
             None => return,
-            Some(target) => rally_goal(host, &building, owner, x, y, &target),
+            Some((target, hostile)) => rally_goal(host, &building, owner, x, y, &target, hostile),
         }
     } else {
         let goal = location_goal(host, x, y);
@@ -332,10 +323,11 @@ pub fn set_rally_goal(
         let mut ids = Vec::new();
         host.group_ids(selection, &mut ids);
         for &unit in &ids {
-            if unit_type(host, unit) != building_type && !host.unit_shares_rally_point(unit, building_type) {
+            let selected = host.command_unit(unit, None);
+            if selected.unit_type != building_type && !host.unit_shares_rally_point(unit, building_type) {
                 continue;
             }
-            let category = host.unit(unit).map_or(-1, |u| u.category);
+            let category = selected.record.map_or(-1, |u| u.category);
             if building_type == UNIT_TYPE_AIRPORT {
                 if !queued {
                     host.unit_clear_all_goal_queues(unit);
