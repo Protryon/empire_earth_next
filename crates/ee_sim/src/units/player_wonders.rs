@@ -290,6 +290,34 @@ mod tests {
     use crate::world::{Player, Unit};
 
     #[test]
+    fn healing_wonder_updates_the_owners_set_timer_and_powers_together() {
+        use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
+        use crate::world::game_hooks::WorldStore;
+
+        let mut world = crate::World::new();
+        ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+        let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+        let store = WorldStore::new(world);
+        store.update(|world| Power { kind: 6, set: 1, add: true }.apply_in(world, player));
+        store.update(|world| {
+            let p = world.player_by_handle_mut(player).unwrap();
+            assert!(p.fields.mHealsUnits);
+            assert_eq!(p.objects.mHealedUnitSet.raw(), 2);
+            assert_eq!(p.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
+            assert_eq!(p.fields.mWonderState.powers, [6]);
+            p.saved.mHealTimer = 3.0;
+        });
+        store.update(|world| Power { kind: 6, set: 1, add: false }.apply_in(world, player));
+        store.inspect(|world| {
+            let p = world.player_by_handle(player).unwrap();
+            assert!(!p.fields.mHealsUnits);
+            assert!(p.objects.mHealedUnitSet.is_null());
+            assert_eq!(p.saved.mHealTimer, 3.0);
+            assert!(p.fields.mWonderState.powers.is_empty());
+        });
+    }
+
+    #[test]
     fn loaded_wonder_preserves_timer_and_counted_statistics_until_removal() {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);

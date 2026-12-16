@@ -1141,36 +1141,6 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
 }
 
 #[test]
-fn healing_wonder_updates_the_owners_set_timer_and_powers_together() {
-    use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
-    use crate::units::player::{refs_of, with_ref};
-    use crate::world::game_hooks::WorldStore;
-
-    let mut world = crate::World::new();
-    ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
-    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let store = WorldStore::new(world);
-    let refs = refs_of(&store, player).unwrap();
-    with_ref(&refs, |p| p.healing_power(Some(1)));
-    store.update(|world| {
-        let p = world.player_by_handle_mut(player).unwrap();
-        assert!(p.fields.mHealsUnits);
-        assert_eq!(p.objects.mHealedUnitSet.raw(), 2);
-        assert_eq!(p.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
-        assert_eq!(p.fields.mWonderState.powers, [6]);
-        p.saved.mHealTimer = 3.0;
-    });
-    with_ref(&refs, |p| p.healing_power(None));
-    store.inspect(|world| {
-        let p = world.player_by_handle(player).unwrap();
-        assert!(!p.fields.mHealsUnits);
-        assert!(p.objects.mHealedUnitSet.is_null());
-        assert_eq!(p.saved.mHealTimer, 3.0);
-        assert!(p.fields.mWonderState.powers.is_empty());
-    });
-}
-
-#[test]
 fn swaps_debit_population_without_logging_a_loss() {
     use crate::ids::ClassId;
     use crate::world::{Unit, UnitClass};
