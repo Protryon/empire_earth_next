@@ -265,14 +265,17 @@ fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -
 
 pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool) {
     h.removal_media(unit, complex);
-    h.records(|w| {
-        UnitEdit::HitPoints(0).apply_in(w, unit);
-        if let Some(complex) = rec::unit_in(w, unit).and_then(|u| u.unit.mComplexUnit) {
-            let handle = w.units().handle_of_opt(Some(complex));
-            crate::app::active_ffi::queue_unit_in(w, handle, false);
-        }
-    });
     h.invalidate(unit)
+}
+
+/// After media callbacks, resolve the current complex link when invalidating
+/// the roster entry. Queue the deactivation before any validity warning.
+pub(super) fn deactivate(world: &mut crate::World, unit: u64) {
+    UnitEdit::HitPoints(0).apply_in(world, unit);
+    if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.mComplexUnit) {
+        let handle = world.units().handle_of_opt(Some(complex));
+        crate::app::active_ffi::queue_unit_in(world, handle, false);
+    }
 }
 
 fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
@@ -334,12 +337,15 @@ pub(super) fn regrow_forest(h: &mut OwnedGame<'_>, unit: u64, by: u64) {
     use crate::astar::cm_world::Regrowth;
     use crate::units::uck_dispatch::game::{create_from_slot, create_unit};
     const TYPE_RES_EAGLE: u16 = 0x147;
-    let mut next = h.records(|world| Regrowth::begin(world, unit, by));
-    while let Some(tree) = next {
+    let mut created: Option<(Regrowth, u64)> = None;
+    while let Some(tree) = h.records(|world| match created.take() {
+        None => Regrowth::begin(world, unit, by),
+        Some((tree, handle)) => tree.created(world, handle),
+    }) {
         let tile = tree.tile;
         let handle = create_from_slot(h.owner, crate::ids::ClassId::new(TYPE_RES_EAGLE), tile, 0)
             .unwrap_or_else(|| create_unit(h.owner, 0, 0, tile, 0, false));
-        next = h.records(|world| tree.created(world, handle as u64));
+        created = Some((tree, handle as u64));
     }
 }
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.

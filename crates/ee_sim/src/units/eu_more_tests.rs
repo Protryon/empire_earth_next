@@ -52,6 +52,7 @@ impl Lifecycle for Fixture {
         self.log.push(Media(false, background))
     }
     fn invalidate(&mut self, u: u64) {
+        deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
