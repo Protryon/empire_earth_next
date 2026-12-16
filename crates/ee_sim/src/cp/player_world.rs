@@ -27,11 +27,15 @@ pub(crate) fn clear_goals(unit: u64) {
 /// StartAction can replace the unit's class. Resolve it after the action,
 /// then release the read before notifying the class.
 pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, action: i64) {
-    crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
+    crate::units::cu_body::start_action(
+        &mut crate::units::cu_body::game::Game::for_owner(owner),
+        unit,
+        action as i32 as i64,
+    );
     let class = owner
         .inspect(|world| super::read_unit_in(world, unit, |w, u| u.class_in(w).map_or(0, |c| c.handle())))
         .unwrap_or_default();
-    crate::units::uck_kinds::game::action_changed(class, unit);
+    crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
 }
 
 use super::Owner;

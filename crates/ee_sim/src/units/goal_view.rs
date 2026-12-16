@@ -72,7 +72,7 @@ pub(crate) fn goal_view_in(
             }
             GoalOp::ActionChanged => {
                 let class = Query::Class.live_in(owner, a)? as u64;
-                crate::units::uck_kinds::game::action_changed(class, a);
+                crate::units::uck_kinds::game::action_changed_in(owner, class, a);
                 0
             }
             GoalOp::FullHitPoints => set_hit_points(owner, a, Query::MaxHitPoints.live_in(owner, a)?),
