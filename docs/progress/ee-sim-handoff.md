@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 103, 2026-12-16. Code checkpoint `79bb09ae98`. Fetch `origin/rust`
+Round 104, 2026-12-16. Code checkpoint `360761b40e`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -105,6 +105,7 @@ removed from the count before measuring round 65.
 | 101 (`2043678942`) | 0 | 0 | 0 | 0 | 0 |
 | 102 (`aebe6d8356`) | 0 | 0 | 0 | 0 | 0 |
 | 103 (`79bb09ae98`) | 0 | 0 | 0 | 0 | 0 |
+| 104 (`360761b40e`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -510,6 +511,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 101 | 206 | 186 | 392 | 1,375 |
 | 102 | 183 | 158 | 341 | 1,359 |
 | 103 | 164 | 130 | 294 | 1,349 |
+| 104 | 132 | 108 | 240 | 1,287 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -759,6 +761,10 @@ Moved the AI inbox and 128 cooldowns into session state. Player diplomacy and cl
 
 Removed the AI placement mutex and both atomic town coordinates. The game drives preview drawing and holds the preview section while clearing. Swap releases share the active list drain with pauses for notifications and destruction. Staged player publication and installed RTS slots now change alongside simulation ownership. The game gained two preview reads and three player publication and shortcut sites. Event, research, class media and ATC operations resume after callbacks.
 
+## Round 104
+
+The editor owns cursor, screen picking and ghost media delivery. Simulation borrows placement state and checks generation before removal. Replaced scenario store callbacks across 120 game uses, adding 72 explicit game sites including fixtures before consolidation. Editor forms now receive their owner explicitly. Combat, routes, roster changes, player ticks, citizen work and economy phases borrow their state.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -819,6 +825,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 104 evidence.** The Linux workspace gate passed 9,017 tests with 7 ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
 **Round 103 evidence.** The focused suite passed 4,142 tests. Game library tests passed 2,279 with three ignored. Linux simulation Clippy, cross-target Windows x64 MSVC workspace Clippy, source guards, release and editor passed. Units, scenario, oracle, effects, groups and placement seed 2 matched 223 golden digests and 213 additional Round 80 records.
 
