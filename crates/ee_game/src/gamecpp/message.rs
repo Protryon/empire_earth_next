@@ -807,7 +807,7 @@ pub fn msg_world_act(
 ) {
     match command {
         WorldCommand::AttackPlayers { unit_id, target } => {
-            super::startup::ee_gamecpp_startup_attack_players(unit_id as i32, target as u8);
+            super::startup::ee_gamecpp_startup_attack_players(owner, unit_id as i32, target as u8);
         }
         WorldCommand::BuildGate { gate, start, end, x, y } => {
             ee_sim::units::ucb_gate::game::build(

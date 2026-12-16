@@ -196,7 +196,7 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
         t.space_tiles = r.num_space_tiles;
         t.largest_sea = r.largest_continent(k::CATEGORY_WATER);
     }
-    let entry = crate::ai::next_game::capabilities(g.me_ptr);
+    let entry = crate::ai::next_game::capabilities_in(g.world_owner(), g.me_ptr);
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
     t.sees_all = entry.is_some_and(|e| e.sees_all);
     let fields = &g.me.player().fields;
@@ -389,8 +389,10 @@ pub(super) fn area_pick(owner: &dyn crate::world::game_hooks::GameWorld, p: &mut
 }
 
 /// The largest water body's shore tiles next to the land mass at the tile; -1 when it does not touch it.
-pub(super) fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
-    let Some(r) = record() else { return -1 };
+pub(super) fn water_shore(owner: &dyn crate::world::game_hooks::GameWorld, t: &mut EeAiUnitsTiles) -> i64 {
+    let Some(r) = owner.inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record()) else {
+        return -1;
+    };
     let water_id = r.largest_continent(k::CATEGORY_WATER) as u16;
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
@@ -399,7 +401,6 @@ pub(super) fn water_shore(t: &mut EeAiUnitsTiles) -> i64 {
     if water == 0 || land == 0 {
         return -1;
     }
-    let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
     let Some(land_id) = owner.inspect(|w| crate::astar::objects::inspect_continent_in(w, land, |c| c.id as i32)) else {
         return -1;
     };

@@ -39,9 +39,6 @@ impl Price {
             })
             .expect("registered computer player")
     }
-    pub(in crate::ai) fn for_player(me: crate::ai::CpHandle, node: TechNodeId, unit_class: i32) -> Self {
-        Self::for_player_in(&crate::astar::world_view::RegisteredWorld, me, node, unit_class)
-    }
     /// Complete GetCost for all five resources before scaling, outside the
     /// world borrow, so capture callbacks are free to inspect the game.
     pub(in crate::ai) fn paid(&self) -> [i32; 5] {

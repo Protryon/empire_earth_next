@@ -96,37 +96,62 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     });
 }
 
+#[cfg(test)]
+struct ScanOwner(std::sync::Mutex<crate::World>);
+
+#[cfg(test)]
+impl crate::world::game_hooks::GameWorld for ScanOwner {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        f(&self.0.try_lock().expect("non-reentrant scan"));
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        panic!("unit scans only read the supplied world");
+    }
+}
+
+#[cfg(test)]
+fn scan_world() -> (ScanOwner, u64, u64) {
+    let mut world = crate::World::new();
+    let units = world.units_mut();
+    let (tree, first) = units.insert(Box::new(crate::world::Unit::new(false)), false);
+    let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), true);
+    units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
+    (ScanOwner(std::sync::Mutex::new(world)), first, second)
+}
+
 #[test]
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
-    let f = crate::world::view_tests::fixture();
+    let (local, tree, soldier) = scan_world();
+    let owner = &local;
     let mut tile = crate::world::map::Tile::default();
-    tile.add_unit_raw(f.tree_addr as u64);
+    tile.add_unit_raw(tree);
     tile.add_unit_raw(0);
-    tile.add_unit_raw(f.soldier_addr as u64);
-    let owner = &crate::astar::world_view::RegisteredWorld;
+    tile.add_unit_raw(soldier);
     RecordRead::scope(|token| {
         let mut scan = Scan::on_tile(token, crate::world::TileView::from_tile(&tile));
-        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(f.soldier_addr as u64));
-        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(f.tree_addr as u64));
+        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(soldier));
+        assert_eq!(scan.next_matching(owner, |_, u| Some(u.handle())), Some(tree));
         assert!(scan.next_matching(owner, |_, u| Some(u.handle())).is_none());
     });
 }
 
 #[test]
 fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
-    let f = crate::world::view_tests::fixture();
-    let owner: &dyn crate::world::game_hooks::GameWorld = &crate::astar::world_view::RegisteredWorld;
+    let (local, tree, soldier) = scan_world();
+    let owner: &dyn crate::world::game_hooks::GameWorld = &local;
     RecordRead::scope(|token| {
-        let player = PlayerView::of(token, f.player_addr as u64).unwrap();
-        let mut first = Scan::new(token, &player);
-        let mut second = Scan::new(token, &player);
+        let mut player = crate::world::Player::new();
+        player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree as usize);
+        let view = PlayerView::from_player(&player);
+        let mut first = Scan::new(token, &view);
+        let mut second = Scan::new(token, &view);
         let pair = owner.inspect(|world| {
             (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
                 let _ = a.next();
                 (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
             })
         });
-        assert_eq!(pair, Some((Some(f.soldier_addr as u64), Some(f.tree_addr as u64))));
-        assert_eq!(second.next_matching(owner, |_, u| Some(u.handle())), Some(f.soldier_addr as u64));
+        assert_eq!(pair, Some((Some(soldier), Some(tree))));
+        assert_eq!(second.next_matching(owner, |_, u| Some(u.handle())), Some(soldier));
     });
 }

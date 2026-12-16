@@ -343,7 +343,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         }
         if r == PF_OK && kind == 1 && cpo(cp).mEngine == PP_ENGINE_NEXT {
             // port: the next engine's AI id (Load: from 0.253)
-            let mut ai = ee_sim::ai::next_game::engine_ai(cp as *mut c_void);
+            let mut ai = ee_sim::ai::next_game::engine_ai_in(owner, ee_sim::ai::CpHandle::from(cp as u64));
             if ai.is_empty() {
                 ai = crate::ai_host::classic_ai_id().unwrap_or_else(|| b"none".to_vec());
             }

@@ -49,8 +49,7 @@ trait Combatant {
     fn calculate(&mut self, points: i32, damage: i32) -> crate::combat::EeCombatHitPointsOut;
     fn badly_hurt(&mut self);
     fn damage_taken(&mut self, player: u32, damage: i32);
-    fn dealt(&mut self, player: u32, damage: i32);
-    fn attack_event(&mut self, attacker: u64);
+    fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>);
     fn damage_effect(&mut self, points: i32);
     fn impact(&mut self, sparks: bool);
     fn store_points(&mut self, points: i32, reset_timers: bool);
@@ -88,10 +87,7 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
     }
     let points = result.hit_points;
     h.damage_taken(hit.player, damage);
-    if hit.player > 0 {
-        h.dealt(hit.player, damage)
-    }
-    h.attack_event(hit.attacker);
+    h.attack_event(hit.attacker, (hit.player > 0).then_some((hit.player, damage)));
     if points > 0 {
         h.damage_effect(points);
         h.impact(!tracers);
@@ -290,12 +286,10 @@ pub mod game {
         fn damage_taken(&mut self, player: u32, damage: i32) {
             crate::units::player_kind::damage_taken(fwd::owner(self.0), player as i32, damage, self.0);
         }
-        fn dealt(&mut self, player: u32, damage: i32) {
-            let Some(pid) = u8::try_from(player).ok().and_then(crate::ids::PlayerId::new) else { return };
-            crate::ai::units_bind::on_dealt(pid, damage, self.0);
-        }
-        fn attack_event(&mut self, attacker: u64) {
-            crate::units::player_events::UnitAlert::Attack(attacker).post(self.0);
+        fn attack_event(&mut self, attacker: u64, credit: Option<(u32, i32)>) {
+            let credit =
+                credit.and_then(|(slot, damage)| Some((crate::ids::PlayerId::new(u8::try_from(slot).ok()?)?, damage)));
+            crate::units::player_events::UnitAlert::Attack(attacker).post_with_credit(self.0, credit);
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((provider, effect, gate, input, trace)) = rec::with_unit_and_class(self.0, |w, u, c| {

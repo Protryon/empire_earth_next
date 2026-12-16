@@ -207,15 +207,20 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 /// World or a reference into its arenas. Reentrant calls share that immutable token.
 #[derive(Clone, Copy)]
 pub(super) struct BindingWorld<'t> {
-    commands: Option<(&'t dyn CommandExecutor, &'t dyn crate::world::game_hooks::GameWorld)>,
+    commands: Option<&'t dyn CommandExecutor>,
+    owner: &'t dyn crate::world::game_hooks::GameWorld,
     token: &'t WorldRead,
     world: Option<WorldView<'t>>,
     player: CpHandle,
 }
 
 impl<'t> BindingWorld<'t> {
-    pub(super) fn new(token: &'t WorldRead, player: CpHandle) -> Self {
-        Self { token, world: token.view(), player, commands: None }
+    pub(super) fn new(
+        owner: &'t dyn crate::world::game_hooks::GameWorld,
+        token: &'t WorldRead,
+        player: CpHandle,
+    ) -> Self {
+        Self { owner, token, world: token.view(), player, commands: None }
     }
 
     fn map(self) -> Option<crate::world::MapView<'t>> {
@@ -233,12 +238,13 @@ impl<'t> BindingWorld<'t> {
     pub(super) fn game(self) -> Option<Game<'t>> {
         let world = self.world?;
         let me = self.player_view()?;
-        Some(Game { commands: self.commands, t: self.token, world, me, me_ptr: self.player })
+        Some(Game { owner: self.owner, commands: self.commands, t: self.token, world, me, me_ptr: self.player })
     }
 }
 
 pub(super) struct Game<'t> {
-    commands: Option<(&'t dyn CommandExecutor, &'t dyn crate::world::game_hooks::GameWorld)>,
+    commands: Option<&'t dyn CommandExecutor>,
+    owner: &'t dyn crate::world::game_hooks::GameWorld,
     pub(super) t: &'t WorldRead,
     pub(super) world: WorldView<'t>,
     pub(super) me: PlayerView<'t>,
@@ -246,8 +252,8 @@ pub(super) struct Game<'t> {
 }
 
 impl<'t> Game<'t> {
-    pub(super) fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.commands.map_or(&crate::astar::world_view::RegisteredWorld, |(_, owner)| owner)
+    pub(super) fn world_owner(&self) -> &'t dyn crate::world::game_hooks::GameWorld {
+        self.owner
     }
 
     fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
@@ -726,17 +732,8 @@ pub(crate) fn on_damage_in(owner: &dyn crate::world::game_hooks::GameWorld, me: 
 }
 
 /// `EECPUnitsOnDealt`: credit the attacking player for damage to an enemy unit.
-pub(crate) fn on_dealt_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    attacker: crate::ids::PlayerId,
-    amount: i32,
-    victim: u64,
-) {
-    owner.update(|world| Notification::Dealt { attacker, amount, victim }.apply_in(world));
-}
-
-pub(crate) fn on_dealt(attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
-    on_dealt_in(&crate::astar::world_view::RegisteredWorld, attacker, amount, victim);
+pub(crate) fn on_dealt_in(world: &mut crate::World, attacker: crate::ids::PlayerId, amount: i32, victim: u64) {
+    Notification::Dealt { attacker, amount, victim }.apply_in(world);
 }
 
 /// Placed, completed (buildings only) and idle (held only).
@@ -752,8 +749,15 @@ pub fn on_player_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandl
     });
 }
 
-pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    on_player_in(&crate::astar::world_view::RegisteredWorld, me, PlayerEvent { ev_kind, player, x, y });
+pub fn units_on_player(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    ev_kind: i32,
+    player: i32,
+    x: i32,
+    y: i32,
+) {
+    on_player_in(owner, me, PlayerEvent { ev_kind, player, x, y });
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
@@ -2921,8 +2925,8 @@ impl Binding {
                 f(
                     l,
                     BindingWorld {
-                        commands: Some((commands, crate::ai::lua_host::binding_owner(l))),
-                        ..BindingWorld::new(token, me_of(l))
+                        commands: Some(commands),
+                        ..BindingWorld::new(crate::ai::lua_host::binding_owner(l), token, me_of(l))
                     },
                 )
             }),

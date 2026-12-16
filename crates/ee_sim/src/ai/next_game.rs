@@ -24,7 +24,8 @@ use crate::ai::lua_value::{self, OwnedKey, Value};
 use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
-use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View, ViewEvent};
+use crate::ai::next_value::ViewEvent;
+use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
 use crate::world::{ClassView, PlayerView, TechTreeView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -101,18 +102,9 @@ pub fn engine_ai_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandl
     LiveNext::active_for(owner, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
-/// `EECPEngineAI`: computer player `me`'s AI id (empty: not the next engine, or no state).
-pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
-    engine_ai_in(&crate::astar::world_view::RegisteredWorld, CpHandle::from_ptr(me))
-}
-
 /// The persisted id selects capabilities even when a script override is active.
 pub(super) fn capabilities_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<Capabilities> {
     LiveNext::active_for(owner, me)?.apply(|s| s.capabilities)
-}
-
-pub(super) fn capabilities(me: CpHandle) -> Option<Capabilities> {
-    capabilities_in(&crate::astar::world_view::RegisteredWorld, me)
 }
 
 pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Vec<u8> {
@@ -122,11 +114,6 @@ pub fn engine_name_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHan
     } else {
         ai
     }
-}
-
-/// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
-pub fn engine_name(me: *mut c_void) -> Vec<u8> {
-    engine_name_in(&crate::astar::world_view::RegisteredWorld, CpHandle::from_ptr(me))
 }
 
 use crate::ai::units_state::{Retirement, ENGINE_NEXT};
@@ -173,8 +160,12 @@ fn with_next_mut<R>(me: CpHandle, f: impl FnOnce(&mut NextState) -> R) -> R {
     LiveNext::ensure(me).apply(f)
 }
 
-fn with_state_g<R>(me: CpHandle, f: impl FnOnce(&G<'_>, &NextState) -> R) -> Option<R> {
-    me.read_world(|t| with_next_mut(me, |s| G::new(t, me).map(|g| f(&g, s))))
+fn with_state_g<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: CpHandle,
+    f: impl FnOnce(&G<'_>, &NextState) -> R,
+) -> Option<R> {
+    me.read_world(|t| with_next_mut(me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
 }
 
 fn player_id(me: CpHandle) -> u32 {
@@ -189,18 +180,18 @@ fn experiment(session: &Session, me: CpHandle, name: &CStr) -> bool {
     session.switches().experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
 }
 
-fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
-    reflex::in_danger(me, x, y)
+fn in_danger(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> bool {
+    reflex::in_danger(owner, me, x, y)
 }
 
 /// The placement's town centre tile (None: no placement; x -10000: no town centre)
-fn town(me: CpHandle) -> Option<(i32, i32)> {
-    next_host::town_tile_raw(me)
+fn town(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
+    next_host::town_tile_raw(owner, me)
 }
 
 /// The town centre tile when there is one
-fn town_tile(me: CpHandle) -> Option<(i32, i32)> {
-    town(me).filter(|t| t.0 != NO_TILE)
+fn town_tile(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> Option<(i32, i32)> {
+    town(owner, me).filter(|t| t.0 != NO_TILE)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -394,8 +385,8 @@ impl<'t> Game<'t> {
 }
 
 impl<'t> G<'t> {
-    fn new(t: &'t WorldRead, me_ptr: CpHandle) -> Option<Self> {
-        let game = BindingWorld::new(t, me_ptr).game()?;
+    fn new(owner: &'t dyn crate::world::game_hooks::GameWorld, t: &'t WorldRead, me_ptr: CpHandle) -> Option<Self> {
+        let game = BindingWorld::new(owner, t, me_ptr).game()?;
         Some(Self { session: game.me.player().ai_session().clone(), game })
     }
 
@@ -454,14 +445,14 @@ impl<'t> G<'t> {
     }
 }
 
-fn rc_count(me: CpHandle) -> usize {
-    next_host::rc_count(me)
+fn rc_count(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> usize {
+    next_host::rc_count(owner, me)
 }
 
 /// The centre `k`: its unit (handle), whether it is active, its resource units (handles)
-fn rc(me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
-    let v = next_host::rc_info(me, k);
-    let units = (0..v[2].max(0) as usize).map(|u| next_host::rc_unit(me, k, u)).collect();
+fn rc(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> (u64, bool, Vec<u64>) {
+    let v = next_host::rc_info(owner, me, k);
+    let units = (0..v[2].max(0) as usize).map(|u| next_host::rc_unit(owner, me, k, u)).collect();
     (v[0] as u64, v[1] != 0, units)
 }
 
@@ -486,10 +477,6 @@ pub(crate) fn retire_scripts_in(owner: &dyn crate::world::game_hooks::GameWorld,
     drop(released);
 }
 
-pub(crate) fn retire_scripts(me: CpHandle, reason: Retirement) {
-    retire_scripts_in(&crate::astar::world_view::RegisteredWorld, me, reason);
-}
-
 /// Sets the computer player's AI id (making its next state when missing).
 pub fn next_state_set_ai(me: CpHandle, ai: &[u8]) {
     with_next_mut(me, |s| {
@@ -512,10 +499,6 @@ pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld,
     if let Some(state) = next_state_of_in(owner, me) {
         state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
     }
-}
-
-pub(crate) fn next_event_add(me: CpHandle, ev_kind: i32, unit_type: i32, count: i32) {
-    next_event_add_in(&crate::astar::world_view::RegisteredWorld, me, ViewEvent { kind: ev_kind, unit_type, count });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -548,7 +531,7 @@ fn route_tower(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.towers.is_empty() && s.seen.is_empty() {
         return 0;
     }
-    let Some((tx, ty)) = town_tile(g.me_ptr) else { return 0 };
+    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else { return 0 };
     let length = isqrt(d2(x, y, tx, ty));
     let mut d = ROUTE_STEP;
     while d < length {
@@ -568,7 +551,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if s.tower_at(x, y, TOWER_MARGIN, &mut tower_look(g)) != 0 || route_tower(g, s, x, y) != 0 {
         return BLOCKED_TOWER;
     }
-    if let Some((tx, ty)) = town_tile(g.me_ptr) {
+    if let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) {
         if d2(x, y, tx, ty) <= (BUILD_HOME * BUILD_HOME) as i64 {
             return BLOCKED_NONE;
         }
@@ -577,7 +560,7 @@ fn build_unsafe(g: &G<'_>, s: &NextState, x: i32, y: i32) -> i32 {
     if unit != 0 {
         return kind;
     }
-    if in_danger(g.me_ptr, x, y) {
+    if in_danger(g.world_owner(), g.me_ptr, x, y) {
         return BLOCKED_DANGER;
     }
     BLOCKED_NONE
@@ -601,7 +584,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
     if cause != 0 {
         return (BLOCKED_TOWER, cause);
     }
-    if in_danger(g.me_ptr, x, y) {
+    if in_danger(g.world_owner(), g.me_ptr, x, y) {
         return (BLOCKED_DANGER, 0);
     }
     for j in 0..g.players() {
@@ -609,7 +592,7 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
         }
-        let Some((px, py)) = next_host::area_hull(o.handle(), [x, y]) else {
+        let Some((px, py)) = next_host::area_hull(g.world_owner(), o.handle(), [x, y]) else {
             continue;
         };
         let dx = px.wrapping_sub(x) as i64;
@@ -651,8 +634,8 @@ pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     // the resource centre holding it
     let me = g.me_ptr;
     let mut centre = None;
-    for k in 0..rc_count(me) {
-        let (_, _, units) = rc(me, k);
+    for k in 0..rc_count(g.world_owner(), me) {
+        let (_, _, units) = rc(g.world_owner(), me, k);
         if units.contains(&resource.handle()) {
             centre = Some(units);
             break;
@@ -707,14 +690,14 @@ fn unit_drop_ready(g: &G<'_>, u: &UnitView<'_>) -> bool {
 
 /// `EECPNextUpdateHome`
 fn update_home(g: &G<'_>, s: &mut NextState) {
-    let Some((tx, ty)) = town_tile(g.me_ptr) else {
+    let Some((tx, ty)) = town_tile(g.world_owner(), g.me_ptr) else {
         s.home.clear();
         return;
     };
     const WANTED: [bool; 5] = [true, false, true, true, true];
     let mut found: [Vec<(i64, i32)>; 5] = Default::default();
-    for k in 0..rc_count(g.me_ptr) {
-        for h in rc(g.me_ptr, k).2 {
+    for k in 0..rc_count(g.world_owner(), g.me_ptr) {
+        for h in rc(g.world_owner(), g.me_ptr, k).2 {
             let Some(u) = g.unit(h) else { continue };
             let r = u.resource_type() as i32 - RESOURCE_FOOD;
             if !(0..5).contains(&r) || !WANTED[r as usize] || !resource_left(&u) {
@@ -736,13 +719,13 @@ fn update_home(g: &G<'_>, s: &mut NextState) {
 // ---------------------------------------------------------------------------------------------------------------
 // The forests by the town
 
-fn forest_point(i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
-    next_host::forest_point(i as usize, [x, y], hull)
+fn forest_point(owner: &dyn crate::world::game_hooks::GameWorld, i: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
+    next_host::forest_point(owner, i as usize, [x, y], hull)
 }
 
 /// `EECPNextSortForests`
 fn sort_forests(g: &G<'_>, s: &mut NextState) {
-    let Some(town) = town(g.me_ptr) else { return };
+    let Some(town) = town(g.world_owner(), g.me_ptr) else { return };
     let now = g.world.game_time() as u32;
     if !s.forests.is_empty()
         && s.forests_x == town.0
@@ -756,16 +739,16 @@ fn sort_forests(g: &G<'_>, s: &mut NextState) {
     s.forests_x = town.0;
     s.forests_y = town.1;
     s.forests_time = now;
-    let n = next_host::forests_len();
+    let n = next_host::forests_len(g.world_owner());
     let mut order: Vec<(i64, u16)> = Vec::new();
     for i in 0..n {
-        let id = next_host::forest_id(i);
+        let id = next_host::forest_id(g.world_owner(), i);
         if id < 0 {
             continue;
         }
         let mut key = 0i64;
         if town.0 != NO_TILE {
-            let (px, py) = forest_point(i as u16, town.0, town.1, true);
+            let (px, py) = forest_point(g.world_owner(), i as u16, town.0, town.1, true);
             key = d2(px, py, town.0, town.1);
         }
         order.push((key, id as u16));
@@ -788,16 +771,16 @@ fn has_map(g: &G<'_>) -> bool {
 
 /// `EECPNextForestTarget`
 fn forest_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
-    let center = town_tile(g.me_ptr)?;
+    let center = town_tile(g.world_owner(), g.me_ptr)?;
     if !has_map(g) {
         return None;
     }
     sort_forests(g, s);
     for &id in &s.forests {
-        if next_host::forest_id(id as usize) < 0 {
+        if next_host::forest_id(g.world_owner(), id as usize) < 0 {
             continue;
         }
-        let (px, py) = forest_point(id, center.0, center.1, false);
+        let (px, py) = forest_point(g.world_owner(), id, center.0, center.1, false);
         if let Some(t) = tree_at(g, px, py, false) {
             return Some(t);
         }
@@ -813,7 +796,7 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
             return Some(t);
         }
     }
-    let town = town_tile(g.me_ptr)?;
+    let town = town_tile(g.world_owner(), g.me_ptr)?;
     if !has_map(g) {
         return None;
     }
@@ -827,10 +810,10 @@ fn wood_target<'t>(g: &G<'t>, s: &mut NextState) -> Option<UnitView<'t>> {
         let mut best: Option<UnitView<'t>> = None;
         let mut best_d = 0i64;
         for &id in &s.forests {
-            if next_host::forest_id(id as usize) < 0 {
+            if next_host::forest_id(g.world_owner(), id as usize) < 0 {
                 continue;
             }
-            let (px, py) = forest_point(id, dx, dy, false);
+            let (px, py) = forest_point(g.world_owner(), id, dx, dy, false);
             let dist = d2(px, py, dx, dy);
             if dist > (reach as i64) * (reach as i64) || (best.is_some() && dist >= best_d) {
                 continue;
@@ -994,9 +977,9 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
         v.income[i] = s.income_last(i);
         v.income_total[i] = s.income_total[i];
     }
-    v.population = next_host::population(me, next_host::PopQuery::TotalNoPending) as i32;
-    v.population_cap = next_host::population(me, next_host::PopQuery::Limit) as i32;
-    let town = town_tile(me);
+    v.population = next_host::population(g.world_owner(), me, next_host::PopQuery::TotalNoPending) as i32;
+    v.population_cap = next_host::population(g.world_owner(), me, next_host::PopQuery::Limit) as i32;
+    let town = town_tile(g.world_owner(), me);
     let (town_x, town_y) = town.unwrap_or((-1, -1));
     v.town_x = town_x;
     v.town_y = town_y;
@@ -1168,8 +1151,8 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
     let limit = g.mining_limit();
     let ready = ready_drops(g, false);
     let ready_food = ready_drops(g, true);
-    for k in 0..rc_count(me) {
-        let (unit, active, units) = rc(me, k);
+    for k in 0..rc_count(g.world_owner(), me) {
+        let (unit, active, units) = rc(g.world_owner(), me, k);
         let units: Vec<UnitView<'_>> = units.iter().filter_map(|&h| g.unit(h)).collect();
         let mut site = Site { index: k as i32, resource: -1, x: -1, y: -1, ..Default::default() };
         site.id = if let Some(u) = units.first() {
@@ -1217,7 +1200,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
             }
             site.room = (site.capacity - site.workers).max(0);
         } else {
-            let t = next_host::rc_center(me, k);
+            let t = next_host::rc_center(g.world_owner(), me, k);
             site.x = t[0];
             site.y = t[1];
         }
@@ -1267,7 +1250,7 @@ fn build_view(owner: &dyn crate::world::game_hooks::GameWorld, g: &G<'_>, s: &mu
                 site.danger = site.danger.wrapping_add(e.strength);
             }
         }
-        if in_danger(me, site.x, site.y) {
+        if in_danger(g.world_owner(), me, site.x, site.y) {
             site.danger += 1;
         }
         v.sites.push(site);
@@ -1608,8 +1591,8 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
     (foes, st, animals, own, tower, drop)
 }
 
-fn town_distance(me: CpHandle, x: i32, y: i32) -> i32 {
-    match town_tile(me) {
+fn town_distance(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
+    match town_tile(owner, me) {
         Some((tx, ty)) => isqrt(d2(x, y, tx, ty)),
         None => -1,
     }
@@ -1619,17 +1602,13 @@ fn has_state_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -
     next_state_of_in(owner, me).is_some()
 }
 
-fn has_state(me: CpHandle) -> bool {
-    has_state_in(&crate::astar::world_view::RegisteredWorld, me)
-}
-
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
 pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, attacker: i32, unit: u64) {
     if !has_state_in(owner, me) {
         return;
     }
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
             return;
@@ -1646,7 +1625,7 @@ pub(crate) fn trace_hit_in(owner: &dyn crate::world::game_hooks::GameWorld, me: 
         trace::with_losses(&g.session, id as usize, now, |_| ());
         let (foes, st, _, own, tower, _) = around(&g, x, y, 10);
         let what = doing(&g, &c);
-        let distance = town_distance(me, x, y);
+        let distance = town_distance(g.world_owner(), me, x, y);
         trace::with_losses(&g.session, id as usize, now, |l| {
             let k = match l.incidents.iter().position(|i| now - i.last <= 30000 && near(i.x, i.y, x, y, 20)) {
                 Some(k) => k,
@@ -1691,7 +1670,7 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         return;
     }
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if !trace_on(&g.session) || id >= 64 {
             return;
@@ -1735,7 +1714,7 @@ pub(crate) fn trace_death_in(owner: &dyn crate::world::game_hooks::GameWorld, me
         }
         let (foes, st, animals, own, tower, drop) = around(&g, x, y, 10);
         let now_doing = doing(&g, &c);
-        let distance = town_distance(me, x, y);
+        let distance = town_distance(g.world_owner(), me, x, y);
         let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
         let unit_id = u.id() as i32;
         let (what, hit_ms, inc_id, inc_ms) = trace::with_losses(&g.session, id as usize, now, |l| {
@@ -2133,7 +2112,7 @@ fn shadow_step(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, vi
 /// the reflexes' danger zones, the army's scan, one strategy step on a fresh view, the stats line.
 pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32, scripts: ScriptInputs<'_>) {
     let (saved, id, view) = {
-        let Some(g) = G::new(scripts.world, me) else { return };
+        let Some(g) = G::new(scripts.owner, scripts.world, me) else { return };
         let id = g.id();
         with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
         let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
@@ -2229,7 +2208,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32,
         trace_line(me, None, "next.sites", format!("claimed={count}{sites}").as_bytes());
     }
     strategy_step(session, me, id, &view, scripts);
-    trace::stats(session, me, time);
+    trace::stats(scripts.owner, session, me, time);
     scope(session, saved);
 }
 
@@ -2380,12 +2359,18 @@ fn micro_script(session: &Arc<Session>, time: u32, cp: CpHandle, mut lua: LuaHos
 // The gather safety's C ABI (the placement and the bindings' host call these)
 
 /// `EECPNextSiteThreat`: the unit id of the threat at a tile (0: none) and its kind.
-pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32, i32) {
-    with_state_g(CpHandle::from_ptr(me), |g, s| site_threat(g, s, x, y, now_only)).unwrap_or((0, 0))
+pub fn next_site_threat(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    me: *mut c_void,
+    x: i32,
+    y: i32,
+    now_only: bool,
+) -> (i32, i32) {
+    with_state_g(owner, CpHandle::from_ptr(me), |g, s| site_threat(g, s, x, y, now_only)).unwrap_or((0, 0))
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub(super) fn next_site_blocked(me: CpHandle, id: i32) -> (i32, i32) {
+pub(super) fn next_site_blocked(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, id: i32) -> (i32, i32) {
     if id <= 0 {
         return (BLOCKED_UNEXPLORED, 0);
     }
@@ -2395,13 +2380,13 @@ pub(super) fn next_site_blocked(me: CpHandle, id: i32) -> (i32, i32) {
         else {
             return (BLOCKED_UNEXPLORED, 0);
         };
-        with_next_mut(me, |s| G::new(token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
+        with_next_mut(me, |s| G::new(owner, token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
     })
 }
 
 /// `EECPNextBuildUnsafe`.
-pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
-    with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
+pub(super) fn next_build_unsafe(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, x: i32, y: i32) -> i32 {
+    with_state_g(owner, me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
 pub(super) fn enemy_near(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> bool {

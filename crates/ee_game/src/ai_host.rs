@@ -53,9 +53,9 @@ pub fn engine_set(cp: *mut c_void, choice: u64) {
 
 /// A computer player's AI for a scenario, a campaign or the editor's test: the seat starts its new AI with no state
 /// from the map it was saved in (a scenario file can carry the editor's previous test's state).
-pub fn engine_set_fresh(cp: *mut c_void, choice: u64) {
+pub fn engine_set_fresh(owner: &dyn ee_sim::world::game_hooks::GameWorld, cp: *mut c_void, choice: u64) {
     // the old AI's next state (its script and memory) and per-unit state are not the new AI's
-    ee_sim::ai::reset_cp_states(cp as u64);
+    ee_sim::ai::reset_cp_states(owner, cp as u64);
     engine_set(cp, choice);
 }
 
@@ -112,8 +112,14 @@ impl ee_sim::ai::units_command::CommandExecutor for Commands {
 }
 
 /// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.
-pub fn units_on_attack_player(cp: *mut c_void, player: i32, defend: bool) {
+pub fn units_on_attack_player(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    cp: *mut c_void,
+    player: i32,
+    defend: bool,
+) {
     ee_sim::ai::units_bind::units_on_player(
+        owner,
         ee_sim::ai::CpHandle::from_ptr(cp),
         if defend { 9 } else { 8 },
         player,

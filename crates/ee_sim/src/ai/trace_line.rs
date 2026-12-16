@@ -78,8 +78,8 @@ struct TraceOutput {
 impl TraceSample {
     pub(super) fn capture(player: CpHandle) -> Self {
         player.read_world(|t| {
-            let input = super::units_bind::BindingWorld::new(t, player);
-            Self::from_player(input.time() as u32, input.player_view())
+            let time = t.view().map_or(0, |w| w.game_time() as u32);
+            Self::from_player(time, super::player_view(t, player))
         })
     }
 

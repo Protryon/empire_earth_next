@@ -92,8 +92,8 @@ pub fn ug_restart_units() {
 }
 
 /// The world's computer players given the AI their game options name (a scenario's or the editor's seats).
-pub fn ug_apply_engines() {
-    crate::gamecpp::world::apply_engines(world() as usize);
+pub fn ug_apply_engines(owner: &crate::sim_world::WorldCell) {
+    crate::gamecpp::world::apply_engines(owner, world() as usize);
 }
 
 /// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).

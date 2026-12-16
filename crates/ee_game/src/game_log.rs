@@ -165,7 +165,7 @@ fn open(l: &mut Writer<'_>) {
     l.open(GameText { output: file, crlf: cfg!(windows) });
 }
 
-fn write_header(l: &mut Writer<'_>, world: &WorldView) {
+fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView) {
     let lobby = crate::gamecpp::records::lobby_options_ptr();
     let o = *crate::gamecpp::records::lobby_options();
     l.write(&format!(
@@ -189,9 +189,10 @@ fn write_header(l: &mut Writer<'_>, world: &WorldView) {
         };
         // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
         let engine = if ai != 0 {
-            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(core::ptr::with_exposed_provenance_mut::<
-                std::ffi::c_void,
-            >(ai)))
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name_in(
+                owner,
+                ee_sim::ai::CpHandle::from(ai as u64),
+            ))
             .into_owned()
         } else {
             "-".to_string()
@@ -349,7 +350,12 @@ fn sample(l: &mut Writer<'_>, world: &WorldView, time: u64) {
 }
 
 /// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
-pub fn ee_game_log_tick(log: &GameLog, time: u32, world: &WorldView<'_>) {
+pub fn ee_game_log_tick(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    log: &GameLog,
+    time: u32,
+    world: &WorldView<'_>,
+) {
     let time = u64::from(time);
     let mut l = log.writer();
     let starting = !l.state.started || time + 1000 < l.state.last_time;
@@ -363,7 +369,7 @@ pub fn ee_game_log_tick(log: &GameLog, time: u32, world: &WorldView<'_>) {
         return;
     }
     if starting {
-        write_header(&mut l, world);
+        write_header(owner, &mut l, world);
     }
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let e = world.player(i).map_or(-1, |p| epoch_of(&p));

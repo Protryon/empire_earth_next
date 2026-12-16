@@ -168,7 +168,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
     let me = g.me_ptr;
     let (x, y) = rts_xy(u);
     let mut from_town = -1;
-    if let Some((tx, ty)) = town(me).filter(|t| t.0 != NO_TILE) {
+    if let Some((tx, ty)) = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE) {
         if x != NO_TILE {
             from_town = tiles(x, y, tx, ty);
         }
@@ -238,9 +238,9 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 }
 
 /// `EECPTraceUnitLost`: a unit leaving the player (not swapped), by kind, for the next stats line.
-pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
+pub(crate) fn ee_ai_trace_unit_lost(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let session = &g.session;
         let id = g.id();
         let Some(u) = g.unit(unit) else { return };
@@ -256,7 +256,7 @@ pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
                 Some(k) if k.player().is_some_and(|p| p.id() != 0) => 0,
                 Some(_) => 1,
             };
-            let near = town(me).filter(|t| t.0 != NO_TILE).map(|(tx, ty)| {
+            let near = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE).map(|(tx, ty)| {
                 let (x, y) = xy(&u);
                 let (dx, dy) = (x.wrapping_sub(tx), y.wrapping_sub(ty));
                 let sq = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
@@ -275,7 +275,7 @@ pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
                     n.lost_near[k] += 1;
                 }
             });
-            if !has_state(me) {
+            if !has_state_in(owner, me) {
                 soldier_lost(&g, &u, &c); // (a script's seat has its next.death line)
             }
         } else if building_category(category) {
@@ -320,12 +320,12 @@ fn five(v: &[i32]) -> String {
 }
 
 /// `EECPTraceStats`: the stats lines per player every 30 game s (trace on).
-pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
+pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &Session, me: CpHandle, time: u32) {
     if !trace_on(session) {
         return;
     }
     me.read_world(|t| {
-        let Some(g) = G::new(t, me) else { return };
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if id as usize >= MAX_TRACED {
             return;
@@ -475,9 +475,9 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             format!(
                 "epoch={epoch} pop={} cap={} limit={} citizens={citizens} idle={idle} free={free} gather={}/{} \
              buildings={buildings} unfinished={unfinished} other={other}",
-                next_host::population(me, next_host::PopQuery::TotalWithPending),
-                next_host::population(me, next_host::PopQuery::Cap),
-                next_host::population(me, next_host::PopQuery::BaseLimit),
+                next_host::population(owner, me, next_host::PopQuery::TotalWithPending),
+                next_host::population(owner, me, next_host::PopQuery::Cap),
+                next_host::population(owner, me, next_host::PopQuery::BaseLimit),
                 five(&gatherers[2..7]),
                 gatherers[0]
             )
@@ -485,9 +485,9 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         );
         // the resource units the player's resource centres hold, by resource
         let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let centres = rc_count(me);
+        let centres = rc_count(g.world_owner(), me);
         for k in 0..centres {
-            for u in rc(me, k).2.iter().filter_map(|&h| g.unit(h)) {
+            for u in rc(g.world_owner(), me, k).2.iter().filter_map(|&h| g.unit(h)) {
                 let r = u.resource_type() as usize;
                 if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
                     sites[r] += 1;
@@ -509,7 +509,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut trips = [0 as i32; RESOURCE_IRON + 1];
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
+        let dropoff = next_host::population(owner, me, next_host::PopQuery::DropOffDistance) as i32;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores

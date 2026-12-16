@@ -299,7 +299,7 @@ pub fn ee_gamecpp_startup_thread_fp() {
 
 /// EEAttackPlayers: every computer player at war with the player attacks it; with the flag, the others (its allies
 /// and its own computer player) defend it.
-pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
+pub fn ee_gamecpp_startup_attack_players(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: i32, flag: u8) {
     let pl = crate::gamecpp::records::g_player(player as usize);
     if pl == 0 {
         return;
@@ -334,11 +334,11 @@ pub fn ee_gamecpp_startup_attack_players(player: i32, flag: u8) {
     }
     // every computer player's Lua AI gets the order as an event (the original's combat managers took it)
     for &cp in enemies.iter().rev() {
-        crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as i32, false);
+        crate::ai_host::units_on_attack_player(owner, cp as *mut std::ffi::c_void, pid(pl) as i32, false);
     }
     if flag != 0 {
         for &cp in allies.iter().rev() {
-            crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as i32, true);
+            crate::ai_host::units_on_attack_player(owner, cp as *mut std::ffi::c_void, pid(pl) as i32, true);
         }
     }
 }
