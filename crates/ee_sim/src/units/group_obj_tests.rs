@@ -7,6 +7,7 @@ use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
 };
+use crate::units::player_body::{PlayerBodyHost, RepairRecords};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
 use crate::world::group::GroupKind;
@@ -1104,15 +1105,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.clear_events(player, true);
         self.log.push("record trade and buildings".to_string());
     }
-    fn repair_traffic(&mut self, player: u64) -> crate::units::player_body::TrafficRepair {
-        let mut status = 0;
-        for index in 0..4 {
-            self.log.push(format!("body atc_repair 0x0 {} 0", index));
-            status = self.answer("atc_repair") as i32;
-        }
-        self.list_clear(player, PlayerList::LoadedIds, false);
-        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
-    }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
         self.log.push(format!("body effect 0x0 {} 0", id));
         self.answer("effect") as u64
@@ -1126,27 +1118,18 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
         self.log.push(format!("body rts_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
     }
-    fn make_saved_towns(&mut self, _player: u64) -> bool {
-        self.log.push("body make_saved_towns 0x0 0 0".to_owned());
-        self.answer("make_saved_towns") != 0
-    }
-    fn apply_saved_towns(&mut self, _player: u64) {
-        self.log.push("body apply_saved_towns 0x0 0 0".to_owned());
-    }
-    fn next_player_unit(&mut self, _player: u64, previous: u64) -> u64 {
-        self.log.push(format!("body next_unit {:#x} 0 0", previous));
-        self.answer("next_unit") as u64
-    }
-    fn has_live_state(&mut self, version: (u32, u32)) -> bool {
-        self.log.push(format!("body live_state 0x0 {} {}", version.0 as i32, version.1 as i32));
-        self.answer("live_state") != 0
-    }
-    fn add_to_town(&mut self, _player: u64, unit: u64) {
-        self.log.push(format!("body add_to_town {:#x} 0 0", unit));
-    }
-    fn has_civ_points(&mut self, _player: u64) -> bool {
-        self.log.push("body civ_points 0x0 0 0".to_owned());
-        self.answer("civ_points") != 0
+    fn repair_links(&mut self, repair: &mut crate::units::player_body::PlayerRepair) {
+        use crate::units::player_body::RepairCallback;
+        loop {
+            self.log.push("repair borrow".into());
+            match repair.advance_links(self) {
+                RepairCallback::Relink { unit, group } => self.log.push(format!("relink {unit} {group}")),
+                RepairCallback::AddBuilding(unit) => self.log.push(format!("body add_to_town {:#x} 0 0", unit)),
+                RepairCallback::Refresh(town) => self.log.push(format!("body town_refresh {:#x} 0 0", town)),
+                RepairCallback::Diagnostic(text) => self.log.push(text),
+                RepairCallback::Done => return,
+            }
+        }
     }
     fn restore_placements(&mut self, player: u64) {
         for (source, destination) in
@@ -1174,25 +1157,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn requeue(&mut self, _player: u64) {
         self.log.push("body requeue 0x0 0 0".to_owned());
-    }
-    fn restore_town_techs(&mut self, _player: u64) {
-        self.log.push("body restore_town_techs".to_owned());
-    }
-    fn repair_town_patrols(&mut self, player: u64, adopt: bool) {
-        for index in (0..self.list_len(player, PlayerList::Towns)).rev() {
-            let town = self.list_at(player, PlayerList::Towns, index);
-            if town == 0 {
-                continue;
-            }
-            self.log.push(format!("body town_patrol {:#x} 0 0", town));
-            if self.answer("town_patrol") != 0 {
-                continue;
-            }
-            if adopt {
-                self.log.push(format!("adopt {town:#x}"));
-            }
-            self.log.push(format!("body town_refresh {:#x} 0 0", town));
-        }
     }
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media))
@@ -1327,6 +1291,44 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_off_map(&mut self, _: u64) {
         self.log.push("clear off map".to_string());
     }
+}
+
+impl crate::units::player_body::RepairRecords for World {
+    fn patrols(&mut self, _player: u64, _routes: &mut crate::units::player_body::Routes) -> Option<(u64, u64)> {
+        for group in self.body_lists.get(&PlayerList::Patrols).into_iter().flatten() {
+            self.log.push(format!("patrol repair {group:#x}"));
+        }
+        None
+    }
+    fn saved_towns(&mut self, _player: u64, apply: bool) -> (bool, Option<String>) {
+        if apply {
+            self.log.push("body apply_saved_towns 0x0 0 0".to_owned());
+            (true, None)
+        } else {
+            self.log.push("body make_saved_towns 0x0 0 0".to_owned());
+            (self.answer("make_saved_towns") != 0, None)
+        }
+    }
+    fn repair_traffic(&mut self, player: u64) -> crate::units::player_body::TrafficRepair {
+        let mut status = 0;
+        for index in 0..4 {
+            self.log.push(format!("body atc_repair 0x0 {} 0", index));
+            status = self.answer("atc_repair") as i32;
+        }
+        self.list_clear(player, PlayerList::LoadedIds, false);
+        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
+    }
+    fn next_player_unit(&mut self, _player: u64, previous: u64) -> u64 {
+        self.log.push(format!("body next_unit {:#x} 0 0", previous));
+        self.answer("next_unit") as u64
+    }
+    fn has_civ_points(&mut self, _player: u64) -> bool {
+        self.log.push("body civ_points 0x0 0 0".to_owned());
+        self.answer("civ_points") != 0
+    }
+    fn restore_town_techs(&mut self, _player: u64) {
+        self.log.push("body restore_town_techs".to_owned());
+    }
     fn finish_unit_repair(&mut self, player: u64, legacy: bool) {
         if legacy {
             let mut unit = self.next_player_unit(player, 0);
@@ -1341,8 +1343,25 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.log.push("body recount_heroes 0x0 0 0".to_owned());
     }
-    fn patrol_repair(&mut self, group: u64) {
-        self.log.push(format!("patrol repair {group:#x}"));
+    fn next_refresh(&mut self, player: u64, adopt: bool, remaining: &mut Option<usize>) -> Option<u64> {
+        let cursor = remaining.get_or_insert_with(|| self.list_len(player, PlayerList::Towns));
+        while *cursor != 0 {
+            *cursor -= 1;
+            let index = *cursor;
+            let town = self.list_at(player, PlayerList::Towns, index);
+            if town == 0 {
+                continue;
+            }
+            self.log.push(format!("body town_patrol {:#x} 0 0", town));
+            if self.answer("town_patrol") != 0 {
+                continue;
+            }
+            if adopt {
+                self.log.push(format!("adopt {town:#x}"));
+            }
+            return Some(town);
+        }
+        None
     }
 }
 
@@ -1830,4 +1849,37 @@ fn keeping_members_resumes_at_the_removed_slot_and_releases_references() {
     assert_eq!(world.inspect(|world, _| units(world, group)), [units_to_add[1], units_to_add[4]]);
     assert_eq!(units_to_add.map(|u| world.refs(u)), [0, 1, 0, 0, 1]);
     dereference(&mut world, group);
+}
+
+#[test]
+fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
+    let mut w = World::default();
+    for (unit, kind) in [(0x10, 7), (0x20, 0x2a), (0x30, 9)] {
+        w.unit(unit, unit as u32, kind, 0);
+        w.u(unit).land_building = true;
+        w.u(unit).built = unit == 0x30;
+    }
+    w.body_answers.insert("next_unit", [0x10, 0x20, 0x30, 0].into());
+    w.body_answers.insert("civ_points", [1].into());
+    let repair = crate::units::player_body::begin_repair(&mut w, PLAYER, (0, 254));
+    assert!(repair.needs_blink());
+    let trace: Vec<_> = w
+        .log
+        .iter()
+        .map(String::as_str)
+        .filter(|s| {
+            s.starts_with("repair borrow") || s.starts_with("body add_to_town") || s.starts_with("body civ_points")
+        })
+        .collect();
+    assert_eq!(
+        trace,
+        [
+            "repair borrow",
+            "body add_to_town 0x20 0 0",
+            "repair borrow",
+            "body add_to_town 0x30 0 0",
+            "repair borrow",
+            "body civ_points 0x0 0 0"
+        ]
+    );
 }

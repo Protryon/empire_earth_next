@@ -187,13 +187,18 @@ impl RestoredRoute {
 /// Save repair publishes a prefix before resolving the next ID. Relinking
 /// a member of another route can destroy that route and change later IDs.
 #[derive(Default)]
-struct Repair {
+pub(super) struct Repair {
     ids: Option<std::vec::IntoIter<u64>>,
     prefix: Vec<u64>,
 }
 
 impl Repair {
-    fn advance(&mut self, world: &mut crate::World, group: u64, relinked: Option<u64>) -> Result<Option<u64>, i32> {
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        group: u64,
+        relinked: Option<u64>,
+    ) -> Result<Option<u64>, i32> {
         use super::player_units::UnitQuery;
         let ids = self.ids.get_or_insert_with(|| {
             let route = world.patrol_groups_mut().get_raw_mut(group).expect("live patrol group");
@@ -871,23 +876,6 @@ pub fn game_save(
     file: u64,
 ) -> i32 {
     save(record, major, minor, &mut Ffi { owner, file })
-}
-
-/// `RepairPointers()`: 3 at the first id with no unit
-#[cfg(not(test))]
-pub fn game_repair(owner: &dyn crate::world::game_hooks::GameWorld, group: u64) -> i32 {
-    let mut repair = Repair::default();
-    let mut relinked = None;
-    loop {
-        match owner.update(|w| repair.advance(w, group, relinked)) {
-            Ok(Some(unit)) => {
-                Ffi::new(owner).set_patrol_group(unit, group);
-                relinked = Some(unit);
-            }
-            Ok(None) => return OK,
-            Err(error) => return error,
-        }
-    }
 }
 
 #[cfg(test)]

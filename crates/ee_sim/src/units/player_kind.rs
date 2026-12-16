@@ -371,7 +371,8 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
 pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    super::player_rest::TownRefresh::Normal.run(owner, player);
+    use super::player_areas::Areas;
+    super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
 }
 
 /// `UnitGoalDone(unit)`.
