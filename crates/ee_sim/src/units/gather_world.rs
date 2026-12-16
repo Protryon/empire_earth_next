@@ -44,10 +44,8 @@ impl GatherSpace {
 pub trait GatherWorldHost: WorldHost {
     /// the unit's `StartAction(action)` alone (the class told after)
     fn start_only(&mut self, unit: u64, action: i64);
-    /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites
-    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>);
-    /// `EEFindFreeFarm(unit, true, &ring)`: the farm's complex unit (0: none)
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
+    /// Select a farm before issuing any goal or class calls.
+    fn choose_farm(&mut self, search: FarmChoice) -> Option<u64>;
     /// the unit's class's `FindResourceOfKind(unit, center, resource, range, kind, &taken, farms)`
     #[allow(clippy::too_many_arguments)]
     fn resource_of_kind(
@@ -96,44 +94,144 @@ pub fn work_farm(h: &mut dyn GatherWorldHost, farm: u64, unit: u64) {
     h.action_changed(unit);
 }
 
-/// 0x61ec58 `EETendNextFarm`: the unit works the nearest free farm around the farm's drop sites (all of each
-/// site's free farms, ring by ring; the list sorted the MSVC way, the nearest last).
-pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
-    let (found, sites) = h.farm_drop_sites(target);
-    if !found {
-        return;
-    }
-    let mut ring = 1;
-    let mut free = Vec::new();
-    for site in sites {
-        let complex = h.build_unit(site).complex;
-        loop {
-            let farm = h.find_free_farm(complex, &mut ring);
-            if farm == 0 {
-                break;
+/// Both searches share a ring counter across all drop sites. The gather
+/// goal stops at the first free farm, while the repair goal sorts all results.
+pub enum FarmChoice {
+    First { resource: u64 },
+    Nearest { worker: u64, target: u64 },
+}
+
+trait Farms {
+    fn complex(&mut self, unit: u64) -> u64;
+    fn tile(&mut self, unit: u64) -> (i32, i32);
+    fn drop_sites(&mut self, farm: u64) -> Vec<u64>;
+    fn free_farm(&mut self, site: u64, ring: &mut i32) -> u64;
+}
+
+impl FarmChoice {
+    fn select(self, records: &mut impl Farms) -> Option<u64> {
+        let (target, worker) = match self {
+            Self::First { resource } => (records.complex(resource), None),
+            Self::Nearest { worker, target } => (target, Some(worker)),
+        };
+        let mut ring = 1;
+        let mut free = Vec::new();
+        for site in records.drop_sites(target) {
+            let complex = records.complex(site);
+            loop {
+                let farm = records.free_farm(complex, &mut ring);
+                if farm == 0 {
+                    break;
+                }
+                if worker.is_none() {
+                    return Some(farm);
+                }
+                free.push(farm);
             }
-            free.push(farm);
+        }
+        if free.is_empty() {
+            return None;
+        }
+        let center = records.tile(worker?);
+        let tiles: Vec<_> = free.iter().map(|&f| records.tile(f)).collect();
+        let mut order: Vec<usize> = (0..free.len()).collect();
+        crate::units::msvc_sort::sort_by(&mut order, |&a, &b| {
+            tile_distance_squared(center, tiles[a]) > tile_distance_squared(center, tiles[b])
+        });
+        Some(records.complex(free[*order.last()?]))
+    }
+}
+
+struct FarmWalk<'a> {
+    world: &'a mut crate::World,
+    notes: FarmNotes,
+}
+
+impl Farms for FarmWalk<'_> {
+    fn complex(&mut self, unit: u64) -> u64 {
+        super::rec::complex_handle_in(self.world, unit)
+    }
+    fn tile(&mut self, unit: u64) -> (i32, i32) {
+        super::rec::unit_in(self.world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
+    }
+    fn drop_sites(&mut self, farm: u64) -> Vec<u64> {
+        self.notes.drop_sites(self.world, farm)
+    }
+    fn free_farm(&mut self, site: u64, ring: &mut i32) -> u64 {
+        self.notes.free_farm(self.world, site, ring)
+    }
+}
+
+impl super::goal_obj::GoalMutation for FarmChoice {
+    type Pending = (Option<u64>, FarmNotes);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let mut walk = FarmWalk { world, notes: FarmNotes::default() };
+        (self.select(&mut walk), walk.notes)
+    }
+}
+
+/// Preserve one UUTL record per utility, including failed searches. Publish
+/// after releasing the arena, in the exact order the queries ran.
+#[derive(Default)]
+pub(crate) struct FarmNotes(Vec<(super::uu_note::Session<'static>, i64, FarmCall)>);
+
+enum FarmCall {
+    Sites(Vec<u32>),
+    Free { before: i32, id: i64, after: i32 },
+}
+
+impl FarmNotes {
+    pub(super) fn drop_sites(&mut self, world: &crate::World, farm: u64) -> Vec<u64> {
+        let mut sites = Vec::new();
+        let session = super::uu_note::Session::from_world(world);
+        let record = super::uu::UuView(super::uu::unit_record(world, farm));
+        super::uu::farm_drop_sites(&mut super::uu_cases::View(world), record, &mut sites);
+        if session.active() {
+            let ids = session.unit_ids(world, &sites);
+            self.0.push((session, super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
+        }
+        sites
+    }
+
+    pub(super) fn free_farm(&mut self, world: &mut crate::World, site: u64, ring: &mut i32) -> u64 {
+        let before = *ring;
+        let session = super::uu_note::Session::from_world(world);
+        let record = super::uu::UuView(super::uu::unit_record(world, site));
+        let farm = super::uu::find_free_farm(world, record, true, ring);
+        let complex = super::rec::complex_handle_in(world, farm);
+        if session.active() {
+            let id = session.unit_id(world, complex);
+            self.0.push((
+                session,
+                super::uu_note::unit_id_in(world, site),
+                FarmCall::Free { before, id, after: *ring },
+            ));
+        }
+        complex
+    }
+
+    pub(super) fn publish(self) {
+        use super::uu_note::Note;
+        for (session, source, call) in self.0 {
+            match call {
+                FarmCall::Sites(ids) => {
+                    let n = Note::for_session(16, Some(session));
+                    n.i(source).ids(std::iter::empty()).b(!ids.is_empty()).ids(ids.into_iter());
+                }
+                FarmCall::Free { before, id, after } => {
+                    let n = Note::for_session(17, Some(session));
+                    n.i(source).i(1).i(before.into()).i(id).i(after.into());
+                }
+            }
         }
     }
-    if free.is_empty() {
-        return;
+}
+
+/// 0x61ec58 `EETendNextFarm`: work the nearest free farm, using MSVC tie ordering.
+pub fn tend_next_farm(h: &mut dyn GatherWorldHost, unit: u64, target: u64) {
+    if let Some(farm) = h.choose_farm(FarmChoice::Nearest { worker: unit, target }) {
+        work_farm(h, farm, unit);
     }
-    let u = h.build_unit(unit);
-    let center = (u.tile_x, u.tile_y);
-    let tiles: Vec<(i32, i32)> = free
-        .iter()
-        .map(|&f| {
-            let r = h.build_unit(f);
-            (r.tile_x, r.tile_y)
-        })
-        .collect();
-    let mut order: Vec<usize> = (0..free.len()).collect();
-    crate::units::msvc_sort::sort_by(&mut order, |&a, &b| {
-        tile_distance_squared(center, tiles[a]) > tile_distance_squared(center, tiles[b])
-    });
-    let last = free[*order.last().expect("a free farm")];
-    let complex = h.build_unit(last).complex;
-    work_farm(h, complex, unit);
 }
 
 impl super::step::UnitStep<'_> {
@@ -229,21 +327,7 @@ pub fn at_resource_spot(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) -
 
 /// 0x622593 `SendToNextFarm`: the first free farm around the drop sites of the gatherer's farm is worked.
 pub fn next_farm(h: &mut dyn GatherWorldHost, unit: u64, resource: u64) {
-    let farm = h.build_unit(resource).complex;
-    let (found, sites) = h.farm_drop_sites(farm);
-    if !found {
-        return;
-    }
-    let mut ring = 1;
-    let mut target = 0;
-    for site in sites {
-        if target != 0 {
-            break;
-        }
-        let complex = h.build_unit(site).complex;
-        target = h.find_free_farm(complex, &mut ring);
-    }
-    if target != 0 {
+    if let Some(target) = h.choose_farm(FarmChoice::First { resource }) {
         work_farm(h, target, unit);
     }
 }
@@ -294,22 +378,35 @@ mod tests {
     use crate::units::build::tests::World;
     use crate::units::rust_goal::EeUnitsBuildUnit;
 
-    impl GatherWorldHost for World {
-        fn start_only(&mut self, u: u64, a: i64) {
-            self.log.push(format!("start only {u:x} {a}"));
+    impl Farms for World {
+        fn complex(&mut self, unit: u64) -> u64 {
+            self.unit(unit).complex
         }
-        fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
+        fn tile(&mut self, unit: u64) -> (i32, i32) {
+            let u = self.unit(unit);
+            (u.tile_x, u.tile_y)
+        }
+        fn drop_sites(&mut self, farm: u64) -> Vec<u64> {
             self.log.push(format!("drop sites {farm:x}"));
-            (!self.radius_units.is_empty(), self.radius_units.clone())
+            self.radius_units.clone()
         }
-        fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-            // each site's farms by the mock's blocking table, one per call
+        fn free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
+            self.log.push(format!("site {unit:x} ring {ring}"));
             let farm =
                 self.blocking
                     .get_mut(&(unit as i32, 0))
                     .and_then(|v| if v.is_empty() { None } else { Some(v.remove(0)) });
             *ring += 1;
             farm.unwrap_or(0)
+        }
+    }
+
+    impl GatherWorldHost for World {
+        fn start_only(&mut self, u: u64, a: i64) {
+            self.log.push(format!("start only {u:x} {a}"));
+        }
+        fn choose_farm(&mut self, search: FarmChoice) -> Option<u64> {
+            search.select(self)
         }
         fn resource_of_kind(
             &mut self,
@@ -380,6 +477,19 @@ mod tests {
         }
         tend_next_farm(&mut w, 0xa, 0xf0);
         assert!(w.log.contains(&"new gather 22 0 false".to_string()), "{:?}", w.log);
+    }
+
+    #[test]
+    fn farm_search_continues_the_ring_across_sites_and_stops_at_first_match() {
+        let mut w = World::default();
+        w.unit(0x40).complex = 0x41;
+        w.radius_units = vec![0x10, 0x11, 0x12];
+        w.unit(0x10).complex = 0x20;
+        w.unit(0x11).complex = 0x21;
+        w.blocking.insert((0x21, 0), vec![0x33, 0x34]);
+        assert_eq!(FarmChoice::First { resource: 0x40 }.select(&mut w), Some(0x33));
+        assert_eq!(w.log, ["drop sites 41", "site 20 ring 1", "site 21 ring 2"]);
+        assert_eq!(w.blocking[&(0x21, 0)], [0x34]);
     }
 
     #[test]

@@ -13,7 +13,6 @@ pub trait UuCalls {
 
 /// Placement involves the current world even when the free camera chooses the editor path.
 pub trait PlacementQueries {
-    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
     fn line_blocked(
         &mut self,
         from: [i32; 2],
@@ -38,14 +37,6 @@ pub trait PlacementQueries {
         flag: &mut u8,
     ) -> bool;
     fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool;
-}
-
-/// `EEFindFreeFarm(unit, freeOnly, ioRing)`: the ring through an `int32_t` both ways.
-pub fn find_free_farm<U: PlacementQueries + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    let mut r = *ring as i32;
-    let farm = u.find_free_farm(unit, free_only, &mut r);
-    *ring = r as i32;
-    farm
 }
 
 pub(super) fn tile_center((x, y): (i32, i32)) -> [f32; 3] {
@@ -167,9 +158,6 @@ mod game {
 
     pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl PlacementQueries for Placement<'_> {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            f::find_free_farm_in(self.0, unit, free_only, ring)
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -219,17 +207,6 @@ mod game {
 
 // The entry points (each the C++ adapter's whole body; every handle live or 0, every pointer writable).
 
-/// `EEFindFreeFarm`
-#[cfg(not(test))]
-pub(super) fn find_free_farm_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    free_only: bool,
-    ring: &mut i32,
-) -> u64 {
-    find_free_farm(&mut game::Placement(owner), unit, free_only, ring)
-}
-
 /// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
 pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> bool {
@@ -271,11 +248,6 @@ mod tests {
     }
 
     impl PlacementQueries for Mock {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            self.log.push(format!("farm {unit} {free_only} {ring}"));
-            *ring += 1;
-            0x40
-        }
         fn line_blocked(
             &mut self,
             from: [i32; 2],
@@ -317,18 +289,15 @@ mod tests {
     }
 
     #[test]
-    fn the_ring_and_tiles_go_through_32_bits_both_ways() {
+    fn tiles_go_through_32_bits_both_ways() {
         let mut m = Mock::default();
-        let mut ring: i32 = 3;
-        assert_eq!(find_free_farm(&mut m, 5, true, &mut ring), 0x40);
-        assert_eq!(ring, 4);
         let (mut x, mut y): (i32, i32) = (0, 0);
         assert_eq!(footprint_distance(&mut m, 5, 10, 11, (&mut x, &mut y)), 2.5);
         assert_eq!((x, y), (7, 8));
         let (mut x, mut y): (i32, i32) = (20, 21);
         assert_eq!(path_length(&mut m, 5, (&mut x, &mut y), 9, true), 4.0);
         assert_eq!((x, y), (21, 22));
-        assert_eq!(m.log, ["farm 5 true 3", "footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
+        assert_eq!(m.log, ["footprint 5 [10.5, 11.5, 0.0]", "path 5 [20, 21] 9 true"]);
     }
 
     #[test]
