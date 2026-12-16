@@ -889,9 +889,19 @@ impl Players {
     ) -> Players {
         let mut rules = [0i32; 4];
         h.op(EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES, [0; 3], &mut rules, &mut [0.0; 4]);
+        // Retain the loaded IDs with the controls so selecting a row never enters the world under the model lock.
+        #[cfg(not(test))]
+        let titles: std::sync::Arc<[u32]> = owner.inspect(std::panic::Location::caller(), |world| {
+            let tech = world.tech();
+            (0..tech.epoch_count()).map(|epoch| tech.epoch_title_id(epoch) as u32).collect()
+        });
+        #[cfg(test)]
+        let titles: std::sync::Arc<[u32]> = (0..15).collect();
         {
             let mut state = model.lock();
             state.player_page = PlayerPage::Resources;
+            state.player_epochs = [epochs::EpochRange::new(titles.len() as u32); 17];
+            state.epoch_titles = titles;
             state.player_epochs[0].load(0, 14);
             for (player, identity) in state.player_identities.iter_mut().enumerate() {
                 identity.color = player as u32;
