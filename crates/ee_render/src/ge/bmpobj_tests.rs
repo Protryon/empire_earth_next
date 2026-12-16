@@ -556,12 +556,12 @@ fn the_stretch_uses_the_textures_dropped_levels() {
 
 #[test]
 fn the_vertex_calls_go_to_the_rust_array() {
-    use crate::ge::vertarr::{ee_ge_va_destroy, ee_ge_va_new, ee_ge_va_vertices};
+    use crate::ge::vertarr::{VertexArray, VertexKind};
+    let (mut v, mut w) = (VertexArray::new(VertexKind::Color, 4), VertexArray::new(VertexKind::Color, 4));
     // SAFETY: the arrays live until the end; the C++ objects are their layout (data, Rust array)
     unsafe {
-        let (v, w) = (ee_ge_va_new(1, 4), ee_ge_va_new(1, 4));
-        let a = cppobj::CppArray { data: ee_ge_va_vertices(&mut *v), rust: v as *mut c_void };
-        let b = cppobj::CppArray { data: ee_ge_va_vertices(&mut *w), rust: w as *mut c_void };
+        let a = cppobj::CppArray { data: v.as_mut_ptr(), rust: std::ptr::from_mut(&mut v).cast() };
+        let b = cppobj::CppArray { data: w.as_mut_ptr(), rust: std::ptr::from_mut(&mut w).cast() };
         let (oa, ob) = (&a as *const cppobj::CppArray as usize, &b as *const cppobj::CppArray as usize);
         let color = [1.0f32, 0.0, 1.0];
         assert_eq!(vertex_op(EeGeBmpOp::VertexSetColor, oa, 2, color.as_ptr() as isize), Some(0));
@@ -577,7 +577,5 @@ fn the_vertex_calls_go_to_the_rust_array() {
         vertex_op(EeGeBmpOp::VertexGetPoint, ob, 1, &mut copied as *mut Ge3DPoint as isize);
         assert_eq!(copied, point);
         assert_eq!(vertex_op(EeGeBmpOp::TexWidth, oa, 0, 0), None);
-        ee_ge_va_destroy(v);
-        ee_ge_va_destroy(w);
     }
 }

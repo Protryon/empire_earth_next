@@ -71,7 +71,7 @@ pub enum EeGeBmpOp {
 /// whose Rust array is NULL); `b` as `EeGeBmpOp` describes.
 #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
 pub(crate) unsafe fn vertex_op(op: EeGeBmpOp, obj: usize, a: isize, b: isize) -> Option<isize> {
-    use crate::ge::vertarr::{self as va, EeGeVaField as F};
+    use crate::ge::vertarr::VertexArray;
     use EeGeBmpOp as O;
     let vertex = matches!(
         op,
@@ -89,28 +89,26 @@ pub(crate) unsafe fn vertex_op(op: EeGeBmpOp, obj: usize, a: isize, b: isize) ->
     if !vertex || obj == 0 {
         return None;
     }
-    let rust = (*(obj as *const cppobj::CppArray)).rust.cast::<va::EeGeVertexArray>();
+    let rust = (*(obj as *const cppobj::CppArray)).rust.cast::<VertexArray>();
     if rust.is_null() {
         return None;
     }
     let (i, value) = (a as u32, b as *mut f32);
+    let read3 = || -> [f32; 3] { *value.cast::<[f32; 3]>() };
+    let read2 = || -> [f32; 2] { *value.cast::<[f32; 2]>() };
     match op {
-        O::VertexGetColor => va::ee_ge_va_get(&*rust, F::Color, i, std::slice::from_raw_parts_mut(value, 3)),
-        O::VertexSetColor => va::ee_ge_va_set(&mut *rust, F::Color, i, std::slice::from_raw_parts(value, 3)),
-        O::VertexGetPoint => va::ee_ge_va_get(&*rust, F::Point, i, std::slice::from_raw_parts_mut(value, 3)),
-        O::VertexSetPoint => va::ee_ge_va_set(&mut *rust, F::Point, i, std::slice::from_raw_parts(value, 3)),
-        O::VertexSetNormal => va::ee_ge_va_set(&mut *rust, F::Normal, i, std::slice::from_raw_parts(value, 3)),
-        O::VertexGetOpacity => {
-            let mut opacity = [0.0f32];
-            va::ee_ge_va_get(&*rust, F::Opacity, i, &mut opacity);
-            return Some(opacity[0].to_bits() as isize);
-        }
-        O::VertexSetOpacity => va::ee_ge_va_set(&mut *rust, F::Opacity, i, &[f32::from_bits(b as u32)]),
-        O::VertexGetUv => va::ee_ge_va_get(&*rust, F::Uv, i, std::slice::from_raw_parts_mut(value, 2)),
-        O::VertexSetUv => va::ee_ge_va_set(&mut *rust, F::Uv, i, std::slice::from_raw_parts(value, 2)),
+        O::VertexGetColor => *value.cast::<[f32; 3]>() = (*rust).color(i),
+        O::VertexSetColor => (*rust).set_color(read3(), i),
+        O::VertexGetPoint => *value.cast::<[f32; 3]>() = (*rust).point(i),
+        O::VertexSetPoint => (*rust).set_point(read3(), i),
+        O::VertexSetNormal => (*rust).set_normal(read3(), i),
+        O::VertexGetOpacity => return Some((*rust).opacity(i).to_bits() as isize),
+        O::VertexSetOpacity => (*rust).set_opacity(f32::from_bits(b as u32), i),
+        O::VertexGetUv => *value.cast::<[f32; 2]>() = (*rust).texture_coordinate(i),
+        O::VertexSetUv => (*rust).set_texture_coordinate(read2(), i),
         _ => {
-            let from = (*(b as *const cppobj::CppArray)).rust.cast::<va::EeGeVertexArray>();
-            va::ee_ge_va_copy_from(&mut *rust, &*from);
+            let from = (*(b as *const cppobj::CppArray)).rust.cast::<VertexArray>();
+            (*rust).copy_from(&*from);
         }
     }
     Some(0)
