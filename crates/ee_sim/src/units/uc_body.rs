@@ -969,13 +969,13 @@ pub trait UcHost {
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         panic!("unexpected trail for {class}, {unit}")
     }
-    fn ripple_step(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, class: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         #[cfg(not(test))]
         {
-            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit)
+            crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class}, {unit}")
+        panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
     }
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
@@ -987,6 +987,7 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
+    #[cfg(test)]
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
@@ -1291,6 +1292,7 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
+    #[cfg(test)]
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }

@@ -37,11 +37,15 @@ impl ShotHost for Mock {
         (true, 0.)
     }
     type Emission = u64;
-    fn trail(&mut self, _: u64) -> Option<Self::Emission> {
-        (self.shots.trail != 0).then_some(self.shots.trail)
-    }
-    fn ripple(&mut self, _: u64) -> Option<Self::Emission> {
-        None
+    fn trail(&mut self, _: u64, unit: u64) -> super::ProjectileTrail<Self::Emission> {
+        use crate::units::uc_body::UcHost;
+        if !self.living(unit) {
+            super::ProjectileTrail::Dead
+        } else if self.shots.trail != 0 && self.unit_velocity(unit) != 0. {
+            super::ProjectileTrail::Moving(self.shots.trail)
+        } else {
+            super::ProjectileTrail::None
+        }
     }
     fn detailed(&mut self, _: u64) -> bool {
         self.shots.events.push(Event::Detail);

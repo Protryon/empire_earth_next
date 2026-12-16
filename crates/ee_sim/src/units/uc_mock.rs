@@ -661,9 +661,9 @@ impl UcHost for Mock {
         self.trail_emissions.push((class, unit, self.edits.len()));
         Some(self.trail_duration)
     }
-    fn ripple_step(&mut self, _: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
+    fn ripple_step(&mut self, _: u64, unit: u64, projectile: bool) -> Option<crate::units::uc_anim::RippleStep> {
         use crate::units::uc_anim::RippleStep;
-        if self.current_tile == 0 || !RippleStep::water(self.terrain) {
+        if projectile || self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
         self.wake_reads.push(unit);

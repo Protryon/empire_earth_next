@@ -139,6 +139,14 @@ fn projectile_input(
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
+/// Only the liveness check can suppress both effects. Ripple eligibility
+/// is checked again after a possible trail emission.
+pub(crate) enum ProjectileTrail<E> {
+    Dead,
+    None,
+    Moving(E),
+}
+
 pub(crate) trait ShotHost: PlacementHost {
     fn resolve_arc(
         &mut self,
@@ -151,8 +159,7 @@ pub(crate) trait ShotHost: PlacementHost {
         }
     }
     type Emission;
-    fn trail(&mut self, class: u64) -> Option<Self::Emission>;
-    fn ripple(&mut self, class: u64) -> Option<Self::Emission>;
+    fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission>;
     fn detailed(&mut self, effect: Self::Emission) -> bool;
     fn is_complex(&mut self, target: u64) -> bool;
     fn flight(&mut self, unit: u64) -> (i32, f32);
@@ -222,14 +229,17 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
 /// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
 /// allows them.
 pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.living(unit) {
-        return;
+    match h.trail(class, unit) {
+        ProjectileTrail::Dead => return,
+        ProjectileTrail::Moving(trail) => {
+            if h.detailed(trail) {
+                update_trail(h, class, unit);
+            }
+        }
+        ProjectileTrail::None => {}
     }
-    if h.trail(class).is_some_and(|trail| h.unit_velocity(unit) != 0.0 && h.detailed(trail)) {
-        update_trail(h, class, unit);
-    }
-    if h.ripple(class).is_some_and(|ripple| h.detailed(ripple)) {
-        update_ripples(h, class, unit);
+    if let Some(step) = h.ripple_step(class, unit, true) {
+        step.advance(h, class, unit);
     }
 }
 
@@ -332,11 +342,17 @@ mod game {
             });
         }
         type Emission = crate::units::uc_view::ClassEffect;
-        fn trail(&mut self, class: u64) -> Option<Self::Emission> {
-            Self::Emission::trail(self.records.owner, class).filter(Self::Emission::linked)
-        }
-        fn ripple(&mut self, class: u64) -> Option<Self::Emission> {
-            Self::Emission::ripple(self.records.owner, class).filter(Self::Emission::linked)
+        fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission> {
+            let inputs = crate::units::unit_queries::UnitQueries { class, unit };
+            inputs.inspect_target_for(self.records.owner, |target| {
+                let Some(u) = target.unit().filter(|u| u.unit.mHitPoints > 0) else { return ProjectileTrail::Dead };
+                let Some(ctx) = target.dispatch() else { return ProjectileTrail::None };
+                let effect = ctx.class.links.mTrailEffect.raw() as u64;
+                if effect == 0 || u.complex.mVelocity == 0. {
+                    return ProjectileTrail::None;
+                }
+                ProjectileTrail::Moving(Self::Emission::new(ctx.world, effect))
+            })
         }
         fn detailed(&mut self, effect: Self::Emission) -> bool {
             effect.detailed()
