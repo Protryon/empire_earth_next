@@ -85,38 +85,30 @@ pub(super) fn initialize(rec: &mut EeAppCameraFields, targets: &CameraTargets) {
 mod scenario;
 
 #[cfg(not(test))]
-pub(super) struct ScenarioCamera {
-    session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+pub(super) struct ScenarioCamera<'a> {
+    session: ee_sim::scenario::entry::ScenarioSession<'a>,
 }
 
 /// The camera is unavailable until its game record has been constructed.
 #[cfg(not(test))]
-pub(super) fn scenario_controls() -> Option<ScenarioCamera> {
+pub(super) fn scenario_controls(session: ee_sim::scenario::entry::ScenarioSession<'_>) -> Option<ScenarioCamera<'_>> {
     if fields().is_null() {
         return None;
     }
-    Some(ScenarioCamera { session: crate::sim_world::shared() })
+    Some(ScenarioCamera { session })
 }
 
 #[cfg(not(test))]
-impl ScenarioCamera {
+impl ScenarioCamera<'_> {
     fn apply(&self, command: scenario::Command<'_>) {
-        scenario_camera(&self.session, command);
+        scenario_camera(self.session, command);
     }
 
-    pub(super) fn save_camera(
-        &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        manager: ee_sim::ids::ScenarioManagerId,
-    ) {
-        scenario::Cinematic { owner, manager }.save(|command| self.apply(command));
+    pub(super) fn save_camera(&self, manager: ee_sim::ids::ScenarioManagerId) {
+        scenario::Cinematic { owner: self.session.owner, manager }.save(|command| self.apply(command));
     }
-    pub(super) fn restore_camera(
-        &self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        manager: ee_sim::ids::ScenarioManagerId,
-    ) {
-        scenario::Cinematic { owner, manager }.restore(|command| self.apply(command));
+    pub(super) fn restore_camera(&self, manager: ee_sim::ids::ScenarioManagerId) {
+        scenario::Cinematic { owner: self.session.owner, manager }.restore(|command| self.apply(command));
     }
     pub(super) fn clear_dialog_camera(&self) {
         self.apply(scenario::Command::ClearA);
@@ -124,11 +116,11 @@ impl ScenarioCamera {
         self.apply(scenario::Command::SetMode(0));
     }
     pub(super) fn zoom(&self) -> f32 {
-        self.session.camera.zoom()
+        self.session.shared.camera.zoom()
     }
     pub(super) fn path_progress(&self) -> (u32, u32) {
         let count = keys().len() as u32;
-        (count, edit_target_fields(&self.session.camera, |f| f.mPathIndex as u32))
+        (count, edit_target_fields(&self.session.shared.camera, |f| f.mPathIndex as u32))
     }
     pub(super) fn reset_path(&self) {
         self.apply(scenario::Command::ResetPath);
@@ -154,9 +146,10 @@ fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(session: &ee_sim::world::game_hooks::SharedWorld, command: scenario::Command<'_>) {
+fn scenario_camera(scope: ee_sim::scenario::entry::ScenarioSession<'_>, command: scenario::Command<'_>) {
     use scenario::Command as Cmd;
-    let owner = crate::sim_world::cell();
+    let owner = scope.owner;
+    let session = scope.shared;
     let mut host = CameraIoHost::new(owner, &session.camera);
     match command {
         Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true)),
