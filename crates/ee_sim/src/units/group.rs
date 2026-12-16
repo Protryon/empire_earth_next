@@ -751,9 +751,11 @@ mod tests {
         w.unit_classes_mut().insert(cid, dock);
         let mut building = Box::new(crate::world::Unit::new(true));
         building.rts.mUnitID = 9;
+        building.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         let (complex, handle) = w.units_mut().insert(building, false);
         let mut part = Box::new(crate::world::Unit::new(true));
         part.unit.mComplexUnit = Some(complex);
+        part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         part.unit.mUnitClass = Some(cid);
         let (key, member) = w.units_mut().insert(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
