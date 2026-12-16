@@ -45,7 +45,12 @@ pub fn calamity_in(
         &mut io3([tile[0].into(), tile[1].into(), technology.into()]),
     )
 }
-pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, transport: u64, tile: [i32; 2]) -> u64 {
+pub fn unload_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    transport: impl super::unit_queries::UnitAddress,
+    tile: [i32; 2],
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, arg),
@@ -66,7 +71,11 @@ pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, play
         &mut EeUnitsGoalIo::default(),
     )
 }
-pub fn heal_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, healee: u64) -> u64 {
+pub fn heal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    healee: impl super::unit_queries::UnitAddress,
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_HEAL_UNIT, arg),
