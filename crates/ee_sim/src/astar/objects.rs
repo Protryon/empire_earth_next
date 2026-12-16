@@ -583,17 +583,19 @@ const _: fn() = || {
 /// Publish the completed fill together with its parent link. Geometry,
 /// captures and sorting use the owned payload before the store is borrowed.
 pub(super) fn publish(session: super::cm_passes::RegionOwner<'_>, payload: AreaPayload) -> u64 {
+    session.update(|world| publish_in(world, payload))
+}
+
+pub(super) fn publish_in(world: &mut crate::World, payload: AreaPayload) -> u64 {
     let parent = match &payload {
         AreaPayload::SubSector(sub) => Some((sub.rec.sector, sub.rec.id)),
         _ => None,
     };
-    session.update(|world| {
-        let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
-        if let Some((sector, id)) = parent {
-            with_sector_in(world, sector, |record| record.insert_sub(id, handle));
-        }
-        handle
-    })
+    let (_, handle) = world.areas_mut().insert(Area::from_payload(payload));
+    if let Some((sector, id)) = parent {
+        with_sector_in(world, sector, |record| record.insert_sub(id, handle));
+    }
+    handle
 }
 
 /// Publish a fixture with the same defaults as a region load.
