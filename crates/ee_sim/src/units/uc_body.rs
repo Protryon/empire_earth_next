@@ -720,8 +720,10 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
     }
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit)?.stats().map(|stats| stats.scale()))
-            .unwrap_or_default()
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
+            crate::units::rec::unit_view(t, unit)?.stats().map(|stats| stats.scale())
+        })
+        .unwrap_or_default()
     }
 
     /// Read turret stats and the owning simulation's step together.
@@ -777,7 +779,7 @@ pub trait UcHost {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
     }
     fn computer_controlled(&mut self, unit: u64) -> bool {
-        crate::world::RecordRead::scope(|t| {
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
             crate::units::rec::unit_view(t, unit)
                 .and_then(|u| u.player())
                 .is_some_and(|p| p.computer_player_handle() != 0)
@@ -795,13 +797,16 @@ pub trait UcHost {
         panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn flight_height(&mut self, unit: u64) -> f32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height()))
-            .unwrap_or_default()
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
+            crate::units::rec::unit_view(t, unit).map(|v| v.height())
+        })
+        .unwrap_or_default()
     }
     fn restore_health(&mut self, unit: u64) {
-        if let Some(max) =
-            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
-        {
+        if let Some(max) = crate::world::RecordRead::scope_for(
+            self.session_owner().expect("unit views require the tick session"),
+            |t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()),
+        ) {
             self.set_unit_hit_points(unit, max as i32);
         }
     }
@@ -1145,19 +1150,25 @@ pub trait UcHost {
         self.new_location([x, y, 0.0])
     }
     fn next_part(&mut self, unit: u64) -> u64 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle())
+        })
     }
     fn previous_part(&mut self, unit: u64) -> u64 {
-        crate::world::RecordRead::scope(|t| {
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
             crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle())
         })
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
+            crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type())
+        })
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
     fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+        crate::world::RecordRead::scope_for(self.session_owner().expect("unit views require the tick session"), |t| {
+            Some(crate::units::rec::unit_view(t, unit)?.player()?.id())
+        })
     }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
         self.spawn_owner(unit).unwrap_or_default()

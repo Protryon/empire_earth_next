@@ -514,10 +514,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         self.world_owner().inspect(|w| is_foundation_in(w, other))
     }
     fn add_dead_statistic(&mut self, unit: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(unit)
+        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), unit)
     }
     fn unit_dead_statistic(&mut self, _unit: u64, cargo: u64) -> i32 {
-        crate::units::player_rest::game::ee_units_dead_unit_statistic(cargo)
+        crate::units::player_rest::game::ee_units_dead_unit_statistic(self.world_owner(), cargo)
     }
     fn dereference(&mut self, _unit: u64, other: u64) {
         release_unit_ref_in(self.world_owner(), other);

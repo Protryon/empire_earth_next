@@ -102,6 +102,7 @@ const TYPE_NAVY_YARD: u64 = 0x41;
 const TAG: u32 = u32::from_le_bytes(*b"AGPL");
 
 struct Sweep<'h, G> {
+    records: &'h RecordRead<'h>,
     owner: &'h Arc<Recording>,
     markers: super::ag::MarkerSender,
     groups: &'h G,
@@ -145,7 +146,7 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
             record_group(&mut r, world, self.player, g, probes);
             world.shared.random.clone()
         });
-        record_call(self.groups, self.h, &mut r, g, units, &random);
+        record_call(self.records, self.groups, self.h, &mut r, g, units, &random);
         r.commit();
     }
 }
@@ -215,7 +216,7 @@ pub fn sweep(
 ) {
     let Some((resources, newest)) = groups.inspect(|world, _| targets(world)) else { return };
     let n = newest.len();
-    crate::world::RecordRead::scope(|t| {
+    crate::world::RecordRead::scope_for(arena, |t| {
         for p in 1..n {
             let Some(Roster { player, mobile, buildings }) = groups.inspect(|world, _| roster(world, p)) else {
                 continue;
@@ -241,7 +242,7 @@ pub fn sweep(
             let resource = if resources.is_empty() { 0 } else { resources[p % resources.len()] };
             let storage = buildings.first().copied().unwrap_or(mobile[0]);
             let (tx, ty) = view(target).tile_xy();
-            let mut s = Sweep { owner, markers, groups, h: &mut *h, player, case: 0 };
+            let mut s = Sweep { records: t, owner, markers, groups, h: &mut *h, player, case: 0 };
             // moves: far and alone, far and together, near and queued, near and together, every formation kind
             for f in 0..8i64 {
                 let g = s.group(if f < 4 { &all } else { &mobile }, f);
@@ -389,6 +390,7 @@ fn record_group(r: &mut capture_record::Record, w: &crate::World, player: u64, g
 /// Finish the record with each unit's goals, command, formation place and group, then one draw.
 #[allow(clippy::unnecessary_cast)]
 fn record_call(
+    t: &RecordRead,
     groups: &impl crate::units::group_obj::GroupHost,
     h: &mut dyn GroupCapture,
     r: &mut capture_record::Record,
@@ -396,32 +398,30 @@ fn record_call(
     units: &[u64],
     random: &ee_base::random::RandomStream,
 ) {
-    crate::world::RecordRead::scope(|t| {
-        for &u in units {
-            let Some(v) = view(t, u) else { continue };
-            r.u32(v.id());
-            r.i32(v.hit_points() as i32);
-            record_goal(h, r, v.goal_handle());
-            let queues = v.goal_queues();
-            r.u32(queues.len() as u32);
-            for qi in 0..queues.len() {
-                let goals = groups.inspect(|w, _| {
-                    crate::units::goals::with_queue_in(w, v.handle(), qi, |q| q.goals.clone()).unwrap_or_default()
-                });
-                r.u32(goals.len() as u32);
-                for goal in goals {
-                    record_goal(h, r, goal);
-                }
+    for &u in units {
+        let Some(v) = view(t, u) else { continue };
+        r.u32(v.id());
+        r.i32(v.hit_points() as i32);
+        record_goal(h, r, v.goal_handle());
+        let queues = v.goal_queues();
+        r.u32(queues.len() as u32);
+        for qi in 0..queues.len() {
+            let goals = groups.inspect(|w, _| {
+                crate::units::goals::with_queue_in(w, v.handle(), qi, |q| q.goals.clone()).unwrap_or_default()
+            });
+            r.u32(goals.len() as u32);
+            for goal in goals {
+                record_goal(h, r, goal);
             }
-            let c = v.complex_fields();
-            r.u32(v.command_type());
-            r.u32(c.mFormationSlot);
-            r.i32(c.mFormationRank);
-            r.u32(u32::from(c.mIsSpecialAttack));
-            r.u32(u32::from(v.active_group_handle() == g));
-            r.u32(u32::from(v.active_group_handle() != 0));
         }
-    });
+        let c = v.complex_fields();
+        r.u32(v.command_type());
+        r.u32(c.mFormationSlot);
+        r.i32(c.mFormationRank);
+        r.u32(u32::from(c.mIsSpecialAttack));
+        r.u32(u32::from(v.active_group_handle() == g));
+        r.u32(u32::from(v.active_group_handle() != 0));
+    }
     r.i32(random.generate_int(0, 0x3fff_ffff));
 }
 

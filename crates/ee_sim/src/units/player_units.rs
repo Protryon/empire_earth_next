@@ -143,7 +143,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         super::player_kind::unit_placed(owner, self.player as u64, unit);
     }
     fn reset_deaths(&mut self, unit: u64) {
-        let series = super::player_rest::game::ee_units_dead_unit_statistic(unit);
+        let series = super::player_rest::game::ee_units_dead_unit_statistic(self.owner, unit);
         if series != 0 {
             super::player_stats::series(self.player as u64, series).raise(1);
         }

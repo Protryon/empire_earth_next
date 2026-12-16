@@ -41,8 +41,10 @@ impl U {
         U(rec::complex_handle(self.0))
     }
     /// `mCommand ? mCommand->mType : 0`
-    fn command_type(self) -> u32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type()))
+    fn command_type(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u32 {
+        crate::world::RecordRead::scope_for(owner, |t| {
+            crate::units::rec::unit_view(t, self.0).map_or(0, |u| u.command_type())
+        })
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
     fn location(self, i: usize) -> f32 {
@@ -510,7 +512,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
 
     fn command_type(&mut self, unit: u64) -> u32 {
-        U(unit).command_type()
+        U(unit).command_type(self.world_owner())
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         rec::TileSource::Unit(unit).handle(self.world_owner())

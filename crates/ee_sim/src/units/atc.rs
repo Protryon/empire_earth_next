@@ -985,7 +985,7 @@ use super::atc_views::Live;
 
 /// Older queue fixtures keep their records in the test World's arena.
 #[cfg(test)]
-pub(super) struct Fixture;
+pub(crate) struct Fixture;
 #[cfg(test)]
 impl GameWorld for Fixture {
     fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
