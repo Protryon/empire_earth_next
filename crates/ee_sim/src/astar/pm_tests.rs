@@ -69,8 +69,8 @@ impl Fake {
         Fake { next: 0x100, runs_per_search: runs, steps, ..Fake::default() }
     }
     fn update(&mut self, manager: &mut PathManager) {
-        let owner = self.owner.clone();
-        manager.update(self, owner.as_ref());
+        let time = self.time as u32;
+        manager.update(self, Some(time));
     }
 
     fn machine(&mut self, graph: bool) -> u64 {
@@ -120,7 +120,7 @@ impl PathHost for Fake {
     fn clock(&self) -> PathClock {
         PathClock { time: self.time as u32, ..Default::default() }
     }
-    fn unit_stranded(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64) {}
+    fn unit_stranded(&mut self, _unit: u64) {}
 }
 fn unit(id: u64) -> u64 {
     UNIT + id
@@ -295,6 +295,22 @@ fn region_updates() {
     assert_eq!(m.next_region_time, 601);
 }
 
+#[test]
+fn region_checks_reuse_opening_time_only_until_tile_callbacks_run() {
+    let mut host = Fake::new(3, 32);
+    let mut manager = PathManager::default();
+    host.time = 500;
+    manager.set_region_updates(&mut host, true, true);
+    host.time = 501;
+    manager.update(&mut host, Some(500));
+    assert_eq!(manager.next_region_time, 501);
+
+    manager.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), true, -1, false, None, false);
+    assert!(!manager.paths.is_empty());
+    manager.update(&mut host, Some(500));
+    assert_eq!(manager.next_region_time, 601);
+}
+
 /// The dump's lines.
 #[test]
 fn dump_lines() {
@@ -436,7 +452,7 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     let stale = manager.loaded_graphs[0].request_object;
     let live = manager.loaded_graphs[1].request_object;
     let waiting = host.session().update(request::begin_resolve);
-    manager.resolve_graphs(owner.as_ref(), &mut host, waiting);
+    manager.resolve_graphs(&mut host, waiting);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
     assert_eq!(manager.auto_paths.len(), 1);
@@ -895,7 +911,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
     }
-    fn rebuild_regions(&mut self, _: &dyn crate::world::game_hooks::GameWorld) -> bool {
+    fn rebuild_regions(&mut self) -> bool {
         self.calls += 1;
         false
     }

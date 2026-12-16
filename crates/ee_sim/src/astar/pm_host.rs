@@ -313,12 +313,6 @@ impl GraphWorld for PathServices<'_> {
             ends
         })
     }
-    fn apply_path(&mut self, unit: u64, ids: &[i32]) {
-        #[cfg(not(test))]
-        crate::astar::pm_apply::request_unit_paths(self.owner, unit, ids);
-        #[cfg(test)]
-        let _ = (unit, ids);
-    }
 }
 
 type Tile = (i32, i32);
@@ -465,7 +459,7 @@ pub trait PathUnits {
     fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32;
     fn bindings(&mut self, unit: PathUnit, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool;
+    fn rebuild_regions(&mut self) -> bool;
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
@@ -490,8 +484,8 @@ impl PathUnits for PathServices<'_> {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
-    fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        crate::astar::cm_passes::rebuild(owner)
+    fn rebuild_regions(&mut self) -> bool {
+        crate::astar::cm_passes::rebuild(self.owner)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0
