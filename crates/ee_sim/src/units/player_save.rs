@@ -878,6 +878,7 @@ pub fn save_unit<H: UnitArchive + ?Sized>(h: &mut H, major: u32, minor: u32) -> 
 /// The active saved game's file and version.
 #[derive(Clone, Copy)]
 pub struct SaveFile {
+    pub source: crate::save_versions::LoadSource,
     pub file: usize,
     pub major: u32,
     pub minor: u32,

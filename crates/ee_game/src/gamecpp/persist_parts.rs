@@ -156,7 +156,7 @@ fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>
 /// `EEPPlayerHelper::Load`: the slot count, the local player index and each player (human or computer), then each
 /// player's ally list filled with the allies that share line of sight; the first read error.
 pub(super) fn ee_gamecpp_pph_load(
-    owner: &crate::sim_world::WorldCell,
+    destination: super::persistent::LoadDestination<'_>,
     helper: *mut c_void,
     major: u32,
     minor: u32,
@@ -174,7 +174,7 @@ pub(super) fn ee_gamecpp_pph_load(
                 if r == PF_OK {
                     let mut i = 0;
                     while i < count && r == PF_OK {
-                        r = load_player(owner, helper, file, major, minor);
+                        r = load_player(destination, helper, file, major, minor);
                         fields(helper).mLoaded = true;
                         i += 1;
                     }
@@ -182,13 +182,21 @@ pub(super) fn ee_gamecpp_pph_load(
             }
         }
     }
-    ee_sim::units::player_diplomacy::restore_shared_sight(owner, players(helper));
+    ee_sim::units::player_diplomacy::restore_shared_sight(destination.owner, players(helper));
     r as i32
 }
 
 /// One player of Load: its type, the player made and loaded, a computer player's engine and AI (0.251, 0.253), the
 /// next engine's state (0.252) and the per-unit Lua state (0.280).
-fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: u32, minor: u32) -> i64 {
+fn load_player(
+    destination: super::persistent::LoadDestination<'_>,
+    helper: P,
+    file: Pf,
+    major: u32,
+    minor: u32,
+) -> i64 {
+    let owner = destination.owner;
+    let archive = ee_sim::units::player_save::SaveFile { file: file.0, major, minor, source: destination.source };
     let mut kind: i32 = 0;
     let mut r = file.read_long(&mut kind);
     if r != PF_OK {
@@ -207,13 +215,9 @@ fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: 
     r = if pl == 0 {
         PF_FAILED
     } else if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
-        ee_sim::cp::player_game::ee_cp_pl_load(owner, pl as u64, major, minor, file.0 as u64) as i64
+        ee_sim::cp::player_game::ee_cp_pl_load(owner, pl as u64, archive) as i64
     } else {
-        ee_sim::units::player_save::player_load(
-            owner,
-            pl as u64,
-            ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
-        ) as i64
+        ee_sim::units::player_save::player_load(owner, pl as u64, archive) as i64
     };
     let cp = if pl != 0 { pobj(pl).mComputerPlayer.raw() } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
@@ -324,7 +328,12 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
                 ee_sim::units::player_save::player_save(
                     owner,
                     pl as u64,
-                    ee_sim::units::player_save::SaveFile { file: file.0, major, minor },
+                    ee_sim::units::player_save::SaveFile {
+                        file: file.0,
+                        major,
+                        minor,
+                        source: ee_sim::save_versions::LoadSource::SavedGame,
+                    },
                 ) as i64
             };
         }

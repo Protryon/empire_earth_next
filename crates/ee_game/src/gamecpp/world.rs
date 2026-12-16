@@ -482,13 +482,23 @@ fn world_replace_player(owner: &crate::sim_world::WorldCell, w: P, index: u32, m
     ee_sim::units::player_save::player_save(
         owner,
         old as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
     super::mem_file_rewind(file);
     ee_sim::units::player_save::player_load(
         owner,
         new as u64,
-        ee_sim::units::player_save::SaveFile { file, major, minor },
+        ee_sim::units::player_save::SaveFile {
+            file,
+            major,
+            minor,
+            source: ee_sim::save_versions::LoadSource::SavedGame,
+        },
     );
     ee_sim::units::player_roster::kill_all(owner, old as u64);
     drop_queued(owner);

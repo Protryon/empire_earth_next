@@ -93,7 +93,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
                     let mid = crate::ids::ScenarioManagerId::from_raw(object).expect("live captured manager");
                     let mut memory = ee_base::fs::spec::FsFileMut::Mem(file);
                     let mut file = ee_base::fs::CppFile::of_spec(memory.as_spec_mut());
-                    return super::stream::manager_io_in(world.scenario_mut(), mid, &mut file, version, true);
+                    return super::stream::manager_save_in(world.scenario_mut(), mid, &mut file, version);
                 }
                 CaptureSave::Groups => {
                     return world.player_by_handle_mut(object).map_or(0, |pl| {
@@ -163,14 +163,14 @@ fn h(p: *const c_void) -> u64 {
 // SAFETY (every function below): the C++ hooks pass live objects of the documented classes, on the simulation
 // thread, while the capture records.
 
-/// SMCE (`condition` an `EESMCondition*`).
+/// SMCE for the condition selected before evaluation.
 pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    condition: *const c_void,
+    condition: crate::ids::ScenarioElementId,
     result: bool,
     seed: u32,
 ) {
-    sm_capture::condition(&mut Game::<Live<G>>::new(scene), h(condition), result, seed);
+    sm_capture::condition(&mut Game::<Live<G>>::new(scene), condition.to_raw(), result, seed);
 }
 
 pub(crate) fn trigger_before_in(
@@ -255,11 +255,11 @@ pub(crate) fn ee_scenario_cap_effect<G: ScenarioGame>(
     sm_capture::effect(&mut Game::<Live<G>>::new(scene), h(effect), cinematic, seed, version);
 }
 
-/// SMSV (`manager` the `EEScenarioManager*`).
+/// SMSV for a freshly loaded manager.
 pub fn ee_scenario_cap_saved(
     owner: &dyn crate::world::game_hooks::GameWorld,
     recording: &crate::app::capture::Recording,
-    manager: *const c_void,
+    manager: crate::ids::ScenarioManagerId,
     kind: i32,
     result: i32,
     version: EeScenarioCapVersion,
@@ -270,7 +270,7 @@ pub fn ee_scenario_cap_saved(
             recording: Some(recording),
             ..Default::default()
         }),
-        h(manager),
+        manager.to_raw(),
         kind as i32,
         result as i32,
         version,

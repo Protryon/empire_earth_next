@@ -125,7 +125,6 @@ fn evaluate_snapshots_entries_before_callbacks_then_commits_state() {
 fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks() {
     use crate::scenario::lists::{names_in, NameList};
     use crate::scenario::objeval::{self, ObjectTable};
-    use crate::scenario::store::during_load_for;
     use crate::world::game_hooks::GameWorld;
     use std::sync::Mutex;
 
@@ -233,14 +232,6 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
 
     // Identical generational IDs in both worlds.
     assert_eq!((mgr_a, trig_a, obj_a, cond_a), (mgr_b, trig_b, obj_b, cond_b));
-
-    // Scoped loading flag on world_a never touches world_b or the global fallback world.
-    during_load_for(world_a, true, || {
-        assert!(world_a.inspect(|w| w.scenario().loading_scenario()));
-        assert!(!world_b.inspect(|w| w.scenario().loading_scenario()));
-        assert!(!crate::scenario::world_views::read_world(|w| w.scenario().loading_scenario()));
-    });
-    assert!(!world_a.inspect(|w| w.scenario().loading_scenario()));
 
     // Name resolution stays isolated across identical manager/element IDs.
     assert_eq!(world_a.update(|w| names_in(w.scenario_mut(), mgr_a, NameList::Triggers)), [b"MeatGrinder".to_vec()]);

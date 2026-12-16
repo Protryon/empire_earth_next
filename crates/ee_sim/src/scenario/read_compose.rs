@@ -93,10 +93,9 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
             |id| object_effects::evaluate::<G>(scene, id),
         )
         .map_or(-1, i64::from),
-        ScenarioRead::Condition(index) => entry::current_element(scene, Kind::Conditions, index as u32 as usize)
-            .map_or(-1, |id| {
-                i64::from(entry::ee_scenario_en_condition_evaluate::<G>(scene, entry::elem_ptr(id), difficulty))
-            }),
+        ScenarioRead::Condition(index) => scene
+            .current_lists(|lists| lists.condition_test(index as u32 as usize))
+            .map_or(-1, |(id, test)| i64::from(entry::evaluate_condition::<G>(scene, id, &test, difficulty))),
         _ => return None,
     })
 }
@@ -164,10 +163,15 @@ mod tests {
         condition.mType = 2;
         condition.mPlayer = 4;
         condition.mAttribute = 9;
+        let lists = super::super::store::ScenarioLists::new(&store, Some(manager));
+        let (source, test) = lists.condition_test(0).unwrap();
+        assert_eq!(source, id);
+        assert!(lists.condition_test(5).is_none());
         assert_eq!(token_condition(&store, manager, 5), Some((4, 9)));
         assert_eq!(token_condition(&store, manager, 0), None);
         store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
         assert_eq!(token_condition(&store, manager, 5), None);
+        assert_eq!((test.kind, test.player, test.attribute), (2, 4, 9));
     }
 
     #[test]

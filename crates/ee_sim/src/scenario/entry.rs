@@ -98,7 +98,7 @@ pub mod game {
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::EeScenarioCapVersion;
     use crate::scenario::sm_capture_game as cap;
-    use crate::scenario::stream::manager_io_in;
+    use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement, trigger_members};
     use crate::world::unit_arrays::VecMember;
 
@@ -188,9 +188,6 @@ pub mod game {
     }
     pub(crate) fn elem_ptr(id: crate::ids::ScenarioElementId) -> *mut c_void {
         core::ptr::with_exposed_provenance_mut(id.to_raw() as usize)
-    }
-    fn mgr_id(m: *mut c_void) -> crate::ids::ScenarioManagerId {
-        crate::ids::ScenarioManagerId::from_raw(m as usize as u64).expect("live scenario manager id")
     }
     fn opt_mgr_id(m: *mut c_void) -> Option<crate::ids::ScenarioManagerId> {
         crate::ids::ScenarioManagerId::from_raw(m as usize as u64)
@@ -540,27 +537,18 @@ pub mod game {
 
     // --------------------------------------------------------------------------------------- the condition
     /// `EESMCondition::Evaluate` (with the SMCE record).
-    pub(crate) fn ee_scenario_en_condition_evaluate<G: ScenarioGame>(
+    pub(crate) fn evaluate_condition<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        c: *mut c_void,
+        id: crate::ids::ScenarioElementId,
+        test: &crate::scenario::condition::EeScenarioCondition,
         difficulty: i32,
     ) -> bool {
         let mut run = || {
-            let mut ctx = EeScenarioHostContext { condition: c, difficulty, ..Default::default() };
-            let mut h = host::<G>(&mut ctx, scene);
-            let cond = scene
-                .owner()
-                .inspect(|w| {
-                    w.scenario()
-                        .element(elem_id(c))?
-                        .as_condition()
-                        .map(|cond| crate::scenario::condition::EeScenarioCondition::from(&cond.mFields))
-                })
-                .expect("live condition");
-            crate::scenario::condition::evaluate(&mut h, &cond)
+            let mut ctx = EeScenarioHostContext { condition: elem_ptr(id), difficulty, ..Default::default() };
+            crate::scenario::condition::evaluate(&mut host::<G>(&mut ctx, scene), test)
         };
         captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |r, s| {
-            cap::ee_scenario_cap_condition::<G>(scene, c, r, s)
+            cap::ee_scenario_cap_condition::<G>(scene, id, r, s)
         })
     }
 
@@ -812,55 +800,35 @@ pub mod game {
 
     // ----------------------------------------------------------------------------------------- the manager
     /// `EEScenarioManager::Load` (with the SMSV record): `Reset`, then the manager's save.
-    pub fn ee_scenario_en_manager_load(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        m: *mut c_void,
-        file: ee_base::fs::CppFile,
-        major: u32,
-        minor: u32,
-    ) -> i32 {
-        manager_load_for(owner, mgr_id(m), file, (major, minor))
-    }
-
     pub fn manager_load_for(
         owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
         mut file: ee_base::fs::CppFile,
         (major, minor): (u32, u32),
+        source: crate::save_versions::LoadSource,
     ) -> i32 {
         let (recording, r) = owner.update(|world| {
             let current = current_manager_in(world);
             let store = world.scenario_mut();
             lists::reset(store, mid, current);
-            let result = manager_io_in(store, mid, &mut file, (major, minor), false);
+            let result = manager_load_in(store, mid, &mut file, (major, minor), source);
             (world.shared.recording.clone(), result)
         });
         // Capturing may serialize the manager again. Release the store first.
         if recording.active() {
-            let ptr = core::ptr::with_exposed_provenance_mut(mid.to_raw() as usize);
-            cap::ee_scenario_cap_saved(owner, &recording, ptr, 0, r, version(major, minor));
+            cap::ee_scenario_cap_saved(owner, &recording, mid, 0, r, version(major, minor));
         }
         r
     }
 
     /// `EEScenarioManager::Save`.
-    pub fn ee_scenario_en_manager_save(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        m: *mut c_void,
-        file: ee_base::fs::CppFile,
-        major: u32,
-        minor: u32,
-    ) -> i32 {
-        manager_save_for(owner, mgr_id(m), file, (major, minor))
-    }
-
-    pub(crate) fn manager_save_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
+    pub fn manager_save_for(
+        world: &mut crate::World,
         mid: crate::ids::ScenarioManagerId,
         mut file: ee_base::fs::CppFile,
         version: (u32, u32),
     ) -> i32 {
-        owner.update(|world| manager_io_in(world.scenario_mut(), mid, &mut file, version, true))
+        manager_save_in(world.scenario_mut(), mid, &mut file, version)
     }
 
     pub(crate) fn capture_class_change<G: ScenarioGame>(
@@ -1064,17 +1032,15 @@ pub mod game {
 
     /// `EESMArea::GetTiles` (with the SMAR record kind 3): the cache rebuilt when empty or unread for 3000 ticks,
     /// every read restarting the timer and returning a snapshot.
-    pub(crate) fn ee_scenario_en_area_tiles<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        a: *mut c_void,
-    ) -> Vec<[i32; 2]> {
+    pub(crate) fn area_tiles<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> Vec<(i32, i32)> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
         let capturing = scene.capturing();
-        let (tiles_xy, time, hash) = scene.owner().update(|world| {
+        let Some((id, tiles_xy, time, hash)) = scene.owner().update(|world| {
+            let id = area_id(world, index)?;
             let tick = crate::world::view::WorldView::from_world(world)
                 .and_then(|w| w.physics())
                 .map_or(0, |p| p.mCurrentTick as u32);
-            let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
+            let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
             let count = area.mTiles.len();
             let stale = if area.mFields.tiles_stale(count, tick) {
                 area.mTiles.clear();
@@ -1090,21 +1056,19 @@ pub mod game {
                     .map(|(x, y)| EeScenarioAreaPoint { mX: x, mY: y })
                     .collect::<Vec<_>>()
             });
-            let area = world.scenario_mut().element_mut(elem_id(a)).and_then(|e| e.as_area_mut()).expect("live area");
+            let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
             if let Some(tiles) = rebuilt {
                 area.mTiles.with(|v| v.extend_from_slice(&tiles));
             }
             area.mFields.mTilesTime = tick;
-            let tiles_xy: Vec<[i32; 2]> = area.mTiles.as_slice().iter().map(|p| [p.mX, p.mY]).collect();
-            let hash = if capturing {
-                crate::scenario::object_reads::tiles_hash(area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)))
-            } else {
-                0
-            };
-            (tiles_xy, area.mFields.mTilesTime as i32, hash)
-        });
-        if scene.capturing() {
-            cap::ee_scenario_cap_area::<G>(scene, a, 3, time, 0, [tiles_xy.len() as i32, 0], hash);
+            let tiles_xy: Vec<_> = area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)).collect();
+            let hash = if capturing { crate::scenario::object_reads::tiles_hash(tiles_xy.iter().copied()) } else { 0 };
+            Some((id, tiles_xy, area.mFields.mTilesTime as i32, hash))
+        }) else {
+            return Vec::new();
+        };
+        if capturing {
+            cap::ee_scenario_cap_area::<G>(scene, elem_ptr(id), 3, time, 0, [tiles_xy.len() as i32, 0], hash);
         }
         tiles_xy
     }
