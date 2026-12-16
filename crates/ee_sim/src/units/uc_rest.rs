@@ -741,8 +741,8 @@ pub mod game {
     }
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
-        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];

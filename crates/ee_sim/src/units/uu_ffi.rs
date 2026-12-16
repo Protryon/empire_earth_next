@@ -253,6 +253,10 @@ impl UnitsOn {
     }
 }
 
+pub(super) fn units_on_tiles(reader: &mut super::uu_cases::View<'_>, tiles: &[Tile], units: &mut Vec<u64>) {
+    UnitsOn::collect(reader, tiles, units).record(tiles)
+}
+
 /// `EEGetUnitsOn` (42).
 pub fn units_on_in(owner: &dyn GameWorld, tiles: &[Tile], units: &mut Vec<u64>) {
     super::uu_cases::read_records_in(owner, |reader| UnitsOn::collect(reader, tiles, units)).record(tiles);
@@ -299,18 +303,16 @@ pub fn units_in_rectangle(
 }
 
 /// `EEGetWallUnitsOfTypeOnTiles` (43): appended to `units`; their number.
-pub(crate) fn units_of_type_on_tiles_in(
-    owner: &dyn GameWorld,
+pub(super) fn units_of_type_on_tiles_in(
+    reader: &mut super::uu_cases::View<'_>,
     tiles: &[Tile],
     unit_type: i32,
     units: &mut Vec<u64>,
 ) -> i32 {
     let before = units.len();
-    let (count, ids, recording) = super::uu_cases::read_records_in(owner, |reader| {
-        let count = uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units);
-        let session = Session::from_world(reader.0);
-        (count, session.unit_ids(reader.0, units), session)
-    });
+    let count = uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units);
+    let recording = Session::from_world(reader.0);
+    let ids = recording.unit_ids(reader.0, units);
     let n = Note::for_session(43, Some(recording));
     n.t(tiles).i(unit_type.into()).appended(ids, before, count);
     count

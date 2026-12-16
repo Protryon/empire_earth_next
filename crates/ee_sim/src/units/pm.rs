@@ -501,7 +501,6 @@ pub trait PmHost {
     fn flies_over(&mut self, unit: u64) -> bool;
     /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
     /// `GetHeightAt(unit, p)`
-    fn has_arrived(&mut self, obj: u64, distance: f32) -> bool;
     fn is_swimming(&mut self, obj: u64) -> bool;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
@@ -592,7 +591,7 @@ pub trait PmHost {
     fn death_effect(&mut self, obj: u64);
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
-    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>);
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
     fn home_base(&mut self, obj: u64) -> HomeBase;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
@@ -834,8 +833,7 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn finish_motion(&mut self, u: EeUnitsPmUnit, distance: f32, ripple: Option<Ge3DPoint>) {
-        let flag = self.h.has_arrived(u.obj, distance);
-        self.h.record_arrival(u.obj, flag, ripple);
+        self.h.record_arrival(u.obj, distance, ripple);
     }
 
     pub(crate) fn set_angular(&mut self, u: EeUnitsPmUnit, yaw: f32, pitch: f32, roll: f32) {

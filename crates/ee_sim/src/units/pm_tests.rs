@@ -310,9 +310,6 @@ impl PmHost for World {
     fn flies_over(&mut self, _unit: u64) -> bool {
         false
     }
-    fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
-        distance < self.u(obj).arrived_within
-    }
     fn is_swimming(&mut self, _obj: u64) -> bool {
         false
     }
@@ -444,7 +441,8 @@ impl PmHost for World {
     fn splash(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn death_effect(&mut self, _obj: u64) {}
     fn impact_decal(&mut self, _obj: u64, _p: Ge3DPoint) {}
-    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
+        let arrived = distance < self.u(obj).arrived_within;
         self.u(obj).cx.mHasArrived = arrived;
         if let Some(at) = ripple {
             self.ripples.push((arrived, at));

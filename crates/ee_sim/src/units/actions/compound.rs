@@ -86,7 +86,7 @@ impl Height {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    fn height_point(mut self, height: Height) -> Option<[f32; 3]> {
+    fn height_point(&mut self, height: Height) -> Option<[f32; 3]> {
         self.note_action(height.note());
         let unit = self.key.and_then(|id| self.world.units().get(id));
         match height {
@@ -339,11 +339,12 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            if let Some([x, y, z]) = self.host.step(|step| step.height_point(height)) {
-                let value = ucn_noted::ee_units_ucn_height_at_in(self.owner, self.host.class, unit, x, y, z);
-                self.host.step(|step| step.finish_height(height, value));
-            }
+            self.host.step(|mut step| {
+                if let Some(point) = step.height_point(height) {
+                    let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
+                    step.finish_height(height, value);
+                }
+            });
         }
     }
 }

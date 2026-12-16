@@ -458,18 +458,6 @@ impl UuWorld for Session<'_> {
     }
 }
 
-/// Returns a fresh surrounding-tile list, including for recursive searches.
-pub(crate) fn surrounding_tiles_of(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    corners: i32,
-) -> Vec<Tile> {
-    let mut tiles = Vec::new();
-    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(owner, class, unit, &mut tiles, corners, false);
-    tiles
-}
-
 /// Return the camera position for a visible source. A spectator still needs a
 /// valid tile. Project the result only after leaving the arena.
 pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Option<[f32; 3]> {

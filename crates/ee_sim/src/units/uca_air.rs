@@ -554,8 +554,7 @@ impl DeparturePlan {
     }
 
     #[cfg(not(test))]
-    fn read(world: &crate::World, unit: u64) -> Option<Self> {
-        let plane = crate::units::rec::unit_in(world, unit)?;
+    fn read(world: &crate::World, plane: &crate::world::Unit) -> Option<Self> {
         let action = crate::ids::ActionHandle::opt_u64(plane.complex.mCommand);
         let location = &plane.physical_model.location.m;
         let instruction = crate::units::script::departure(&world.scripts, action)?;
@@ -739,12 +738,9 @@ pub(crate) mod game {
     }
 
     /// Position and executable command come from the same live plane.
-    pub(crate) fn depart(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-        let flight = owner
-            .inspect(|w| crate::units::player_units::UnitQuery::Unit(unit).read_in(w, DeparturePlan::read))
-            .flatten();
-        if let Some(plan) = flight {
-            fly_off_map(owner, &mut Game::for_owner(owner), class, unit, plan);
+    pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>) {
+        if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?)) {
+            fly_off_map(queries.owner, &mut Game::for_owner(queries.owner), queries.class, queries.unit, plan);
         }
     }
 }
