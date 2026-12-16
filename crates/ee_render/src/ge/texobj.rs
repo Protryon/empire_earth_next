@@ -218,7 +218,7 @@ mod game_host {
     use crate::ge::cppobj;
     use crate::ge::texobj_tex::EeGeTexture;
     use ee_base::png::PngTexture;
-    use ee_base::ts::{ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new, EeTsSection};
+    use ee_base::ts::ReentrantMutex;
 
     // SAFETY (every method): the handles are live objects of the kinds the methods name (the trait's contract).
     fn tex<'a>(texture: usize) -> &'a mut EeGeTexture {
@@ -227,27 +227,30 @@ mod game_host {
 
     impl ManagerHost for GameManagerHost {
         fn lock_create(&self) -> usize {
-            ee_ts_section_new() as usize
+            Box::into_raw(Box::new(ReentrantMutex::new())) as usize
         }
         fn lock_destroy(&self, lock: usize) {
-            unsafe { ee_ts_section_free(lock as *mut EeTsSection) }
+            if lock != 0 {
+                drop(unsafe { Box::from_raw(lock as *mut ReentrantMutex) });
+            }
         }
         fn lock_enter(&self, lock: usize) {
-            unsafe { ee_ts_section_enter(lock as *const EeTsSection) }
+            unsafe { (*(lock as *const ReentrantMutex)).enter() }
         }
         fn lock_leave(&self, lock: usize) {
-            unsafe { ee_ts_section_leave(lock as *const EeTsSection) }
+            unsafe { (*(lock as *const ReentrantMutex)).leave() }
         }
         fn path_reference(&self, path: usize) {
-            unsafe { cppobj::reference(path) }
+            unsafe { ee_base::fs::path_obj::retain_handle(path) }
         }
         fn path_release(&self, path: usize) {
-            unsafe { cppobj::release(path) }
+            unsafe { ee_base::fs::path_obj::release_handle(path) }
         }
         fn dump_text(&self, file: usize, text: &[u8]) {
             unsafe { managers::write_dump(file, text) }
         }
         fn find_file(&self, path: usize, name: &[u8]) -> Result<usize, i32> {
+            let path = (path != 0).then(|| unsafe { ee_base::fs::path_obj::from_handle(path) });
             crate::openformats::find::find_texture_in_path(path, name)
                 .map(|file| Box::into_raw(Box::new(file)) as usize)
                 .map_err(|error| error.status())

@@ -166,11 +166,13 @@ impl RasterizerHost for GameRasterizerHost {
         unsafe { crate::ge::cppobj::owned::str_delete(name) }
     }
     fn lock_create(&self) -> usize {
-        ee_base::ts::ee_ts_section_new() as usize
+        Box::into_raw(Box::new(ee_base::ts::ReentrantMutex::new())) as usize
     }
     fn lock_destroy(&self, lock: usize) {
         // SAFETY: the lock `lock_create` made, at its last use
-        unsafe { ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection) }
+        if lock != 0 {
+            drop(unsafe { Box::from_raw(lock as *mut ee_base::ts::ReentrantMutex) });
+        }
     }
     fn activate(&self, owner: usize) -> isize {
         // SAFETY: `owner` is a `GERasterizer` record: the Rust rasterizer, then the DX7 one (lle/GERasterizer.h)
