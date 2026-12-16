@@ -2793,6 +2793,19 @@ impl PlayerMutation for NewGroup<'_> {
     }
 }
 
+impl World {
+    /// Install the two selections and hot keys required by the player tick
+    /// when setting up a fresh roster without the game player constructor.
+    pub fn initialize_player_groups(&mut self, slot: crate::ids::PlayerId) {
+        let player = self.player_mut(slot).expect("installed player");
+        player.group_lists.get_or_insert_with(Default::default);
+        if player.objects.mActiveGroup.raw() == 0 {
+            let handle = player.as_handle();
+            ResetGroups(handle).apply_in(self);
+        }
+    }
+}
+
 /// Selected and saved groups have no ComputeValues callback. Allocate them
 /// in reset order and install all handles before releasing running groups.
 pub(super) struct ResetGroups(pub u64);

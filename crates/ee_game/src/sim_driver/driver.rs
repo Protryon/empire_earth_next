@@ -77,14 +77,14 @@ enum OutState {
 }
 
 /// Preserve an existing game failure while rejecting a partial trace on success.
-fn trace_status(code: i32, stream: &str, result: std::io::Result<()>) -> i32 {
+fn trace_status(exit_status: i32, stream: &str, result: std::io::Result<()>) -> i32 {
     if let Err(err) = result {
         eprintln!("Could not write {stream}: {err}");
-        if code == 0 {
+        if exit_status == 0 {
             return 2;
         }
     }
-    code
+    exit_status
 }
 
 /// A file in the C library's text mode (`fopen(.., "w")`, the C++ driver's): each new line written as CR LF on

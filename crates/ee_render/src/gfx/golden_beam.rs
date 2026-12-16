@@ -13,7 +13,8 @@
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gfx::beam::{aim, stretch, stretch_y, EeGfxBeamVertex};
+use crate::gfx::beam::{stretch, stretch_y, EeGfxBeamVertex};
+use ee_sim::world::effect_store::tracer::aim;
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::golden_farm::dump_mesh;
 use crate::gfx::golden_mouse::{check, Log, Rng};
