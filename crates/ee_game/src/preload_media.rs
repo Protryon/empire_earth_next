@@ -287,8 +287,9 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
 
 #[cfg(not(test))]
 fn conductor() -> usize {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
-    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
 }
 
 #[cfg(test)]

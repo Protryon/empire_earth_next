@@ -160,9 +160,13 @@ behavior and test cancellation, disconnect, reconnect and late completions.
 
 ### P2 — Replace generic dispatch, status codes and hidden state
 
-- [Audio mixer](../crates/ee_audio/src/sound/mixerobj.rs#L268) exposes
-  `ee_sound_mixer_get(index: u32, out: &mut usize) -> i32`. Return a typed mixer ID through
-  `Option` or `Result` according to the actual failure modes. Test invalid and removed mixers.
+- Done: the [audio mixer](../crates/ee_audio/src/sound/mixerobj.rs) uses a non-reused
+  `MixerId` handle. `get` returns `Option<MixerId>`, while `use_mixer` and `initialize` return
+  `Result<(), MixerError>` (`NotFound`, `Failed`, `Invalid`, `ModuleWalk`). Per-mixer calls are
+  `MixerId` methods that return `None` for a removed mixer, and `process_message` takes a
+  `WindowMessage`. One `Mixers` owner holds the entries, the registry and the active mixer, and
+  tests cover invalid and removed mixers. Still to do: the sound manager's and the conductor's
+  `ee_sound_*` handle and status-code calls.
 - [Network queue](../crates/ee_net/src/net/ffi.rs#L258) takes an operation and four `usize`
   slots and returns `isize`. Give each operation typed arguments and results. Verify queue
   ordering and error propagation. [Texture operations](../crates/ee_render/src/ge/texobj.rs)

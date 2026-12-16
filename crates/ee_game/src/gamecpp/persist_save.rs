@@ -423,8 +423,9 @@ fn sound_manager() -> usize {
 
 /// `&gConductor->GetConductor()`.
 fn conductor() -> usize {
+    use ee_audio::sound::mixerobj::MixerId;
     let mixer = super::globals::get!(gConductor) as usize;
-    ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer)
+    MixerId::from_raw(mixer).and_then(MixerId::conductor).unwrap_or(0)
 }
 
 /// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a

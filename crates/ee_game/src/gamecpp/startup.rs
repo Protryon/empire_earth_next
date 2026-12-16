@@ -1045,16 +1045,15 @@ pub fn ee_gamecpp_startup_display() -> bool {
 /// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[inline(never)]
 pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
-    if ee_audio::sound::mixerobj::ee_sound_initialize(0, super::globals::get!(gGameWindow) as usize) as i64 != KESE_OK {
+    use ee_audio::sound::mixerobj::{self, MixerId};
+    if mixerobj::initialize(0, super::globals::get!(gGameWindow) as usize).is_err() {
         return false;
     }
-    let mut conductor = 0usize;
-    let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_get(0, &mut conductor));
-    super::globals::set!(gConductor, conductor as *mut c_void);
-    verify(r == KESE_OK, 0x770);
-    let r = i64::from(ee_audio::sound::mixerobj::ee_sound_mixer_use(conductor));
-    verify(r == KESE_OK, 0x772);
-    let c = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(conductor);
+    let mixer = mixerobj::get(0);
+    super::globals::set!(gConductor, mixer.map_or(0, MixerId::raw) as *mut c_void);
+    verify(mixer.is_some(), 0x770);
+    verify(mixerobj::use_mixer(mixer).is_ok(), 0x772);
+    let c = mixer.and_then(MixerId::conductor).unwrap_or(0);
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_channel_group_count(c, 8) as i64;
     verify(r == KESE_OK, 0x775);
     if (crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64) != 0 {
@@ -1090,12 +1089,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     path.extend_from_slice(b"Data\\Music\\");
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);
-    let sm = ee_audio::sound::managerobj::ee_sound_manager_new(
-        sound_path(),
-        super::globals::get!(gConductor) as usize,
-        50,
-        0,
-    );
+    let sm = ee_audio::sound::managerobj::ee_sound_manager_new(sound_path(), mixer, 50, 0);
     super::globals::set!(gSoundManager, sm as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
     let channels = ee_audio::sound::managerobj::ee_sound_manager_mixer_value(sm, 0) as f32
