@@ -2,7 +2,7 @@
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
 use crate::ids::AtcId;
-use crate::units::cu_records::{FloatField, RecordQuery};
+use crate::units::eu_more::UnitRecords;
 
 use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
@@ -234,44 +234,55 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         let goal = attack_ground_goal_in(self.records.owner, target, flag);
         self.set_goal(unit, goal);
     }
-    fn pursuit(&mut self, unit: u64, enemy: u64) -> (f32, bool) {
+    fn attack_profile(&mut self, unit: u64, enemy: u64) -> AttackProfile {
         self.map_records(|world| {
-            let range = FloatField::Range.resolve(world, unit);
-            let moving =
-                rec::unit_and_class_in(world, enemy).is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving());
-            (range, moving)
+            let actor = rec::unit_in(world, unit);
+            let stats = actor.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+            AttackProfile {
+                range: stats.map_or(0., |s| s.fields.mRange),
+                area: stats.map_or(0., |s| s.fields.mAreaEffect),
+                moving: rec::unit_and_class_in(world, enemy)
+                    .is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving()),
+                ammunition: actor.map_or(0, |u| u.complex.mAmmunition),
+            }
         })
     }
     fn hit_distance_squared(&mut self, unit: u64, enemy: u64) -> f32 {
         crate::combat::cg_query::hit_distance_squared_for(self.records.owner, unit, enemy, (-10000., -10000.))
     }
-    fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32) {
-        self.map_records(|world| {
-            let reach = FloatField::AreaEffect.resolve(world, unit);
-            let moving =
-                rec::unit_and_class_in(world, enemy).is_some_and(|(u, c)| FlightTarget::read(world, u, c).moving());
-            let ammunition = rec::unit_in(world, unit).map_or(0, |u| u.complex.mAmmunition);
-            (reach, moving, ammunition)
-        })
-    }
     fn drop_path(&mut self, unit: u64) {
         crate::units::waypoints::drop_path(self.records.owner, unit);
     }
-    fn ground_under(&mut self, unit: u64) -> f32 {
-        self.map_records(|world| rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height()))
+    fn install_return(&mut self, class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+        use crate::units::{cls_move::RouteEdit, step::UnitStep};
+        self.records.records(|world| {
+            UnitStep::for_tick(world, unit).drop_path();
+            let ground = rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height());
+            let cruise = ClassProfile::in_world(world, class).unwrap_or_default().cruise;
+            let points = return_points(t, ground, cruise);
+            for [x, y, z] in points {
+                RouteEdit::Flight { from: None, to: Ge3DPoint::new(x, y, z), snap: true }
+                    .install(UnitStep::for_tick(world, unit));
+            }
+            UnitEdit::Orientation(t.orientation()).apply_in(world, unit);
+            points[1]
+        })
     }
-    fn spin_input(&mut self, class: u64, unit: u64) -> (Option<i32>, GeOrientation) {
-        self.map_records(|world| {
+    fn spin_on_death(&mut self, class: u64, unit: u64, animal: bool) {
+        use crate::units::pm;
+        self.records.records(|world| {
             let model = world
                 .unit_classes()
                 .by_handle(class)
-                .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()));
-            let spin = rec::unit_in(world, unit).map(|u| u.complex.mAngularVelocity).unwrap_or_default();
-            (model, spin)
+                .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()))
+                .and_then(pm::Kind::from_index);
+            let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
+            let max = world
+                .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                .map_or(0., |s| s.fields.mMaxAngularVelocity);
+            let edit = death_spin(u.complex.mAngularVelocity, model, animal, max, pm::MotionSample::read(world, u, c));
+            edit.apply_in(world, unit);
         })
-    }
-    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
-        crate::units::pm::ee_units_pm_compute_roll(self.records.owner, model, crate::units::host_fwd::p(unit), yaw)
     }
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
         crate::units::cls_move_host::ee_units_mv_path_toward_in(
