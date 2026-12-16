@@ -417,7 +417,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
     }
     fn pay(&mut self, unit: u64, node: u64) {
         let (player, kind) = owner_and_type(unit);
-        crate::units::player_kind::ee_units_player_pay(p(player), p(node), kind, 1.0);
+        crate::units::player_kind::pay(self.world_owner(), player, node, kind, 1.0);
     }
     fn can_afford(&mut self, unit: u64, node: u64) -> bool {
         let (player, kind) = owner_and_type(unit);

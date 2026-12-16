@@ -830,14 +830,6 @@ pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, paym
     }
 }
 
-/// `Pay`: epoch advances are free with the epochs cheat; with the trace, what the payment bought (TEST ONLY).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `tech` is a live technology.
-pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
-    pay_in(&crate::astar::world_view::RegisteredWorld, player, (tech, unit_type, fraction));
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The goals
 

@@ -338,16 +338,13 @@ pub fn pay_improvement(p: u64, class: u64, improvement: i32) {
     }
 }
 
-/// `Pay(technology, unit type, fraction)`.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Pay for a technology through the owning player's economy.
 #[cfg(not(test))]
-pub fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i32, fraction: f32) {
-    let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_pay(p, tech as u64, unit_type, fraction),
-        _ => own_pay(p, tech as u64, unit_type, fraction),
+pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u64, unit_type: i32, fraction: f32) {
+    if computer_in(owner, player) {
+        cp::pay_in(owner, player, (tech, unit_type, fraction));
+    } else {
+        own_pay(player, tech, unit_type, fraction);
     }
 }
 

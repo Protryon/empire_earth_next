@@ -294,7 +294,7 @@ pub(crate) fn goal_fwd(
                 i64::from(refs.economy(|e| e.can_repair((b, a), io.i[0] as u32)))
             }
             GoalOp::Pay => {
-                crate::units::player_kind::ee_units_player_pay(p(a), p(b), 0x20, io.f[0]);
+                crate::units::player_kind::pay(world_owner, a, b, 0x20, io.f[0]);
                 0
             }
             GoalOp::AddResource => {

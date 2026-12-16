@@ -232,16 +232,16 @@ pub(crate) fn tech_node_ptr(player: u64, id: i64) -> u64 {
 }
 
 /// Charge the player for the class technology (shared by the UB and world statements).
-pub(super) fn pay_class(player: u64, class: u64) {
+pub(super) fn pay_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) {
     let tech_id = (super::unit_queries::UnitQueries { unit: 0, class }).inspect_target(|t| {
         crate::units::rec::ClassRef::Handle(class).resolve(t.world).map_or(0, |c| i64::from(c.fields.mTechnology))
     });
-    pay_class_tech(player, tech_id);
+    pay_class_tech(owner, player, tech_id);
 }
 
-pub(super) fn pay_class_tech(player: u64, tech_id: i64) {
+pub(super) fn pay_class_tech(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech_id: i64) {
     let node = tech_node_ptr(player, tech_id);
-    crate::units::player_kind::ee_units_player_pay(p(player), p(node), 0x20, 1.);
+    crate::units::player_kind::pay(owner, player, node, 0x20, 1.);
 }
 
 /// Resolve the unit's tile and the observer under the same borrow.

@@ -495,7 +495,7 @@ pub trait UbHost {
     fn lower_death_stat(&mut self, unit: u64) -> Option<i32>;
     fn energy_wall(&mut self, unit: u64, gate: bool);
     fn add_unseen(&mut self, unit: u64);
-    fn pay(&mut self, player: u64, class: u64);
+
     fn pay_placed_site(&mut self, unit: u64);
     fn start_action(&mut self, unit: u64, action: i64);
     fn action_changed(&mut self, class: u64, unit: u64);
@@ -840,6 +840,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     unit_type: i64,
     x: i64,
     y: i64,
+    pay: impl FnOnce(&mut H, u64, u64),
     place_pending: impl FnOnce(&mut H, u64),
 ) -> u64 {
     let class = h.class_at(unit_type).handle;
@@ -863,7 +864,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     let unit_class = h.unit_class(unit);
     let t = unit_class.kind;
     if t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM {
-        h.pay(player, class);
+        pay(h, player, class);
         h.pay_placed_site(unit);
     }
     place_pending(h, player);
@@ -1223,6 +1224,10 @@ pub mod game {
             unit_type.into(),
             x.into(),
             y.into(),
+            |_, player, class| {
+                let tech = owner.inspect(|world| ClassSummary::in_world(world, class).technology);
+                crate::units::host_fwd::pay_class_tech(owner, player, i64::from(tech));
+            },
             |_, player| {
                 crate::units::player_units::add_pending_units(owner, player, false, true);
                 crate::units::placement::flush_in(owner);
@@ -1526,10 +1531,6 @@ pub mod game {
             dm_body::add_for_unseen_unit(&mut dm_body::game::Game::for_optional_owner(self.owner), unit);
         }
 
-        fn pay(&mut self, player: u64, class: u64) {
-            let tech = self.inspect_world(|w| ClassSummary::in_world(w, class).technology);
-            crate::units::host_fwd::pay_class_tech(player, i64::from(tech));
-        }
         fn pay_placed_site(&mut self, unit: u64) {
             self.step_unit(unit, |step| step.pay_placed_site());
         }
