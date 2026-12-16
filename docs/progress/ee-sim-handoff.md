@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 69, 2026-12-16. Code checkpoint `12ba07f1e7`. Fetch `origin/rust`
+Round 70, 2026-12-16. Code checkpoint `09e69662b7`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -66,6 +66,7 @@ removed from the count before measuring round 65.
 | 67 (`bbd870f692`) | 0 | 0 | 0 | 0 | 0 |
 | 68 (`10b515125b`) | 0 | 0 | 0 | 0 | 0 |
 | 69 (`12ba07f1e7`) | 0 | 0 | 0 | 0 | 0 |
+| 70 (`09e69662b7`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -174,6 +175,23 @@ the game side at the first ordinary purchase or replay. The game attaches
 capture at startup. If a standalone runner applies a conversion grant
 before an ordinary purchase, CVMG may appear later than before.
 
+## Round 70 goal execution
+
+The goal arena no longer stores a game function pointer. Three production
+call sites for `GoalService` at `65e6a5b0c4` handled five operations.
+All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goal_obj.rs)
+creates, clones, runs and retires orders with the caller's World. Only unit
+tests with incomplete fixtures can disable execution. The standalone tests
+exercise production behavior, including independent worlds using equal IDs,
+patrol route ownership and cleanup of mixed queues.
+
+Unit replacement resolves the original player in the initiating World
+before mutating the unit. Text and class names append to a local diagnostic
+buffer. Group refresh and wonder announcements use the same output queue as
+commands. The announcement carries the player's name bytes and building
+string ID so the game can localize it after releasing the World, even if
+the original records have gone away.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -234,6 +252,18 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 70 evidence.** The Rust gate passed with 8,622 tests and eight
+ignored. All 12 standalone tests passed. Both Linux builds, Linux and
+Windows x64 cross-target Clippy, the globals and unsafe checks, 19 guard
+tests and WON coverage passed. The live tour, AI and LAN games passed.
+All 28 scenario checks passed and the editor matched 9,358 lines.
+
+The same 13 capture runs as round 69 matched 1,157 reference digests.
+Another 1,030 had no reference. The 2,100-second save matched 686 ticks.
+The matrix again matched 11 of 12 to the end, with the same oracle units
+divergence at 1,966,125 ms. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
 
 **Round 69 evidence.** Both Linux builds, the Rust gate (8,617 passed,
 eight ignored), nine standalone tests, Windows x64 MSVC cross-target Clippy,
