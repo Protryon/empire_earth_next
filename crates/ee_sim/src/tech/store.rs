@@ -267,6 +267,21 @@ pub fn with_in<R>(
 pub(super) struct TechEdit<'a>(&'a mut crate::World);
 
 impl<'a> TechEdit<'a> {
+    pub(super) fn contagions(self) -> &'a mut super::contagion_store::EeContagionManager {
+        &mut self.0.contagions
+    }
+
+    pub(super) fn restore_helper(self, helper: &mut super::contagion_store::EeContagionHelper) {
+        helper.restore_units(self.0);
+    }
+
+    pub(super) fn advance_spread<W: super::contagion_store::ContagionIo>(
+        self,
+        spread: &mut super::contagion_store::Spread<'_, '_, W>,
+    ) -> Option<(u64, bool)> {
+        spread.advance(self.0)
+    }
+
     pub(super) fn advance_tree(
         self,
         lifecycle: &mut super::tree_objects::lifecycle::TreeLifecycle,
