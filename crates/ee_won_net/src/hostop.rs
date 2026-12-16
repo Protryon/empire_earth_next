@@ -550,12 +550,6 @@ impl<P: Plan> Host<P> {
     pub(crate) fn tick(&self) -> u32 {
         self.num_of(EE_WON_HOST_TICK, Obj::none(), [0, 0]) as u32
     }
-    pub(crate) fn rand(&self) -> i32 {
-        self.num_of(EE_WON_HOST_RAND, Obj::none(), [0, 0]) as i32
-    }
-    pub(crate) fn srand(&self) {
-        self.num_of(EE_WON_HOST_SRAND, Obj::none(), [0, 0]);
-    }
     pub(crate) fn lfs(&self) -> u8 {
         self.num_of(EE_WON_HOST_LFS, Obj::none(), [0, 0]) as u8
     }
@@ -578,9 +572,6 @@ impl<P: Plan> Host<P> {
     }
     pub(crate) fn new_op(&self, kind: i64, socket: Obj, data: &[u8], addr: [u8; 6], length: u32) -> Obj {
         self.invoke(EE_WON_HOST_NEW_OP, [socket, Obj::none()], [kind, i64::from(length)], data, addr).obj
-    }
-    pub(crate) fn new_timer(&self, id: i32) -> Obj {
-        self.invoke(EE_WON_HOST_NEW_TIMER, [Obj::none(); 2], [i64::from(id), 0], &[], [0; 6]).obj
     }
     pub(crate) fn new_peer_auth(&self, addr: [u8; 6], socket: Obj, use_auth2: bool) -> Obj {
         self.invoke(EE_WON_HOST_NEW_PEER_AUTH, [socket, Obj::none()], [i64::from(use_auth2), 0], &[], addr).obj
@@ -606,29 +597,11 @@ impl<P: Plan> Host<P> {
     pub(crate) fn op_addr(&self, op: Obj) -> [u8; 6] {
         self.invoke(EE_WON_HOST_OP_ADDR, [op, Obj::none()], [0, 0], &[], [0; 6]).addr
     }
-    pub(crate) fn op_socket(&self, op: Obj) -> Obj {
-        self.invoke(EE_WON_HOST_OP_SOCKET, [op, Obj::none()], [0, 0], &[], [0; 6]).obj
-    }
     pub(crate) fn op_killed(&self, op: Obj) -> bool {
         self.num_of(EE_WON_HOST_OP_KILLED, op, [0, 0]) != 0
     }
-    pub(crate) fn resolve(&self, host: &[u8], default_port: u16) -> [u8; 6] {
-        self.invoke(EE_WON_HOST_RESOLVE, [Obj::none(); 2], [i64::from(default_port), 0], host, [0; 6]).addr
-    }
     pub(crate) fn connect(&self, socket: Obj, addr: [u8; 6], timeout: u32) -> i32 {
         self.invoke(EE_WON_HOST_CONNECT, [socket, Obj::none()], [i64::from(timeout), 0], &[], addr).num as i32
-    }
-    pub(crate) fn recv_progress(&self, op: Obj, completion: Obj, interval: u32) {
-        self.invoke(EE_WON_HOST_RECV_PROGRESS, [op, completion], [i64::from(interval), 0], &[], [0; 6]);
-    }
-    pub(crate) fn recv_file(&self, op: Obj, path: &[u8], append: bool) {
-        self.invoke(EE_WON_HOST_RECV_FILE, [op, Obj::none()], [i64::from(append), 0], path, [0; 6]);
-    }
-    pub(crate) fn file_size(&self, path: &[u8]) -> i64 {
-        self.invoke(EE_WON_HOST_FILE_SIZE, [Obj::none(); 2], [0, 0], path, [0; 6]).num
-    }
-    pub(crate) fn peer_auth_key(&self, op: Obj) -> Option<Vec<u8>> {
-        self.invoke(EE_WON_HOST_PEER_AUTH_KEY, [op, Obj::none()], [0, 0], &[], [0; 6]).bytes
     }
 
     // ---- sockets
@@ -638,34 +611,8 @@ impl<P: Plan> Host<P> {
     pub(crate) fn set_lfs(&self, socket: Obj, size: u8) {
         self.num_of(EE_WON_HOST_SOCKET_SET_LFS, socket, [i64::from(size), 0]);
     }
-    pub(crate) fn send_bytes_to(&self, socket: Obj, data: &[u8], addr: [u8; 6], timeout: u32) -> i32 {
-        self.invoke(EE_WON_HOST_SEND_BYTES_TO, [socket, Obj::none()], [i64::from(timeout), 0], data, addr).num as i32
-    }
-    pub(crate) fn recv_bytes_from(&self, socket: Obj, size: u16, timeout: u32) -> (i32, Option<Vec<u8>>, [u8; 6]) {
-        let r = self.invoke(
-            EE_WON_HOST_RECV_BYTES_FROM,
-            [socket, Obj::none()],
-            [i64::from(size), i64::from(timeout)],
-            &[],
-            [0; 6],
-        );
-        (r.num as i32, r.bytes, r.addr)
-    }
-    pub(crate) fn send_bytes(&self, socket: Obj, data: &[u8], timeout: u32) -> i32 {
-        self.invoke(EE_WON_HOST_SEND_BYTES, [socket, Obj::none()], [i64::from(timeout), 0], data, [0; 6]).num as i32
-    }
     pub(crate) fn send_msg(&self, socket: Obj, data: &[u8], timeout: u32) -> i32 {
         self.invoke(EE_WON_HOST_SEND_MSG, [socket, Obj::none()], [i64::from(timeout), 0], data, [0; 6]).num as i32
-    }
-    pub(crate) fn recv_bytes(&self, socket: Obj, length: u32, timeout: u32) -> (i32, Option<Vec<u8>>) {
-        let r = self.invoke(
-            EE_WON_HOST_RECV_BYTES,
-            [socket, Obj::none()],
-            [i64::from(length), i64::from(timeout)],
-            &[],
-            [0; 6],
-        );
-        (r.num as i32, r.bytes)
     }
     pub(crate) fn recv_msg(&self, socket: Obj, timeout: u32) -> (i32, Option<Vec<u8>>) {
         let r = self.invoke(EE_WON_HOST_RECV_MSG, [socket, Obj::none()], [i64::from(timeout), 0], &[], [0; 6]);
@@ -676,17 +623,6 @@ impl<P: Plan> Host<P> {
     }
 
     // ---- the file
-    pub(crate) fn file_open(&self, path: &[u8]) -> bool {
-        self.invoke(EE_WON_HOST_FILE_OPEN, [Obj::none(); 2], [0, 0], path, [0; 6]).num != 0
-    }
-    pub(crate) fn file_read(&self, length: u32) -> Vec<u8> {
-        self.invoke(EE_WON_HOST_FILE_READ, [Obj::none(); 2], [i64::from(length), 0], &[], [0; 6])
-            .bytes
-            .unwrap_or_default()
-    }
-    pub(crate) fn file_close(&self) {
-        self.num_of(EE_WON_HOST_FILE_CLOSE, Obj::none(), [0, 0]);
-    }
 
     // ---- calls that may call back
     pub(crate) fn kill(&self, op: Obj, finish: bool) {
@@ -703,12 +639,6 @@ impl<P: Plan> Host<P> {
     }
     pub(crate) fn close(&self, socket: Obj) {
         self.num_of(EE_WON_HOST_CLOSE, socket, [0, 0]);
-    }
-    pub(crate) fn set_repeat(&self, socket: Obj, op: Obj, id: i32) {
-        self.invoke(EE_WON_HOST_SET_REPEAT, [socket, op], [i64::from(id), 0], &[], [0; 6]);
-    }
-    pub(crate) fn complete(&self, completion: Obj) {
-        self.num_of(EE_WON_HOST_COMPLETE, completion, [0, 0]);
     }
 
     // ---- the request exchange

@@ -192,11 +192,6 @@ pub(crate) fn gstring_new(p: isize) -> isize {
     Box::into_raw(Box::new(text)) as isize
 }
 
-/// A new `GUIString` of the units (the routing logic's text of a dialog's answer), freed by [`gstring_free`].
-pub(crate) fn gstring_of_units(u: &[u32]) -> isize {
-    gstring_new(new_units(u))
-}
-
 /// `delete (GUIString*)g` of one [`gstring_new`] made.
 pub(crate) fn gstring_free(g: isize) {
     if g != 0 {
@@ -318,68 +313,6 @@ pub(crate) fn logic_op(op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> O
     Some(r)
 }
 
-/// RoutingLogic's texts and event members (routelogic.rs, in the game, for the shell `logic`): its heap texts
-/// (`new GUIString(..)` of a game's name or password, or the parser's text) are
-/// [`gstring_new`]'s, which TextFree gives back.
-pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize) -> Option<isize> {
-    use crate::routelogic::EeWonRouteLogicOp as R;
-    if !is_game() {
-        return None;
-    }
-    // a held text as a new heap GUIString
-    let boxed = |t: isize| {
-        let g = gstring_new(t);
-        release(t);
-        g
-    };
-    let r = match op {
-        R::TextFree => {
-            gstring_free(a);
-            0
-        }
-        R::GameText => {
-            use crate::modelobj::ModelText as MT;
-            let text = crate::modelobj::text(a, if b == 0 { MT::GameName } else { MT::GamePassword });
-            gstring_new(GuiText::new(&text).data())
-        }
-        R::ParserText => {
-            let text =
-                crate::chatobj::with_parser(a, |cp| held_units(cp.text(crate::chatobj::EeWonChatParserText::Text)));
-            boxed(text)
-        }
-        // the parser's (`a`) `GetRoomFlags()`, `GetCommand()`, `GetDuration()`, `GetTarget()`, `GetClients()`
-        R::ParserNum => {
-            use crate::chatobj::EeWonChatParserNumber as N;
-            crate::chatobj::with_parser(a, |cp| match b {
-                0 => cp.number(N::RoomFlags) as u32 as isize,
-                1 => cp.number(N::Command) as i32 as isize,
-                2 => cp.number(N::Duration) as u32 as isize,
-                3 => cp.object(1),
-                4 => cp.object(0),
-                _ => 0,
-            })
-        }
-        // `((ChatCommandParser*)a)->SetInput(((LobbyClient*)b)->GetName())`
-        R::ParserSetInput => {
-            set_parser_input(a, b);
-            0
-        }
-        #[cfg(test)]
-        R::TextLength => len(of(a)),
-        // the text's units (to `b` when not 0); 0 is the empty text
-        R::TextUnits => {
-            let u = units(of(a));
-            if b != 0 {
-                // SAFETY: the caller's buffer of the text's length
-                unsafe { std::ptr::copy_nonoverlapping(u.as_ptr(), b as *mut u32, u.len()) };
-            }
-            u.len() as isize
-        }
-        _ => return None,
-    };
-    Some(r)
-}
-
 /// The EE game's text comparison (eegame.rs, in the game).
 pub(crate) fn eegame_op(op: crate::eegame::EeWonEeGameOp, a: isize, b: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameOp as G;
@@ -406,14 +339,13 @@ pub(crate) fn lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, b: isize) -
     let r = match op {
         L::LogonSoundStop => is_game().then(|| snd(R::LobbyGlobal_SierraLogon_Sound, SC::Stop, 0))?,
         // `Take(b, LanUtf16(((LobbyClient*)a)->GetName()))`
-        L::ClientNameTake => take(crate::routelogic::utf16le(
-            crate::modelobj::text(game(a)?, crate::modelobj::ModelText::ClientName).units(),
-        )),
+        L::ClientNameTake => {
+            take(utf16le(crate::modelobj::text(game(a)?, crate::modelobj::ModelText::ClientName).units()))
+        }
         // `Take(b, LanUtf16(((ChatCommandParser*)a)->GetText()))`
         L::ParserTextTake => {
-            let bytes = crate::chatobj::with_parser(game(a)?, |cp| {
-                crate::routelogic::utf16le(cp.text(crate::chatobj::EeWonChatParserText::Text))
-            });
+            let bytes =
+                crate::chatobj::with_parser(game(a)?, |cp| utf16le(cp.text(crate::chatobj::EeWonChatParserText::Text)));
             take(bytes)
         }
         // the parser's (`a`) `GetRoomFlags()`, `GetTarget()`, `GetCommand()`
@@ -470,4 +402,14 @@ pub(crate) fn buf_op(op: crate::modelbuf::EeWonModelBufOp, a: isize, b: isize) -
         B::StatusDuplicateName => status(Res::LobbyGameStatus_DuplicateName_String),
         _ => None,
     }
+}
+
+/// A wide text's units (`wchar_t`: UTF-16 on Windows, UTF-32 elsewhere) as UTF-16LE bytes.
+fn utf16le(units: &[u32]) -> Vec<u8> {
+    let v: Vec<u16> = if cfg!(windows) {
+        units.iter().map(|&u| u as u16).collect()
+    } else {
+        ee_won_net::text::utf16_from_utf32(units)
+    };
+    ee_won_net::text::utf16_to_le_bytes(&v)
 }

@@ -564,8 +564,8 @@ impl EeWonEeGame {
             let r = match op {
                 Op::MyPlayer => game_call(NC::MyPlayer, 0, 0),
                 Op::AdvertiseGame => game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
-                // `LobbyGetCurrentServer()` (LobbyServiceSupport.cpp's until R6 WON lobby and network round 41)
-                Op::CurrentServer => crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0),
+                // `LobbyGetCurrentServer()`: none since the routing logic went with the WON Internet stack
+                Op::CurrentServer => Some(0),
                 // the staging logic's (LobbyIAmCaptain, LobbyNotifyStagingChange, LobbyResetReadyFlags, LobbyKickClient)
                 Op::IAmCaptain => staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
                 Op::NotifyStagingChange => staging_call(SC::NotifyStagingChange, 0, 0, 0).map(|_| 0),

@@ -240,7 +240,7 @@ fn users_by_name_and_the_current_user() {
 }
 
 #[test]
-fn model_preferences_feed_the_routing_and_lobby_hosts() {
+fn model_preferences_feed_the_lobby_host() {
     use EeWonPersistCall as C;
     let q = PersistRef::new(*make(false));
     assert_eq!(num_call(Some(&q), C::ConnectionSpeed, 0, 0), 25);
@@ -248,8 +248,6 @@ fn model_preferences_feed_the_routing_and_lobby_hosts() {
     assert_eq!(num_call(Some(&q), C::ConnectionSpeed, 0, 0), 70_056 & 0xffff);
     num_call(Some(&q), C::ChangeFlag, F::AutoPingGames as i64, 1);
     assert_eq!(num_call(Some(&q), C::Flag, F::AutoPingGames as i64, 0), 1);
-    assert_eq!(route_op(Some(&q), crate::routelogic::EeWonRouteLogicOp::Pref, 4, 0), Some(1));
-    assert_eq!(route_op(Some(&q), crate::routelogic::EeWonRouteLogicOp::Pref, 8, 0), None);
     assert_eq!(lobby_op(Some(&q), crate::lobbyhost::EeWonLobbyOp::ShowConfirmations), Some(1));
     assert_eq!(num_call(None, C::ConnectionSpeed, 0, 0), 50);
 }

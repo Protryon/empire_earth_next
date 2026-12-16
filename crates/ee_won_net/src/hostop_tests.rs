@@ -3,11 +3,8 @@
 //! the original's statements did; after each sequence the op is freed and every reference it took must be gone.
 
 use super::*;
-use crate::filepush::*;
-use crate::ftpop::*;
 use crate::httpdoc::*;
 use crate::httpget::*;
-use crate::multiping::*;
 use crate::reqhost::*;
 use crate::reqops::{
     EE_WON_REQOP_CONTEST_REPLY, EE_WON_REQOP_PING_LAG, EE_WON_REQOP_PING_TEXT, EE_WON_REQOP_PING_VERSION,
@@ -631,53 +628,6 @@ impl Op {
     }
 }
 
-fn ping_results(op: &Op) -> String {
-    let n = op.num(EE_WON_MULTIPING_COUNT, 0);
-    let mut r = format!("n{n}");
-    for i in 0..n {
-        let a = op.h().op.bytes(EE_WON_MULTIPING_ADDR, i).unwrap_or_default();
-        let _ = write!(
-            r,
-            "{} {}:{}:{}:{}:{}",
-            hex(&a),
-            op.num(EE_WON_MULTIPING_TIME, i) as i32,
-            op.num(EE_WON_MULTIPING_FAILURES, i) as i32,
-            op.num(EE_WON_MULTIPING_ENTITY, i) as i32,
-            op.num(EE_WON_MULTIPING_KEEPS, i) as i32,
-            op.num(EE_WON_MULTIPING_KEEPS_ALL, i) as i32
-        );
-    }
-    r
-}
-
-/// R6 WON round 34: `ee_won_multiping_fill_context` against WONPing.h's MultiPingServerContext statements as they
-/// were at ab1b33bcb (each finished element kept by its rule, its six bytes as an `IPAddr`, `AddAddress`, then the
-/// shuffling off), both rules.
-fn check_server_context(op: &Op) {
-    for discard in [true, false] {
-        let want = crate::servctx::ServerList::new();
-        let keep = if discard { EE_WON_MULTIPING_KEEPS } else { EE_WON_MULTIPING_KEEPS_ALL };
-        for i in 0..op.num(EE_WON_MULTIPING_COUNT, 0) {
-            let six = op.h().op.bytes(EE_WON_MULTIPING_ADDR, i).unwrap_or_default();
-            if op.num(keep, i) == 0 || six.len() != 6 {
-                continue;
-            }
-            let mut a = crate::ipobj::EeWonIpAddr::default();
-            // SAFETY: six bytes
-            unsafe { crate::ipobj::ee_won_ipaddr_set_six(&mut a, six.as_ptr()) };
-            // SAFETY: a live value
-            let raw = unsafe { crate::ipobj::ee_won_ipaddr_to_raw(&a) };
-            // SAFETY: a live list and address
-            unsafe { crate::servctx::ee_won_ctx_add(&want, &raw) };
-        }
-        want.set_shuffle(false);
-        let got = crate::servctx::ServerList::new();
-        // SAFETY: a live op and list
-        unsafe { crate::multiping::ee_won_multiping_fill_context(op.0, &got, discard) };
-        assert_eq!(format!("{:?}", got), format!("{:?}", want), "discard {discard}");
-    }
-}
-
 fn with<R>(f: impl FnOnce(&mut Standin) -> R) -> R {
     S.with(|s| f(&mut s.borrow_mut()))
 }
@@ -690,52 +640,7 @@ fn step(op: &Op, which: char, kind: i32, a: i64, b: i64, data: &[u8], timer: &mu
     });
     let mut ret = "-".to_string();
     let h = &op.h().op;
-    if which == 'M' {
-        match kind {
-            0 | 1 => {
-                let entity = if b != 0 { with(|s| s.new_obj()) } else { 0 };
-                op.set(EE_WON_MULTIPING_ADD, 0, &[], Some(ADDRS[a as usize]), entity);
-                if entity != 0 {
-                    with(|s| *s.own.get_mut(&entity).unwrap() -= 1);
-                }
-            }
-            2 => op.set(EE_WON_MULTIPING_CLEAR, 0, &[], None, 0),
-            3 => op.set(EE_WON_MULTIPING_BATCH_SIZE, a, &[], None, 0),
-            4 => op.set(EE_WON_MULTIPING_MAX_FAILURES, a, &[], None, 0),
-            5 => op.set(EE_WON_MULTIPING_MAX_PING_TIME, a, &[], None, 0),
-            6 => {
-                with(|s| {
-                    s.mode = a as i32;
-                    s.status = 100000;
-                });
-                h.run();
-            }
-            7 | 8 => {
-                let done = with(|s| {
-                    s.serial += 1;
-                    s.serial
-                });
-                ret = if h.callback(1, Obj(done as usize)) { "1" } else { "0" }.into();
-            }
-            9 => {
-                let done = if a == 0 {
-                    *timer
-                } else {
-                    with(|s| {
-                        s.serial += 1;
-                        s.serial
-                    })
-                };
-                ret = if h.callback(2, Obj(done as usize)) { "1" } else { "0" }.into();
-            }
-            10 => h.cleanup(),
-            11 => {
-                ret = ping_results(op);
-                check_server_context(op);
-            }
-            _ => {}
-        }
-    } else if which == 'R' {
+    if which == 'R' {
         match kind {
             0 => {
                 with(|s| {
@@ -778,93 +683,8 @@ fn step(op: &Op, which: char, kind: i32, a: i64, b: i64, data: &[u8], timer: &mu
         ret = http_step(op, kind, a, b, data);
     } else if which == 'D' {
         ret = doc_step(op, kind, a, data);
-    } else if which == 'P' {
-        match kind {
-            0 => op.set(EE_WON_FTPGET_LOCAL_PATH, 0, data, None, 0),
-            1 => op.set(EE_WON_FTPGET_REMOTE_PATH, 0, data, None, 0),
-            2 => op.set(EE_WON_FTPGET_USER, 0, data, None, 0),
-            3 => op.set(EE_WON_FTPGET_PASSWORD, 0, data, None, 0),
-            4 => op.set(EE_WON_FTPGET_BINARY, a, &[], None, 0),
-            5 => op.set(EE_WON_FTPGET_RESUME, a, &[], None, 0),
-            6 => {
-                let c = if a != 0 { with(|s| s.new_obj()) } else { 0 };
-                op.set(EE_WON_FTPGET_CHUNK, b, &[], None, c);
-                if c != 0 {
-                    with(|s| *s.own.get_mut(&c).unwrap() -= 1);
-                }
-            }
-            7 => {
-                with(|s| {
-                    s.mode = a as i32;
-                    s.status = 100000;
-                });
-                h.run();
-            }
-            8 | 9 => {
-                let done = with(|s| {
-                    s.serial += 1;
-                    if a == 2 {
-                        s.kinds.insert(s.serial, EE_WON_HOST_OP_RECV_CR_MSG);
-                    }
-                    s.serial
-                });
-                ret = if h.callback(a as i32, Obj(done as usize)) { "1" } else { "0" }.into();
-            }
-            10 => h.cleanup(),
-            11 => {
-                let c = h.bytes(EE_WON_FTPGET_CONTENT, 0);
-                let l = h.bytes(EE_WON_FTPGET_LOCAL, 0).unwrap_or_default();
-                let m = h.bytes(EE_WON_FTPGET_REMOTE, 0).unwrap_or_default();
-                ret = format!(
-                    "st {} {} {} {}",
-                    op.num(EE_WON_FTPGET_STATUS, 0) as i32,
-                    c.as_ref().map_or("null".to_string(), |c| hex(c)),
-                    hex(&l),
-                    hex(&m)
-                );
-            }
-            _ => {}
-        }
     } else {
-        match kind {
-            0 => op.set(EE_WON_FILEPUSH_FILE, 0, data, None, 0),
-            1 => op.set(EE_WON_FILEPUSH_REMOTE_FILE, 0, data, None, 0),
-            2 => op.set(EE_WON_FILEPUSH_COMMENT, 0, data, None, 0),
-            3 => op.set(EE_WON_FILEPUSH_COMPRESS, a, &[], None, 0),
-            4 => op.set(EE_WON_FILEPUSH_BLOCK_SIZE, a, &[], None, 0),
-            5 => op.set(EE_WON_FILEPUSH_MODIFY_TIME, a, &[], None, 0),
-            6 => {
-                let c = if a != 0 { with(|s| s.new_obj()) } else { 0 };
-                op.set(EE_WON_FILEPUSH_PROGRESS, 0, &[], None, c);
-                if c != 0 {
-                    with(|s| *s.own.get_mut(&c).unwrap() -= 1);
-                }
-            }
-            7 => {
-                with(|s| {
-                    s.mode = a as i32;
-                    s.lfs = b as i32;
-                    s.status = 100000;
-                });
-                h.run();
-            }
-            8 | 9 => {
-                let done = with(|s| {
-                    s.serial += 1;
-                    s.serial
-                });
-                ret = if h.callback(a as i32, Obj(done as usize)) { "1" } else { "0" }.into();
-            }
-            10 | 11 => h.cleanup(),
-            12 => {
-                ret = format!(
-                    "total {} last {}",
-                    op.num(EE_WON_FILEPUSH_TOTAL_SENT, 0) as u32,
-                    op.num(EE_WON_FILEPUSH_LAST_SENT, 0) as u32
-                )
-            }
-            _ => {}
-        }
+        unreachable!("op {which}")
     }
     let d = h.describe();
     *timer = d.rfind("timer ").map_or(0, |at| d[at + 6..].parse().unwrap_or(0));
@@ -1055,9 +875,7 @@ fn new_op(which: char, addr: &[u8]) -> Op {
             return op;
         }
     }
-    let op = if which == 'M' {
-        ee_won_multiping_new()
-    } else if which == 'D' {
+    let op = if which == 'D' {
         const PRODUCTS: [&str; 3] = ["eeaoc", "", "x y"];
         let (t, p) = (addr[0] as usize, addr[1] as usize);
         with(|s| s.doc = true);
@@ -1080,19 +898,8 @@ fn new_op(which: char, addr: &[u8]) -> Op {
                 ee_won_httpget_new_url(u.as_ptr(), u.len())
             }
         }
-    } else if which == 'P' {
-        const URLS: [&str; 4] = [
-            "ftp://host.example/dir/file.bin",
-            "ftp://bob:pw@ftp.won.net/patch.exe",
-            "ftp://anon@h/a/b/c.txt",
-            "ftp://h",
-        ];
-        let u = URLS[addr[0] as usize];
-        // SAFETY: the URL's bytes
-        unsafe { ee_won_ftpget_new_url(u.as_ptr(), u.len(), addr[1] != 0) }
     } else {
-        // SAFETY: six bytes
-        unsafe { ee_won_filepush_new(addr.as_ptr()) }
+        unreachable!("op {which}")
     };
     // SAFETY: the new op
     unsafe { ee_won_hostop_bind(op, Some(host_fn), std::ptr::null_mut()) };
@@ -1140,38 +947,4 @@ fn golden() {
         free_and_check(o);
     }
     assert!(seqs >= 100 && steps > 2000, "{seqs} sequences, {steps} steps");
-}
-
-#[test]
-fn calls_outside_the_lock() {
-    // a hook re-entering the op (a call answered by another step of it) finds its members free: the plan never
-    // calls under its lock (`invoke` asserts it), here with the cleanup run from inside a finish
-    struct Reenter;
-    static OP: std::sync::atomic::AtomicPtr<EeWonHostOp> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
-    unsafe extern "C" fn reentrant(host: *mut c_void, call: *mut EeWonHostCall) {
-        // SAFETY: the op's call
-        let code = unsafe { (*call).code };
-        if code == EE_WON_HOST_FINISH {
-            let op = OP.load(std::sync::atomic::Ordering::Relaxed);
-            // SAFETY: the live op
-            unsafe { ee_won_hostop_cleanup(op) };
-        }
-        // SAFETY: the stand-in's contract
-        unsafe { host_fn(host, call) };
-    }
-    let _ = Reenter;
-    reset(77);
-    with(|s| s.mode = 2);
-    let op = ee_won_multiping_new();
-    OP.store(op, std::sync::atomic::Ordering::Relaxed);
-    // SAFETY: the new op
-    unsafe {
-        ee_won_hostop_bind(op, Some(reentrant), std::ptr::null_mut());
-        let a = ADDRS[0];
-        ee_won_hostop_set(op, EE_WON_MULTIPING_ADD, 0, std::ptr::null(), 0, a.as_ptr(), std::ptr::null_mut());
-        ee_won_hostop_run(op);
-        assert!(with(|s| s.trace.contains("finish")));
-        assert!(with(|s| s.trace.contains("close#")));
-        ee_won_hostop_free(op);
-    }
 }
