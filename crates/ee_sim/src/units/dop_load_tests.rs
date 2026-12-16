@@ -139,12 +139,16 @@ fn the_live_state_registers_its_contacts_and_itself() {
 
 #[test]
 fn the_live_state_is_put_back_on_the_world_unit_only() {
-    use crate::units::rec::with_unit;
-    use crate::world::{game_hooks::with_world_mut, Unit};
-    let unit = with_world_mut(|w| {
+    use crate::units::rec::with_unit_in;
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        Unit,
+    };
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let (unit, queue) = owner.update(|w| {
         let mut u = Box::new(Unit::new(true));
         u.complex.mTurretAngles = vec![3., 4.];
-        w.units_mut().insert(u, false).1
+        (w.units_mut().insert(u, false).1, w.shared.fixups.clone())
     });
     let mut s = EeUnitsLiveState {
         contacts: None,
@@ -168,27 +172,31 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
         power: 11,
         turret_angles: vec![0.25, 0.75],
     };
-    let restore = |current, state, parts: Box<dyn FnOnce() -> usize + Send>| {
+    type Parts = Box<dyn FnOnce(&dyn GameWorld) -> usize + Send>;
+    let restore = |current, state, parts: Parts| {
         let step = crate::world::game_hooks::WorldFixup::Then(Box::new(move |world| {
             live_apply(world, unit, current, state, parts)
         }));
-        let post = with_world_mut(|w| step.apply(w));
-        if let Some(commit) = post.and_then(|run| run()) {
-            with_world_mut(commit);
-        }
+        queue.queue(step);
+        queue.run(|step| {
+            let post = owner.update(|w| step.apply(w));
+            if let Some(commit) = post.and_then(|run| run(owner)) {
+                owner.update(commit);
+            }
+        });
     };
-    restore(0, s.clone(), Box::new(|| panic!("stale unit")));
-    assert!(with_unit(unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());
+    restore(0, s.clone(), Box::new(|_| panic!("stale unit")));
+    assert!(with_unit_in(owner, unit, |u| u.complex.mIgnoredTargets.is_empty()).unwrap());
     restore(
         unit,
         s.clone(),
-        Box::new(move || {
+        Box::new(move |owner| {
             // Model lookup can re-enter after the scalar and list edits.
-            with_unit(unit, |u| assert_eq!(u.physical_model.frame, 33)).unwrap();
+            with_unit_in(owner, unit, |u| assert_eq!(u.physical_model.frame, 33)).unwrap();
             1
         }),
     );
-    with_unit(unit, |u| {
+    with_unit_in(owner, unit, |u| {
         let x = &u.complex;
         assert_eq!((x.mAnimationFraction, x.mNextFrame, x.mCollisionRadius), (0.75, -1, 2.5));
         assert_eq!(
@@ -214,8 +222,8 @@ fn the_live_state_is_put_back_on_the_world_unit_only() {
     s.ignored_targets.clear();
     s.bounded_path_tiles.clear();
     s.turret_angles.push(1.25);
-    restore(unit, s, Box::new(|| 3));
-    with_unit(unit, |u| {
+    restore(unit, s, Box::new(|_| 3));
+    with_unit_in(owner, unit, |u| {
         assert_eq!((u.physical_model.frame, u.complex.mPower), (33, 11));
         assert!(u.complex.mIgnoredTargets.is_empty() && u.complex.mBoundedPathTiles.is_empty());
         assert_eq!(u.complex.mTurretAngles, [0.25, 0.75]);
@@ -229,12 +237,14 @@ fn model_lookup_can_replace_the_unit_before_angle_restoration() {
     let mut world = crate::World::new();
     let (old, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let state = EeUnitsLiveState { turret_angles: vec![4.], ..Default::default() };
-    let post = live_apply(&mut world, unit, unit, state, || 1).unwrap();
+    let post = live_apply(&mut world, unit, unit, state, |_| 1).unwrap();
     let mut old_record = world.units_mut().remove(old).unwrap();
     old_record.unit.complex.mTurretAngles = vec![8.];
     let (new, handle) = world.units_mut().insert(old_record.unit, false);
     assert_eq!(handle, unit);
     assert_ne!(new, old);
-    post().unwrap()(&mut world);
-    assert_eq!(world.units().get(new).unwrap().complex.mTurretAngles, [8.]);
+    let owner: &dyn crate::world::game_hooks::GameWorld =
+        &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    owner.update(post(owner).unwrap());
+    owner.inspect(|w| assert_eq!(w.units().get(new).unwrap().complex.mTurretAngles, [8.]));
 }

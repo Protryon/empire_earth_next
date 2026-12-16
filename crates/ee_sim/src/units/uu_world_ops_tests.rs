@@ -81,6 +81,9 @@ impl Mock {
     }
 }
 impl Records for Mock {
+    fn utility_stream(&self) -> Option<crate::units::notes::NoteStream<128>> {
+        None
+    }
     fn unit_id(&mut self, unit: u64) -> i32 {
         self.record(UnitId, unit, 0) as i32
     }
@@ -119,6 +122,9 @@ impl Records for Mock {
     }
     fn complex_built(&mut self, unit: u64) -> bool {
         self.record(ComplexBuilt, unit, 0) != 0
+    }
+    fn unit_under_mouse(&mut self) -> i32 {
+        self.record(UnitUnderMouse, 0, 0) as i32
     }
     fn world_unit(&mut self, id: i32) -> u64 {
         self.record(WorldUnit, 0, id)
@@ -207,9 +213,6 @@ impl UuOps for Mock {
     fn step_aside(&mut self, unit: u64, _player: u64, _class: u64, x: i32, _y: i32, _force: bool) {
         self.record(StepAside, unit, x);
     }
-    fn unit_under_mouse(&mut self) -> i32 {
-        self.record(UnitUnderMouse, 0, 0) as i32
-    }
     fn create_unit(&mut self, class: u64, _player: u64, x: i32, _y: i32, _foundation: bool) -> u64 {
         self.record(CreateUnit, class, x)
     }
@@ -255,7 +258,7 @@ impl UuOps for Mock {
         self.record_point(BoxTop, unit);
         [0., 0., -7.]
     }
-    fn note_event(&mut self, a: i32, b: i32, c: i32) {
+    fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
         self.notes.push((a, b, c));
     }
     fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {

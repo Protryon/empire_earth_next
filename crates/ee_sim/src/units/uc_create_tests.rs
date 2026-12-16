@@ -12,7 +12,7 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
         h.notices,
         [
             CreationEvent::SimpleCreated(70),
-            CreationEvent::Pending { player: 50, unit: 70 },
+            CreationEvent::Pending { player: 50, unit: 70, place_after: None },
             CreationEvent::Count { unlisted: None },
             CreationEvent::Release(70)
         ]
@@ -260,11 +260,11 @@ fn transform_chains_are_owned_by_each_launch() {
     let mut mock =
         Mock { launch_tag: Some(TagChain { point: [0.0, 0.0, 3.0], transforms: vec![lift] }), ..Default::default() };
     let mut first = EeCombatLaunchIn { location: identity, point_count: 1, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut first, 0, TAG_CBLS);
+    let result = chained_launch(&mut mock, 1, &mut first, 0, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 5.0);
     assert_eq!(first.chain, 1);
     let mut second = EeCombatLaunchIn { location: identity, scale: 1.0, ..Default::default() };
-    let result = chained_launch(&mut mock, 1, &mut second, -1, TAG_CBLS);
+    let result = chained_launch(&mut mock, 1, &mut second, -1, TAG_CBLS, Default::default());
     assert_eq!(result.launch[11], 0.5);
     assert_eq!(second.chain, 0);
 }
@@ -315,13 +315,15 @@ fn remains_resolve_the_original_class_size_and_live_players_kind() {
     u.rts.mTileY = 5;
     u.physical_model.location.m[0][3] = 3.75;
     let (_, unit) = w.units_mut().insert(u, true);
-    assert!(DeathSite::resolve(&w, handle, unit).unwrap().remains().is_none());
+    let query = crate::units::unit_queries::UnitQueries { class: handle, unit };
+    assert!(query.resolve(&w).dispatch().unwrap().remains().is_none());
     let other = w.unit_classes_mut().insert(target, UnitClass::new());
-    let site = DeathSite::resolve(&w, handle, unit).unwrap().remains().unwrap();
+    let site = query.resolve(&w).dispatch().unwrap().remains().unwrap();
     assert_eq!((site.class, site.tile, site.size), (other, [-1, 5], 3));
     assert_eq!(site.transform.m[0][3], 3.75);
     assert!(site.human);
-    let missing = DeathSite::resolve(&w, handle, 0).unwrap().remains().unwrap();
+    let no_unit = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
+    let missing = no_unit.resolve(&w).dispatch().unwrap().remains().unwrap();
     assert!(!missing.human);
     assert_eq!(missing.tile, [0; 2]);
     assert_eq!(missing.transform.m, GeTransformation::IDENTITY.m);
@@ -404,11 +406,33 @@ fn death_spawn_takes_the_containers_position_but_the_dying_units_owner() {
     unit.rts.mTileX = -4;
     unit.complex.mContainer = Some(carrier);
     let (_, u) = world.units_mut().insert(unit, true);
-    assert!(DeathSite::resolve(&world, class, u).unwrap().spawn().is_none());
+    let query = crate::units::unit_queries::UnitQueries { class, unit: u };
+    assert!(query.resolve(&world).dispatch().unwrap().spawn().is_none());
     let target = world.unit_classes_mut().insert(ClassId::new(3), UnitClass::new());
-    let spawned = DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap();
+    let spawned = query.resolve(&world).dispatch().unwrap().spawn().unwrap();
     assert_eq!((spawned.class, spawned.tile[0], spawned.position[1], spawned.owner), (target, 42, 18., Some(6)));
     world.units_mut().remove(carrier);
     world.units_mut().insert(Box::new(Unit::new(true)), true);
-    assert_eq!(DeathSite::resolve(&world, class, u).unwrap().spawn().unwrap().tile[0], -4);
+    assert_eq!(query.resolve(&world).dispatch().unwrap().spawn().unwrap().tile[0], -4);
+}
+
+#[test]
+fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
+    let mut w = crate::World::new();
+    let id = crate::ids::PlayerId::new(1).unwrap();
+    let mut p = Box::new(crate::world::Player::new());
+    p.lists = Some(Box::default());
+    w.set_player(id, p);
+    let player = w.player_handle(id);
+    let (key, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (other, second) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let start = w.units().holders(key).unwrap();
+    let before = w.units().holders(other).unwrap();
+    add_pending(&mut w, player, unit, None);
+    add_pending(&mut w, player, second, Some(0));
+    assert_eq!(w.units().holders(key), Some(start + 1));
+    assert_eq!(w.units().holders(other), Some(before + 2));
+    assert_eq!(w.active_lists.placements, [(second, 0)]);
+    let lists = w.player(id).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
 }

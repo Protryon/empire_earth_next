@@ -168,7 +168,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
     let me = g.me_ptr;
     let (x, y) = rts_xy(u);
     let mut from_town = -1;
-    if let Some((tx, ty)) = town(me).filter(|t| t.0 != NO_TILE) {
+    if let Some((tx, ty)) = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE) {
         if x != NO_TILE {
             from_town = tiles(x, y, tx, ty);
         }
@@ -238,9 +238,9 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
 }
 
 /// `EECPTraceUnitLost`: a unit leaving the player (not swapped), by kind, for the next stats line.
-pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
+pub(crate) fn ee_ai_trace_unit_lost(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, unit: u64) {
+    me.read_world(owner, |t| {
+        let Some(g) = G::new(owner, t, me) else { return };
         let session = &g.session;
         let id = g.id();
         let Some(u) = g.unit(unit) else { return };
@@ -256,7 +256,7 @@ pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
                 Some(k) if k.player().is_some_and(|p| p.id() != 0) => 0,
                 Some(_) => 1,
             };
-            let near = town(me).filter(|t| t.0 != NO_TILE).map(|(tx, ty)| {
+            let near = town(g.world_owner(), me).filter(|t| t.0 != NO_TILE).map(|(tx, ty)| {
                 let (x, y) = xy(&u);
                 let (dx, dy) = (x.wrapping_sub(tx), y.wrapping_sub(ty));
                 let sq = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
@@ -275,7 +275,7 @@ pub(crate) fn ee_ai_trace_unit_lost(me: CpHandle, unit: u64) {
                     n.lost_near[k] += 1;
                 }
             });
-            if !has_state(me) {
+            if !has_state_in(owner, me) {
                 soldier_lost(&g, &u, &c); // (a script's seat has its next.death line)
             }
         } else if building_category(category) {
@@ -320,12 +320,12 @@ fn five(v: &[i32]) -> String {
 }
 
 /// `EECPTraceStats`: the stats lines per player every 30 game s (trace on).
-pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
+pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &Session, me: CpHandle, time: u32) {
     if !trace_on(session) {
         return;
     }
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
+    me.read_world(owner, |t| {
+        let Some(g) = G::new(owner, t, me) else { return };
         let id = g.id();
         if id as usize >= MAX_TRACED {
             return;
@@ -355,7 +355,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut stores: Vec<UnitView<'_>> = Vec::new();
         let mut drop_sites = [0 as i32; 3];
         let mut cursor = Scan::new(g.t, &g.me);
-        while let Some((c, k)) = cursor.next_matching(|world, u| {
+        while let Some((c, k)) = cursor.next_matching(g.world_owner(), |world, u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0 {
                 return None;
@@ -443,7 +443,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             }
         }
         let mut free = 0usize; // the citizens idle or gathering
-        visit_living(g.t, &g.me, |world, u, c| {
+        visit_living(&g, &g.me, |world, u, c| {
             if u.class_in(world).map(|k| k.category()) == Some(CAT_LAND_CITIZEN)
                 && xy(&c).0 != NO_TILE
                 && c.active_goal_in(world).is_none_or(|(gk, _)| gk == GOAL_GATHER)
@@ -451,7 +451,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
                 free += 1;
             }
         });
-        let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
+        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let saved = scope(session, "cp");
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
             let v = (n.lost, n.lost_near, n.lost_by);
@@ -475,9 +475,9 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             format!(
                 "epoch={epoch} pop={} cap={} limit={} citizens={citizens} idle={idle} free={free} gather={}/{} \
              buildings={buildings} unfinished={unfinished} other={other}",
-                next_host::population(me, next_host::PopQuery::TotalWithPending),
-                next_host::population(me, next_host::PopQuery::Cap),
-                next_host::population(me, next_host::PopQuery::BaseLimit),
+                next_host::population(owner, me, next_host::PopQuery::TotalWithPending),
+                next_host::population(owner, me, next_host::PopQuery::Cap),
+                next_host::population(owner, me, next_host::PopQuery::BaseLimit),
                 five(&gatherers[2..7]),
                 gatherers[0]
             )
@@ -485,9 +485,9 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         );
         // the resource units the player's resource centres hold, by resource
         let mut sites = [0 as u32; RESOURCE_IRON + 1];
-        let centres = rc_count(me);
+        let centres = rc_count(g.world_owner(), me);
         for k in 0..centres {
-            for u in rc(me, k).2.iter().filter_map(|&h| g.unit(h)) {
+            for u in rc(g.world_owner(), me, k).2.iter().filter_map(|&h| g.unit(h)) {
                 let r = u.resource_type() as usize;
                 if (RESOURCE_FOOD as usize..=RESOURCE_IRON).contains(&r) && hp(&u) > 0 {
                     sites[r] += 1;
@@ -509,7 +509,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
         let mut trips = [0 as i32; RESOURCE_IRON + 1];
         let mut far = [0 as i32; RESOURCE_IRON + 1];
         let mut no_drop = [0 as i32; RESOURCE_IRON + 1];
-        let dropoff = next_host::population(me, next_host::PopQuery::DropOffDistance) as i32;
+        let dropoff = next_host::population(owner, me, next_host::PopQuery::DropOffDistance) as i32;
         // No orders are issued during this report. Read each store and
         // resource position once instead of resolving every pair of handles.
         let stores: Vec<_> = stores
@@ -607,7 +607,7 @@ pub(super) fn stats(session: &Session, me: CpHandle, time: u32) {
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
         );
-        if experiment(me, c"spending") {
+        if experiment(session, g.id(), c"spending") {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
@@ -679,86 +679,39 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
     }
 }
 
-/// A regular tick only samples checksums when the trace is due. Explicit
-/// synchronization requests always include players, even outside a game tick.
-pub(super) enum SyncRequest<'a> {
-    Tick { time: u32, log: bool, seed: &'a u32, inputs: &'a i32 },
-    Checksum(Option<&'a mut Vec<u8>>),
-}
-
-#[derive(Default)]
-pub(super) struct Sample {
-    pub(super) tick: Option<schedule::Tick>,
-    checksum: u32,
-    trace: Option<crate::ai::next_sync::TraceHash>,
-}
-
-/// One publication supplies both the current physics tick and the roster
-/// for the checksum. A tick with no hash due needs neither.
-pub(super) struct SyncInputs<'w, 'a> {
-    sample: Sample,
-    published: Option<WorldView<'w>>,
-    dump: Option<&'a mut Vec<u8>>,
-}
-
-impl<'a> Selection for SyncRequest<'a> {
-    type Matched<'w> = SyncInputs<'w, 'a>;
-
-    fn select_in(self, w: &crate::World) -> Option<SyncInputs<'_, 'a>> {
-        let mut sample = Sample::default();
-        match self {
-            Self::Checksum(dump) => Some(SyncInputs { sample, published: WorldView::from_world(w), dump }),
-            Self::Tick { time, log, seed, inputs } => {
-                let (tick, trace_hash) = schedule::Tick::start_in(w, time, log)?;
-                sample.tick = Some(tick);
-                if !trace_hash || !trace_on(&w.ai_session) || !with_stats(&w.ai_session, |s| s.hash_due(time)) {
-                    return Some(SyncInputs { sample, published: None, dump: None });
-                }
-                let (count, units) = crate::units::us_check::chain_hash(w);
-                let published = WorldView::from_world(w);
-                let tick = published.and_then(|view| view.physics()).map_or(0, |r| r.get().mCurrentTick as u32);
-                sample.trace = Some(crate::ai::next_sync::TraceHash {
-                    time,
-                    units: [tick, count, units],
-                    seed: *seed,
-                    inputs: *inputs,
-                });
-                Some(SyncInputs { sample, published, dump: None })
-            }
-        }
+/// Unit checksums precede physics counters and AI checksum. Only the
+/// formatted line crosses the borrow boundary to the debugger.
+pub(super) fn tick_in(
+    world: &crate::World,
+    time: u32,
+    log: bool,
+    inputs: &i32,
+) -> Option<(schedule::Tick, Option<String>)> {
+    let (tick, trace_hash) = schedule::Tick::start_in(world, time, log)?;
+    if !trace_hash || !trace_on(&world.ai_session) || !with_stats(&world.ai_session, |s| s.hash_due(time)) {
+        return Some((tick, None));
     }
-}
-
-impl SyncRequest<'_> {
-    pub(super) fn sample(self) -> Sample {
-        if matches!(self, Self::Checksum(_)) && !crate::world::game_hooks::is_installed() {
-            return Sample::default();
-        }
-        let sample = self
-            .read(|w, SyncInputs { mut sample, published, dump }| {
-                if let Some(view) = published {
-                    let players = view.published_players().map(|player| player.handle());
-                    sample.checksum = crate::ai::next_sync::sync_state_in(w, players, dump);
-                }
-                sample
-            })
-            .unwrap_or_default();
-        if let Some(hash) = &sample.trace {
-            debug_out(&cstr(hash.line(sample.checksum).as_bytes()));
-        }
-        sample
-    }
-}
-
-/// Computer players' share of the out-of-synch checksum, in unsigned long arithmetic.
-pub fn ee_ai_out_of_synch_checksum() -> u32 {
-    SyncRequest::Checksum(None).sample().checksum
+    let (count, units) = crate::units::us_check::chain_hash(world);
+    let published = WorldView::from_world(world);
+    let current = published.and_then(|view| view.physics()).map_or(0, |r| r.mCurrentTick as u32);
+    let hash = crate::ai::next_sync::TraceHash {
+        time,
+        units: [current, count, units],
+        seed: world.shared.random.seed(),
+        inputs: *inputs,
+    };
+    Some((tick, Some(hash.line(crate::ai::checksum(world)))))
 }
 
 /// Per-player checksum inputs for EE-SIM's state dump.
-pub fn out_of_synch_dump() -> Vec<u8> {
-    let mut text = next_host::areas_line();
-    SyncRequest::Checksum(Some(&mut text)).sample();
+pub fn out_of_synch_dump(owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u8> {
+    let mut text = next_host::areas_line(owner);
+    owner.inspect(|world| {
+        if let Some(view) = WorldView::from_world(world) {
+            let players = view.published_players().map(|player| player.handle());
+            crate::ai::next_sync::sync_state_in(world, players, Some(&mut text));
+        }
+    });
     text
 }
 

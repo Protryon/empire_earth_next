@@ -151,20 +151,7 @@ pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, resource: u3
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
 pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, kind: i32) -> bool {
     let player = h.player_id();
-    let mut result = false;
-    if kind != 0 && h.class_exists(class) {
-        let size = h.class_tile_size(class);
-        let mut x = t[0];
-        while x < t[0] + size && !result {
-            let mut y = t[1];
-            while y < t[1] + size && !result {
-                result = h.has_area_effect(kind, x, y, player);
-                y += 1;
-            }
-            x += 1;
-        }
-    }
-    result
+    kind != 0 && h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player)
 }
 
 /// `IsWithinRadius`: the unit's tile lies within the drop-off distance of the centre.
@@ -426,8 +413,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, size: 
     let mut keyed: Vec<(u32, i64)> = Vec::with_capacity(ids.len());
     for &id in &ids {
         let u = h.resolve(id);
-        let t = h.unit(u).tile;
-        keyed.push((id, i64::from(h.has_area_effect(kind, t[0], t[1], player))));
+        keyed.push((id, i64::from(h.has_area_effect(kind, super::place_host::AreaSite::Unit(u), player))));
     }
     sort_by_key(h, &mut keyed, |e| e.1);
     let sorted: Vec<u32> = keyed.iter().map(|e| e.0).collect();

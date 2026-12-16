@@ -32,7 +32,13 @@ impl Drop for WorldWriteIfUnlocked {
 }
 
 /// Dispatch one synchronous operation while its borrowed inputs and outputs are live.
-fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64 {
+fn statement(
+    owner: Option<&crate::sim_world::WorldCell>,
+    op: u32,
+    p: [usize; 2],
+    a: [i64; 2],
+    transfer: Transfer<'_>,
+) -> i64 {
     use ee_base::util::fp;
     match op {
         EE_SCREENS_SELTX_TERRAIN => {
@@ -45,18 +51,20 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         EE_SCREENS_SELTX_CLASS => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            i64::from(
-                crate::gamecpp::records::with_class_at(a[0] as usize, |class| {
-                    if let Transfer::Class(out) = transfer {
-                        *out = PlacementClass {
-                            name_id: class.fields().get().mNameStringID as i64,
-                            unit_type: class.unit_type() as i64,
-                            land_building: is_land_building(class.category() as u32),
-                        };
-                    }
-                })
-                .is_some(),
-            )
+            let project = |class: ee_sim::world::view::ClassView<'_>| PlacementClass {
+                name_id: class.fields().get().mNameStringID as i64,
+                unit_type: class.unit_type() as i64,
+                land_building: is_land_building(class.category() as u32),
+            };
+            let found = match owner.or_else(|| super::editor_form_ffi::editor_owner(0)) {
+                Some(owner) => crate::gamecpp::records::with_class_at_in(owner, a[0] as usize, project),
+                None => crate::gamecpp::records::with_class_at(a[0] as usize, project),
+            };
+            let present = found.is_some();
+            if let (Some(info), Transfer::Class(out)) = (found, transfer) {
+                *out = info;
+            }
+            i64::from(present)
         }
         EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
@@ -102,65 +110,73 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
             0
         }
         EE_SCREENS_SELTX_TEXT_VERSION => EE_SCREENS_SELT_TEXT_VERSION,
-        // player p1's mTechnologies->Get(a0)->LoadMedia(p1) / UnloadMedia(p1) (the tree is Rust's: tech_tree objects.rs)
-        EE_SCREENS_SELTX_TECH_LOAD_MEDIA | EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA => {
-            use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
-            let _world = WorldWriteIfUnlocked::acquire();
-            let node = get(player_tree(p[1]), a[0] as u32 as i32).expect("the tree's tech node");
-            ee_gamecpp_tech_obj_media(node, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
-            0
-        }
         // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
         EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
-            use ee_sim::scenario::entry::current_manager;
+            use crate::screens::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager(mid, |mgr| {
-                let errors = &mgr.data.mImportErrors;
-                if op == EE_SCREENS_SELTX_ERROR_COUNT {
-                    return errors.items.len() as i64;
-                }
-                let Transfer::Output(out) = transfer else { return 0 };
-                if let Some(error) = errors.items.get(a[0] as usize) {
-                    *out = error.bytes_vec();
-                }
-                out.len() as i64
-            })
+            ee_sim::scenario::store::with_manager(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                mid,
+                |mgr| {
+                    let errors = &mgr.data.mImportErrors;
+                    if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                        return errors.items.len() as i64;
+                    }
+                    let Transfer::Output(out) = transfer else { return 0 };
+                    if let Some(error) = errors.items.get(a[0] as usize) {
+                        *out = error.bytes_vec();
+                    }
+                    out.len() as i64
+                },
+            )
             .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
-            use ee_sim::scenario::entry::current_manager;
+            use crate::screens::editor_world::current_manager;
             let _world = WorldWriteIfUnlocked::acquire();
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let file = spec.file_name_bytes();
             let mid = current_manager().expect("live manager");
-            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                let name = &mut mgr.data.mExportFileName;
-                if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                    i64::from(file != name.bytes_vec().as_slice())
-                } else {
-                    name.assign_bytes(file);
-                    0
-                }
-            })
+            ee_sim::scenario::store::with_manager_mut(
+                owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                mid,
+                |mgr| {
+                    let name = &mut mgr.data.mExportFileName;
+                    if op == EE_SCREENS_SELTX_NAME_CHANGED {
+                        i64::from(file != name.bytes_vec().as_slice())
+                    } else {
+                        name.assign_bytes(file);
+                        0
+                    }
+                },
+            )
             .unwrap_or(0)
         }
         EE_SCREENS_SELTX_WRITE_HEADER => {
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(op, p, a).or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer)).unwrap_or(0),
+        _ => world(owner, op, p, a)
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
+            .unwrap_or(0),
     }
 }
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
+fn world(owner: Option<&crate::sim_world::WorldCell>, op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
-    let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
+    let mesh = || {
+        owner
+            .or_else(|| super::editor_form_ffi::editor_owner(0))
+            .expect("live editor session")
+            .terrain_views
+            .write(records::g_rts().mMap as usize)
+    };
     match op {
         EE_SCREENS_SELTX_LEAVE_EDITOR => UiSignal::CloseEditor.post(),
         EE_SCREENS_SELTX_START_TEST => UiSignal::SaveAndTest.post(),
@@ -185,70 +201,49 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
             ee_sim::units::player_rest::load_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game,
+                &mut ee_sim::units::player_rest::game::Game(
+                    owner.or_else(|| super::editor_form_ffi::editor_owner(0)).expect("live editor session"),
+                ),
                 player as u64,
             );
         }
-        EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_rest::unload_all_class_media(
-                &mut ee_sim::units::player_rest::game::Game,
-                player as u64,
-            );
-        }
-        EE_SCREENS_SELTX_RELOAD_TECH => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            let reload = ee_sim::units::player_rest::TechTreeReload::prepare(player as u64);
-            crate::civilization::refresh_purchased(player as u64);
-            reload.restore(a[0] != 0);
-        }
+
         EE_SCREENS_SELTX_TERRAIN_LOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), true);
+            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, &mut mesh(), true);
         }
         EE_SCREENS_SELTX_TERRAIN_UNLOAD => {
             let _world = WorldWriteIfUnlocked::acquire();
-            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, mesh(), false);
-        }
-        EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlLoadButtons, p[1] as _, &[a[0] as i32 as i64]);
-        }
-        EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlUnloadClassMedia, p[1] as _, &[a[0] as i32 as i64]);
-        }
-        EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlUnloadClassButtons, p[1] as _, &[a[0] as i32 as i64]);
-        }
-        EE_SCREENS_SELTX_ADD_PENDING => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            h(O::PlAddPendingUnits, p[1] as _, &[0, 0]);
-        }
-        EE_SCREENS_SELTX_FLUSH_PLACEMENTS => {
-            let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::placement::flush();
+            crate::gamecpp::db_media::ee_gamecpp_db_terrain_mesh(player, &mut mesh(), false);
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_roster::remove_killed_units(player as u64);
+            ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), player as u64);
         }
         EE_SCREENS_SELTX_RELEASE_PENDING => {
             let _world = WorldWriteIfUnlocked::acquire();
-            ee_sim::units::player_units::release_pending_units(player as u64);
+            ee_sim::units::player_units::release_pending_units(
+                owner
+                    .or_else(|| super::editor_form_ffi::editor_owner(0))
+                    .or_else(|| super::ui_objects::ui().map(|ui| ui.owner))?,
+                player as u64,
+            );
         }
         EE_SCREENS_SELTX_EXPORT_TEXT | EE_SCREENS_SELTX_IMPORT_TEXT => {
             let _world = WorldWriteIfUnlocked::acquire();
             let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
             let export = op == EE_SCREENS_SELTX_EXPORT_TEXT;
-            return Some(ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
-                None,
-                spec,
-                export,
-                if export { 0 } else { a[0] as u32 },
-                !export && a[1] != 0,
-            ) as i64);
+            return Some(crate::sim_world::WorldScope::with_current(|scope| {
+                ee_sim::scenario::entry::transfer_text::<crate::gamecpp::scenario_text::Language>(
+                    scope.owner.expect("live text session"),
+                    scope.view(),
+                    None,
+                    spec,
+                    export,
+                    if export { 0 } else { a[0] as u32 },
+                    !export && a[1] != 0,
+                )
+            }) as i64);
         }
         EE_SCREENS_SELTX_REFRESH_GROUP | EE_SCREENS_SELTX_RESUME_GROUP => {
             use crate::screens::editor_form::{EE_SCREENS_SEFM_RESUME_GROUP, EE_SCREENS_SEFM_STORE_GROUP};
@@ -284,22 +279,101 @@ pub(crate) fn post_localization(job: Localization) {
     crate::gamecpp::game_actions_cpp_host::release(action);
 }
 
-pub(crate) fn run_worker(inbox: queue::Inbox) {
-    main(&mut statement, inbox);
+pub(crate) fn run_worker(
+    inbox: queue::Inbox,
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) {
+    main(
+        &mut |op, p, a, transfer| {
+            if matches!(
+                op,
+                EE_SCREENS_SELTX_SET_CLASS_MEDIA
+                    | EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS
+                    | EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA
+                    | EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS
+            ) {
+                use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
+                let _world = WorldWriteIfUnlocked::acquire();
+                let request = match op {
+                    EE_SCREENS_SELTX_SET_CLASS_MEDIA => EE_UNITS_UPGRADE_MEDIA_LOAD,
+                    EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS => Request::LoadButtons,
+                    EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA => Request::Unload,
+                    _ => Request::UnloadButtons,
+                };
+                crate::gamecpp::player_class_media(owner, p[1], a[0] as i32, request);
+                0
+            } else if matches!(op, EE_SCREENS_SELTX_TECH_LOAD_MEDIA | EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA) {
+                use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
+                let _world = WorldWriteIfUnlocked::acquire();
+                let node = get(player_tree(p[1]), a[0] as u32 as i32).expect("the tree's tech node");
+                ee_gamecpp_tech_obj_media(owner, node, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
+                0
+            } else if op == EE_SCREENS_SELTX_FLUSH_PLACEMENTS {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::placement::flush_in(owner);
+                0
+            } else if op == EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_rest::unload_all_class_media(
+                    &mut ee_sim::units::player_rest::game::Lists(owner),
+                    p[1] as u64,
+                );
+                0
+            } else if op == EE_SCREENS_SELTX_ADD_PENDING {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_units::add_pending_units(owner, p[1] as u64, false, false);
+                0
+            } else if op == EE_SCREENS_SELTX_RELOAD_TECH {
+                let _world = WorldWriteIfUnlocked::acquire();
+                ee_sim::units::player_rest::TechTreeReload::run(owner, p[1] as u64, a[0] != 0, |player| {
+                    crate::civilization::refresh_purchased(owner, player)
+                });
+                0
+            } else if op == EE_SCREENS_SELTX_GHOST {
+                let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
+                let rot = if a[1] != 0 {
+                    let group = super::editor_form_ffi::active_handle(
+                        crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
+                            + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+                    );
+                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
+                } else {
+                    0.0
+                };
+                ee_sim::units::ghost_make::create(
+                    &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
+                    a[0],
+                    p[1] as u64,
+                    rot,
+                    false,
+                );
+                0
+            } else {
+                statement(Some(owner), op, p, a, transfer)
+            }
+        },
+        inbox,
+        &|epoch| {
+            // The loader releases locked_player's guard before reporting progress.
+            let _world = crate::gamecpp::WorldReadGuard::acquire();
+            i64::from(ee_sim::tech::tech_ids::epoch_title_id_in(owner, epoch as i32))
+        },
+    );
 }
 
 pub(crate) fn discard_post(thread: usize, item: queue::Command) {
-    discard(&mut statement, thread, item);
+    discard(&mut |op, p, a, t| statement(None, op, p, a, t), thread, item);
 }
 
 pub(crate) fn run_localization(job: &Localization) {
-    job.run(&mut statement);
+    job.run(&mut |op, p, a, t| statement(None, op, p, a, t));
 }
 
 pub(crate) fn import_localization(form: usize) {
-    import_event(&mut statement, form);
+    import_event(&mut |op, p, a, t| statement(None, op, p, a, t), form);
 }
 
 pub(crate) fn export_localization(form: usize) {
-    export_event(&mut statement, form);
+    export_event(&mut |op, p, a, t| statement(None, op, p, a, t), form);
 }

@@ -14,7 +14,7 @@
 //! truncating casts (`(long)` as [`to_long`]: the x86-64 conversion, the "indefinite" value out of range), wrapping
 //! integer adds in the C++ `long`'s width.
 
-use crate::tech::civ::{self, find_power_rule, EeTechCivPower, EeTechCivUpgrade, LevelEffect, LEVEL_MASK, POWER_FIRST};
+use crate::tech::civ::{self, LevelEffect, PowerGrant};
 use ee_data::generated::rules_gen::*;
 
 /// A class upgrade's stats a level changes (`up_*`; the C++ `long`s as i64) and its class's base values (`class_*`).
@@ -113,9 +113,25 @@ impl PlayerQuery for ClassStats {
     }
 }
 
+/// A missing upgrade must skip the whole level, including powers.
+struct HitPointFactor(crate::ids::ClassId);
+impl PlayerQuery for HitPointFactor {
+    type Output = Option<f32>;
+
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let id = self.0;
+        ClassStats(id).read(world, player)?;
+        Some(crate::units::player_civ::variant_factor(world, u32::from(id.raw())))
+    }
+}
+
 impl EeTechCivStats {
-    pub fn for_player(player: Roster, unit: i64) -> Option<Self> {
-        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
+    pub fn hit_point_factor(world: &crate::World, player: Roster, unit: i64) -> Option<f32> {
+        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
+    }
+
+    pub fn for_player(world: &crate::World, player: Roster, unit: i64) -> Option<Self> {
+        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
     }
 }
 
@@ -171,15 +187,15 @@ impl PlayerMutation for WriteStat {
 impl UpgradeChange {
     /// Re-resolve the published player and slot after any intervening sight
     /// or media work. GetUpgrade takes a signed 32-bit index.
-    pub fn write(self, player: Roster, unit: i64) {
-        WriteStat { player, index: unit as i32 as usize, change: self }.apply();
+    pub fn write(self, world: &mut crate::World, player: Roster, unit: i64) {
+        WriteStat { player, index: unit as i32 as usize, change: self }.apply_in(world);
     }
 }
 
 pub trait CivHost {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats>;
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange);
-    fn variant_factor(&mut self, unit: i64) -> f32;
+    fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32>;
     fn hit_points(&mut self, player: i32, unit: i64, value: f32);
     fn sight(&mut self, player: i32, unit: i64, enabled: bool);
     fn conversion(&mut self, player: i32) -> f32;
@@ -257,24 +273,30 @@ fn share_f32_at_least_one(base: f32, value: f32) -> f32 {
 
 /// `EECivilizationManager::ApplyUpgrade`: the upgrade's level for the player on every unit class of its category's
 /// unit set; false without a level value.
-pub fn apply_upgrade<H: CivHost>(h: &mut H, upgrade: EeTechCivUpgrade, player: i32) -> bool {
-    let index = upgrade & LEVEL_MASK;
-    let Some(targets) = civ::upgrade_targets(upgrade) else {
-        return false;
-    };
-    for unit_type in targets.unit_types {
-        process_upgrade(h, player, index, targets.value, i64::from(unit_type), &targets.effect);
+impl civ::UpgradePlan {
+    pub fn apply<H: CivHost>(&self, h: &mut H, player: i32) -> bool {
+        let Some(targets) = &self.targets else {
+            return false;
+        };
+        for &unit_type in &targets.unit_types {
+            process_upgrade(h, player, self.index, targets.value, i64::from(unit_type), &targets.effect);
+        }
+        true
     }
-    true
 }
 
 /// `EECBProcessUpgrade::Execute`: the level on the player's upgrade of one unit class (hit points scaled by the game
 /// variant).
 fn process_upgrade<H: CivHost>(h: &mut H, player: i32, index: u32, value: f32, unit_type: i64, effect: &LevelEffect) {
-    if h.class_stats(player, unit_type).is_none() {
-        return;
-    }
-    let value = if index == 2 { (h.variant_factor(unit_type) + 1.0f32) * value } else { value };
+    let value = if index == 2 {
+        let Some(factor) = h.hit_point_factor(player, unit_type) else { return };
+        (factor + 1.0f32) * value
+    } else {
+        if h.class_stats(player, unit_type).is_none() {
+            return;
+        }
+        value
+    };
     apply_level(h, effect, unit_type, value, player);
 }
 
@@ -463,11 +485,9 @@ fn apply_stat<H: CivHost>(h: &mut H, apply: &CivApply, mut s: EeTechCivStats, un
 
 /// `EECivPowersManager::ApplyPower`: a bought power for a player: its technology researched, then civpowers.yaml's
 /// effects (C++ primitives the data selects and parameterises).
-fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
-    let id = power.mID;
-    h.research(player, power.mTechnology as i64);
-    let r = civ::rules();
-    let Some(rule) = find_power_rule(&r, id.wrapping_sub(POWER_FIRST)) else {
+fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &PowerGrant) {
+    h.research(player, i64::from(power.technology));
+    let Some(rule) = &power.rule else {
         return;
     };
     for e in &rule.effects {
@@ -484,10 +504,10 @@ fn grant_power<H: CivHost>(h: &mut H, player: i32, power: &EeTechCivPower) {
                 h.load_effect(player, e.effect as i64);
             }
             K_POWER_PULSE_SIGHT => {
-                h.pulse_sight(player, e.unit_type as i64, power.mAmount);
+                h.pulse_sight(player, e.unit_type as i64, power.amount);
             }
             K_POWER_SET_MINING_LIMIT => {
-                h.mining_limit(player, power.mMiningLimit);
+                h.mining_limit(player, power.mining_limit);
             }
             K_POWER_ENABLE_CAMOUFLAGE => {
                 h.camouflage(player);

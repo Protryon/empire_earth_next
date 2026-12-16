@@ -6,14 +6,14 @@
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
 
 /// The uu entry points the adapters call (uu_ffi.rs's, each with its note).
+#[cfg(test)]
 pub trait UuCalls {
-    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
-    fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
-    fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]);
-    fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]);
     fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32;
-    fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool, wall: &mut u64) -> bool;
-    /// the wall written only when `written` is set
+}
+
+/// Placement involves the current world even when the free camera chooses the editor path.
+pub trait PlacementQueries {
+    fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64;
     fn line_blocked(
         &mut self,
         from: [i32; 2],
@@ -22,6 +22,7 @@ pub trait UuCalls {
         written: &mut u8,
         last: &mut [i32; 2],
     ) -> bool;
+    fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32;
     /// `flag` 2 until the tile's blockers were asked
     #[allow(clippy::too_many_arguments)]
     fn can_place_unit_on_tile(
@@ -39,7 +40,7 @@ pub trait UuCalls {
 }
 
 /// `EEFindFreeFarm(unit, freeOnly, ioRing)`: the ring through an `int32_t` both ways.
-pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+pub fn find_free_farm<U: PlacementQueries + ?Sized>(u: &mut U, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
     let mut r = *ring as i32;
     let farm = u.find_free_farm(unit, free_only, &mut r);
     *ring = r as i32;
@@ -47,7 +48,13 @@ pub fn find_free_farm<U: UuCalls + ?Sized>(u: &mut U, unit: u64, free_only: bool
 }
 
 /// `EEGetFootprintDistance(unit, x, y, outX, outY)`: from the tile's centre.
-pub fn footprint_distance<U: UuCalls + ?Sized>(u: &mut U, unit: u64, x: i32, y: i32, out: (&mut i32, &mut i32)) -> f32 {
+pub fn footprint_distance<U: PlacementQueries + ?Sized>(
+    u: &mut U,
+    unit: u64,
+    x: i32,
+    y: i32,
+    out: (&mut i32, &mut i32),
+) -> f32 {
     let mut tile = [0i32; 2];
     let d = u.nearest_footprint_tile(unit, [x as f32 + 0.5, y as f32 + 0.5, 0.0], &mut tile);
     *out.0 = tile[0] as i32;
@@ -56,6 +63,7 @@ pub fn footprint_distance<U: UuCalls + ?Sized>(u: &mut U, unit: u64, x: i32, y: 
 }
 
 /// `EEGetPathLengthTo(unit, ioTile, limit, walls)`: the tile in and out.
+#[cfg(test)]
 pub fn path_length<U: UuCalls + ?Sized>(
     u: &mut U,
     unit: u64,
@@ -72,7 +80,7 @@ pub fn path_length<U: UuCalls + ?Sized>(
 
 /// `EEIsLineBlocked(x1, y1, x2, y2, outWall, outX, outY)`: the wall written when a tile was asked, the last free tile
 /// always.
-pub fn line_blocked<U: UuCalls + ?Sized>(
+pub fn line_blocked<U: PlacementQueries + ?Sized>(
     u: &mut U,
     from: [i32; 2],
     to: [i32; 2],
@@ -98,7 +106,7 @@ pub fn line_blocked<U: UuCalls + ?Sized>(
 /// `EECanPlaceUnitOnTile(player, unit, type, x, y, skip, ignoreOwner, outFlag)`: the flag written only when the
 /// tile's blockers were asked (as the C++ wrote it).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place_on_tile<U: UuCalls + ?Sized>(
+pub fn can_place_on_tile<U: PlacementQueries + ?Sized>(
     u: &mut U,
     player: u64,
     unit: u64,
@@ -128,7 +136,7 @@ pub fn can_place_on_tile<U: UuCalls + ?Sized>(
 /// `EECanPlace(player, type, location, x, y, skip, ignoreOwner)`: the editor's test under the free camera
 /// (`gFreeCamera`), else the tile's (its flag dropped).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place<U: UuCalls + ?Sized>(
+pub fn can_place<U: PlacementQueries + ?Sized>(
     u: &mut U,
     free_camera: bool,
     player: u64,
@@ -151,30 +159,10 @@ mod game {
     use super::*;
     use crate::units::uu_ffi as f;
 
-    pub struct Game;
-
-    impl UuCalls for Game {
+    pub struct Placement<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+    impl PlacementQueries for Placement<'_> {
         fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            f::find_free_farm(unit, free_only, ring)
-        }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            let (d, at) = f::nearest_footprint_tile(unit, point);
-            *out = at;
-            d
-        }
-        fn tile_in_direction(&mut self, x: i32, y: i32, direction: i32, distance: i32, out: &mut [i32; 2]) {
-            *out = f::tile_in_direction(x, y, direction, distance);
-        }
-        fn slot_tile(&mut self, x: i32, y: i32, direction: i32, out: &mut [i32; 2]) {
-            *out = f::slot_tile(x, y, direction);
-        }
-        fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
-            f::path_length_to(unit, tile, limit, walls)
-        }
-        fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool, wall: &mut u64) -> bool {
-            let (above, found) = f::tile_top_above(x, y, height, bare);
-            *wall = found;
-            above
+            f::find_free_farm_in(self.0, unit, free_only, ring)
         }
         fn line_blocked(
             &mut self,
@@ -184,11 +172,16 @@ mod game {
             written: &mut u8,
             last: &mut [i32; 2],
         ) -> bool {
-            let (blocked, found, last_tile) = f::line_blocked(from[0], from[1], to[0], to[1]);
+            let (blocked, found, last_tile) = f::line_blocked_in(self.0, from, to);
             *written = u8::from(found.is_some());
             *wall = found.unwrap_or(0);
             *last = last_tile;
             blocked
+        }
+        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
+            let (d, at) = f::nearest_footprint_tile_in(self.0, unit, point);
+            *out = at;
+            d
         }
         fn can_place_unit_on_tile(
             &mut self,
@@ -201,77 +194,59 @@ mod game {
             ignore: i32,
             flag: &mut u8,
         ) -> bool {
-            let (ok, f) = f::can_place_unit_on_tile(f::PlaceTileCheck {
-                player,
-                unit,
-                unit_type,
-                tile: [x, y],
-                skip_player_checks: skip,
-                ignore_owner: ignore != 0,
-            });
+            let (ok, f) = f::can_place_unit_on_tile_in(
+                self.0,
+                f::PlaceTileCheck {
+                    player,
+                    unit,
+                    unit_type,
+                    tile: [x, y],
+                    skip_player_checks: skip,
+                    ignore_owner: ignore != 0,
+                },
+            );
             if let Some(f) = f {
                 *flag = u8::from(f);
             }
             ok
         }
         fn editor_can_place(&mut self, player: u64, unit_type: i32, at: [f32; 3], x: i32, y: i32) -> bool {
-            f::editor_can_place(player, unit_type, at, x, y)
+            f::editor_can_place_in(self.0, player, unit_type, at, [x, y])
         }
     }
 }
 
 // The entry points (each the C++ adapter's whole body; every handle live or 0, every pointer writable).
 
-/// `EEGetDopplerPitch(unit, sound, outVolume, outPan, outPitch)`: the pitch of the unit's complex unit's velocity
-/// and location from the camera (`camera` the world's transformation's position).
-#[cfg(not(test))]
-pub(crate) fn doppler_pitch_of(unit: u64, volume: f32, camera: [f32; 3], pitch: &mut f32) {
-    let (velocity, location) = crate::units::unit_geom::with_unit(unit, |u| {
-        let c = u.complex_unit().expect("a unit's complex unit");
-        (c.complex_fields().mVelocity, c.transform())
-    })
-    .expect("a live unit");
-    crate::units::uu_ffi::doppler_pitch(unit, volume, velocity, &location, camera, pitch);
-}
-
 /// `EEFindFreeFarm`
 #[cfg(not(test))]
-pub fn ee_units_uu_find_free_farm_at(unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-    find_free_farm(&mut game::Game, unit, free_only, ring)
+pub(super) fn find_free_farm_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    free_only: bool,
+    ring: &mut i32,
+) -> u64 {
+    find_free_farm(&mut game::Placement(owner), unit, free_only, ring)
 }
 
 /// `EEGetFootprintDistance`
 #[cfg(not(test))]
-pub fn ee_units_uu_footprint_distance(unit: u64, x: i32, y: i32, out_x: &mut i32, out_y: &mut i32) -> f32 {
-    footprint_distance(&mut game::Game, unit, x, y, (out_x, out_y))
+pub(crate) fn footprint_distance_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, x: i32, y: i32) -> f32 {
+    let (mut tx, mut ty) = (0, 0);
+    footprint_distance(&mut game::Placement(owner), unit, x, y, (&mut tx, &mut ty))
 }
 
-/// `EEGetNextTile(inTile, outTile, direction, distance)`
+/// Test a line for a unit without requesting its wall or final tile.
 #[cfg(not(test))]
-pub fn ee_units_uu_next_tile(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
-    let mut t = [0i32; 2];
-    game::Game.tile_in_direction(x, y, direction, distance, &mut t);
-    t
-}
-
-/// `EEIsLineBlocked` (`wall` an `EEUnit*` handle)
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_line_blocked_at(
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    wall: &mut u64,
-    out_x: &mut i32,
-    out_y: &mut i32,
-) -> bool {
-    line_blocked(&mut game::Game, [x1, y1], [x2, y2], wall, (out_x, out_y))
+pub(super) fn line_blocked_in(owner: &dyn crate::world::game_hooks::GameWorld, from: [i32; 2], to: [i32; 2]) -> bool {
+    let (mut wall, mut x, mut y) = (0, 0, 0);
+    line_blocked(&mut game::Placement(owner), from, to, &mut wall, (&mut x, &mut y))
 }
 
 /// Safe `EECanPlace` entry point for Rust callers.
 #[cfg(not(test))]
-pub(crate) fn can_place_at(
+pub fn can_place_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     free_camera: bool,
     target: (u64, i32),
     at: [f32; 3],
@@ -279,23 +254,7 @@ pub(crate) fn can_place_at(
     skip_player_checks: bool,
     ignore_owner: i32,
 ) -> bool {
-    can_place(&mut game::Game, free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
-}
-
-/// `EECanPlace` (`free_camera` the C++'s `gFreeCamera`)
-#[cfg(not(test))]
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_can_place_at(
-    free_camera: bool,
-    player: u64,
-    unit_type: i32,
-    at: [f32; 3],
-    x: i32,
-    y: i32,
-    skip_player_checks: bool,
-    ignore_owner: i32,
-) -> bool {
-    can_place(&mut game::Game, free_camera, player, unit_type, at, [x, y], skip_player_checks, ignore_owner)
+    can_place(&mut game::Placement(owner), free_camera, target.0, target.1, at, tile, skip_player_checks, ignore_owner)
 }
 
 #[cfg(test)]
@@ -310,25 +269,18 @@ mod tests {
     }
 
     impl UuCalls for Mock {
-        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
-            self.log.push(format!("farm {unit} {free_only} {ring}"));
-            *ring += 1;
-            0x40
-        }
-        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
-            self.log.push(format!("footprint {unit} {point:?}"));
-            *out = [7, 8];
-            2.5
-        }
-        fn tile_in_direction(&mut self, _: i32, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
-        fn slot_tile(&mut self, _: i32, _: i32, _: i32, _: &mut [i32; 2]) {}
         fn path_length_to(&mut self, unit: u64, tile: &mut [i32; 2], limit: u32, walls: bool) -> f32 {
             self.log.push(format!("path {unit} {tile:?} {limit} {walls}"));
             *tile = [tile[0] + 1, tile[1] + 1];
             4.0
         }
-        fn tile_top_above(&mut self, _: i32, _: i32, _: f32, _: bool, _: &mut u64) -> bool {
-            false
+    }
+
+    impl PlacementQueries for Mock {
+        fn find_free_farm(&mut self, unit: u64, free_only: bool, ring: &mut i32) -> u64 {
+            self.log.push(format!("farm {unit} {free_only} {ring}"));
+            *ring += 1;
+            0x40
         }
         fn line_blocked(
             &mut self,
@@ -343,6 +295,11 @@ mod tests {
             *written = self.written;
             *last = [3, 4];
             true
+        }
+        fn nearest_footprint_tile(&mut self, unit: u64, point: [f32; 3], out: &mut [i32; 2]) -> f32 {
+            self.log.push(format!("footprint {unit} {point:?}"));
+            *out = [7, 8];
+            2.5
         }
         fn can_place_unit_on_tile(
             &mut self,

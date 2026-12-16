@@ -3,12 +3,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::{identity, random_seed};
+use crate::gfx::effect_state::{identity, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{GeTransformation, GeVector};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     gate: bool,
@@ -17,6 +18,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -178,11 +182,10 @@ fn the_wall_queues_its_alpha_colour_and_frame() {
     assert_eq!((r.wall.alpha, r.wall.gate_alpha, r.wall.offset_u), (0.0, 0.0, 5.0 * 0.14));
     // a free camera: the segments again and a random frame
     h.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     run(EeGfxEffect3DOp::Queue, &mut r, &EeGfxGraphicFacts { free_camera: true, ..facts() }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("piece")));
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    assert_eq!(h.rng.random_seed(), expected.next_in_series());
 }
 
 #[test]

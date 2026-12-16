@@ -5,9 +5,9 @@
 
 #[cfg(test)]
 use crate::screens::chat::EE_SCREENS_OP_CH_SEND_KEYS;
-use crate::screens::civ_choice::{EE_SCREENS_GAME_PDCS_CIVS, EE_SCREENS_GAME_PDCS_REQUEST};
+use crate::screens::civ_choice::EE_SCREENS_GAME_PDCS_REQUEST;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
-use crate::screens::hot_keys::{EE_SCREENS_GAME_HK_CENTER, EE_SCREENS_GAME_HK_PLAYER_EVENT};
+use crate::screens::hot_keys::EE_SCREENS_GAME_HK_PLAYER_EVENT;
 use crate::screens::lobby_form::EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS;
 use crate::screens::main_game::{
     EE_SCREENS_GAME_MG_CLEAR_GHOSTS, EE_SCREENS_GAME_MG_DUMP_MEDIA, EE_SCREENS_GAME_MG_FOLLOW_LEAD,
@@ -34,11 +34,16 @@ fn replay_chat_keys(c: &mut crate::screens::game_cpp::Fake, form: usize, a: u32)
     c.hot_key_delete(key);
 }
 
-/// The ghost units cleared under their lock.
-fn clear_ghosts<C: Cpp + ?Sized>(c: &mut C) {
-    c.ghosts_lock_enter();
-    c.world_clear_ghosts();
-    c.ghosts_lock_leave();
+/// A newly selected unit replaces camera following after the minimap refresh.
+pub(crate) fn center<C: Cpp + ?Sized>(
+    c: &mut C,
+    camera: &ee_sim::world::camera_targets::CameraTargets,
+    [x, y, z]: [f32; 3],
+) {
+    c.camera_set_changed();
+    c.camera_set_location(x, y, z, false, true);
+    c.mini_map_refresh();
+    camera.set_following(false);
 }
 
 /// The case of `op`, `None` for an op that is not here.
@@ -51,20 +56,9 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.action_dereference(action);
             0
         }
-        EE_SCREENS_GAME_HK_CENTER => {
-            // the camera on the unit, the mini map refreshed, the camera no longer following
-            let mut location = [0.; 3];
-            c.hot_key_location(a, &mut location);
-            let [x, y, z] = location;
-            c.camera_set_changed();
-            c.camera_set_location(x, y, z, false, true);
-            c.mini_map_refresh();
-            c.set_camera_following(false);
-            0
-        }
         // the main game form's (main_game.rs)
         EE_SCREENS_GAME_MG_CLEAR_GHOSTS => {
-            clear_ghosts(c);
+            c.sc_mg_clear_ghosts(form);
             0
         }
         EE_SCREENS_GAME_MG_DUMP_MEDIA => {
@@ -98,7 +92,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             // back from a test game to the scenario editor: the ghosts cleared, the player to the editor slot, the
             // simulation stopped, the editor switch and the pause posted
             c.protocol_clear();
-            clear_ghosts(c);
+            c.sc_mg_clear_ghosts(form);
             c.protocol_load();
             c.world_move_player_to_editor();
             c.physics_post(0x402);
@@ -139,8 +133,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_MG_FOLLOW_LEAD => {
-            let player = c.current_player();
-            let lead = c.lead_unit_id(player as u64);
+            let lead = c.current_lead_unit_id();
             let unit = c.world_unit(lead);
             c.camera_follow(unit, a != 0);
             if a == 0 {
@@ -157,11 +150,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
         }
         EE_SCREENS_GAME_MG_SET_FORMATION => {
             // the selected group's formation, posted; the formation menu closed
-            let formation = c.formation_new(a as i32);
+            let formation = ee_sim::formations::units::Formation::new(a as i32);
             c.send_change_formation(a as i32);
             c.main_form_group_disable(8);
             c.main_form_background_visible(0x98, false);
-            c.selected_group_take_formation(formation);
+            c.selected_group_take_formation(formation.expect("valid menu formation"));
             0
         }
         // the post-game summary's (post_game.rs)
@@ -194,17 +187,12 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         // the civilization choice form's (civ_choice.rs)
-        EE_SCREENS_GAME_PDCS_CIVS => {
-            c.pdcs_civs_clear();
-            c.pdcs_civs_get();
-            c.pdcs_civs_count()
-        }
         EE_SCREENS_GAME_PDCS_REQUEST => {
             let request = c.civ_request_new();
             if c.comms_multiplayer() {
                 c.send_to_server(request);
             } else {
-                c.message_execute(request);
+                c.civ_request_execute(request);
                 c.message_dereference(request);
             }
             0

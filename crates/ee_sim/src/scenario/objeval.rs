@@ -20,7 +20,6 @@ pub enum ObjectEdit {
     Clear,
     CopyParent(usize),
     Erase(usize),
-    Push(u32),
     Shuffle,
     Truncate(usize),
 }
@@ -90,16 +89,9 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                     i += 1;
                 }
             } else {
-                for p in players(h, |f| f.mOwner) {
-                    let mut unit = h.first_player_unit(p);
-                    while let Some((id, class)) = unit {
-                        let o = filter(h);
-                        if accepts_class(h, &o, class) {
-                            h.edit_object(ObjectEdit::Push(id));
-                        }
-                        unit = h.next_player_unit();
-                    }
-                }
+                let owners = players(h, |f| f.mOwner);
+                let o = filter(h);
+                h.rebuild_player_units(&owners, &o);
             }
             if (count(h) as u64) < h.fields().mMinCount as u64 {
                 h.edit_object(ObjectEdit::Clear);
@@ -185,12 +177,13 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
 }
 
 /// The C ABI's object host: the reads and writes, and the object's typed id.
-pub struct ObjectTable<H> {
+pub struct ObjectTable<'a, H> {
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub host: H,
     pub object: crate::ids::ScenarioElementId,
 }
 
-impl<H: Host> Host for ObjectTable<H> {
+impl<H: Host> Host for ObjectTable<'_, H> {
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
         self.host.trigger_state(index)
     }
@@ -218,11 +211,8 @@ impl<H: Host> Host for ObjectTable<H> {
     fn previous_tile(&mut self) -> (i32, i32) {
         self.host.previous_tile()
     }
-    fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
-        self.host.first_player_unit(player)
-    }
-    fn next_player_unit(&mut self) -> Option<(u32, u32)> {
-        self.host.next_player_unit()
+    fn rebuild_player_units(&mut self, players: &[i32], filter: &EeScenarioObjectFilter) {
+        self.host.rebuild_player_units(players, filter);
     }
     fn map_size(&mut self) -> (i32, i32) {
         self.host.map_size()
@@ -232,9 +222,6 @@ impl<H: Host> Host for ObjectTable<H> {
     }
     fn line_of_sight(&mut self, id: i32) -> f32 {
         self.host.line_of_sight(id)
-    }
-    fn unit_range(&mut self, id: i32) -> f32 {
-        self.host.unit_range(id)
     }
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
         self.host.footprint_distance(id, (x, y))
@@ -257,12 +244,18 @@ impl<H: Host> Host for ObjectTable<H> {
     }
 }
 
-impl<H: Host> ObjectHost for ObjectTable<H> {
+impl<H: Host> ObjectHost for ObjectTable<'_, H> {
     fn fields(&mut self) -> EeScenarioObjectFields {
-        crate::scenario::store::with_object(self.object, |o| o.mFields).unwrap_or_default()
+        self.owner
+            .inspect(|w| w.scenario().element(self.object).and_then(|e| e.as_object()).map(|o| o.mFields))
+            .unwrap_or_default()
     }
     fn set_select_on_map(&mut self) {
-        crate::scenario::store::with_object_mut(self.object, |o| o.mFields.mIsSelectOnMap = true);
+        self.owner.update(|w| {
+            if let Some(o) = w.scenario_mut().element_mut(self.object).and_then(|e| e.as_object_mut()) {
+                o.mFields.mIsSelectOnMap = true;
+            }
+        });
     }
 }
 
@@ -278,7 +271,6 @@ mod tests {
         chains: Vec<Vec<i32>>,
         list: Vec<i32>,
         parent: Vec<i32>,
-        cursor: (usize, usize),
         selected: Vec<(i32, i32)>,
         log: Vec<String>,
     }
@@ -297,18 +289,11 @@ mod tests {
             chains: vec![vec![], vec![0, 2, 3, 4], vec![1]],
             list: vec![],
             parent: vec![0, 1, 2, 3, 5],
-            cursor: (0, 0),
             selected: vec![],
             log: vec![],
         }
     }
 
-    impl World {
-        fn current_unit(&self) -> Option<(u32, u32)> {
-            let id = *self.chains[self.cursor.0].get(self.cursor.1)?;
-            Some((id as u32, self.units[id as usize].1))
-        }
-    }
     impl Host for World {
         fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
             self.units.get(id.max(0) as usize)?.0
@@ -327,13 +312,15 @@ mod tests {
         fn line_of_sight(&mut self, _: i32) -> f32 {
             1.5
         }
-        fn first_player_unit(&mut self, player: i32) -> Option<(u32, u32)> {
-            self.cursor = (player as usize, 0);
-            self.current_unit()
-        }
-        fn next_player_unit(&mut self) -> Option<(u32, u32)> {
-            self.cursor.1 += 1;
-            self.current_unit()
+        fn rebuild_player_units(&mut self, players: &[i32], filter: &EeScenarioObjectFilter) {
+            for &player in players {
+                for id in self.chains[player as usize].clone() {
+                    let class = self.units[id as usize].1;
+                    if accepts_class(self, filter, class) {
+                        self.list.push(id);
+                    }
+                }
+            }
         }
         fn read(&mut self, op: ScenarioRead) -> i64 {
             let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0, 0, 0));
@@ -381,7 +368,6 @@ mod tests {
                 ObjectEdit::Erase(b) => {
                     self.list.remove(b);
                 }
-                ObjectEdit::Push(b) => self.list.push(b as i32),
                 ObjectEdit::Shuffle => {
                     self.list.reverse();
                     self.log.push("shuffle".into());

@@ -135,7 +135,7 @@ impl UnitStep<'_> {
         let words = [unit.state.command as u32, unit.state.next_trigger_time as u32, time as u32];
         let id = previous_id.unwrap_or(unit.id);
         unit.state = world.with_unit_store_ctx(|store, diagnostics| {
-            recorded_state(store, &mut diagnostics.reads, id, object, unit.state)
+            recorded_state(store, &mut diagnostics.unit_notes().reads, id, object, unit.state)
         });
         // The store may supply a different goal kind, but IsActive always
         // consults the unit's current goal. No callback intervenes here.
@@ -179,7 +179,7 @@ impl UnitStep<'_> {
         }
         match note {
             AiNote::Condition { trigger, event } => {
-                self.world.unit_diagnostics.notes.state(STATE_CONDITION, self.id, &[trigger, event]);
+                self.world.shared.recording.unit_notes().state(STATE_CONDITION, self.id, &[trigger, event]);
             }
             AiNote::Step { id, before: [command, next, time], out } => {
                 let [final_command, final_next] = self
@@ -189,7 +189,7 @@ impl UnitStep<'_> {
                     .unwrap_or_default();
                 let words =
                     [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
-                self.world.unit_diagnostics.notes.state(STATE_AI_STEP, id, &words);
+                self.world.shared.recording.unit_notes().state(STATE_AI_STEP, id, &words);
             }
         }
     }
@@ -406,6 +406,7 @@ fn ai_step_with_state(
 /// released before it returns) and counts a record that differs in the world's step diagnostics.
 struct StoreHost<'a, O: StepSource + ?Sized> {
     ops: &'a mut O,
+    capture: bool,
     gather_action: Option<u32>,
     id: u32,
     object: u64,
@@ -460,7 +461,7 @@ impl<O: StepSource + ?Sized> AIHost for StoreHost<'_, O> {
     }
     fn condition(&mut self, trigger: i64, class: Option<u64>) -> i64 {
         let event = self.ops.condition_for(trigger, class);
-        if crate::units::notes::noting() {
+        if self.capture {
             // TEST ONLY (USST): the condition and its event
             self.ops.note(AiNote::Condition { trigger: trigger as u32, event: event as u32 });
         }
@@ -495,7 +496,7 @@ fn ai_step_noted<O: StepSource + ?Sized>(ops: &mut O, object: u64) -> EeUnitsAIS
         action,
         gather_action,
     } = ops.read_step(object, None);
-    let mut host = StoreHost { ops, id, object, gather_action };
+    let mut host = StoreHost { ops, capture, id, object, gather_action };
     let out = ai_step_with_state(&mut host, (state, command), is_citizen, game_time, action);
     if capture {
         ops.note(AiNote::Step { id, before, out });
@@ -508,17 +509,31 @@ pub mod game {
     use super::*;
     use crate::units::{cu_view::UnitEdit, uai_fwd_view};
 
-    struct Game(u64);
+    struct Game<'a> {
+        unit: u64,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
+    }
 
-    impl StepSource for Game {
+    impl Game<'_> {
+        fn current_class(&self) -> u64 {
+            self.owner.inspect(|world| {
+                crate::units::rec::unit_in(world, self.unit)
+                    .and_then(|u| world.class(u.unit.mUnitClass?))
+                    .map_or(0, crate::world::UnitClass::as_handle)
+            })
+        }
+    }
+
+    impl StepSource for Game<'_> {
         fn next_trigger(&mut self, id: u32, action: ActionHandle, index: u32) -> TriggerRead {
-            UnitStep::live(self.0, |step| step.next_trigger(id, action, index))
+            self.owner.update(|w| UnitStep::for_tick(w, self.unit).next_trigger(id, action, index))
         }
         fn resume_step(&mut self, object: u64, id: u32) -> StepRead {
-            UnitStep::live(object, |step| step.resume_step(id))
+            self.owner.update(|w| UnitStep::for_tick(w, object).resume_step(id))
         }
         fn read_step(&mut self, object: u64, previous_id: Option<u32>) -> StepRead {
-            UnitStep::live(object, |mut step| {
+            self.owner.update(|w| {
+                let mut step = UnitStep::for_tick(w, object);
                 let time = if previous_id.is_none() {
                     crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time())
                 } else {
@@ -528,40 +543,40 @@ pub mod game {
             })
         }
         fn condition_for(&mut self, trigger: i64, class: Option<u64>) -> i64 {
-            let class = class.unwrap_or_else(|| uai_fwd_view::class_of(self.0));
-            i64::from(crate::units::cls_host::ee_units_cls_condition(class, self.0, trigger as u32))
+            let class = class.unwrap_or_else(|| self.current_class());
+            i64::from(crate::units::cls_host::ee_units_cls_condition(self.owner, class, self.unit, trigger as u32))
         }
         fn note(&mut self, note: AiNote) {
-            UnitStep::live(self.0, |step| step.note_ai(note));
+            self.owner.update(|w| UnitStep::for_tick(w, self.unit).note_ai(note));
         }
         fn start_action(&mut self, action: u32) {
-            uai_fwd_view::start_action(self.0, i64::from(action));
+            uai_fwd_view::start_action(self.owner, self.unit, i64::from(action));
         }
         fn action_changed(&mut self) {
-            uai_fwd_view::action_changed(uai_fwd_view::class_of(self.0), self.0);
+            crate::units::uck_kinds::game::action_for_owner(self.owner, self.current_class(), self.unit);
         }
         fn drop_finished_goals(&mut self) {
-            crate::units::goals::ee_units_unit_drop_finished_goals(self.0, false);
+            crate::units::goals::unit_drop_finished_goals_in(self.owner, self.unit, false);
         }
         fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(
-                &mut crate::units::cu_body::game::Game::default(),
-                self.0,
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                self.unit,
                 crate::units::cu_misc::CamouflageCommand::Script(action),
             );
         }
         fn change_command(&mut self, action: u64) {
-            let class = UnitStep::live(self.0, |step| step.change_command(action));
-            uai_fwd_view::action_changed(class, self.0);
+            let class = self.owner.update(|w| UnitStep::for_tick(w, self.unit).change_command(action));
+            crate::units::uck_kinds::game::action_for_owner(self.owner, class, self.unit);
         }
         fn set_next_trigger_time(&mut self, time: u32) {
-            UnitEdit::NextTriggerTime(time).apply(self.0);
+            self.owner.update(|w| UnitEdit::NextTriggerTime(time).apply_in(w, self.unit));
         }
     }
 
     /// Execute the step on the simulation thread.
-    pub fn ee_units_cu_ai_step(unit: u64) {
-        ai_step_noted(&mut Game(unit), unit);
+    pub fn ee_units_cu_ai_step(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        ai_step_noted(&mut Game { unit, owner }, unit);
     }
 }
 
@@ -605,12 +620,12 @@ mod tests {
         assert!(start.capture);
         assert_eq!(start.words, [0, 33, 81]);
         assert_eq!(start.unit.state.next_trigger_time, 91);
-        assert_eq!(world.unit_diagnostics.reads.mismatches, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.mismatches, 1);
         let (_, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.with_unit_store_ctx(|store, _| store.insert(EeUnitRecord { object: other, ..saved }));
         let next = UnitStep::new(&mut world, object, false).read_ai(Some(17), 0);
         assert_eq!(next.unit.state.next_trigger_time, 33);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         assert!(next.action.is_none());
     }
 
@@ -948,7 +963,7 @@ mod ops_tests {
         }
     }
     fn host(r: &mut Rec) -> StoreHost<'_, Rec> {
-        StoreHost { ops: r, id: 0xfff0_0001, object: 0x5555, gather_action: None }
+        StoreHost { ops: r, capture: false, id: 0xfff0_0001, object: 0x5555, gather_action: None }
     }
     #[test]
     fn the_members_are_read_when_the_store_has_no_record() {
@@ -960,7 +975,7 @@ mod ops_tests {
         let read = UnitStep::new(&mut world, object, false).read_ai(None, 900);
         assert_eq!(read.unit.state, EeUnitsAIState { command: 0, next_trigger_time: 7, goal_kind: -1 });
         assert_eq!(read.words, [0, 7, 900]);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
     }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
@@ -1022,12 +1037,12 @@ mod ops_tests {
             panic!("missing resumed trigger")
         };
         assert_eq!((ids, resolved), (vec![12], Some(class)));
-        assert_eq!(w.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 1);
         assert!(matches!(
             UnitStep::new(&mut w, handle, false).next_trigger(55, ActionHandle::from_u64(command).unwrap(), 1),
             TriggerRead::End(Some(_))
         ));
-        assert_eq!(w.unit_diagnostics.reads.unrecorded, 2);
+        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 2);
     }
 
     #[test]
@@ -1043,8 +1058,8 @@ mod ops_tests {
             panic!("expected terminal state")
         };
         assert_eq!(state.command, 5000);
-        assert_eq!(world.unit_diagnostics.reads.mismatches, 1);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 0);
+        assert_eq!(world.shared.recording.unit_notes().reads.mismatches, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 0);
     }
 
     #[test]
@@ -1083,7 +1098,7 @@ mod ops_tests {
         UnitStep::new(&mut world, handle, true).note_ai(step);
         expected.state(STATE_CONDITION, 0, &[3, 7]);
         expected.state(STATE_AI_STEP, 17, &[42, 100, 101, 4, 0, 1, u32::MAX, 0, 0]);
-        assert_eq!(world.unit_diagnostics.notes.commit(77), expected.commit(77));
+        assert_eq!(world.shared.recording.unit_notes().commit(77), expected.commit(77));
     }
 
     #[test]

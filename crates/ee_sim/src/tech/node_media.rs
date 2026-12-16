@@ -38,7 +38,7 @@ fn effect_media(e: &crate::scenario::event::EeScenarioEvEffect) -> Option<(Media
 
 /// `EETechTreeNode::LoadMedia(player)` (`load`) or `UnloadMedia(player)`.
 pub fn node_media<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, player: usize, load: bool) {
-    let d = crate::tech::nodes::data(n);
+    let d = h.node_data(n);
     if d.mMakesUnit {
         h.media(player, Media::Class, d.mUnitClass as i32, load);
         h.media(player, Media::ClassButtons, d.mUnitClass as i32, load);
@@ -59,7 +59,7 @@ pub fn node_media<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, player: usize,
 /// order, for the tree's player.
 pub fn epoch_media_of_kind<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, kind: i32, load: bool, player: usize) {
     for n in h.epoch_nodes(e) {
-        if crate::tech::nodes::data(n).mKind as i32 == kind {
+        if h.node_data(n).mKind as i32 == kind {
             node_media(h, n, player, load);
         }
     }

@@ -5,19 +5,38 @@
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
-use crate::units::uu::UuHost;
-use crate::units::uu_host::Game;
+use crate::units::uu::{SearchHost, UuHost};
+
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
-impl StatusHost for ClsGame {
+impl crate::units::cu_records::RecordQuery for crate::tech::area_records::ModifierPass {
+    type Value = Option<(Self, Option<crate::tech::area_records::ModifierGraphic>)>;
+    fn resolve(mut self, world: &crate::World, unit: u64) -> Self::Value {
+        let unit = crate::units::rec::unit_in(world, unit)?;
+        if !self.has_cloak(world, unit) {
+            return None;
+        }
+        let graphic = self.advance(world, unit);
+        Some((self, graphic))
+    }
+}
+
+impl StatusHost for ClsGame<'_> {
     fn status(&mut self, obj: u64) -> st::StatusFields {
-        crate::units::rec::with_unit(obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.owner, obj, |u| st::StatusFields::from(&u.complex)).unwrap_or_default()
     }
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::world::unit_fields::EeUnitsComplexUnitFields)) {
-        crate::units::rec::write_complex(obj, f);
+        if obj == 0 {
+            return;
+        }
+        crate::units::step::UnitStep::for_owner(self.owner, obj, |step| {
+            if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                f(&mut unit.complex);
+            }
+        });
     }
     fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
-        crate::units::host_fwd::with_unit_and_class(obj, |w, u, cls| {
+        crate::units::rec::with_unit_and_class_in(self.owner, obj, |w, u, cls| {
             let pl = u.rts.mPlayer.and_then(|id| w.player(id));
             let player = pl.map_or(0, crate::world::Player::as_handle);
             let player_id = pl.map_or(0, |p| p.raw_id() as i32);
@@ -34,45 +53,42 @@ impl StatusHost for ClsGame {
         .unwrap_or_default()
     }
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(unit)
+        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
     }
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
-        crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
+        self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
     }
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
-        let covered = crate::units::u12a_small::has_effect(&mut crate::units::cu_body::game::Game::default(), unit, 8);
-        covered.then(|| {
-            i64::from(
-                crate::world::game_hooks::area_records()
-                    .apply_modifiers(unit, crate::tech::area_records::Modifier::Cloak),
-            )
-        })
+        use crate::units::cu_records::RecordQuery;
+        let mut pass = crate::tech::area_records::ModifierPass::cloak();
+        loop {
+            let (progress, graphic) = pass.live_in(self.owner, unit)?;
+            let Some(graphic) = graphic else { return Some(progress.value.into()) };
+            graphic.show(self.owner);
+            pass = progress;
+        }
     }
     fn camouflage_timing(&mut self) -> f32 {
-        crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
+        self.owner.inspect(|world| {
+            world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32).mFloatValue
+        })
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.0.position(obj)
+        self.queries.position(obj)
     }
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
         crate::units::cls_building::BuildingHost::units_near(self, point, radius)
     }
     fn enemy(&mut self, player: u64, id: i32) -> bool {
-        self.0.enemy(player, id)
-    }
-    fn random(&mut self) -> f32 {
-        crate::units::uc_view::physics_generate()
-    }
-    fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        crate::units::uu_direct::with_game(|g| g.random_float(min, max))
+        self.queries.enemy(player, id)
     }
     fn camouflage_start(&mut self, unit: u64) -> st::CamouflageStart {
-        UnitStep::live(unit, |frame| {
-            let UnitStep { world, handle, key, id, .. } = frame;
+        UnitStep::for_owner(self.owner, unit, |frame| {
+            let UnitStep { world, handle, key, id, capture } = frame;
             let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
             // A player can be staged during load. Resolve through the staged handle.
             let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
-            let no_vital = crate::units::goal_obj::with_world_read(|t| {
+            let no_vital = crate::world::RecordRead::scope(|t| {
                 crate::world::view::PlayerView::of(t, owner).expect("a unit's player").player().saved.mNumVitalBuildings
                     < 1
             });
@@ -82,14 +98,23 @@ impl StatusHost for ClsGame {
             let second = unit.complex.mU32C;
             let tick_ms = clock_in(crate::world::WorldView::from_world(world).expect("the world")).tick_ms;
             let events = world.with_unit_store_ctx(|s, d| {
-                step::step_camouflage(s, &mut d.reads, id, handle, timer, second, no_vital, tick_ms)
+                step::step_camouflage(s, &mut d.unit_notes().reads, id, handle, timer, second, no_vital, tick_ms)
             });
-            st::CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events }
+            st::CamouflageStart {
+                capture: capture.then(|| world.shared.recording.clone()),
+                id,
+                unit_type,
+                timer,
+                second,
+                no_vital,
+                tick_ms,
+                events,
+            }
         })
     }
     fn fade_state(&mut self, unit: u64, capitol: bool) -> (st::StatusFields, bool, Clock) {
         crate::units::player_units::UnitQuery::Unit(unit)
-            .read(|world, handle| {
+            .read_for(self.owner, |world, handle| {
                 let unit = world.units().get_by_handle(handle)?;
                 let status = st::StatusFields::from(&unit.complex);
                 let power =
@@ -102,37 +127,30 @@ impl StatusHost for ClsGame {
             .unwrap_or_default()
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
-        crate::units::uu_reads::cloaked_enemy(unit)
+        crate::units::uu_reads::cloaked_enemy(self.owner, unit)
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};
-        move_unit(unit, if show { Movement::Show } else { Movement::Hide });
+        move_unit(self.owner, unit, if show { Movement::Show } else { Movement::Hide });
     }
     fn set_cloakable_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloakable(on).apply(unit);
+        crate::units::player_rest::game::CloakChange::Cloakable(on).apply_for(self.owner, unit);
     }
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
-        crate::units::player_rest::game::CloakChange::Cloaked(on).apply(unit);
+        crate::units::player_rest::game::CloakChange::Cloaked(on).apply_for(self.owner, unit);
     }
     fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply(unit);
+        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, unit);
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {
-        ee_units_st_cloak_detection(class, unit);
-    }
-    fn noting(&mut self) -> bool {
-        crate::units::notes::noting()
-    }
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
-        crate::units::notes::step(kind, id, words);
+        st::update_cloak_detection(self, class, unit);
     }
 }
 
 fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
-    let Some(physics) = world.physics() else {
+    let Some(p) = world.physics() else {
         return Clock { cinematic: world.in_cinematic(), ..Default::default() };
     };
-    let p = physics.get();
     Clock {
         tick_ms: i64::from(p.mTickTimeMs),
         tick_time: p.mTickTime,
@@ -141,32 +159,16 @@ fn clock_in(world: crate::world::WorldView<'_>) -> Clock {
     }
 }
 
-fn game() -> ClsGame {
-    ClsGame(Game)
-}
-
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`.
-pub fn ee_units_st_camouflage(class: u64, unit: u64) {
-    st::update_camouflage_timer(&mut game(), class, unit);
+pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    st::update_camouflage_timer(&mut ClsGame::new(owner), class, unit);
 }
 
 /// `EEUnitClass::RegeneratePower(unit)`.
-pub fn ee_units_st_power(class: u64, unit: u64) {
-    let interval = i64::from(crate::tech::civ::rules().combat.power_regeneration_interval);
-    UnitStep::live(unit, |frame| {
+pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
+    UnitStep::for_owner(owner, unit, |frame| {
+        let interval = i64::from(frame.world.data.rules.combat.power_regeneration_interval);
         let clock = clock_in(crate::world::WorldView::from_world(frame.world).expect("the world"));
         frame.power(class, clock, interval);
     });
-}
-
-/// `EEUnitClass::UpdateCloakDetection(unit)`.
-pub fn ee_units_st_cloak_detection(class: u64, unit: u64) {
-    st::update_cloak_detection(&mut game(), class, unit);
-}
-
-/// `EEUnitClass::UnitDamaged(unit, attacker, damage)`.
-impl st::DamageRoll {
-    pub fn apply(self) {
-        self.apply_to(&mut game());
-    }
 }

@@ -11,6 +11,7 @@ use utoipa::{ToResponse, ToSchema};
 pub enum ProblemCode {
     BadCredentials,
     NameTaken,
+    EmailTaken,
     WeakPassword,
     TermsNotAccepted,
     ClientTooOld,
@@ -27,13 +28,18 @@ pub enum ProblemCode {
     TooLarge,
     RateLimited,
     Invalid,
+    // A mailed token (email verification, password reset) that is unknown, used or expired.
+    BadToken,
+    // The server sends no mail (no SMTP): no verification or reset by email; an admin resets passwords.
+    MailUnavailable,
 }
 
 impl ProblemCode {
     /// Every code, in the spec's order.
-    pub const ALL: [ProblemCode; 18] = [
+    pub const ALL: [ProblemCode; 21] = [
         Self::BadCredentials,
         Self::NameTaken,
+        Self::EmailTaken,
         Self::WeakPassword,
         Self::TermsNotAccepted,
         Self::ClientTooOld,
@@ -50,6 +56,8 @@ impl ProblemCode {
         Self::TooLarge,
         Self::RateLimited,
         Self::Invalid,
+        Self::BadToken,
+        Self::MailUnavailable,
     ];
 
     /// The HTTP status the server answers this code with.
@@ -58,11 +66,17 @@ impl ProblemCode {
             Self::BadCredentials | Self::Unauthorized => 401,
             Self::Forbidden | Self::WrongPassword | Self::Banned | Self::IdentityMismatch => 403,
             Self::NotFound => 404,
-            Self::NameTaken | Self::GameFull | Self::GameStarted | Self::NotReady | Self::FilesMissing => 409,
+            Self::NameTaken
+            | Self::EmailTaken
+            | Self::GameFull
+            | Self::GameStarted
+            | Self::NotReady
+            | Self::FilesMissing => 409,
             Self::TooLarge => 413,
-            Self::WeakPassword | Self::TermsNotAccepted | Self::Invalid => 422,
+            Self::WeakPassword | Self::TermsNotAccepted | Self::Invalid | Self::BadToken => 422,
             Self::ClientTooOld => 426,
             Self::RateLimited => 429,
+            Self::MailUnavailable => 501,
         }
     }
 
@@ -71,6 +85,7 @@ impl ProblemCode {
         match self {
             Self::BadCredentials => "bad_credentials",
             Self::NameTaken => "name_taken",
+            Self::EmailTaken => "email_taken",
             Self::WeakPassword => "weak_password",
             Self::TermsNotAccepted => "terms_not_accepted",
             Self::ClientTooOld => "client_too_old",
@@ -87,6 +102,8 @@ impl ProblemCode {
             Self::TooLarge => "too_large",
             Self::RateLimited => "rate_limited",
             Self::Invalid => "invalid",
+            Self::BadToken => "bad_token",
+            Self::MailUnavailable => "mail_unavailable",
         }
     }
 
@@ -95,6 +112,7 @@ impl ProblemCode {
         match self {
             Self::BadCredentials => "Wrong name or password",
             Self::NameTaken => "The name is taken",
+            Self::EmailTaken => "The email address is in use",
             Self::WeakPassword => "The password is too weak",
             Self::TermsNotAccepted => "The terms of use are not accepted",
             Self::ClientTooOld => "The game is too old for this server",
@@ -111,6 +129,8 @@ impl ProblemCode {
             Self::TooLarge => "Too large",
             Self::RateLimited => "Too many requests",
             Self::Invalid => "Invalid request",
+            Self::BadToken => "The code is unknown, used or expired",
+            Self::MailUnavailable => "This server sends no mail",
         }
     }
 }

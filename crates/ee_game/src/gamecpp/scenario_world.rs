@@ -6,11 +6,8 @@ use ee_sim::scenario::store::ScenarioCameraKey;
 use std::ffi::c_void;
 
 impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
-    fn remove_player(won: bool, player: u32) {
-        super::world::ee_gamecpp_world_remove_player(g_world() as *mut c_void, won, player);
-    }
-    fn update_active_units() {
-        super::world::ee_gamecpp_world_update_active();
+    fn remove_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, won: bool, player: u32) {
+        super::world::ee_gamecpp_world_remove_player(owner, g_world() as *mut c_void, won, player);
     }
     fn set_time_of_day(hour: f32) {
         super::world::ee_gamecpp_world_set_time_of_day(g_world() as *mut c_void, hour);
@@ -19,7 +16,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         super::app_direct::set_game_speed(g_world(), speed);
     }
     fn redraw_minimap() {
-        super::minimap::ee_gamecpp_minimap_redraw();
+        super::minimap::redraw_if_installed();
     }
     fn enable_environment(enabled: bool) {
         super::weather::ee_gamecpp_env_set_enabled(g_fields().mEnvironmentManager as *mut c_void, enabled);
@@ -46,7 +43,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
         unsafe { (*super::camera_io::fields()).mEndOffset }
     }
     fn unit_focus(unit: usize) -> Ge3DPoint {
-        super::camera_host::unit_point(super::records::UnitKey::Handle(unit))
+        super::camera_host::unit_point_in(crate::sim_world::cell(), super::records::UnitKey::Handle(unit))
     }
     fn unit_turn(unit: usize) -> GeTransformation {
         super::camera_io::unit_turn(unit)
@@ -70,7 +67,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     }
     fn add_civilization_points(player: u32, points: i32) {
         let player = g_player(player as usize);
-        crate::civilization::ee_gamecpp_civ_add_points(player as u64, points);
+        crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), player as u64, points);
     }
     fn blink_civilization() {
         crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);

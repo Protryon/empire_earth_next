@@ -18,6 +18,25 @@ use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::lrintf;
 
+/// Reload timings are sampled at the instant of each draw. A high shot uses
+/// the timer just installed by an ordinary shot, including its random factor.
+#[derive(Clone, Copy, Debug)]
+pub enum ReloadSource {
+    Expired,
+    HighShot,
+    Goal(i32),
+}
+
+impl ReloadSource {
+    pub(crate) fn duration(self, timer: i32, base: impl FnOnce() -> i32) -> Option<i32> {
+        match self {
+            Self::Expired => (timer == 0).then(base),
+            Self::HighShot => Some(lrintf(timer as f32 * 1.5)),
+            Self::Goal(time) => Some(time),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default, Debug)]
 pub struct ShotClass {
     pub projectile: bool,
@@ -51,7 +70,7 @@ pub trait WorldHost: QueryHost {
     fn shot_class(&mut self) -> ShotClass {
         #[cfg(not(test))]
         {
-            crate::combat::cg_view::shot_class(self.combat_class())
+            crate::combat::cg_view::shot_class(self.action_session(), self.combat_class())
         }
         #[cfg(test)]
         {
@@ -62,7 +81,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::cu_world::is_on_other_continent_than(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
             )
@@ -76,7 +95,9 @@ pub trait WorldHost: QueryHost {
     fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::units::ag_host::can_attack_class(unit, crate::units::rec::unit_class_handle(target))
+            self.action_session().inspect(|world| {
+                crate::units::ag_host::attack_class(world, unit, crate::units::rec::unit_class_handle_in(world, target))
+            })
         }
         #[cfg(test)]
         {
@@ -88,7 +109,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::ucs_shots::launch_stored(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
                 self.combat_class(),
                 unit,
             );
@@ -99,26 +120,17 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected launch_stored")
         }
     }
-    fn reload(&mut self, unit: u64, time: i32) {
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
         #[cfg(not(test))]
-        {
-            crate::units::cu_world::refresh_reload_timer(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                i64::from(time),
-            );
-        }
+        crate::units::cu_world::refresh_reload_timer(self.action_session(), unit, source);
         #[cfg(test)]
-        {
-            let _ = (unit, time);
-            panic!("unexpected reload")
-        }
+        panic!("unexpected reload of {unit} from {source:?}");
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         #[cfg(not(test))]
         {
             let mut point = [0.; 3];
-            let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut point);
+            let target = crate::combat::cg_query::find_drop_location_for(self.action_session(), unit, 0, &mut point);
             (target, point)
         }
         #[cfg(test)]
@@ -130,7 +142,7 @@ pub trait WorldHost: QueryHost {
     fn obstruction(&mut self, unit: u64, target: u64) -> Option<Obstruction> {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::obstruction(unit, target)
+            crate::combat::cg_world::obstruction(self.action_session(), unit, target)
         }
         #[cfg(test)]
         {
@@ -141,7 +153,7 @@ pub trait WorldHost: QueryHost {
     fn unit_sparks(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::unit_sparks(unit);
+            crate::combat::world_views::unit_sparks(self.action_session(), unit);
         }
         #[cfg(test)]
         {
@@ -152,7 +164,7 @@ pub trait WorldHost: QueryHost {
     fn terrain_sparks(&mut self, tile: [i32; 2]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::terrain_sparks(tile);
+            crate::combat::world_views::terrain_sparks(self.action_session(), tile);
         }
         #[cfg(test)]
         {
@@ -163,7 +175,7 @@ pub trait WorldHost: QueryHost {
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
         #[cfg(not(test))]
         {
-            let game = &mut crate::units::uc_body::game::Game::default();
+            let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
             if turret {
                 crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
             } else {
@@ -180,7 +192,11 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             const ACTION_IDLE: i64 = 5000;
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, ACTION_IDLE);
+            crate::units::cu_body::start_action(
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
+                unit,
+                ACTION_IDLE,
+            );
         }
         #[cfg(test)]
         {
@@ -191,7 +207,7 @@ pub trait WorldHost: QueryHost {
     fn special_effect(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::special_effect(self.combat_class(), unit, target);
+            crate::combat::world_views::special_effect(self.action_session(), self.combat_class(), unit, target);
         }
         #[cfg(test)]
         {
@@ -202,7 +218,7 @@ pub trait WorldHost: QueryHost {
     fn flash(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::flash(self.combat_class(), unit);
+            crate::combat::world_views::flash(self.action_session(), self.combat_class(), unit);
         }
         #[cfg(test)]
         {
@@ -213,7 +229,7 @@ pub trait WorldHost: QueryHost {
     fn shot_effect(&mut self, unit: u64, target: u64, point: [f32; 3]) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::shot_effect(self.combat_class(), unit, target, point);
+            crate::combat::world_views::shot_effect(self.action_session(), self.combat_class(), unit, target, point);
         }
         #[cfg(test)]
         {
@@ -224,7 +240,7 @@ pub trait WorldHost: QueryHost {
     fn set_ammunition(&mut self, unit: u64, count: u32) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::write_unit(unit, |u| u.complex.mAmmunition = count);
+            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| u.complex.mAmmunition = count);
         }
         #[cfg(test)]
         {
@@ -235,7 +251,7 @@ pub trait WorldHost: QueryHost {
     fn end_flight(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::write_unit(unit, |u| u.complex.mFlightTime = 0);
+            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| u.complex.mFlightTime = 0);
         }
         #[cfg(test)]
         {
@@ -246,7 +262,9 @@ pub trait WorldHost: QueryHost {
     fn end_special_attack(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::write_unit(unit, |u| u.complex.mIsSpecialAttack = false);
+            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
+                u.complex.mIsSpecialAttack = false
+            });
         }
         #[cfg(test)]
         {
@@ -257,7 +275,7 @@ pub trait WorldHost: QueryHost {
     fn path_start(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::path_start(unit)
+            crate::combat::cg_world::path_start(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -268,9 +286,8 @@ pub trait WorldHost: QueryHost {
     fn has_tile(&mut self, at: [i32; 2]) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::read_world(|w| {
-                w.map().is_some_and(|map| map.tile(i64::from(at[0]), i64::from(at[1])).is_some())
-            })
+            self.action_session()
+                .inspect(|w| w.map().is_some_and(|map| map.tile(i64::from(at[0]), i64::from(at[1])).is_some()))
         }
         #[cfg(test)]
         {
@@ -281,7 +298,7 @@ pub trait WorldHost: QueryHost {
     fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::wall_spot(unit, target, point)
+            crate::combat::cg_world::wall_spot(self.action_session(), unit, target, point)
         }
         #[cfg(test)]
         {
@@ -292,7 +309,11 @@ pub trait WorldHost: QueryHost {
     fn retarget_nearby(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uu_body::find_new_target_near_old(&mut crate::units::uu_body::game::host(), unit, target);
+            crate::units::uu_body::find_new_target_near_old(
+                &mut crate::units::uu_body::game::Game::for_owner(self.action_session()),
+                unit,
+                target,
+            );
         }
         #[cfg(test)]
         {
@@ -304,7 +325,14 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let origin = self.location(unit);
-            crate::combat::cg_world::firing_ring([origin.x(), origin.y(), origin.z()], unit, target, range, point)
+            crate::combat::cg_world::firing_ring(
+                self.action_session(),
+                [origin.x(), origin.y(), origin.z()],
+                unit,
+                target,
+                range,
+                point,
+            )
         }
         #[cfg(test)]
         {
@@ -312,28 +340,27 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected firing_ring")
         }
     }
-    fn tracks_visibility(&mut self, player: u64) -> bool {
+    /// None selects the current published player, including staged slots.
+    /// Visibility storage remains attached to installed players only.
+    fn tracked_viewer(&mut self, requested: Option<u64>) -> Option<u64> {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::read_world(|w| {
-                w.map().is_some()
-                    && w.player_id_of_addr(player as usize)
-                        .and_then(|id| w.player(id))
-                        .is_some_and(|p| p.rts.mSaveVisMap)
+            self.action_session().inspect(|w| {
+                w.map()?;
+                let viewer = match requested {
+                    Some(player) => player,
+                    None => crate::world::WorldView::from_world(w)?.current_player()?.handle(),
+                };
+                w.player(w.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
             })
         }
         #[cfg(test)]
-        {
-            let _ = (player,);
-            panic!("unexpected tracks_visibility")
-        }
+        panic!("unexpected viewer query {requested:?}")
     }
     fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
         #[cfg(not(test))]
         {
-            let mut tiles = Vec::new();
-            crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
-            tiles
+            crate::units::uu_direct::footprint_tiles(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -344,7 +371,7 @@ pub trait WorldHost: QueryHost {
     fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::sees_tile(player, at, explored)
+            crate::combat::cg_world::sees_tile(self.action_session(), player, at, explored)
         }
         #[cfg(test)]
         {
@@ -355,7 +382,7 @@ pub trait WorldHost: QueryHost {
     fn goal_location(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::goal_location(unit)
+            crate::combat::cg_context::goal_location(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -366,8 +393,10 @@ pub trait WorldHost: QueryHost {
     fn model_offset(&mut self, target: u64) -> Option<[f32; 3]> {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model(target);
-            let part = crate::world::game_hooks::shared().graphics.part(model, 0, crate::geom::graphic::Tags::Count);
+            let model = self
+                .action_session()
+                .inspect(|w| crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(target)));
+            let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
             part.main.map(|_| part.default_point)
         }
         #[cfg(test)]
@@ -379,9 +408,8 @@ pub trait WorldHost: QueryHost {
     fn tile_height(&mut self, unit: u64) -> Option<f32> {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::read_world(|w| {
-                Some(crate::world::view::UnitView::from_world_handle(w, unit)?.tile_in(w)?.height())
-            })
+            self.action_session()
+                .inspect(|w| Some(crate::world::view::UnitView::from_world_handle(w, unit)?.tile_in(w)?.height()))
         }
         #[cfg(test)]
         {
@@ -392,7 +420,7 @@ pub trait WorldHost: QueryHost {
     fn hit_position(&mut self, unit: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            crate::combat::cg_world::hit_position(unit)
+            crate::combat::cg_world::hit_position(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -404,7 +432,7 @@ pub trait WorldHost: QueryHost {
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::last_attacker(unit)
+            crate::combat::world_views::last_attacker(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -415,7 +443,7 @@ pub trait WorldHost: QueryHost {
     fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::retaliate(unit, target, location)
+            crate::combat::cg_context::retaliate(self.action_session(), unit, target, location)
         }
         #[cfg(test)]
         {
@@ -427,7 +455,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let m = self.location(unit);
-            crate::units::uu_ffi::units_near([m.x(), m.y(), m.z()], 5.)
+            crate::combat::cg_world::nearby_allies(self.action_session(), [m.x(), m.y(), m.z()], 5.)
         }
         #[cfg(test)]
         {
@@ -439,7 +467,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
                 true,
@@ -455,7 +483,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let [x, y] = tile;
-            crate::combat::cg_query::cgq_is_attack_reachable(unit, target, x, y)
+            crate::combat::cg_query::is_attack_reachable_for(self.action_session(), unit, target, (x, y))
         }
         #[cfg(test)]
         {
@@ -466,7 +494,7 @@ pub trait WorldHost: QueryHost {
     fn assist(&mut self, helper: u64, goal: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::assist(helper, goal)
+            crate::combat::cg_context::assist(self.action_session(), helper, goal)
         }
         #[cfg(test)]
         {
@@ -477,7 +505,11 @@ pub trait WorldHost: QueryHost {
     fn ignore_attacker(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, target);
+            crate::units::cu_small::ignore_target(
+                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
+                unit,
+                target,
+            );
         }
         #[cfg(test)]
         {
@@ -488,7 +520,7 @@ pub trait WorldHost: QueryHost {
     fn release_attacker(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::release_attacker(unit)
+            crate::combat::world_views::release_attacker(self.action_session(), unit)
         }
         #[cfg(test)]
         {
@@ -506,7 +538,7 @@ pub trait WorldHost: QueryHost {
     ) {
         #[cfg(not(test))]
         {
-            crate::combat::cg_context::damage_inputs(unit, target, factors, i)
+            crate::combat::cg_context::damage_inputs(self.action_session(), unit, target, factors, i)
         }
         #[cfg(test)]
         {
@@ -518,7 +550,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::uc_rest::elevation_factor(
-                &mut crate::units::uc_body::game::Game::default(),
+                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
                 self.combat_class(),
                 unit,
                 target,
@@ -533,7 +565,7 @@ pub trait WorldHost: QueryHost {
     fn hit_class(&mut self, unit: u64) -> HitClass {
         #[cfg(not(test))]
         {
-            crate::combat::damage::hit_class(self.combat_class(), unit)
+            crate::combat::damage::hit_class(self.action_session(), self.combat_class(), unit)
         }
         #[cfg(test)]
         {
@@ -544,9 +576,12 @@ pub trait WorldHost: QueryHost {
     fn volcano_effect(&mut self, victim: u64) -> bool {
         #[cfg(not(test))]
         {
-            let Some(effect) = crate::units::cu_world::immunity_graphic(victim) else { return false };
+            let owner = self.action_session();
+            let Some(effect) = crate::units::cu_world::immunity_graphic(owner, victim) else {
+                return false;
+            };
             if effect != 0 {
-                crate::units::cu_fwd_view::unit_effect(victim, effect as u64, false);
+                crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
             }
             true
         }
@@ -559,7 +594,7 @@ pub trait WorldHost: QueryHost {
     fn take_hit(&mut self, victim: u64, source: u64, amount: i32) {
         #[cfg(not(test))]
         {
-            crate::combat::cg_view::take_hit(victim, source, amount)
+            crate::combat::cg_view::take_hit(self.action_session(), victim, source, amount)
         }
         #[cfg(test)]
         {
@@ -571,7 +606,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let _ = (source, amount);
-            crate::combat::cg_context::notify_damage(victim)
+            crate::units::cls_status::notify_damage(self.action_session(), victim)
         }
         #[cfg(test)]
         {
@@ -582,7 +617,9 @@ pub trait WorldHost: QueryHost {
     fn set_food(&mut self, victim: u64, amount: i32) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::write_unit(victim, |u| u.unit.mResourceAmount = amount);
+            crate::combat::world_views::write_unit_for(self.action_session(), victim, |u| {
+                u.unit.mResourceAmount = amount
+            });
         }
         #[cfg(test)]
         {
@@ -593,7 +630,7 @@ pub trait WorldHost: QueryHost {
     fn gain_experience(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::write_unit(unit, |u| {
+            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
                 u.complex.mExperience = u.complex.mExperience.wrapping_add(1)
             });
         }
@@ -606,7 +643,7 @@ pub trait WorldHost: QueryHost {
     fn occupant_complex(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::read_world(|w| {
+            self.action_session().inspect(|w| {
                 crate::world::view::UnitView::from_world_handle(w, unit).map_or(0, |u| u.complex_unit_handle_in(w))
             })
         }
@@ -619,7 +656,7 @@ pub trait WorldHost: QueryHost {
     fn capture_hit(&mut self, unit: u64, target: u64) {
         #[cfg(not(test))]
         {
-            crate::combat::world_views::capture_hit(unit, target)
+            crate::combat::world_views::capture_hit(self.action_session(), unit, target)
         }
         #[cfg(test)]
         {
@@ -735,10 +772,15 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        self.host.tile_units(x, y)
+        // Snapshot only the current tile. A hit can change later tiles in the walk.
+        self.read_records(|w| w.map()?.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
+            .unwrap_or_else(|| self.host.tile_units(x, y))
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
+        if let Some(trace) = &self.trace {
+            trace.record_bytes(tag, first, second);
+        }
         self.host.capture_bytes(tag, first, second);
     }
     fn capture_damage(
@@ -748,6 +790,9 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         input: &crate::combat::EeCombatDamageIn,
         output: &crate::combat::EeCombatDamageOut,
     ) {
+        if let Some(trace) = &self.trace {
+            trace.record(b"CBDM", input, output);
+        }
         self.host.capture_damage(unit, target, input, output);
     }
     fn capture_area(
@@ -759,7 +804,14 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         radius: f32,
         friendly: bool,
     ) {
-        self.host.capture_area(unit, target, victims, tile, radius, friendly);
+        // The attack's first record read bound the trace to its session. Take the
+        // post-hit snapshot only when recording, then release the world before CBXA.
+        if let Some(owner) = self.trace.as_ref().and_then(|trace| trace.recording()) {
+            let snapshot = self.read_records(|w| super::world_views::AreaSnapshot::read(w, unit, target, victims));
+            snapshot.commit(owner, tile, radius, friendly);
+        } else {
+            self.host.capture_area(unit, target, victims, tile, radius, friendly);
+        }
     }
 }
 
@@ -1030,14 +1082,9 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         h.launch_stored(unit);
         return;
     }
-    if h.reload_timer(unit) == 0 {
-        let time = h.reload_time(unit);
-        h.reload(unit, time);
-    }
+    h.reload(unit, ReloadSource::Expired);
     if h.fire_over_walls(unit) && h.firing_high(unit) {
-        // `UMFloatToLong(mReloadTimer * 1.5f)`
-        let time = lrintf(h.reload_timer(unit) as f32 * 1.5);
-        h.reload(unit, time);
+        h.reload(unit, ReloadSource::HighShot);
     }
     let (mut target, point) = h.drop_location(unit);
     let class = h.shot_class();
@@ -1141,6 +1188,15 @@ pub struct EeCombatWorldHost<'a> {
 }
 
 impl QueryHost for EeCombatWorldHost<'_> {
+    #[cfg(not(test))]
+    fn action_session(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.query.owner
+    }
+
+    #[cfg(test)]
+    fn world_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        self.query.world_owner()
+    }
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.query.complex_unit(object)
     }
@@ -1205,57 +1261,68 @@ impl WorldHost for EeCombatWorldHost<'_> {
 
     #[cfg(not(test))]
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
-        crate::combat::world_views::read_unit(target, |u| (u.rts.mTileX, u.rts.mTileY))
-            .is_some_and(|tile| crate::astar::cm_unit::can_get_to_unit_safe(unit, tile))
+        use crate::astar::cm_unit::{can_get_to_unit_safe, Destination};
+        can_get_to_unit_safe(self.action_session(), unit, Destination::Unit(target))
     }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
-        use crate::astar::cm::EeAStarCmTable;
-        let Some(r) = crate::astar::world_view::cm() else { return 0 };
-        let Some((x, y)) = crate::combat::world_views::read_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)) else {
-            return 0;
-        };
-        if x as u32 >= r.width || y as u32 >= r.height {
-            return 0;
-        }
-        match r.continent_id_at(x, y) {
-            0 => 0,
-            id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0),
-        }
+        use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint, world_view::RegisteredManager};
+        self.action_session()
+            .inspect(|world| {
+                let r = RegisteredManager::in_world(world).record()?;
+                let unit = world.units().get_by_handle(unit)?;
+                let (x, y) = (unit.rts.mTileX, unit.rts.mTileY);
+                if x as u32 >= r.width || y as u32 >= r.height {
+                    return None;
+                }
+                match r.continent_id_at_in(world, EePoint { x, y }) {
+                    0 => None,
+                    id => r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied(),
+                }
+            })
+            .unwrap_or(0)
     }
     #[cfg(not(test))]
     fn adjacent_continents(&mut self, from: u64, to: u64) -> bool {
-        let Some(r) = crate::astar::world_view::cm() else { return false };
-        let id = |handle| crate::astar::objects::with_continent(handle, |c| c.id).unwrap_or(0) as usize;
-        r.adjacent(id(from), id(to))
+        self.action_session()
+            .inspect(|world| {
+                let r = crate::astar::world_view::RegisteredManager::in_world(world).record()?;
+                let id = |handle| world.areas().continent(handle).map_or(0, |c| c.rec.id) as usize;
+                Some(r.adjacent(id(from), id(to)))
+            })
+            .unwrap_or(false)
     }
     #[cfg(not(test))]
     fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
-        crate::astar::cm_unit::connected_for_unit_safe(target, continents)
+        self.action_session()
+            .inspect(|world| crate::astar::cm_unit::connected_for_unit_in(world, target, continents.0, continents.1))
     }
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         let [x, y, x2, y2] = edge;
-        crate::units::uu_ffi::ee_units_uu_is_corner_blocked(x, y, x2, y2) != 0
+        crate::units::uu_ffi::is_corner_blocked_in(self.action_session(), [x, y], [x2, y2])
     }
     #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
-        let map = crate::combat::world_views::read_world(|w| w.map().map_or(0, |m| m.as_handle()));
-        let modifier = crate::astar::modifier_obj::new_attackable(unit, target);
-        crate::astar::pm_entry::find_path_visited(
-            unit,
-            map,
-            path.from,
-            path.to,
-            path.window,
-            0xb,
-            path.limit,
-            crate::astar::modifier_obj::handle(&modifier),
-            false,
-        )
-        .0
-        .first()
-        .map(|p| (p.x, p.y))
+        let owner = self.query.owner;
+        let map = owner.inspect(|w| w.map().map_or(0, |m| m.as_handle()));
+        crate::astar::modifier_obj::with_attackable(owner, unit, target, |modifier| {
+            crate::astar::pm_entry::find_path_visited(
+                owner,
+                unit,
+                map,
+                path.from,
+                path.to,
+                path.window,
+                0xb,
+                path.limit,
+                modifier,
+                false,
+            )
+            .0
+            .first()
+            .map(|p| (p.x, p.y))
+        })
     }
 
     #[cfg(test)]
@@ -1269,7 +1336,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
                 return fixture.ignored_list(unit, read);
             }
         }
-        crate::combat::world_views::read_unit(unit, |u| read(&u.complex.mIgnoredTargets))
+        crate::combat::world_views::read_unit_for(self.action_session(), unit, |u| read(&u.complex.mIgnoredTargets))
     }
     fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
         #[cfg(test)]
@@ -1278,51 +1345,9 @@ impl WorldHost for EeCombatWorldHost<'_> {
                 return fixture.edit_ignored(unit, edit);
             }
         }
-        crate::combat::world_views::write_unit(unit, |u| edit(&mut u.complex.mIgnoredTargets));
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        if !crate::world::game_hooks::is_installed() {
-            return Vec::new();
-        }
-        crate::combat::world_views::read_world(|w| {
-            w.map()
-                .and_then(|m| m.tile(i64::from(x), i64::from(y)))
-                .map(crate::world::Tile::unit_snapshot)
-                .unwrap_or_default()
-        })
-    }
-
-    fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
-        if crate::world::game_hooks::is_installed() {
-            crate::combat::world_views::capture_bytes(tag, first, second);
-        }
-    }
-    fn capture_damage(
-        &mut self,
-        _unit: EeCombatHandle,
-        _target: EeCombatHandle,
-        input: &crate::combat::EeCombatDamageIn,
-        output: &crate::combat::EeCombatDamageOut,
-    ) {
-        if crate::world::game_hooks::is_installed() {
-            let first = crate::combat::captured::bytes_of(input);
-            let second = crate::combat::captured::bytes_of(output);
-            crate::combat::world_views::capture_bytes(u32::from_le_bytes(*b"CBDM"), &first, &second);
-        }
-    }
-    fn capture_area(
-        &mut self,
-        unit: EeCombatHandle,
-        target: EeCombatHandle,
-        victims: &[u64],
-        tile: [i32; 2],
-        radius: f32,
-        friendly: bool,
-    ) {
-        if crate::world::game_hooks::is_installed() {
-            crate::combat::world_views::area_capture(unit, target, victims, tile, radius, friendly);
-        }
+        crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
+            edit(&mut u.complex.mIgnoredTargets)
+        });
     }
 }
 

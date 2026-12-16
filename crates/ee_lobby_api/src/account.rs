@@ -1,4 +1,6 @@
-//! Accounts and sessions: `POST /v1/accounts`, `GET`/`PATCH /v1/accounts/me`, `POST`/`DELETE /v1/session`.
+//! Accounts and sessions: `POST /v1/accounts`, `GET`/`PATCH`/`DELETE /v1/accounts/me`, `POST`/`DELETE /v1/session`,
+//! and the mailed tokens: `POST /v1/email-verifications`, `POST /v1/accounts/me/verification-mail`,
+//! `POST /v1/password-resets`, `POST /v1/password-resets/confirmations`.
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -16,10 +18,9 @@ pub struct CreateAccount {
     pub name: String,
     #[schema(min_length = 8, max_length = 128, write_only)]
     pub password: String,
-    /// Optional; only for password reset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false, format = Email, max_length = 254)]
-    pub email: Option<String>,
+    /// Required and unique (without regard to case); verified by mail when the server sends mail.
+    #[schema(format = Email, max_length = 254)]
+    pub email: String,
     /// The `ServerInfo.termsVersion` the player accepted.
     pub accept_terms_version: u32,
 }
@@ -28,11 +29,12 @@ impl Validate for CreateAccount {
     fn validate(&self) -> Result<(), ValidationError> {
         check_account_name("name", &self.name)?;
         check_password("password", &self.password)?;
-        self.email.as_deref().map_or(Ok(()), |email| check_email("email", email))
+        check_email("email", &self.email)
     }
 }
 
-/// A change of the password (the current one is required) or of the email (null removes it).
+/// A change of the password or of the email; either needs the current password. The email can change, not be
+/// removed; a new one is unverified until confirmed.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAccount {
@@ -42,9 +44,9 @@ pub struct UpdateAccount {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, min_length = 8, max_length = 128, write_only)]
     pub new_password: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::patch::nullable")]
-    #[schema(value_type = Option<String>, format = Email, max_length = 254)]
-    pub email: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, format = Email, max_length = 254)]
+    pub email: Option<String>,
 }
 
 impl Validate for UpdateAccount {
@@ -52,22 +54,67 @@ impl Validate for UpdateAccount {
         if let Some(password) = &self.new_password {
             check_password("newPassword", password)?;
         }
-        match &self.email {
-            Some(Some(email)) => check_email("email", email),
-            _ => Ok(()),
-        }
+        self.email.as_deref().map_or(Ok(()), |email| check_email("email", email))
     }
 }
 
 /// The signed-in account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: Id,
     pub name: String,
-    #[serde(default)]
-    pub email: Option<String>,
+    pub email: String,
+    /// Whether the owner confirmed the email (always false on a server that sends no mail, unless an admin set it).
+    pub email_verified: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created: OffsetDateTime,
+}
+
+/// `DELETE /v1/accounts/me`: the account's current password, to delete it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteAccount {
+    #[schema(write_only)]
+    pub password: String,
+}
+
+/// `POST /v1/email-verifications`: the token from a verification mail.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyEmail {
+    #[schema(write_only)]
+    pub token: String,
+}
+
+/// `POST /v1/password-resets`: mail a reset token to the account with this email, if there is one.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestPasswordReset {
+    #[schema(format = Email, max_length = 254)]
+    pub email: String,
+}
+
+impl Validate for RequestPasswordReset {
+    fn validate(&self) -> Result<(), ValidationError> {
+        check_email("email", &self.email)
+    }
+}
+
+/// `POST /v1/password-resets/confirmations`: the token from a reset mail and the new password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetPassword {
+    #[schema(write_only)]
+    pub token: String,
+    #[schema(min_length = 8, max_length = 128, write_only)]
+    pub new_password: String,
+}
+
+impl Validate for ResetPassword {
+    fn validate(&self) -> Result<(), ValidationError> {
+        check_password("newPassword", &self.new_password)
+    }
 }
 
 /// `POST /v1/session`: sign in with a password, or refresh with a refresh token (tagged by `grant`).
@@ -146,6 +193,10 @@ fn secret<T>(_: &T) -> &'static str {
 redacted_debug!(CreateAccount, name: shown, password: secret, email: shown, accept_terms_version: shown);
 redacted_debug!(UpdateAccount, current_password: secret, new_password: secret, email: shown);
 redacted_debug!(PasswordGrant, name: shown, password: secret, client_version: shown);
+redacted_debug!(DeleteAccount, password: secret);
+redacted_debug!(VerifyEmail, token: secret);
+redacted_debug!(RequestPasswordReset, email: shown);
+redacted_debug!(ResetPassword, token: secret, new_password: secret);
 redacted_debug!(RefreshGrant, refresh_token: secret, client_version: shown);
 redacted_debug!(Session, access_token: secret, expires_in: shown, refresh_token: secret, account: shown);
 
@@ -168,7 +219,7 @@ mod tests {
         CreateAccount {
             name: "Max".to_owned(),
             password: "correct horse".to_owned(),
-            email: None,
+            email: "max@example.org".to_owned(),
             accept_terms_version: 1,
         }
     }
@@ -200,42 +251,61 @@ mod tests {
         bad.password = "short".to_owned();
         assert_eq!(bad.validate().unwrap_err().violation, Violation::TooShort { min: 8 });
         let mut bad = account();
-        bad.email = Some("nobody".to_owned());
+        bad.email = "nobody".to_owned();
         assert_eq!(bad.validate().unwrap_err().field, "email");
     }
 
     #[test]
     fn create_account_json() {
-        let json = json!({"name": "Max", "password": "correct horse", "acceptTermsVersion": 1});
+        let json =
+            json!({"name": "Max", "password": "correct horse", "email": "max@example.org", "acceptTermsVersion": 1});
         assert_eq!(serde_json::to_value(account()).unwrap(), json);
         assert_eq!(serde_json::from_value::<CreateAccount>(json).unwrap(), account());
+        // the email is required
+        let missing = json!({"name": "Max", "password": "correct horse", "acceptTermsVersion": 1});
+        assert!(serde_json::from_value::<CreateAccount>(missing).is_err());
     }
 
     #[test]
-    fn update_account_clears_the_email_with_null() {
-        let clear: UpdateAccount = serde_json::from_value(json!({"email": null})).unwrap();
-        assert_eq!(clear.email, Some(None));
+    fn update_account_changes_but_never_removes_the_email() {
+        let change: UpdateAccount = serde_json::from_value(json!({"email": "new@example.org"})).unwrap();
+        assert_eq!(change.email.as_deref(), Some("new@example.org"));
+        assert_eq!(serde_json::to_value(&change).unwrap(), json!({"email": "new@example.org"}));
         let keep: UpdateAccount =
             serde_json::from_value(json!({"currentPassword": "a", "newPassword": "bbbbbbbb"})).unwrap();
         assert_eq!(keep.email, None);
         assert_eq!(keep.validate(), Ok(()));
+        // null removes nothing: it is the same as a missing field
+        let null: UpdateAccount = serde_json::from_value(json!({"email": null})).unwrap();
+        assert_eq!(null.email, None);
         let bad = UpdateAccount { new_password: Some("b".to_owned()), ..Default::default() };
         assert_eq!(bad.validate().unwrap_err().field, "newPassword");
-        assert_eq!(serde_json::to_value(&clear).unwrap(), json!({"email": null}));
+        let bad = UpdateAccount { email: Some("nobody".to_owned()), ..Default::default() };
+        assert_eq!(bad.validate().unwrap_err().field, "email");
     }
 
     #[test]
     fn accounts_and_sessions_round_trip() {
         let session = json!({"accessToken": "a", "expiresIn": 900, "refreshToken": "r",
-            "account": {"id": "user_0001", "name": "Max", "email": null, "created": "2026-12-09T10:00:00Z"}});
+            "account": {"id": "user_0001", "name": "Max", "email": "max@example.org", "emailVerified": false,
+                        "created": "2026-12-09T10:00:00Z"}});
         let parsed: Session = serde_json::from_value(session.clone()).unwrap();
-        assert_eq!(parsed.account.email, None);
+        assert_eq!((parsed.account.email.as_str(), parsed.account.email_verified), ("max@example.org", false));
         assert_eq!(serde_json::to_value(&parsed).unwrap(), session);
-        // the email may also be missing
-        let account: Account =
-            serde_json::from_value(json!({"id": "user_0001", "name": "Max", "created": "2026-12-09T10:00:00Z"}))
-                .unwrap();
-        assert_eq!(account.email, None);
+    }
+
+    #[test]
+    fn mailed_token_requests() {
+        let reset: ResetPassword =
+            serde_json::from_value(json!({"token": "r-secret", "newPassword": "battery staple"})).unwrap();
+        assert_eq!(reset.validate(), Ok(()));
+        let short = ResetPassword { new_password: "short".to_owned(), ..reset.clone() };
+        assert_eq!(short.validate().unwrap_err().field, "newPassword");
+        let request = RequestPasswordReset { email: "nobody".to_owned() };
+        assert_eq!(request.validate().unwrap_err().field, "email");
+        let delete = DeleteAccount { password: "d-secret".to_owned() };
+        let text = format!("{reset:?} {:?} {delete:?}", VerifyEmail { token: "v-secret".to_owned() });
+        assert!(!text.contains("battery") && !text.contains("secret"), "{text}");
     }
 
     #[test]
