@@ -20,6 +20,7 @@ enum Trace {
     UpgradeLoad,
     WonderPush,
     WondersClear,
+    QueuePublished,
 }
 
 /// One value in the mock file: the primitives by their overload, a C++ part's record by its name and index.
@@ -133,10 +134,17 @@ impl PlayerSaveHost for Mock {
 }
 impl PlayerArchive for Mock {
     type Records<'w> = Self;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R {
         let mut saved = self.saved;
         let result = phase(self, &mut saved);
         self.saved = saved;
+        if commit == QueueCommit::Publish {
+            self.log.push((Trace::QueuePublished, 0, 0));
+        }
         result
     }
     fn load_rts(&mut self) -> i32 {
@@ -524,6 +532,8 @@ fn each_era_stops_where_its_body_ended() {
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
+        assert_eq!(h.log.last().unwrap().0, Trace::QueuePublished);
+        assert_eq!(h.log.iter().filter(|e| e.0 == Trace::QueuePublished).count(), 1);
         assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
     }
@@ -759,7 +769,7 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(7).0 = 1.0;
     let mut queued = None;
-    let status = record_section(&mut world, player, &mut queued, |_, saved, queue| {
+    let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
         saved.mPopulationCount = 23;
         assert_eq!(queue.entry(7).0, 1.0);
         queue.entry(7).0 = 2.0;
@@ -771,10 +781,14 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     assert_eq!(pl.fields.mQueued.entry(7).0, 1.0);
     pl.saved.mPopulationCount = 51;
     pl.fields.mQueued.entry(7).0 = 3.0;
-    record_section(&mut world, player, &mut queued, |_, saved, queue| {
+    record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
         assert_eq!(saved.mPopulationCount, 51);
         assert_eq!(queue.entry(7).0, 2.0);
+        saved.mPopulationCount = 63;
     });
+    let pl = world.player_by_handle_mut(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 63);
+    assert_eq!(pl.fields.mQueued.entry(7).0, 2.0);
 }
 
 #[test]

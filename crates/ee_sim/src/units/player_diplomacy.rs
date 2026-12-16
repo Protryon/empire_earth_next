@@ -119,34 +119,22 @@ pub enum Departure {
     Finished { reveal: bool, time: u32 },
 }
 
-struct LeaveTeam {
-    player: u64,
-    slot: u32,
-    reason: Departure,
-}
-impl PlayerMutation for LeaveTeam {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        if matches!(self.reason, Departure::Disconnected) {
-            let player = world.player_by_handle_mut(self.player).expect("live disconnected player");
+impl Departure {
+    pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) {
+        if matches!(self, Departure::Disconnected) {
+            let player = world.player_by_handle_mut(handle).expect("live disconnected player");
             if !player.rts.mObserverMode {
                 player.saved.mDisconnected = true;
             }
         }
-        crate::app::teams_ffi::remove_player_in(world, self.slot);
-        if let Departure::Finished { reveal, time } = self.reason {
-            let player = world.player_by_handle_mut(self.player).expect("live departing player");
+        crate::app::teams_ffi::remove_player_in(world, slot);
+        if let Departure::Finished { reveal, time } = self {
+            let player = world.player_by_handle_mut(handle).expect("live departing player");
             if reveal {
                 player.rts.mSeesAll = true;
             }
             player.statistics.mEndTime = time;
         }
-    }
-}
-
-impl Departure {
-    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, slot: u32) {
-        owner.update(|w| LeaveTeam { player, slot, reason: self }.apply_in(w))
     }
 }
 
@@ -191,6 +179,7 @@ pub trait Relations {
     fn reconcile(&mut self, other: u64, change: TeamChange) -> bool;
     fn ally(&mut self, player: u64, other: u64, add: bool);
     fn set_sharer(&mut self, other: u64, add: bool);
+    fn share_sight(&mut self, enabled: bool);
     fn reset_wonders(&mut self, other: u64);
     fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>>;
     fn viewing(&self, other: u64) -> bool;
@@ -255,6 +244,9 @@ impl Relations for PlayerRelations<'_> {
     }
     fn ally(&mut self, player: u64, other: u64, add: bool) {
         self.list(player, super::player_lists::PlayerList::Allies, other, add)
+    }
+    fn share_sight(&mut self, enabled: bool) {
+        self.world.player_by_handle_mut(self.me).expect("sight owner").saved.mSharedLOS = enabled;
     }
     fn set_sharer(&mut self, other: u64, add: bool) {
         self.list(0, super::player_lists::PlayerList::SightSharers, other, add)
@@ -329,10 +321,14 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
     }
 }
 
-impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
-    fn stance(&mut self, id: usize) -> u32 {
-        self.saved_ref(|s| s.mEnemies.get(id).copied().unwrap_or(0))
+struct SharedSight;
+impl super::player::PlayerQuery for SharedSight {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        world.player_by_handle(player).expect("sight owner").saved.mSharedLOS
     }
+}
+impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     /// Recheck the reciprocal stance after sight and selection notifications.
     fn change_stance(
         &mut self,
@@ -344,8 +340,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) -> Option<TeamChange> {
         let [a, b] = ids;
-        let allied = self.stance(b as usize) == 0;
-        self.set_diplomatic_stance(owner, other, stance, map, redraw);
+        let allied = self.apply_stance(owner, other, stance, map, Some(b as usize), redraw);
         if allied == (stance == 0) {
             return None;
         }
@@ -362,7 +357,22 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         map: bool,
         redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
     ) {
-        let (me, o, old, powers) = self.h.relations(|r| {
+        self.apply_stance(owner, other, stance, map, None, redraw);
+    }
+
+    /// The network slot may differ from the other player's raw ID while
+    /// slots change. Read the original alliance in the same initial pass.
+    fn apply_stance(
+        &mut self,
+        owner: &dyn GameWorld,
+        other: u64,
+        stance: u32,
+        map: bool,
+        slot: Option<usize>,
+        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>),
+    ) -> bool {
+        let (me, o, old, powers, allied) = self.h.relations(|r| {
+            let allied = slot.is_some_and(|index| r.view(0, index).stance == 0);
             let me = r.view(0, 0);
             let other = r.view(other, me.id);
             let old = r.view(0, other.id).stance;
@@ -371,10 +381,10 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
             } else {
                 0
             };
-            (me, other, old, powers)
+            (me, other, old, powers, allied)
         });
         if old == stance {
-            return;
+            return allied;
         }
         let joining = stance == 0;
         if me.save_vis && o.save_vis && joining && !map {
@@ -419,6 +429,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         }
         let minimap = self.h.relations(|r| r.store_stance(o.id, stance, StancePhase::Finish { other }));
         redraw(self.h, minimap);
+        allied
     }
 
     /// `AddSightSharer` (`add`) / `RemoveSightSharer`: player `other` in or out of the sharers, the land
@@ -431,12 +442,19 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
 
     /// `SetSharedLOS`: on a change, every unit's sight and the events off, the flag, then on again.
     pub fn set_shared_los(&mut self, session: &dyn GameWorld, flag: bool) {
-        if self.saved_ref(|s| s.mSharedLOS) == flag {
+        let shared = match &self.backing {
+            super::player::PlayerBacking::World(_) => self.h.live().read(SharedSight),
+            #[cfg(test)]
+            super::player::PlayerBacking::Test { saved, .. } => saved.borrow().mSharedLOS,
+            #[cfg(not(test))]
+            super::player::PlayerBacking::_Marker(_) => unreachable!(),
+        };
+        if shared == flag {
             return;
         }
         self.h.sight(session, 0, false, false);
         self.h.events(session, 0, false);
-        self.saved_mut(|s| s.mSharedLOS = flag);
+        self.h.relations(|r| r.share_sight(flag));
         self.h.sight(session, 0, true, false);
         self.h.events(session, 0, true);
     }

@@ -312,11 +312,6 @@ fn random_seed(p: P) -> u32 {
     object(p).shared.random.seed()
 }
 
-/// A live player's pointer members (`EeUnitsPlayerObjects`).
-fn objects<'a>(player: P) -> &'a ee_sim::units::player_objects::EeUnitsPlayerObjects {
-    crate::gamecpp::pobj(player)
-}
-
 /// `kCivPowerJustInTimeManufacturing`
 const JIT_POWER: i32 = ee_sim::tech_consts::EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
 
@@ -498,7 +493,18 @@ const WORLD_JIT_DELAY: i64 = 94;
 /// Restore the current batch in file order. Work added during restoration
 /// stays in the queue according to its load phase.
 fn run_after_load(owner: &'static crate::sim_world::WorldCell, queue: &ee_sim::world::game_hooks::LoadQueue) {
-    queue.run_for(owner, |record| crate::gamecpp::persist_world::restore_record(owner, record));
+    use ee_sim::world::game_hooks::RestoreTask;
+    for task in queue.tasks() {
+        match task {
+            RestoreTask::Record(record) => crate::gamecpp::persist_world::restore_record(owner, record),
+            RestoreTask::Edit(mut edit) => {
+                while let Some(action) = owner.update(std::panic::Location::caller(), |w| edit.apply(w)) {
+                    let Some(resume) = action.run(owner) else { break };
+                    edit = resume;
+                }
+            }
+        }
+    }
 }
 
 /// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
@@ -771,8 +777,10 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let dump = GameGroups::for_owner(frame.owner).inspect(|world, _| {
-            PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump()
+        let (dump, traffic) = GameGroups::for_owner(frame.owner).inspect(|world, _| {
+            let groups =
+                PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump();
+            (groups, ee_sim::units::atc::dump_player(world, player as u64))
         });
         if let Some(ids) = dump.selected {
             put(file, "\n");
@@ -802,11 +810,11 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
                 put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
-        for atc in objects(player).mAirTraffic.into_iter().flatten() {
-            ee_sim::units::atc::ee_units_atc_dump(frame.owner, atc, |line| put(file, &line));
+        for line in traffic {
+            put(file, &line);
         }
     }
-    let pm_dump = ee_sim::astar::pm::dump_text(crate::sim_world::cell(), ee_sim::astar::pm::PathDump::OutOfSynch);
+    let pm_dump = frame.owner.update(std::panic::Location::caller(), ee_sim::astar::pm::dump_out_of_synch).into_text();
     if !pm_dump.is_empty() {
         put(file, &pm_dump);
     }
@@ -817,8 +825,8 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         crate::gamecpp::calamity_objects::calamity_dump_all(&object(p).shared.environment.calamities.clone(), file);
         frame
             .owner
-            .inspect(std::panic::Location::caller(), |world| world.contagions.clone())
-            .dump(&mut crate::gamecpp::calamity_io::contagion(frame.owner), file as u64);
+            .inspect(std::panic::Location::caller(), |world| world.contagions.archive(world.units()))
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
     use crate::gamecpp::records::{read_unit_in, UnitKey};
     use ee_sim::units::cu_dump::UnitDump;
@@ -1032,7 +1040,10 @@ fn with_scenario<R>(
     view: WorldView<'_>,
     f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R,
 ) -> R {
-    ee_sim::scenario::store::with_manager_mut(owner, scenario_id(view), |mgr| f(&mut mgr.fields))
+    owner
+        .update(std::panic::Location::caller(), |world| {
+            world.scenario_mut().manager_mut(scenario_id(view)).map(|mgr| f(&mut mgr.fields))
+        })
         .expect("live scenario manager")
 }
 
@@ -1161,14 +1172,20 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
                 crate::screens::ui_objects::ui().map(|ui| ui.seed()),
                 crate::cp_engine::ais(),
             );
-            if let Some(turn) = tick.prepare(scripts, frame.owner.llm.take_response(), || {
-                let start = std::time::Instant::now();
-                move || start.elapsed().as_micros() as i64
-            }) {
-                if let Some((player, path)) = turn.civilization_file() {
-                    crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+            use ee_sim::ai::next_game::schedule::Request;
+            let mut run = tick.start(scripts, frame.owner.llm.take_response());
+            let mut profile = None;
+            while let Some(request) = run.advance() {
+                match request {
+                    Request::StartProfile => profile = Some(std::time::Instant::now()),
+                    Request::Civilization { player, path } => {
+                        crate::screens::civ_whole_ffi::apply_civilization_file(object(p).owner, path, player as usize);
+                    }
+                    Request::EndProfile => {
+                        let start = profile.take().expect("started AI timer");
+                        run.report_profile(start.elapsed().as_micros() as i64);
+                    }
                 }
-                turn.finish();
             }
         });
         let shared = object(p).shared.clone();

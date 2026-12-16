@@ -11,10 +11,7 @@ pub trait TargetCallbacks {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
-    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    fn visible_target(&mut self, unit: EeCombatHandle) -> bool;
-    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
 
@@ -55,17 +52,8 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool {
         self.calls.screen(unit, hp)
     }
-    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
-        self.calls.check_target(t, skip_kind)
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.calls.attacked_by(t)
-    }
-    fn visible_target(&mut self, t: u64) -> bool {
-        self.calls.visible_target(t)
-    }
-    fn can_attack_class(&mut self, t: u64) -> bool {
-        self.calls.can_attack_class(t)
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool {
+        self.calls.eligible(unit, skip_kind)
     }
     fn ignored(&mut self, t: u64) -> bool {
         self.calls.ignored(t)

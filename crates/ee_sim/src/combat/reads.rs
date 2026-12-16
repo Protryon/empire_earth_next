@@ -9,7 +9,7 @@
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
 #[cfg(not(test))]
-use super::world_views::write_unit_for;
+use crate::units::step::UnitStep;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -453,8 +453,9 @@ pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
 }
 
 /// Read the carrier command and record CBQR against the same goal generation.
-pub(super) fn gate_closed(world: &crate::World, unit: u64, goal: u64) -> bool {
-    let target = super::goal_objects::GoalRecord::in_world(world, goal).attack().target;
+pub(super) fn gate_closed(goal: super::goal_objects::GoalRecord<'_>, unit: u64) -> bool {
+    let world = goal.world;
+    let target = goal.attack().target;
     let result = gate_closed_in(world, target);
     super::capture_units::capture_gate(world, [unit, target], result);
     result
@@ -860,7 +861,11 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn set_weapon_tag(&mut self, object: u64, tag: u32) {
-        write_unit_for(self.owner, object, |u| u.complex.mWeaponTagPoint = tag);
+        UnitStep::for_owner(self.owner, object, |step| {
+            if let Some(u) = step.combat_unit() {
+                u.complex.mWeaponTagPoint = tag;
+            }
+        });
     }
     #[cfg(test)]
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
@@ -894,7 +899,10 @@ impl QueryHost for EeCombatQueryHost<'_> {
         {
             let owner = self.owner;
             let unit = self.ctx.map_or(0, |c| c.borrow().unit);
-            let (_, x, y) = owner.inspect(|w| crate::units::eu_body::game::nearest_tile_in(w, (unit, object)));
+            let (_, x, y) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+                .inspect_link_for(owner, |world, source| {
+                    crate::units::eu_body::game::nearest_tile_from(world, source, object)
+                });
             (x as i32, y as i32)
         }
         #[cfg(test)]

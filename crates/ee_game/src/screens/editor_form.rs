@@ -18,6 +18,7 @@ use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 
+use super::editor_records::Fields;
 use crate::screens::editor_players::SeplHost;
 
 // ---- Editor handles and model fields
@@ -1011,19 +1012,19 @@ impl<H: EditorFormHost + ?Sized> ScenarioRecords for Records<'_, H> {
     }
     fn trigger(&mut self, index: usize) -> Option<EeScenarioTriggerFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_TRIGGERS, index) as u64)?;
-        ee_sim::scenario::store::with_trigger(self.1, id, |t| t.mFields)
+        Fields::read(self.1, id)?.trigger()
     }
     fn condition(&mut self, index: usize) -> Option<EeScenarioConditionFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_CONDITIONS, index) as u64)?;
-        ee_sim::scenario::store::with_condition(self.1, id, |c| c.mFields)
+        Fields::read(self.1, id)?.condition()
     }
     fn effect(&mut self, index: usize) -> Option<EeScenarioEffectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_EFFECTS, index) as u64)?;
-        ee_sim::scenario::store::with_effect(self.1, id, |e| e.mFields)
+        Fields::read(self.1, id)?.effect()
     }
     fn object(&mut self, index: usize) -> Option<EeScenarioObjectFields> {
         let id = ee_sim::ids::ScenarioElementId::from_raw(self.record(EE_SCREENS_SEFM_LIST_OBJECTS, index) as u64)?;
-        ee_sim::scenario::store::with_object(self.1, id, |o| o.mFields)
+        Fields::read(self.1, id)?.object()
     }
     fn text(&mut self, list: i32, index: usize, which: i32) -> Vec<u8> {
         self.0.scenario_text(self.1, list, index, which != 0)

@@ -4,6 +4,16 @@ use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
 
+fn restore_simulation(owner: &dyn GameWorld, queue: &ee_sim::world::game_hooks::LoadQueue) {
+    for task in queue.tasks() {
+        let ee_sim::world::game_hooks::RestoreTask::Edit(mut edit) = task else { panic!("unexpected host record") };
+        while let Some(action) = owner.update(|w| edit.apply(w)) {
+            let Some(resume) = action.run(owner) else { break };
+            edit = resume;
+        }
+    }
+}
+
 #[test]
 fn standalone_owners_keep_separate_state_on_the_same_thread() {
     let first = WorldAccess::new(World::new());
@@ -125,7 +135,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     }
 
     fn step(owner: &WorldStore, elapsed: i32) -> (u64, u32, i32, i32, u32) {
-        owner.shared().fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &owner.shared().fixups);
         owner.update(|world| {
             world.note_tick();
             world.shared.clock.update(|clock| {
@@ -269,21 +279,20 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     let (cls_a, player_a, unit_a) = setup(&first, 111);
     let (cls_b, player_b, unit_b) = setup(&second, 222);
 
-    // Flares snapshot the ally list before callbacks. A foreign handle cannot
+    // Flares resolve allies on the issuing world. A foreign handle cannot
     // discover the sender through a process-wide world.
-    use ee_sim::units::player_kind::{flare_allies, flare_received};
+    use ee_sim::units::player_events::{notify_flare, send_flare};
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
         lists[PlayerList::Allies].push(player_a);
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
-    let allies = flare_allies(&first, player_a);
-    assert!(flare_allies(&second, player_a).is_empty());
+    assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
+    assert_eq!(second.update(|w| notify_flare(w, player_a, (1, 1))), 0);
+    send_flare(&first, player_a, (1, 1));
     first.update(|w| w.player_by_handle_mut(player_a).unwrap().lists = None);
-    assert_eq!(allies, [player_a]);
-    assert!(flare_allies(&first, player_a).is_empty());
-    flare_received(&first, player_a, player_a, (1, 1));
+    assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 0);
 
     assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
@@ -658,7 +667,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
         let shared = owner.inspect(|w| w.shared.clone());
-        shared.fixups.run_for(owner, |_| panic!("unexpected host record"));
+        restore_simulation(owner, &shared.fixups);
         owner.update(|w| {
             shared.clock.update(|clock| clock.mCurrentTick += 1);
             w.request_replant(unit);

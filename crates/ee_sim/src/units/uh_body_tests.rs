@@ -409,6 +409,9 @@ impl UnitProperties for Mock {
 }
 
 impl OrderRecords for &mut Mock {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        self.record(Trace::TechClass, player, 0, technology, 0) as u64
+    }
     fn patrol_group(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
     }
@@ -434,9 +437,6 @@ impl OrderRecords for &mut Mock {
 }
 
 impl ResearchQueries for Mock {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        self.record(Trace::TechClass, player, 0, technology, 0) as u64
-    }
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties> {
         let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
         (node != 0).then(|| ResearchProperties {

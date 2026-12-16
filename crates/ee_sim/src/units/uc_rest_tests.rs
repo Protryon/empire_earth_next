@@ -87,6 +87,12 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
+    fn healing_area(&mut self, _: u64, range: HealingRange) -> Vec<u64> {
+        let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
+        let radius = if range == 0. { self.rest.sight } else { range };
+        self.log.push((-5, 0, radius as i64, 0));
+        vec![11, 12, 13]
+    }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
         self.rest.checked.push(other);
         true
@@ -114,10 +120,6 @@ impl UcRestRust for Mock {
         *pitch = 0.625;
     }
 
-    fn sight_range(&mut self, _: u64) -> f32 {
-        self.rest.sight
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -141,10 +143,6 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
-        self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
-    }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
     }
@@ -387,6 +385,23 @@ fn the_volcano_erupts_toward_a_random_point() {
 }
 
 #[test]
+fn healing_uses_base_sight_before_the_zero_range_fallback() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mLineOfSight = 4.;
+    let stats = world.register_upgrade(stats);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mSight = 1.5;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 4.);
+    assert_eq!(HealingRange::Explicit(0.).resolve(&world, handle), 5.5);
+    world.upgrade_mut(stats).unwrap().fields.mLineOfSight = 0.;
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 1.5);
+}
+
+#[test]
 fn the_target_near_is_the_last_healable_reachable_unit() {
     let mut h = Mock::default();
     h.rest.sight = 6.;
@@ -492,15 +507,15 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         u.fields.mMaxHitPoints = 42;
     });
     let mut cursor = UpgradeCursor::default();
-    let (before, after) = refresh_upgrade(owner, player, &mut cursor, |handle, slot, value| {
-        // A media callback can reenter the world while resetting the upgrade.
-        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
-        media.push((handle.raw_u64(), slot as i64, value));
-    })
-    .unwrap();
-    assert_eq!(before.hit_points, 42);
+    let next = owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).unwrap();
+    assert_eq!(next.before.hit_points, 42);
+    for (slot, value) in next.media.unwrap() {
+        assert!(owner.inspect(|w| w.is_live_upgrade(next.handle.raw_u64())));
+        media.push((next.handle.raw_u64(), slot as i64, value as u64));
+    }
+    let after = owner.update(|world| next.finish(world));
     assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(refresh_upgrade(owner, player, &mut cursor, |_, _, _| panic!("no upgrades left")).is_none());
+    assert!(owner.update(|world| PreparedUpgrade::next(world, player, &mut cursor)).is_none());
     owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
         media,

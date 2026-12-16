@@ -1226,35 +1226,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn pulse_unit(&mut self, unit: u64, sight: f32) {
-        self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
-        let delta = sight - f32::from_bits(self.answer("line_of_sight") as u32);
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body set_sight {unit:#x} {} 0", delta.to_bits()));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body sight_zero {unit:#x} 0 0"));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-    }
-    fn is_local(&mut self, _player: u64) -> bool {
-        self.log.push("body is_local 0x0 0 0".to_owned());
-        self.answer("is_local") != 0
-    }
-    fn restrict_docks(&mut self, _player: u64, dock: crate::units::player_body::Dock) -> bool {
-        use crate::units::player_body::Dock;
-        let name = match dock {
-            Dock::Water => "waterless",
-            Dock::Space => "not_space",
-        };
-        self.log.push(format!("body {name} 0x0 0 0"));
-        if self.answer(name) == 0 {
-            return false;
-        }
-        for tech in dock.technologies() {
-            self.log.push(format!("body tech_allow 0x0 {tech} 0"));
-        }
-        true
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
@@ -1284,15 +1255,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
             self.log.push(format!("body set_camouflage_timer {:#x} {} 0", unit, timer));
             if !on {
                 self.log.push(format!("body clear_u32c {:#x} 0 0", unit));
-            }
-        }
-    }
-    fn record_damage(&mut self, _player: u64, (attacker, amount): (usize, i32)) {
-        self.log.push(format!("body damage_add 0x0 {} {}", attacker, amount));
-        if attacker != 0 {
-            self.log.push(format!("body is_self 0x0 {} 0", attacker));
-            if self.answer("is_self") == 0 && self.answer("enemy_of") != 0 {
-                self.log.push("body set_combat 0x0 2 0".to_owned());
             }
         }
     }
@@ -1628,35 +1590,46 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
     );
 }
 
+impl crate::units::player_body::MapRules for World {
+    fn is_local(&mut self, _player: u64) -> bool {
+        self.log.push("body is_local 0x0 0 0".to_owned());
+        self.answer("is_local") != 0
+    }
+    fn restrict_docks(&mut self, _player: u64, dock: crate::units::player_body::Dock) -> bool {
+        use crate::units::player_body::Dock;
+        let name = match dock {
+            Dock::Water => "waterless",
+            Dock::Space => "not_space",
+        };
+        self.log.push(format!("body {name} 0x0 0 0"));
+        if self.answer(name) == 0 {
+            return false;
+        }
+        for tech in dock.technologies() {
+            self.log.push(format!("body tech_allow 0x0 {tech} 0"));
+        }
+        true
+    }
+}
+
+fn apply_map_restrictions(w: &mut World, player: u64) -> impl Iterator<Item = Option<i32>> + '_ {
+    let mut pass = crate::units::player_body::MapRestrictions::new(player);
+    std::iter::from_fn(move || pass.apply(w).break_value())
+}
+
 #[test]
-fn the_sight_pulse_raises_then_drops_each_units_sight() {
-    use crate::units::player_body::*;
+fn restrictions_resume_after_a_shortcut_changes_the_local_player() {
     let mut w = World::default();
-    let u = w.unit(0x10, 7, 9, 0);
-    w.body_answers.insert("line_of_sight", [2.5f32.to_bits() as i64].into());
-    pulse_sight(&mut w, PLAYER, true, 10.0, 7);
-    let s = 7.5f32.to_bits();
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            format!("body line_of_sight {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body set_sight {u:#x} {s} 0"),
-            format!("body sight_on {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body sight_zero {u:#x} 0 0"),
-            format!("body sight_on {u:#x} 0 0"),
-        ]
-    );
-    // no unit of the id: nothing
-    w.log.clear();
-    pulse_sight(&mut w, PLAYER, true, 10.0, 8);
-    assert!(bodies(&w.log).is_empty());
+    w.body_answers.insert("is_local", [1, 1, 0].into());
+    let mut pass = crate::units::player_body::MapRestrictions::new(PLAYER);
+    assert_eq!(pass.apply(&mut w).break_value(), Some(None));
+    assert_eq!(pass.apply(&mut w).break_value(), Some(Some(36)));
+    assert!(pass.apply(&mut w).is_continue());
+    assert!(pass.apply(&mut w).is_continue());
 }
 
 #[test]
 fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
-    use crate::units::player_body::*;
     let mut w = World::default();
     w.body_answers.insert("is_local", [1, 1].into());
     w.body_answers.insert("waterless", [1].into());
@@ -1672,7 +1645,6 @@ fn a_waterless_map_forbids_the_water_techs_and_a_space_map_adds_the_hot_key() {
 
 #[test]
 fn both_docks_bind_in_order_and_remote_players_only_apply_tech_restrictions() {
-    use crate::units::player_body::*;
     let mut w = World::default();
     w.body_answers.insert("is_local", [1, 1, 1].into());
     assert_eq!(apply_map_restrictions(&mut w, PLAYER).collect::<Vec<_>>(), [None, Some(36), Some(728)]);

@@ -182,6 +182,60 @@ fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
     }
 }
 
+/// Borrow the base and its actual body together. Standalone archive fixtures
+/// can have a body without a base. No borrowed records escape read_goal.
+#[derive(Clone, Copy)]
+pub(crate) struct GoalRecord<'a> {
+    pub(crate) world: &'a World,
+    pub(crate) base: Option<&'a crate::world::Goal>,
+    pub(crate) attempts: i32,
+    pub(crate) kind: Option<&'a crate::world::GoalKind>,
+}
+
+impl<'a> GoalRecord<'a> {
+    pub(crate) fn in_world(world: &'a World, goal: u64) -> Self {
+        let base = world.goals().get_raw(goal);
+        let kind = base.map(|g| &g.state);
+        #[cfg(test)]
+        let kind = kind.or_else(|| world.goals().kind_state(goal));
+        Self { world, base, kind, attempts: base.map_or(0, |g| g.path_attempts) }
+    }
+
+    fn order(self) -> GoalOrder {
+        GoalOrder {
+            base: self.base.map(snapshot),
+            body: self.kind.map(super::rust_goal::BodySnapshot::from_state).unwrap_or_default(),
+        }
+    }
+
+    /// Checksums consume the linked records now, before releasing the arena.
+    /// A dump may append text later, using only owned identifiers.
+    pub(super) fn prepare(self, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+        use super::build::{BuildIdentity, GOAL_BUILD_REPAIR};
+        use super::rust_goal::GOAL_PATROL;
+        let (kind, id) = self.base.map_or((0, 0), |g| (g.kind, g.id));
+        #[cfg(test)]
+        if !self.world.goals().executes_orders() {
+            return (kind, id, GoalCall { goal, action, dispatch: self.order().dispatch(action) });
+        }
+        let dispatch = match (kind, action) {
+            (GOAL_BUILD_REPAIR, GoalAction::Checksum) => Dispatch::Checksum(BuildIdentity::read(self).checksum()),
+            (GOAL_BUILD_REPAIR, GoalAction::Dump) => Dispatch::BuildDump(BuildIdentity::read(self)),
+            (GOAL_PATROL, GoalAction::Checksum) => Dispatch::Checksum(super::patrol::checksum_in(self)),
+            _ => self.order().dispatch(action),
+        };
+        (kind, id, GoalCall { goal, action, dispatch })
+    }
+}
+
+pub(crate) fn read_goal<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    read: impl FnOnce(GoalRecord<'_>) -> R,
+) -> R {
+    owner.inspect(|world| read(GoalRecord::in_world(world, goal)))
+}
+
 /// Copy the base flags and fixed fields from the same generation. A caller
 /// crossing a host callback must refresh this snapshot. Passenger manifests
 /// and exploration sets are never copied for base or movement queries.
@@ -193,7 +247,7 @@ pub(super) struct GoalOrder {
 
 impl GoalOrder {
     pub(super) fn read_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Self {
-        owner.inspect(|world| Self::read_in(world.goals(), goal))
+        read_goal(owner, goal, |record| record.order())
     }
 
     fn from_record(record: &crate::world::Goal) -> Self {
@@ -294,7 +348,7 @@ impl GoalSeed {
 
 /// Prepare a mutation in one borrow. Only owned data may escape, so
 /// constructors and reference releases can safely re-enter the same arena.
-pub(super) trait GoalMutation: Sized {
+pub(crate) trait GoalMutation: Sized {
     type Pending;
     fn prepare_in(self, world: &mut World) -> Self::Pending;
 
@@ -402,6 +456,8 @@ pub(super) fn initialize_for_owner(
 }
 
 enum Dispatch {
+    Checksum(i64),
+    BuildDump(super::build::BuildIdentity),
     Manifest(crate::units::load::ManifestRead, std::sync::Arc<crate::units::load::Load>),
     Unload(crate::units::unload::Unload),
     Explore(crate::units::explore::ExploreRead),
@@ -545,6 +601,20 @@ pub(super) struct GoalCall {
 }
 
 impl GoalCall {
+    /// Resolve the queue entry and the pointed-to record in one generation.
+    /// No reads or callbacks intervene before the resulting call runs.
+    pub(super) fn queued(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        (queue, index): (usize, usize),
+        action: GoalAction,
+    ) -> Self {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(owner, |world, unit| {
+            let goal = unit.and_then(|u| u.owned_goal_queue(queue)).and_then(|q| q.goal(index)).unwrap_or(0);
+            GoalRecord::in_world(world, goal).prepare(goal, action).2
+        })
+    }
+
     /// Resolve exactly one queue entry at a time. Its kind byte and save
     /// action must describe the same goal, even when the handle is stale.
     pub(super) fn queue_entry(
@@ -553,7 +623,7 @@ impl GoalCall {
         action: GoalAction,
     ) -> (u8, Self) {
         debug_assert!(matches!(action, GoalAction::Save | GoalAction::Load));
-        let (kind, _, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, action);
+        let (kind, _, call) = prepare_call(owner, goal, action);
         (kind, call)
     }
 
@@ -639,6 +709,11 @@ impl GoalCall {
         }
         let mut scoped = OpHost::with_owner(host, owner);
         match self.dispatch {
+            Dispatch::Checksum(value) => value,
+            Dispatch::BuildDump(summary) => {
+                summary.dump(&mut scoped);
+                0
+            }
             Dispatch::Kind(kind) => run_goal_in(owner, (self.action, kind), self.goal, targets, io, host),
             Dispatch::Archive(kind, base) => run_record_in(scoped, (self.action, kind), self.goal, targets, io, base),
             Dispatch::Build(read, b) => read.run(b, self.goal, targets, io, &mut scoped),
@@ -653,14 +728,13 @@ impl GoalCall {
     }
 }
 
-fn prepare_call_from_order(order: GoalOrder, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
-    let (kind, id) = order.base.map_or((0, 0), |g| (g.kind, g.id));
-    (kind, id, GoalCall { goal, action, dispatch: order.dispatch(action) })
+fn prepare_call(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, action: GoalAction) -> (u8, u32, GoalCall) {
+    read_goal(owner, goal, |record| record.prepare(goal, action))
 }
 
 /// Format a goal through its normal debug action, after releasing the arena borrow.
 pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> String {
-    let (_, _, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, GoalAction::DebugLine);
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::DebugLine);
     let host = EeUnitsGoalHost::default();
     call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), &host);
     host.context.dump.into_inner()
@@ -668,13 +742,13 @@ pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: 
 
 /// Use the caller's diagnostic buffer with the arena that supplied the kind.
 pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
-    let (_, _, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, GoalAction::Dump);
+    let (_, _, call) = prepare_call(owner, goal, GoalAction::Dump);
     call.run_in(owner, (0, 0), &mut EeUnitsGoalIo::default(), host);
 }
 
 #[cfg(not(test))]
 pub fn capture_location_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (u8, u32, [f32; 3]) {
-    let (kind, id, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, GoalAction::Location);
+    let (kind, id, call) = prepare_call(owner, goal, GoalAction::Location);
     (kind, id, call.location_for_owner(owner))
 }
 
@@ -718,7 +792,7 @@ pub fn invoke_io_in(
     io: &mut EeUnitsGoalIo,
 ) -> i64 {
     io.list.clear();
-    let (_, _, call) = prepare_call_from_order(GoalOrder::read_for(owner, goal), goal, action);
+    let (_, _, call) = prepare_call(owner, goal, action);
     call.run_in(owner, targets, io, &EeUnitsGoalHost::default())
 }
 
@@ -1261,16 +1335,15 @@ mod tests {
     fn base_operations_and_the_dump_buffer_work_on_the_supplied_owner() {
         let goal = goal_new(1, true);
         let inner = EeUnitsGoalHost::default();
-        use super::super::rust_goal::{GoalBase, GoalUpdate, OpHost};
+        use super::super::rust_goal::{GoalBase, GoalUpdate};
         let owner = crate::units::rust_goal::TEST_GOAL_OWNER;
-        let host = OpHost::with_owner(&inner, owner);
         assert!(goal_b1c(goal));
         let fields =
             GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6, path_attempts: 4 };
         GoalUpdate::Active(false).apply(goal);
         GoalUpdate::Restore(fields).apply(goal);
         assert!(!goal_base(goal).unwrap().is_active);
-        assert_eq!(host.base_fields(goal), fields);
+        assert_eq!(GoalOrder::read_for(owner, goal).base.map(GoalBase::from), Some(fields));
         inner.append("goal dump");
         dealloc(goal);
         assert_eq!(inner.context.dump.into_inner(), "goal dump");
@@ -1734,6 +1807,12 @@ mod tests {
 
         assert_eq!(queued_goal_in(first, unit_a, 0), auto_a);
         assert_eq!(queued_goal_in(second, unit_b, 0), auto_b);
+
+        let call = GoalCall::queued(first, unit_a, (0, 1), GoalAction::Checksum);
+        assert_eq!(call.goal, dest_a);
+        assert_eq!(call.invoke_in(first, (0, 0)), invoke_in(first, dest_a, GoalAction::Checksum, (0, 0)));
+        assert_eq!(GoalCall::queued(second, unit_b, (1, 0), GoalAction::Abandon).goal, 0);
+        assert_eq!(GoalCall::queued(second, unit_b, (0, 2), GoalAction::Abandon).goal, 0);
 
         // Location goals always suit; drop_unsuited_goals_in preserves them on `first` without touching `second`.
         unit_drop_unsuited_goals_in(first, unit_a, 0);

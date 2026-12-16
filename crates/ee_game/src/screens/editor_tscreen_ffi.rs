@@ -48,7 +48,9 @@ impl TriggerHost for Host<'_> {
                     crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
                 )
                 .and_then(|mid| {
-                    ee_sim::scenario::store::with_manager(self.0.owner, mid, |mgr| mgr.fields.mShowDebugIDs as i32)
+                    self.0.owner.inspect(std::panic::Location::caller(), |world| {
+                        world.scenario().manager(mid).map(|mgr| mgr.fields.mShowDebugIDs as i32)
+                    })
                 })
                 .unwrap_or(0);
             }

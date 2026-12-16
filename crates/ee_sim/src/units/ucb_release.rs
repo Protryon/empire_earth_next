@@ -1044,13 +1044,6 @@ pub(crate) mod game {
         let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
         crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append, false);
     }
-
-    /// `EEGetWallPiecePart(index, flag)`.
-    pub fn ee_units_ucb_wall_piece_part(index: i32, flag: &mut bool) -> i32 {
-        let (part, corner) = wall_piece_part(i64::from(index));
-        *flag = corner;
-        part as i32
-    }
 }
 
 #[cfg(test)]

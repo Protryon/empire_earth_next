@@ -48,6 +48,33 @@ impl super::uu::SearchHost for Session<'_> {
 }
 
 impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
+    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
+        RegisteredManager::in_world(self.0)
+            .record()
+            .map_or(0, |r| r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y }))
+    }
+    fn build_region(&mut self, id: u16) -> u64 {
+        continent_by_id(RegisteredManager::in_world(self.0).record(), id)
+    }
+    fn selected_region(&mut self, player: u64) -> Option<(u64, u8)> {
+        let group = self.0.player_by_handle(player)?.objects.mActiveGroup;
+        if self.0.groups().get_raw(group.raw() as u64)?.units.is_empty() {
+            return None;
+        }
+        let id = super::group_obj::continent_in(self.0, self.0, group.cast());
+        let region = self.build_region(id);
+        (region != 0)
+            .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
+    }
+    fn citizen_flags(&mut self, player: u64) -> i32 {
+        super::player_body::citizen_passability_in(self.0, player)
+    }
+    fn surface(&mut self, tile: u64) -> i32 {
+        rec::TileSource::Handle(tile).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)
+    }
+    fn flat_site(&mut self, [x, y]: Tile) -> bool {
+        rec::MapSource::Active(0).select(self.0).is_some_and(|m| m.tile_flat(x as u32, y as u32))
+    }
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile> {
         // `target->mUnitClass->GetSurroundingTiles(target, tiles, 1, false)` (ucn_noted.rs) or its
         // `BaseGetSurroundingTiles` (uc_rest.rs), into a fresh C++ list as the original's local
@@ -235,33 +262,6 @@ impl UuHost for Session<'_> {
         self.read_map(super::rec::MapSource::Active(0), |_, m| m.tile_flat(x as u32, y as u32)).unwrap_or(false)
     }
 
-    fn selection_continent(&mut self, player: u64) -> Option<u16> {
-        let group = self.0.inspect(|world| {
-            let player = world.player_by_handle(player)?;
-            let group = player.objects.mActiveGroup;
-            (!world.groups().get_raw(group.raw() as u64)?.units.is_empty()).then_some(group.cast())
-        })?;
-        Some(crate::units::group_obj::continent(&mut crate::units::group_host::GameGroups::for_owner(self.0), group))
-    }
-    fn citizen_passability(&mut self, player: u64) -> i32 {
-        crate::units::player_body::citizen_passability(
-            &mut crate::units::group_host::GameGroups::for_owner(self.0),
-            player,
-        )
-    }
-    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
-        self.manager(|w, m| {
-            let continent = continent_by_id(m.record(), id);
-            (continent != 0)
-                .then(|| crate::astar::objects::inspect_continent_in(w, continent, |c| c.category).unwrap_or(0))
-        })
-    }
-    fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool {
-        self.manager(|w, m| {
-            let record = m.record();
-            crate::astar::cm_queries::are_connected(w, continent_by_id(record, a), continent_by_id(record, b), flags)
-        })
-    }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
     }
@@ -308,19 +308,6 @@ impl UuHost for Session<'_> {
 fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> u64 {
     use crate::astar::cm::EeAStarCmTable;
     manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
-}
-
-/// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
-pub(crate) fn has_gather_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, resource: u64) -> bool {
-    let class = (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| {
-        let cls = t
-            .unit()
-            .and_then(|u| u.unit.mUnitClass)
-            .and_then(|id| super::rec::ClassRef::Slot(id).resolve(t.world))
-            .map_or(0, crate::world::UnitClass::as_handle);
-        crate::units::host_fwd::class_of_kind_in(t.world, cls, crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN)
-    });
-    crate::units::ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource)
 }
 
 impl super::uu_world::InteractionHost for Session<'_> {

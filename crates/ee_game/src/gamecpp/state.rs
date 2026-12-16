@@ -60,11 +60,18 @@ pub fn player_set(owner: &crate::sim_world::WorldCell, i: usize, pl: P) {
 }
 
 fn store_player(owner: &crate::sim_world::WorldCell, i: usize, pl: P, initial: Option<StartingResources>) {
-    lists(|l| l.players[i] = pl);
     #[cfg(not(test))]
-    ee_sim::units::player_body::game::stage_player(owner, i, pl as u64, initial);
+    owner.update(std::panic::Location::caller(), |world| {
+        lists(|l| {
+            l.players[i] = pl;
+            ee_sim::units::player_body::StagePlayer { index: i, handle: pl as u64, initial }.stage(world);
+        });
+    });
     #[cfg(test)]
-    let _ = (owner, initial);
+    {
+        let _ = (owner, initial);
+        lists(|l| l.players[i] = pl);
+    }
 }
 
 /// `mLoadedPlayers.push_back(pl)`.

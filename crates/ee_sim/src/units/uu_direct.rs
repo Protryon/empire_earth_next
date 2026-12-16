@@ -146,12 +146,42 @@ pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32) -
     })
 }
 
-/// `EEGetSquareRing` (`sides` false) and `EEGetSideTiles` (true, a square of `width`).
-pub fn square_ring(owner: &dyn GameWorld, x: i32, y: i32, width: i32, height: i32, sides: bool) -> Vec<Tile> {
-    game!({
-        let recording = owner.inspect(|world| world.shared.recording.clone());
-        ffi::square_ring(&recording, x, y, width, height, sides)
-    })
+/// `EEGetSquareRing` (19; `square`: `EEGetSideTiles`, 20).
+pub(crate) fn square_ring(
+    recording: &crate::app::capture::Recording,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    use super::uu_note::{Note, Session};
+    let n = Note::for_session(if square { 20 } else { 19 }, Some(Session::borrowed(recording)));
+    n.i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    let tiles = super::uu_tiles::square_ring(x, y, width, height);
+    n.t(&tiles);
+    tiles
+}
+
+pub(super) fn corners_in(
+    world: &crate::World,
+    corners: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
+    square: bool,
+) -> Vec<Tile> {
+    use super::uu_note::{Note, Session};
+    let n = Note::for_session(if square { 25 } else { 24 }, Some(Session::borrowed(&world.shared.recording)));
+    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    let tiles = super::uu::ring_corners_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height]);
+    n.t(&tiles);
+    tiles
 }
 
 /// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
@@ -207,11 +237,6 @@ pub fn place_on_tile(owner: &dyn GameWorld, unit: u64, class: u64, [x, y]: Tile)
         let mut at = [0.; 3];
         ffi::find_place_on_tile_in(owner, (unit, class), [x, y], 1, [x, y], 1, &mut at)
     })
-}
-
-/// `EEGetUnitsInRadius`.
-pub fn units_in_radius(owner: &dyn GameWorld, x: f32, y: f32, radius: f32) -> Vec<u64> {
-    game!(ffi::units_in_radius_in(owner, [x, y], radius))
 }
 
 /// `EEStepAsideFromSite(unit, its class, its player, its tile, false)`: the units on a unit's site make way.

@@ -101,22 +101,23 @@ pub trait SpotWorld {
 /// are tried last, in the same order in which we encountered them.
 pub fn find_spot(w: &mut impl SpotWorld, unit: u64, resource: u64) -> Option<[f32; 3]> {
     let mut tiles = w.resource_tiles(resource);
-    let (unit_tile, start) = w.read(|map| {
-        let (position, unit_tile) = map.unit_place(unit);
-        // The nearest ends last. Keep MSVC's ordering of equal distances.
-        let distance = |t: &[i32; 2]| {
-            let (x, y) = (t[0] as f32, t[1] as f32);
-            (position[0] - x) * (position[0] - x) + (position[1] - y) * (position[1] - y)
-        };
-        sort_by(&mut tiles, |a, b| distance(a) > distance(b));
-        (unit_tile, map.resource_sub_sector(resource))
-    });
+    let mut origin = None;
     let mut flags = None;
     let mut others = std::collections::VecDeque::new();
     let mut location = [0.; 3];
     // A failed placement can change the map. Resume from the next tile
     // with fresh subsectors, elevations and class. The flags are per search.
     while let Some(site) = w.read(|map| {
+        let (unit_tile, start) = *origin.get_or_insert_with(|| {
+            let (position, unit_tile) = map.unit_place(unit);
+            // The nearest ends last. Keep MSVC's ordering of equal distances.
+            let distance = |t: &[i32; 2]| {
+                let (x, y) = (t[0] as f32, t[1] as f32);
+                (position[0] - x) * (position[0] - x) + (position[1] - y) * (position[1] - y)
+            };
+            sort_by(&mut tiles, |a, b| distance(a) > distance(b));
+            (unit_tile, map.resource_sub_sector(resource))
+        });
         while let Some(tile) = tiles.pop() {
             let sub = map.sub_sector_at(tile[0], tile[1]);
             let reachable = sub == start
@@ -191,7 +192,7 @@ mod game {
         crate::astar::world_view::RegisteredManager::in_world(world).record().expect("the continent manager's record")
     }
 
-    struct Map<'w>(&'w crate::World);
+    use crate::units::uu_cases::View as Map;
 
     impl SpotMap for Map<'_> {
         fn unit_place(&mut self, unit: u64) -> ([f32; 2], [i32; 2]) {
@@ -233,7 +234,7 @@ mod game {
     impl SpotWorld for World<'_> {
         type Map<'w> = Map<'w>;
         fn read<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
-            self.owner.inspect(|world| f(&mut Map(world)))
+            crate::units::uu_cases::read_records_in(self.owner, f)
         }
         fn resource_tiles(&mut self, resource: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
@@ -294,18 +295,23 @@ mod game {
 
     /// The goal host's `ACCESSIBLE`.
     pub fn game_accessible(owner: &dyn GameWorld, unit: u64, resource: u64) -> bool {
-        let reachable = |world: &crate::World| {
-            let category = crate::world::UnitView::from_world_handle(world, unit)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |c| c.category());
+        use crate::units::{host_fwd, kinds, ucn_noted, unit_queries::UnitQueries};
+        // Resolve the citizen class for the UCBD note only if the route
+        // passes both checks. The gather-point search can re-enter.
+        let class = (UnitQueries { unit, class: 0 }).inspect_target_for(owner, |actor| {
+            let world = actor.world;
+            let class = actor.view().and_then(|u| u.class_in(world));
+            let category = class.as_ref().map_or(0, |c| c.category());
             let terrain = crate::world::UnitView::from_world_handle(world, resource)
                 .map(|r| r.tile_in(world).map_or(0, |tile| tile.terrain_type()));
-            compatible_terrain(category, terrain)
-                && crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
-        };
-        // Finding a gather point issues further queries, so release the read first.
-        let connected = owner.inspect(reachable);
-        connected && crate::units::uu_host::has_gather_point(owner, unit, resource)
+            if !compatible_terrain(category, terrain)
+                || !crate::astar::cm_queries::in_same_continent(world, cm(world), unit, resource)
+            {
+                return None;
+            }
+            Some(host_fwd::class_of_kind_in(world, class.map_or(0, |c| c.handle()), kinds::EE_CLASS_KIND_BASIC_CITIZEN))
+        });
+        class.is_some_and(|class| ucn_noted::ee_units_ucn_has_gather_point(owner, class, unit, resource))
     }
 }
 

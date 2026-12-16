@@ -153,14 +153,22 @@ pub fn queue_count(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -
     crate::units::rec::with_unit_in(owner, unit, |u| u.goal_queues().len()).unwrap_or_default()
 }
 
-/// Only borrow the selected queue for the read. All callbacks run after it.
-pub fn with_queue<R>(
+/// A missing queue differs from a queue whose requested entry is absent.
+/// A null entry is still a real entry for change detection.
+pub(super) struct QueuePosition {
+    pub count: usize,
+    pub goal: Option<u64>,
+}
+
+pub(super) fn queue_position(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    index: usize,
-    f: impl FnOnce(&EeUnitsGoalQueue) -> R,
-) -> Option<R> {
-    owner.inspect(|world| with_queue_in(world, unit, index, f))
+    (queue, index): (usize, usize),
+) -> Option<QueuePosition> {
+    super::rec::with_unit_in(owner, unit, |unit| {
+        let q = unit.owned_goal_queue(queue)?;
+        Some(QueuePosition { count: q.len(), goal: q.goal(index) })
+    })?
 }
 
 pub fn with_queue_in<R>(
@@ -372,7 +380,7 @@ pub(crate) fn pop_delete_queue(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
 pub fn queue_len(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> Option<usize> {
-    with_queue(owner, unit, index, |q| q.goals.len())
+    queue_position(owner, unit, (index, 0)).map(|p| p.count)
 }
 
 /// Per-command marker selection. Carriers and airports compare their last
@@ -924,7 +932,7 @@ pub(crate) fn refresh_both_for(owner: &dyn crate::world::game_hooks::GameWorld, 
 
 /// `GetQueuedGoal(inIndex)` in `owner`.
 pub fn queued_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> u64 {
-    with_queue(owner, unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
+    queue_position(owner, unit, (index, 0)).and_then(|p| p.goal).unwrap_or(0)
 }
 
 /// Install a goal after restarting or replacing the previous order.

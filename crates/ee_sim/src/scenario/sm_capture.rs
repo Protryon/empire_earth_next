@@ -78,10 +78,10 @@ pub trait CaptureFiles {
 }
 
 /// The world as the records read it.
-pub trait CaptureWorld {
+pub(super) trait CaptureWorld {
     type Files: CaptureFiles;
     /// Snapshots and saved bytes always use the same world and serializer.
-    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
+    fn source(&mut self) -> (super::world_views::ScenarioContext<'_>, &mut Self::Files);
 
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
@@ -160,34 +160,41 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.w.scene().manager
     }
-    /// Complete a read-only phase from a single generation of the world
-    /// and its manager. The clock, checksums and sink run outside this borrow.
-    fn snapshot(&mut self, manager: u64, write: impl FnOnce(&mut Record, &crate::World, &ScenarioLists<'_>)) {
-        let (owner, _) = self.w.source();
-        owner.inspect(|world| {
-            let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
-            write(&mut self.r, world, &lists);
-        });
-    }
-
     fn serialize<T>(
         &mut self,
         version: EeScenarioCapVersion,
         write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
     ) -> T {
-        let (owner, files) = self.w.source();
-        owner.update(|world| write(&mut Archive { world, files, version, record: &mut self.r }))
+        let (scene, files) = self.w.source();
+        scene.edit(|mut edit| write(&mut edit.archive(files, version, &mut self.r)))
     }
 }
 
-struct Archive<'a, F> {
+pub(super) struct Archive<'a, F> {
     world: &'a mut crate::World,
     files: &'a mut F,
     version: EeScenarioCapVersion,
     record: &'a mut Record,
 }
 
-impl<F: CaptureFiles> Archive<'_, F> {
+impl<'a, F: CaptureFiles> Archive<'a, F> {
+    pub(super) fn new(
+        world: &'a mut crate::World,
+        files: &'a mut F,
+        version: EeScenarioCapVersion,
+        record: &'a mut Record,
+    ) -> Self {
+        Self { world, files, version, record }
+    }
+
+    fn effect(&mut self, effect: ScenarioElementId) -> super::fields::EeScenarioEffectFields {
+        let fields =
+            self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mFields).unwrap_or_default();
+        self.record.u32(fields.mID as u32);
+        self.save(CaptureSave::Element(ScenarioElementKind::Effects, effect));
+        fields
+    }
+
     fn finish(&mut self, result: i64, file: MemoryFile) {
         let hash = fnv(FNV_BASIS, file.state().contents());
         self.files.finish_file(file);
@@ -248,7 +255,8 @@ impl<F: CaptureFiles> Archive<'_, F> {
 /// the simulation, so their records have separate phases below.
 fn emit(w: &mut impl CaptureWorld, name: &[u8; 4], manager: u64, write: impl FnOnce(&mut Record, &ScenarioLists<'_>)) {
     let mut record = R::new(w, name);
-    record.snapshot(manager, |r, _, lists| write(r, lists));
+    let (scene, _) = record.w.source();
+    scene.records(|records| write(&mut record.r, &records.capture_lists(manager)));
     record.commit();
 }
 
@@ -267,7 +275,7 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
 }
 
 /// SMCE: a condition's Evaluate.
-pub fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
+pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32) {
     let m = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMCE", m, |r, lists| {
@@ -362,7 +370,7 @@ pub(super) fn object_before(units: &[u32], seed: u32) -> EeScenarioCapObjectBefo
 }
 
 /// SMOB: an object's Evaluate.
-pub fn object_end<W: CaptureWorld>(
+pub(super) fn object_end<W: CaptureWorld>(
     w: &mut W,
     object: ScenarioElementId,
     include_dead: bool,
@@ -490,7 +498,13 @@ pub(super) fn area(
 }
 
 /// SMEX: an effect's run, then SMEW (its world after).
-pub fn effect<W: CaptureWorld>(w: &mut W, effect: u64, cinematic: bool, seed: u32, version: EeScenarioCapVersion) {
+pub(super) fn effect<W: CaptureWorld>(
+    w: &mut W,
+    effect: u64,
+    cinematic: bool,
+    seed: u32,
+    version: EeScenarioCapVersion,
+) {
     let scene = w.scene();
     let now = w.seed();
     emit(w, b"SMEX", scene.manager, |r, lists| {
@@ -609,20 +623,14 @@ fn effect_units(
 }
 
 /// SMEW: an effect's world after its run.
-pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenarioCapVersion) {
+pub(super) fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenarioCapVersion) {
     let m = w.scene().manager;
     if m == 0 {
         return;
     }
     let effect = ScenarioElementId::from_raw(effect).expect("live captured effect");
     let mut r = R::new(w, b"SMEW");
-    let e = r.serialize(version, |archive| {
-        let fields =
-            archive.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mFields).unwrap_or_default();
-        archive.record.u32(fields.mID as u32);
-        archive.save(CaptureSave::Element(ScenarioElementKind::Effects, effect));
-        fields
-    });
+    let e = r.serialize(version, |archive| archive.effect(effect));
     // the world's out-of-synch sums as EE-SIM's --checksum-trace reads them (reads only)
     let saved = r.w.last_checksum();
     let sum = r.w.checksum(0x1 | 0x2 | 0x10 | 0x40 | 0x100);
@@ -631,11 +639,8 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     // Collect only the published handles before borrowing the live records.
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
-    r.snapshot(m, |record, world, lists| {
-        effect_units(record, world, lists, &e);
-        effect_players(record, world, &players);
-        effect_manager(record, lists);
-    });
+    let (scene, _) = r.w.source();
+    scene.records(|records| records.capture_effect(m, &mut r.r, &e, &players));
     let clock = r.w.clock();
     r.f32(clock.time);
     r.f32(clock.speed);
@@ -643,6 +648,19 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     r.u32(clock.keys);
     r.u32(clock.path);
     r.commit();
+}
+
+/// SMEW always serializes these sections in one generation of the world.
+pub(super) fn effect_tail(
+    record: &mut Record,
+    world: &crate::World,
+    lists: &ScenarioLists<'_>,
+    effect: &super::fields::EeScenarioEffectFields,
+    players: &[u64],
+) {
+    effect_units(record, world, lists, effect);
+    effect_players(record, world, players);
+    effect_manager(record, lists);
 }
 
 /// The roster and groups belong to the same generation as the manager tail.
@@ -792,7 +810,7 @@ pub(super) fn round_in(
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).
-pub fn player_attribute<W: CaptureWorld>(
+pub(super) fn player_attribute<W: CaptureWorld>(
     w: &mut W,
     player: i32,
     attribute: u32,
@@ -826,7 +844,7 @@ pub fn player_attribute<W: CaptureWorld>(
 }
 
 /// SMTK: a message's tokens expanded.
-pub fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32) {
+pub(super) fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32) {
     let mut r = R::new(w, b"SMTK");
     r.u64(fnv(FNV_BASIS, text));
     r.u64(fnv(FNV_BASIS, result));
@@ -837,7 +855,7 @@ pub fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32)
 }
 
 /// SMFP: a placement.
-pub fn placement<W: CaptureWorld>(
+pub(super) fn placement<W: CaptureWorld>(
     w: &mut W,
     object: ScenarioElementId,
     unit_type: u32,
@@ -865,7 +883,7 @@ pub enum ChangeTarget<'a> {
     Unit(UnitIdentity),
     Class { player_id: i32, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
 }
-pub fn unit_change<W: CaptureWorld>(
+pub(super) fn unit_change<W: CaptureWorld>(
     w: &mut W,
     target: ChangeTarget<'_>,
     args: &[i32; 7],

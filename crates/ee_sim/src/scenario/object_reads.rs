@@ -14,7 +14,7 @@ pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
-fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
+pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
     let Some(p) = world.player_by_handle(player) else {
         return false;
     };
@@ -40,7 +40,7 @@ pub(super) fn compose(scene: super::world_views::ScenarioContext<'_>, op: Scenar
     Some(match op {
         ScenarioRead::UnitSelectedBy(slot, unit) => {
             let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(scene.saved_unit(unit, |w, handle| selected_by(w, player, handle)))
+            i64::from(scene.records(|records| records.saved(unit as u32).selected_by(player)))
         }
         ScenarioRead::AreaContainsUnit(index, unit) => {
             area_result(entry::area_contains_unit(scene, index as u32, unit))
@@ -68,7 +68,9 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 /// Produce a fresh list in the order emitted by each geometry query.
 pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(scene.owner(), a, b, c, c, true),
+        TileQuery::Side(a, b, c) => {
+            crate::units::uu_direct::square_ring(scene.recording.expect("live scenario recording"), a, b, c, c, true)
+        }
         TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true),
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();

@@ -54,11 +54,6 @@ pub fn epoch_count_in(owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
     store::with_in(owner, |s, _| s.epoch_count())
 }
 
-/// `EETechTreeEpochOf` in `owner`: an epoch's own id, else the block the node was loaded in, else -1.
-pub fn epoch_of_in(owner: &dyn crate::world::game_hooks::GameWorld, id: i32) -> i32 {
-    store::with_in(owner, |s, _| s.epochs.epoch_of(id))
-}
-
 /// One complete file record, read before borrowing the world to publish it.
 pub struct DatabaseEntry {
     pub record: EeTechTreeRecord,

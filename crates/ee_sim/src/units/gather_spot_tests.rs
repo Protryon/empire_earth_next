@@ -83,7 +83,7 @@ fn a_failed_placement_can_change_the_next_subsector() {
     };
     assert_eq!(find_spot(&mut w, 1, 2), Some([3.5, 3.5, 0.75]));
     assert_eq!(w.placed, [[2, 2], [3, 3]]);
-    assert_eq!(w.reads, 3); // initial sort and one scan per attempt
+    assert_eq!(w.reads, 2); // sort in the first scan, reread only after failed placement
 }
 
 #[test]

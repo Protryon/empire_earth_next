@@ -293,6 +293,26 @@ pub(super) fn footprint_seen(
     tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player, at, explored))
 }
 
+/// Include the footprint capture in the same read as the single-tile test.
+#[cfg(not(test))]
+pub(crate) fn seen_by_in(world: &crate::World, unit: u64, player: Option<u64>, explored: bool) -> bool {
+    sight_in(world, unit, player, explored).resolve(world, unit, explored)
+}
+
+#[cfg(not(test))]
+impl Sight {
+    pub(super) fn resolve(self, world: &crate::World, unit: u64, explored: bool) -> bool {
+        match self {
+            Sight::Visible(seen) => seen,
+            Sight::Footprint(viewer) => {
+                let mut tiles = Vec::new();
+                drop(crate::units::uu_ffi::footprint_note(world, unit, &mut tiles));
+                footprint_seen(world, viewer, tiles, explored)
+            }
+        }
+    }
+}
+
 /// `EEIsSeenBy(unit, player, explored)` over `host`.
 pub fn host_is_seen_by(
     unit: u64,
@@ -302,6 +322,11 @@ pub fn host_is_seen_by(
 ) -> bool {
     let mut world = *host;
     let h = &mut crate::combat::reads::Stored::new(&mut world);
+    #[cfg(not(test))]
+    {
+        h.read_records(|w| seen_by_in(w, unit, player, explored))
+    }
+    #[cfg(test)]
     match h.read_records(|w| sight_in(w, unit, player, explored)) {
         Sight::Visible(seen) => seen,
         Sight::Footprint(viewer) => {

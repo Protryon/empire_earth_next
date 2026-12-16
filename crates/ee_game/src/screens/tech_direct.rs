@@ -6,7 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::tech_tree::objects::{get, global_tree, handle_of, player_tree, tree_data, with_tree};
+use crate::tech_tree::objects::{get, handle_of, player_tree, tree_data, with_tree};
 
 use crate::gamecpp::map::local_player as current_player;
 use crate::tech_tree::objects::world_player as player_at;
@@ -14,21 +14,6 @@ use crate::tech_tree::objects::world_player as player_at;
 /// The node `id` of `tree`'s data (`tree->Get(id)->mData`, a copy).
 fn data(tree: usize, id: i64) -> ee_sim::tech::nodes::EeTechNodeDataFields {
     tree_data(tree, id as i32)
-}
-
-/// `gTechTree.Get(technology)->mData->mNameID`.
-pub(crate) fn sh_tech_name_id(technology: i64) -> i64 {
-    data(global_tree(), technology).mNameID as i64
-}
-
-/// `gUnitClassTable[gTechTree.Get(technology)->mData->mUnitClass]->mNameStringID`.
-pub(crate) fn sh_tech_class_name_id(technology: i64) -> i64 {
-    let index = data(global_tree(), technology).mUnitClass as usize;
-    let read = |c: ee_sim::world::view::ClassView<'_>| c.unit_class().fields.mNameStringID as i64;
-    match super::ui_objects::ui() {
-        Some(ui) => crate::gamecpp::records::with_class_at_in(ui.owner, index, read).unwrap_or(0),
-        None => crate::gamecpp::records::with_class_at(index, read).unwrap_or(0),
-    }
 }
 
 /// `gWorld.mPlayers[selection + 1]->GetTechTree()`.

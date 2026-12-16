@@ -1279,15 +1279,12 @@ pub fn find_unit_of_category<H: GroupHost>(h: &mut H, g: G, category: i64) -> u6
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
-pub fn find_unit_with_flags<H: GroupHost>(h: &mut H, g: G, flags: u32) -> u64 {
-    h.inspect(|world, records| {
-        let groups = world.groups();
-        let group = groups.get_raw(raw_of(g)).expect("live group handle");
-        if group.kind_flags as u32 & flags == 0 {
-            return 0;
-        }
-        group.units.iter().copied().find(|&u| (records.snapshot(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
-    })
+pub fn find_unit_with_flags(world: &World, g: G, flags: u32) -> u64 {
+    let group = group_in(world, g);
+    if group.kind_flags as u32 & flags == 0 {
+        return 0;
+    }
+    group.units.iter().copied().find(|&u| (world.snapshot(u).kind_flags as i32 as u32 & flags) != 0).unwrap_or(0)
 }
 
 /// `CountUnitsOfKind(category)`.
@@ -2023,14 +2020,16 @@ pub(super) fn selection_outlines(world: &World, records: &impl GroupRecords, g: 
 
 /// `GetContinent()`: the continent most units are on (the lowest id on a tie).
 pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
+    h.inspect(|world, records| continent_in(world, records, g))
+}
+
+pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: G) -> u16 {
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    h.inspect(|world, records| {
-        if let Some(group) = world.groups().get_raw(raw_of(g)) {
-            for &unit in &group.units {
-                *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
-            }
+    if let Some(group) = world.groups().get_raw(raw_of(g)) {
+        for &unit in &group.units {
+            *counts.entry(records.continent_of(unit)).or_insert(0) += 1;
         }
-    });
+    }
     let mut best: Option<(u16, u32)> = None;
     for (&k, &n) in &counts {
         if best.is_none_or(|(_, b)| n > b) {

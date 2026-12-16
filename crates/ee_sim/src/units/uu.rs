@@ -667,6 +667,12 @@ impl<H: UuHost + ?Sized> PlacementRead for H {}
 /// The pure part of a tile search. A blocked line may call back into the
 /// game, so the candidate scan stops before testing that line.
 pub trait SearchTerrain: PlacementReader {
+    fn build_continent(&mut self, at: Tile) -> u16;
+    fn build_region(&mut self, id: u16) -> u64;
+    fn selected_region(&mut self, player: u64) -> Option<(u64, u8)>;
+    fn citizen_flags(&mut self, player: u64) -> i32;
+    fn surface(&mut self, tile: u64) -> i32;
+    fn flat_site(&mut self, at: Tile) -> bool;
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile>;
     fn container_continent(&mut self, container: u64, unit: u64) -> u64;
     fn linked(&mut self, a: u64, b: u64) -> bool;
@@ -777,14 +783,8 @@ pub trait UuHost {
     fn is_tile_flat(&mut self, x: i32, y: i32) -> bool;
     #[cfg(test)]
     fn tile_visible_to(&mut self, tile: u64, player: u64) -> bool;
-    /// Continent of the active selection, if any units are selected.
-    fn selection_continent(&mut self, player: u64) -> Option<u16>;
-    fn citizen_passability(&mut self, player: u64) -> i32;
     #[cfg(test)]
     fn saves_visibility(&mut self, player: u64) -> bool;
-    /// a continent's `GetCategory()`; `gContinentManager.AreConnectedByID(a, b, flags)`
-    fn continent_category_by_id(&mut self, id: u16) -> Option<u8>;
-    fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
     /// The center and four corners of the ship's clearance square.
     #[cfg(test)]
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool;

@@ -511,45 +511,120 @@ impl UnitAlert {
 
     #[cfg(not(test))]
     pub(super) fn post(self, session: &dyn GameWorld, unit: u64) {
-        self.post_with_credit(session, unit, None);
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn post_with_credit(
-        self,
-        session: &dyn GameWorld,
-        unit: u64,
-        credit: Option<(crate::ids::PlayerId, i32)>,
-    ) {
-        use super::player_native::PlayerMutation;
         if unit != 0 {
-            let alert = PostAlert { alert: self, unit, credit };
-            let pending = session.update(|world| alert.apply_in(world));
+            PostAlert { alert: self, unit, damage: None }.post(session);
+        }
+    }
+}
+
+/// AI reactions can reenter gameplay before attack credit and the alert.
+/// Ordinary players have no intervening callbacks.
+#[cfg(not(test))]
+pub(super) fn post_attack(session: &dyn GameWorld, unit: u64, attacker: u64, hit: (u32, i32)) {
+    let recipient = super::player_kind::damage_taken(session, unit, hit);
+    let damage = Some(Damage { recipient, attacker: hit.0, amount: hit.1 });
+    if unit != 0 {
+        PostAlert { alert: UnitAlert::Attack(attacker), unit, damage }.post(session);
+    }
+}
+
+#[cfg(not(test))]
+struct Damage {
+    recipient: Option<u64>,
+    attacker: u32,
+    amount: i32,
+}
+
+#[cfg(not(test))]
+struct PostAlert {
+    damage: Option<Damage>,
+    alert: UnitAlert,
+    unit: u64,
+}
+
+type ReservedEvent = (ListAccess, DeferredAdd);
+
+/// Reserve just the next list before releasing the world for delivery.
+/// A callback may change the remaining recipients' live player records.
+trait Alerts: Sized {
+    fn reserve(self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>);
+    fn post(mut self, session: &dyn GameWorld) {
+        loop {
+            let (pending, next) = session.update(|world| self.reserve(world));
             if let Some((access, add)) = pending {
                 access.deliver(session, add);
+            }
+            let Some(next) = next else { break };
+            self = next;
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl Alerts for PostAlert {
+    fn reserve(self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>) {
+        if let Some(Damage { recipient, attacker, amount }) = self.damage {
+            if let Some(player) = recipient {
+                super::player_body::record_damage(world, player, attacker as usize, amount);
+            }
+            if let Some(id) = u8::try_from(attacker).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new) {
+                crate::ai::units_bind::on_dealt_in(world, id, amount, self.unit);
+            }
+        }
+        (self.alert.begin(world, self.unit), None)
+    }
+}
+
+fn flare_allies(world: &crate::World, sender: u64) -> Vec<u64> {
+    use super::player_lists::{with_player_lists_in, PlayerList};
+    with_player_lists_in(world, sender, |lists| lists[PlayerList::Allies].clone()).unwrap_or_default()
+}
+
+/// The simulation harness sends only the AI notifications. There are no
+/// visual callbacks to release the borrow for in this path.
+pub fn notify_flare(world: &mut crate::World, sender: u64, tile: (i32, i32)) -> usize {
+    let allies = flare_allies(world, sender);
+    for &player in &allies {
+        crate::ai::units_events::receive_flare(world, player, sender, tile);
+    }
+    allies.len()
+}
+
+struct Flare {
+    sender: u64,
+    tile: (i32, i32),
+    allies: Option<std::vec::IntoIter<u64>>,
+    notify: Option<u64>,
+}
+
+impl Alerts for Flare {
+    fn reserve(mut self, world: &mut crate::World) -> (Option<ReservedEvent>, Option<Self>) {
+        loop {
+            // Notify even when the event list was absent or already busy.
+            if let Some(ally) = self.notify.take() {
+                crate::ai::units_events::receive_flare(world, ally, self.sender, self.tile);
+            }
+            let player = if let Some(allies) = &mut self.allies {
+                let Some(ally) = allies.next() else { return (None, None) };
+                self.notify = Some(ally);
+                ally
+            } else {
+                self.allies = Some(flare_allies(world, self.sender).into_iter());
+                self.sender
+            };
+            let add = DeferredAdd { tile: self.tile, from: (-10000, -10000), kind: 3, player, text: -1, force: true };
+            if let Some(access) = world.player_by_handle_mut(player).and_then(|pl| ListAccess::take(pl, Some(add))) {
+                let more =
+                    self.notify.is_some() || self.allies.as_ref().is_some_and(|list| !list.as_slice().is_empty());
+                return (Some((access, add)), more.then_some(self));
             }
         }
     }
 }
 
-#[cfg(not(test))]
-struct PostAlert {
-    credit: Option<(crate::ids::PlayerId, i32)>,
-    alert: UnitAlert,
-    unit: u64,
-}
-
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for PostAlert {
-    type Output = Option<(ListAccess, DeferredAdd)>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        // Credit the attacker before preparing the alert, even if the victim is
-        // off-map. Both operations see the same units and installed players.
-        if let Some((attacker, damage)) = self.credit {
-            crate::ai::units_bind::on_dealt_in(world, attacker, damage, self.unit);
-        }
-        self.alert.begin(world, self.unit)
-    }
+/// Show the sender's flare, then show and notify allies in the original list order.
+pub fn send_flare(session: &dyn GameWorld, sender: u64, tile: (i32, i32)) {
+    Flare { sender, tile, allies: None, notify: None }.post(session);
 }
 
 struct LiveEvents<'a> {

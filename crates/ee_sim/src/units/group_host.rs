@@ -452,10 +452,16 @@ mod live {
             player: u64,
             cursor: &mut crate::units::selection::UpgradeCursor,
         ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-            let owner = self.world_owner();
-            crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle, slot, value| {
-                crate::units::upgrade_media::game::set_slot(owner, handle, slot, value)
-            })
+            let next =
+                self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
+            let before = next.before;
+            let Some(media) = next.media else {
+                return Some((before, before));
+            };
+            for (slot, value) in media {
+                crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+            }
+            Some((before, self.update_world(|world| next.finish(world))))
         }
         fn upgrade_member(
             &mut self,

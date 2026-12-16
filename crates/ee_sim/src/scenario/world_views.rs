@@ -75,8 +75,25 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
+        &'save mut self,
+        files: &'save mut F,
+        version: super::sm_capture::EeScenarioCapVersion,
+        record: &'save mut crate::app::capture_record::Record,
+    ) -> super::sm_capture::Archive<'save, F> {
+        super::sm_capture::Archive::new(self.world, files, version, record)
+    }
+
+    pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
+        super::event::EventMutation::new(self.world)
+    }
+
     pub(super) fn new(world: &'a mut crate::World, view: Option<WorldView<'view>>) -> Self {
         Self { world, view }
+    }
+
+    pub(super) fn manager(self, id: crate::ids::ScenarioManagerId) -> Option<&'a mut super::store::ScenarioManager> {
+        self.world.scenario_mut().manager_mut(id)
     }
 
     /// Effects target the manager currently installed in the World. It can
@@ -84,6 +101,29 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     pub(super) fn current(self) -> Option<(&'a mut super::store::ScenarioStore, crate::ids::ScenarioManagerId)> {
         let id = super::entry::current_manager_in(self.world)?;
         Some((self.world.scenario_mut(), id))
+    }
+
+    pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
+        let id = super::area::area_id(self.world, index)?;
+        Some(super::area::AreaCache::new(self.world, self.view, id))
+    }
+
+    pub(super) fn group_member(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        members: &super::group_orders::Members<'_>,
+        index: usize,
+    ) -> Option<u64> {
+        members.next_member(self.world, state, index)
+    }
+
+    pub(super) fn patrol(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        phase: super::group_orders::PatrolPhase,
+        destination: [f32; 2],
+    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+        phase.advance(self.world, state, destination)
     }
 
     pub(super) fn transition(self, manager: crate::ids::ScenarioManagerId) -> super::cinematic::Transition<'a, 'view> {
@@ -437,6 +477,31 @@ pub(super) struct ScenarioRecords<'a> {
 }
 
 impl<'a> ScenarioRecords<'a> {
+    pub(super) fn current_lists(&self) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::current(self.world)
+    }
+
+    #[cfg(not(test))]
+    fn camera_manager(&self, id: crate::ids::ScenarioManagerId) -> &'a super::store::ScenarioManager {
+        self.world.scenario().manager(id).expect("live manager")
+    }
+
+    /// The manager is sampled before checksums and other callbacks. Those
+    /// callbacks may publish a different manager before this read.
+    pub(super) fn capture_lists(&self, manager: u64) -> super::store::ScenarioLists<'a> {
+        super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
+    }
+
+    pub(super) fn capture_effect(
+        &self,
+        manager: u64,
+        record: &mut crate::app::capture_record::Record,
+        effect: &super::fields::EeScenarioEffectFields,
+        players: &[u64],
+    ) {
+        super::sm_capture::effect_tail(record, self.world, &self.capture_lists(manager), effect, players)
+    }
+
     pub(super) fn lists(&self) -> super::store::ScenarioLists<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), published_manager(self.view))
     }
@@ -496,12 +561,23 @@ impl<'a> ScenarioRecords<'a> {
         (handle, goal)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn group_worker(&self, group: crate::units::group_obj::G, flags: u32) -> u64 {
+        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+    }
+
     pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
         super::group_orders::GroupSlot::read(self.world, group, index)
     }
 
     pub(super) fn member_id(&self, handle: u64) -> u32 {
         self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
+    }
+
+    /// Saved ids follow the currently published player's bucket, which can
+    /// differ from the retained view while players are being reloaded.
+    pub(super) fn saved(&self, id: u32) -> super::unit_views::SavedUnit<'a> {
+        super::unit_views::SavedUnit::resolve(self.world, id)
     }
 
     pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
@@ -789,14 +865,6 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn effect_unit(self, id: u32) -> Option<EffectUnit> {
-        self.saved_unit(id as i32, |world, handle| {
-            let view = WorldView::from_world(world)?;
-            effect_unit_in(world, &view, handle)
-        })
-    }
-
-    #[cfg(not(test))]
     pub(super) fn live(
         view: WorldView<'w>,
         owner: &'w dyn crate::world::game_hooks::GameWorld,
@@ -819,19 +887,6 @@ impl<'w> ScenarioContext<'w> {
 
     pub(super) fn owner(self) -> &'w dyn crate::world::game_hooks::GameWorld {
         self.owner.expect("live scenario effect requires its session owner")
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn current_lists<R>(self, read: impl FnOnce(super::store::ScenarioLists<'_>) -> R) -> R {
-        super::store::current_lists(self.owner(), read)
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn saved_unit<R>(self, id: i32, inspect: impl FnOnce(&crate::World, u64) -> R) -> R {
-        self.owner().inspect(|world| {
-            let handle = crate::units::uu_cases::world_unit_in(world, id as u32);
-            inspect(world, handle)
-        })
     }
 
     pub(super) fn edit_unit<E: UnitMutation>(self, source: impl Into<ScenarioUnit>, edit: E) -> E::Output {
@@ -1117,17 +1172,14 @@ impl ScenarioCamera {
 
 #[cfg(not(test))]
 impl ScenarioCamera {
-    pub(super) fn save_camera(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-    ) {
+    pub(super) fn save_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
         // Keep the path metadata that the camera getters do not write.
-        let mut key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
+        let mut key = scene.records(|records| records.camera_manager(mid).camera_key);
         save_key(&mut key, |cmd| self.apply(cmd));
         let mode = (self.mode)(&self.session.camera);
         let zoom = self.session.camera.zoom();
-        super::store::with_manager_mut(owner, mid, |manager| {
+        scene.edit(|edit| {
+            let Some(manager) = edit.manager(mid) else { return };
             manager.camera_key = key;
             manager.fields.mSavedCameraMode = mode;
             manager.fields.mSavedZoom = zoom;
@@ -1139,20 +1191,16 @@ impl ScenarioCamera {
         self.apply(ScenarioCameraCommand::ClearB);
         self.apply(ScenarioCameraCommand::ClearA);
     }
-    pub(super) fn restore_camera(
-        &self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-    ) {
+    pub(super) fn restore_camera(&self, scene: ScenarioContext<'_>, mid: crate::ids::ScenarioManagerId) {
         self.reset_camera();
         self.apply(ScenarioCameraCommand::TurnReset);
         // Mode and zoom commands can run camera follow logic. Resolve the next
         // field after each command, without holding the manager across it.
-        let mode = super::store::with_manager(owner, mid, |m| m.fields.mSavedCameraMode).expect("live manager");
+        let mode = scene.records(|records| records.camera_manager(mid).fields.mSavedCameraMode);
         self.apply(ScenarioCameraCommand::SetMode(mode));
-        let zoom = super::store::with_manager(owner, mid, |m| m.fields.mSavedZoom).expect("live manager");
+        let zoom = scene.records(|records| records.camera_manager(mid).fields.mSavedZoom);
         self.apply(ScenarioCameraCommand::SetZoom(zoom));
-        let key = super::store::with_manager(owner, mid, |m| m.camera_key).expect("live manager");
+        let key = scene.records(|records| records.camera_manager(mid).camera_key);
         restore_key(&key, |cmd| self.apply(cmd));
         self.apply(ScenarioCameraCommand::SetChanged);
         self.apply(ScenarioCameraCommand::Update);

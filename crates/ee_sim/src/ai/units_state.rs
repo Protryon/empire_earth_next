@@ -276,25 +276,33 @@ impl Retirement {
 
 /// Destruction first drains live lists, then closes the VM. Reset keeps
 /// the units available to Lua until the VM has finished running finalizers.
-pub(super) enum RetirePlayer {
+pub(crate) enum RetirePlayer {
     Delete,
+    Kills(Vec<u32>),
+    Centers {
+        remaining: std::vec::IntoIter<Box<crate::cp::lists::CpCenter>>,
+        current: Option<Box<crate::cp::lists::CpCenter>>,
+        index: usize,
+    },
     Detach(Retirement),
     Release(Retirement),
 }
 
-pub(super) enum Pause {
-    DrainLists,
-    Close(crate::cp::objects::CpNextStateHandle),
+pub(crate) struct DetachedVm(pub(super) crate::cp::objects::CpNextStateHandle);
+
+pub(crate) enum Pause {
+    ReleaseUnit(u64),
+    Close(DetachedVm),
 }
 
 #[derive(Default)]
-pub(super) struct Released {
+pub(crate) struct Released {
     pub computer: Option<Box<crate::world::ComputerPlayer>>,
     pub units: Option<UnitsState>,
 }
 
 impl RetirePlayer {
-    pub(super) fn advance(
+    pub(crate) fn advance(
         &mut self,
         world: &mut crate::World,
         me: super::CpHandle,
@@ -307,14 +315,48 @@ impl RetirePlayer {
                 player.kind.mKind = Plain;
                 return Some(Break(Released::default()));
             }
+            let cp = player.computer_mut().expect("computer player");
+            *self = Self::Kills(std::mem::take(&mut cp.fields.lists_mut().kill));
+        }
+        let resolve = |world: &crate::World, id: u32| {
+            if id == crate::cp::lists::EE_CP_LISTS_NONE {
+                0
+            } else {
+                crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64
+            }
+        };
+        if let Self::Kills(kill) = self {
+            // Each final release can alter later IDs and the live centre list.
+            while let Some(id) = kill.pop() {
+                let unit = resolve(world, id);
+                if unit != 0 {
+                    return Some(Continue(Pause::ReleaseUnit(unit)));
+                }
+            }
+            let player = world.player_by_handle_mut(me.0).expect("registered player");
+            let cp = player.computer_mut().expect("computer player");
+            let centers = std::mem::take(&mut cp.fields.lists_mut().centers);
+            *self = Self::Centers { remaining: centers.into_iter(), current: None, index: 0 };
+        }
+        if let Self::Centers { remaining, current, index } = self {
+            loop {
+                if let Some(&id) = current.as_ref().and_then(|c| c.units.get(*index)) {
+                    *index += 1;
+                    return Some(Continue(Pause::ReleaseUnit(resolve(world, id))));
+                }
+                *current = remaining.next();
+                if current.is_none() {
+                    break;
+                }
+                *index = 0;
+            }
             *self = Self::Detach(Retirement::Destroy);
-            return Some(Continue(Pause::DrainLists));
         }
         if let Self::Detach(reason) = *self {
             let vm = reason.detach(me, world);
             *self = Self::Release(reason);
             if !vm.is_null() {
-                return Some(Continue(Pause::Close(vm)));
+                return Some(Continue(Pause::Close(DetachedVm(vm))));
             }
         }
         let Self::Release(reason) = *self else { unreachable!() };
@@ -397,7 +439,7 @@ pub(super) enum BindingInput<'a> {
     Open,
     Call,
     Events(&'a mut [UnitsEvent; MAX_EVENTS]),
-    Command(&'a [i32]),
+    Ids(&'a [i32]),
 }
 
 impl BindingEntry<'_> {
@@ -412,7 +454,7 @@ impl BindingEntry<'_> {
                 out[..n].copy_from_slice(&state.events);
                 n
             }
-            BindingInput::Command(ids) => {
+            BindingInput::Ids(ids) => {
                 state.ids.clear();
                 state.ids.extend_from_slice(ids);
                 ids.len()
@@ -1377,13 +1419,30 @@ mod tests {
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         let (key, n) = BindingEntry { player, input: BindingInput::Call }.begin_in(&mut world);
         assert_eq!(n, 0);
-        let (same, n) = BindingEntry { player, input: BindingInput::Command(&[2, 2, 1]) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Ids(&[2, 2, 1]) }.begin_in(&mut world);
         assert_eq!((same, n), (key, 3));
         let st = player.units_in(&world).unwrap();
         assert!(st.used);
         assert_eq!(st.ids, [2, 2, 1]);
         assert_eq!(st.orders_this_step, 0);
         assert!(st.ids2.is_empty());
+    }
+
+    #[test]
+    fn empty_id_query_replaces_input_but_preserves_admitted_selection() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, _) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.ids.push(41);
+        state.ids2.push(42);
+        state.used = false;
+        let (same, count) = BindingEntry { player, input: BindingInput::Ids(&[]) }.begin_in(&mut world);
+        assert_eq!((same, count), (key, 0));
+        let state = player.units_in(&world).unwrap();
+        assert!(state.used && state.ids.is_empty());
+        assert_eq!(state.ids2, [42]);
     }
 
     #[test]
@@ -1415,11 +1474,43 @@ mod tests {
         assert!(world.ai_units_states().get(key).is_none());
         world.player_by_handle_mut(player.0).unwrap().kind.mKind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.mLists = Some(Box::default());
         let mut delete = RetirePlayer::Delete;
-        assert!(matches!(delete.advance(&mut world, player).unwrap().continue_value(), Some(Pause::DrainLists)));
         let destroy = delete.advance(&mut world, player).unwrap().break_value().unwrap();
         assert!(destroy.units.is_none() && destroy.computer.is_some());
         assert!(world.player_by_handle(player.0).unwrap().computer().is_none());
+        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
+    }
+
+    #[test]
+    fn deleting_drains_kills_backwards_then_centers_forward_after_callbacks() {
+        let mut world = crate::World::new();
+        let mut p = Box::new(crate::world::Player::new_computer());
+        p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        let f = &mut p.computer_mut().unwrap().fields;
+        f.mLists = Some(Box::default());
+        f.lists_mut().kill.extend([1, 2, u32::MAX]);
+        let player = crate::ai::CpHandle(world.register_unplaced_player(p));
+        world.unit_ids.register(1, 101);
+        world.unit_ids.register(2, 202);
+        let mut cursor = RetirePlayer::Delete;
+        let mut release = |world: &mut crate::World| match cursor.advance(world, player)?.continue_value()? {
+            Pause::ReleaseUnit(unit) => Some(unit),
+            Pause::Close(_) => panic!("no interpreter"),
+        };
+        assert_eq!(release(&mut world), Some(202));
+        world.unit_ids.unregister(1, 101);
+        world.unit_ids.register(1, 111);
+        let f = &mut world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields;
+        let mut center = crate::cp::lists::new_center();
+        center.units.extend([2, 1]);
+        f.lists_mut().centers.push(center);
+        assert_eq!(release(&mut world), Some(111));
+        assert_eq!(release(&mut world), Some(202));
+        world.unit_ids.unregister(1, 111);
+        world.unit_ids.register(1, 121);
+        assert_eq!(release(&mut world), Some(121));
+        assert_eq!(release(&mut world), None);
         assert!(!world.player_by_handle(player.0).unwrap().is_computer());
     }
 
@@ -1433,11 +1524,11 @@ mod tests {
         let key = player.ensure_units(&mut world);
         world.player_by_handle_mut(player.0).unwrap().kind.mKind =
             crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.mLists = Some(Box::default());
         let mut delete = RetirePlayer::Delete;
-        assert!(matches!(delete.advance(&mut world, player).unwrap().continue_value(), Some(Pause::DrainLists)));
         assert!(world.ai_units_states().get(key).is_some());
         assert!(
-            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(handle)) if handle == vm)
+            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(DetachedVm(handle))) if handle == vm)
         );
         let live = world.player_by_handle(player.0).unwrap();
         assert!(live.is_computer());

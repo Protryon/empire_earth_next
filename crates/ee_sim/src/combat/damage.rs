@@ -46,7 +46,6 @@ pub(super) struct DamageSample {
 impl DamageSample {
     fn read(world: &crate::World, class: u64, pair: [u64; 2], call: &EeCombatDamageCall) -> Self {
         use super::store::{player_of_in, stats_of_in, unit_of_in, EE_COMBAT_STORED_COMPLEX_SELF};
-        use crate::world::UnitView;
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
         let victim = unit_of_in(world, target).unwrap_or_default();
@@ -78,11 +77,16 @@ impl DamageSample {
         };
         let mut factor = None;
         if call.form != DAMAGE_DIRECT || call.attack > 0. {
-            factor = super::captured::attack_factor_in(world, unit, target, Some(call.ammo));
+            let mut column = 0;
+            if let Some((input, weapon)) = world
+                .units()
+                .get_by_handle(target)
+                .and_then(|row| super::captured::attack_factor_in(world, unit, row, Some(call.ammo)))
+            {
+                factor = Some(input);
+                column = weapon;
+            }
             input.attack_factor = factor.as_ref().map_or(0., super::attack_factor);
-            let column = UnitView::from_world_handle(world, target)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |class| class.unit_class().fields.mWeapon);
             input.weapon_factor = data.hit_factors[column as usize][call.weapon as usize];
         }
         let mut elevation = None;
@@ -132,8 +136,7 @@ pub(super) trait DamageHost: WorldHost {
     fn hit_class(&mut self, unit: u64) -> HitClass;
     fn occupant_complex(&mut self, unit: u64) -> u64;
     fn volcano_effect(&mut self, victim: u64) -> bool;
-    fn deliver(&mut self, hit: Hit, react: bool);
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>);
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>);
     fn capture_hit(&mut self, unit: u64, target: u64);
 }
 
@@ -164,15 +167,16 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
         }
         true
     }
-    fn deliver(&mut self, hit: Hit, react: bool) {
+    fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let owner = self.action_session();
         crate::units::eu_hit::game::run_take_hit(owner, (hit.target, hit.source), i64::from(hit.amount), hit.player, 1);
-        if react {
-            crate::units::cls_status::notify_damage(owner, hit.target);
-        }
-    }
-    fn settle(&mut self, hit: Hit, hunt: Option<Hunt>) {
-        crate::units::step::UnitStep::for_owner(self.action_session(), hit.source, |step| {
+        // Both the hit and draw observers may re-enter. Apply the resulting
+        // roll and settle the hit together only after both return.
+        let roll = if react { crate::units::cls_status::DamageRoll::draw(owner, hit.target) } else { None };
+        crate::units::step::UnitStep::for_owner(owner, hit.source, |step| {
+            if let Some(roll) = roll {
+                roll.apply_in(step.world);
+            }
             hit.settle_in(step.world, step.key, hunt);
         });
     }
@@ -345,8 +349,11 @@ impl<H: DamageHost> AreaHost for AreaWorld<'_, H> {
             amount: 0,
         };
         let Some(hit) = resolve(h, unit, victim, &call) else { return };
-        h.deliver(hit, false);
-        h.settle(hit, Some(Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true }));
+        h.deliver(
+            hit,
+            false,
+            Some(Hunt { victim, category: c.splash_category, share: c.dead_food_share, splash: true }),
+        );
     }
 }
 
@@ -397,9 +404,9 @@ fn hit<H: DamageHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
         amount: 0,
     };
     let Some(hit) = resolve(h, unit, target, &call) else { return };
-    h.deliver(hit, complex != 0 && !class.shot_effect);
-    h.settle(
+    h.deliver(
         hit,
+        complex != 0 && !class.shot_effect,
         (hit.amount > 0).then_some(Hunt {
             victim: complex,
             category: class.category,

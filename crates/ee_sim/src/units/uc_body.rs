@@ -194,8 +194,6 @@ pub enum UnitEdit {
         rank: i32,
     },
     EmptyLoad(u32),
-    BuilderDelta(i32),
-    SearchTimer(i32),
     WakeTimer(i32),
     TurretAngle(usize, f32),
 }
@@ -339,8 +337,6 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::BuilderDelta(delta) => c.mNumBuilders = c.mNumBuilders.wrapping_add(delta),
-            Self::SearchTimer(timer) => c.mTargetSearchTimer = timer,
             Self::WakeTimer(v) => c.mWakeTimer = v,
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
@@ -1196,11 +1192,6 @@ pub trait UcHost {
                 self.class_action_changed(class, unit);
             }
         }
-    }
-    fn human_owner(&mut self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            target.owner().is_some_and(crate::world::Player::is_human)
-        })
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType).unwrap_or_default()

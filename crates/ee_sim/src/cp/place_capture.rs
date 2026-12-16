@@ -98,8 +98,7 @@ impl EeCpPlaceScope {
         let town = o.town_tile();
         self.word(town[0] as u32);
         self.word(town[1] as u32);
-        let rust = o.rust.lock().unwrap_or_else(|e| e.into_inner());
-        for w in placement_digest(&rust) {
+        for w in placement_digest(&o.rust) {
             self.word(w);
         }
     }

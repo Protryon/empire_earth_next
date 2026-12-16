@@ -22,7 +22,7 @@ impl GroupSlot {
 #[cfg(not(test))]
 use crate::{
     scenario::{unit_effects::UnitEffects, world_views as views},
-    units::{ag_host as ag, goal_calls as goals, group_host as go, rec},
+    units::{ag_host as ag, goal_calls as goals, group_host as go},
 };
 
 /// Task groups are pending before the first member joins. Stances instead
@@ -38,7 +38,12 @@ fn queue_group(world: &mut crate::World, player: u64, group: group_obj::G) {
 }
 
 impl Members<'_> {
-    fn next_member(&self, world: &mut crate::World, state: &mut EeScenarioRunState, index: usize) -> Option<u64> {
+    pub(super) fn next_member(
+        &self,
+        world: &mut crate::World,
+        state: &mut EeScenarioRunState,
+        index: usize,
+    ) -> Option<u64> {
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
         use crate::world::group::GroupKind;
@@ -78,23 +83,19 @@ impl Members<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn assemble_group(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    state: &mut EeScenarioRunState,
-    members: Members<'_>,
-) {
+pub(super) fn assemble_group(scene: views::ScenarioContext<'_>, state: &mut EeScenarioRunState, members: Members<'_>) {
     let count = match members {
         Members::Task { units, .. } => units.len().max(1),
         Members::Stance(_) => 2,
     };
-    let mut groups = go::GameGroups::for_owner(owner);
+    let mut groups = go::GameGroups::for_owner(scene.owner());
     for index in 0..count {
-        let Some(unit) = owner.update(|world| members.next_member(world, state, index)) else { break };
+        let Some(unit) = scene.edit(|edit| edit.group_member(state, &members, index)) else { break };
         group_obj::add_member(&mut groups, state.mGroup, unit, true);
     }
 }
 
-enum PatrolPhase {
+pub(super) enum PatrolPhase {
     Begin { require_on_map: bool },
     Destination,
     Register,
@@ -103,7 +104,7 @@ enum PatrolPhase {
 impl PatrolPhase {
     /// Each point can run unit logic. Re-read the route after each addition
     /// and resolve the leader again when registering the completed patrol.
-    fn advance(
+    pub(super) fn advance(
         self,
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
@@ -236,38 +237,32 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let (player, complex) = self.scene.saved_unit(id as i32, |w, handle| {
-            let Some(unit) = rec::unit_in(w, handle) else { return (0, 0) };
-            (rec::player_handle_in(w, unit.rts.mPlayer), w.units().handle_of_opt(unit.unit.mComplexUnit))
-        });
-        crate::units::player_kind::detach_unit(self.scene.owner(), player, complex);
-        self.set_disabled(id, false);
-        self.set_commandable(id, true);
-        let deletable = self.scene.effect_unit(id).unwrap_or_default().deletable;
-        self.set_deletable(id, deletable);
+        use super::unit_effects::{DetachTask, TaskPermissions};
+        use super::world_views::ScenarioUnit::PlayerBucket;
+        let complex = self.scene.edit_unit(PlayerBucket(id), DetachTask);
+        crate::units::cu_misc::set_disabled(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            complex,
+            false,
+            0,
+        );
+        // Enabling the unit may replace the selected part or its complex root.
+        self.scene.edit_unit(PlayerBucket(id), TaskPermissions);
     }
 
     fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
         let player = self.scene.player(player as usize).unwrap_or_default();
         let state = self.ctx.run_state_mut().expect("effect run");
-        assemble_group(self.scene.owner(), state, Members::Task { player, units, service_idle_aircraft });
+        assemble_group(self.scene, state, Members::Task { player, units, service_idle_aircraft });
     }
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        can_gather(
-            |kind| {
-                group_obj::find_unit_with_flags(&mut go::GameGroups::for_owner(self.scene.owner()), group, kind as u32)
-            },
-            |worker| {
-                let Some((unit, [x, y])) = target_tile(self.scene, target) else { return false };
-                crate::units::eu_body::game::run_can_gather_in(
-                    self.scene.owner(),
-                    (worker, unit),
-                    (i64::from(x), i64::from(y)),
-                    (true, false),
-                )
-            },
-        )
+        self.scene.records(|records| {
+            can_gather(
+                |kind| records.group_worker(group, kind as u32),
+                |worker| records.saved(target).can_gather(worker),
+            )
+        })
     }
     fn group_gather(&mut self, target: u32) {
         let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
@@ -275,7 +270,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(self.scene.owner(), state);
         state.mGroupGoal =
-            goals::gather_in(self.scene.owner(), true, self.scene.saved_unit(target as i32, |_, unit| unit), 0);
+            goals::gather_in(self.scene.owner(), true, self.scene.records(|records| records.saved(target).handle), 0);
         plan_group(self.scene.owner(), state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
@@ -283,8 +278,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let (unit, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(self.scene.owner(), state.mGroup as u64, unit, x, y);
         clear_group_goal(self.scene.owner(), state);
-        let (first, target) =
-            self.scene.saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
+        let (first, target) = self.scene.records(|records| records.saved(target).attack_pair(state.mGroup));
         state.mGroupGoal = goals::attack_in(self.scene.owner(), true, first, target, false);
         plan_group(self.scene.owner(), state, Action::kActionAttackEnemyUnit as i32);
     }
@@ -293,8 +287,9 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_spread_around_tile(self.scene.owner(), state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
-        let (repairer, target) = self.scene.saved_unit(target as i32, |world, target| {
-            let repairer = views::ScenarioUnit::PlayerBucket(id).complex_in(world).map_or(0, |(h, _)| h);
+        let (repairer, target) = self.scene.records(|records| {
+            let target = records.saved(target).handle;
+            let repairer = records.complex_handle(id);
             (repairer, target)
         });
         crate::units::cu_cargo::order_repair(
@@ -334,7 +329,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         let owner = self.scene.owner();
         let mut phase = PatrolPhase::Begin { require_on_map };
-        while let Some((route, point, next)) = owner.update(|world| phase.advance(world, state, [x, y])) {
+        while let Some((route, point, next)) = self.scene.edit(|edit| edit.patrol(state, phase, [x, y])) {
             crate::units::patrol_group::game_add_point(owner, route, point[0], point[1], player);
             phase = next;
         }
@@ -362,10 +357,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
 
 #[cfg(not(test))]
 fn target_tile(scene: views::ScenarioContext<'_>, target: u32) -> Option<(u64, [i32; 2])> {
-    scene.saved_unit(target as i32, |world, handle| {
-        let u = world.units().get_by_handle(handle)?;
-        Some((handle, [u.rts.mTileX, u.rts.mTileY]))
-    })
+    scene.records(|records| records.saved(target).target_tile())
 }
 
 // The lookup yielding the complex unit and the link used by its stats
@@ -384,7 +376,7 @@ fn service_aircraft(world: &mut crate::World, handle: u64) {
     }
 }
 
-// Both searches finish before the first gather check, which may run unit logic.
+// Both searches finish before the first gather check.
 fn can_gather(mut find: impl FnMut(Kind) -> u64, mut can: impl FnMut(u64) -> bool) -> bool {
     [Kind::kUnitKindCitizen, Kind::kUnitKindNavalCitizen].map(&mut find).into_iter().any(|id| id != 0 && can(id))
 }
@@ -428,7 +420,10 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let ids = [i64::from(saved), i64::from(saved)];
         let tasks = Members::Task { player: world.player_handle(a), units: &ids, service_idle_aircraft: true };
-        assert_eq!(tasks.next_member(&mut world, &mut state, 0), Some(unit));
+        assert_eq!(
+            crate::scenario::world_views::ScenarioEdit::new(&mut world, None).group_member(&mut state, &tasks, 0),
+            Some(unit)
+        );
         let task = state.mGroup as u64;
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.player_mut(a).unwrap().buckets[7].count = 0;
@@ -472,7 +467,7 @@ mod tests {
         });
         let target = [10.75, 2.25];
         let step = |phase: PatrolPhase, state: &mut EeScenarioRunState| {
-            session.update(|world| phase.advance(world, state, target))
+            session.scene().edit(|edit| edit.patrol(state, phase, target))
         };
         let (route, at, next) = step(PatrolPhase::Begin { require_on_map: true }, &mut state).unwrap();
         assert_eq!(at, [4., 6.]);

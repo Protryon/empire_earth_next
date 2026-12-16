@@ -326,6 +326,8 @@ enum Stage {
     Begin(Request),
     Members { scan: Members, load: bool, destroying: bool },
     Class { kind: LoadKind, load: bool },
+    AfterPriest { class: u64, load: bool },
+    Research { buttons: super::uc_media::ResearchButtons, load: bool },
     Remove,
     Replace(MediaSlot, u64),
     Install(MediaSlot, u64),
@@ -348,6 +350,7 @@ enum Work {
     Member { kind: Media, object: u64, load: bool },
     Templates { indices: [i32; 4], load: bool },
     Class { assets: super::uc_media::ClassMedia, load: bool },
+    Research { asset: super::uc_media::ResearchAsset, data: Arc<ee_data::tables::SimulationData>, load: bool },
     Removed(Option<Box<crate::world::UnitClassUpgrade>>),
     Done,
 }
@@ -445,7 +448,30 @@ impl MediaCursor {
                     }
                     let request = ClassAssets::Upgrade { handle: self.upgrade, buttons: kind == LoadKind::Buttons };
                     if let Some(assets) = request.read(world, self.player) {
+                        if let super::uc_media::ClassMedia::Priest { class } = &assets {
+                            self.stage = Stage::AfterPriest { class: *class, load };
+                        }
                         return Work::Class { assets, load };
+                    }
+                }
+                Stage::AfterPriest { class, load } => {
+                    if load {
+                        self.stage = Stage::Relock(LoadKind::Media);
+                    }
+                    if let Some(assets) = (ClassAssets::AfterPriest { class }).read(world, self.player) {
+                        return Work::Class { assets, load };
+                    }
+                }
+                Stage::Research { mut buttons, load } => {
+                    if load {
+                        self.stage = Stage::Relock(LoadKind::Buttons);
+                    }
+                    if let Some(asset) = buttons.next(world) {
+                        let data = buttons.data.clone();
+                        if matches!(asset, super::uc_media::ResearchAsset::Node { .. }) {
+                            self.stage = Stage::Research { buttons, load };
+                        }
+                        return Work::Research { asset, data, load };
                     }
                 }
                 Stage::Relock(kind) => {
@@ -730,7 +756,12 @@ pub mod game {
                         assets.areas.template_media(owner, index as u32, load);
                     }
                 }
-                Work::Class { assets: class, load } => class.apply(owner, &assets, cursor.player, load),
+                Work::Class { assets: class, load } => {
+                    if let Some(buttons) = class.apply(owner, &assets, cursor.player, load) {
+                        cursor.stage = Stage::Research { buttons, load };
+                    }
+                }
+                Work::Research { asset, data, load } => asset.apply(owner, &assets, cursor.player, &data, load),
                 Work::Removed(removed) => {
                     drop(removed);
                     return;
@@ -1063,6 +1094,35 @@ mod tests {
         let handle = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         let upgrade = crate::ids::StatsHandle::from_u64(handle).unwrap();
         (world, MediaCursor { upgrade, player: 0, stage })
+    }
+
+    #[test]
+    fn human_research_delivers_commands_once_before_relocking_buttons() {
+        use super::super::uc_media::{ResearchAsset, ResearchButtons};
+        let (mut world, mut cursor) = fixture(Stage::Done);
+        let catalog = world.shared.data();
+        let buttons = ResearchButtons::new(catalog.clone(), true, None, vec![], [7; 9]);
+        cursor.stage = Stage::Research { buttons, load: true };
+        let Work::Research { asset, data, load } = cursor.advance(&mut world) else { panic!("commands") };
+        assert_eq!(asset, ResearchAsset::Commands([7; 9]));
+        assert!(Arc::ptr_eq(&catalog, &data));
+        assert!(load);
+        assert!(matches!(cursor.advance(&mut world), Work::Relock));
+    }
+
+    #[test]
+    fn priest_reload_checks_class_replacement_before_relocking() {
+        let (mut world, mut cursor) = fixture(Stage::Class { kind: LoadKind::Media, load: true });
+        let id = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = 0xd;
+        world.unit_classes_mut().insert(id, class);
+        assert!(matches!(
+            cursor.advance(&mut world),
+            Work::Class { assets: super::super::uc_media::ClassMedia::Priest { .. }, load: true }
+        ));
+        world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+        assert!(matches!(cursor.advance(&mut world), Work::Relock));
     }
 
     #[test]

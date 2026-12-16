@@ -48,11 +48,6 @@ impl RecordQuery for LocalOwnership {
     }
 }
 
-/// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)
-fn goal_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, queue: usize, index: usize) -> Option<u64> {
-    goals::with_queue(owner, unit, queue, |q| q.goal(index).unwrap_or(0))
-}
-
 impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
         crate::units::rec::with_world_unit_in(self.owner, unit, |w, _, u| {
@@ -156,10 +151,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit)
     }
     fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_gate_near(self.owner, class, unit, false)
+        crate::units::uu_cases::read_records_in(self.owner, |view| {
+            crate::units::ucn_noted::gate_near_in(view, class, unit, false)
+        })
     }
     fn passer_near(&mut self, unit: u64, class: u64) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_gate_near(self.owner, class, unit, true)
+        crate::units::uu_cases::read_records_in(self.owner, |view| {
+            crate::units::ucn_noted::gate_near_in(view, class, unit, true)
+        })
     }
 }
 
@@ -203,20 +202,18 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         goals::queue_len(self.world_owner(), unit, 0).unwrap_or(0)
     }
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64 {
-        goal_at(self.world_owner(), unit, queue, 0).unwrap_or(0)
+        goals::queued_goal_in(self.world_owner(), unit, queue)
     }
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize {
         goals::queue_len(self.world_owner(), unit, queue).unwrap_or(0)
     }
 
     fn queue_goal_at(&mut self, unit: u64, slot: (usize, usize)) -> u64 {
-        let (queue, index) = slot;
-        goal_at(self.world_owner(), unit, queue, index).unwrap_or(0)
+        goals::queue_position(self.world_owner(), unit, slot).and_then(|p| p.goal).unwrap_or(0)
     }
 
     fn goal_changed(&mut self, unit: u64, goal: u64, slot: (usize, usize)) -> bool {
-        let (queue, index) = slot;
-        goals::with_queue(self.world_owner(), unit, queue, |q| q.goal(index) != Some(goal)).unwrap_or(false)
+        goals::queue_position(self.world_owner(), unit, slot).is_some_and(|p| p.goal != Some(goal))
     }
     fn model_start_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> i32 {
         graphic.fields().map(|g| g.mStartFrames[part as usize] as i32).unwrap_or(0)

@@ -20,16 +20,20 @@ fn scenario_object(owner: &crate::sim_world::WorldCell, entry: u32) -> Option<ee
 
 impl ObjectHost for Host {
     fn store_units(&mut self, entry: u32, ids: &[u32]) {
-        use ee_sim::world::unit_arrays::VecMember;
         if let Some(id) = scenario_object(self.0, entry) {
-            ee_sim::scenario::store::with_object_mut(self.0, id, |o| o.mUnits.assign(ids));
+            super::editor_records::Edit::Units(ids).commit(self.0, id);
         }
     }
 
     fn restore_units(&mut self, entry: u32) {
         // Selection can call back into the scenario. Finish reading its store before selecting live units.
         let Some(id) = scenario_object(self.0, entry) else { return };
-        let ids = ee_sim::scenario::store::with_object(self.0, id, |o| o.mUnits.items.clone()).unwrap_or_default();
+        let ids = self
+            .0
+            .inspect(std::panic::Location::caller(), |world| {
+                world.scenario().element(id).and_then(|element| element.as_object()).map(|o| o.mUnits.items.clone())
+            })
+            .unwrap_or_default();
         for id in ids {
             let unit = Ffi.world_unit(u64::from(id));
             if unit != 0 {

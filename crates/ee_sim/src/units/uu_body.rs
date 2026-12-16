@@ -503,6 +503,7 @@ pub struct UtilityResult {
 pub trait SiteData {
     fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
+    fn part_left_out(&self, unit: u64) -> bool;
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
     fn attack_target(&self, goal: u64) -> u64;
@@ -533,6 +534,10 @@ impl SiteData for crate::World {
         };
         let caster = super::tech_cases::Caster::read_in(self, unit, technology)?;
         Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
+    }
+    fn part_left_out(&self, unit: u64) -> bool {
+        let class = super::rec::unit_class_handle_in(self, unit);
+        super::uck_dispatch::part_left_out_in(self, class, unit)
     }
     fn target_site(&self, unit: u64) -> TargetSite {
         TargetSite::read(self, unit)
@@ -666,7 +671,7 @@ pub trait UbHost {
     fn reset_path(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
-    fn can_target_part(&mut self, unit: u64, part_and_class: (u64, u64)) -> bool;
+    fn ignores_part(&mut self, unit: u64, part: u64) -> bool;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
@@ -1111,16 +1116,16 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
                 Some(link) => TargetSite::Linked(r.placement(link).next),
             };
             let candidate = match site {
-                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.unit_class(link).handle)),
+                TargetSite::Linked(link) if r.placement(link).next != 0 => Some((link, r.part_left_out(link))),
                 _ => None,
             };
             (site, candidate)
         });
-        let Some((link, class)) = candidate else {
+        let Some((link, omitted)) = candidate else {
             h.search_near_old(unit, target, site);
             return;
         };
-        if h.can_target_part(unit, (link, class)) {
+        if !omitted && !h.ignores_part(unit, link) {
             let (goal, old) = h.read_site(|r| {
                 let goal = r.attack_goal(unit);
                 (goal, r.attack_target(goal))
@@ -1255,17 +1260,93 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
     Some(ratio)
 }
 
-/// Raise the maximum before visiting live and pending units. The only
-/// external work in this walk is a selected unit's icon-bar notification.
-pub fn upgrade_hit_points(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    upgrade: u64,
-    unit_type: i64,
-    factor: f32,
-    player: u64,
-) {
-    if let Some(post) = owner.update(|w| HealthUpgrade::begin(w, upgrade, unit_type, factor, player)) {
-        post.apply(owner);
+pub(super) struct WonderHealth {
+    pub set: i32,
+    pub next: usize,
+}
+
+impl super::player::PlayerQuery for &mut WonderHealth {
+    type Output = Option<(u64, i64, f32)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use super::player::WonderFactors;
+        use super::player_upgrades::{UpgradeAt, UpgradeLink};
+        use super::player_views::InSet;
+        while let Some(kind) = UpgradeAt(self.next).read(world, player) {
+            let slot = self.next;
+            self.next += 1;
+            if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
+                let (factor, bonus) = WonderFactors(ty).read(world, player);
+                let (up, kind) = UpgradeLink(slot).read(world, player);
+                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
+            }
+        }
+        None
+    }
+}
+
+/// Read the next applicable upgrade only after the previous roster walk
+/// and any selected-unit notifications it generated have finished.
+enum HealthBatch {
+    Initial {
+        player: u64,
+        next: usize,
+    },
+    #[cfg(not(test))]
+    Wonder {
+        player: u64,
+        scan: WonderHealth,
+        add: bool,
+    },
+    Finished,
+}
+
+impl HealthBatch {
+    fn advance(&mut self, world: &mut crate::World) -> Option<HealthUpgrade> {
+        loop {
+            let (player, upgrade, unit_type, factor) = match self {
+                Self::Initial { player, next } => {
+                    let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
+                    *next = item.index + 1;
+                    (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
+                }
+                #[cfg(not(test))]
+                Self::Wonder { player, scan, add } => {
+                    use super::player::PlayerQuery;
+                    let (upgrade, unit_type, amount) = scan.read(world, *player)?;
+                    (*player, upgrade, unit_type, if *add { amount } else { -amount })
+                }
+                Self::Finished => return None,
+            };
+            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, player) {
+                return Some(post);
+            }
+        }
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut post: Option<HealthUpgrade>) {
+        loop {
+            let pending = post.map(|post| {
+                if let Some(ui) = post.ui.ui.current() {
+                    ui.icon_bar_once();
+                }
+                post.walk
+            });
+            post = owner.update(|world| pending.and_then(|walk| walk.advance(world)).or_else(|| self.advance(world)));
+            if post.is_none() {
+                return;
+            }
+        }
+    }
+}
+
+pub fn initialize_hit_points(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    HealthBatch::Initial { player, next: 0 }.run(owner, None)
+}
+
+#[cfg(not(test))]
+impl WonderHealth {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, add: bool) {
+        HealthBatch::Wonder { player, scan: self, add }.run(owner, None)
     }
 }
 
@@ -1300,14 +1381,8 @@ impl HealthUpgrade {
         HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
     }
 
-    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        loop {
-            if let Some(ui) = self.ui.ui.current() {
-                ui.icon_bar_once();
-            }
-            let Some(next) = owner.update(|w| self.walk.advance(w)) else { return };
-            self = next;
-        }
+    pub(crate) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        HealthBatch::Finished.run(owner, Some(self));
     }
 }
 
@@ -1848,11 +1923,9 @@ pub mod game {
                 0,
             );
         }
-        fn can_target_part(&mut self, unit: u64, (part, class): (u64, u64)) -> bool {
-            use crate::units::{cu_body, cu_small, uck_dispatch};
-            let mut game = cu_body::game::Game::for_owner(self.owner);
-            !uck_dispatch::game::part_left_out(self.owner, class, part)
-                && !cu_small::is_target_ignored(&mut game, unit, part, false)
+        fn ignores_part(&mut self, unit: u64, part: u64) -> bool {
+            use crate::units::{cu_body, cu_small};
+            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false)
         }
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;

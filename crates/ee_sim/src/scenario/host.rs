@@ -1,7 +1,7 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
-use crate::scenario::placement::TileQuery;
+use crate::scenario::placement::{NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::PlayerChange;
 /// The inputs to a single scenario query. No query holds a world borrow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -61,8 +61,6 @@ pub enum ScenarioRead {
     ClassTileSize(i32),
     BlockTakes(i32, i32, i32, i32),
     MapTileDry(i32, i32),
-    UnitCanReachTile(i32, i32, i32),
-    UnitInReach(i32, i32),
     MapTileExists(i32, i32),
     World,
 }
@@ -126,22 +124,15 @@ pub trait Host {
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
-    fn unit_tile(&mut self, _id: i32) -> (i32, i32) {
-        panic!("unexpected unit_tile query")
+    fn proximity(&mut self, _scan: &mut NearScan) -> NearStep {
+        panic!("unexpected proximity query")
     }
-    fn line_of_sight(&mut self, _id: i32) -> f32 {
-        panic!("unexpected line_of_sight query")
+    fn reaches(&mut self, _unit: u64, _target: ReachTarget) -> bool {
+        panic!("unexpected reach query")
     }
     fn placement_sources(&mut self, _object: i32, _mode: u32) -> Vec<super::placement::PlacementSource> {
         panic!("unexpected placement query")
     }
-    fn footprint_distance(&mut self, _id: i32, _tile: (i32, i32)) -> f32 {
-        panic!("unexpected footprint_distance query")
-    }
-    fn nearest_tile(&mut self, _id: i32, _other: i32) -> (i32, i32) {
-        panic!("unexpected nearest_tile query")
-    }
-
     fn read(&mut self, op: ScenarioRead) -> i64;
     /// TEST ONLY: a player choice's capture record (SMCP: the choice, the single flag, the result, the players or
     /// `None` for a caller without a list, the seed before).
@@ -252,7 +243,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
 #[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
-        self.scene.current_lists(|lists| lists.manager().map_or(0., |m| m.fields.mTime))
+        self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
     }
 
     fn time_of_day(&mut self) -> f32 {
@@ -260,7 +251,8 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn trigger_state(&mut self, index: u32) -> Option<TriggerState> {
-        self.scene.current_lists(|lists| {
+        self.scene.records(|records| {
+            let lists = records.current_lists();
             let r = lists.trigger(index as usize)?;
             Some(TriggerState { fired: r.mFields.mHasFired, on: r.mFields.mIsOn })
         })
@@ -269,7 +261,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.records(|records| records.technology_available(player, technology))
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-        self.scene.saved_unit(id, crate::scenario::world_views::object_unit)
+        self.scene.records(|records| records.saved(id as u32).object_unit())
     }
 
     fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
@@ -281,30 +273,26 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }
 
-    fn unit_tile(&mut self, id: i32) -> (i32, i32) {
-        self.scene.saved_unit(id, crate::scenario::world_views::unit_tile)
+    fn proximity(&mut self, scan: &mut NearScan) -> NearStep {
+        self.scene.records(|records| scan.step(&records))
     }
 
-    fn line_of_sight(&mut self, id: i32) -> f32 {
-        self.scene.saved_unit(id, crate::scenario::world_views::line_of_sight)
+    fn reaches(&mut self, unit: u64, target: ReachTarget) -> bool {
+        let mut game = crate::units::cu_body::game::Game::for_owner(self.scene.owner());
+        match target {
+            ReachTarget::Unit(other) => {
+                crate::units::u12a_small::is_in_reach(Default::default(), &mut game, unit, other)
+            }
+            ReachTarget::Tile((x, y)) => {
+                crate::units::cu_world::can_reach_tile(&mut game, unit, i64::from(x), i64::from(y))
+            }
+        }
     }
 
     fn placement_sources(&mut self, object: i32, mode: u32) -> Vec<super::placement::PlacementSource> {
         self.scene.records(|records| records.placement_sources(object as usize, mode))
     }
 
-    fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
-        let unit = self.scene.saved_unit(id, |_, unit| unit);
-        crate::units::uu_adapt::footprint_distance_in(self.scene.owner(), unit, x, y)
-    }
-
-    fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
-        self.scene.saved_unit(id, |world, unit| {
-            let other = crate::units::uu_cases::world_unit_in(world, other as u32);
-            let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(world, (unit, other));
-            (x as i32, y as i32)
-        })
-    }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
         self.scene.records(|records| {
             records.geography().tile(x, y).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
@@ -413,7 +401,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         self.scene.records(|records| records.geography().tile(x, y).map(crate::world::Tile::height))
     }
     fn flare_unit_tile(&mut self, id: u32) -> Option<(i32, i32)> {
-        self.scene.saved_unit(id as i32, crate::scenario::world_views::flare_tile)
+        self.scene.records(|records| records.saved(id).flare_tile())
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
@@ -451,10 +439,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         G::between(units, graphic)
     }
     fn graphic_on_unit(&mut self, graphic: usize, id: u32) {
-        G::on_unit(self.scene.saved_unit(id as i32, |_, unit| unit), graphic)
+        G::on_unit(self.scene.records(|records| records.saved(id).handle), graphic)
     }
     fn effect_unit(&mut self, id: u32) -> Option<crate::scenario::effect::EffectUnit> {
-        self.scene.effect_unit(id)
+        self.scene.records(|records| records.saved(id).effect())
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(self.scene, index)

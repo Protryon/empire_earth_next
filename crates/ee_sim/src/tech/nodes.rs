@@ -1687,6 +1687,80 @@ impl LatestEffect {
     }
 }
 
+/// A tree operation borrows the installed generation. The walk retains
+/// only the tree ID when an event, interface or media callback can reenter.
+pub(super) struct TreeMutation<'a> {
+    world: &'a mut crate::World,
+    id: TechTreeId,
+}
+
+impl<'a> TreeMutation<'a> {
+    pub(super) fn new(world: &'a mut crate::World, id: TechTreeId) -> Self {
+        Self { world, id }
+    }
+
+    pub(super) fn event(
+        self,
+        event: i32,
+        id: i32,
+        unit: Option<crate::ids::UnitId>,
+    ) -> crate::scenario::event::PendingEvent {
+        crate::scenario::event::PendingEvent::prepare(self.world, self.id, event, id, unit)
+    }
+
+    fn refresh(self, change: TechRefresh) {
+        change.apply(self.world, self.id)
+    }
+
+    /// Computer players must receive the epoch callback before the stat
+    /// changes. Other players can finish the update in this borrow.
+    #[cfg(not(test))]
+    fn research_recipient(self) -> Option<u64> {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
+        if player == 0 {
+            return None;
+        }
+        if kind_of(self.world, player) == EeUnitsPlayerKindTag::Computer {
+            return Some(player);
+        }
+        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+        None
+    }
+
+    fn progress(self, change: EpochProgress) -> bool {
+        let world = self.world;
+        let tree = world.tech_mut().tree_fields_mut(self.id);
+        if !change.apply(tree) {
+            return false;
+        }
+        #[cfg(not(test))]
+        {
+            // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
+            let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
+            match change {
+                EpochProgress::Researched => series.raise_in(world, 1),
+                EpochProgress::Set(0) => (),
+                EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => series.set_in(world, epoch),
+            }
+        }
+        true
+    }
+
+    /// Re-read the media flag and owner after the obsolete event and
+    /// interface refresh. The caller clears the flag after delivery.
+    fn unload_obsolete_media(self, node: TechNodeId) -> bool {
+        let world = self.world;
+        let Some(class) = crate::tech::tree_objects::needed_unit_media(world, node) else { return false };
+        if !world.tech().fields(node).mIsUnitMediaLoaded {
+            return false;
+        }
+        let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
+        world.tech_media(player as usize, Media::Class, class, false);
+        true
+    }
+}
+
 pub struct TreeWalk<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     recording: std::sync::Arc<crate::app::capture::Recording>,
@@ -1771,63 +1845,30 @@ impl TechHost for TreeWalk<'_> {
     }
     fn trigger(&mut self, event: i32, id: i32, unit: Option<crate::ids::UnitId>) {
         #[cfg(not(test))]
-        crate::scenario::event::ee_scenario_ev_trigger(self.owner, self.t.0, event, id, unit);
+        {
+            let pending = store::edit_in(self.owner, |edit| edit.tree(self.t.0).event(event, id, unit));
+            pending.dispatch(self.owner);
+        }
         #[cfg(test)]
         let _ = (event, id, unit);
     }
     fn refresh(&mut self, change: TechRefresh) {
-        self.owner.update(|world| change.apply(world, self.t.0));
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).refresh(change));
     }
     fn on_researched(&mut self, id: i32) {
         #[cfg(not(test))]
-        {
-            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-            let (player, kind) = self.read_store(|_, world| {
-                let player = crate::tech::tree_objects::tree_owner_in(world, self.t.0);
-                (player, kind_of(world, player))
-            });
-            if player != 0 {
-                if kind == EeUnitsPlayerKindTag::Computer {
-                    crate::cp::player_game::epoch_reached_in(self.owner, player, id);
-                }
-                crate::units::player_stats::series(player, 0x13).raise(self.owner, 1);
-            }
+        if let Some(player) = store::edit_in(self.owner, |edit| edit.tree(self.t.0).research_recipient()) {
+            crate::cp::player_game::epoch_reached_in(self.owner, player, id);
+            crate::units::player_stats::series(player, 0x13).raise(self.owner, 1);
         }
         #[cfg(test)]
         self.owner.update(|world| world.researched(id));
     }
     fn progress(&mut self, change: EpochProgress) -> bool {
-        self.owner.update(|world| {
-            let tree = world.tech_mut().tree_fields_mut(self.t.0);
-            if !change.apply(tree) {
-                return false;
-            }
-            #[cfg(not(test))]
-            {
-                // Epoch statistics use the explicitly staged player, unlike prerequisite counts.
-                let series = crate::units::player_stats::series(tree.mPlayer.raw() as u64, 0xc);
-                match change {
-                    EpochProgress::Researched => series.raise_in(world, 1),
-                    EpochProgress::Set(0) => (),
-                    EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => {
-                        series.set_in(world, epoch)
-                    }
-                }
-            }
-            true
-        })
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).progress(change))
     }
     fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
-        // Re-read both flags and owner after the obsolete hook and interface refresh.
-        self.owner.update(|world| {
-            let Some(class) = crate::tech::tree_objects::needed_unit_media(world, node) else { return false };
-            if !world.tech().fields(node).mIsUnitMediaLoaded {
-                return false;
-            }
-            let player = crate::tech::tree_objects::tree_owner_in(world, self.t.0);
-            world.tech_media(player as usize, Media::Class, class, false);
-            true
-        })
+        store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node))
     }
     fn is_local(&mut self) -> bool {
         self.read_store(|store, world| {

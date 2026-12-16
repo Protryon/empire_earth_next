@@ -7,6 +7,7 @@
 //! Each expansion borrows one world for all topology, terrain and planner reads.
 //! Unit references and path delivery can reenter and stay outside that phase.
 
+use super::search_pool::{Machine, Pool};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::capture_graph_storage;
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphMachineState, GraphNodeView, GraphStorage, Obj};
@@ -17,7 +18,6 @@ use crate::astar::pm_host::{neighbors, sector};
 use crate::astar::pm_record::PathRecord;
 use crate::astar::search_note::*;
 use crate::world::game_hooks::GameWorld;
-use std::collections::BTreeMap;
 
 const KIND_GATE: i64 = 0xe;
 /// The goal's flags (`mSearchFailed`, `mB31`, `mAcceptNearest`, `mB33`, `mB34`, `mTookNearest`).
@@ -522,19 +522,12 @@ impl GraphSearch {
         true
     }
 
-    /// A saved graph search back (`EELoadGraphMachine`), with its route planner and goal unit.
-    fn load(
-        &mut self,
-        world: &mut dyn GraphWorld,
-        s: &EePathSavedGraph,
-        modifier: Option<&modifier_obj::Modifier>,
-        unit: u64,
-        bytes: &[u8],
-    ) -> bool {
-        self.reset(world);
-        let loaded = super::pm_host::sub_sectors(world.session(), |table| {
-            GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().unwrap_or(0) as Obj)
-        });
+    /// Load storage after releasing any previous unit. Saved node IDs use
+    /// the sector table as it stands after that release.
+    fn load_storage(&mut self, world: &crate::World, s: &EePathSavedGraph, bytes: &[u8]) -> bool {
+        let table = super::pm_host::sub_sectors_in(world);
+        let loaded =
+            GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().unwrap_or(0) as Obj);
         let Some(loaded) = loaded else {
             return false;
         };
@@ -560,21 +553,18 @@ impl GraphSearch {
             g.point38 = TilePoint { x: s.goal[4], y: s.goal[5] };
             g.point40 = TilePoint { x: s.goal[6], y: s.goal[7] };
         }
-        self.set_unit(world, unit);
-        if let Some(planner) = modifier {
-            self.modifier = Some(planner.kind);
-        }
-        // Unit references can reenter. Read the endpoints from the live table afterwards.
-        let [from, to] = super::pm_host::sub_sectors(world.session(), |table| {
-            [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().unwrap_or(0) as Obj)
-        });
+        true
+    }
+
+    fn restore_endpoints(&mut self, world: &crate::World, s: &EePathSavedGraph) {
+        let table = super::pm_host::sub_sectors_in(world);
+        let [from, to] = [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().unwrap_or(0) as Obj);
         let g = self.goal_mut();
         g.from = from;
         g.to = to;
         g.flags_player = s.path_flags_player;
         g.path_flags = s.path_flags;
         g.l70 = s.goal[13];
-        true
     }
 }
 
@@ -589,35 +579,21 @@ pub struct EeAStarGraphSearchInfo {
     pub rev_limit: i32,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct Searches {
-    next: u64,
-    machines: BTreeMap<u64, GraphSearch>,
-}
+pub(crate) type Searches = Pool<GraphSearch>;
 
-impl Searches {
-    fn insert(&mut self, machine: GraphSearch) -> u64 {
-        self.next = self.next.wrapping_add(1).max(1);
-        self.machines.insert(self.next, machine);
-        self.next
+impl Machine for GraphSearch {
+    fn emit(&self, capture: CaptureRun) {
+        capture.commit(TAG_GRAPH_RUN, &self.notes);
     }
-}
 
-/// A synchronous edit returns the machine to its own slot. Operations that
-/// will reenter return it to the caller instead, until publish_search.
-fn graph_phase<R>(
-    owner: &dyn GameWorld,
-    h: u64,
-    phase: impl FnOnce(&mut crate::World, GraphSearch) -> (Option<GraphSearch>, R),
-) -> Option<R> {
-    owner.update(|world| {
-        let search = world.graph_searches.machines.remove(&h)?;
-        let (machine, result) = phase(world, search);
-        if let Some(machine) = machine {
-            world.graph_searches.machines.insert(h, machine);
-        }
-        Some(result)
-    })
+    fn pool(world: &mut crate::World) -> &mut Pool<Self> {
+        &mut world.graph_searches
+    }
+
+    fn reserve_handle(&mut self, world: &mut crate::World) -> u64 {
+        self.notes = Notes::new(world.shared.recording.clone());
+        world.graph_searches.reserve()
+    }
 }
 
 fn configure<R>(
@@ -625,10 +601,14 @@ fn configure<R>(
     h: u64,
     edit: impl FnOnce(&mut crate::World, &mut GraphSearch) -> R,
 ) -> Option<R> {
-    graph_phase(owner, h, |world, mut search| {
-        let result = edit(world, &mut search);
-        (Some(search), result)
-    })
+    GraphSearch::phase(
+        owner,
+        |world| world.graph_searches.take(h),
+        |world, _, mut search| {
+            let result = edit(world, &mut search);
+            (Some(search), result)
+        },
+    )
 }
 
 /// Detach before any callback. An expansion uses the same borrowed
@@ -638,38 +618,20 @@ fn take_search<R>(
     h: u64,
     prepare: impl FnOnce(&crate::World, &mut GraphSearch) -> R,
 ) -> Option<(GraphSearch, R)> {
-    graph_phase(owner, h, |world, mut search| {
-        let result = prepare(world, &mut search);
-        (None, (search, result))
-    })
-}
-
-/// Read callback-dependent state when putting back the detached machine.
-/// A path delivery can change sectors and a unit reference can reenter.
-/// New machines also acquire the recording sink from their owning world.
-fn publish_search<R>(
-    owner: &dyn GameWorld,
-    handle: Option<u64>,
-    mut search: GraphSearch,
-    finish: impl FnOnce(&mut crate::World, &mut GraphSearch) -> R,
-) -> (u64, R) {
-    owner.update(|world| {
-        let result = finish(world, &mut search);
-        let h = if let Some(h) = handle {
-            world.graph_searches.machines.insert(h, search);
-            h
-        } else {
-            search.notes = Notes::new(world.shared.recording.clone());
-            world.graph_searches.insert(search)
-        };
-        (h, result)
-    })
+    GraphSearch::phase(
+        owner,
+        |world| world.graph_searches.take(h),
+        |world, _, mut search| {
+            let result = prepare(world, &mut search);
+            (None, (search, result))
+        },
+    )
 }
 
 fn with_search<T: SearchSession, R>(host: &mut T, h: u64, f: impl FnOnce(&mut GraphSearch, &mut T) -> R) -> Option<R> {
     let (mut search, ()) = take_search(host.session(), h, |_, _| ())?;
     let r = f(&mut search, host);
-    publish_search(host.session(), Some(h), search, |_, _| ());
+    search.publish(host.session(), Some(h), |_, _| ());
     Some(r)
 }
 
@@ -681,8 +643,7 @@ pub fn graph_search_info(owner: &dyn GameWorld, search: u64) -> EeAStarGraphSear
 pub(super) fn graph_info_in(world: &crate::World, search: u64) -> EeAStarGraphSearchInfo {
     world
         .graph_searches
-        .machines
-        .get(&search)
+        .get(search)
         .map(|s| {
             let g = s.goal();
             EeAStarGraphSearchInfo {
@@ -740,7 +701,7 @@ pub trait GraphMachines {
 }
 impl<T: GraphWorld> GraphMachines for T {
     fn new_graph(&mut self, kind: i32, count: i32) -> u64 {
-        publish_search(self.session(), None, GraphSearch::new(kind, count), |_, _| ()).0
+        GraphSearch::new(kind, count).publish(self.session(), None, |_, _| ()).0
     }
     fn delete_graph(&mut self, h: u64) {
         if let Some((s, ())) = take_search(self.session(), h, |_, _| ()) {
@@ -758,20 +719,19 @@ impl<T: GraphWorld> GraphMachines for T {
         .unwrap_or(false)
     }
     fn run_graph(&mut self, h: u64, complete: bool) -> (bool, i64) {
-        let Some((search, (found, cap))) = take_search(self.session(), h, |world, search| {
-            if complete {
-                search.goal_mut().rev_limit = -1;
-            }
-            let mut cap = CaptureRun::begin(&search.notes);
-            let found = search.expand(world, &mut cap);
-            (found, cap)
-        }) else {
-            return (false, 0);
-        };
-        cap.commit(TAG_GRAPH_RUN, &search.notes);
-        let spent = i64::from(search.m.steps);
-        publish_search(self.session(), Some(h), search, |_, _| ());
-        (found, spent)
+        GraphSearch::run_phase(
+            self.session(),
+            |world| world.graph_searches.take(h),
+            |world, search| {
+                if complete {
+                    search.goal_mut().rev_limit = -1;
+                }
+                let mut cap = CaptureRun::begin(&search.notes);
+                let found = search.expand(world, &mut cap);
+                ((found, i64::from(search.m.steps)), cap)
+            },
+        )
+        .unwrap_or_default()
     }
     fn grow_graph_limit(&mut self, h: u64) {
         configure(self.session(), h, |_, s| {
@@ -797,7 +757,7 @@ impl<T: GraphWorld> GraphMachines for T {
     fn start_graph(&mut self, h: u64, args: GraphStart) -> [Tile; 2] {
         let Some((mut search, ())) = take_search(self.session(), h, |_, _| ()) else { return args.tiles };
         let tiles = search.start(self, args);
-        publish_search(self.session(), Some(h), search, |world, search| {
+        search.publish(self.session(), Some(h), |world, search| {
             if args.target.request != 0 {
                 let request = super::request::get_in(world, args.target.request).expect("live path request handle");
                 search.goal.flags_player = request.r.flags_player;
@@ -835,13 +795,14 @@ impl<T: GraphWorld> GraphMachines for T {
         if target.unit != 0 {
             self.apply_path(target.unit, &path);
         }
-        publish_search(self.session(), Some(h), search, |world, s| {
-            if target.unit == 0 && target.request != 0 {
-                super::pm_apply::finish_request_in(world, target.request, &path, s.goal.from as u64);
-            }
-            i32::from(sector(world, s.goal.to).id as u16) == s.m.sector
-        })
-        .1
+        search
+            .publish(self.session(), Some(h), |world, s| {
+                if target.unit == 0 && target.request != 0 {
+                    super::pm_apply::finish_request_in(world, target.request, &path, s.goal.from as u64);
+                }
+                i32::from(sector(world, s.goal.to).id as u16) == s.m.sector
+            })
+            .1
     }
     fn save_graph(&mut self, node: &Node) -> Option<SavedGraph> {
         // Resolve the held unit and copy the request from the same generation
@@ -875,7 +836,34 @@ impl<T: GraphWorld> GraphMachines for T {
         saved: &EePathSavedGraph,
         storage: &[u8],
     ) -> bool {
-        with_search(self, h, |s, host| s.load(host, saved, modifier, unit, storage)).unwrap_or(false)
+        let Some((mut machine, ())) = take_search(self.session(), h, |_, _| ()) else { return false };
+        machine.reset(self);
+        // Storage and endpoints use a single table unless retaining the
+        // saved unit can call out. A failed load still restores the slot.
+        let mut pending = None;
+        let loaded = GraphSearch::phase(
+            self.session(),
+            |_| Some((h, machine)),
+            |world, _, mut machine| {
+                if !machine.load_storage(world, saved, storage) {
+                    return (Some(machine), false);
+                }
+                if unit == 0 {
+                    machine.modifier = modifier.map(|m| m.kind);
+                    machine.restore_endpoints(world, saved);
+                    return (Some(machine), true);
+                }
+                pending = Some(machine);
+                (None, true)
+            },
+        )
+        .expect("detached graph search");
+        if let Some(mut search) = pending {
+            search.set_unit(self, unit);
+            search.modifier = modifier.map(|m| m.kind);
+            search.publish(self.session(), Some(h), |world, s| s.restore_endpoints(world, saved));
+        }
+        loaded
     }
 }
 
@@ -963,8 +951,8 @@ mod tests {
         let first = a.graph_searches.insert(GraphSearch::new(3, 6));
         let second = b.graph_searches.insert(GraphSearch::new(8, 6));
         assert_eq!(first, second);
-        assert_eq!(a.graph_searches.machines[&first].machine_type, 3);
-        assert_eq!(b.graph_searches.machines[&second].machine_type, 8);
+        assert_eq!(a.graph_searches.get(first).unwrap().machine_type, 3);
+        assert_eq!(b.graph_searches.get(second).unwrap().machine_type, 8);
     }
 
     #[test]
@@ -1007,11 +995,20 @@ mod tests {
         assert_eq!(saved.modifier, modifier_obj::SAVED_ENEMY_AVOIDANCE as i32);
         assert_eq!(saved.weights[6], 9.5);
         let restored = modifier_obj::from_saved(row.session(), &saved).unwrap();
-        let mut loaded = GraphSearch::new(1, 7);
-        assert!(loaded.load(&mut row, &saved, Some(&restored), 0, &bytes));
+        let h = row.new_graph(1, 7);
+        assert!(row.load_graph(h, Some(&restored), 0, &saved, &bytes));
         drop(restored);
-        assert_eq!(loaded.modifier, Some(kind));
-        assert_eq!((loaded.goal.from, loaded.goal.to), (handles[0], handles[4]));
+        configure(row.session(), h, |_, loaded| {
+            assert_eq!(loaded.modifier, Some(kind));
+            assert_eq!((loaded.goal.from, loaded.goal.to), (handles[0], handles[4]));
+        })
+        .unwrap();
+        assert!(row.load_graph(h, None, 0x900, &saved, &bytes));
+        assert_eq!(row.refs, [(true, 0x900)]);
+        assert!(!row.load_graph(h, None, 0, &saved, &[]));
+        assert_eq!(row.refs, [(true, 0x900), (false, 0x900)]);
+        assert!(configure(row.session(), h, |_, s| s.goal().unit).is_some_and(|u| u == 0));
+        row.delete_graph(h);
     }
 
     fn install_row(world: &mut crate::World, n: usize) -> Vec<Obj> {
