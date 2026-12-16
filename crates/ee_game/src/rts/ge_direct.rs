@@ -328,12 +328,12 @@ pub(crate) fn save_capture(
     }
 }
 
-fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {
+fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::UString {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
 }
 /// `gGraphicsThreadName`.
 pub fn graphics_thread_name() -> *const c_char {
-    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).string()
+    global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).as_ptr()
 }
 /// `gMousePointerThreadName` as a UTF-8 string slice.
 pub(crate) fn pointer_thread_name_str() -> &'static str {
@@ -361,7 +361,7 @@ pub fn mouse_refresh_xy() {
 /// The pointer thread draws in logical coordinates relative to winit's
 /// current client area. It does not need to update a shared GE window cache.
 pub fn client_origin() -> Ge2DPoint {
-    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition(core::ptr::null_mut());
+    let (x, y) = ee_base::plat_winit::GameWindow::current().map_or((0, 0), ee_base::plat_winit::GameWindow::position);
     Ge2DPoint { x: x as f32, y: y as f32 }
 }
 
@@ -377,9 +377,8 @@ struct MouseOwner {
 }
 
 pub(crate) fn mouse_new() {
-    use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
     use ee_base::ts::{EeTsSection, PlatHost};
-    let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
+    let desktop = ee_base::plat_winit::primary_display_size().unwrap_or_default();
     let mut owner = Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
         render: EeTsSection::new(&PlatHost),

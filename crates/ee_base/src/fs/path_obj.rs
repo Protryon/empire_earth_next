@@ -91,7 +91,7 @@ pub fn path_object_from(path: EeFsPath) -> *mut c_void {
 pub fn spec_object_new() -> *mut EeFsSpec {
     let mut fresh = TempSpec::new();
     fresh.0.basic_init();
-    fresh.0.init(startup_volume(), startup_directory());
+    fresh.0.init(&startup_volume(), &startup_directory());
     rust_spec_new(&fresh.0)
 }
 
@@ -224,7 +224,7 @@ impl EeFsPath {
     }
 
     pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile, i32> {
-        let name = crate::ustring::OwnedUString::from_bytes(name);
+        let name = crate::ustring::UString::from_bytes(name);
         self.lookup(&name, &mut TempSpec::startup().0)
     }
 
@@ -240,14 +240,14 @@ impl EeFsPath {
             out_directory,
             &mut member,
             &mut archive,
-            startup_volume(),
-            startup_directory(),
+            &startup_volume(),
+            &startup_directory(),
         );
         if result != status::OK {
             return Err(result);
         }
         if let Some(member) = member {
-            let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
+            let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
             lowered.change_case(false);
             Ok(new_archive_member(&self.archives[archive], &lowered, member))
         } else {
@@ -269,14 +269,14 @@ impl EeFsPath {
             &mut directory.0,
             &mut member,
             &mut archive,
-            startup_volume(),
-            startup_directory(),
+            &startup_volume(),
+            &startup_directory(),
         )
     }
 
     /// `FindFile(inName)` taking a Rust byte slice.
     pub fn has_file_bytes(&self, name: &[u8]) -> i32 {
-        let text = crate::ustring::OwnedUString::from_bytes(name);
+        let text = crate::ustring::UString::from_bytes(name);
         self.has_file(&text)
     }
 
@@ -295,8 +295,8 @@ impl EeFsPath {
             &mut directory.0,
             &mut member,
             &mut archive,
-            startup_volume(),
-            startup_directory(),
+            &startup_volume(),
+            &startup_directory(),
         ) != status::OK
         {
             return false;
@@ -304,7 +304,7 @@ impl EeFsPath {
         let d = &directory.0;
         let mut mem_spec = TempSpec::startup();
         let f = if member.is_some() {
-            let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
+            let mut lowered = crate::ustring::UString::from_bytes(name.bytes());
             lowered.change_case(false);
             self.archives[archive].name_member(&mut mem_spec.0, &lowered);
             &mem_spec.0
@@ -335,8 +335,8 @@ impl EeFsPath {
             pattern,
             result,
             &mut |name| out.insert(name),
-            startup_volume(),
-            startup_directory(),
+            &startup_volume(),
+            &startup_directory(),
         )
     }
 }

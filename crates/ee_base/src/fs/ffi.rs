@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn reopening_removes_the_previous_temporary_file() {
         let mut file = EeFsMemFile::new(8, true, 1);
-        let mut temporary = crate::ustring::OwnedUString::with_capacity(16);
+        let mut temporary = crate::ustring::UString::with_capacity(16);
         let mut spec = TempSpec::new();
         assert_eq!(file.write(b"first"), (status::OK, 5));
         assert_eq!(mem_fopen_disk(&mut file, c"rb", &mut spec.0, &mut temporary), status::OK);
@@ -139,13 +139,13 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("copy.bin")).unwrap(), b"hello");
         assert_eq!(mem_copy_disk(&mut file, &path, true), 2);
         assert_eq!(file.position(), 0);
-        let empty = EeFsString::null();
+        let empty = EeFsString::unallocated();
         assert_eq!(
             crate::fs::spec::read_text_file(&empty, &empty, path.as_bytes()).as_deref(),
             Some(b"hello".as_slice())
         );
         // a temporary copy reopened for reading, then closed and deleted
-        let mut temporary = crate::ustring::OwnedUString::with_capacity(16);
+        let mut temporary = crate::ustring::UString::with_capacity(16);
         let mut spec = TempSpec::new();
         assert_eq!(mem_fopen_disk(&mut file, c"rb", &mut spec.0, &mut temporary), status::OK);
         assert!(spec.0.is_open);

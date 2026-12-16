@@ -41,10 +41,7 @@ pub mod plat_winit;
 pub mod png;
 /// The crate ee_random before the restructure.
 pub mod random;
-/// Where a record base sits in its C++ class, computed over the class's head (the start-up check `ee/EERecordBase.h`).
-pub mod record_head;
-/// The records C++ classes derive from or embed (include/rust/base/records.h, declaring no function).
-pub mod records;
+// the one-statement C++ shims' trait maker (cpp_shims!) and their recording fake
 pub mod render_ids;
 /// Test seams for moved bodies: a trait of their calls, its live implementation and a recording fake (`seam!`).
 pub mod seam;

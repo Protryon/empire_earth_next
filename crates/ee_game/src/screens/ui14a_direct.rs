@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::time::{TimePoll, SystemClock, TIME};
+use ee_base::time::{SystemClock, TimePoll, TIME};
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
@@ -737,7 +737,7 @@ fn upgrade_owner(unit: i64) -> (ee_sim::units::player::EeUnitsPlayerRefs<'static
     let ty = r::uc(class_of(unit as usize)).mUnitType;
     (player_refs(r::unit_player(unit as usize)), ty)
 }
-pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::EeUWideStringObj) -> i64 {
+pub(crate) fn can_buy_improvement(unit: i64, attribute: i64, reason: &mut ee_base::ustring::UWideString) -> i64 {
     let (refs, ty) = upgrade_owner(unit);
     i64::from(refs.economy(|e| e.can_buy(ty, attribute as i32, Some(reason))))
 }
@@ -882,15 +882,17 @@ pub(crate) fn sh_tree_obsoleted(tree: usize, technology: i64) -> i64 {
     tt::nf(tree_node(tree, technology)).mScenEditorObsoleted as i64
 }
 /// The portrait's name being built (`EEScratch<UWideString>(kScratchPTName)`).
-fn pt_name() -> CppWide {
-    CppWide { rec: crate::screens::str_direct::scratch(crate::screens::scratch::WideSlot::kScratchPTName) }
+fn pt_name() -> &'static mut CppWide {
+    crate::gamecpp::records::ref_mut(crate::screens::str_direct::scratch(
+        crate::screens::scratch::WideSlot::kScratchPTName,
+    ))
 }
 pub(crate) fn pt_name_node(node: usize) {
-    load_string(tt::nd(tt::live(node)).mNameID as i64, &mut pt_name())
+    load_string(tt::nd(tt::live(node)).mNameID as i64, pt_name())
 }
 pub(crate) fn pt_name_unit_class(node: usize) {
     let class = screen_uc_at(tt::nd(tt::live(node)).mUnitClass as usize);
-    load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
+    load_string(r::uc(class).mNameStringID as i64, pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead) {
     let id = rec

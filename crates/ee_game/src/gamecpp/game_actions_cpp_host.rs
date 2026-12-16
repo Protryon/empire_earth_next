@@ -582,7 +582,12 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_E_WRITE => {
             let file = p as *mut c_void;
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(&r.data.file_name, current_time() as u32, file, file);
+            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(
+                &r.data.file_name,
+                current_time() as u32,
+                file,
+                file,
+            );
             0
         }
         EE_SCREENS_GAH_E_SAVE_INTO => {

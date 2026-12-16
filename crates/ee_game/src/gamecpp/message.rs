@@ -414,7 +414,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_strings_clear();
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
-        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
+        let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
         let refusal =
             ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
         let names = [refusal.requester, self.name.to_vec(), refusal.local];

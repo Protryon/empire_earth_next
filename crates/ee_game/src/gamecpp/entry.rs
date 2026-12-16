@@ -73,7 +73,7 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)) != status::OK {
+    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)) != status::OK {
         return 0;
     }
     let excluded = entry_excluded_name();
@@ -191,8 +191,7 @@ fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
-    let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
-    crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
+    ee_base::util::system::register_shutdown(empty_shutdown);
     ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
@@ -360,7 +359,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     full.extend_from_slice(name_c.to_bytes());
     let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
     let (opened, file_bytes) = {
-        let fs_name = ee_base::ustring::OwnedUString::from_bytes(&full);
+        let fs_name = ee_base::ustring::UString::from_bytes(&full);
         let mut dir = TempSpec::startup();
         let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
             .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
@@ -431,17 +430,13 @@ pub fn ee_gamecpp_entry_parse_command_line(
     result
 }
 
-/// The platform's window system and paths (ee_base: platform/PlatWindow.h, PlatMessage.h, PlatPath.h).
+/// The platform's window system and paths.
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod run_sys {
 
-    pub(crate) use ee_base::plat_core::message::show_message;
     pub(crate) use ee_base::plat_core::path::enter_data_root;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowLastError;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetAppName;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStart;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSystemStop;
+    pub(crate) use ee_base::plat_winit::{set_app_name, start_window_system, stop_window_system};
 }
 
 /// The tests run no platform: a call is a bug of the test.
@@ -449,19 +444,13 @@ mod run_sys {
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod run_sys {
-    pub fn PlatWindowSetAppName(_: &str, _: u32) {
+    pub fn set_app_name(_: &str, _: u32) {
         panic!("no platform in the tests")
     }
-    pub fn PlatWindowSystemStart() -> i32 {
+    pub fn start_window_system() {
         panic!("no platform in the tests")
     }
-    pub fn PlatWindowSystemStop() {
-        panic!("no platform in the tests")
-    }
-    pub fn PlatWindowLastError() -> std::ffi::CString {
-        panic!("no platform in the tests")
-    }
-    pub fn show_message(_: &std::ffi::CStr, _: &std::ffi::CStr, _: u32) {
+    pub fn stop_window_system() {
         panic!("no platform in the tests")
     }
     pub fn enter_data_root() -> std::io::Result<()> {
@@ -470,8 +459,6 @@ mod run_sys {
 }
 use run_sys::*;
 
-/// `PLAT_MESSAGE_ERROR`.
-const ENTRY_MESSAGE_ERROR: u32 = 0x10;
 /// `S_OK`, `S_FALSE`.
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
@@ -521,7 +508,7 @@ struct ResourceFileObj {
 /// Allocates and installs the global `gResource` (`ResourceFileObj`) for `instance`.
 fn new_resource(instance: *mut std::ffi::c_void) -> i64 {
     let lang = ee_base::util::strings::ee_util_resource_strings_language();
-    let lang = if lang != 0 { lang } else { ee_base::util::system::ee_util_os_language() };
+    let lang = if lang != 0 { lang } else { ee_base::util::system::os_language() };
     let ptr = Box::into_raw(Box::new(ResourceFileObj { module: instance, language: lang, owns_module: false })).cast();
     super::globals::set!(gResource, ptr);
     i64::from(!ptr.is_null())
@@ -556,7 +543,8 @@ pub fn run(command_line: &str) -> i32 {
     panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
-    // SAFETY: The instance is the current module handle on Windows or null on POSIX.
+    #[cfg_attr(not(windows), allow(unused_unsafe))]
+    #[cfg_attr(test, allow(unused_unsafe))]
     unsafe {
         #[cfg(all(windows, feature = "test_profile"))]
         windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
@@ -579,17 +567,12 @@ pub fn run(command_line: &str) -> i32 {
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
             // the UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
-            PlatWindowSetAppName("Empire Earth Expansion", 0x66);
-            if PlatWindowSystemStart() == 0 {
-                show_message(c"Empire Earth", &PlatWindowLastError(), ENTRY_MESSAGE_ERROR);
-                return 1;
-            }
+            set_app_name("Empire Earth Expansion", 0x66);
+            start_window_system();
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-            ee_base::util::fp::set_precision(
-                ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32,
-            );
+            ee_base::util::fp::set_precision(ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
@@ -599,12 +582,11 @@ pub fn run(command_line: &str) -> i32 {
             // directory)
             let _ = enter_data_root();
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let empty = ee_base::ustring::OwnedUString::with_capacity(0);
-            ee_base::fs::spec::ee_fs_initialize(
-                &empty,
-                &mut *ee_base::ustring::ee_ustring_startup_path(false),
-                &mut *ee_base::ustring::ee_ustring_startup_path(true),
-            );
+            let empty = ee_base::ustring::UString::with_capacity(0);
+            let (mut volume, mut directory) = (startup_path(false), startup_path(true));
+            ee_base::fs::spec::ee_fs_initialize(&empty, &mut volume, &mut directory);
+            ee_base::ustring::set_startup_path(false, volume);
+            ee_base::ustring::set_startup_path(true, directory);
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
@@ -644,16 +626,16 @@ pub fn run(command_line: &str) -> i32 {
                     }
                     super::startup::ee_gamecpp_startup_clear_game(world);
                     shared.begin_shutdown();
-                    ee_base::util::system::ee_util_shutdown(initialized, false);
+                    ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();
                 }
             } else {
                 session.shared.begin_shutdown();
-                ee_base::util::system::ee_util_shutdown(initialized, false);
+                ee_base::util::system::shutdown(initialized);
                 super::startup::release_data_path();
             }
             com_uninitialize();
-            PlatWindowSystemStop();
+            stop_window_system();
         }
         drop(splash);
     }

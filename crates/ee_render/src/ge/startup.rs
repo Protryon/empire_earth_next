@@ -51,14 +51,13 @@ mod direct {
     pub fn tnl_rasterizer() -> *mut c_void {
         static TNL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         *TNL.get_or_init(|| {
-            let mut name = ee_base::ustring::EeUStringObj::from_str_bytes("Direct3D Hardware TnL");
+            let name = ee_base::ustring::UString::from_str_bytes("Direct3D Hardware TnL");
             let p = Box::into_raw(Box::new(CppRasterizer { rust: core::ptr::null_mut(), dx7: core::ptr::null_mut() }));
-            // SAFETY: UString is one pointer to EeUString; ee_ge_game_rast_new copies the name via str_new_copy.
+            // SAFETY: ee_ge_game_rast_new copies the name (a live `UString`) via str_new_copy.
             unsafe {
                 let rust = crate::ge::game_hosts::ee_ge_game_rast_new(p.cast(), core::ptr::from_ref(&name).cast());
                 (*p).rust = rust;
                 (*p).dx7 = crate::ge::game_hosts::ee_ge_game_dx7r_new(p.cast(), rust, true);
-                name.free();
             }
             p as usize
         }) as *mut c_void
@@ -82,7 +81,7 @@ mod direct {
 
 /// The engine's own lists the start-up changes (Rust's: the shutdown list, the rasterizers).
 pub trait GeStartLists {
-    fn register_shutdown(&mut self, function: unsafe extern "C" fn(bool));
+    fn register_shutdown(&mut self, function: fn(bool));
     /// `ee_ge_rast_list`: 0 clears, 1 adds.
     fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void);
 }
@@ -92,8 +91,8 @@ struct Lists;
 
 #[cfg(not(test))]
 impl GeStartLists for Lists {
-    fn register_shutdown(&mut self, function: unsafe extern "C" fn(bool)) {
-        ee_base::util::system::ee_util_register_shutdown(function);
+    fn register_shutdown(&mut self, function: fn(bool)) {
+        ee_base::util::system::register_shutdown(function);
     }
     fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {
         ee_ge_rast_list(op, rasterizer, 0);
@@ -101,7 +100,7 @@ impl GeStartLists for Lists {
 }
 
 /// `GEShutdown`: forgets the rasterizers.
-unsafe extern "C" fn shutdown(_forced: bool) {
+fn shutdown(_forced: bool) {
     ee_ge_rast_list(0, std::ptr::null_mut(), 0);
 }
 
@@ -137,7 +136,7 @@ mod tests {
     struct FakeLists(Vec<String>);
 
     impl GeStartLists for FakeLists {
-        fn register_shutdown(&mut self, _function: unsafe extern "C" fn(bool)) {
+        fn register_shutdown(&mut self, _function: fn(bool)) {
             self.0.push("shutdown".into());
         }
         fn rasterizers(&mut self, op: u32, rasterizer: *mut c_void) {

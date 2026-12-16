@@ -1,7 +1,7 @@
 //! Save-game filenames and local timestamps in the original header format.
 
 use ee_base::plat_core::time::{local_time, DateTime};
-use ee_base::ustring::EeUString;
+use ee_base::ustring::UString;
 
 /// Quick saves keep their original scenario extension for the companion text lookup.
 pub(crate) fn quick_save_name(extension: &[u8]) -> Vec<u8> {
@@ -41,30 +41,24 @@ pub fn date_text() -> Vec<u8> {
 
 /// Whether a file name, lowered, ends in the scenario extension (as the original: the name copied and lowered, its
 /// last extension-length bytes taken and lowered, then compared with the extension as it is).
-pub fn ends_in_extension(file: &EeUString, extension: &EeUString) -> bool {
-    let mut lowered = file.clone_record();
+pub fn ends_in_extension(file: &UString, extension: &UString) -> bool {
+    let mut lowered = file.clone();
     lowered.change_case(false);
-    let n = extension.length;
-    let start = lowered.length.wrapping_sub(n);
+    let n = extension.length();
+    let start = lowered.length().wrapping_sub(n);
     let bytes = lowered.text_bytes();
     let tail = bytes.get(start as usize..).map_or(&[][..], |s| &s[..s.len().min(n as usize)]);
-    let mut ending = EeUString::from_bytes(tail);
+    let mut ending = UString::from_bytes(tail);
     ending.change_case(false);
-    let same = ee_base::ustring::compare(ending.as_bytes(), extension.as_bytes()) == 0;
-    ending.free_buffer();
-    lowered.free_buffer();
-    same
+    ee_base::ustring::compare(ending.bytes(), extension.bytes()) == 0
 }
 
 /// Check the configured extension against the live file's name.
 pub fn is_scenario_file(file_bytes: &[u8]) -> bool {
-    let mut f = EeUString::from_bytes(file_bytes);
+    let f = UString::from_bytes(file_bytes);
     let ext_bytes = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as usize);
-    let mut e = EeUString::from_bytes(&ext_bytes);
-    let same = ends_in_extension(&f, &e);
-    f.free_buffer();
-    e.free_buffer();
-    same
+    let e = UString::from_bytes(&ext_bytes);
+    ends_in_extension(&f, &e)
 }
 
 #[cfg(test)]
@@ -115,18 +109,14 @@ mod tests {
 
     #[test]
     fn a_scenario_ends_in_the_extension_whatever_its_case() {
-        let mut ext = EeUString::from_str_bytes(".scn");
+        let ext = UString::from_str_bytes(".scn");
         for (name, want) in [("Map.SCN", true), ("a.scn", true), ("a.sav", false), ("sc", false), ("", false)] {
-            let mut f = EeUString::from_str_bytes(name);
+            let f = UString::from_str_bytes(name);
             assert_eq!(ends_in_extension(&f, &ext), want, "{name}");
-            f.free_buffer();
         }
         // the extension is compared as it is: an upper-case one never matches
-        let mut upper = EeUString::from_str_bytes(".SCN");
-        let mut f = EeUString::from_str_bytes("a.scn");
+        let upper = UString::from_str_bytes(".SCN");
+        let f = UString::from_str_bytes("a.scn");
         assert!(!ends_in_extension(&f, &upper));
-        f.free_buffer();
-        upper.free_buffer();
-        ext.free_buffer();
     }
 }

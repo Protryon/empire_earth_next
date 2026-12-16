@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
+use ee_base::util::system::register_shutdown;
 
 use super::P;
 
@@ -202,11 +203,6 @@ fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
     GeRectangle { bottom: end[1], left: origin[0], right: end[0], top: origin[1] }
 }
 
-/// `URegisterShutdown`: a routine run at the game's shutdown, last registered first.
-fn register_shutdown(routine: impl FnOnce(bool) + Send + 'static) -> i64 {
-    i64::from(ee_base::util::system::register_shutdown_fn(routine))
-}
-
 // the shutdown routines whose argument is not read (EEGraphicsShutdown)
 fn graphics_shutdown(_shutdown: bool) {
     ee_gamecpp_startup_graphics_shutdown();
@@ -370,8 +366,7 @@ pub fn ee_gamecpp_startup_part1(
     cell: &'static crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::GameSession,
 ) -> bool {
-    let r = register_shutdown(super::entry::release_instance_mutex);
-    verify(r == KESE_OK, 796);
+    register_shutdown(super::entry::release_instance_mutex);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
     verify(r == KESE_OK, 805);
     ee_gamecpp_startup_thread_fp();
@@ -430,8 +425,7 @@ pub fn ee_gamecpp_startup_graphics(camera: &ee_sim::world::camera_targets::Camer
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
     *HEIGHTS.lock().unwrap() = heights;
-    let r = register_shutdown(graphics_shutdown);
-    verify(r == KESE_OK, 1526);
+    register_shutdown(graphics_shutdown);
 }
 
 /// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
@@ -456,8 +450,7 @@ pub fn ee_gamecpp_startup_persistents() {
     ] {
         super::persistent::register_type(tag);
     }
-    let r = ee_base::util::system::register_shutdown_fn(shutdown_persistents) as i64;
-    verify(r == KESE_OK, 1863);
+    register_shutdown(shutdown_persistents);
 }
 
 fn shutdown_persistents(_: bool) {
@@ -627,8 +620,7 @@ pub fn ee_gamecpp_startup_threads(
     crate::gamecpp::globals::set!(gPhysics, physics.cast());
     shared.clock.publish();
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
-    let r = register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
-    verify(r == KESE_OK, 2030);
+    register_shutdown(move |_| ee_gamecpp_startup_shutdown_threads(&shared.preload));
     crate::sim_world::set_enforce_guard(true);
 }
 
@@ -1066,19 +1058,8 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     );
     ee_audio::sound::conductorobj::ee_sound_conductor_set_intensity(c, 0, false);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
-    let mut path = super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-        ee_base::ustring::ee_ustring_startup_path(false) as P,
-        0,
-    )
-    .bytes()
-    .to_vec();
-    path.extend_from_slice(
-        super::records::at_head_mut::<ee_base::fs::spec::EeFsString>(
-            ee_base::ustring::ee_ustring_startup_path(true) as P,
-            0,
-        )
-        .bytes(),
-    );
+    let mut path = ee_base::ustring::startup_path(false).bytes().to_vec();
+    path.extend_from_slice(ee_base::ustring::startup_path(true).bytes());
     path.extend_from_slice(b"Data\\Music\\");
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);
@@ -1102,8 +1083,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     ee_audio::sound::managerobj::ee_sound_manager_set_category_percentage(sm, 0x31, 1.0);
     ee_audio::sound::managerobj::ee_sound_manager_set_latency(sm, 200);
     let voices = cell.voices.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
-    verify(r == KESE_OK, 0x7c4);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_sound_manager(&voices));
     true
 }
 
@@ -1456,8 +1436,7 @@ fn ee_gamecpp_startup_database(
     ee_gamecpp_startup_game_pools();
     super::db_text::ee_gamecpp_db_dump_rules();
     let environment = shared.environment.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
-    verify(r == KESE_OK, 0x4cb);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_database(cell, &environment));
 }
 
 /// `IDS_CIVILIZATIONS`, `kSoundHotKeyAlarm` (Empire Earth.cpp static_asserts them).
@@ -1504,8 +1483,7 @@ pub fn ee_gamecpp_startup_game_objects(
     GAME_TIMER.store(timer, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let areas = session.shared.areas.clone();
-    let r = register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
-    verify(r == KESE_OK, 0x51f);
+    register_shutdown(move |_| ee_gamecpp_startup_delete_game_objects(cell, &areas));
     generators
 }
 

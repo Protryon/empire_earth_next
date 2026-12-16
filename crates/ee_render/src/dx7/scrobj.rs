@@ -419,34 +419,40 @@ mod ffi {
     pub type EeDx7WindowErrorFn = unsafe fn(error: *const core::ffi::c_char);
 
     use ee_base::plat_sys::thread::imp::PlatGetLastError;
-    use ee_base::plat_winit::exports as plat;
+    use ee_base::plat_winit::{self as plat, GameWindow, WindowOptions};
 
     struct PlatWindowCalls<'a> {
         title: &'a str,
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,
+        last_error: String,
     }
 
     impl WindowCalls for PlatWindowCalls<'_> {
         fn display_size(&mut self) -> (i32, i32) {
-            plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()).unwrap_or_default()
+            plat::primary_display_logical_size().unwrap_or_default()
         }
         fn create(&mut self, p: &WindowParams) -> H {
-            if p.create_at {
-                plat::PlatWindowCreateAt(self.title, p.x, p.y, p.width, p.height, p.flags).cast()
-            } else {
-                plat::PlatWindowCreate(self.title, p.width, p.height, p.flags).cast()
+            let position = p.create_at.then_some((p.x, p.y));
+            match GameWindow::create(self.title, position, (p.width, p.height), WindowOptions::from_flags(p.flags)) {
+                Ok(window) => core::ptr::without_provenance_mut(window.to_raw()),
+                Err(error) => {
+                    self.last_error = error.to_string();
+                    core::ptr::null_mut()
+                }
             }
         }
         fn failed(&mut self) {
+            let message =
+                std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
             unsafe {
-                (self.error)(plat::PlatWindowLastError().as_ptr());
+                (self.error)(message.as_ptr());
                 ee_base::error::record_native_error(PlatGetLastError() as u32);
             }
             ee_base::error::native_error();
         }
         fn shown(&mut self) {
-            plat::PlatCursorShow(0);
+            plat::show_cursor(false);
             ee_base::ts::ee_ts_dispatch_window_events();
         }
         fn new_window(&mut self, window: H, width: u32, height: u32, style: u32) -> H {
@@ -469,7 +475,7 @@ mod ffi {
         new_window: EeDx7NewWindowFn,
         error: EeDx7WindowErrorFn,
     ) -> i32 {
-        let mut calls = PlatWindowCalls { title, new_window, error };
+        let mut calls = PlatWindowCalls { title, new_window, error, last_error: String::new() };
         unsafe { create_window(&mut calls, sim, x, y, width, height, style, &mut *out_window) }
     }
 }

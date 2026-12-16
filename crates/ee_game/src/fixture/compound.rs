@@ -9,7 +9,7 @@ use ee_base::plat_core::sim::{SIM_PORT_OFFSET, SIM_SEED, SIM_SEED_SET};
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
-use ee_base::plat_core::time::{time_factor, milliseconds};
+use ee_base::plat_core::time::{milliseconds, time_factor};
 
 /// A fine operation on handle `h`.
 fn on(op: Op, h: u64) -> Call {

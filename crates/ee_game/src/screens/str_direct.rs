@@ -3,17 +3,17 @@
 //! shim of `UI Events/EEScreens.cpp`, `User Interface Thread/EEUserInterface.cpp` or
 //! `Civilization Builder/EECivilizationBuilder.cpp` whose statement only made, read, assigned, appended or freed a
 //! `UString` / `UWideString` (a scratch slot's, a global's, a call record's), read a language string into one
-//! (`gResource->GetString`) or handed one's text out (`EEShimOut`). Since the strings are handles to Rust-owned
-//! records (ee_base ustring handle.rs), the Rust makes the same record calls the C++ members made, in place.
+//! (`gResource->GetString`) or handed one's text out (`EEShimOut`). The strings are ee_base's owned `UString` /
+//! `UWideString`, and the Rust makes the same calls the C++ members made, in place.
 //!
 //! - `EEShimOut(out, wide)` hands out the string's first `GetTCHARLength()` bytes; `EEShimOut(out, ustring)` its
 //!   text up to the terminator. A wide copy of a narrow string preserves those same UTF-8 bytes.
-//! - `x = UWideString()` is `operator=` from an empty string, which only empties `x` (`ee_uwstring_assign` of a
+//! - `x = UWideString()` is `operator=` from an empty string, which only empties `x` (an assignment of a
 //!   length-0 source: the buffer and capacity kept); the temporary itself is not made.
 //! - `gResource->GetString(id, x)` assigns the resource bytes and returns kErrorOK. A missing id records
 //!   native error 1814 and leaves the destination untouched.
-//! - An `EEScratch<UWideString>` slot Rust reaches first is made as `EEScratchMake<UWideString>` makes it: the
-//!   handle holding `ee_uwstring_new()`.
+//! - An `EEScratch<UWideString>` slot Rust reaches first is made as `EEScratchMake<UWideString>` makes it:
+//!   `UWideString::new()`, kept for the process.
 //!
 //! The logic over `Cpp` and its tests on the recording fake are unchanged.
 
@@ -34,43 +34,35 @@ use ee_base::string_ids::{
     IDS_LEFT_RIGHT_CLICK_TO_CANCEL_RESEARCH, IDS_MSG_LOCKED, IDS_MSG_UNLOCKED, IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH,
     IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY,
 };
-use ee_base::ustring::EeUWideString;
+use ee_base::ustring::UWideString;
 use ee_base::util::strings::resource_string_for_get;
 
 use crate::gamecpp::global_objects as gobj;
+use crate::gamecpp::records::{ref_mut, ref_of};
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::CppWide;
 use crate::screens::scratch::{values, WideSlot as S};
 
 // ---- the helpers
 
-/// Native UI calls take either the handle or its record. Publish both together
-/// once. Assignments replace the character buffer, never the record itself.
-struct ScratchString {
-    handle: AtomicPtr<CppWide>,
-    record: AtomicPtr<EeUWideString>,
+/// A scratch string, made on its first use and kept for the process (its address is handed out).
+fn scratch_string(slot: S) -> &'static AtomicPtr<CppWide> {
+    static STRINGS: [OnceLock<AtomicPtr<CppWide>>; S::COUNT] = [const { OnceLock::new() }; S::COUNT];
+    STRINGS[slot as usize].get_or_init(|| AtomicPtr::new(Box::into_raw(Box::new(CppWide::new()))))
 }
 
-fn scratch_string(slot: S) -> &'static ScratchString {
-    static STRINGS: [OnceLock<ScratchString>; S::COUNT] = [const { OnceLock::new() }; S::COUNT];
-    STRINGS[slot as usize].get_or_init(|| {
-        let value = Box::new(CppWide::new());
-        ScratchString { record: AtomicPtr::new(value.rec), handle: AtomicPtr::new(Box::into_raw(value)) }
-    })
-}
-
-pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
-    scratch_string(slot).record.load(Ordering::Relaxed)
+/// The scratch string of `slot` (a process-lifetime `UWideString`).
+pub(crate) fn scratch(slot: S) -> *mut CppWide {
+    scratch_string(slot).load(Ordering::Relaxed)
 }
 
 pub(crate) fn scratch_handle(slot: S) -> *mut CppWide {
-    scratch_string(slot).handle.load(Ordering::Relaxed)
+    scratch(slot)
 }
 
 /// `EEShimOut(out, wide)`: its first `GetTCHARLength()` bytes.
-pub(crate) fn out_wide(o: EeScreensShimOut, w: *const EeUWideString) {
-    let value = CppWide { rec: w.cast_mut() };
-    o.0.extend_from_slice(value.bytes());
+pub(crate) fn out_wide(o: EeScreensShimOut, w: *const CppWide) {
+    o.0.extend_from_slice(ref_of(w).bytes());
 }
 
 /// Device names are fixed-size settings fields. Never scan beyond the record, even without a terminator.
@@ -91,12 +83,12 @@ fn audio_device_output_stops_at_nul_or_the_end_of_the_field() {
 }
 
 /// `x = UWideString()` empties the string while keeping its buffer.
-pub(crate) fn clear(w: *mut EeUWideString) {
-    CppWide { rec: w }.clear();
+pub(crate) fn clear(w: *mut CppWide) {
+    ref_mut(w).clear();
 }
 
 /// A missing resource leaves the destination unchanged and sets ERROR_RESOURCE_NAME_NOT_FOUND.
-fn get_string(id: i32, w: *mut EeUWideString) -> i32 {
+fn get_string(id: i32, w: *mut CppWide) -> i32 {
     use ee_base::lle_enums::ESError;
     if w.is_null() {
         return ESError::kErrorNativeError as i32;
@@ -105,7 +97,7 @@ fn get_string(id: i32, w: *mut EeUWideString) -> i32 {
         ee_base::error::record_native_error(1814);
         return ESError::kErrorNativeError as i32;
     };
-    CppWide { rec: w }.assign_bytes(&text);
+    ref_mut(w).assign_bytes(&text);
     ESError::kErrorOK as i32
 }
 
@@ -117,12 +109,8 @@ pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
 
 /// `x = EEShimText(text)`: the temporary `UWideString` made from the text, assigned (`operator=(const
 /// UWideString&)`), freed.
-pub(crate) fn assign_shim_text(w: *mut EeUWideString, t: EeScreensShimText) {
-    let mut temp = EeUWideString::from_bytes(&shim_c_text(t));
-    if let Some(dst) = (CppWide { rec: w }).as_record_mut() {
-        dst.assign_from(&temp);
-    }
-    temp.free_buffer();
+pub(crate) fn assign_shim_text(w: *mut CppWide, t: EeScreensShimText) {
+    ref_mut(w).assign(&UWideString::from_bytes(&shim_c_text(t)));
 }
 
 /// Match the temporary's assignment semantics (including its capacity).
@@ -193,7 +181,7 @@ pub(crate) fn pdcs_name_reset() {
 }
 /// `EEScratch<UWideString>(kScratchLobbyMissing) = ""`.
 pub(crate) fn lobby_missing_clear() {
-    CppWide { rec: scratch(S::kScratchLobbyMissing) }.assign_str("");
+    ref_mut(scratch(S::kScratchLobbyMissing)).assign_str("");
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
@@ -256,21 +244,15 @@ pub(crate) fn gt_campaign_editor_translated(o: EeScreensShimOut) {
 pub(crate) fn tp_pgs_file_name(t: EeScreensShimText) {
     let text = shim_c_text(t);
     let ext = wstr::narrow::bytes(gobj::gCampaignExtension.as_mut_ptr() as usize);
-    let mut prefix = EeUWideString::from_str_bytes("Campaigns\\");
-    let mut name = EeUWideString::from_bytes(&text);
-    let mut first = EeUWideString::with_characters(prefix.length + name.length + 1);
-    first.assign_from(&prefix);
-    first.append_bytes(name.as_bytes());
-    let mut whole = EeUWideString::with_characters(first.length + ext.len() as u32 + 1);
-    whole.assign_from(&first);
+    let prefix = UWideString::from_str_bytes("Campaigns\\");
+    let name = UWideString::from_bytes(&text);
+    let mut first = UWideString::with_characters(prefix.length() + name.length() + 1);
+    first.assign(&prefix);
+    first.append_bytes(name.bytes());
+    let mut whole = UWideString::with_characters(first.length() + ext.len() as u32 + 1);
+    whole.assign(&first);
     whole.append_bytes(&ext);
-    if let Some(dst) = (CppWide { rec: scratch(S::kScratchPgsFileName) }).as_record_mut() {
-        dst.assign_from(&whole);
-    }
-    whole.free_buffer();
-    first.free_buffer();
-    name.free_buffer();
-    prefix.free_buffer();
+    ref_mut(scratch(S::kScratchPgsFileName)).assign(&whole);
 }
 /// `EEScratch<UWideString>(kScratchPgsError) = UWideString()`.
 pub(crate) fn tp_pgs_error_clear() {
@@ -367,7 +349,7 @@ pub(crate) fn civc_name(o: EeScreensShimOut) {
 }
 /// `EEScratch<UWideString>(kScratchCivcName).GetLength()`.
 pub(crate) fn civc_name_length() -> u32 {
-    CppWide { rec: scratch(S::kScratchCivcName) }.length()
+    ref_of(scratch(S::kScratchCivcName)).length()
 }
 /// `gResource->GetString(IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH, EEScratch<UWideString>(kScratchCFFormat))`.
 pub(crate) fn civf_refuse_format() {
@@ -668,16 +650,15 @@ pub(crate) fn uim_motd(_ui: usize, game: usize, system: usize) {
 }
 
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
-fn print_into(out: *mut EeUWideString, format: *const EeUWideString, args: &[PrintArg]) {
-    let format = CppWide { rec: format.cast_mut() };
-    let text = c_print(format.bytes(), args);
-    CppWide { rec: out }.assign_bytes(&text);
+fn print_into(out: *mut CppWide, format: *const CppWide, args: &[PrintArg]) {
+    let text = c_print(ref_of(format).bytes(), args);
+    ref_mut(out).assign_bytes(&text);
 }
 
 /// The HUD owns its help text, so formatting does not need a toolkit output string.
 pub(crate) fn portrait_help() -> String {
-    let name = CppWide { rec: scratch(S::kScratchPTName) };
-    let format = CppWide { rec: scratch(S::kScratchPTFormat) };
+    let name = ref_of(scratch(S::kScratchPTName));
+    let format = ref_of(scratch(S::kScratchPTFormat));
     let text = c_print(format.bytes(), &[PrintArg::Text(name.bytes())]);
     String::from_utf8_lossy(&text).into_owned()
 }
@@ -731,28 +712,26 @@ mod print_tests {
 
     #[test]
     fn shim_assignment_and_output_keep_whole_utf8_text_before_nul() {
-        use super::{assign_shim_text, out_wide, EeScreensShimOut, EeScreensShimText, EeUWideString};
-        let mut string = EeUWideString::new();
+        use super::{assign_shim_text, out_wide, EeScreensShimOut, EeScreensShimText, UWideString};
+        let mut string = UWideString::new();
         let mut bytes = b"prefix ".to_vec();
         assign_shim_text(&mut string, EeScreensShimText::of("é가\0ignored".as_bytes()));
-        assert_eq!(string.length, 2);
+        assert_eq!(string.length(), 2);
         out_wide(EeScreensShimOut::of(&mut bytes), &string);
         assert_eq!(bytes, "prefix é가".as_bytes());
-        let capacity = string.capacity;
+        let capacity = string.capacity();
         assign_shim_text(&mut string, EeScreensShimText::of(&[]));
-        assert!(string.as_bytes().is_empty());
-        assert_eq!(string.capacity, capacity);
-        string.free_buffer();
+        assert!(string.bytes().is_empty());
+        assert_eq!(string.capacity(), capacity);
     }
 
     #[test]
     fn a_missing_resource_keeps_the_existing_text() {
-        use super::{get_string, EeUWideString};
+        use super::{get_string, UWideString};
         use ee_base::lle_enums::ESError;
-        let mut string = EeUWideString::from_str_bytes("existing");
+        let mut string = UWideString::from_str_bytes("existing");
         assert_eq!(get_string(-1, &mut string), ESError::kErrorNativeError as i32);
-        assert_eq!(string.as_bytes(), b"existing");
-        string.free_buffer();
+        assert_eq!(string.bytes(), b"existing");
     }
 
     #[test]

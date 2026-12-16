@@ -464,7 +464,8 @@ pub fn initialize() {
 /// (ee_util; always 0, `kErrorOK`).
 pub fn system_initialize() -> i32 {
     initialize();
-    crate::util::system::register_shutdown_fn(shutdown)
+    crate::util::system::register_shutdown(shutdown);
+    0
 }
 
 /// The Time Manager's shutdown (`URegisterShutdown`): the timer resolution restored.

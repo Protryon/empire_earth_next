@@ -96,8 +96,8 @@ pub(crate) fn ee_ts_thread_set_name(thread: usize, name: &str) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn ee_util_register_shutdown(function: fn(bool)) -> i32 {
-    ee_base::util::register_shutdown_fn(function)
+pub(crate) fn ee_util_register_shutdown(function: fn(bool)) {
+    ee_base::util::system::register_shutdown(function);
 }
 
 #[cfg(not(test))]
@@ -161,8 +161,7 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     ee_soundcpp_verify, ee_ts_event_clear, ee_ts_event_free, ee_ts_event_new, ee_ts_event_set, ee_ts_event_wait,
     ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new,
     ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn, ee_util_register_shutdown, first_module,
-    general_midi_set, load_spim, module_is_valid, module_unload, next_module, read_plat_file, PlatGetLastError,
-    sleep,
+    general_midi_set, load_spim, module_is_valid, module_unload, next_module, read_plat_file, sleep, PlatGetLastError,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).

@@ -7,9 +7,7 @@ use crate::gx::abi::NativeWindow;
 use crate::gx::gx::Platform;
 use crate::gx::modes::DisplayInfo;
 
-use ee_base::plat_winit::exports::{
-    PlatWindowGetClientSize, PlatWindowGetDisplayLogicalSize, PlatWindowGetDisplaySize, PlatWindowGetNative,
-};
+use ee_base::plat_winit::{primary_display_logical_size, primary_display_size, GameWindow};
 
 /// `GXLog`: the game's debug output (the harness and the debugger read it) and, with `EE_GX_LOG`, stderr.
 pub fn gx_log(line: &str) {
@@ -36,19 +34,16 @@ impl Platform for RealPlatform {
         gx_log(line);
     }
 
-    fn client_size(&self, window: *mut c_void) -> (i32, i32) {
-        PlatWindowGetClientSize(window.cast())
+    fn client_size(&self, _window: *mut c_void) -> (i32, i32) {
+        GameWindow::current().map_or((0, 0), GameWindow::client_size)
     }
 
     fn display_info(&self) -> DisplayInfo {
-        DisplayInfo {
-            logical: PlatWindowGetDisplayLogicalSize(std::ptr::null_mut()),
-            pixels: PlatWindowGetDisplaySize(std::ptr::null_mut()),
-        }
+        DisplayInfo { logical: primary_display_logical_size(), pixels: primary_display_size() }
     }
 
     fn native_window(&self, window: *mut c_void) -> NativeWindow {
-        PlatWindowGetNative(window.cast()).unwrap_or_default()
+        GameWindow::from_raw(window.addr()).and_then(GameWindow::native).unwrap_or_default()
     }
 
     fn now_ms(&self) -> u64 {

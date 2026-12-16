@@ -119,14 +119,12 @@ pub(crate) mod fakes {
         ee_ts_event_set, ee_ts_event_wait, ee_ts_event_wait_any, ee_ts_section_enter, ee_ts_section_free,
         ee_ts_section_leave, ee_ts_section_new, ee_ts_thread_free, ee_ts_thread_set_name, ee_ts_thread_spawn,
         ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid, module_unload,
-        next_module, read_plat_file, PlatGetLastError, sleep,
+        next_module, read_plat_file, sleep, PlatGetLastError,
     };
 }
 
 /// ee_util's shutdown list: `ee_sound_initialize` is not part of the golden.
-pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) -> i32 {
-    0
-}
+pub(crate) fn ee_util_register_shutdown(_function: fn(bool)) {}
 pub(crate) fn ee_ts_section_new() -> usize {
     let id = next_ts();
     t(format!("cs+{id}"));

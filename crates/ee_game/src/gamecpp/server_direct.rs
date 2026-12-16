@@ -324,7 +324,7 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: P) {
-    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().volume.assign(startup_path(false));
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().volume.assign(&startup_path(false));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
@@ -334,7 +334,7 @@ pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     let mut handle = CppFile(file as *mut c_void);
     let mut view = handle.as_file_mut();
     let dir = &mut view.as_spec_mut().directory;
-    dir.assign(startup_path(true));
+    dir.assign(&startup_path(true));
     dir.append_bytes(&d);
 }
 

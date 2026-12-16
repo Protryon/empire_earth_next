@@ -5,8 +5,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
 use crate::plat_ui::event::{
-    InputEvent, KeyData, TextData, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_TEXT,
-    PLAT_EVENT_TEXT_EDITING,
+    InputEvent, KeyData, TextData, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_TEXT, PLAT_EVENT_TEXT_EDITING,
 };
 use crate::plat_ui::keys::{
     find_scan_code, virtual_key_of, PLAT_MOD_ALT, PLAT_MOD_CAPS, PLAT_MOD_CONTROL, PLAT_MOD_GUI, PLAT_MOD_NUM,

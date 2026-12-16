@@ -643,7 +643,7 @@ pub fn sleep(milliseconds: u32) {
     }
 }
 
-/// The harness clock (platform/PlatSim.h `PlatSimSetTimeFactor`, TEST ONLY) runs `num`/`den` times real time from
+/// The harness clock (platform/PlatSim.h `set_time_factor`, TEST ONLY) runs `num`/`den` times real time from
 /// now on -> false for a factor outside 1/1000..4096, and nothing changes.
 pub fn set_time_factor(num: u32, den: u32) -> bool {
     let real = (imp::counter_ticks(), imp::counter_frequency());

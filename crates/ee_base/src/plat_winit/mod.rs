@@ -1,9 +1,7 @@
 //! Winit owns the process main thread. The engine coordinator retains its thread-local
 //! runtime and drains ordered input while physics and presentation run independently.
-#![allow(non_snake_case)]
 use crate::plat_ui::event::*;
 use std::collections::VecDeque;
-use std::ffi::CString;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -17,6 +15,10 @@ mod mouse;
 mod native;
 mod services;
 mod window;
+
+pub use mouse::{mouse_desktop_state, mouse_state, reset_cursor, set_mouse_relative, show_cursor};
+pub use services::{clipboard_text, open_url, set_app_name, set_clipboard_text};
+pub use window::{primary_display_logical_size, primary_display_size, GameWindow, WindowError, WindowOptions};
 
 #[derive(Default)]
 struct State {
@@ -35,12 +37,6 @@ enum UserEvent {
 }
 
 static OWNER: Mutex<Option<(std::thread::ThreadId, EventLoopProxy<UserEvent>)>> = Mutex::new(None);
-static LAST_ERROR: std::sync::LazyLock<Mutex<CString>> = std::sync::LazyLock::new(Default::default);
-
-fn set_last_error(bytes: &[u8]) {
-    let text = bytes.split(|&b| b == 0).next().unwrap_or_default();
-    *LAST_ERROR.lock().unwrap() = CString::new(text).unwrap();
-}
 
 fn on_main<R: Send + 'static>(f: impl FnOnce(&ActiveEventLoop, &mut State) -> R + Send + 'static) -> Option<R> {
     let (owner, proxy) = OWNER.lock().unwrap().as_ref()?.clone();
@@ -62,7 +58,7 @@ pub fn dispatch_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) 
     on_main(move |_, _| f())
 }
 
-// Only copy the value payload across threads. Resolve the opaque window token and
+// Only copy the value payload across threads. Resolve the window identity and
 // sample the game clock on the consuming thread, as with injected fixture input.
 #[derive(Default)]
 struct InputQueue(VecDeque<(u32, EventData)>);
@@ -87,7 +83,8 @@ impl InputQueue {
             event_type,
             data,
             time: crate::plat_core::time::milliseconds(),
-            window: window::token().cast(),
+            window: GameWindow::current()
+                .map_or(std::ptr::null_mut(), |w| std::ptr::without_provenance_mut(w.to_raw())),
         })
     }
 }
@@ -227,48 +224,34 @@ pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
     app.code
 }
 
-/// Entry points used by the engine and renderer.
-pub mod exports {
-    pub use super::mouse::*;
-    pub use super::services::{clipboard_text, open_url, set_clipboard_text, PlatWindowSetAppName};
-    pub use super::window::*;
-    use super::*;
-    use crate::plat_core::message::set_message_handler;
-    pub fn PlatWindowSystemStart() -> i32 {
-        set_message_handler(Some(services::show_message));
-        1
-    }
-    pub fn PlatWindowSystemStop() {
-        set_message_handler(None);
-        INPUT.lock().unwrap().0.clear();
-    }
-    pub fn PlatWindowLastError() -> CString {
-        LAST_ERROR.lock().unwrap().clone()
-    }
-    pub fn PlatWindowPollEvent(out: &mut InputEvent) -> i32 {
-        if let Some(e) = INPUT.lock().unwrap().poll() {
-            *out = e;
-            1
-        } else {
-            0
+/// Installs the desktop message box. Call once before creating the window.
+pub fn start_window_system() {
+    crate::plat_core::message::set_message_handler(Some(services::show_message));
+}
+
+/// Removes the message box and drops pending input.
+pub fn stop_window_system() {
+    crate::plat_core::message::set_message_handler(None);
+    INPUT.lock().unwrap().0.clear();
+}
+
+/// The next queued input event, if any.
+pub fn poll_event() -> Option<InputEvent> {
+    INPUT.lock().unwrap().poll()
+}
+
+/// Whether a lock key (a Win32 virtual key) is toggled on. False without a window loop.
+pub fn key_toggled(key: u32) -> bool {
+    on_main(move |_, s| s.keyboard.toggled(key)).unwrap_or_default()
+}
+
+/// Allows IME composition in the game window.
+pub fn start_text_input() {
+    on_main(|_, s| {
+        if let Some(w) = &s.window {
+            w.set_ime_allowed(true);
         }
-    }
-    pub fn PlatKeyIsToggled(key: u32) -> i32 {
-        on_main(move |_, s| i32::from(s.keyboard.toggled(key))).unwrap_or_default()
-    }
-    pub fn PlatTextInputStart(_: *mut PlatWindow, x: i32, y: i32, width: i32, height: i32) {
-        on_main(move |_, s| {
-            if let Some(w) = &s.window {
-                w.set_ime_allowed(true);
-                if width > 0 && height > 0 {
-                    w.set_ime_cursor_area(
-                        winit::dpi::PhysicalPosition::new(x, y),
-                        winit::dpi::PhysicalSize::new(width as u32, height as u32),
-                    );
-                }
-            }
-        });
-    }
+    });
 }
 
 #[cfg(test)]
@@ -323,6 +306,6 @@ mod tests {
     #[test]
     fn headless_dispatch_has_no_window_owner() {
         assert_eq!(dispatch_main(|| 42), None);
-        assert_eq!(exports::PlatKeyIsToggled(0), 0);
+        assert!(!key_toggled(0));
     }
 }

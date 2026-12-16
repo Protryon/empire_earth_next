@@ -259,7 +259,8 @@ mod imp {
         let uid = unsafe { libc::getuid() };
         let path = single_instance_path(getenv("TMPDIR").as_deref(), name.to_bytes(), uid);
         let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(path));
-        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)
+        let Ok(file) =
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)
         else {
             return true; // no lock possible: let the game run
         };

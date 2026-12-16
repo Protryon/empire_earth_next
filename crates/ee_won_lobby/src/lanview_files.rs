@@ -28,8 +28,9 @@ fn list(dir: &[u8]) -> Vec<Arc<Save>> {
             && !bytes.iter().any(|b| matches!(b, b'/' | b'\\' | 0))
         {
             let stem = &bytes[..bytes.len() - 4];
-            let name =
-                std::str::from_utf8(stem).map(str::to_owned).unwrap_or_else(|_| ee_won_net::plaintext::from_cp1252(stem));
+            let name = std::str::from_utf8(stem)
+                .map(str::to_owned)
+                .unwrap_or_else(|_| ee_won_net::plaintext::from_cp1252(stem));
             if let Ok(path) = CString::new([dir, bytes].concat()) {
                 rows.push(Arc::new(Save { name, path }));
             }
