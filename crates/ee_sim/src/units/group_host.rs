@@ -33,7 +33,7 @@ mod live {
     use crate::astar::request;
     use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
     #[cfg(not(test))]
-    use crate::units::group_obj::{EeUnitsGroup, PathWaits, SavedPaths};
+    use crate::units::group_obj::{PathWaits, SavedPaths};
     #[cfg(not(test))]
     use crate::units::save_prim::{Primitive, SaveIo};
     use crate::world::{UnitView, WorldView};
@@ -568,21 +568,6 @@ mod live {
         }
 
         // ---- the entry points (the C++ names' members; `g` the group)
-
-        /// `GetFlags()`'s 17 flags.
-        pub fn ee_units_group_flags(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> [u8; 17] {
-            go::flags(&mut GameGroups::for_owner(owner), g)
-        }
-
-        /// `SetGoal(goal, queued)`.
-        pub fn ee_units_group_set_goal(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            goal: u64,
-            queued: bool,
-        ) {
-            go::set_goal(&mut GameGroups::for_owner(owner), g, goal, queued)
-        }
 
         /// Record a reserved destination only while the unit belongs to an active group.
         pub fn notify_group(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) {
