@@ -470,10 +470,15 @@ mod game {
     use crate::units::rec;
 
     /// Starting the action may change the unit's class. Resolve it afterwards.
-    pub(crate) fn prepare_to_move(unit: u64) {
-        crate::units::uai_fwd_view::start_action(unit, crate::units::location::ACTION_PREPARE_TO_MOVE);
-        let class = crate::units::rec::unit_class_handle(unit);
-        crate::units::uck_kinds::game::action_changed(class, unit);
+    pub(crate) fn prepare_to_move_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        use crate::units::cu_body;
+        cu_body::start_action(
+            &mut cu_body::game::Game::for_owner(owner),
+            unit,
+            crate::units::location::ACTION_PREPARE_TO_MOVE,
+        );
+        let class = owner.inspect(|w| rec::unit_class_handle_in(w, unit));
+        crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
     }
 
     #[derive(Clone, Copy)]
@@ -678,32 +683,39 @@ mod game {
     }
 
     /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
-        AutoWaypoint { unit, source, at }.commit().1
-    }
-
-    fn finish(unit: u64) {
-        crate::units::goals::refresh_both(unit);
+    pub(crate) fn new_auto_waypoint(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        source: WaypointSource,
+        at: [f32; 3],
+    ) -> u64 {
+        owner.update(|world| AutoWaypoint { unit, source, at }.bind_in(world).1)
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
-    pub fn group_path_goals(unit: u64, path: &[[f32; 3]]) {
-        let request = GroupPath { map: crate::astar::world_view::cm(), path };
-        let Some(route) = request.commit(unit) else { return finish(unit) };
+    pub fn group_path_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, path: &[[f32; 3]]) {
+        use crate::units::goals::{self, QueueEntry};
+        let finish = || goals::refresh_both_for(Some(owner), unit);
+        let route = owner.update(|world| {
+            let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
+            GroupPath { map, path }.apply(world, unit)
+        });
+        let Some(route) = route else { return finish() };
         let replaced = !route.keep_attack && !route.points.is_empty();
         for p in route.points.iter().rev() {
-            let g = new_auto_waypoint(unit, WaypointSource::Group(route.original), *p);
+            let goal = new_auto_waypoint(owner, unit, WaypointSource::Group(route.original), *p);
+            let entry = QueueEntry { index: 0, goal };
             if route.keep_attack {
-                crate::units::goals::add_goal(unit, 0, 1, g);
+                goals::add_goal_in(owner, unit, entry, 1);
             } else {
-                crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
+                goals::unit_set_goal_in(owner, unit, entry, true);
             }
         }
-        if (ResumeRoute { replaced }).commit(unit) {
-            prepare_to_move(unit);
-            finish(unit);
+        if owner.update(|w| ResumeRoute { replaced }.apply(w, unit)) {
+            prepare_to_move_in(owner, unit);
+            finish();
         }
     }
 
@@ -819,12 +831,6 @@ mod game {
 #[cfg(not(test))]
 pub fn ee_units_waypoints_drop(unit: u64) {
     drop_path_safe(unit)
-}
-
-/// `SetGroupPathGoals(path)` of complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
-    group_path_goals(unit, path);
 }
 
 /// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.

@@ -269,11 +269,7 @@ fn storm_is_over(s: P) -> bool {
 fn cancel_request(s: P) {
     let r = *request(s);
     if r != 0 {
-        ee_sim::astar::pm::call(
-            crate::sim_world::cell(),
-            ee_sim::astar::pm::PathCall::CancelAutoPathRequest { request: r as u64 },
-        );
-        dereference(r as u64);
+        ee_sim::astar::request::cancel_and_release(crate::sim_world::cell(), r as u64);
         *request(s) = 0;
     }
 }
@@ -305,13 +301,13 @@ fn storm_request_route(s: P) {
 /// `TakePath`: the finished route reversed (to pop from the back); the request released.
 fn take_path(s: P) {
     let r = *request(s);
-    let tiles = path_tiles(r as u64);
+    let tiles = path_tiles(crate::sim_world::cell(), r as u64);
     let path = &mut sm(s).path;
     path.clear();
     for &t in tiles.iter().rev() {
         path.push(t);
     }
-    dereference(r as u64);
+    dereference(crate::sim_world::cell(), r as u64);
     *request(s) = 0;
 }
 
@@ -432,7 +428,7 @@ impl StormHost for Host<'_> {
         if r == 0 {
             None
         } else {
-            Some(is_done(r as u64))
+            Some(is_done(crate::sim_world::cell(), r as u64))
         }
     }
     fn take_path(&mut self) {

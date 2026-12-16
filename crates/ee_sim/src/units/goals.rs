@@ -386,11 +386,6 @@ pub(super) fn append_copy(unit: u64, QueueEntry { index, goal }: QueueEntry) {
 }
 
 /// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
-#[cfg(not(test))]
-pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
-    InsertGoal { index, insertion: Insertion::At(at), goal }.run_for_owner(None, unit);
-}
-
 pub fn add_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,

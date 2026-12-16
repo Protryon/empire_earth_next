@@ -11,7 +11,7 @@
 //! searches open theirs through `bounded`. Only the outermost records.
 
 use crate::app::capture::Recording;
-use crate::astar::world_view::read_world;
+use crate::world::game_hooks::GameWorld;
 use std::sync::{atomic::Ordering, Arc};
 
 use crate::app::capture_record::Record;
@@ -58,25 +58,26 @@ impl Drop for ActivePath {
     }
 }
 
-pub(crate) struct Scope {
+pub(crate) struct Scope<'a> {
+    owner: &'a dyn GameWorld,
     active: Option<ActivePath>,
     kind: u32,
     rec: Record,
     before: Vec<Entry>,
 }
 
-impl Drop for Scope {
+impl Drop for Scope<'_> {
     fn drop(&mut self) {
         for e in &self.before {
             if e.request != 0 {
-                request::dereference(e.request);
+                request::dereference(self.owner, e.request);
             }
         }
     }
 }
 
 use crate::astar::request;
-fn entries(m: &PathManager) -> Vec<Entry> {
+fn entries(owner: &dyn GameWorld, m: &PathManager) -> Vec<Entry> {
     let mut out = Vec::new();
     for q in m.queued() {
         let mut w = [0i32; 12];
@@ -85,12 +86,12 @@ fn entries(m: &PathManager) -> Vec<Entry> {
         w[2] = q.x;
         w[3] = q.y;
         w[4] = q.passes;
-        w[5] = if q.request != 0 { request::record(q.request).r.id } else { -1 };
+        w[5] = if q.request != 0 { request::record(owner, q.request).r.id } else { -1 };
         if q.queue == 0 && q.machine != 0 {
-            let i = crate::astar::path_search::path_search_info(q.machine, false);
+            let i = crate::astar::path_search::path_search_info(owner, q.machine, false);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         } else if q.queue == 1 && q.machine != 0 {
-            let i = crate::astar::graph_search::graph_search_info(q.machine);
+            let i = crate::astar::graph_search::graph_search_info(owner, q.machine);
             w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
         }
         out.push(Entry { words: w, request: q.request });
@@ -117,7 +118,7 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
         rec.f32(p.y);
         rec.f32(p.z);
     }
-    let Some(facts) = read_world(|w| super::pm_apply::capture_facts_in(w, unit)) else {
+    let Some(facts) = host.session().inspect(|w| super::pm_apply::capture_facts_in(w, unit)) else {
         return;
     };
     rec.u32(u32::from(facts.done));
@@ -131,12 +132,12 @@ fn write_unit(rec: &mut Record, host: &mut dyn PathHost, id: u32) {
 }
 
 /// `Request(request)`: its id, path, length and done flag (-1 alone for none).
-fn write_request(rec: &mut Record, request: u64) {
+fn write_request(owner: &dyn GameWorld, rec: &mut Record, request: u64) {
     if request == 0 {
         rec.i32(-1);
         return;
     }
-    let r = request::record(request);
+    let r = request::record(owner, request);
     rec.i32(r.r.id);
     rec.u32(r.path.len() as u32);
     for t in &r.path {
@@ -147,32 +148,32 @@ fn write_request(rec: &mut Record, request: u64) {
     rec.u32(u32::from(r.r.done));
 }
 
-fn open(m: &PathManager, recording: &Arc<Recording>, kind: u32) -> Option<Scope> {
+fn open<'a>(owner: &'a dyn GameWorld, m: &PathManager, recording: &Arc<Recording>, kind: u32) -> Option<Scope<'a>> {
     if !recording.active() || recording.path_query.swap(true, Ordering::AcqRel) {
         return None;
     }
     let active = ActivePath(recording.clone());
     let mut rec = Record::for_recording(TAG, recording.clone());
     rec.u32(kind);
-    let before = entries(m);
+    let before = entries(owner, m);
     for e in &before {
         if e.request != 0 {
             // Read after the call, whoever else let go of it.
-            request::reference(e.request);
+            request::reference(owner, e.request);
         }
     }
-    Some(Scope { active: Some(active), kind, rec, before })
+    Some(Scope { owner, active: Some(active), kind, rec, before })
 }
 
-pub(super) fn open_update(m: &PathManager, host: &PathServices) -> Option<Scope> {
-    open(m, &host.recording, KIND_UPDATE)
+pub(super) fn open_update<'a>(m: &PathManager, host: &PathServices<'a>) -> Option<Scope<'a>> {
+    open(host.owner, m, &host.recording, KIND_UPDATE)
 }
 
-pub(super) fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
+pub(super) fn close(mut s: Scope<'_>, m: &PathManager, host: &mut dyn PathHost) {
     // As with the old stack pop, callbacks resolving the results can
     // initiate a new outer operation.
     drop(s.active.take());
-    let after = entries(m);
+    let after = entries(s.owner, m);
     let left: Vec<Entry> = s.before.iter().filter(|b| !after.iter().any(|a| a.same(b))).copied().collect();
     if s.kind != KIND_UPDATE || !s.before.is_empty() || !after.is_empty() {
         s.rec.u32(0x2d2d_2d2d);
@@ -189,7 +190,7 @@ pub(super) fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
             }
             write_unit(&mut s.rec, host, e.words[1] as u32);
             if e.request != 0 {
-                write_request(&mut s.rec, e.request);
+                write_request(s.owner, &mut s.rec, e.request);
             }
         }
         s.rec.commit();
@@ -197,7 +198,7 @@ pub(super) fn close(mut s: Scope, m: &PathManager, host: &mut dyn PathHost) {
 }
 
 /// Begin the outer call's record before yielding to its implementation.
-pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) -> Option<Scope> {
+pub(crate) fn open_call<'a>(m: &PathManager, host: &mut PathServices<'a>, c: &PathCall) -> Option<Scope<'a>> {
     use PathCall as C;
     let kind = match c {
         C::Reset => KIND_RESET,
@@ -214,7 +215,7 @@ pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) 
         C::RequestUnitPath { .. } => KIND_UNIT_PATH,
         _ => return None,
     };
-    let mut scope = open(m, &host.recording, kind)?;
+    let mut scope = open(host.owner, m, &host.recording, kind)?;
     let tile = |r: &mut Record, t: (i32, i32)| {
         r.i32(t.0);
         r.i32(t.1);
@@ -239,7 +240,9 @@ pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) 
             rec.u32(unit_id(host.owner, unit));
             rec.u32(u32::from(auto_paths));
         }
-        C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => write_request(rec, request),
+        C::CancelAutoPathRequest { request } | C::CompleteAutoPath { request } => {
+            write_request(host.owner, rec, request)
+        }
         C::CompletePath { unit } => {
             let id = unit_id(host.owner, unit);
             rec.u32(id);
@@ -276,7 +279,13 @@ pub(crate) fn open_call(m: &PathManager, host: &mut PathServices, c: &PathCall) 
     Some(scope)
 }
 
-pub(crate) fn close_call(mut scope: Scope, m: &PathManager, host: &mut dyn PathHost, c: &PathCall, reply: &PathReply) {
+pub(crate) fn close_call(
+    mut scope: Scope<'_>,
+    m: &PathManager,
+    host: &mut dyn PathHost,
+    c: &PathCall,
+    reply: &PathReply,
+) {
     let r = &mut scope.rec;
     match (c, *reply) {
         (PathCall::HasAutoPath { .. } | PathCall::IsPathDone { .. }, PathReply::Flag(f)) => r.u32(u32::from(f)),
@@ -286,7 +295,7 @@ pub(crate) fn close_call(mut scope: Scope, m: &PathManager, host: &mut dyn PathH
             r.i32(x);
             r.i32(y);
         }
-        (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(r, request),
+        (PathCall::RequestPath { .. }, PathReply::Request(request)) => write_request(scope.owner, r, request),
         _ => {}
     }
     close(scope, m, host);
@@ -302,7 +311,7 @@ pub(super) fn bounded<R>(
     if !host.recording.active() {
         return search(host, None);
     }
-    let Some(mut scope) = with_manager(host.owner, |m, _| open(m, &host.recording, kind)).flatten() else {
+    let Some(mut scope) = with_manager(host.owner, |m, _| open(host.owner, m, &host.recording, kind)).flatten() else {
         return search(host, None);
     };
     let result = search(host, Some(&mut scope.rec));
@@ -353,10 +362,10 @@ mod tests {
                 let own = open_call(&m, &mut nested, &PathCall::Reset).unwrap();
                 close_call(own, &m, &mut nested, &PathCall::Reset, &PathReply::Done);
             });
-            assert!(open(&m, owner, KIND_UPDATE).is_none());
+            assert!(open(services.owner, &m, owner, KIND_UPDATE).is_none());
             close_call(scope, &m, &mut services, &PathCall::Reset, &PathReply::Done);
-            drop(open(&m, owner, 3).unwrap());
-            assert!(open(&m, owner, 4).is_some());
+            drop(open(services.owner, &m, owner, 3).unwrap());
+            assert!(open(services.owner, &m, owner, 4).is_some());
         });
         let payload = [KIND_RESET, 0x2d2d_2d2d, 0, 0].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>();
         assert_eq!(bytes, record_bytes(TAG, &payload));

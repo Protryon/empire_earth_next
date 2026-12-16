@@ -88,7 +88,7 @@ pub(super) fn transfer(
                     pl.objects.mActiveGroup.cast()
                 }
             });
-            crate::units::group_host::ee_units_group_file(g, save, f)
+            crate::units::group_host::ee_units_group_file(owner, g, save, f)
         }
         _ => owner.update(|w| {
             let Some(pl) = w.player_by_handle_mut(p) else { return 0 };

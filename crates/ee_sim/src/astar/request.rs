@@ -11,8 +11,8 @@
 use std::collections::BTreeMap;
 
 use crate::astar::pm::{EePathRequestRecord, RequestRecord};
-use crate::astar::world_view::write_world;
 use crate::ids::PathRequestId;
+use crate::world::game_hooks::GameWorld;
 
 /// `EECPASGFlags`' layout (ee/EECPASGFlags.h): the player and the 17 walker flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,83 +40,62 @@ fn id_of(h: u64) -> Option<PathRequestId> {
     PathRequestId::from_raw(h)
 }
 
-pub(crate) fn with_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> R) -> Option<R> {
-    access_request(h, |q| (f(q), false))
+pub(crate) fn with_request<R>(owner: &dyn GameWorld, h: u64, f: impl FnOnce(&PathRequest) -> R) -> Option<R> {
+    owner.inspect(|w| w.path_requests.get(id_of(h)?).map(f))
 }
 
-fn access_request<R>(h: u64, f: impl FnOnce(&mut PathRequest) -> (R, bool)) -> Option<R> {
-    let id = id_of(h)?;
-    write_world(|w| access_in(w, id, f))
-}
-
-fn access_in<R>(
-    world: &mut crate::World,
-    id: PathRequestId,
-    f: impl FnOnce(&mut PathRequest) -> (R, bool),
-) -> Option<R> {
-    let (value, drop_it) = f(world.path_requests.get_mut(id)?);
-    if drop_it {
-        world.path_requests.remove(id);
+fn update_request(owner: &dyn GameWorld, h: u64, edit: impl FnOnce(&mut PathRequest)) {
+    if let Some(id) = id_of(h) {
+        owner.update(|w| {
+            if let Some(q) = w.path_requests.get_mut(id) {
+                edit(q);
+            }
+        });
     }
-    Some(value)
-}
-
-pub(crate) fn add_ref(h: u64) {
-    with_request(h, |q| q.refs = q.refs.wrapping_add(1));
-}
-
-pub(crate) fn release(h: u64) {
-    access_request(h, drop_reference);
-}
-
-fn drop_reference(q: &mut PathRequest) -> ((), bool) {
-    q.refs = q.refs.wrapping_sub(1);
-    ((), q.refs == 0)
 }
 
 /// Release a request from the arena that owns the caller's route list.
 /// Removing a path only drops its record and tiles. It cannot invoke callbacks.
 pub(crate) fn release_in(world: &mut crate::World, h: u64) {
-    if let Some(id) = id_of(h) {
-        access_in(world, id, drop_reference);
+    let Some(id) = id_of(h) else { return };
+    let Some(q) = world.path_requests.get_mut(id) else { return };
+    q.refs = q.refs.wrapping_sub(1);
+    if q.refs == 0 {
+        world.path_requests.remove(id);
     }
-}
-
-pub(crate) fn record_of(h: u64) -> RequestRecord {
-    with_request(h, |q| RequestRecord { r: q.r, path: q.path.clone() }).expect("live path request handle")
 }
 
 /// `new EEAutoPathRequest(id, player, from, to, flags)`: not done, no path; the flags' player 0 (the copy
 /// constructor's) -> its handle (one reference, the caller's).
-pub fn new(id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
+pub fn new(owner: &dyn GameWorld, id: i32, player: i32, from: [i32; 2], to: [i32; 2], flags: &[bool; 17]) -> u64 {
     let r = EePathRequestRecord { from, to, player, id, length: 0, done: false, flags_player: 0, flags: *flags };
-    from_record(&RequestRecord { r, path: Vec::new() })
+    from_record(owner, &RequestRecord { r, path: Vec::new() })
 }
 
 /// A loaded request from its saved record (every field) -> its handle (one reference, the caller's).
-pub fn from_record(rr: &RequestRecord) -> u64 {
+pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
     let req = PathRequest { refs: 1, r: rr.r, path: rr.path.clone() };
-    handle_of(write_world(|w| w.path_requests.insert(req)))
+    handle_of(owner.update(|w| w.path_requests.insert(req)))
 }
 
 /// The request's saved record (`EERequestRecordOf`).
-pub fn record(h: u64) -> RequestRecord {
-    record_of(h)
+pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
+    with_request(owner, h, |q| RequestRecord { r: q.r, path: q.path.clone() }).expect("live path request handle")
 }
 
 /// `Reference()`.
-pub fn reference(h: u64) {
-    add_ref(h);
+pub fn reference(owner: &dyn GameWorld, h: u64) {
+    update_request(owner, h, |q| q.refs = q.refs.wrapping_add(1));
 }
 
 /// `Dereference()`: freed at the last reference.
-pub fn dereference(h: u64) {
-    release(h);
+pub fn dereference(owner: &dyn GameWorld, h: u64) {
+    owner.update(|w| release_in(w, h));
 }
 
 /// A found graph path's tiles, its summed length; done (`RequestUnitPaths`' request half).
-pub fn set_path(h: u64, tiles: &[(i32, i32)], length: i32) {
-    with_request(h, |q| {
+pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32) {
+    update_request(owner, h, |q| {
         q.path.clear();
         q.path.extend(tiles.iter().map(|t| [t.0, t.1]));
         q.r.length = length;
@@ -127,7 +106,7 @@ pub fn set_path(h: u64, tiles: &[(i32, i32)], length: i32) {
 // ---- the owners waiting for their loaded requests
 
 /// An owner's attach: the rebuilt request (one reference, the owner's) or 0 (it asks again).
-pub type Attach = Box<dyn FnOnce(&dyn crate::world::game_hooks::GameWorld, u64) + Send + Sync>;
+pub type Attach = Box<dyn FnOnce(&dyn GameWorld, u64) + Send + Sync>;
 
 #[derive(Default)]
 pub(crate) struct Waits {
@@ -148,7 +127,7 @@ impl std::fmt::Debug for Waits {
 
 /// `EEAwaitAutoPathRequest(id, attach)`: the owner of the running request `id` of a saved graph search waits for it
 /// until the loaded game's first tick (ids are unique: a second owner of one makes the first ask again).
-pub fn await_request(owner: &dyn crate::world::game_hooks::GameWorld, id: i64, attach: Attach) {
+pub fn await_request(owner: &dyn GameWorld, id: i64, attach: Attach) {
     // Detach callbacks before invoking them, so they can access the simulation again.
     let old = owner.update(|w| w.path_waits.awaited.remove(&id));
     if let Some(old) = old {
@@ -158,7 +137,7 @@ pub fn await_request(owner: &dyn crate::world::game_hooks::GameWorld, id: i64, a
 }
 
 /// The graph searches' resolve queued for the loaded game's first tick, after every owner's own fix-up (once).
-pub(super) fn queue_resolve(owner: &dyn crate::world::game_hooks::GameWorld, waiting: Option<(i64, Attach)>) {
+pub(super) fn queue_resolve(owner: &dyn GameWorld, waiting: Option<(i64, Attach)>) {
     // Publish the new owner and mark the queue in one write. A displaced owner's
     // callback can register another request, so drop any replacement outside the borrow.
     let (fixups, replaced) = owner.update(|world| {
@@ -185,25 +164,25 @@ pub(super) fn queue_resolve(owner: &dyn crate::world::game_hooks::GameWorld, wai
 
 /// Transfer this load's waiting owners before invoking any callbacks. Owners
 /// registered during resolution wait for a subsequent pass.
-pub(super) fn begin_resolve(owner: &dyn crate::world::game_hooks::GameWorld) {
+pub(super) fn begin_resolve(owner: &dyn GameWorld) {
     owner.update(|world| {
         let w = &mut world.path_waits;
         w.resolving = std::mem::take(&mut w.awaited);
     });
 }
 
-pub(super) fn is_awaited(owner: &dyn crate::world::game_hooks::GameWorld, id: i32) -> bool {
+pub(super) fn is_awaited(owner: &dyn GameWorld, id: i32) -> bool {
     owner.inspect(|w| w.path_waits.resolving.contains_key(&i64::from(id)))
 }
 
 /// Transfer the loaded request's reference after releasing the world.
-pub(super) fn attach_request(owner: &dyn crate::world::game_hooks::GameWorld, id: i32, request: u64) {
+pub(super) fn attach_request(owner: &dyn GameWorld, id: i32, request: u64) {
     if let Some(attach) = owner.update(|w| w.path_waits.resolving.remove(&i64::from(id))) {
         attach(owner, request);
     }
 }
 
-pub(super) fn finish_resolve(owner: &dyn crate::world::game_hooks::GameWorld) {
+pub(super) fn finish_resolve(owner: &dyn GameWorld) {
     let rest = owner.update(|w| std::mem::take(&mut w.path_waits.resolving));
     for (_, attach) in rest {
         attach(owner, 0);
@@ -211,20 +190,20 @@ pub(super) fn finish_resolve(owner: &dyn crate::world::game_hooks::GameWorld) {
 }
 
 #[cfg(test)]
-pub(super) fn references(h: u64) -> Option<u32> {
-    with_request(h, |q| q.refs)
+pub(super) fn references(owner: &dyn GameWorld, h: u64) -> Option<u32> {
+    with_request(owner, h, |q| q.refs)
 }
 
 // ---- the request's readers
 
 /// `mIsDone` (false for a request that is gone).
-pub fn is_done(h: u64) -> bool {
-    with_request(h, |q| q.r.done).unwrap_or(false)
+pub fn is_done(owner: &dyn GameWorld, h: u64) -> bool {
+    with_request(owner, h, |q| q.r.done).unwrap_or(false)
 }
 
 /// The request's finished path tiles (`mPath`).
-pub fn path_tiles(h: u64) -> Vec<[i32; 2]> {
-    with_request(h, |q| q.path.clone()).unwrap_or_default()
+pub fn path_tiles(owner: &dyn GameWorld, h: u64) -> Vec<[i32; 2]> {
+    with_request(owner, h, |q| q.path.clone()).unwrap_or_default()
 }
 
 // ---- the game's manager's calls for a request (pm.rs `call`)
@@ -233,7 +212,7 @@ pub fn path_tiles(h: u64) -> Vec<[i32; 2]> {
 /// reference, the caller's).
 #[allow(clippy::too_many_arguments)]
 pub fn request_path(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    owner: &dyn GameWorld,
     player: i64,
     from: (i64, i64),
     to: (i64, i64),
@@ -260,12 +239,12 @@ pub fn request_path(
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)`.
-pub fn cancel(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
+pub fn cancel(owner: &dyn GameWorld, h: u64) {
     crate::astar::pm::call(owner, crate::astar::pm::PathCall::CancelAutoPathRequest { request: h });
 }
 
 /// `gPathManager.CancelAutoPathRequest(request)` then `request->Dereference()`.
-pub fn cancel_and_release(owner: &dyn crate::world::game_hooks::GameWorld, h: u64) {
+pub fn cancel_and_release(owner: &dyn GameWorld, h: u64) {
     cancel(owner, h);
     owner.update(|w| release_in(w, h));
 }
@@ -275,12 +254,7 @@ pub fn cancel_and_release(owner: &dyn crate::world::game_hooks::GameWorld, h: u6
 /// last tile is in `to`'s sub sector, or in a neighbour whose links to it are blocked for the flags. The request is
 /// released (not cancelled), as the C++ did.
 #[cfg(not(test))]
-pub fn path_reachable(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    from: (i32, i32),
-    to: (i32, i32),
-) -> bool {
+pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     use crate::astar::pm_host::sub_sector_at;
     let (class, player) = owner.inspect(|world| {
         let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
@@ -312,13 +286,14 @@ pub fn path_reachable(
 #[cfg(test)]
 mod tests {
     use super::*;
+    const SESSION: &dyn GameWorld = &crate::astar::cm_passes::Fixture;
 
     #[test]
     fn a_new_request_is_not_done_and_its_flags_player_is_zero() {
         let mut f = [false; 17];
         f[3] = true;
-        let h = new(7, 2, [1, 2], [3, 4], &f);
-        let rr = record_of(h);
+        let h = new(SESSION, 7, 2, [1, 2], [3, 4], &f);
+        let rr = record(SESSION, h);
         assert_eq!(rr.r.id, 7);
         assert_eq!(rr.r.player, 2);
         assert_eq!(rr.r.from, [1, 2]);
@@ -326,37 +301,37 @@ mod tests {
         assert_eq!(rr.r.flags_player, 0);
         assert!(rr.r.flags[3] && !rr.r.flags[2]);
         assert!(!rr.r.done && rr.path.is_empty() && rr.r.length == 0);
-        release(h);
+        dereference(SESSION, h);
     }
 
     #[test]
     fn releasing_player_routes_rejects_removed_requests_and_retains_shared_paths() {
-        let shared = new(1, 1, [0, 0], [1, 1], &[true; 17]);
-        let unique = new(2, 1, [0, 0], [1, 1], &[true; 17]);
-        add_ref(shared);
-        write_world(|world| {
+        let shared = new(SESSION, 1, 1, [0, 0], [1, 1], &[true; 17]);
+        let unique = new(SESSION, 2, 1, [0, 0], [1, 1], &[true; 17]);
+        reference(SESSION, shared);
+        SESSION.update(|world| {
             release_in(world, unique);
             release_in(world, unique);
             release_in(world, 0);
             release_in(world, shared);
         });
-        assert_eq!(references(shared), Some(1));
-        assert_eq!(references(unique), None);
-        release(shared);
+        assert_eq!(references(SESSION, shared), Some(1));
+        assert_eq!(references(SESSION, unique), None);
+        dereference(SESSION, shared);
     }
 
     #[test]
     fn the_path_set_marks_it_done_and_the_tiles_read_back() {
-        let h = new(1, 1, [0, 0], [9, 9], &[true; 17]);
-        add_ref(h);
-        set_path(h, &[(1, 1), (5, 6), (9, 9)], 42);
-        assert!(is_done(h));
-        assert_eq!(path_tiles(h), vec![[1, 1], [5, 6], [9, 9]]);
-        assert_eq!(record_of(h).r.length, 42);
-        release(h);
+        let h = new(SESSION, 1, 1, [0, 0], [9, 9], &[true; 17]);
+        reference(SESSION, h);
+        set_path(SESSION, h, &[(1, 1), (5, 6), (9, 9)], 42);
+        assert!(is_done(SESSION, h));
+        assert_eq!(path_tiles(SESSION, h), vec![[1, 1], [5, 6], [9, 9]]);
+        assert_eq!(record(SESSION, h).r.length, 42);
+        dereference(SESSION, h);
         // still one reference
-        assert_eq!(with_request(h, |q| q.refs), Some(1));
-        release(h);
+        assert_eq!(with_request(SESSION, h, |q| q.refs), Some(1));
+        dereference(SESSION, h);
     }
 
     #[test]
@@ -374,9 +349,9 @@ mod tests {
             },
             path: vec![[1, 2], [3, 4]],
         };
-        let h = from_record(&rr);
-        assert_eq!(record_of(h), rr);
-        release(h);
+        let h = from_record(SESSION, &rr);
+        assert_eq!(record(SESSION, h), rr);
+        dereference(SESSION, h);
     }
 
     #[test]
@@ -393,7 +368,7 @@ mod tests {
     #[test]
     fn the_waits_resolve_in_id_order_and_a_second_owner_replaces_the_first() {
         use std::sync::{Arc, Mutex};
-        let session: &dyn crate::world::game_hooks::GameWorld = &crate::astar::cm_passes::Fixture;
+        let session: &dyn GameWorld = &crate::astar::cm_passes::Fixture;
         let got: Arc<Mutex<Vec<(i64, u64)>>> = Arc::default();
         let mk = |tag: i64| -> Attach {
             let g = got.clone();
@@ -416,7 +391,7 @@ mod tests {
         finish_resolve(session);
         assert_eq!(*got.lock().unwrap(), vec![(1, 0), (3, 0x55), (2, 0)]);
         // the queue was taken once; the resolve clears it
-        write_world(|w| {
+        SESSION.update(|w| {
             assert!(w.path_waits.queued);
             w.path_waits.queued = false;
         });
