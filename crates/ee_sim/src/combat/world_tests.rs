@@ -1,6 +1,5 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
-use crate::combat::reads::EE_COMBAT_CLASS_PROJECTILE;
 use crate::combat::reads::{Effect, Link};
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::HashMap;
@@ -41,11 +40,6 @@ pub(crate) struct World {
     can_attack: Vec<u64>,
     separate: bool,
     footprint: (i32, i32),
-    attacker: u64,
-    neighbors: Vec<u64>,
-    reachable_helper: Option<u64>,
-    ignoring_helper: Option<u64>,
-    response: Vec<Response>,
     direct_reach: bool,
     continents: HashMap<u64, u64>,
     continent_reads: Vec<u64>,
@@ -129,44 +123,7 @@ impl QueryHost for World {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Response {
-    Retaliate(u64, u64, bool),
-    Nearby,
-    Check(u64),
-    Assist(u64, u64),
-    Ignore(u64, u64),
-    Release(u64),
-}
 impl WorldHost for World {
-    fn last_attacker(&mut self, _: u64) -> u64 {
-        self.attacker
-    }
-    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
-        self.response.push(Response::Retaliate(unit, target, location));
-        987
-    }
-    fn nearby_allies(&mut self, _: u64) -> Vec<u64> {
-        self.response.push(Response::Nearby);
-        self.neighbors.clone()
-    }
-    fn helper_ignores(&mut self, unit: u64, _: u64) -> bool {
-        self.response.push(Response::Check(unit));
-        self.ignoring_helper == Some(unit)
-    }
-    fn helper_can_reach(&mut self, unit: u64, _: u64, _: &mut [i32; 2]) -> bool {
-        self.reachable_helper == Some(unit)
-    }
-    fn assist(&mut self, unit: u64, goal: u64) {
-        self.response.push(Response::Assist(unit, goal));
-    }
-    fn ignore_attacker(&mut self, unit: u64, target: u64) {
-        self.response.push(Response::Ignore(unit, target));
-    }
-    fn release_attacker(&mut self, unit: u64) {
-        self.response.push(Response::Release(unit));
-    }
-
     fn hit_class(&mut self, _: u64) -> HitClass {
         HitClass::default()
     }
@@ -176,10 +133,6 @@ impl WorldHost for World {
     }
     fn other_continent(&mut self, _: u64, _: u64) -> bool {
         self.separate
-    }
-    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
-        self.log.push(CanAttack);
-        self.can_attack.contains(&unit)
     }
     fn obstruction(&mut self, _: u64, _: u64) -> Option<Obstruction> {
         self.log.push(Line);
@@ -468,133 +421,17 @@ fn the_short_limit_is_doubled() {
 
 const PLAYER: u64 = 0x1;
 const ENEMY: u64 = 0x2;
-const GOAL_TARGET: u64 = 0x300;
-
-fn attacked_world() -> World {
-    let mut w = World { attacker: TARGET, ..Default::default() };
-    w.set(Field::Seen, TARGET, 1);
-    w.handles.insert((Link::Player, UNIT), PLAYER);
-    w.handles.insert((Link::Player, TARGET), ENEMY);
-    w.set(Field::PlayerId, PLAYER, 2).set(Field::PlayerId, ENEMY, 3);
-    w
-}
-
-fn helper(w: &mut World, near: u64) {
-    w.handles.insert((Link::Player, near), PLAYER);
-    w.set(Field::HitPoints, near, 10).set(Field::TargetsEnemies, near, 1);
-    w.set(Field::MovesFreely, near, 1).set(Field::GoalKind, near, u32::MAX);
-    w.can_attack.push(near);
-}
-
-#[test]
-fn an_attacked_unit_attacks_a_seen_attacker_and_goes_to_an_unseen_one() {
-    let mut w = attacked_world();
-    w.set(Field::PlayerId, PLAYER, 0);
-    attacked(&mut w);
-    assert_eq!(w.response, [Response::Retaliate(UNIT, TARGET, false), Response::Release(UNIT)]);
-    w.set(Field::Seen, TARGET, 0);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, false));
-    w.real(Field::StatsMaxVelocity, UNIT, 1.5);
-    w.response.clear();
-    attacked(&mut w);
-    assert_eq!(w.response[0], Response::Retaliate(UNIT, TARGET, true));
-}
-
-fn attacked(w: &mut World) {
-    super::attacked(w, UNIT);
-}
-
-#[test]
-fn a_citizen_calls_for_help_only_against_a_player_not_nature() {
-    let mut w = attacked_world();
-    w.set(Field::Category, UNIT, W_CATEGORY_NAVAL_CITIZEN).set(Field::PlayerId, ENEMY, 0);
-    attacked(&mut w);
-    assert!(!w.response.contains(&Response::Nearby));
-    w.set(Field::PlayerId, ENEMY, 3);
-    attacked(&mut w);
-    assert!(w.response.contains(&Response::Nearby));
-}
-
-#[test]
-fn the_helpers_go_backwards_and_join_or_ignore_by_reach() {
-    let (a, b, c) = (0x401, 0x402, 0x403);
-    let mut w = attacked_world();
-    w.neighbors = vec![a, b, c];
-    for near in [a, b, c] {
-        helper(&mut w, near);
-    }
-    w.reachable_helper = Some(a);
-    w.ignoring_helper = Some(c);
-    attacked(&mut w);
-    use Response::*;
-    assert_eq!(
-        w.response,
-        [
-            Retaliate(UNIT, TARGET, false),
-            Nearby,
-            Check(c),
-            Check(b),
-            Ignore(b, TARGET),
-            Check(a),
-            Assist(a, 987),
-            Release(UNIT)
-        ]
-    );
-}
-
-#[test]
-fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
-    let near = 0x401;
-    let screen = |setup: &dyn Fn(&mut World)| {
-        let mut w = attacked_world();
-        helper(&mut w, near);
-        setup(&mut w);
-        helps(&mut w, near, PLAYER, TARGET)
-    };
-    assert!(screen(&|_| {}));
-    assert!(!screen(&|w| {
-        w.set(Field::HitPoints, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.handles.insert((Link::Player, near), ENEMY);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::TargetsEnemies, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::MovesFreely, near, 0);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::ClassFlags, near, EE_COMBAT_CLASS_PROJECTILE);
-    }));
-    assert!(!screen(&|w| {
-        w.set(Field::Category, near, W_CATEGORY_LAND_CITIZEN);
-    }));
-    assert!(!screen(&|w| {
-        w.can_attack.clear();
-    }));
-    let goal = |b1c: u32, kind: u32, building: u32, attack: f32| {
-        move |w: &mut World| {
-            w.set(Field::GoalKind, near, kind).set(Field::GoalB1C, near, b1c);
-            w.handles.insert((Link::GoalTarget, near), GOAL_TARGET);
-            w.set(Field::LandBuilding, GOAL_TARGET, building).real(Field::Attack, GOAL_TARGET, attack);
-        }
-    };
-    assert!(screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(1, W_GOAL_ATTACK_UNIT, 1, 0.0)));
-    assert!(!screen(&goal(0, 3, 1, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 0, 0.0)));
-    assert!(!screen(&goal(0, W_GOAL_ATTACK_UNIT, 1, 4.0)));
-}
-
 // ---- FireShot
 
 const DROP: u64 = 0x500;
 const BLOCKER: u64 = 0x600;
 
 impl ShotHost for World {
+    fn can_attack_class(&mut self, unit: u64, _: u64) -> bool {
+        self.log.push(CanAttack);
+        self.can_attack.contains(&unit)
+    }
+
     fn launch_stored(&mut self, _: u64) {
         self.log.push(StoredMissile);
     }

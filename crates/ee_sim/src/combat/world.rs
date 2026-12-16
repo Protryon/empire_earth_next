@@ -13,7 +13,7 @@ pub struct AttackPath {
 }
 
 use crate::combat::damage::{apply_hit, HitClass};
-use crate::combat::reads::{EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_CLASS_PROJECTILE};
+use crate::combat::reads::{EeCombatQueryHost, QueryHost, Stored};
 use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::lrintf;
@@ -56,10 +56,8 @@ const W_TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
 const W_TYPE_SP15_CAPITAL_SHIP: u32 = 0x2da;
 const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = 0x33c;
 const W_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
-const W_CATEGORY_LAND_CITIZEN: u32 = 6;
-const W_CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
+pub(super) const W_CATEGORY_LAND_CITIZEN: u32 = 6;
 const W_MOVEMENT_LAND_OR_SEA: u32 = 6;
-const W_GOAL_ATTACK_UNIT: u32 = 2;
 
 const W_OFF_MAP: i32 = -10000;
 const W_IGNORE_TIME: u32 = 30000;
@@ -80,19 +78,6 @@ pub trait WorldHost: QueryHost {
         {
             let _ = (unit, target);
             false
-        }
-    }
-    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|world| {
-                crate::units::ag_host::attack_class(world, unit, crate::units::rec::unit_class_handle_in(world, target))
-            })
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected can_attack_class")
         }
     }
     fn obstruction(&mut self, unit: u64, target: u64) -> Option<Obstruction> {
@@ -162,105 +147,6 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected goal_location")
         }
     }
-    fn last_attacker(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::combat::world_views::last_attacker(w, unit))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected last_attacker")
-        }
-    }
-    fn retaliate(&mut self, unit: u64, target: u64, location: bool) -> u64 {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::retaliate(self.action_session(), unit, target, location)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, location);
-            panic!("unexpected retaliate")
-        }
-    }
-    fn nearby_allies(&mut self, unit: u64) -> Vec<u64> {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::combat::cg_world::nearby_allies(w, unit, 5.))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected nearby_allies")
-        }
-    }
-    fn helper_ignores(&mut self, unit: u64, target: u64) -> bool {
-        #[cfg(not(test))]
-        {
-            crate::units::cu_small::is_target_ignored(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
-                unit,
-                target,
-                true,
-            )
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected helper_ignores")
-        }
-    }
-    fn helper_can_reach(&mut self, unit: u64, target: u64, tile: &mut [i32; 2]) -> bool {
-        #[cfg(not(test))]
-        {
-            let [x, y] = tile;
-            crate::combat::cg_query::is_attack_reachable_for(self.action_session(), unit, target, (x, y))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, tile);
-            panic!("unexpected helper_can_reach")
-        }
-    }
-    fn assist(&mut self, helper: u64, goal: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::assist(self.action_session(), helper, goal)
-        }
-        #[cfg(test)]
-        {
-            let _ = (helper, goal);
-            panic!("unexpected assist")
-        }
-    }
-    fn ignore_attacker(&mut self, unit: u64, target: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::cu_small::ignore_target(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
-                unit,
-                target,
-            );
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected ignore_attacker")
-        }
-    }
-    fn release_attacker(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::release_attacker(self.action_session(), unit)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected release_attacker")
-        }
-    }
-
     fn damage_inputs(
         &mut self,
         unit: u64,
@@ -746,67 +632,8 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
     dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
 }
 
-// ---- the attacked unit's reaction
-
-/// `EEUnitClass::Attacked(unit)`: the unit turns on its last attacker (or goes to where it stands, when it is unseen
-/// and the unit moves); a unit of a player other than nature's (player 0; a citizen only against another player's
-/// attacker) calls the idle soldiers near it that may attack the attacker to the same goal, or makes them ignore it when they cannot
-/// reach it. The last attacker is released.
-pub fn attacked<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
-    let target = h.last_attacker(unit);
-    let location = !h.seen_by_attacker(target) && h.stats_max_velocity(unit) != 0.;
-    let goal = h.retaliate(unit, target, location);
-    let player = h.unit_player(unit);
-    if h.player_id(player) != 0 && {
-        let category = h.category(unit);
-        (category != W_CATEGORY_LAND_CITIZEN && category != W_CATEGORY_NAVAL_CITIZEN) || {
-            let other = h.unit_player(target);
-            h.player_id(other) != 0
-        }
-    } {
-        let mut tile = [0; 2];
-        for near in h.nearby_allies(unit).into_iter().rev() {
-            if !helps(h, near, player, target) {
-                continue;
-            }
-            if h.helper_can_reach(near, target, &mut tile) {
-                h.assist(near, goal);
-            } else {
-                h.ignore_attacker(near, target);
-            }
-        }
-    }
-    h.release_attacker(unit);
-}
-
-/// `Attacked`'s screen of a unit near: alive, the same player's, free to target enemies and move, no projectile or
-/// land citizen, able to attack the attacker and not ignoring it, idle or attacking an unarmed land building.
-fn helps<H: WorldHost>(h: &mut H, near: EeCombatHandle, player: EeCombatHandle, target: EeCombatHandle) -> bool {
-    if h.hit_points(near) <= 0
-        || h.unit_player(near) != player
-        || !h.targets_enemies(near)
-        || !h.moves_freely(near)
-        || h.class_flags(near) & EE_COMBAT_CLASS_PROJECTILE != 0
-        || h.category(near) == W_CATEGORY_LAND_CITIZEN
-        || !h.can_attack_class(near, target)
-        || h.helper_ignores(near, target)
-    {
-        return false;
-    }
-    let kind = h.goal_kind(near);
-    if kind == u32::MAX {
-        return true;
-    }
-    if h.goal_b1c(near) || kind != W_GOAL_ATTACK_UNIT {
-        return false;
-    }
-    let goal_target = h.goal_target(near);
-    if !h.land_building(goal_target) {
-        return false;
-    }
-    let goal_target = h.goal_target(near);
-    h.attack_strength(goal_target) == 0.0
-}
+#[cfg(not(test))]
+pub(crate) use super::retaliation::attacked;
 
 // ---- the shot
 
@@ -895,6 +722,7 @@ impl ShotEnd {
 }
 
 pub(crate) trait ShotHost: WorldHost {
+    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
     fn launch_stored(&mut self, unit: u64);
     fn reload(&mut self, unit: u64, source: ReloadSource);
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
@@ -907,6 +735,9 @@ pub(crate) trait ShotHost: WorldHost {
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
+    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
+        self.read_records(|w| super::retaliation::can_attack_in(w, unit, target))
+    }
     fn launch_stored(&mut self, unit: u64) {
         crate::units::ucs_shots::launch_stored(
             &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
