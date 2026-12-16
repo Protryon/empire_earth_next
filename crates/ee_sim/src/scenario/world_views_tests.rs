@@ -218,12 +218,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         let player = w.player_by_handle_mut(f.player_addr as u64).unwrap();
         player.buckets[SOLDIER as usize & 0x7f] = crate::units::player_objects::EeRtsUnitBucket { first, count: 1 };
     });
-    // Scenario objects are resolved outside the world borrow and can reenter it.
-    let none = |_: i32| read_world(|_| None);
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World, &none), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1), &none), Some(0));
-    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers, &none), None);
-    let rd = |op| read_from(fixture_scene(world), op, &none);
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::World), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::PlayerHuman(1)), Some(0));
+    assert_eq!(read_from(ScenarioContext::default(), ScenarioRead::NumPlayers), None);
+    let rd = |op| read_from(fixture_scene(world), op);
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(-1)), Some(0));
     assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32 + 128)), Some(0));
@@ -461,11 +459,17 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     fixture.world.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
     let view = WorldView::fixture(&fixture.world);
-    let pick = |index| {
-        read_from(fixture_scene(Some(view)), ScenarioRead::ObjectFirstUnitType(index), &|_| {
-            panic!("unexpected object callback")
-        })
-    };
+    let read = |op| read_from(fixture_scene(Some(view)), op);
+    let pick = |index| read(ScenarioRead::ObjectFirstUnitType(index));
+    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
+    assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
+    write_world(|world| {
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields;
+        fields.mIsSelectOnMap = true;
+        fields.mSelectedByCheck = 3;
+    });
+    assert_eq!(read(ScenarioRead::ObjectSelectOnMap(0)), Some(1));
+    assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
     assert_eq!(pick(0), Some(-1));
     assert_eq!(pick(1), Some(-1));
     write_world(|world| {
@@ -473,5 +477,6 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     assert_eq!(pick(0), Some(0x2e7));
     write_world(|world| world.scenario_mut().remove_manager(manager));
+    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
     assert_eq!(pick(0), Some(-1));
 }
