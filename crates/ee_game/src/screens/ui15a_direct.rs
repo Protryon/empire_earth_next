@@ -805,7 +805,7 @@ const SH_KEYS: [u32; 3] = [
 static SH_KEY: CachedBinding = CachedBinding::empty();
 
 pub(crate) fn sh_key_load(which: u32) -> i64 {
-    i64::from(SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])))
+    SH_KEY.bind_key(ScanCode(SH_KEYS[which as usize])).map_or_else(|e| i64::from(e.code()), |()| 0)
 }
 
 pub(crate) fn sh_key_just_pressed() -> bool {

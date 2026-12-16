@@ -378,13 +378,8 @@ pub fn ee_gamecpp_startup_part1(
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
-        let r = i64::from(ee_base::input::system::initialize_globals(
-            window != 0,
-            super::globals::have!(gResource),
-            100,
-            250,
-        ));
-        verify(r == KESE_OK, 823);
+        let key_names = super::globals::have!(gResource).then_some(100);
+        ee_base::input::system::initialize(window != 0, key_names, 250);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds(cell) {
             super::window_os_op(0);
@@ -732,16 +727,24 @@ pub fn ee_gamecpp_startup_menu_screen(
 ) {
     let screen = screen();
     super::window_os_op(1);
-    ee_base::input::system::ee_input_mouse_resume_window(ee_base::input::system::system_mouse());
-    ee_base::input::system::ee_input_keyboard_resume_now(ee_base::input::system::system_keyboard());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.resume();
+    }
+    if let Some(k) = ee_base::input::system::keyboard() {
+        k.resume();
+    }
     let r = super::rast::rast_on(screen as u32);
     r.clear_black(&window_rect(&[0.0, 0.0], &[640.0, 480.0]));
     r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (super::posix_main::menu_width() as i64, super::posix_main::menu_height() as i64);
     ee_gamecpp_startup_change_screen(owner, camera, w as u32, hgt as u32, false);
-    ee_base::input::system::ee_input_mouse_suspend_window(ee_base::input::system::system_mouse());
-    ee_base::input::ffi::ee_input_keyboard_suspend(ee_base::input::system::system_keyboard());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.suspend();
+    }
+    if let Some(k) = ee_base::input::system::keyboard() {
+        k.suspend();
+    }
     r.set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
 }
 

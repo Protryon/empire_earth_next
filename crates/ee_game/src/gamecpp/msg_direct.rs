@@ -129,12 +129,16 @@ pub(crate) fn mouse_update() {
 
 /// `gISMouse->SetUseBufferedMovement(used)`.
 pub(crate) fn system_mouse_buffered(used: bool) {
-    ee_base::input::ffi::ee_input_mouse_set_use_buffered_movement(ee_base::input::system::system_mouse(), used);
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.set_use_buffered_movement(used);
+    }
 }
 
 /// `gISMouse->Refresh()`.
 pub(crate) fn system_mouse_refresh() {
-    ee_base::input::system::ee_input_mouse_refresh_now(ee_base::input::system::system_mouse());
+    if let Some(m) = ee_base::input::system::mouse() {
+        m.refresh();
+    }
 }
 
 // ---- the lobby's options (`gWorld.mLobbyOptions`) and the communications' locks
