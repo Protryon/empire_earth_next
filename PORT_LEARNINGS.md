@@ -47995,3 +47995,24 @@ The library is the session's (`sim_world::shared().graphics`), lent through the 
 The mouse had two owners: ge_direct's `MouseOwner` (behind `gMouse`) and a registry static in ee_render holding a clone
 of its `Arc<MouseSignals>`. Nothing in ee_render read the registry, so the owner's `live_mouse()` serves every
 reader and the registry went.
+
+## The rasterizer record, the effect line's alpha cut and the viewport lock (r4-dx7 round 2, 2026-12-16)
+
+Round 1 drew the effects' marching-order line without the scene's alpha test and noted that this only
+mattered for a reference of 0.3 or more. The reference is 0.5 (`marching_line`'s `mAlphaReference` 50,
+compare GREATER), so the classic line ended about 5/7 of the way along. When a draw moves out of an
+emulated device, also carry the state it ran under that changes coverage (alpha test, depth test, cull),
+not only its colours. Look the value up in the data before deciding it does not matter.
+
+Once a repr(C) record is gone, nothing fixes its field order: code that still reads `owner.add(1)` from
+the address reads whatever the new struct puts there. Replace offset reads in the same commit as the
+layout, by looking the record up by the address that was handed out (`game_rasterizer`), which also
+rejects any other address.
+
+A host call that re-enters its caller through a raw self (the DX7 plug-in adding screens to the GE
+rasterizer during its own `activate`) can usually become a return value: the plug-in returns what it
+found and the caller, which already holds `&mut self`, applies it.
+
+A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
+lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
+are not re-entrant. Read what the update needs before the call, or pass it in.
