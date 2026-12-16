@@ -312,16 +312,8 @@ mod live {
                 lists_mut(world, player).finished.push(go::raw_of(group));
             });
         }
-        fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            crate::units::goal_obj::invoke_io_in(
-                self.world_owner(),
-                goal,
-                crate::units::rust_goal::GoalAction::Location,
-                (0, 0),
-                &mut io,
-            );
-            [io.f[0], io.f[1], io.f[2]]
+        fn goal_location(&mut self, target: go::PathTarget) -> [f32; 3] {
+            target.0.point_for_owner(self.world_owner(), [0.; 3])
         }
         fn delete_goal(&mut self, goal: u64) {
             crate::units::goal_obj::delete_goal_in(self.world_owner(), goal);

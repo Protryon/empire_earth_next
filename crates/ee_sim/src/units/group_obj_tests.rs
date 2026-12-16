@@ -26,6 +26,7 @@ struct World {
     flags: BTreeMap<u64, [u8; 17]>,
     remove_on_delivery: Option<(G, u64)>,
     next_path: i32,
+    immediate: bool,
     group_paths: Vec<(u64, Vec<[f32; 3]>)>,
     log: Vec<String>,
     current: u64,
@@ -231,7 +232,7 @@ impl GroupHost for World {
         self.next_path += 1;
         self.store_path(
             40 + self.next_path,
-            false,
+            self.immediate,
             vec![[from.0 as i32, from.1 as i32], [1, 1], [5, 2], [to.0 as i32, to.1 as i32]],
         )
     }
@@ -269,7 +270,13 @@ impl GroupHost for World {
         let player = self.update_world(|world| finish_in(world, group));
         self.player_groups_push(player, GroupList::Finished, raw_of(group));
     }
-    fn goal_location(&mut self, _goal: u64) -> [f32; 3] {
+    fn prepare_path(&self, g: G, work: PathWork) -> Option<PathDelivery> {
+        self.update_world(|world| {
+            let (key, request) = work.take(world, g)?;
+            Some(PathDelivery::plan(world, self, g, key, request))
+        })
+    }
+    fn goal_location(&mut self, _target: PathTarget) -> [f32; 3] {
         [9.5, 3.25, 0.0]
     }
     fn delete_goal(&mut self, goal: u64) {
@@ -647,7 +654,7 @@ fn clusters_split_by_continent_air_and_distance() {
     w.u(far).tile_y = 40;
     w.u(flyer).domains = 1;
     w.u(building).land_building = true;
-    let clusters = make_clusters(&mut w, &[near1, near2, far, flyer, building], 10, true);
+    let clusters = clusters_in(&w, &[near1, near2, far, flyer, building], 10, true);
     assert_eq!(clusters.len(), 4);
     // from the last unit: the far one first, then near2 with near1 joining it
     assert_eq!((clusters[0].kind, clusters[0].units.clone()), (1, vec![far]));
@@ -657,8 +664,27 @@ fn clusters_split_by_continent_air_and_distance() {
     assert_eq!((clusters[3].kind, clusters[3].units.clone()), (2, vec![flyer]));
     // other terrain flags make another cluster
     w.flags.insert(near1, [0; 17]);
-    let clusters = make_clusters(&mut w, &[near1, near2], 10, true);
+    let clusters = clusters_in(&w, &[near1, near2], 10, true);
     assert_eq!(clusters.len(), 2);
+}
+
+#[test]
+fn immediate_paths_deliver_in_order_and_release_after_membership_changes() {
+    let mut w = World { immediate: true, ..Default::default() };
+    let a = w.unit(0x10, 1, 7, 0);
+    let b = w.unit(0x20, 2, 7, 0);
+    let g = new(&mut w, GroupKind::Active, PLAYER, 0);
+    add(&mut w, g, a);
+    add(&mut w, g, b);
+    w.remove_on_delivery = Some((g, b));
+    request_all_paths(&mut w, g);
+    assert_eq!(w.group_paths.iter().map(|p| p.0).collect::<Vec<_>>(), [a, b]);
+    w.inspect(|world, _| {
+        assert!(requests(world, g).is_empty());
+        assert_eq!(units(world, g), [a]);
+        assert!(world.path_requests.is_empty());
+    });
+    dereference(&mut w, g);
 }
 
 #[test]
