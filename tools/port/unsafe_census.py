@@ -18,7 +18,7 @@ parameters, fns dispatching on an integer op/call/kind code, fns with raw pointe
 casts to raw pointers, and C types (`c_void`, `c_long`, ...). The ratchet covers them too.
 
 "World" forms (docs/progress/world-threading-plan.md: the World stops being a global and is passed down as
-`&World` / `&mut World`), counted outside test files and outside `#[cfg(test)]` items:
+`&World` / `&mut World`), counted outside test files and outside `#[test]` and `#[cfg(test)]` items:
 - `world_hook`: direct calls of the global World hooks: `with_world(`, `try_with_world(`, `with_world_mut(`, `with_world_at(`,
   `with_world_mut_at(` (ee_sim world/game_hooks.rs, ee_game sim_world.rs), `ai_world(`, `ai_world_mut(` (ee_sim
   ai/mod.rs), and the global game owner calls `cell().inspect(` and `cell().update(`.
@@ -120,7 +120,7 @@ def ambient_sites(text):
 
 FN_DEF = re.compile(r"\bfn\s+(\w+)\s*(?:<[^{;]*?>)?\s*\(([^{;]*?)\{", re.S)
 CFG_TEST_ITEM = re.compile(
-    r"#\[cfg\(test\)\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:mod|fn|impl)\b[^;{]*\{")
+    r"#\[(?:test|cfg\(test\))\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:mod|fn|impl)\b[^;{]*\{")
 WRAPPER_MAX_LINES = 6
 BACKSLASH = chr(92)
 
@@ -163,7 +163,7 @@ def block_end(t: str, i: int) -> int:
 
 
 def strip_cfg_test(t: str) -> str:
-    """`t` without its `#[cfg(test)]` modules, fns and impls (blanked, newlines kept so line numbers hold)."""
+    """`t` without its `#[test]` functions and `#[cfg(test)]` modules, fns and impls (blanked, newlines kept so line numbers hold)."""
     out, pos = [], 0
     for m in CFG_TEST_ITEM.finditer(t):
         if m.start() < pos:
@@ -376,6 +376,7 @@ def selftest() -> int:
         "impl S { fn new() -> Self { Self } }\n"                                   # `new` defined twice: not a wrapper
         "fn f() { new(); }\n"
         "#[cfg(test)]\nmod tests {\n    fn g() { with_world(|w| \"}\"); with_units(|u| 0); }\n}\n"
+        "#[test]\n#[should_panic]\nfn inline_test() { read_world(|_| unreachable!()); }\n"
         "fn h() { with_world(|w| '{'); }\n"
     )
     stripped = strip_cfg_test(hooks)
@@ -384,7 +385,7 @@ def selftest() -> int:
          "count global cell calls but exclude explicitly supplied owners"),
         (world_counts(["try_with_world(|w| w.x())"])["world_hook"] == 1, "optional probes count as hooks"),
         (stripped.count("\n") == hooks.count("\n"), "strip keeps the line count"),
-        ("fn g()" not in stripped and "fn h()" in stripped, "strip removes only the cfg(test) module"),
+        ("fn g()" not in stripped and "inline_test" not in stripped and "fn h()" in stripped, "strip test items only"),
         # every thin fn over a hook is a wrapper (`a`, `b`, `d`, `h` too); `new` is not, as it is defined twice
         (world_wrappers([stripped]) == {"a", "b", "d", "h", "with_units"}, f"wrappers {world_wrappers([stripped])}"),
     ]
