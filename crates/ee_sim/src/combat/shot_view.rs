@@ -12,7 +12,7 @@ use crate::units::{
     uc_body,
 };
 #[cfg(not(test))]
-use crate::world::effects::{EffectPlace, EffectRequest, Provider};
+use crate::world::effects::{EffectPlace, EffectRequest};
 use crate::world::{
     game_hooks::GameWorld,
     goal::GoalKind,
@@ -58,7 +58,6 @@ impl Shot<'_> {
             let u = UnitView::from_world_handle(w, self.unit);
             let links = w.unit_classes().by_handle(self.class).map(|c| &c.links);
             Impact {
-                effects: w.shared.effects,
                 tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
                 position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
                 splash: links.map_or(0, |l| l.mSplashEffect.raw() as u64),
@@ -227,12 +226,12 @@ impl Shot<'_> {
 
 #[cfg(not(test))]
 impl Shot<'_> {
-    pub(super) fn splash(&self, effects: Provider, effect: u64, [x, y, z]: [f32; 3]) {
+    pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        effects.create(&EffectRequest { graphic_effect: effect, place });
+        self.owner.emit_effect(EffectRequest { graphic_effect: effect, place });
     }
-    pub(super) fn death_effect(&self, effects: Provider, effect: u64) {
-        crate::units::host_fwd::create_unit_effect(effects, self.unit, effect, false);
+    pub(super) fn death_effect(&self, effect: u64) {
+        crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
         let Some(cue) = self.inspect(|w| {

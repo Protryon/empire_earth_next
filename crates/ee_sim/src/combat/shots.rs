@@ -3,7 +3,6 @@
 #[cfg(not(test))]
 use super::shot_view::Shot;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
-use crate::world::effects::Provider;
 #[cfg(test)]
 use tests::Shot;
 
@@ -69,7 +68,6 @@ impl Flight {
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Impact {
-    pub effects: Provider,
     pub tile_height: f32,
     pub splash: u64,
     pub death: u64,
@@ -91,10 +89,10 @@ fn hit(shot: &mut Shot<'_>, flight: Flight) {
     let z = flight.location[2];
     if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
-        shot.splash(impact.effects, impact.splash, [x, y, 0.0]);
+        shot.splash(impact.splash, [x, y, 0.0]);
     } else if impact.death != 0 {
         shot.place_for_death(impact.position, z < impact.tile_height);
-        shot.death_effect(impact.effects, impact.death);
+        shot.death_effect(impact.death);
     }
     shot.death_sound();
     shot.physics_action(2);

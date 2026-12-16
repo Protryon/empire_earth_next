@@ -576,12 +576,12 @@ pub trait WorldHost: QueryHost {
     fn volcano_effect(&mut self, victim: u64) -> bool {
         #[cfg(not(test))]
         {
-            let Some((provider, effect)) = crate::units::cu_world::immunity_effect(self.action_session(), victim)
-            else {
+            let owner = self.action_session();
+            let Some(effect) = crate::units::cu_world::immunity_graphic(owner, victim) else {
                 return false;
             };
             if effect != 0 {
-                crate::units::host_fwd::create_unit_effect(provider, victim, effect as u64, false);
+                crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
             }
             true
         }
