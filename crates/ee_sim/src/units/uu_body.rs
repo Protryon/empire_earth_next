@@ -1694,7 +1694,7 @@ pub mod game {
             self.edit_world(|world| UnitEdit::ClearCollisionCount.apply_in(world, unit));
             cu_world::set_blocking_unit(&mut cu_body::game::Game::for_owner(self.owner), unit, 0);
             self.edit_world(|world| UnitEdit::ClearCollisionState.apply_in(world, unit));
-            waypoints::ee_units_waypoints_drop(unit);
+            waypoints::drop_path(self.owner, unit);
         }
         fn ignore_target(&mut self, unit: u64, target: u64) {
             crate::units::cu_small::ignore_target(

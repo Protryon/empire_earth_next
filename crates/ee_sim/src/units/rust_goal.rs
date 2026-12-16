@@ -2083,7 +2083,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn halt(&mut self, unit: u64, action: i64) {
         // `SetCurrentPhysicsAction((long)action)`, `SetVelocity(0.0f)`, `mAngularVelocity = GEOrientation()`
-        crate::units::step::UnitStep::live(unit, |step| step.halt_goal(action as i32 as u32));
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.halt_goal(action as i32 as u32));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
         crate::units::world::site_taken(self, target, player, target_type)
@@ -2664,10 +2664,10 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         self.call(GoalOp::ResourceOfKind, unit, center, &mut io) as u64
     }
     fn mine_full(&mut self, player: u64, resource: u64) -> bool {
-        super::step::UnitStep::live(resource, |step| step.mine_full(player))
+        super::step::UnitStep::for_owner(self.owner, resource, |step| step.mine_full(player))
     }
     fn open_spot(&mut self, worker: u64, resource: u64, space: super::gather_world::GatherSpace) -> bool {
-        super::step::UnitStep::live(resource, |step| step.open_spot(worker, space))
+        super::step::UnitStep::for_owner(self.owner, resource, |step| step.open_spot(worker, space))
     }
     fn gather_owner(&mut self, unit: u64) -> (u64, std::sync::Arc<ee_base::random::RandomStream>) {
         read_unit_for(self.owner, unit, |world, u| {

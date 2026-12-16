@@ -244,7 +244,7 @@ pub(crate) mod game {
             );
         }
         fn drop_path(&mut self) {
-            crate::units::waypoints::ee_units_waypoints_drop(self.unit);
+            crate::units::waypoints::drop_path(self.owner, self.unit);
         }
         fn retarget_gate(&mut self) {
             crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
@@ -274,7 +274,7 @@ pub(crate) mod game {
         }
         fn reload_timer(&mut self, time: i32) {
             crate::units::cu_world::refresh_reload_timer(
-                Some(self.owner),
+                self.owner,
                 self.unit,
                 crate::combat::world::ReloadSource::Goal(time),
             );

@@ -489,7 +489,7 @@ impl PathUnits for PathServices<'_> {
     fn drop_path(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::waypoints::drop_path(unit);
+            crate::units::waypoints::drop_path(self.owner, unit);
         }
         #[cfg(test)]
         {

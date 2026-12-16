@@ -296,7 +296,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn waypoint(&mut self, unit: u64) -> Option<[f32; 3]> {
-        crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten().map(|(p, _)| p)
+        crate::units::waypoints::with_list_in(self.records.owner, unit, |l| l.path_start()).flatten().map(|(p, _)| p)
     }
     fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
         ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, point[0], point[1], point[2])
@@ -360,7 +360,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::with_unit_in(self.records.owner, unit, |u| u.complex.mAmmunition).unwrap_or_default()
     }
     fn drop_path(&mut self, unit: u64) {
-        crate::units::waypoints::ee_units_waypoints_drop(unit);
+        crate::units::waypoints::drop_path(self.records.owner, unit);
     }
     fn ground_under(&mut self, unit: u64) -> f32 {
         rec::TileSource::Unit(unit).read(self.records.owner, |tile| tile.height()).unwrap_or_default()

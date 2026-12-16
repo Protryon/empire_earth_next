@@ -340,7 +340,7 @@ impl FlightHost for ClsGame<'_> {
             .map(point)
     }
     fn drop_path(&mut self, unit: u64) {
-        waypoints::drop_path_safe(unit);
+        waypoints::drop_path(self.owner, unit);
     }
     fn add_waypoint(&mut self, _class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
         crate::units::cls_move_host::ee_units_mv_add_waypoint_at_in(

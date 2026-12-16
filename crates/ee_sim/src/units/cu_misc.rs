@@ -32,7 +32,7 @@ const UNIT_TYPE_MARKET_CP: i64 = 0x321;
 /// unless casting the 0x77c calamity; stopped, its effects and tint released.
 pub fn take_off_map<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |mut step| {
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| {
         super::uc_body::UnitEdit::KeepMapPosition.apply_in(step.world, unit);
         step.drop_path();
         step.change(Change::Field(Field::ClearCollision));
@@ -362,7 +362,7 @@ pub fn flee_after_calamity<H: CuHost + ?Sized>(h: &mut H, unit: u64, stay: i64) 
 pub fn link_part<H: CuHost + ?Sized>(h: &mut H, unit: u64, previous: u64) {
     unlink_previous(h, unit);
     #[cfg(not(test))]
-    crate::units::step::UnitStep::live(unit, |mut step| attach_part(&mut step, previous));
+    crate::units::step::UnitStep::for_owner(h.world_owner(), unit, |mut step| attach_part(&mut step, previous));
     #[cfg(test)]
     {
         h.write_record(unit, Change::Link(Link::PreviousPart, previous));

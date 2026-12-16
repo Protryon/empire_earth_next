@@ -275,25 +275,25 @@ impl MoveHost for ClsGame<'_> {
         );
     }
     fn drop_path(&mut self, unit: u64) {
-        waypoints::drop_path_safe(unit);
+        waypoints::drop_path(self.owner, unit);
     }
     fn add_waypoint(&mut self, unit: u64, p: Ge3DPoint, snap: bool) {
-        waypoints::add(unit, [p.x, p.y, p.z], snap);
+        waypoints::add(self.owner, unit, [p.x, p.y, p.z], snap);
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
         crate::units::cls_transport::TrHost::waypoints(self, unit)
     }
     fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint {
         point(
-            waypoints::with_list(unit, |l| l.get(index as usize).expect("a waypoint index").location)
+            waypoints::with_list_in(self.owner, unit, |l| l.get(index as usize).expect("a waypoint index").location)
                 .unwrap_or_default(),
         )
     }
     fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        waypoints::with_list(unit, |l| l.second()).flatten().map(point)
+        waypoints::with_list_in(self.owner, unit, |l| l.second()).flatten().map(point)
     }
     fn next_waypoint(&mut self, unit: u64) {
-        waypoints::advance_waypoint(unit);
+        waypoints::advance_waypoint_in(self.owner, unit);
     }
     fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
         crate::units::uc_rest::game::distance_3d(unit, [p.x, p.y, p.z])
@@ -327,7 +327,7 @@ impl MoveHost for ClsGame<'_> {
     fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>) {
         // EEPathManager::MergeWaypoints(path, the unit's waypoints) (waypoints.rs)
         let mut p: Vec<[f32; 3]> = path.iter().map(|q| [q.x, q.y, q.z]).collect();
-        if let Some(locs) = crate::units::waypoints::with_list(unit, |l| l.locations()) {
+        if let Some(locs) = crate::units::waypoints::with_list_in(self.owner, unit, |l| l.locations()) {
             crate::units::waypoints::merge(&mut p, &locs);
         }
         *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();

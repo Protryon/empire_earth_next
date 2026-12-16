@@ -90,7 +90,7 @@ pub(crate) fn goal_view_in(
                 0
             }
             GoalOp::DropPath => {
-                crate::units::waypoints::ee_units_waypoints_drop(a);
+                crate::units::waypoints::drop_path(owner, a);
                 0
             }
             GoalOp::ClearGoals => {

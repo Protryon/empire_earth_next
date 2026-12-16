@@ -169,7 +169,7 @@ impl UnitQueries {
 pub(crate) struct ActionQueries<'a> {
     pub unit: u64,
     pub class: u64,
-    pub owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    pub owner: &'a dyn crate::world::game_hooks::GameWorld,
 }
 
 #[cfg(not(test))]
@@ -181,7 +181,7 @@ impl ActionQueries<'_> {
         self.queries().resolve(world)
     }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
-        self.queries().inspect_target_for_owner(self.owner, read)
+        self.queries().inspect_target_for(self.owner, read)
     }
     pub(super) fn inspect_link<R>(&self, f: impl FnOnce(&crate::World, Option<&crate::world::unit::Unit>) -> R) -> R {
         self.inspect_target(|target| f(target.world, target.unit()))
@@ -193,10 +193,7 @@ impl ActionQueries<'_> {
         self.inspect_target(|target| target.inspect_class(f))
     }
     pub(super) fn step<R>(&self, apply: impl FnOnce(super::step::UnitStep<'_>) -> R) -> R {
-        match self.owner {
-            Some(owner) => owner.update(|world| apply(super::step::UnitStep::for_tick(world, self.unit))),
-            None => super::step::UnitStep::live(self.unit, apply),
-        }
+        super::step::UnitStep::for_owner(self.owner, self.unit, apply)
     }
     pub(crate) fn animation(&self) -> u32 {
         self.inspect(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
@@ -230,7 +227,7 @@ impl ActionQueries<'_> {
         self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime)).unwrap_or_default()
     }
     pub(crate) fn path_attempts_exceeded(&self) -> bool {
-        let (owner, Some((attempts, call))) = self.queries().inspect_bound(self.owner, |target| {
+        let Some((attempts, call)) = self.inspect_target(|target| {
             target.inspect_class(|w, u, _, _| {
                 let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
                 let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
@@ -239,7 +236,7 @@ impl ActionQueries<'_> {
         }) else {
             return false;
         };
-        attempts as u32 > call.invoke_in(owner, (0, 0)) as i32 as u32
+        attempts as u32 > call.invoke_in(self.owner, (0, 0)) as i32 as u32
     }
     pub(crate) fn class_resource_amount(&self) -> i32 {
         self.inspect(|_, _, class, _| Some(class.unit_class().fields.mResourceAmount)).unwrap_or_default()

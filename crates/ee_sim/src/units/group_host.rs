@@ -762,14 +762,9 @@ mod live {
             go::set_goal(&mut GameGroups, g, goal, queued)
         }
 
-        /// `TellGroup(unit, location)`.
-        pub fn ee_units_group_tell(g: *mut EeUnitsGroup, unit: *mut c_void, location: [f32; 3]) {
-            crate::units::step::UnitStep::live(unit as u64, |step| step.reserve_destination(Some(g), location));
-        }
-
         /// Record a reserved destination only while the unit belongs to an active group.
-        pub(crate) fn notify_group(unit: u64, point: [f32; 3]) {
-            crate::units::step::UnitStep::live(unit, |step| step.reserve_destination(None, point));
+        pub fn notify_group(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) {
+            crate::units::step::UnitStep::for_owner(owner, unit, |step| step.reserve_destination(point));
         }
 
         /// `EESaveActiveGroups(file)` using the active save file.

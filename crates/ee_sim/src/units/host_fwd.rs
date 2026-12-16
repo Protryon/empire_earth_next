@@ -6,6 +6,7 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::units::audio::{self, Playback};
+use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 
@@ -415,9 +416,9 @@ impl super::cu_records::RecordQuery for ModelSource {
     }
 }
 impl ModelSource {
-    fn place(self, unit: u64, change: ModelChange) {
+    fn place(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: ModelChange) {
         use super::cu_records::RecordQuery;
-        let Some((id, cur, asset, assets)) = self.live(unit) else { return };
+        let Some((id, cur, asset, assets)) = self.live_in(owner, unit) else { return };
         let model = match asset {
             ModelAsset::Main(graphic) => assets.graphics.main(graphic),
             ModelAsset::Part(graphic, part) => assets.graphics.model(graphic, part),
@@ -426,7 +427,7 @@ impl ModelSource {
         // Revalidate the generation after collision cleanup and publish the
         // model together with its frame or scale.
         let placement = crate::units::cu_small::ModelPlacement::replace(&assets.models, cur, model);
-        UnitStep::live(unit, |step| change.install(step, id, placement));
+        UnitStep::for_owner(owner, unit, |step| change.install(step, id, placement));
     }
 }
 /// Mutate only after the influence lookup releases the World and table view.
@@ -622,27 +623,27 @@ pub(super) fn deposit_resource(
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
-        ModelSource::Scaled(model).place(unit, ModelChange::Scaled);
+        ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
     fn dereference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live(unit);
+        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
             audio.catalog.release(id);
         }
     }
     fn reference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live(unit);
+        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         if let Some(id) = audio.current {
             audio.catalog.retain(id);
         }
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        if let Some(node) = audio::PlaybackSource.live(unit).voice() {
+        if let Some(node) = audio::PlaybackSource.live_in(self.world_owner(), unit).voice() {
             node.stop(unless_looping && !node.looping());
         }
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let audio = audio::PlaybackSource.live(unit);
+        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
         let node = audio.catalog.referenced(sound as usize, [parameters[0], parameters[1], parameters[2]]);
         crate::units::cu_small::set_sound(self, unit, crate::ids::SoundInstanceHandle::opt_u64(node));
     }
@@ -658,10 +659,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         }
     }
     fn affecting_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Affecting, index).live(unit)
+        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Affecting, index)
+            .live_in(self.world_owner(), unit)
     }
     fn area_effect_checksum(&mut self, unit: u64, index: usize) -> i32 {
-        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index).live(unit)
+        super::cu_records::AreaChecksum(crate::tech::area_effect::UnitEffectList::Generated, index)
+            .live_in(self.world_owner(), unit)
     }
     fn unit_stats_reset(&mut self, other: u64, series: i64) {
         crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(other), series as i32).raise(1);
@@ -727,7 +730,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
         use super::uu_ffi::ResourceSearch;
-        let (owner, search) = UnitStep::bound(self.owner, unit, ResourceSearch::release);
+        let owner = self.world_owner();
+        let search = UnitStep::for_owner(owner, unit, ResourceSearch::release);
         Some(search?.map_or(0, |search| search.waiting_worker(owner)))
     }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
@@ -743,7 +747,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn next_waypoint_point(&mut self, unit: u64, point: &mut [f32; 4]) {
         point[..3].fill(0.0);
-        if let Some((start, _)) = crate::units::waypoints::with_list(unit, |w| w.path_start()).flatten() {
+        if let Some((start, _)) =
+            crate::units::waypoints::with_list_in(self.world_owner(), unit, |w| w.path_start()).flatten()
+        {
             point[..3].copy_from_slice(&start);
         }
     }
@@ -840,7 +846,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         move_unit(crate::units::cu_body::CuHost::world_owner(self), unit, Movement::Show);
     }
     fn start_gathering(&mut self, unit: u64, resource: u64) {
-        super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
+        super::step::UnitStep::for_owner(self.world_owner(), unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
         unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
@@ -852,11 +858,15 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         unit_class_media(part, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
     }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
-        ModelSource::Animation.place(unit, ModelChange::Frame(frame));
+        ModelSource::Animation.place(self.world_owner(), unit, ModelChange::Frame(frame));
     }
     fn set_part_model(&mut self, unit: u64, graphic_part: (u64, i64), frame: u32, paused: bool) {
         let (graphic, part) = graphic_part;
-        ModelSource::Part(graphic, part as usize).place(unit, ModelChange::Animation { frame, paused });
+        ModelSource::Part(graphic, part as usize).place(
+            self.world_owner(),
+            unit,
+            ModelChange::Animation { frame, paused },
+        );
     }
     fn model_sound1(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u64 {
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[0] as u64
@@ -865,19 +875,19 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         graphic.assets.graphics.part(graphic.handle, part as usize, crate::geom::graphic::Tags::Count).sounds[1] as u64
     }
     fn set_foundation_model(&mut self, unit: u64) {
-        ModelSource::Foundation.place(unit, ModelChange::Placement);
+        ModelSource::Foundation.place(self.world_owner(), unit, ModelChange::Placement);
     }
     fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        ModelSource::Graphic(graphic).place(unit, ModelChange::Placement);
+        ModelSource::Graphic(graphic).place(self.world_owner(), unit, ModelChange::Placement);
     }
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
-        let links = list.live(unit).expect("live effect owner");
+        let links = list.live_in(self.world_owner(), unit).expect("live effect owner");
         if links.items.is_empty() {
             return;
         }
         // Destructors can inspect the complete list. Re-resolve the unit after the final release.
         links.release();
-        UnitStep::live(unit, |step| {
+        UnitStep::for_owner(self.world_owner(), unit, |step| {
             UnitEdit::ClearReleasedEffects(list).apply_in(step.world, unit);
         });
     }
@@ -892,7 +902,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn start_fanaticism(&mut self, unit: u64) {
         let duration = world_long(W::kWorldFanaticism as u32);
-        UnitStep::live(unit, |step| {
+        UnitStep::for_owner(self.world_owner(), unit, |step| {
             let time = step.world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32);
             let until = time.wrapping_add(duration);
             UnitEdit::Cloaked(until).apply_in(step.world, unit);
@@ -900,7 +910,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
         use crate::unit_ids::{EEUnitFamily, EEUnitMovementFlag, EEUnitTypeID};
-        UnitStep::live(unit, |step| {
+        UnitStep::for_owner(self.world_owner(), unit, |step| {
             let Some(id) = step.key else { return };
             let class = if class == 0 {
                 step.world.units().get(id).and_then(|u| step.world.class(u.unit.mUnitClass?))
@@ -1026,7 +1036,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
     }
     fn waypoint_count(&mut self, unit: u64) -> usize {
-        crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0)
+        crate::units::waypoints::with_list_in(self.world_owner(), unit, |w| w.len()).unwrap_or(0)
     }
     fn attack_goal_of(&mut self, _unit: u64, other: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), other, K::kGoalAttackUnit)
@@ -1110,7 +1120,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             .create(template.index, crate::ids::AreaOwnerHandle::from_raw(unit as usize), template.variant)
             .expect("live area effect");
         records.effects.retain(effect.raw());
-        UnitStep::live(unit, |step| {
+        UnitStep::for_owner(self.world_owner(), unit, |step| {
             UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, unit);
         });
         records.release(effect);

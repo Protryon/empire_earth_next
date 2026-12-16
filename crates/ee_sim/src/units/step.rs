@@ -211,22 +211,6 @@ impl<'w> UnitStep<'w> {
         owner.update(|world| apply(UnitStep::for_tick(world, handle)))
     }
 
-    #[cfg(not(test))]
-    pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
-        Self::bound(None, handle, apply).1
-    }
-
-    /// Retain the same owner for follow-up work outside this mutation.
-    #[cfg(not(test))]
-    pub(super) fn bound<R>(
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        handle: u64,
-        apply: impl FnOnce(UnitStep<'_>) -> R,
-    ) -> (&dyn crate::world::game_hooks::GameWorld, R) {
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
-        (owner, Self::for_owner(owner, handle, apply))
-    }
-
     #[cfg(test)]
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
         crate::world::game_hooks::with_world_mut(|world| apply(UnitStep::for_tick(world, handle)))

@@ -1392,7 +1392,7 @@ pub trait UcHost {
     }
     fn drop_unit_path(&mut self, unit: u64) {
         #[cfg(not(test))]
-        crate::units::waypoints::ee_units_waypoints_drop(unit);
+        crate::units::waypoints::drop_path(self.action_owner(), unit);
         #[cfg(test)]
         panic!("unexpected path drop on unit {unit}");
     }

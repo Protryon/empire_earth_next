@@ -1140,11 +1140,10 @@ impl Reload {
 
 #[cfg(not(test))]
 pub(crate) fn refresh_reload_timer(
-    session: Option<&dyn crate::world::game_hooks::GameWorld>,
+    owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     source: crate::combat::world::ReloadSource,
 ) {
-    let owner = session.unwrap_or(&crate::astar::world_view::RegisteredWorld);
     let mut game = crate::units::cu_body::game::Game::for_owner(owner);
     let draw =
         super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, || game.reload_range(unit)));

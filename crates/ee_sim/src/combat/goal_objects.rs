@@ -309,7 +309,7 @@ pub trait GoalHost {
     }
     fn tell_group(&mut self, unit: u64, point: [u32; 3]) {
         #[cfg(not(test))]
-        crate::units::group_host::notify_group(unit, point.map(f32::from_bits));
+        crate::units::group_host::notify_group(self.session(), unit, point.map(f32::from_bits));
         #[cfg(test)]
         panic!("unexpected notification for unit {unit} at {point:?}");
     }
