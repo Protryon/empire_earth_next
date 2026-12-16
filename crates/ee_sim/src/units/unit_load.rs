@@ -244,8 +244,6 @@ struct R<'a, H: SaveIo> {
     state: i64,
     /// the file's minor version (the build queue's entries)
     minor: u32,
-    /// the file carries the running state (the live state's counters and contacts)
-    running: bool,
 }
 
 impl<H: SaveIo> R<'_, H> {
@@ -346,7 +344,7 @@ macro_rules! chain {
 
 /// `RTSUnit::Load`: the tile, the id, the flags (the editor selection cleared). The first read error.
 pub fn rts_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>>(host: &mut H, mut rts: A) -> i32 {
-    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0, running: false };
+    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0 };
     let r = rd_long!(rd, rts, mTileX);
     if r != 0 {
         return r;
@@ -385,7 +383,7 @@ pub fn unit_load<H: SaveIo, A: RecordAccess<EeUnitsRtsUnitFields>, U: RecordAcce
 
 fn unit_load_rest<H: SaveIo, U: RecordAccess<EeUnitsUnitFields>>(host: &mut H, mut unit: U, mut r: i32) -> i32 {
     if r == 0 {
-        let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0, running: false };
+        let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: 0 };
         r = rd_ulong!(rd, unit, mResourceType);
         if r == 0 {
             r = rd.fraction();
@@ -403,7 +401,7 @@ fn unit_load_rest<H: SaveIo, U: RecordAccess<EeUnitsUnitFields>>(host: &mut H, m
 }
 
 /// `EEComplexUnit::Load` after `EEUnit::Load` (its result `base`): the sections, the members, the version-dependent
-/// tail and the port's live state, in the original's order with its labels. The read status.
+/// tail in the original order. The caller reads the live state after a successful tail.
 pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFields>>(
     host: &mut H,
     mut cx: C,
@@ -411,8 +409,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     base: i32,
     initial_behavior: Option<crate::ids::BehaviorId>,
 ) -> i32 {
-    let mut rd =
-        R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor, running: inp.running_state != 0 };
+    let mut rd = R { host, value: 0, fraction: 0.0, flag: 0, state: 0, minor: inp.minor };
     let (major, minor) = (inp.major, inp.minor);
     let mut r = base;
     if r == 0 {
@@ -563,9 +560,6 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     }
     if (major != 0 || minor >= 0xf5) && r == 0 {
         r = rd_ulong!(rd, cx, mU32C);
-    }
-    if r == 0 && inp.live_state != 0 {
-        r = crate::units::dop_load::live_state(rd.host, rd.running);
     }
     r
 }
@@ -763,18 +757,31 @@ pub(super) fn load_with<H: Loader>(
     handle: u64,
     depth: i32,
     inp: &EeUnitsUnitSaveIn,
-) -> i32 {
+) -> (i32, Option<super::dop_contacts::LoadedUnit>) {
     let mut unit = ArenaUnit { records, handle };
     let base = rts_load(host, &mut unit);
     if depth < 1 {
-        return base;
+        return (base, None);
     }
     let r = unit_load_rest(host, &mut unit, base);
     if depth < 2 {
-        return r;
+        return (r, None);
     }
     let behavior = unit.records.records(|world| crate::world::unit_fields::behavior_id_from_index(world, 5));
-    complex_load_rest(host, unit, inp, r, behavior)
+    let status = complex_load_rest(host, unit, inp, r, behavior);
+    if status != 0 || inp.live_state == 0 {
+        return (status, None);
+    }
+    // Snapshot turret angles before reading the live section. File reads may reenter the world.
+    let angles = records.records(|world| {
+        let Some(u) = super::rec::unit_in(world, handle) else { return Vec::new() };
+        let x = &u.complex;
+        x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
+    });
+    match super::dop_load::live_state(host, inp.running_state != 0, angles) {
+        Err(code) => (code, None),
+        Ok(state) => (0, Some(records.records(|world| super::dop_contacts::LoadedUnit::stage(world, handle, state)))),
+    }
 }
 
 /// The maxima `EEComplexUnit::FinishLoad` turns the saved fractions back into amounts with (the unit's stats' and

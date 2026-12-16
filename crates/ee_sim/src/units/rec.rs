@@ -195,11 +195,6 @@ pub(crate) fn class_view<'t>(t: &'t RecordRead<'t>, class_obj: u64) -> Option<cr
     }
 }
 
-/// Safe view of a live group handle (returns `None` when `group == 0`).
-pub(crate) fn group_view<'t>(t: &'t RecordRead<'t>, group: u64) -> Option<crate::world::GroupView<'t>> {
-    crate::world::GroupView::of(t, group)
-}
-
 /// Safe view of a live stats handle (returns `None` when `stats == 0`).
 pub(crate) fn stats_view<'t>(t: &'t RecordRead<'t>, stats: u64) -> Option<crate::world::view::StatsView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live stats object

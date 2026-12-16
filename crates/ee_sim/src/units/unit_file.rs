@@ -54,7 +54,11 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, u: u64, archive: SaveFile, sn
     let r = if let Some(snapshot) = snapshot {
         snapshot.write(&mut ctx, &input)
     } else {
-        load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input)
+        let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input);
+        if let Some(loaded) = pending {
+            loaded.queue();
+        }
+        status
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
@@ -269,16 +273,6 @@ impl Writer for Context<'_> {
 impl Restore for Context<'_> {
     fn edit(&mut self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
-    }
-    fn turrets(&self) -> Vec<f32> {
-        rec::with_unit_in(self.owner, self.unit, |u| {
-            let x = &u.complex;
-            x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
-        })
-        .unwrap_or_default()
-    }
-    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        crate::units::dop_contacts::register_live_state(self.owner, self.unit, state);
     }
 }
 

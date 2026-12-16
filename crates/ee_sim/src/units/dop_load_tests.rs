@@ -6,8 +6,6 @@ use crate::world::Unit;
 struct File {
     data: std::collections::VecDeque<i64>,
     floats: std::collections::VecDeque<f32>,
-    turrets: Vec<f32>,
-    registered: Vec<EeUnitsLiveState>,
     unit: Option<Box<Unit>>,
     reads: Vec<char>,
     nested: Option<Box<File>>,
@@ -40,12 +38,6 @@ impl SaveIo for File {
 impl Restore for File {
     fn edit(&mut self, edit: UnitEdit) {
         edit.apply(self.unit());
-    }
-    fn turrets(&self) -> Vec<f32> {
-        self.turrets.clone()
-    }
-    fn defer(&mut self, state: EeUnitsLiveState) {
-        self.registered.push(state)
     }
 }
 
@@ -107,34 +99,23 @@ fn the_unit_variables_go_to_their_slots() {
 }
 
 #[test]
-fn the_live_state_registers_its_contacts_and_itself() {
+fn the_live_state_returns_contacts_only_after_a_complete_read() {
     // next frame, AI state, trigger time, 1 attacker (6), 1 tile (2), then the running state's 7, 2 contacts
     let longs = [5, 6, 7, 1, 1, 2, 3, 4, 50, 60, 1, 8, 9, 100, 0, 3, 100000, 20, 0, 40, 2, 71, 72];
-    let mut f = File {
-        data: longs.into(),
-        floats: [0.5, 1.0, 0.25, 0.75, 2.0].into(),
-        turrets: vec![0.5],
-
-        ..Default::default()
-    };
-    assert_eq!(live_state(&mut f, true), 0);
-    assert_eq!(f.registered.len(), 1);
-    let state = &f.registered[0];
+    let mut f = File { data: longs.into(), floats: [0.5, 1.0, 0.25, 0.75, 2.0].into(), ..Default::default() };
+    let state = live_state(&mut f, true, vec![0.5]).unwrap();
     assert!(state.running);
     assert_eq!(state.frame, 100);
     assert_eq!(state.bounded_path_tiles, [(8, 9)]);
     assert!(f.data.is_empty() && f.floats.is_empty());
     assert_eq!(state.turret_angles, [0.5]);
     assert_eq!(state.contacts.as_deref(), Some(&[71u32, 72][..]));
-    // a later unit does not register the restore again; no running state, no contacts
+    // No running state, no contacts.
     let mut f = File { data: [5, 6, 7, 0, 0].into(), floats: [0.0; 5].into(), ..Default::default() };
-    assert_eq!(live_state(&mut f, false), 0);
-    assert_eq!(f.registered.len(), 1);
-    assert_eq!(f.registered[0].contacts, None);
+    assert_eq!(live_state(&mut f, false, vec![]).unwrap().contacts, None);
     // a failed read registers nothing
     let mut f = File { data: [5].into(), floats: [0.0; 5].into(), ..Default::default() };
-    assert_eq!(live_state(&mut f, true), 1);
-    assert!(f.registered.is_empty());
+    assert_eq!(live_state(&mut f, true, vec![]), Err(1));
 }
 
 #[test]
