@@ -5,12 +5,15 @@ use super::*;
 enum Trace {
     ConstructionPush,
     HerdsResize,
+    HerdSnapshot,
+    HerdTransfer,
     OffmapResize,
     PatrolClear,
     PatrolSave,
     SetGoalCounter,
     StorePlayerTable,
     TechDelete,
+    TechCopy,
     UnitLoad,
     UnitSave,
     UnitStandin,
@@ -159,12 +162,18 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("group", i64::from(index)));
         OK
     }
-    fn load_herd(&mut self, index: u32) -> i32 {
-        self.obj("herd", i64::from(index))
+    type HerdSnapshot = u32;
+    fn new_herd(&mut self) -> u64 {
+        1
     }
-    fn save_herd(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("herd", i64::from(index)));
-        OK
+    fn transfer_herd(&mut self, index: u32, save: bool) -> i32 {
+        self.log.push((Trace::HerdTransfer, index, i64::from(save)));
+        if save {
+            self.out.push(Tok::Obj("herd", i64::from(index)));
+            OK
+        } else {
+            self.obj("herd", i64::from(index))
+        }
     }
     fn missing_upgrade(&mut self, _line: u32) {
         panic!("unexpected stand-in failure")
@@ -173,16 +182,13 @@ impl PlayerArchive for Mock {
         self.log.push((Trace::UpgradeDummyDelete, 0, 0));
     }
     type Technology = ();
-    fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
-        (self.goal_counter as u32, self.tech.then_some(()))
-    }
-    fn reset_tech(&mut self, goal_counter: Option<u32>) {
-        if let Some(value) = goal_counter {
-            self.log.push((Trace::SetGoalCounter, 0, value as i64));
-        }
+    fn delete_tech(&mut self, _: Self::Technology) {
         self.log.push((Trace::TechDelete, 0, 0));
     }
-    fn load_tech(&mut self) -> i32 {
+    fn copy_database(&mut self, _: Self::Technology) {
+        self.log.push((Trace::TechCopy, 0, 0));
+    }
+    fn load_tech(&mut self, _: Self::Technology) -> i32 {
         self.obj("tech", 0)
     }
     fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
@@ -205,6 +211,31 @@ impl PlayerArchive for Mock {
     }
 }
 impl PlayerRecords for Mock {
+    type Herd = u32;
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
+        self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
+        index
+    }
+    type Tree = ();
+    fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
+        (self.goal_counter as u32, self.tech.then_some(()))
+    }
+    fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree> {
+        if let Some(value) = goal_counter {
+            self.log.push((Trace::SetGoalCounter, 0, value as i64));
+        }
+        Some(())
+    }
+    fn clear_tech(&mut self) {
+        self.tech = false;
+    }
+    fn create_tech(&mut self) {
+        self.tech = true;
+    }
+    fn after_copy(&mut self) {
+        assert!(self.tech);
+    }
+
     fn begin_upgrades(&mut self, line: u32) -> bool {
         self.log.push((Trace::UpgradeDummyNew, line, 0));
         true
@@ -480,6 +511,7 @@ fn load_reads_back_what_save_wrote() {
     let pos = |op: Trace| order.iter().position(|&o| o == op).unwrap();
     assert!(pos(Trace::UpgradeDummyNew) < pos(Trace::UpgradeLoad));
     assert!(pos(Trace::UpgradeDummyDelete) < pos(Trace::TechDelete));
+    assert!(pos(Trace::TechDelete) < pos(Trace::TechCopy));
     assert!(pos(Trace::StorePlayerTable) < pos(Trace::ConstructionPush));
 }
 
@@ -779,4 +811,38 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
         assert_eq!(saved.mPopulationCount, 51);
         assert_eq!(queue.entry(7).0, 2.0);
     });
+}
+
+#[test]
+fn short_tree_flag_clears_the_slot_without_copying_the_database() {
+    let (mut file, _) = saved(0, 280, &sample());
+    file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap() + 1);
+    let mut h = Mock { tech: true, input: file.into(), ..Default::default() };
+    load(&mut h, 0, 280);
+    assert!(!h.tech);
+    assert!(h.log.contains(&(Trace::SetGoalCounter, 0, 4242)));
+    assert!(h.log.contains(&(Trace::TechDelete, 0, 0)));
+    assert!(!h.log.iter().any(|e| e.0 == Trace::TechCopy));
+}
+
+#[test]
+fn herd_archives_resolve_the_next_entry_after_transfer() {
+    let (file, writer) = saved(0, 280, &sample());
+    let (_, _, reader) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    for (host, saving) in [(writer, 1), (reader, 0)] {
+        let herds: Vec<_> = host
+            .log
+            .into_iter()
+            .filter(|(step, _, _)| matches!(step, Trace::HerdSnapshot | Trace::HerdTransfer))
+            .collect();
+        assert_eq!(
+            herds,
+            [
+                (Trace::HerdSnapshot, 0, saving),
+                (Trace::HerdTransfer, 0, saving),
+                (Trace::HerdSnapshot, 1, saving),
+                (Trace::HerdTransfer, 1, saving),
+            ]
+        );
+    }
 }

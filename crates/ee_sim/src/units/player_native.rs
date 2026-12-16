@@ -7,11 +7,7 @@
 pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     // UpdateNearWater changes only the flags on each town. Release the
     // roster before any geometry queries or captures.
-    let towns = owner.inspect(|world| {
-        super::player::with_player_in(world, p, |pl| pl.lists.as_deref().map(|l| l[PlayerList::Towns].clone()))
-            .flatten()
-            .expect("live player for mLists")
-    });
+    let towns = super::player_lists::list_snapshot(owner, p, PlayerList::Towns).expect("live player for mLists");
     for t in towns.into_iter().rev() {
         if t != 0 {
             crate::cp::town_game::update_near_water_in(owner, t);
@@ -28,10 +24,7 @@ pub(crate) use super::player::PlayerMutation;
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
     LocalSelection(bool),
-    Detach { player: u64, unit: u64 },
     Stance { player: u64, target: usize, stance: u32 },
-    OffMapReason { unit: u64, reason: i32 },
-    RepairOffMap { player: u64 },
     DepleteTree { unit: u64 },
     WonderTimer { unit: u64, add: bool },
     TerrainVisibility { player: u64 },
@@ -43,10 +36,7 @@ impl PlayerMutation for PlayerEdit {
     fn apply_in(self, world: &mut crate::World) -> Option<()> {
         match self {
             Self::LocalSelection(local) => world.executing_local_selection = local,
-            Self::Detach { player, unit } => super::player_kind::detach_in(world, player, unit),
             Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::OffMapReason { unit, reason } => return super::player_lists::set_reason_in(world, unit, reason),
-            Self::RepairOffMap { player } => return super::player_lists::repair_off_map(world, player),
             Self::DepleteTree { unit } => {
                 let amount = &mut super::rec::unit_mut_in(world, unit)?.unit.mResourceAmount;
                 if *amount != 0 {

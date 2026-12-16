@@ -136,7 +136,8 @@ fn record_section<R>(
 /// Operations that may enter other simulation subsystems run between sections.
 trait PlayerArchive: PlayerSaveHost {
     type Technology;
-    type Records<'w>: PlayerRecords;
+    type HerdSnapshot;
+    type Records<'w>: PlayerRecords<Tree = Self::Technology, Herd = Self::HerdSnapshot>;
     fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R;
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
@@ -144,13 +145,13 @@ trait PlayerArchive: PlayerSaveHost {
     fn save_active(&mut self) -> i32;
     fn load_group(&mut self, index: u32) -> i32;
     fn save_group(&mut self, index: u32) -> i32;
-    fn load_herd(&mut self, index: u32) -> i32;
-    fn save_herd(&mut self, index: u32) -> i32;
+    fn new_herd(&mut self) -> u64;
+    fn transfer_herd(&mut self, herd: Self::HerdSnapshot, save: bool) -> i32;
     fn missing_upgrade(&mut self, line: u32);
     fn end_upgrades(&mut self);
-    fn tech_header(&mut self) -> (u32, Option<Self::Technology>);
-    fn reset_tech(&mut self, goal_counter: Option<u32>);
-    fn load_tech(&mut self) -> i32;
+    fn delete_tech(&mut self, tree: Self::Technology);
+    fn copy_database(&mut self, tree: Self::Technology);
+    fn load_tech(&mut self, tree: Self::Technology) -> i32;
     fn save_tech(&mut self, tree: Self::Technology) -> i32;
     fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
@@ -160,6 +161,14 @@ trait PlayerArchive: PlayerSaveHost {
 /// Only file primitives and borrowed arena operations belong here. Lifecycle
 /// callbacks (RTS units, groups, herds, trees and media) require PlayerArchive.
 trait PlayerRecords: PlayerSaveHost {
+    type Herd;
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd;
+    type Tree;
+    fn tech_header(&mut self) -> (u32, Option<Self::Tree>);
+    fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree>;
+    fn clear_tech(&mut self);
+    fn create_tech(&mut self) -> Self::Tree;
+    fn after_copy(&mut self) -> Self::Tree;
     fn load_saved_groups(&mut self) -> i32;
     fn save_saved_groups(&mut self) -> i32;
     fn load_air(&mut self, index: u32) -> i32;
@@ -304,13 +313,25 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     });
     h.end_upgrades();
     h.load_rts();
-    result = h.read_ulong(&mut goal_counter);
-    h.reset_tech((result == OK).then_some(goal_counter));
-    let mut have_tech_tree = false;
-    result = h.read_bool(&mut have_tech_tree);
+    let old = h.records(|h, _| {
+        let status = h.read_ulong(&mut goal_counter);
+        h.before_delete((status == OK).then_some(goal_counter))
+    });
+    if let Some(tree) = old {
+        h.delete_tech(tree);
+    }
+    // Deletion can replace the player. Clear the current slot even on a short read.
+    let tree = h.records(|h, _| {
+        h.clear_tech();
+        let mut present = false;
+        result = h.read_bool(&mut present);
+        (result == OK && present).then(|| h.create_tech())
+    });
     if result == OK {
-        if have_tech_tree {
-            result = h.load_tech();
+        if let Some(tree) = tree {
+            h.copy_database(tree);
+            let loaded = h.records(|h, _| h.after_copy());
+            result = h.load_tech(loaded);
         }
         if result == OK {
             h.records(|h, s| {
@@ -430,7 +451,9 @@ fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         });
         if result == OK {
             for index in 0..count {
-                result = h.load_herd(index);
+                let herd = h.new_herd();
+                let snapshot = h.records(|h, _| h.herd_snapshot(index, Some(herd)));
+                result = h.transfer_herd(snapshot, false);
                 if result != OK {
                     break;
                 }
@@ -579,11 +602,14 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
     });
     h.save_rts();
-    let (goal_counter, tree) = h.tech_header();
-    let mut result = h.write_ulong(goal_counter);
-    if result == OK {
-        result = h.write_bool(tree.is_some());
-    }
+    let (mut result, tree) = h.records(|h, _| {
+        let (goal_counter, tree) = h.tech_header();
+        let mut status = h.write_ulong(goal_counter);
+        if status == OK {
+            status = h.write_bool(tree.is_some());
+        }
+        (status, tree)
+    });
     if result == OK {
         if let Some(tree) = tree {
             result = h.save_tech(tree);
@@ -669,7 +695,7 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
         }
     }
     if result == OK {
-        let herds = h.records(|h, _| {
+        let (herds, first) = h.records(|h, _| {
             result = h.save_civfile();
             if result == OK {
                 let size = h.queue_len();
@@ -700,16 +726,23 @@ fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
                 if result == OK {
                     result = h.write_ulong(herds);
                 }
-                herds
+                // Read the first herd before releasing the roster. Each transfer can
+                // replace later entries, so resolve those only after the callback.
+                let first = (result == OK && herds > 0).then(|| h.herd_snapshot(0, None));
+                (herds, first)
             } else {
-                0
+                (0, None)
             }
         });
-        for index in 0..herds {
-            if result != OK {
-                break;
+        if let Some(first) = first {
+            result = h.transfer_herd(first, true);
+            for index in 1..herds {
+                if result != OK {
+                    break;
+                }
+                let snapshot = h.records(|h, _| h.herd_snapshot(index, None));
+                result = h.transfer_herd(snapshot, true);
             }
-            result = h.save_herd(index);
         }
     }
     h.records(|h, saved| {
