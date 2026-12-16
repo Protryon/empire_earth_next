@@ -343,6 +343,7 @@ pub trait UnitActions {
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
+    #[cfg(test)]
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
     fn goal_clone(&mut self, unit: u64, goal: u64) -> u64;
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool;

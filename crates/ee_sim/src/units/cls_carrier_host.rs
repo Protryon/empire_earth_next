@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeOrientation};
 use ee_base::random::RandomStream;
 use std::sync::Arc;
 
@@ -11,34 +11,28 @@ use crate::units::cls_host::{self, ClsGame};
 
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
-/// Unit `unit`'s `mPhysicalModel.GetLocation()`; `scaled`: `EETagPointList::Scale`d by its stats' scale (the
-/// rotation rows, not the translation).
-fn carrier_location(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, scaled: bool) -> GeTransformation {
-    let mut m = crate::units::rec::with_unit_in(owner, unit, |u| u.physical_model.location).expect("a live unit");
-    if scaled {
-        let s = crate::units::host_fwd::unit_stats_fields(owner, unit).mScale;
-        crate::geom::graphic::scale(&mut m, s);
-    }
-    m
-}
-
 impl CarrierHost for ClsGame<'_> {
     fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
+        super::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.owner, |t| t.stats().copied().unwrap_or_default())
     }
     fn home_base(&mut self, unit: u64) -> u64 {
         crate::units::cls_air::FlightHost::home_base(self, unit)
     }
     fn tag(&mut self, carrier: u64, plane: u64, index: i32) -> Option<Ge3DPoint> {
-        // the carrier's tags at the plane's frame, the location scaled by the carrier's stats
-        let model = crate::units::host_fwd::unit_model_state(self.owner, carrier);
+        // The carrier supplies the animation and scaled transform, the plane supplies its frame.
+        let (model, location, scale, frame) = super::unit_queries::UnitQueries { unit: carrier, class: 0 }
+            .inspect_target_for(self.owner, |target| {
+                let model = super::host_fwd::UnitModel::linked(target.world, target.unit());
+                let location = target.unit().map(|u| u.physical_model.location);
+                let scale = target.stats().map_or(0., |s| s.mScale);
+                let frame = super::rec::unit_in(target.world, plane).map_or(0, |u| u.physical_model.frame);
+                (model, location, scale, frame)
+            });
         let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.points.is_empty() {
-            return None;
-        }
-        let location = carrier_location(self.owner, carrier, true);
         let tag = *part.points.get(usize::try_from(index).ok()?)?;
-        let frame = crate::units::host_fwd::unit_frame(self.owner, plane);
+        let mut location = location.expect("a live carrier");
+        crate::geom::graphic::scale(&mut location, scale);
         let offset = model.assets.models.tag_chain(tag, frame).offset();
         Some(location.apply_point(offset))
     }
@@ -53,7 +47,8 @@ impl CarrierHost for ClsGame<'_> {
     }
     fn set_position(&mut self, unit: u64, p: Ge3DPoint) {
         // the location with the position p, then `SetTransformation(it, true)` (u12a_small.rs)
-        let mut scratch = carrier_location(self.owner, unit, false);
+        let mut scratch =
+            super::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location).expect("a live unit");
         scratch.m[0][3] = p.x;
         scratch.m[1][3] = p.y;
         scratch.m[2][3] = p.z;

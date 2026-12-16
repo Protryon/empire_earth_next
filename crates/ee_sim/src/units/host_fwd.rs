@@ -17,34 +17,6 @@ use crate::units::goal_obj::invoke_in;
 use crate::units::rec::with_unit_in;
 use crate::units::uc_body::UnitEdit;
 
-/// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
-pub(crate) fn class_fields_in(
-    world: &crate::World,
-    class: u64,
-) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
-    crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
-}
-
-/// Resolve an active-map tile before copying the unit list for a callback.
-pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::world::Tile> {
-    let map = crate::units::rec::MapSource::Active(0).select(world)?;
-    let index = map.array_index_of_handle(tile)?;
-    map.tile_by_array_index(index as usize)
-}
-
-/// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
-pub(crate) fn unit_stats_fields(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-    owner.inspect(|world| {
-        crate::units::rec::unit_in(world, unit)
-            .and_then(|u| u.unit.mStats)
-            .and_then(|stats| world.upgrade(stats.raw() as u64))
-            .map_or_else(Default::default, |s| s.fields)
-    })
-}
-
 /// Resolve the tool style against the same session as the unit's technology tree.
 pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
     let epoch = crate::world::UnitView::from_world_handle(world, unit)
@@ -153,11 +125,6 @@ pub(crate) fn unit_model_state(owner: &dyn crate::world::game_hooks::GameWorld, 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits`.
 pub(crate) fn is_dummy_head(link: u64) -> bool {
     link == crate::units::placement::HEAD as u64
-}
-
-/// `player->GetPlayerID()`.
-pub(crate) fn player_id_of(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
-    owner.inspect(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id())).unwrap_or(0)
 }
 
 /// Resolve the placed class and the player's corresponding technology node
@@ -637,12 +604,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn create_remains_unit(&mut self, unit: u64) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let class = owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit));
-        crate::units::uc_create::create_remains_unit(
-            &mut crate::units::uc_body::game::Game::for_owner(owner),
-            class,
-            unit,
-        );
+        let site = super::rec::with_unit_and_class_in(owner, unit, |world, u, class| {
+            super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()
+        })
+        .flatten();
+        if let Some(site) = site {
+            super::uc_create::spawn_remains(&mut super::uc_body::game::Game::for_owner(owner), unit, site);
+        }
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         crate::combat::cg_context::with_stored_query_for(
@@ -1000,17 +968,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             crate::units::rust_goal::GoalAction::GatherFindSpot,
             (unit, 0),
         ) != 0
-    }
-    fn set_unload_transport(&mut self, unit: u64, goal: u64) {
-        use crate::units::{goal_obj::GoalCall, rust_goal::GoalAction};
-        let owner = self.world_owner();
-        // Resolve the cast and snapshot the unload body together. A failed
-        // cast dispatches on the null goal, just as the old cast did.
-        let call = owner.inspect(|world| {
-            let record = world.goals().get_raw(goal).filter(|r| goal != 0 && r.kind == K::kGoalUnloadTransport as u8);
-            GoalCall::from_record(if record.is_some() { goal } else { 0 }, GoalAction::UnloadSetTransport, record)
-        });
-        call.invoke_in(owner, (unit, 0));
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)

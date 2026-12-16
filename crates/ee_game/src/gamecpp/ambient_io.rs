@@ -290,7 +290,7 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P) {
     let k = *crate::gamecpp::records::uc(crate::gamecpp::records::unit_class(u));
     count_class(c, &k);
     let goal = crate::gamecpp::records::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
-    let goal_kind = (goal != 0).then(|| ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64);
+    let goal_kind = (goal != 0).then(|| crate::gamecpp::goal_kind(crate::sim_world::cell(), goal) as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }

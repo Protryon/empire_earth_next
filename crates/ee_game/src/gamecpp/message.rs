@@ -1390,12 +1390,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let (group, target) = (group as P, target as P);
     let mut location;
     let mut ground;
-    let mut index = goal_queue as u32;
+    let mut selection = ee_sim::units::goals::MarkerQueue { index: goal_queue as u32, latest: 0 };
     use ee_sim::units::group_obj::GroupHost;
     let ((mut formation, effects), count) = gh::GameGroups::for_owner(arena).inspect(|world, _| {
         (group_obj::marker_assets(world, group as u64), group_obj::members(world, self::group(group)).len())
     });
-    let mut best_time: u32 = 0;
     let mut markers: i32 = 0;
     let mut done = false;
     let mut handle: u32 = 0;
@@ -1418,15 +1417,13 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
         set_local(e, player_id as i32);
     };
-    let last_goal = |u: P, q: u32| -> P {
-        if (q as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(u, &[], &[])
-            && !super::with_goal_queue(arena, u, q as usize, |queue| queue.is_empty())
-        {
-            md::queue_back(arena, u, q as i64)
-        } else {
-            0
-        }
+    let last_goal = |u: P, selection: &mut ee_sim::units::goals::MarkerQueue, scan: bool| {
+        let (goal, kind) =
+            ee_sim::units::rec::with_world_unit_in(arena, u as u64, |world, _, unit| selection.last(world, unit, scan))
+                .unwrap_or_default();
+        (goal as P, kind)
     };
+    let has_location = |kind: u8| kind == GK::kGoalLocation as u8 || kind == GK::kGoalHealUnit as u8;
     let mut i: u32 = 0;
     while let Some(unit) = group_member(arena, group, i as usize) {
         let slot = cf(unit).mFormationSlot;
@@ -1438,33 +1435,20 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         let class = ucf(unit_class(unit));
-        if class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
+        let scan = class.mAIKind == AI_KIND_AIRCRAFT_CARRIER
             || class.mAIKind == AI_KIND_SPACE_CARRIER
-            || class.mUnitType == UNIT_TYPE_AIRPORT
-        {
-            let mut j: u32 = 0;
-            while (j as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[]) {
-                if super::with_goal_queue(arena, unit, j as usize, |queue| queue.is_empty()) {
-                    j += 1;
-                    continue;
-                }
-                let queued = md::queue_back(arena, unit, j as i64);
-                if queued != 0 && best_time <= md::goal_creation_time(queued) {
-                    best_time = md::goal_creation_time(queued);
-                    index = j;
-                }
-                j += 1;
-            }
-        } else {
-            index = goal_queue as u32;
+            || class.mUnitType == UNIT_TYPE_AIRPORT;
+        if !scan {
+            selection.index = goal_queue as u32;
         }
-        let goal = last_goal(unit, index);
+        let (goal, kind) = last_goal(unit, &mut selection, scan);
+        let index = selection.index;
         if goal == 0 {
             done = true;
             i += 1;
             continue;
         }
-        if command == 0xb8 && md::goal_has_location(goal) {
+        if command == 0xb8 && has_location(kind) {
             location = super::goal_location(arena, goal);
             if crate::gamecpp::gameops_direct::map_tile(0, &[location.x as i32 as i64, location.y as i32 as i64], &[])
                 as usize
@@ -1487,10 +1471,10 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         if command == 0xb9 {
-            if md::goal_is(goal, GK::kGoalAttackUnit) {
+            if kind == GK::kGoalAttackUnit as u8 {
                 break;
             }
-            if md::goal_is(goal, GK::kGoalAttackGround) {
+            if kind == GK::kGoalAttackGround as u8 {
                 ground = super::goal_location(arena, goal);
                 crate::gamecpp::gameops_direct::eff_at(
                     0,
@@ -1503,19 +1487,11 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
         }
         if command == 0xbb {
             ground = super::goal_location(arena, goal);
-            if (ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) as i64)
-                == MSG_GOAL_UNLOAD_TRANSPORT
-            {
-                let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
-                if unload != 0 {
-                    let transport = unload_transport(arena, unload);
-                    if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
-                        crate::gamecpp::gameops_direct::un_position(
-                            unload_transport(arena, unload),
-                            &[ptr(&mut ground)],
-                            &[],
-                        );
-                    }
+            // The location callback can replace the goal, so refresh its kind.
+            if i64::from(super::goal_kind(arena, goal)) == MSG_GOAL_UNLOAD_TRANSPORT {
+                let transport = unload_transport(arena, goal);
+                if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
+                    crate::gamecpp::gameops_direct::un_position(transport, &[ptr(&mut ground)], &[]);
                 }
             }
             crate::gamecpp::gameops_direct::eff_at(
@@ -1534,9 +1510,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             continue;
         }
         if target != 0 {
-            if md::goal_is(goal, GK::kGoalBuildRepair)
-                || md::goal_is(goal, GK::kGoalGather)
-                || md::goal_is(goal, GK::kGoalLoadGarrison)
+            if kind == GK::kGoalBuildRepair as u8
+                || kind == GK::kGoalGather as u8
+                || kind == GK::kGoalLoadGarrison as u8
             {
                 break;
             }
@@ -1562,19 +1538,9 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     }
     let mut i: u32 = 0;
     while let Some(unit) = group_member(arena, group, i as usize) {
-        if !((index as i64) < crate::gamecpp::gameops_direct::cx_num_goal_queues(unit, &[], &[])) {
-            i += 1;
-            continue;
-        }
-        let goal = if !super::with_goal_queue(arena, unit, index as usize, |queue| queue.is_empty()) {
-            md::queue_back(arena, unit, index as i64)
-        } else {
-            0
-        };
-        if goal == 0
-            || command == 0xb8
-            || ((command != 0xb9 || !md::goal_has_location(goal)) && (command != 0xba || !md::goal_has_location(goal)))
-        {
+        let (goal, kind) = last_goal(unit, &mut selection, false);
+        let index = selection.index;
+        if goal == 0 || !matches!(command, 0xb9 | 0xba) || !has_location(kind) {
             i += 1;
             continue;
         }

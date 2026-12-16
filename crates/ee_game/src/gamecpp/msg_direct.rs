@@ -286,35 +286,8 @@ pub(crate) fn can_buy_civilization() -> bool {
     super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
 }
 
-// ---- the goals (stored in ee_sim::world::goal::Goals)
-
-fn goal_kind(goal: P) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal)
-}
-
-/// `goal->GetCreationTime()`.
-pub(crate) fn goal_creation_time(goal: P) -> u32 {
-    ee_sim::units::goal_obj::goal_creation_time(crate::sim_world::cell(), goal as u64)
-}
-
-/// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
-pub(crate) fn goal_is(goal: P, kind: ee_sim::unit_ids::EEUnitGoalKind) -> bool {
-    goal != 0 && goal_kind(goal) == kind as u8
-}
-
-/// `EEGoalHasLocation(goal)`: a location or heal goal.
-pub(crate) fn goal_has_location(goal: P) -> bool {
-    use ee_sim::unit_ids::EEUnitGoalKind::{kGoalHealUnit, kGoalLocation};
-    goal_is(goal, kGoalLocation) || goal_is(goal, kGoalHealUnit)
-}
-
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
 pub(crate) fn sound_play(sound: P) {
     // SAFETY: a live sound object
     crate::preload_media::play_sound(sound, 1.0, 0.0, 1.0);
-}
-
-/// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).
-pub(crate) fn queue_back(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, queue: i64) -> P {
-    super::with_goal_queue(owner, unit, queue as usize, |q| q.goals.last().copied().unwrap_or(0) as P)
 }

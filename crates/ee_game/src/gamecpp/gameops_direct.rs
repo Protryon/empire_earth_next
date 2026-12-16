@@ -573,7 +573,7 @@ mod imp {
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
     pub(crate) fn pw_gather_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
-        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(owner, goal) == 6 {
+        if goal != 0 && crate::gamecpp::goal_kind(owner, goal) == 6 {
             goal
         } else {
             0

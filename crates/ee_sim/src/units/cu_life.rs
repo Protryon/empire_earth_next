@@ -308,11 +308,16 @@ impl CopyPair<'_> {
             && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queues().len())
     }
 
-    fn goal(&self, queue: usize, index: usize) -> Option<(u64, bool)> {
+    fn goal(&self, queue: usize, index: usize) -> Option<(u64, Option<super::goal_obj::GoalCall>)> {
         let world = &*self.destination.world;
         let goal = world.units().get_by_handle(self.source)?.owned_goal_queue(queue)?.goal(index)?;
-        let unload = super::goal_obj::goal_kind_at_in(world, goal as usize) == GOAL_UNLOAD_TRANSPORT
-            && self.read(Query::SamePlayer(self.source)) != 0;
+        let unload = world
+            .goals()
+            .get_raw(goal)
+            .filter(|r| r.kind == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(self.source)) != 0)
+            .map(|r| {
+                super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::UnloadSetTransport, Some(r))
+            });
         Some((goal, unload))
     }
 
@@ -461,6 +466,11 @@ pub fn copy_from<H: CuHost + ?Sized>(
         s.h.goal_queue_clear(s.unit, i);
         let mut j = 0;
         while let Some((mut goal, unload)) = copy_records(s.h, pair, |records| records.goal(i, j)) {
+            #[cfg(not(test))]
+            if let Some(call) = unload {
+                call.invoke_in(s.h.world_owner(), (s.unit, 0));
+            }
+            #[cfg(test)]
             if unload {
                 s.h.set_unload_transport(s.unit, goal);
             }

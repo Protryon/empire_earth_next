@@ -7,8 +7,6 @@ use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
 use crate::units::uu::{SearchHost, UuHost};
 
-use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-
 impl crate::units::cu_records::RecordQuery for crate::tech::area_records::ModifierPass {
     type Value = Option<(Self, Option<crate::tech::area_records::ModifierGraphic>)>;
     fn resolve(mut self, world: &crate::World, unit: u64) -> Self::Value {
@@ -52,9 +50,6 @@ impl StatusHost for ClsGame<'_> {
         })
         .unwrap_or_default()
     }
-    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields {
-        crate::units::host_fwd::unit_stats_fields(self.owner, unit)
-    }
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
         self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
     }
@@ -68,9 +63,17 @@ impl StatusHost for ClsGame<'_> {
             pass = progress;
         }
     }
-    fn camouflage_timing(&mut self) -> f32 {
-        self.owner.inspect(|world| {
-            world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32).mFloatValue
+    fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
+            if target.unit()?.complex.mU32C == 0 {
+                return None;
+            }
+            let timing = target
+                .world
+                .data
+                .entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
+                .mFloatValue;
+            Some((timing, target.stats().map_or(0., |s| s.mRange)))
         })
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {

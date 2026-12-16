@@ -14,6 +14,7 @@
 
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
+#[cfg(test)]
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
 /// The USTM kinds (ee/EEUnitStore.h `kUnitStep*`) and the capitol's unit type.
@@ -97,11 +98,10 @@ pub struct CamouflageStart {
 
 /// The world the status ticks ask (the game's: cls_status_host.rs).
 pub trait StatusHost {
-    /// a unit's complex fields snapshot, in-place editor, metadata, stats, and class fields
+    /// a unit's complex fields snapshot, in-place editor, metadata, and class fields
     fn status(&mut self, obj: u64) -> StatusFields;
     fn edit_cx(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
     fn unit_meta(&mut self, obj: u64) -> UnitMeta;
-    fn stats(&mut self, unit: u64) -> EeUnitsUnitClassUpgradeFields;
     fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     /// Snapshot the unit again after cloak detection has run its callbacks.
@@ -123,8 +123,8 @@ pub trait StatusHost {
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64>;
-    /// `gWorldTable.GetFloatValue(kWorldCamouflageTiming)`
-    fn camouflage_timing(&mut self) -> f32;
+    /// Timing and range for an active personal camouflage effect.
+    fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)>;
     /// `obj->GetPosition(out)`; `EEGetUnitsNear(point, radius, out)`; the player's `mEnemies[id] != 0`
     fn position(&mut self, obj: u64) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
@@ -298,9 +298,8 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
     let cloak_radius = h.class_fields(class).mCloakRadius as i64;
     let radius = if let Some(r) = h.area_cloak_radius(unit) {
         r.max(cloak_radius)
-    } else if h.status(unit).second != 0 {
-        let timing = h.camouflage_timing();
-        i64::from(ee_base::math::um::lrintf(timing * h.stats(unit).mRange))
+    } else if let Some((timing, range)) = h.camouflage_range(unit) {
+        i64::from(ee_base::math::um::lrintf(timing * range))
     } else {
         cloak_radius
     };
@@ -406,17 +405,14 @@ mod tests {
                 concealed: self.cx.mIsCloakable && self.cx.mIsCloaked,
             }
         }
-        fn stats(&mut self, _unit: u64) -> EeUnitsUnitClassUpgradeFields {
-            *self.stats
-        }
         fn class_fields(&mut self, _class: u64) -> EeUnitsUnitClassFields {
             *self.class
         }
         fn area_cloak_radius(&mut self, _unit: u64) -> Option<i64> {
             None
         }
-        fn camouflage_timing(&mut self) -> f32 {
-            0.5
+        fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
+            (self.status(unit).second != 0).then_some((0.5, self.stats.mRange))
         }
         fn position(&mut self, _obj: u64) -> [f32; 3] {
             [1.0, 1.0, 0.0]
