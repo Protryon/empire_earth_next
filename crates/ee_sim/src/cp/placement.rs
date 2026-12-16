@@ -552,13 +552,10 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                     break;
                 }
                 let (x, y) = (t[0], t[1]);
-                if h.tile_terrain(t).is_none() {
+                let Some(direction) = h.airport_facing(center, t) else {
                     continue;
-                }
-                if !h.citizen_connected(center, CitizenTarget::Tile(t)) {
-                    continue;
-                }
-                match h.facing_quarter(t) {
+                };
+                match direction {
                     0 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, size + 2, length),
                     1 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - offset - length - 1, size + 2, length),
                     2 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, length, size + 2),

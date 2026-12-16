@@ -35,13 +35,51 @@ pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
     world.collision_period = collision_period(world.update_order.len() as u32, detection_unit);
 }
 
+pub(super) enum UnitTurn {
+    Ai,
+    Class(Option<super::uck_kinds::ClassUpdate>),
+}
+
+#[cfg(not(test))]
+impl UnitTurn {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let update = match self {
+            Self::Ai => super::ai::game::prepare_update(owner, unit),
+            Self::Class(update) => update,
+        };
+        if let Some(update) = update {
+            super::uck_kinds::game::run_update(owner, update);
+        }
+    }
+}
+
+#[test]
+fn disabled_units_skip_ai_but_still_receive_their_class_update() {
+    let mut world = World::new();
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.unit.mUnitClass = Some(class);
+    let (key, unit) = world.units_mut().insert(record, false);
+    let id = 0xf1000001;
+    world.unit_ids.register(id, unit as usize);
+    world.update_order.reset(&[id]);
+    assert!(matches!(step_target(&world, 0).2, UnitTurn::Ai));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert!(matches!(step_target(&world, 0).2, UnitTurn::Class(Some(_))));
+}
+
 /// Resolve one slot and its current registration together. Callbacks can replace the
 /// registration of a later unit, so only the current step may use this address.
-fn step_target(world: &World, index: usize) -> (u32, usize, bool) {
+fn step_target(world: &World, index: usize) -> (u32, usize, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
     let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    let run_ai = world.units().get_by_handle(address as u64).is_some_and(|u| !u.complex.mIsDisabled);
-    (id, address, run_ai)
+    let turn = match world.units().get_by_handle(address as u64) {
+        Some(unit) if !unit.complex.mIsDisabled => UnitTurn::Ai,
+        Some(unit) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit)),
+        None => UnitTurn::Class(None),
+    };
+    (id, address, turn)
 }
 
 /// Player callbacks have completed. Release the read before each unit step.

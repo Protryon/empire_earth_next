@@ -433,8 +433,14 @@ impl PlaceHost for Game<'_> {
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
         crate::units::uu_ffi::block_takes_in(self.owner, self.ctx().player, unit_type, [x, y], [w, h])
     }
-    fn facing_quarter(&mut self, t: Tile) -> i32 {
-        crate::units::ucn_noted::facing_quarter(self.owner, t[0], t[1]) as i32
+    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32> {
+        self.select(pw::Grid, |world, grid| {
+            grid.terrain(t)?;
+            let manager = RegisteredManager::in_world(world).record().expect("live continent manager");
+            pw::citizen_connected(world, manager, self.ctx.player, center, super::place_host::CitizenTarget::Tile(t))
+                .then(|| crate::units::ucn_noted::facing_quarter_in(world, t[0], t[1]))
+        })
+        .flatten()
     }
     fn site_threat(&mut self, t: Tile) -> bool {
         crate::ai::next_game::next_site_threat(self.owner, crate::ai::CpHandle(self.ctx.player), t)
