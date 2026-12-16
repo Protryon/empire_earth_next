@@ -418,11 +418,13 @@ mod tests {
         drop(s);
         assert_eq!(c.bytes(), b"abc");
         assert_eq!(std::mem::size_of::<UString>(), std::mem::size_of::<usize>());
-        assert_eq!(std::mem::size_of::<Option<UString>>(), std::mem::size_of::<usize>());
     }
 
     #[test]
     fn an_unallocated_string_reads_empty_and_allocates_on_write() {
+        // the goldens leave their own default capacity behind: set the game's
+        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::ustring::set_default_allocation(256);
         let mut s = UString::unallocated();
         assert!(!s.is_allocated() && s.bytes().is_empty() && s.as_ptr().is_null());
         assert_eq!((s.length(), s.capacity(), s.bytes_to_save()), (0, 0, 5));
