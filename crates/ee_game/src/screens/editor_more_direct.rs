@@ -173,11 +173,6 @@ pub(crate) fn seltx(
         return Some(0);
     }
     Some(match op {
-        EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
-            let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
-            crate::preload::set_unit_class_media(p[1], a[0]);
-            0
-        }
         EE_SCREENS_SELTX_FGETS => {
             let Transfer::Line(line) = transfer else { return None };
             i64::from(file.as_file_mut().as_spec_mut().read_stream_line(line))

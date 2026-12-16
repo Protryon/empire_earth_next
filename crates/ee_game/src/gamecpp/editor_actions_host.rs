@@ -105,6 +105,7 @@ pub(crate) fn seax(
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::global_tree(), iv(1) as i32)
                     .expect("the database tree's node");
                 crate::gamecpp::player_class_media(
+                    cell,
                     pl,
                     crate::tech_tree::objects::nd(node).mUnitClass,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
@@ -119,6 +120,7 @@ pub(crate) fn seax(
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::global_tree(), iv(1) as i32)
                     .expect("the database tree's node");
                 crate::gamecpp::player_class_media(
+                    cell,
                     pl,
                     crate::tech_tree::objects::nd(node).mUnitClass,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
@@ -131,6 +133,7 @@ pub(crate) fn seax(
             {
                 let pl = rec::g_player(iv(0) as usize);
                 crate::gamecpp::player_class_media(
+                    cell,
                     pl,
                     iv(1) as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
@@ -274,6 +277,7 @@ pub(crate) fn seax(
                 let ut = rec::try_with_unit_class_in(cell, q as usize, |class| class.fields.mUnitType);
                 let Some(ut) = ut else { return 0 };
                 crate::gamecpp::player_class_media(
+                    cell,
                     p as usize,
                     ut as i32,
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
@@ -320,6 +324,7 @@ pub(crate) fn seax(
         EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
             #[cfg(not(test))]
             crate::gamecpp::player_class_media(
+                cell,
                 p as usize,
                 iv(0) as i32,
                 ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,

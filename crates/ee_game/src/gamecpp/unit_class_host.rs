@@ -54,10 +54,10 @@ mod upgrade_level_tests {
         let handle = crate::sim_world::with_world_mut(|w| w.register_upgrade(upgrade));
         let read = || crate::sim_world::with_world_mut(|w| w.upgrade_sound(handle, true, 0));
         assert_eq!(read(), 123);
-        destroy_upgrade(handle);
+        destroy_upgrade(crate::sim_world::cell(), handle);
         assert!(!crate::sim_world::with_world(|w| w.is_live_upgrade(handle)));
         assert_eq!(read(), 0);
-        destroy_upgrade(handle);
+        destroy_upgrade(crate::sim_world::cell(), handle);
         assert_eq!(crate::sim_world::with_world_mut(|w| w.upgrade_sound(0, true, 0)), 0);
     }
 

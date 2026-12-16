@@ -189,9 +189,14 @@ impl ee_sim::scenario::entry::ScenarioGame for Game {
         let (ub, yaw) = if facing { (u, 3.1415927f32) } else { (0, 0.0f32) };
         camera_move_to(u, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0);
     }
-    fn unload_media(player: u32, unit_class: i32) {
+    fn unload_media(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32, unit_class: i32) {
         let pl = g_player(player as usize);
-        crate::gamecpp::player_class_media(pl, unit_class, ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+        crate::gamecpp::player_class_media(
+            owner,
+            pl,
+            unit_class,
+            ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+        );
     }
 }
 
