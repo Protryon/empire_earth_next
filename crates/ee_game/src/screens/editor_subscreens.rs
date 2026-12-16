@@ -570,7 +570,7 @@ mod tests {
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let owner = crate::sim_world::cell();
-        let screen = EffectScreen { ty: AtomicU32::new(3), owner: owner, types: Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
         let mut h = log(3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);

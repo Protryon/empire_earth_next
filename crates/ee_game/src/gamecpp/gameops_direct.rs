@@ -486,8 +486,6 @@ mod imp {
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
-    /// `kAIPathNonSpace` (rust/sim/game_ids.h)
-
     /// `kFileAccessRead` (rust/base/lle_enums.h)
     const FILE_ACCESS_READ: u32 = 1;
 
