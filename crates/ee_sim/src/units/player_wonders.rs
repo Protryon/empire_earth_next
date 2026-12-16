@@ -3,7 +3,9 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
-use crate::units::player::{PlayerBacking, PlayerQuery};
+#[cfg(test)]
+use crate::units::player::PlayerBacking;
+use crate::units::player::PlayerQuery;
 use crate::units::player_views::{PlayerAt, Players};
 use crate::world::game_hooks::GameWorld;
 
@@ -193,6 +195,68 @@ impl PlayerQuery for &mut Enemies {
     }
 }
 
+/// Keep the recipient pinned while the unit can change during a callback.
+/// Only a callback interrupts a roster edit. The surrounding operation
+/// continues in the same world once the power is settled.
+pub(in crate::units) struct Pending {
+    player: u64,
+    add: bool,
+    walk: Walk,
+    cleanup: Option<i32>,
+}
+
+pub(in crate::units) struct Pause {
+    active: Pending,
+    call: Callback,
+}
+
+impl Pending {
+    pub(in crate::units) fn added(player: u64, unit: u64, loading: bool) -> Self {
+        Self { player, add: true, walk: Walk::Start(Change { unit, loading, add: true }), cleanup: None }
+    }
+
+    pub(super) fn removed(player: u64, unit: u64) -> Self {
+        Self { player, add: false, walk: Walk::Start(Change { unit, loading: false, add: false }), cleanup: None }
+    }
+
+    pub(in crate::units) fn advance(mut self, world: &mut crate::World) -> Option<Pause> {
+        let call = self.walk.next(world, self.player, &mut self.cleanup)?;
+        Some(Pause { active: self, call })
+    }
+}
+
+impl Pause {
+    pub(in crate::units) fn resume(self, owner: &dyn GameWorld) -> Pending {
+        let Self { active, call } = self;
+        match call {
+            Callback::FinalRelease(release) => {
+                #[cfg(not(test))]
+                release.finish(owner);
+                #[cfg(test)]
+                panic!("final wonder release for {} needs a game host", release.unit);
+            }
+            Callback::Health(scan) => {
+                #[cfg(not(test))]
+                scan.apply(owner, active.player, active.add);
+                #[cfg(test)]
+                {
+                    let mut scan = scan;
+                    let mut refs = crate::units::player::refs_of(owner, active.player).expect("wonder owner");
+                    while let Some((_, _, amount)) = refs.read(&mut scan) {
+                        refs.upgrade_hit_points(scan.next - 1, if active.add { amount } else { -amount });
+                    }
+                }
+            }
+            Callback::Sight(other) => {
+                let mut refs = crate::units::player::refs_of(owner, active.player).expect("wonder owner");
+                refs.request_sharing(owner, other, active.add);
+            }
+        }
+        active
+    }
+}
+
+#[cfg(test)]
 impl<H: PlayerHost + ?Sized> Player<'_, H> {
     pub fn add_wonder(&mut self, owner: &dyn GameWorld, unit: u64, loading: bool) {
         self.change_wonder(owner, Change { unit, loading, add: true });
@@ -203,60 +267,20 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
     }
 
     fn change_wonder(&mut self, owner: &dyn GameWorld, change: Change) {
-        let add = change.add;
-        match &self.backing {
-            PlayerBacking::World(player) => {
-                let mut walk = Walk::Start(change);
-                let mut cleanup = None;
-                while let Some(call) = owner.update(|world| walk.next(world, *player, &mut cleanup)) {
-                    match call {
-                        Callback::FinalRelease(release) => {
-                            #[cfg(not(test))]
-                            release.finish(owner);
-                            #[cfg(test)]
-                            panic!("final wonder release for {} needs a game host", release.unit);
-                        }
-                        Callback::Health(scan) => {
-                            #[cfg(not(test))]
-                            scan.apply(owner, *player, add);
-                            #[cfg(test)]
-                            {
-                                let mut scan = scan;
-                                while let Some((_, _, amount)) = self.h.live().read(&mut scan) {
-                                    self.h.upgrade_hit_points(scan.next - 1, if add { amount } else { -amount });
-                                }
-                            }
-                            if cleanup.is_none() {
-                                break;
-                            }
-                        }
-                        Callback::Sight(other) => self.h.request_sharing(owner, other, add),
-                    }
-                }
+        let Change { unit, loading, add } = change;
+        if !loading {
+            self.h.changes().wonder(owner, unit, add);
+        }
+        let u = self.unit(unit);
+        let kind = u.unit_type as i32;
+        if self.wonders(|w| transition(w, &u, add)) {
+            self.fixture_power(owner, Power::of(&u, add));
+            if !add {
+                self.wonders(|w| w.counts.remove(&kind));
             }
-            #[cfg(test)]
-            PlayerBacking::Test { .. } => {
-                let Change { unit, loading, .. } = change;
-                if !loading {
-                    self.h.changes().wonder(owner, unit, add);
-                }
-                let u = self.unit(unit);
-                let kind = u.unit_type as i32;
-                if self.wonders(|w| transition(w, &u, add)) {
-                    self.fixture_power(owner, Power::of(&u, add));
-                    if !add {
-                        self.wonders(|w| w.counts.remove(&kind));
-                    }
-                }
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
         }
     }
-}
 
-#[cfg(test)]
-impl<H: PlayerHost + ?Sized> Player<'_, H> {
     pub(super) fn add_wonder_power(&mut self, owner: &dyn GameWorld, unit: u64) {
         let u = self.unit(unit);
         self.fixture_power(owner, Power::of(&u, true));
@@ -353,6 +377,25 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_final_wonder_holder_pauses_before_changing_its_power() {
+        use crate::units::player_lists::PlayerList;
+        let mut world = crate::World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let mut p = Box::new(Player::new());
+        p.lists = Some(Box::default());
+        p.lists.as_mut().unwrap()[PlayerList::Wonders].push(unit);
+        p.fields.mWonderState.counts.insert(42, 1);
+        let player = world.register_unplaced_player(p);
+        let pause = Pending::removed(player, unit).advance(&mut world).expect("last holder");
+        let Callback::FinalRelease(release) = pause.call else { panic!("expected teardown") };
+        assert_eq!(release.unit, unit);
+        assert!(matches!(pause.active.walk, Walk::Power(Change { unit: pending, add: false, .. }) if pending == unit));
+        let owner = world.player_by_handle(player).unwrap();
+        assert!(owner.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
+        assert_eq!(owner.fields.mWonderState.counts[&42], 1);
+    }
+
+    #[test]
     fn loaded_wonder_preserves_timer_and_counted_statistics_until_removal() {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(3);
@@ -371,8 +414,8 @@ mod tests {
         p.stats_store.set(0x10, 1, 1, 0);
         let player = world.register_unplaced_player(p);
 
-        let load = Change { unit, add: true, loading: true };
-        assert!(load.apply(&mut world, player).is_none());
+        assert!(Pending::added(player, unit, true).advance(&mut world).is_none());
+        assert_eq!(world.units().holders(id), Some(1), "loaded list already owns its reference");
         let pl = world.player_by_handle(player).unwrap();
         assert_eq!(pl.stats_store.last(0x10), 1);
         assert_eq!(pl.fields.mWonderState.counts[&77], 1);
