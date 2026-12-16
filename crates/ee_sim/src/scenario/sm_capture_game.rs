@@ -147,12 +147,6 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
     fn clock(&mut self) -> sm_capture::CaptureClock {
         super::world_views::capture_clock(self.scene.view, T::camera_progress)
     }
-    fn upgrade_fields(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-    ) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
-        self.scene.owner().inspect(|w| w.upgrade(upgrade.raw_u64()).map(|u| u.fields)).unwrap_or_default()
-    }
 }
 
 fn h(p: *const c_void) -> u64 {
@@ -318,7 +312,7 @@ pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
 /// Capture against the same published scenario as the operation itself.
 pub(crate) fn ee_scenario_cap_unit_change<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    target: sm_capture::ChangeTarget,
+    target: sm_capture::ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
     version: EeScenarioCapVersion,

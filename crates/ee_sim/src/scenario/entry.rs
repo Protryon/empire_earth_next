@@ -164,12 +164,6 @@ pub mod game {
     ) -> Option<crate::ids::ScenarioElementId> {
         scene.current_lists(|lists| lists.list(kind).get(index).copied())
     }
-    fn unit_id(scene: v::ScenarioContext<'_>, unit: u64) -> i32 {
-        if unit == 0 {
-            return -1;
-        }
-        scene.owner().inspect(|world| world.units().get_by_handle(unit).map_or(0, |unit| unit.rts.mUnitID as i32))
-    }
     fn elem_id(p: *mut c_void) -> crate::ids::ScenarioElementId {
         crate::ids::ScenarioElementId::from_raw(p as usize as u64).expect("live scenario element id")
     }
@@ -508,21 +502,22 @@ pub mod game {
     /// `EEChangeUnit` (with the SMCU record: the unit read again by id after, as a kill may free it).
     pub(crate) fn ee_scenario_en_change_unit<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        unit: u64,
+        target: crate::scenario::unit_change::UnitIdentity,
         change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         let s = if scene.capturing() { scene.seed() } else { 0 };
-        let id = unit_id(scene, unit);
+        use crate::scenario::unit_change::UnitIdentity;
+        let UnitIdentity { handle: unit, id } = target;
         {
             let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
             crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
         }
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { scene.saved_unit(id, |_, unit| unit) } else { 0 };
+            let after = if id >= 0 { scene.saved_unit(id, UnitIdentity::read) } else { UnitIdentity::MISSING };
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
@@ -693,7 +688,7 @@ pub mod game {
         scene: v::ScenarioContext<'_>,
         args: &[i32; 7],
         player_id: i32,
-        upgrade: Option<crate::ids::StatsHandle>,
+        upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
         seed: u32,
     ) {
         cap::ee_scenario_cap_unit_change::<G>(

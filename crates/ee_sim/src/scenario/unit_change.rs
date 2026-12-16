@@ -7,6 +7,25 @@ use crate::scenario::effect_types::AttributeChange;
 use crate::scenario::ftol;
 
 use crate::scenario::world_views::UnitEdit;
+/// Keep the runtime ID and arena handle together when resolving a change.
+/// A missing handle and an unregistered handle have different wire values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitIdentity {
+    pub(super) handle: u64,
+    pub(super) id: i32,
+}
+
+impl UnitIdentity {
+    pub(super) const MISSING: Self = Self { handle: 0, id: -1 };
+    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+        if handle == 0 {
+            return Self::MISSING;
+        }
+        let id = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.mUnitID as i32);
+        Self { handle, id }
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct ChangeState {
     pub complex: bool,
