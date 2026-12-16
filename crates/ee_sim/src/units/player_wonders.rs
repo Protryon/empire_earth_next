@@ -195,7 +195,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     while let Some((up, ty, amount)) = self.h.live().read(&mut scan) {
                         #[cfg(not(test))]
                         crate::units::uu_body::upgrade_hit_points(
-                            &mut crate::units::uu_body::game::Game::for_owner(owner),
+                            owner,
                             up,
                             ty,
                             if add { amount } else { -amount },
