@@ -300,7 +300,7 @@ pub fn ee_gamecpp_state_repair_restorables(
                 });
             }
             Restorable::Environment(m) => {
-                super::weather::ee_gamecpp_env_repair(m as *mut c_void);
+                super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::pch_repair(owner, helper);

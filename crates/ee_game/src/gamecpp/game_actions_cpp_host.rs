@@ -389,7 +389,7 @@ pub(crate) fn ga(
             #[cfg(not(test))]
             {
                 let (_, v) = ee_sim::units::uu_direct::farm_drop_sites(
-                    owner.map(|cell| cell as &dyn ee_sim::world::game_hooks::GameWorld),
+                    owner.expect("farm drop sites require the action session"),
                     p as u64,
                 );
                 GA_FARMERS.with(|s| s.borrow_mut().extend(v));

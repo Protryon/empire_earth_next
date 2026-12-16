@@ -1723,7 +1723,7 @@ fn update_weather(p: P) {
     let env = crate::gamecpp::records::env_mut(manager);
     if env.mNextStep <= time && env.mIsEnabled {
         let recording = object(p).shared.recording.clone();
-        crate::gamecpp::weather::ee_gamecpp_env_step(manager as *mut c_void, time, &recording);
+        crate::gamecpp::weather::ee_gamecpp_env_step(object(p).owner, manager as *mut c_void, time, &recording);
     }
 }
 

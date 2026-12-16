@@ -31,7 +31,7 @@ use ee_render::gfx::goal_markers::{EeGfxGoalPlayer, EeGfxGoalStep, EeGfxGoalUnit
 use ee_render::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_sim::units::uu_adapt::ee_units_uu_next_tile;
-use ee_sim::units::uu_ffi::{ee_units_uu_can_stand_on, ee_units_uu_tile_direction};
+use ee_sim::units::uu_ffi::{can_stand_on_in, ee_units_uu_tile_direction};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 
 use super::{position, ptr, set_position, P};
@@ -529,7 +529,7 @@ pub fn ee_gamecpp_fx_confirm_goal(ask: &EeGfxEffectAsk, queue: u32, tx: i32, ty:
     };
     if goal != 0 {
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
-        if ee_units_uu_can_stand_on(tx, ty, cx as u64) == 0
+        if !can_stand_on_in(effect_owner(), [tx, ty], cx as u64)
             && tile != 0
             && super::map::tile_visible_to(tile, crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize)
         {

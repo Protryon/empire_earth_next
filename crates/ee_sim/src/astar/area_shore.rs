@@ -84,3 +84,11 @@ pub(crate) fn continent_shore_in_regions_in(
     }
     tiles.into_iter().map(|t| (t.x, t.y)).collect()
 }
+
+#[test]
+fn unknown_continents_have_no_shore_in_a_fresh_world() {
+    let mut world = crate::World::new();
+    super::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
+    assert!(continent_shore_next_to(&world, 17, 1).is_empty());
+    assert!(continent_shore_in_regions_in(&world, 17, &[1], PATH_WATER_BODY).is_empty());
+}

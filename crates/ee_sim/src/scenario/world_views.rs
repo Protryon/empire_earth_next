@@ -40,11 +40,6 @@ pub(crate) fn complex_of_id_in(w: &crate::World, id: crate::ids::UnitId) -> Opti
     Some((ch, cid))
 }
 
-/// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
-pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
-    read_world(|w| unit_id_in(w, handle).and_then(|id| w.units().get(id)).map(f))
-}
-
 /// A staged player can have a different unit for a saved ID than the global
 /// command registry. Resolve its bucket and the complex part in the same arena.
 #[cfg(not(test))]
