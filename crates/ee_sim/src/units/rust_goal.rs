@@ -486,7 +486,6 @@ pub(super) enum GoalUpdate {
     /// Start retirement and return any pending callbacks.
     Delete,
     /// Finish retirement by generation, after any callbacks.
-    #[cfg(test)]
     FreeSlot,
     Path(crate::units::location::PathEdit),
     Gather(crate::units::gather::Edit),
@@ -522,7 +521,6 @@ impl GoalUpdate {
         match self {
             Self::Detach => return goals.take_kind_state(goal).map_or(GoalEffect::Done, GoalEffect::Detached),
             Self::Delete => return goal_obj::retire_in(goals, goal),
-            #[cfg(test)]
             Self::FreeSlot => {
                 goals.remove_raw(goal);
             }
@@ -1774,11 +1772,7 @@ impl BuildHost for OpHost<'_> {
         self.op_ints(GoalOp::CancelFoundation, outer, worker, &[node as i64]);
     }
     fn location_goal(&mut self, unit: u64, point: [f32; 3]) {
-        let record =
-            crate::units::location::EeUnitsLocationGoal { location: point, forced_move: true, ..Default::default() };
-        let goal =
-            goal_obj::GoalSeed::Location(record).allocate_for(self.owner, false).expect("a location needs no targets");
-        goals::set_goal(unit, goal, false, 0, &mut goals::ScopedGoals(self.owner));
+        goals::force_move(self.owner, unit, point);
     }
     fn help_build_nearby(&mut self, unit: u64, target: u64) {
         crate::units::world::help_build_nearby(self, unit, target);
@@ -1836,7 +1830,7 @@ impl BuildHost for OpHost<'_> {
     }
     fn set_goal(&mut self, unit: u64, goal: u64, queue: i32, flag: i32) {
         if let Ok(index) = usize::try_from(flag) {
-            goals::set_goal(unit, goal, queue != 0, index, &mut goals::ScopedGoals(self.owner));
+            goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { goal, index }, queue != 0);
         }
     }
     fn nearest_site(&mut self, unit: u64) -> u64 {
