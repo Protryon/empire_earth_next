@@ -67,12 +67,7 @@ pub mod town_game;
 mod town_tests;
 pub mod town_world;
 
-/// One uninterrupted change to computer-player records. Return any pending
-/// releases or random inputs before the game can re-enter the simulation.
-pub(crate) trait Change: Sized {
-    type Output;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output;
-}
+use crate::units::player::PlayerMutation;
 
 /// Loading and save capture resolve slots in the installed roster only.
 /// Direct player handles (e.g. herd save) may also refer to a staged player.
@@ -169,7 +164,7 @@ impl Selection for UnitKey {
 struct EditUnit<F>(UnitKey, F);
 
 #[cfg(not(test))]
-impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> Change for EditUnit<F> {
+impl<F: FnOnce(&mut crate::world::Unit) -> Option<crate::ids::UnitId>> PlayerMutation for EditUnit<F> {
     type Output = u64;
 
     fn apply_in(self, world: &mut crate::World) -> u64 {
@@ -248,7 +243,7 @@ mod access_tests {
     }
 
     #[test]
-    fn change_apply_in_and_selection_select_in_isolate_identical_player_and_unit_slots_across_worlds() {
+    fn player_edits_and_queries_isolate_identical_player_and_unit_slots_across_worlds() {
         struct BumpSlotAndUnit {
             slot: u32,
             unit: crate::ids::UnitId,
@@ -256,7 +251,7 @@ mod access_tests {
             tile_x: i32,
         }
 
-        impl Change for BumpSlotAndUnit {
+        impl PlayerMutation for BumpSlotAndUnit {
             type Output = Option<(i32, i32)>;
 
             fn apply_in(self, world: &mut crate::World) -> Self::Output {

@@ -9,7 +9,7 @@
 //! the one before it was taken (it starts at 1), so `poll(before)` reads that request's answer or a later one and
 //! nothing older; the answer's own sequence is greater, so the next poll skips it.
 
-use crate::cp::Change;
+use crate::units::player::PlayerMutation;
 
 /// Only one request can be in flight per world. Map changes restart the sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,7 +137,7 @@ pub(super) struct Configure {
     pub extra: String,
 }
 
-impl Change for Configure {
+impl PlayerMutation for Configure {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         let s = &mut world.llm;
@@ -160,7 +160,7 @@ pub(super) struct Submit<'a> {
     pub prompt: &'a [u8],
 }
 
-impl Change for Submit<'_> {
+impl PlayerMutation for Submit<'_> {
     type Output = u64;
     fn apply_in(self, world: &mut crate::World) -> u64 {
         let Self { player, system, prompt } = self;
