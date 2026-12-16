@@ -687,21 +687,22 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
-        let (player, radius) =
-            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-                let Some(view) = target.view() else { return (0, 0.0) };
-                let player = view.player_in(target.world).map_or(0, |p| p.handle());
-                (player, crate::units::unit_geom::line_of_sight(&view))
-            });
+        use super::player::PlayerQuery;
         use crate::units::tile_sight_host as ts;
-        ts::with_player_in(owner, player, |game| {
-            ts::circle(
-                game,
-                crate::app::sight_capture::Sight::CircleMove,
-                player,
-                [path[0], path[1], path[2], path[3], radius],
-            )
-        });
+        let (player, radius, publication) =
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
+                let view = target.view();
+                let player = view.as_ref().and_then(|v| v.player_in(target.world)).map_or(0, |p| p.handle());
+                let radius = view.as_ref().map_or(0.0, crate::units::unit_geom::line_of_sight);
+                (player, radius, ts::SightPublication.read(target.world, player))
+            });
+        let token = publication.read_for(owner);
+        ts::circle(
+            &mut ts::OwnedGame { owner, token: &token },
+            crate::app::sight_capture::Sight::CircleMove,
+            player,
+            [path[0], path[1], path[2], path[3], radius],
+        );
     }
     fn show_on_minimap(&mut self, unit: u64) {
         move_unit(crate::units::cu_body::CuHost::world_owner(self), unit, Movement::Show);
