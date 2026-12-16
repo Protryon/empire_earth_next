@@ -501,8 +501,8 @@ pub fn next_state_set_ai(owner: &dyn crate::world::game_hooks::GameWorld, me: Cp
 }
 
 /// `EECPNextIncome`: a resource index 0..4 got `amount`.
-pub(crate) fn next_income_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, index: i32, amount: i32) {
-    if let Some(state) = next_state_of_in(owner, me) {
+pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: i32) {
+    if let Some(state) = LiveNext::existing(&player.computer().expect("computer player").objects) {
         state.apply(|s| s.income(index, amount));
     }
 }

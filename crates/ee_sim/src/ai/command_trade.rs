@@ -3,16 +3,13 @@
 use crate::netmsg::bodies::Record;
 use crate::netmsg::decisions::{capture_decision, DecisionKind};
 use crate::netmsg::execute::{exchange_step, ffi::player_trade_price_in};
-#[cfg(not(test))]
-use crate::units::player_kind::{add_resource, take_resource};
-#[cfg(test)]
-use crate::units::player_kind::{own_add_resource as add_resource, own_take_resource as take_resource};
+use crate::units::player_kind::{add_resource_in, take_resource_in};
 use crate::world::game_hooks::GameWorld;
 
 const GOLD: i32 = 5;
 
 /// Read the market again for every lot, including attempts after stock
-/// runs out. Resource callbacks can re-enter the simulation.
+/// runs out. Each successful lot updates both stocks and the trade balance together.
 pub(crate) fn exchange(owner: &dyn GameWorld, sender: u64, record: &Record<'_>) {
     let sell = record.u8(1);
     let resource = record.i32(2);
@@ -40,16 +37,16 @@ pub(crate) fn exchange(owner: &dyn GameWorld, sender: u64, record: &Record<'_>) 
             continue;
         }
         let (quantity, gold) = (step.cost as i32, step.amount as i32);
-        let delta = if sell != 0 {
-            take_resource(owner, sender, resource, quantity);
-            add_resource(owner, sender, GOLD, gold);
-            quantity.wrapping_neg()
-        } else {
-            add_resource(owner, sender, resource, quantity);
-            take_resource(owner, sender, GOLD, gold);
-            quantity
-        };
         owner.update(|world| {
+            let delta = if sell != 0 {
+                take_resource_in(world, sender, resource, quantity);
+                add_resource_in(world, sender, GOLD, gold);
+                quantity.wrapping_neg()
+            } else {
+                add_resource_in(world, sender, resource, quantity);
+                take_resource_in(world, sender, GOLD, gold);
+                quantity
+            };
             if let Some(player) = world.player_by_handle_mut(sender) {
                 let balance = &mut player.saved.mResourceTrade[(resource - 2) as usize];
                 *balance = balance.wrapping_add(delta);

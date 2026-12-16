@@ -185,8 +185,8 @@ pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
     pl.stats_store.clear();
 }
 
-/// Debit a human directly. Return true when the computer-player virtual must
-/// run instead, after the caller releases its mutable player borrow.
+/// Debit a human directly. Return true when the caller should charge the
+/// computer player's installed slot within the same world edit.
 pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
     if !pl.objects.mComputerPlayer.is_null() {
         return true;

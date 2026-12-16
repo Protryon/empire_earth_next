@@ -1010,7 +1010,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
 
-    assert_eq!(TakePopulation { player, unit: tail }.apply_in(&mut w), Some(tail));
+    assert_eq!(TakePopulation { player, unit: tail, swapped: false }.apply_in(&mut w), Some(tail));
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     RecountRoster(&[player]).apply_in(&mut w);
 
@@ -1129,4 +1129,60 @@ fn deferred_owner_follows_staged_installed_and_removed_players() {
     assert_eq!(source().resolve(&world), 0);
     assert!(query.resolve(&world).owner().is_none());
     assert_eq!(queue_kill_in(&mut world, source(), handle, true), None);
+}
+
+#[test]
+fn healing_wonder_updates_the_owners_set_timer_and_powers_together() {
+    use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
+    use crate::units::player::{refs_of, with_ref};
+    use crate::world::game_hooks::WorldStore;
+
+    let mut world = crate::World::new();
+    ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let store = WorldStore::new(world);
+    let refs = refs_of(&store, player).unwrap();
+    with_ref(&refs, |p| p.healing_power(Some(1)));
+    store.update(|world| {
+        let p = world.player_by_handle_mut(player).unwrap();
+        assert!(p.fields.mHealsUnits);
+        assert_eq!(p.objects.mHealedUnitSet.raw(), 2);
+        assert_eq!(p.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
+        assert_eq!(p.fields.mWonderState.powers, [6]);
+        p.saved.mHealTimer = 3.0;
+    });
+    with_ref(&refs, |p| p.healing_power(None));
+    store.inspect(|world| {
+        let p = world.player_by_handle(player).unwrap();
+        assert!(!p.fields.mHealsUnits);
+        assert!(p.objects.mHealedUnitSet.is_null());
+        assert_eq!(p.saved.mHealTimer, 3.0);
+        assert!(p.fields.mWonderState.powers.is_empty());
+    });
+}
+
+#[test]
+fn swaps_debit_population_without_logging_a_loss() {
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass};
+    let mut w = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 1;
+    owner.saved.mPopulationCount = 6;
+    let player = w.register_unplaced_player(owner);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mWeight = 3;
+    w.unit_classes_mut().insert(ClassId::new(0), class);
+    let mut victim = Box::new(Unit::new(true));
+    victim.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    victim.unit.mUnitClass = Some(ClassId::new(0));
+    let (id, unit) = w.units_mut().insert(victim, false);
+    w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    w.shared.log.writer().open(Default::default());
+    for (swapped, population, lost) in [(true, 3, 0), (false, 0, 1)] {
+        TakePopulation { player, unit, swapped }.apply_in(&mut w);
+        assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, population);
+        assert_eq!(w.shared.log.writer().take(1).lost, [lost, 0, 0]);
+    }
 }
