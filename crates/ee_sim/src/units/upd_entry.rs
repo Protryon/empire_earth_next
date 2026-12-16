@@ -28,8 +28,8 @@ impl UpdateTarget {
     ) -> bool {
         use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
         let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { owner, queries, calamities, capture, conversion_due: false };
-        sequence.run(self.frame, &mut run, &mut || owner.inspect(|world| world.update_record(self.id, self.unit)));
+        let mut run = LiveUpdate { owner, id: self.id, queries, calamities, capture, conversion_due: false };
+        sequence.run(self.frame, &mut run);
         run.conversion_due
     }
 

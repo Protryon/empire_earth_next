@@ -10,12 +10,13 @@ use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
 use super::unit_queries::UnitQueries;
-use super::update::{MiningTick, UpdateSteps};
+use super::update::{Harvest, MiningTick, TickData, UpdateSteps};
 use super::update_views::UnitStore;
 
 use crate::units::ucp_people::game as people;
 
 pub(super) struct LiveUpdate<'a> {
+    pub id: u32,
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub calamities: &'a crate::tech::calamity_record::Calamities,
     pub queries: UnitQueries,
@@ -23,7 +24,14 @@ pub(super) struct LiveUpdate<'a> {
     pub conversion_due: bool,
 }
 
-impl LiveUpdate<'_> {
+pub(super) struct LiveTick<'w> {
+    world: &'w mut crate::World,
+    queries: UnitQueries,
+    capture: Option<&'w crate::app::capture::Recording>,
+    id: u32,
+}
+
+impl LiveTick<'_> {
     /// Resolve fresh class and unit views on every read, including after reentrant callbacks.
     fn inspect_class<R>(
         &self,
@@ -34,9 +42,16 @@ impl LiveUpdate<'_> {
             Option<crate::world::ClassView<'_>>,
         ) -> Option<R>,
     ) -> Option<R> {
-        self.owner.inspect(|world| self.queries.resolve(world).inspect_class(f))
+        self.queries.resolve(self.world).inspect_class(f)
     }
 
+    fn timer_note(&self, op: i32) {
+        if let Some(owner) = self.capture {
+            owner.unit_notes().update(op, 0, 0);
+        }
+    }
+}
+impl LiveUpdate<'_> {
     fn note(&self, op: i32, a: i64, b: i64) {
         if let Some(owner) = self.capture {
             owner.unit_notes().update(op, a, b);
@@ -44,15 +59,21 @@ impl LiveUpdate<'_> {
     }
 }
 
-impl UpdateSteps for LiveUpdate<'_> {
+impl TickData for LiveTick<'_> {
+    fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
+        self.world.update_record(self.id, self.queries.unit)
+    }
     fn animal_on_map(&self) -> bool {
         self.inspect_class(|_, _, _, _| Some(())).is_some()
-            && crate::cp::herd_world::game::is_animal_on_map_in(self.owner, self.queries.unit)
+            && self
+                .queries
+                .resolve(self.world)
+                .unit()
+                .is_some_and(|u| crate::cp::herd_world::game::is_placed_animal(self.world, u))
     }
     fn physics_model(&self) -> bool {
-        self.owner.inspect(|w| {
-            w.unit_classes().by_handle(self.queries.class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
-        })
+        let w = &*self.world;
+        w.unit_classes().by_handle(self.queries.class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
     }
     fn medic(&self) -> bool {
         self.inspect_class(|_, _, _, host| Some(host?.unit_class().fields.mIsMedic)).unwrap_or_default()
@@ -110,9 +131,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn position_z(&self) -> f32 {
         self.inspect_class(|_, u, _, _| Some(crate::units::unit_geom::position(&u)[2])).unwrap_or_default()
     }
-    fn calamity_camouflage(&self) -> bool {
-        self.calamities.is_active(0x17)
-    }
     fn class_unarmed(&self) -> bool {
         self.inspect_class(|_, _, _, host| Some(host?.unit_class().fields.mAttack == 0)).unwrap_or_default()
     }
@@ -133,40 +151,44 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
     fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
-        self.owner.inspect(|world| {
-            let target = self.queries.resolve(world);
-            let ticks = recorded
-                .or_else(|| {
-                    let unit = target.view().filter(|u| u.is_complex())?;
-                    unit.class_in(target.world)?;
-                    Some(unit.stats()?.upgrade().fields.mGatherTimes[6])
-                })
-                .unwrap_or_default();
-            (ticks, crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor)
-        })
+        let world = &*self.world;
+        let target = self.queries.resolve(world);
+        let ticks = recorded
+            .or_else(|| {
+                let unit = target.view().filter(|u| u.is_complex())?;
+                unit.class_in(target.world)?;
+                Some(unit.stats()?.upgrade().fields.mGatherTimes[6])
+            })
+            .unwrap_or_default();
+        (ticks, crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor)
     }
     fn mining_tick(&self) -> MiningTick {
-        self.owner.inspect(|world| {
-            let unit = self.queries.resolve(world).unit();
-            let Some(unit) = unit else { return MiningTick::default() };
-            let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
-            if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
-            {
-                return MiningTick { mine, ..Default::default() };
-            }
-            MiningTick {
-                mine,
-                time: unit.complex.mWorkTimer,
-                elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
-            }
-        })
+        let world = &*self.world;
+        let unit = self.queries.resolve(world).unit();
+        let Some(unit) = unit else { return MiningTick::default() };
+        let mine = unit.complex.mMine.map(|id| world.units().handle_of(id).unwrap_or(0));
+        if unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
+            || unit.unit.mUnitClass.and_then(|id| world.class(id)).is_none()
+        {
+            return MiningTick { mine, ..Default::default() };
+        }
+        MiningTick {
+            mine,
+            time: unit.complex.mWorkTimer,
+            elapsed: crate::world::WorldView::from_world(world).map_or(0, |w| w.tick_ms() as i32),
+        }
+    }
+    fn harvest(&self, resource: i32) -> Harvest {
+        if let Some(recording) = self.capture {
+            recording.unit_notes().update(55, i64::from(resource), 1);
+        }
+        let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.mPlayer);
+        Harvest { resource, player: crate::units::rec::player_handle_in(self.world, id) }
     }
     fn mine_resource_type(&self) -> i32 {
-        self.owner.inspect(|w| {
-            let u = self.queries.resolve(w).unit();
-            u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
-        })
+        let w = &*self.world;
+        let u = self.queries.resolve(w).unit();
+        u.and_then(|u| w.units().get(u.complex.mMine?)).map_or(0, |mine| mine.unit.mResourceType as i32)
     }
     fn gate_opening(&self) -> Option<f32> {
         self.inspect_class(|w, u, _, _| {
@@ -175,56 +197,71 @@ impl UpdateSteps for LiveUpdate<'_> {
                 .then_some(gate.mOpenFraction)
         })
     }
-
     fn combat_timers(&mut self) {
-        self.note(26, 0, 0);
-        self.note(27, 0, 0);
-        self.owner.update(|world| people::combat_timers(world, self.queries.unit));
+        self.timer_note(26);
+        self.timer_note(27);
+        people::combat_timers(self.world, self.queries.unit);
     }
     fn clear_conversion_start(&mut self) {
-        UnitStore::ConversionStart(0).commit_update(self.owner, self.queries.unit, 44, 0);
+        UnitStore::ConversionStart(0).commit_update(self.world, self.queries.unit, (44, 0));
     }
-
     fn set_work_timer(&mut self, time: i32) {
-        UnitStore::WorkTimer(time).commit_update(self.owner, self.queries.unit, 59, i64::from(time));
+        UnitStore::WorkTimer(time).commit_update(self.world, self.queries.unit, (59, i64::from(time)));
     }
-
     fn set_graze_time(&mut self, time: u32) {
-        UnitStore::GrazeTime(time).commit_update(self.owner, self.queries.unit, 57, i64::from(time));
+        UnitStore::GrazeTime(time).commit_update(self.world, self.queries.unit, (57, i64::from(time)));
     }
-
     fn set_flight_time(&mut self, time: i32) {
-        UnitStore::FlightTime(time).commit_update(self.owner, self.queries.unit, 48, i64::from(time));
+        UnitStore::FlightTime(time).commit_update(self.world, self.queries.unit, (48, i64::from(time)));
     }
-
     fn set_physics_order(&mut self, order: u32) {
-        UnitStore::PhysicsOrder(order).commit_update(self.owner, self.queries.unit, 50, i64::from(order));
+        UnitStore::PhysicsOrder(order).commit_update(self.world, self.queries.unit, (50, i64::from(order)));
     }
-
     fn set_parts_rotting(&mut self, time: i32) {
-        UnitStore::PartsRotting(time).commit_update(self.owner, self.queries.unit, 61, i64::from(time));
+        UnitStore::PartsRotting(time).commit_update(self.world, self.queries.unit, (61, i64::from(time)));
     }
-
     fn last_hit_points(&mut self) {
-        UnitStore::LastHitPoints.commit_update(self.owner, self.queries.unit, 20, 0);
+        UnitStore::LastHitPoints.commit_update(self.world, self.queries.unit, (20, 0));
     }
+    fn rotting(&mut self) -> i32 {
+        self.timer_note(34);
+        people::rotting_time(self.world, self.queries.unit)
+    }
+    fn heal_search_timer(&mut self) {
+        self.timer_note(35);
+        people::heal_search(self.world, self.queries.unit);
+    }
+    fn resources_rotting(&mut self) {
+        self.timer_note(47);
+        people::resources_rotting(self.world, self.queries.unit);
+    }
+    fn set_open_fraction(&mut self, fraction: f32) {
+        UnitStore::Gate(fraction).commit_update(self.world, self.queries.unit, (58, i64::from(fraction.to_bits())));
+    }
+}
 
+impl UpdateSteps for LiveUpdate<'_> {
+    type Data<'w> = LiveTick<'w>;
+    fn phase<R>(&mut self, run: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
+        self.owner
+            .update(|world| run(&mut LiveTick { world, id: self.id, queries: self.queries, capture: self.capture }))
+    }
+    fn calamity_camouflage(&self) -> bool {
+        self.calamities.is_active(0x17)
+    }
     fn saved_groups_reset(&mut self) {
         self.note(56, 0, 0);
         let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
         crate::units::player_stats::series(player, 7).raise(self.owner, 1);
     }
-
     fn opacity_chain(&mut self, opacity: f32) {
         self.note(52, i64::from(opacity.to_bits()), 0);
         crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.queries.unit);
     }
-
     fn goal_queues(&mut self) {
         self.note(51, 0, 0);
         crate::units::goals::tick(self.owner, &self.queries);
     }
-
     fn hide_conversion_effects(&mut self) {
         self.note(46, 0, 0);
         people::hide_effects(
@@ -233,7 +270,6 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-
     fn release_conversion_effect(&mut self) {
         self.note(45, 0, 0);
         crate::units::cu_world::release_conversion_effect(
@@ -241,7 +277,6 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-
     fn continue_production(&mut self) {
         self.note(41, 0, 0);
         let should_start = self.owner.inspect(|world| {
@@ -257,11 +292,9 @@ impl UpdateSteps for LiveUpdate<'_> {
             );
         }
     }
-
     fn done(&mut self) {
         self.note(38, 0, 0);
     }
-
     fn goal_work(&mut self) {
         let unit = self.queries.unit;
         let call = self.owner.update(|world| {
@@ -273,17 +306,10 @@ impl UpdateSteps for LiveUpdate<'_> {
         });
         call.invoke_in(self.owner, (unit, 0));
     }
-
-    fn rotting(&mut self) -> i32 {
-        self.note(34, 0, 0);
-        self.owner.update(|world| people::rotting_time(world, self.queries.unit))
-    }
-
     fn regenerate_power(&mut self) {
         self.note(31, 0, 0);
         crate::units::cls_status_host::ee_units_st_power_in(self.owner, self.queries.class, self.queries.unit);
     }
-
     fn refresh_sound(&mut self) {
         self.note(30, 0, 0);
         crate::units::uc_body::refresh_sound(
@@ -292,7 +318,6 @@ impl UpdateSteps for LiveUpdate<'_> {
             self.queries.unit,
         );
     }
-
     fn turrets(&mut self) {
         self.note(22, 0, 0);
         let (model, class) = self.owner.inspect(|world| {
@@ -306,12 +331,10 @@ impl UpdateSteps for LiveUpdate<'_> {
             turn_turrets(&mut crate::units::uc_body::game::Game::for_owner(self.owner), class, self.queries.unit);
         }
     }
-
     fn physics_step(&mut self) {
         self.note(21, 0, 0);
         crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit);
     }
-
     fn wheels(&mut self) {
         self.note(23, 0, 0);
         update_wheels(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit);
@@ -323,14 +346,6 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn effects(&mut self) {
         self.note(25, 0, 0);
         update_effects(self.owner, self.queries.class, self.queries.unit);
-    }
-    fn heal_search_timer(&mut self) {
-        self.note(35, 0, 0);
-        self.owner.update(|world| people::heal_search(world, self.queries.unit));
-    }
-    fn resources_rotting(&mut self) {
-        self.note(47, 0, 0);
-        self.owner.update(|world| people::resources_rotting(world, self.queries.unit));
     }
     fn update_citizen(&mut self) {
         self.note(42, 0, 0);
@@ -412,14 +427,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(60, 0, 0);
         crate::units::eu_body::game::deplete_resource_in(self.owner, mine, 1);
     }
-    fn add_resource(&mut self, resource: i32, amount: i32) {
-        self.note(55, i64::from(resource), i64::from(amount));
-        let player = self.owner.inspect(|w| {
-            crate::units::rec::player_handle_in(w, self.queries.resolve(w).unit().and_then(|u| u.rts.mPlayer))
-        });
-        crate::units::player_kind::add_resource(self.owner, player, resource, amount);
-    }
-    fn set_open_fraction(&mut self, fraction: f32) {
-        UnitStore::Gate(fraction).commit_update(self.owner, self.queries.unit, 58, i64::from(fraction.to_bits()));
+    fn add_resource(&mut self, harvest: Harvest) {
+        crate::units::player_kind::add_resource(self.owner, harvest.player, harvest.resource, 1);
     }
 }
