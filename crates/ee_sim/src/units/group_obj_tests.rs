@@ -1143,6 +1143,21 @@ fn foreign_units_require_visibility_and_ignore_a_missing_deselection_id() {
 }
 
 #[test]
+fn a_missing_add_preserves_the_view_but_a_missing_replacement_clears_it() {
+    use crate::units::selection as sel;
+    let mut w = World::default();
+    let foreign = w.unit(0x40, 4, 7, 0);
+    w.u(foreign).player = OTHER_PLAYER;
+    w.selections[0] = new(&mut w, GroupKind::Selected, PLAYER, 0) as u64;
+    sel::select_unit(&mut w, PLAYER, 4, true, false);
+    assert_eq!(w.viewed, foreign);
+    sel::add_unit_to_selected(&mut w, PLAYER, 99, true);
+    assert_eq!((w.viewed, w.refs(foreign)), (foreign, 1));
+    sel::select_unit(&mut w, PLAYER, 99, true, true);
+    assert_eq!((w.viewed, w.refs(foreign)), (0, 0));
+}
+
+#[test]
 fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     use crate::units::selection as sel;
     let mut w = World::default();
