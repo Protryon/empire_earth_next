@@ -120,32 +120,8 @@ impl EeAStarCmRecord {
         self.table(EeAStarCmTable::PathSectors).get(index).copied().filter(|&s| s != 0)
     }
 
-    /// Find the last matching neighbor, preserving the hull capture for
-    /// every candidate visited before the first successful sparse lookup.
-    fn sector_continent(world: &crate::World, sector: u64, point: EePoint) -> u64 {
-        let Some(sector) = world.areas().sector(sector) else { return 0 };
-        sector
-            .lists
-            .neighbors
-            .iter()
-            .rev()
-            .copied()
-            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, point))
-            .unwrap_or_default()
-    }
-
-    fn listed_continent_id(world: &crate::World, sector: u64, point: EePoint) -> u16 {
-        let h = Self::sector_continent(world, sector, point);
-        match world.areas().payload(h) {
-            Some(AreaPayload::Continent(c)) => c.rec.id,
-            _ => 0,
-        }
-    }
-
     pub(crate) fn category_at(&self, world: &crate::World, x: i32, y: i32) -> Option<u8> {
-        let id = self.grid_continent_id(x, y).unwrap_or_else(|| {
-            self.listed_sector(x, y).map_or(0, |sector| Self::listed_continent_id(world, sector, EePoint { x, y }))
-        });
+        let id = self.continent_id_at_in(world, EePoint { x, y });
         let h = self.continent_of_id(id);
         if h == 0 {
             return None;
@@ -154,14 +130,6 @@ impl EeAStarCmRecord {
         Some(match world.areas().payload(h) {
             Some(AreaPayload::Continent(c)) => c.rec.category,
             _ => 0,
-        })
-    }
-
-    /// The inline `GetContinentID(x, y)`: the grid's id, or `FindContinentID` without the grid; 0 off the map.
-    pub fn continent_id_at(&self, x: i32, y: i32) -> u16 {
-        self.grid_continent_id(x, y).unwrap_or_else(|| {
-            let Some(sector) = self.listed_sector(x, y) else { return 0 };
-            super::world_view::read_world(|world| Self::listed_continent_id(world, sector, EePoint { x, y }))
         })
     }
 

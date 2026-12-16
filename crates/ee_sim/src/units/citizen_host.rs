@@ -68,7 +68,7 @@ impl CzHost for Game<'_> {
     fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
         // SAFETY: two live units
         let (_, x, y) = self.0.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, b));
-        crate::astar::cm_unit::can_get_to_unit(a, x, y)
+        crate::astar::cm_unit::can_get_to_unit(self.0, a, x, y)
     }
     fn distance_2d(&mut self, u: u64, x: f32, y: f32) -> f32 {
         // the unit's complex unit's DistanceSquared2D

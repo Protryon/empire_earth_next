@@ -717,7 +717,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
-        crate::astar::cm_unit::ee_astar_cm_can_get_to(unit, x as i32, y as i32)
+        crate::astar::cm_unit::can_get_to_unit(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            x as i32,
+            y as i32,
+        )
     }
     fn tile_continent_non_space(&mut self, x: i64, y: i64) -> u16 {
         crate::units::cu_body::CuHost::world_owner(self).inspect(|w| {

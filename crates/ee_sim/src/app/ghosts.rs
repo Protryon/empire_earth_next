@@ -69,11 +69,18 @@ impl Window<'_> {
         Some((self.placement()?, self.world.shared.graphics.clone()))
     }
     #[cfg(not(test))]
-    pub(crate) fn volcano_immunity(&self) -> Option<crate::tech::area_records::AreaSearch> {
-        let player = self.placement()?.player_id?;
+    pub(crate) fn volcano_blocked(&self, [x, y]: [i32; 2]) -> bool {
+        let Some(player) = self.placement().and_then(|p| p.player_id) else {
+            return false;
+        };
         let search =
             crate::tech::area_records::Search::Immunity(crate::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY);
-        Some(self.world.shared.areas.search_in(self.world, search, player, None))
+        self.world
+            .shared
+            .areas
+            .search_in(self.world, search, player, None)
+            .find_in(self.world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 })
+            .is_some()
     }
     pub(crate) fn placement(&self) -> Option<Placement> {
         Placement::read(self.world, self.slots.first()?.to_raw())

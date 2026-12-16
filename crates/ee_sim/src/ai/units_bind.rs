@@ -666,9 +666,9 @@ pub(super) struct MicroScan {
 }
 
 impl MicroScan {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(owner: &dyn crate::world::game_hooks::GameWorld) -> Self {
         // The continent grid dimensions do not change within a physics tick.
-        Self { slots: None, size: host_ops::map_size(true) }
+        Self { slots: None, size: host_ops::map_size(owner, true) }
     }
 
     pub(super) fn next(&mut self, world: &mut crate::World, now: i32) -> Option<MicroDeadline> {
@@ -986,7 +986,7 @@ fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     StateRef::charged(l, input.player, COST_CALL);
     l.new_table();
-    let (w, h) = host_ops::map_size(input.map().is_some());
+    let (w, h) = host_ops::map_size(input.owner, input.map().is_some());
     set_int(l, c"width", w);
     set_int(l, c"height", h);
     1
@@ -1615,7 +1615,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
         return None;
     }
     if s.with(|st| st.danger_w <= 0) {
-        let size = host_ops::map_size(g.world.map().is_some());
+        let size = host_ops::map_size(g.world_owner(), g.world.map().is_some());
         let now = g.world.game_time() as i32;
         s.scan(|world, st| danger_build(world, &g.world, &g.me, st, size, now));
     }
@@ -2865,7 +2865,7 @@ fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let (w, h) = host_ops::map_size(true);
+    let (w, h) = host_ops::map_size(input.owner, true);
     const SIDE: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for r in 0..=max {
         for dy in -r..=r {

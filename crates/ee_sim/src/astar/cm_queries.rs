@@ -288,11 +288,6 @@ impl EeAStarCmRecord {
         result
     }
 
-    /// `GetContinent(tile, kind)`: the kind's region id of the tile's path area.
-    pub fn region_id(&self, x: i32, y: i32, kind: i32) -> u16 {
-        crate::astar::world_view::read_world(|world| self.region_id_in(world, EePoint { x, y }, kind))
-    }
-
     /// `GetRandomArea(kind, random, continent)`.
     pub fn random_area(
         &self,

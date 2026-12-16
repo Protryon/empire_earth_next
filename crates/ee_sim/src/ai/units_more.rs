@@ -1491,7 +1491,7 @@ fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
 }
 
 fn in_map(input: BindingWorld<'_>, x: i32, y: i32) -> bool {
-    let (w, h) = host_ops::map_size(input.map().is_some());
+    let (w, h) = host_ops::map_size(input.owner, input.map().is_some());
     x >= 0 && y >= 0 && x < w && y < h
 }
 
@@ -1531,7 +1531,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         st.tiles.dedup();
         st.sites.clear();
     });
-    let (w, h) = host_ops::map_size(true);
+    let (w, h) = host_ops::map_size(input.owner, true);
     {
         let Some(g) = input.game() else { return 1 };
         let Some(map) = g.world.map() else { return 1 };
@@ -1579,12 +1579,12 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if is_int(l, 1) && is_int(l, 2) {
         let (x, y) = (int_at(l, 1), int_at(l, 2));
         if in_map(input, x, y) {
-            area = area_at(x, y);
+            area = area_at(s.owner, x, y);
         }
     } else if is_int(l, 1) {
         let id = l.to_integer(1);
         if id > 0 {
-            area = host_ops::area_by_id(id);
+            area = host_ops::area_by_id(s.owner, id);
         }
     }
     if area == 0 {
@@ -1609,7 +1609,7 @@ fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: i32) -> i32 {
     if !in_map(input, x, y) {
         return 0;
     }
-    let land = area_at(x, y);
+    let land = area_at(s.owner, x, y);
     if land == 0 {
         return 0;
     }
@@ -1653,7 +1653,7 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     if id <= 0 {
         return 0;
     }
-    let area = host_ops::area_by_id(id);
+    let area = host_ops::area_by_id(s.owner, id);
     if area == 0 {
         return 0;
     }
@@ -1722,7 +1722,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     if land == 0 {
         land = area_near(s.owner, x, y, sea) as i32;
     }
-    let (w, h) = host_ops::map_size(true);
+    let (w, h) = host_ops::map_size(input.owner, true);
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.game() else { return 0 };
     let Some(map) = g.world.map() else { return 0 };
@@ -1801,7 +1801,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
             {
                 true
             } else {
-                let a = area_at(tx, ty);
+                let a = area_at(s.owner, tx, ty);
                 let kind = if a != 0 { area_info(s.owner, a).category } else { 2 };
                 matches!(kind, 2..=4) // water, cliff, space
             };

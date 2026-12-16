@@ -56,31 +56,37 @@ pub(super) fn behavior_valid(index: usize) -> bool {
     index < behaviors() && !behavior_at(index).is_null()
 }
 
-fn record() -> Option<&'static EeAStarCmRecord> {
-    crate::astar::world_view::cm()
-}
-
 fn table(r: &EeAStarCmRecord, t: EeAStarCmTable) -> &[u64] {
     &r.tables().tables[t as usize][..]
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
 /// can persist while there is no active map.
-pub(super) fn map_size(has_map: bool) -> (i32, i32) {
-    match record() {
-        Some(r) if has_map => (r.width as i32, r.height as i32),
-        _ => (0, 0),
+pub(super) fn map_size(owner: &dyn crate::world::game_hooks::GameWorld, has_map: bool) -> (i32, i32) {
+    if !has_map {
+        return (0, 0);
     }
+    owner.inspect(|world| {
+        crate::astar::world_view::RegisteredManager::in_world(world)
+            .record()
+            .map_or((0, 0), |r| (r.width as i32, r.height as i32))
+    })
 }
 
-pub(super) fn area_by_id(id: i64) -> u64 {
-    record().map_or(0, |cm| crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id))
+pub(super) fn area_by_id(owner: &dyn crate::world::game_hooks::GameWorld, id: i64) -> u64 {
+    owner.inspect(|world| {
+        crate::astar::world_view::RegisteredManager::in_world(world)
+            .record()
+            .map_or(0, |cm| crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id))
+    })
 }
 
-pub(super) fn area_at(x: i32, y: i32) -> u64 {
-    let Some(cm) = record() else { return 0 };
-    let id = cm.continent_id_at(x, y);
-    crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id as i64)
+pub(super) fn area_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> u64 {
+    owner.inspect(|world| {
+        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else { return 0 };
+        let id = cm.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x, y });
+        crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), i64::from(id))
+    })
 }
 
 pub(super) fn forest_at(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> bool {
@@ -409,7 +415,9 @@ pub(super) fn water_shore(owner: &dyn crate::world::game_hooks::GameWorld, t: &m
     let water_id = owner.inspect(|w| r.largest_continent_in(w, k::CATEGORY_WATER)) as u16;
     let continents = table(r, EeAStarCmTable::Continents);
     let water = if water_id != 0 { continents[water_id as usize] } else { 0 };
-    let land_id = r.continent_id_at(t.from[0], t.from[1]);
+    let land_id = owner.inspect(|world| {
+        r.continent_id_at_in(world, crate::astar::continent_grid::EePoint { x: t.from[0], y: t.from[1] })
+    });
     let land = if land_id != 0 { continents[land_id as usize] } else { 0 };
     if water == 0 || land == 0 {
         return -1;

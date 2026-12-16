@@ -123,7 +123,7 @@ impl Tick {
         start_profile: impl FnOnce() -> T,
     ) -> Option<Turn<'_, T>> {
         let Self { time, session } = self;
-        let mut scan = crate::ai::units_bind::MicroScan::new();
+        let mut scan = crate::ai::units_bind::MicroScan::new(scripts.owner);
         let mut pending = None;
         let (player, seat) = loop {
             let mut work = None;

@@ -373,14 +373,20 @@ pub(crate) mod game {
             let check = crate::units::unit_geom::geometry_for(self.records.owner, created, |world, unit| {
                 let (x, y) = unit.tile_xy();
                 let player = unit.player_in(world).map_or(0, |p| p.id());
-                Some(world.shared.areas.spawn_cloak_in(
-                    world,
-                    created,
-                    player,
-                    ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
-                ))
+                Some(
+                    world
+                        .shared
+                        .areas
+                        .spawn_cloak_in(
+                            world,
+                            created,
+                            player,
+                            ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                        )
+                        .covered_in(world),
+                )
             });
-            if check.is_some_and(|check| check.covered()) {
+            if check == Some(true) {
                 crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }
         }

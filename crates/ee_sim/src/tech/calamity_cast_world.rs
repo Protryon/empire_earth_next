@@ -196,10 +196,11 @@ impl CalamityHost for Cast<'_> {
                 });
             }
             Op::AreaEffect => {
-                out.ok = self
-                    .immunity
-                    .find(ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
-                    .is_some()
+                out.ok = self.session.inspect(|world| {
+                    self.immunity
+                        .find_in(world, ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
+                        .is_some()
+                })
             }
             Op::TargetLookup => out.ok = self.target_found,
             Op::ValidLocation => out.ok = self.location(x, y),
