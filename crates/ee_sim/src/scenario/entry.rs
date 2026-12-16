@@ -111,7 +111,6 @@ pub use game::*;
 
 #[cfg(not(test))]
 pub mod game {
-    use crate::scenario::host::ScenarioRead;
     use std::ffi::c_void;
 
     use super::*;
@@ -125,7 +124,6 @@ pub mod game {
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::{manager_load_in, manager_save_in};
     use crate::scenario::{cinematic, objeval, placement};
-    use crate::world::unit_arrays::VecMember;
 
     /// Engine-owned state and presentation for one scenario execution.
     pub trait ScenarioGame:
@@ -277,49 +275,6 @@ pub mod game {
             items
         });
         scene.edit(|phase| phase.object(id, edit, shuffled));
-    }
-
-    /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
-    /// the manager's object `a`; else None.
-    fn object_read(
-        scene: v::ScenarioContext<'_>,
-        ctx: &crate::scenario::host::ScenarioHostTarget<'_>,
-        op: ScenarioRead,
-    ) -> Option<i64> {
-        let (object, unit) = match op {
-            ScenarioRead::ContextUnitCount => (None, None),
-            ScenarioRead::ContextUnitAt(index) => (None, Some(index)),
-            ScenarioRead::ObjectUnitCount(index) => (Some(index), None),
-            ScenarioRead::ObjectUnitAt(index, unit) => (Some(index), Some(unit)),
-            _ => return None,
-        };
-        Some(scene.records(|records| {
-            let lists = records.current_lists();
-            let object = match object {
-                Some(index) => lists.object(index as usize),
-                None => lists.object_by_id(elem_id(ctx.host().object)),
-            }
-            .expect("live object");
-            let units = object.mUnits.as_slice();
-            unit.map_or(units.len() as i64, |index| i64::from(units[index as usize]))
-        }))
-    }
-
-    /// Reads still needed after the world and player queries in `Host::read`.
-    pub(crate) fn read<G: ScenarioGame>(
-        scene: v::ScenarioContext<'_>,
-        ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
-        op: ScenarioRead,
-    ) -> i64 {
-        if let Some(v) = object_read(scene, ctx, op) {
-            return v;
-        }
-        if op == ScenarioRead::CaptureSeed {
-            // the capture's seed (-1 outside a capture)
-            return if scene.capturing() { scene.seed() as i64 } else { -1 };
-        }
-        let hctx = ctx.host_mut();
-        crate::scenario::host_native::read::<G>(scene, hctx, op)
     }
 
     pub(crate) fn host_object(
