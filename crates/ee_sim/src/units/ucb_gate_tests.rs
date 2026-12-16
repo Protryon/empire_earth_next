@@ -34,6 +34,34 @@ fn replace(h: &mut Mock, r: crate::units::uu_body::Replacement) -> u64 {
     h.replaced.push((r.unit, r.player, r.class));
     r.unit + if r.class == 42 { 10 } else { 20 }
 }
+impl GateConstruction for Mock {
+    fn post(&mut self, p: u64) -> [f32; 3] {
+        [p as f32, 0., 0.]
+    }
+    fn height(&mut self, x: f32, _: f32) -> f32 {
+        x
+    }
+    fn place_post(&mut self, p: u64, at: [f32; 3]) {
+        self.posts.push((p, at[2]))
+    }
+    fn set_health(&mut self, p: u64, health: f32) {
+        self.health = Some((p, health))
+    }
+    fn level(&mut self, _: &[[i32; 2]]) -> bool {
+        self.level_checks += 1;
+        self.level
+    }
+    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
+        self.fits.push((tile, direction, kind));
+        if let Some(walls) = &self.sides[direction as usize - 1] {
+            units.extend_from_slice(walls);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 impl GateHost for Mock {
     fn owner_class(&mut self, _: i32, _: i32) -> GatePlan {
         GatePlan { player: 5, class: 42 }
@@ -55,18 +83,6 @@ impl GateHost for Mock {
     }
     fn start(&mut self, p: u64, a: u32) {
         self.actions.push((p, a))
-    }
-    fn post(&mut self, p: u64) -> [f32; 3] {
-        [p as f32, 0., 0.]
-    }
-    fn height(&mut self, x: f32, _: f32) -> f32 {
-        x
-    }
-    fn place_post(&mut self, p: u64, at: [f32; 3]) {
-        self.posts.push((p, at[2]))
-    }
-    fn set_health(&mut self, p: u64, health: f32) {
-        self.health = Some((p, health))
     }
     fn replacement(&mut self, _: u64) -> (u64, i32) {
         (6, 3)
@@ -155,21 +171,8 @@ impl GateHost for Mock {
         self.filter = kind;
         units.extend_from_slice(&self.units);
     }
-    fn level(&mut self, _: &[[i32; 2]]) -> bool {
-        self.level_checks += 1;
-        self.level
-    }
     fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
         self.player_lists.pop_front().unwrap()
-    }
-    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
-        self.fits.push((tile, direction, kind));
-        if let Some(walls) = &self.sides[direction as usize - 1] {
-            units.extend_from_slice(walls);
-            true
-        } else {
-            false
-        }
     }
     fn ring(&mut self, _: u64, radius: i32) -> Vec<[i32; 2]> {
         self.rings.push(radius);

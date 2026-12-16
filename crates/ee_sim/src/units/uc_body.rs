@@ -612,18 +612,7 @@ pub trait UcHost {
         .unwrap_or_default()
     }
     #[cfg(not(test))]
-    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
-        use crate::units::uc_anim::BreathWeather;
-        let weather = crate::units::step::UnitStep::live(unit, |step| {
-            let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
-            step.breath_weather(time)
-        });
-        match weather {
-            BreathWeather::Cold => true,
-            BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
-            BreathWeather::MissingUnit => false,
-        }
-    }
+    fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
     fn update_horse_breath(&mut self, unit: u64, state: u32) {
         #[cfg(not(test))]
         {
@@ -700,46 +689,38 @@ pub trait UcHost {
         panic!("unexpected placement for {unit}: {matrix:?}");
     }
 
+    #[cfg(not(test))]
+    fn advance_orbitals(&mut self, unit: u64);
+    #[cfg(test)]
     fn advance_orbitals(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::uc_rest::update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit)
-        }
-        #[cfg(test)]
         panic!("unexpected advance_orbitals for {unit}")
     }
 
+    #[cfg(not(test))]
+    fn advance_rot(&mut self, unit: u64) -> i32;
+    #[cfg(test)]
     fn advance_rot(&mut self, unit: u64) -> i32 {
-        #[cfg(not(test))]
-        {
-            crate::units::ucp_people::game::rotting_time(unit)
-        }
-        #[cfg(test)]
         panic!("unexpected advance_rot for {unit}")
     }
+    #[cfg(not(test))]
+    fn decay_resources(&mut self, unit: u64);
+    #[cfg(test)]
     fn decay_resources(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::ucp_people::game::resources_rotting(unit)
-        }
-        #[cfg(test)]
         panic!("unexpected decay_resources for {unit}")
     }
+    #[cfg(not(test))]
+    fn advance_combat_timers(&mut self, unit: u64);
+    #[cfg(test)]
     fn advance_combat_timers(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::ucp_people::game::combat_timers(unit)
-        }
-        #[cfg(test)]
         panic!("unexpected advance_combat_timers for {unit}")
     }
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
+    #[cfg(not(test))]
+    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot;
+    #[cfg(test)]
     fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        #[cfg(not(test))]
-        return super::step::UnitStep::live(unit, |step| step.shot(class));
-        #[cfg(test)]
         panic!("unexpected shot {class} {unit}")
     }
     fn weapon_tag(&mut self, unit: u64) -> u32 {
@@ -877,10 +858,10 @@ pub trait UcHost {
             panic!("unexpected closest_launch_tile {point:?}")
         }
     }
+    #[cfg(not(test))]
+    fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot;
+    #[cfg(test)]
     fn special_shot(&mut self, unit: u64, flaming: bool) -> super::uc_create::SpecialShot {
-        #[cfg(not(test))]
-        return super::step::UnitStep::live(unit, |step| step.special_shot(flaming));
-        #[cfg(test)]
         panic!("unexpected special shot check {unit} {flaming}")
     }
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
@@ -1565,30 +1546,25 @@ pub trait UcHost {
         panic!("unexpected panel check on {unit}");
     }
 
+    #[cfg(not(test))]
+    fn regeneration_input(
+        &mut self,
+        unit: u64,
+        garrison: bool,
+    ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)>;
+    #[cfg(test)]
     fn regeneration_input(
         &mut self,
         unit: u64,
         garrison: bool,
     ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
-        #[cfg(not(test))]
-        {
-            let (mut input, trace) = crate::units::step::UnitStep::live(unit, |step| {
-                let world = crate::world::WorldView::from_world(step.world);
-                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
-                    return None;
-                }
-                let tick_ms = world.map(|v| v.tick_ms() as i32);
-                let trace = FormulaTrace::for_session(&step.world.shared);
-                step.regeneration(garrison, tick_ms).map(|i| (i, trace))
-            })?;
-            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
-            Some((input, trace))
-        }
-        #[cfg(test)]
         panic!("unexpected regeneration of {unit}, garrison={garrison}")
     }
 
     /// Skip empty slots together, returning one capture before any hit-point update.
+    #[cfg(not(test))]
+    fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)>;
+    #[cfg(test)]
     fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         crate::units::player_units::UnitQuery::Unit(scan.carrier)
             .read(|world, unit| scan.next_in(world, unit))
@@ -1877,6 +1853,58 @@ pub(crate) mod game {
     }
 
     impl<R: crate::units::eu_more::UnitRecords> UcHost for ClassGame<R> {
+        fn advance_orbitals(&mut self, unit: u64) {
+            crate::units::uc_rest::update_orbitals(self, unit)
+        }
+        fn advance_rot(&mut self, unit: u64) -> i32 {
+            self.records.records(|world| crate::units::ucp_people::game::rotting_time(world, unit))
+        }
+        fn decay_resources(&mut self, unit: u64) {
+            self.records.records(|world| crate::units::ucp_people::game::resources_rotting(world, unit))
+        }
+        fn advance_combat_timers(&mut self, unit: u64) {
+            self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
+        }
+        fn shot(&mut self, class: u64, unit: u64) -> crate::units::uc_create::Shot {
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).shot(class))
+        }
+        fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
+        }
+        fn regeneration_input(
+            &mut self,
+            unit: u64,
+            garrison: bool,
+        ) -> Option<(crate::combat::EeCombatRegenerateIn, FormulaTrace)> {
+            let (mut input, trace) = self.records.records(|world| {
+                let step = crate::units::step::UnitStep::for_tick(world, unit);
+                let world = crate::world::WorldView::from_world(step.world);
+                if world.as_ref().is_some_and(|v| v.in_cinematic()) {
+                    return None;
+                }
+                let tick_ms = world.map(|v| v.tick_ms() as i32);
+                let trace = FormulaTrace::for_session(&step.world.shared);
+                step.regeneration(garrison, tick_ms).map(|i| (i, trace))
+            })?;
+            input.interval = crate::tech::civ::rules().combat.regeneration_interval;
+            Some((input, trace))
+        }
+        fn healing_input(&mut self, scan: &mut GarrisonScan) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+            self.records.records(|world| scan.next_in(world, scan.carrier))
+        }
+        fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool {
+            use crate::units::uc_anim::BreathWeather;
+            let weather = self.records.records(|world| {
+                let step = crate::units::step::UnitStep::for_tick(world, unit);
+                let time = crate::world::WorldView::from_world(step.world).map_or(0.0, |w| w.fields().get().mTimeOfDay);
+                step.breath_weather(time)
+            });
+            match weather {
+                BreathWeather::Cold => true,
+                BreathWeather::CheckStorm(tile) => environment.in_snow(tile),
+                BreathWeather::MissingUnit => false,
+            }
+        }
         fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
             self.records.session_owner()
         }

@@ -196,6 +196,7 @@ impl AgHost for AgGame<'_> {
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
         crate::units::ucp_people::game::ee_units_ucp_can_convert(
+            None,
             u as usize as *mut c_void,
             target as usize as *mut c_void,
             flag,

@@ -617,7 +617,7 @@ pub(crate) fn pl_main_cancel() {
 }
 pub(crate) fn pl_gate_highlight(player: i32, wall_type: i32) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
-        &mut ee_sim::units::ucb_gate::game::GameG,
+        &mut ee_sim::units::ucb_gate::game::OwnedGate(crate::sim_world::cell()),
         r::g_player(player as usize) as u64,
         i64::from(wall_type),
     )

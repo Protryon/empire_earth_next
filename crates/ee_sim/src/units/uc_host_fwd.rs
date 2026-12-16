@@ -91,14 +91,15 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
-pub(crate) fn conversion_cost(unit: u64) -> i32 {
-    conversion_cost_and_trace(unit).0
-}
-
-pub(super) fn conversion_cost_and_trace(unit: u64) -> (i32, FormulaTrace) {
+pub(super) fn conversion_cost_and_trace(
+    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+    unit: u64,
+) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
     let (power, trace) = (crate::units::unit_queries::UnitQueries { unit, class: 0 })
-        .inspect_target(|t| (t.stats().map_or(0, |s| s.mPower), FormulaTrace::for_session(&t.world.shared)));
+        .inspect_target_for_owner(owner, |t| {
+            (t.stats().map_or(0, |s| s.mPower), FormulaTrace::for_session(&t.world.shared))
+        });
     let input = crate::combat::EeCombatConversionCostIn {
         cost: crate::units::host_fwd::world_long(W::kWorldConversionFaithCost as u32) as i32,
         power: power as i32,

@@ -467,7 +467,14 @@ pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64) -> boo
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-pub(super) fn gate_side(player: CpHandle, state: StateRef, published: u64, x: i32, y: i32) -> i64 {
+pub(super) fn gate_side(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: CpHandle,
+    state: StateRef,
+    published: u64,
+    x: i32,
+    y: i32,
+) -> i64 {
     let ((units, candidate), session) = state.scan(|world, st| {
         st.ids2.clear();
         let result = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
@@ -487,6 +494,7 @@ pub(super) fn gate_side(player: CpHandle, state: StateRef, published: u64, x: i3
     // The gate fitting notes must be outermost, after EEGetUnitsOnTile closes.
     for side in 1..=4 {
         if crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+            owner,
             wall_x as i32,
             wall_y as i32,
             side as i32,

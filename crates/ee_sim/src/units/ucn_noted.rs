@@ -458,14 +458,30 @@ pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
 }
 
 /// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (the units in the way, out).
-pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: &mut Vec<u64>) -> bool {
-    let mut n = note(25);
+pub fn ee_units_ucn_wall_gate_fit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    x: i32,
+    y: i32,
+    direction: i32,
+    unit_type: u32,
+    units: &mut Vec<u64>,
+) -> bool {
+    let mut n = owner.inspect(|w| Note::for_session(25, &w.unit_diagnostics, &w.shared.recording));
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
-    let r = crate::units::ucb_gate::game::fit([x, y], direction, unit_type, units);
+    let r = crate::units::ucb_gate::game::fit(owner, [x, y], direction, unit_type, units);
     n.i(i64::from(r));
     n.i(units.len() as i64);
-    for &u in units.iter() {
-        n.u(&mut W, u);
+    if n.is_on() {
+        owner.inspect(|world| {
+            for &unit in units.iter() {
+                let id = if unit == 0 {
+                    -2
+                } else {
+                    crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| i64::from(u.id()))
+                };
+                n.i(id);
+            }
+        });
     }
     done(n);
     r
@@ -504,13 +520,13 @@ pub fn ee_units_ucn_gate_near(
 }
 
 /// `EEAreTilesLevel` (note 26) over a tile list.
-pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
-    let mut n = note(26);
+pub(crate) fn tiles_level(owner: &dyn crate::world::game_hooks::GameWorld, tiles: &[[i32; 2]]) -> bool {
+    let mut n = owner.inspect(|w| Note::for_session(26, &w.unit_diagnostics, &w.shared.recording));
     n.i(tiles.len() as i64);
     for t in tiles {
         n.t(*t);
     }
-    let r = crate::units::cls_host::tiles_level(tiles);
+    let r = crate::units::cls_host::tiles_level(owner, tiles);
     n.i(i64::from(r));
     done(n);
     r

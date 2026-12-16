@@ -1386,8 +1386,13 @@ pub mod game {
             }
         }
         fn replace_children(&mut self, unit: u64, new: u64) {
-            let owner = self.owner;
-            crate::units::ucb_gate::game::on_replaced(owner, unit, new, |request| replace(self, request, false));
+            use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
+            let class = self.unit_class(unit);
+            if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
+                crate::units::ucb_gate::game::on_replaced(self.owner, class.handle, unit, new, |request| {
+                    replace(self, request, false)
+                });
+            }
         }
 
         fn replant(&mut self, unit: u64) {
@@ -1914,7 +1919,7 @@ pub mod game {
         target != 0
             && rec::with_unit_and_class_in(owner, unit, |_, _, class| class.is_some_and(|c| c.fields.is_priest()))
                 .unwrap_or(false)
-            && ucp_people::game::conversion(unit, target).0
+            && ucp_people::game::conversion(Some(owner), unit, target).0
     }
 
     /// Pack or unpack a building. Its child replacements must use the same

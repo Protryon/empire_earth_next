@@ -876,7 +876,7 @@ pub(crate) mod game {
             rec::with_class(class, |k| k.unit_class().fields.mIsMedic).unwrap_or(false)
         }
         fn heal_search(&mut self, unit: u64) {
-            ucp_people::game::heal_search(unit);
+            self.records.records(|world| ucp_people::game::heal_search(world, unit));
         }
 
         fn regenerates(&mut self, unit: u64) -> bool {
@@ -891,7 +891,7 @@ pub(crate) mod game {
         }
         fn end_conversion(&mut self, class: u64, unit: u64) {
             cu_world::release_conversion_effect(&mut cu_body::game::Game { owner: self.records.session_owner() }, unit);
-            ucp_people::game::hide_effects(class, unit);
+            ucp_people::game::hide_effects(self, class, unit);
         }
 
         fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
