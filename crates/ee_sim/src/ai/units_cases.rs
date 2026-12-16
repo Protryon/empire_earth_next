@@ -76,22 +76,71 @@ pub(super) fn block_takes(
 /// player's own slot put back after; on the selection the selection is cleared after).
 pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let owner = g.world_owner();
-    let commands = g.commands.expect("orders originate from Lua command bindings");
     let me = g.me_ptr.0;
-    let shared = owner.inspect(|w| w.shared.clone());
 
     if m.mode == Execution::AsIs {
-        commands.execute(owner, m, 0, &shared);
+        execute_local(g, m, 0xff);
         return;
     }
 
     let (restore, accepted) =
         owner.update(|w| CommandSlot { roster: Some(g.world), player: me, mode: m.mode }.borrow_in(w));
     if accepted {
-        commands.execute(owner, m, BORROWED_SLOT, &shared);
+        execute_local(g, m, BORROWED_SLOT);
     }
     if let Some(group) = owner.update(|w| restore.restore_in(w)) {
         clear_group(owner, group);
+    }
+}
+
+/// Resolve the same published roster as the network path. Even for an
+/// unchecked borrow the first player with the slot wins. An unmodified
+/// local message has the default originating slot 0xff.
+fn execute_local(g: &Game<'_>, message: &EeAiUnitsMessage, slot: u8) {
+    use crate::message_ids::EEMessageID::*;
+    use crate::netmsg::bodies::{decode_order, Order, Record};
+
+    let owner = g.world_owner();
+    let kind = message.kind as u8;
+    let mut fields = message.fields();
+    let mut record = Record::new(kind, &mut fields);
+    let sender = (1..g.world.num_players())
+        .filter_map(|i| g.world.player(i as usize))
+        .find(|p| p.slot() == slot)
+        .map_or(0, |p| p.handle());
+
+    if let Some(order) = decode_order(&record, kind) {
+        let player = match order {
+            Order::BuildWall { .. } => g.world.player(record.i32(4) as usize).map_or(0, |p| p.handle()),
+            _ => sender,
+        };
+        let group = match order {
+            Order::SetRallyGoal { .. } | Order::HackNewUnit { .. } => 0,
+            _ => {
+                owner.inspect(|world| world.player_by_handle(player).map_or(0, |p| p.objects.mActiveGroup.raw() as u64))
+            }
+        };
+        // No outbound record survives this order, so there is no path or
+        // created class to write back into the network message store.
+        crate::units::ffi::unit_order(owner, player, group, order);
+        return;
+    }
+    match message.kind {
+        kMessageChangeFormation => crate::ai::command_improve::change_formation(owner, sender, &record),
+        kMessageImproveUnit => {
+            if let Some(reason) = crate::ai::command_improve::improve_unit(owner, sender, &record) {
+                owner.update(|w| w.improvement_rejected(reason));
+            }
+        }
+        kMessageBuildGate => crate::ai::command_gate::build_gate(owner, sender, &record),
+        kMessageExchangeResources => crate::ai::command_trade::exchange(owner, sender, &record),
+        _ => {
+            assert!(
+                crate::netmsg::ai_units::execute(owner, sender, kind, &mut record),
+                "unsupported AI order {:?}",
+                message.kind
+            );
+        }
     }
 }
 

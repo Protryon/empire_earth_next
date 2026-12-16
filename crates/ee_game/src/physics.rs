@@ -1263,7 +1263,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     };
     #[cfg(not(test))]
     if let Some(tick) = ai_tick {
-        let scripts = ee_sim::ai::next_game::ScriptInputs::new::<crate::ai_host::Commands>(
+        let scripts = ee_sim::ai::next_game::ScriptInputs::new(
             object(p).owner,
             frame.token,
             crate::screens::ui_objects::ui().map(|ui| ui.seed()),
@@ -1278,6 +1278,8 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
             }
             turn.finish();
         }
+        let shared = object(p).shared.clone();
+        crate::gamecpp::minimap::flush_redraw(&shared);
     }
     let mut result = 0;
     if !view.in_cinematic() {

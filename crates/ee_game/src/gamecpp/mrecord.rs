@@ -11,9 +11,8 @@ use ee_sim::netmsg::classes::CLASSES;
 use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, Incoming, Member, Outgoing, Source};
 use ee_sim::netmsg::records::{
     ee_netmsg_record_class, ee_netmsg_record_field, ee_netmsg_record_member, ee_netmsg_record_rules,
-    EeNetMsgRecordField, EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT,
-    EE_NETMSG_RECORD_FIELD_INTEGER, EE_NETMSG_RECORD_FIELD_LIST, EE_NETMSG_RECORD_FIELD_NONE,
-    EE_NETMSG_RECORD_FIELD_RAW, EE_NETMSG_RECORD_FIELD_STRING,
+    EeNetMsgRecordField, NumericValue, EE_NETMSG_RECORD_FIELD_BLOB, EE_NETMSG_RECORD_FIELD_LIST,
+    EE_NETMSG_RECORD_FIELD_NONE, EE_NETMSG_RECORD_FIELD_STRING,
 };
 
 use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
@@ -279,24 +278,13 @@ pub(crate) fn rectangle(m: P) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { bottom: number(0), left: number(4), right: number(8), top: number(12) }
 }
 
-/// A sender's value as the member's integer, float and bool (an integer truncated, a float's integer part).
-pub fn value_forms(v: &EeGamecppMrValue) -> (i64, f32, bool) {
-    let float = if v.is_float { v.floats[0] } else { v.integer as f32 };
-    let integer = if v.is_float { v.floats[0] as i64 } else { v.integer };
-    let boolean = integer != 0 || (v.is_float && v.floats[0] != 0.0);
-    (integer, float, boolean)
-}
-
-/// The bytes a fixed member of `kind` and `size` takes from a value (None: the member is not in the record).
-pub fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
-    let (integer, float, boolean) = value_forms(v);
-    match kind {
-        EE_NETMSG_RECORD_FIELD_STRING | EE_NETMSG_RECORD_FIELD_LIST | EE_NETMSG_RECORD_FIELD_BLOB => None,
-        EE_NETMSG_RECORD_FIELD_RAW => None,
-        EE_NETMSG_RECORD_FIELD_INTEGER => Some(integer.to_le_bytes()[..size].to_vec()),
-        EE_NETMSG_RECORD_FIELD_BOOL => Some(vec![boolean as u8]),
-        EE_NETMSG_RECORD_FIELD_FLOAT => Some(float.to_le_bytes().to_vec()),
-        _ => Some(v.floats.iter().flat_map(|x| x.to_le_bytes()).take(size).collect()), // a point or a vector
+impl EeGamecppMrValue<'_> {
+    fn numeric(&self) -> NumericValue {
+        if self.is_float {
+            NumericValue::Floats(self.floats)
+        } else {
+            NumericValue::Integer(self.integer)
+        }
     }
 }
 
@@ -328,9 +316,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
                 }
             }
             _ => {
-                if let Some(b) = member_bytes(f.kind, f.size as usize, v) {
-                    r.record[f.offset as usize..][..b.len()].copy_from_slice(&b);
-                }
+                v.numeric().write(f, &mut r.record);
             }
         }
     }
@@ -460,6 +446,18 @@ pub fn is_response(m: P, other: P) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use ee_sim::netmsg::records::{
+        EE_NETMSG_RECORD_FIELD_BOOL, EE_NETMSG_RECORD_FIELD_FLOAT, EE_NETMSG_RECORD_FIELD_INTEGER,
+    };
+    fn value_forms(v: &EeGamecppMrValue) -> (i64, f32, bool) {
+        v.numeric().forms()
+    }
+
+    fn member_bytes(kind: u8, size: usize, v: &EeGamecppMrValue) -> Option<Vec<u8>> {
+        let mut data = vec![0; size];
+        v.numeric().write(EeNetMsgRecordField { kind, offset: 0, size: size as u32 }, &mut data).then_some(data)
+    }
 
     fn value(integer: i64, floats: [f32; 3], is_float: bool) -> EeGamecppMrValue<'static> {
         EeGamecppMrValue { integer, floats, is_float, string: None, list: None }

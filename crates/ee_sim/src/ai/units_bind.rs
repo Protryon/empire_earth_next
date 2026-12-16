@@ -15,7 +15,7 @@ use std::ffi::{c_int, c_void, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
-use crate::ai::units_command::{message, CommandExecutor, Execution, Message as EeAiUnitsMessage, Value as V};
+use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification, CAT_LAND_CITIZEN, CAT_NAVAL_CITIZEN, NO_TILE};
 use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
 use crate::ai::units_state::*;
@@ -211,7 +211,6 @@ const RESOURCE_KINDS: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"
 /// World or a reference into its arenas. Reentrant calls share that immutable token.
 #[derive(Clone, Copy)]
 pub(super) struct BindingWorld<'t> {
-    commands: Option<&'t dyn CommandExecutor>,
     owner: &'t dyn crate::world::game_hooks::GameWorld,
     token: &'t WorldRead<'t>,
     world: Option<WorldView<'t>>,
@@ -224,7 +223,7 @@ impl<'t> BindingWorld<'t> {
         token: &'t WorldRead<'t>,
         player: CpHandle,
     ) -> Self {
-        Self { owner, token, world: token.view(), player, commands: None }
+        Self { owner, token, world: token.view(), player }
     }
 
     fn map(self) -> Option<crate::world::MapView<'t>> {
@@ -242,12 +241,11 @@ impl<'t> BindingWorld<'t> {
     pub(super) fn game(self) -> Option<Game<'t>> {
         let world = self.world?;
         let me = self.player_view()?;
-        Some(Game { owner: self.owner, commands: self.commands, t: self.token, world, me, me_ptr: self.player })
+        Some(Game { owner: self.owner, t: self.token, world, me, me_ptr: self.player })
     }
 }
 
 pub(super) struct Game<'t> {
-    commands: Option<&'t dyn CommandExecutor>,
     owner: &'t dyn crate::world::game_hooks::GameWorld,
     pub(super) t: &'t WorldRead<'t>,
     pub(super) world: WorldView<'t>,
@@ -2930,18 +2928,12 @@ enum Binding {
 }
 
 impl Binding {
-    fn call(self, l: LuaCtx<'_>, commands: &dyn CommandExecutor) -> i32 {
+    fn call(self, l: LuaCtx<'_>) -> i32 {
         match self {
             Self::Local(f) => f(l),
             Self::World(f) => crate::ai::lua_host::with_binding_read(l, |world| {
                 let token = world.expect("world binding installed on a game script");
-                f(
-                    l,
-                    BindingWorld {
-                        commands: Some(commands),
-                        ..BindingWorld::new(crate::ai::lua_host::binding_owner(l), token, me_of(l))
-                    },
-                )
+                f(l, BindingWorld::new(crate::ai::lua_host::binding_owner(l), token, me_of(l)))
             }),
         }
     }
@@ -3048,26 +3040,26 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"civ", Binding::Local(more::unsupported_identity)),
 ];
 
-unsafe extern "C-unwind" fn untraced<E: CommandExecutor + Copy + Default, const K: usize>(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int {
     let (_, f) = UNITS_FUNCTIONS[K];
-    f.call(LuaCtx::from_raw(l), &E::default()) as c_int
+    f.call(LuaCtx::from_raw(l)) as c_int
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE, binding_trace.rs): each binding's arguments and results, the port's golden
-unsafe extern "C-unwind" fn traced<E: CommandExecutor + Copy + Default, const K: usize>(l: *mut lua_State) -> c_int {
+unsafe extern "C-unwind" fn traced<const K: usize>(l: *mut lua_State) -> c_int {
     let ctx = LuaCtx::from_raw(l);
     let (name, f) = UNITS_FUNCTIONS[K];
     let session = crate::ai::lua_host::session(ctx);
     crate::ai::binding_trace::trace_enter(&session, ctx, name);
     drop(session);
-    let n = f.call(ctx, &E::default()) as c_int;
+    let n = f.call(ctx) as c_int;
     crate::ai::binding_trace::trace_leave(&crate::ai::lua_host::session(ctx), ctx, name, n);
     n
 }
 
 /// The ai.* functions (`EECPLuaConfig::mOpen`: the `ai` table on top of the stack; the context is the
 /// EEComputerPlayer). Makes the player's per-unit state.
-pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_>, player: *mut c_void) {
+pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
     StateRef::of(l, CpHandle::from_ptr(player));
     let session = crate::ai::lua_host::session(l);
     let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
@@ -3075,14 +3067,13 @@ pub(crate) fn ee_ai_units_open<E: CommandExecutor + Copy + Default>(l: LuaCtx<'_
         crate::ai::binding_trace::ee_ai_binding_trace_set_out(&session, crate::ai::next_game::debug_out);
     }
     drop(session);
-    // Each C entry is specialized to the caller. Copy excludes destructors
-    // across a Lua budget error, which exits the binding via longjmp.
+    // Specialize by binding index without holding a borrow across a Lua budget error.
     macro_rules! dispatch_table {
         ($($k:literal),* $(,)?) => {
             if trace {
-                &const { [$(traced::<E, $k> as lua_CFunction,)*] }
+                &const { [$(traced::<$k> as lua_CFunction,)*] }
             } else {
-                &const { [$(untraced::<E, $k> as lua_CFunction,)*] }
+                &const { [$(untraced::<$k> as lua_CFunction,)*] }
             }
         };
     }

@@ -36,20 +36,19 @@ pub struct ScriptInputs<'a> {
     pub(crate) owner: &'static dyn crate::world::game_hooks::GameWorld,
     pub game_seed: Option<u32>,
     pub catalog: &'a [crate::ai::manifest::Entry],
-    open: lua_host::OpenFn,
     world: &'a WorldRead<'a>,
 }
 
 impl<'a> ScriptInputs<'a> {
     /// Gameplay interpreters retain the cell and a publication identity.
     /// Neither a temporary read token nor a borrowed record may escape.
-    pub fn new<E: crate::ai::units_command::CommandExecutor + Copy + Default>(
+    pub fn new(
         owner: &'static dyn crate::world::game_hooks::GameWorld,
         token: &'a WorldRead<'a>,
         game_seed: Option<u32>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {
-        Self { owner, game_seed, catalog, open: crate::ai::units_bind::ee_ai_units_open::<E>, world: token }
+        Self { owner, game_seed, catalog, world: token }
     }
 }
 
@@ -1896,7 +1895,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.owner)),
-        open: scripts.map(|s| s.open),
+        open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
     };
     LuaHost::new(config)
