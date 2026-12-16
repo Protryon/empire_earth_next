@@ -451,7 +451,7 @@ pub(super) fn stats(owner: &dyn crate::world::game_hooks::GameWorld, session: &S
                 free += 1;
             }
         });
-        let epoch = g.tree().map_or(-1, |t| t.current_epoch() as i32);
+        let epoch = g.me.epoch_for(g.world_owner()).unwrap_or(-1);
         let saved = scope(session, "cp");
         let (lost, lost_near, lost_by) = counters(session, id, |n| {
             let v = (n.lost, n.lost_near, n.lost_by);
