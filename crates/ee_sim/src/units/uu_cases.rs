@@ -291,12 +291,6 @@ impl Records for View<'_> {
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn clear_garrison_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use crate::units::cu_records::{Change, Field};
-    owner.update(|w| crate::units::step::UnitStep::for_tick(w, unit).change(Change::Field(Field::ClearGarrison)));
-}
-
 impl UnitStep<'_> {
     /// Only placed sites are paid. Resolve the complex unit after payment
     /// callbacks, using its generation even if the source is a simple part.

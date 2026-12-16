@@ -594,14 +594,12 @@ pub(super) fn tech_available(owner: &dyn GameWorld, player: u64, technology: i64
 /// Both the command's range and the goal's class come from the caster's
 /// current player. A missing technology has no snapshot. A missing slot
 /// leaves the technology's index intact but requires reaching the target.
-#[cfg(not(test))]
 pub(super) struct Caster {
     pub origin: [f32; 3],
     pub index: u32,
     pub class: Option<crate::tech::calamity_class::ClassSnapshot>,
 }
 
-#[cfg(not(test))]
 impl Caster {
     pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;

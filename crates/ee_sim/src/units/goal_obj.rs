@@ -1183,8 +1183,8 @@ mod tests {
         let cast = goals.alloc(GOAL_CAST_CALAMITY, false, 0);
         goals.set_kind_state(cast.to_raw(), GoalKind::Calamity(EMPTY));
         assert!(matches!(
-            resolve_dispatch(goals.get(cast), GoalAction::CalamityFields),
-            Dispatch::Calamity(CastRead::CalamityFields, _)
+            resolve_dispatch(goals.get(cast), GoalAction::Location),
+            Dispatch::Calamity(CastRead::Location, _)
         ));
         assert!(matches!(
             resolve_dispatch(goals.get(cast), GoalAction::Load),
