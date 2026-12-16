@@ -2765,7 +2765,9 @@ mod work_site_tests {
     #[test]
     fn live_goals_distinguish_held_units_and_screen_missing_map_data() {
         let mut world = crate::World::new();
-        let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
         world.unit_ids.register(9, handle as usize);
         assert!(world.unit_ids.unregister(9, handle as usize));
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

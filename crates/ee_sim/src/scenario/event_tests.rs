@@ -608,6 +608,7 @@ fn event_targets_sample_current_units_between_capture_steps() {
     let owner = crate::scenario::world_views::TestOwner::new();
     let (id, handle) = owner.update(|world| {
         let mut u = Box::new(crate::world::Unit::new(false));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
         u.unit.mHitPoints = 18;
         world.units_mut().insert(u, false)
     });
