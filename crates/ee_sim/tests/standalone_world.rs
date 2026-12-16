@@ -17,6 +17,51 @@ fn standalone_owners_keep_separate_state_on_the_same_thread() {
 }
 
 #[test]
+fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
+    use ee_sim::app::active::flush_world;
+    use ee_sim::ids::PlayerId;
+    use ee_sim::units::group_obj::EeUnitsPlayerGroups;
+    use ee_sim::world::{Group, GroupKind, Player, Unit};
+
+    let slot = PlayerId::new(3).unwrap();
+    let setup = |world: &mut World| {
+        let mut player = Box::new(Player::new());
+        player.lists = Some(Box::default());
+        let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let group = world
+            .groups_mut()
+            .alloc(Group {
+                player: player.as_handle(),
+                kind: GroupKind::Active,
+                references: 1,
+                units: vec![unit],
+                ..Default::default()
+            })
+            .to_raw();
+        player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
+        world.set_player(slot, player);
+        group
+    };
+    let first = TestOwner::default();
+    let second = TestOwner::default();
+    let group = first.update(setup);
+    assert_eq!(group, second.update(setup));
+    flush_world(&first);
+    flush_world(&first);
+    first.inspect(|world| {
+        let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
+        assert_eq!(groups.running, [group]);
+        assert!(groups.pending.is_empty());
+    });
+    second.inspect(|world| {
+        let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
+        assert_eq!(groups.pending, [group]);
+        assert!(groups.running.is_empty());
+    });
+    assert!(first.update(World::take_outputs).is_none());
+}
+
+#[test]
 fn reentrant_access_still_fails_and_releases_the_borrow() {
     let owner = WorldAccess::new(World::new());
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
