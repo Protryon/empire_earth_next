@@ -103,7 +103,7 @@ pub fn own_can_produce(
 pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
     if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay(owner, tech, unit_type, fraction));
+        refs.economy(|e| e.pay(tech, unit_type, fraction));
     }
 }
 

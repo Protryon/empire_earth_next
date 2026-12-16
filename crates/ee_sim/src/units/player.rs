@@ -501,6 +501,24 @@ use improvement::{EconomyEdit, Offer, Order};
 
 #[path = "player_payment.rs"]
 mod payment;
+
+/// Resolve the pre-decision technology ID before evaluating either price path.
+pub(super) struct AffordQuote {
+    pub node: u64,
+    pub unit_class: i32,
+    pub count: i32,
+}
+impl PlayerQuery for AffordQuote {
+    type Output = (i32, bool);
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        let Self { node, unit_class, count } = self;
+        let id = super::player_econ::technology_id(world, node);
+        let price = Price { node, unit_class };
+        let allowed = node != 0 && payment::PriceCheck { price, check: Afford::Either, count }.read(world, player);
+        (id, allowed)
+    }
+}
+
 #[cfg(test)]
 use payment::TestAccount;
 use payment::{Account, Afford, Payment, Price};
