@@ -235,10 +235,6 @@ struct Priest {
     indicator: u32,
     late: bool,
     area: bool,
-    temple: bool,
-    swirl: u32,
-    smoke: u32,
-    replace_smoke: Option<u32>,
     conversion_checks: Vec<u64>,
     events: Vec<Event>,
 }
@@ -252,8 +248,6 @@ enum Event {
     Converted(u64),
     Spend(i32),
     Play(u64),
-    Tower,
-    Destroy(u32),
 }
 use Event::*;
 impl UcHost for Priest {
@@ -289,8 +283,6 @@ impl UcHost for Priest {
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         match edit {
             UnitEdit::ConversionEffect(id) => self.indicator = id,
-            UnitEdit::Cloaked(id) => self.swirl = id,
-            UnitEdit::GrowTime(id) => self.smoke = id,
             UnitEdit::SpendFaith(cost) => self.events.push(Spend(cost)),
             _ => {}
         }
@@ -301,14 +293,17 @@ impl UcHost for Priest {
     }
 }
 impl ConversionHost for Priest {
-    fn power(&self, _: u64) -> i32 {
-        5
-    }
-    fn cost(&mut self, _: u64) -> i32 {
-        5
-    }
-    fn enemy_target(&self, unit: u64) -> Option<(u64, ConversionEffects)> {
-        self.enemy.then(|| (7, self.conversion_effects(unit)))
+    fn begin_conversion(&mut self, _class: u64, _unit: u64) -> Option<ConversionStart> {
+        if !self.enemy {
+            return Some(ConversionStart::Stop);
+        }
+        let warn = self.indicator == u32::MAX;
+        if warn {
+            let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+            self.events.push(Effect(7, effect));
+            self.indicator = effect + 1;
+        }
+        Some(ConversionStart::Work { target: 7, warn, tower: None })
     }
     fn release(&mut self, _: u64) {
         self.events.push(Release);
@@ -316,14 +311,7 @@ impl ConversionHost for Priest {
     fn clear_goals(&mut self, _: u64) {
         self.events.push(Clear);
     }
-    fn conversion_effects(&self, _: u64) -> ConversionEffects {
-        ConversionEffects { indicator: self.indicator, swirl: self.swirl, effects: Default::default() }
-    }
-    fn create_effect(&mut self, _: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool {
-        self.events.push(Effect(unit, effect));
-        *handle = effect + 1;
-        true
-    }
+    fn hide_conversion(&mut self, _class: u64, _unit: u64) {}
     fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionStep> {
         if warn {
             self.events.push(Warn(target));
@@ -354,14 +342,12 @@ impl ConversionHost for Priest {
         let complex = self.base.complex_handle(other);
         (complex != 0).then_some(complex)
     }
-    fn started(&self, _: u64) -> bool {
-        false
-    }
-    fn conversion_sound(
-        &self,
-        _: u64,
+    fn finish_conversion(
+        &mut self,
+        unit: u64,
         ConversionSource { stats, old_player }: ConversionSource,
     ) -> Option<crate::units::audio::Cue> {
+        self.edit_unit(unit, UnitEdit::SpendFaith(5));
         assert_eq!(stats, 60);
         assert_eq!(old_player, 3);
         Some(crate::units::audio::Cue::mock(70))
@@ -369,22 +355,8 @@ impl ConversionHost for Priest {
     fn play_full(&mut self, sound: crate::units::audio::Cue) {
         self.events.push(Play(sound.handle))
     }
-    fn temple(&self, _: u64) -> bool {
-        self.temple
-    }
-    fn tower_source(&mut self, unit: u64) -> ([f32; 3], std::sync::Arc<crate::units::audio::Sounds>) {
-        (self.world_position(unit), Default::default())
-    }
     fn play_tower(&mut self, _: [f32; 3], _: &crate::units::audio::Sounds) {
-        self.events.push(Tower)
-    }
-    fn release_tower_effect(&mut self, _unit: u64, slot: TowerEffect) -> bool {
-        let Some(handle) = slot.handle(self.swirl, self.smoke) else { return false };
-        self.events.push(Destroy(handle));
-        if let Some(replacement) = self.replace_smoke.take() {
-            self.smoke = replacement;
-        }
-        true
+        unreachable!()
     }
     fn conversion_input(&mut self, priest: u64, target: u64) -> (EeCombatCanConvertIn, FormulaTrace) {
         assert_eq!(priest, 2);
@@ -536,36 +508,62 @@ fn missing_ammo_skips_the_damage_table() {
     );
 }
 
-#[test]
-fn only_a_temple_shows_and_hides_its_tower_effects() {
-    let mut h = Priest::default();
-    show_conversion(&mut h, 1, 2);
-    hide_conversion(&mut h, 1, 2);
-    assert!(h.events.is_empty());
-    h.temple = true;
-    show_conversion(&mut h, 1, 2);
-    show_conversion(&mut h, 1, 2);
-    assert_eq!(h.events, [Effect(2, 0xd9), Effect(2, 0xda), Tower]);
-    assert_eq!(h.base.position_reads.iter().map(|&(_, u)| u).collect::<Vec<_>>(), [2]);
-    hide_conversion(&mut h, 1, 2);
-    assert_eq!(&h.events[3..], [Destroy(0xda), Destroy(0xdb)]);
-    assert_eq!((h.swirl, h.smoke), (0, 0));
+fn temple_world() -> (crate::World, u64, u64) {
+    let mut world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.complex.mConversionEffect.mValue = u32::MAX;
+    let (id, unit) = world.units_mut().insert(u, true);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let mut temple = crate::world::UnitClass::new();
+    temple.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), temple);
+    (world, class, unit)
 }
 
 #[test]
-fn tower_cleanup_rereads_smoke_after_the_first_destroy_callback() {
-    let mut h = Priest { temple: true, swirl: 7, smoke: 8, replace_smoke: Some(11), ..Default::default() };
-    hide_conversion(&mut h, 1, 2);
-    assert_eq!(h.events, [Destroy(7), Destroy(11)]);
-    assert_eq!((h.swirl, h.smoke), (0, 0));
+fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
+    use crate::world::{effects::EffectHandle, graphic_effects::EffectRow, outputs::Output};
+    let (mut world, class, unit) = temple_world();
+    let indicator = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+    let mut rows: Vec<Option<EffectRow>> = (0..=indicator.max(0xda)).map(|_| None).collect();
+    for index in [indicator, 0xd9, 0xda] {
+        rows[index as usize] = Some(EffectRow {
+            fields: ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() },
+            object: 0,
+            linked: [0; 3],
+        });
+    }
+    world.shared.graphic_effects.replace(rows);
+    let fx = ConversionEffects::read(&world, world.units().get_by_handle(unit));
+    assert!(fx.show(&mut world, class, unit, unit).is_some());
+    let fields = &world.units().get_by_handle(unit).unwrap().complex;
+    let (swirl, smoke) = (fields.mCloaked, fields.mGrowTime);
+    assert_ne!(swirl, 0);
+    assert_ne!(smoke, 0);
+    assert_ne!(swirl, smoke);
+    assert_eq!(world.take_outputs().unwrap().len(), 3);
+    hide_conversion(&mut world, 0, unit);
+    assert!(!world.has_outputs());
+    hide_conversion(&mut world, class, unit);
+    assert_eq!(
+        world.take_outputs().unwrap(),
+        [Output::DestroyEffect(EffectHandle(swirl)), Output::DestroyEffect(EffectHandle(smoke))]
+    );
+    let fields = &world.units().get_by_handle(unit).unwrap().complex;
+    assert_eq!((fields.mCloaked, fields.mGrowTime), (0, 0));
 }
 
 #[test]
 fn temple_handles_preserve_the_signed_swirl_sentinel() {
-    let mut h = Priest { temple: true, swirl: u32::MAX, smoke: u32::MAX, ..Default::default() };
-    hide_conversion(&mut h, 1, 2);
-    assert_eq!(h.events, [Destroy(u32::MAX)]);
-    assert_eq!((h.swirl, h.smoke), (u32::MAX, 0));
+    use crate::world::{effects::EffectHandle, outputs::Output};
+    let (mut world, class, unit) = temple_world();
+    UnitEdit::Cloaked(u32::MAX).apply_in(&mut world, unit);
+    UnitEdit::GrowTime(u32::MAX).apply_in(&mut world, unit);
+    hide_conversion(&mut world, class, unit);
+    assert_eq!(world.take_outputs().unwrap(), [Output::DestroyEffect(EffectHandle(u32::MAX))]);
+    let fields = &world.units().get_by_handle(unit).unwrap().complex;
+    assert_eq!((fields.mCloaked, fields.mGrowTime), (u32::MAX, 0));
 }
 
 #[test]
