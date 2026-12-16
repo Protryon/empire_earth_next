@@ -279,7 +279,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn regenerate_power(&mut self) {
         self.note(31, 0, 0);
-        crate::units::cls_status_host::ee_units_st_power(self.queries.class, self.queries.unit);
+        crate::units::cls_status_host::ee_units_st_power_in(self.owner, self.queries.class, self.queries.unit);
     }
 
     fn refresh_sound(&mut self) {
@@ -341,7 +341,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn camouflage_timer(&mut self) {
         self.note(28, 0, 0);
-        crate::units::cls_status_host::ee_units_st_camouflage(self.queries.class, self.queries.unit);
+        crate::units::cls_status_host::ee_units_st_camouflage_in(self.owner, self.queries.class, self.queries.unit);
     }
     fn animate(&mut self) -> u32 {
         self.note(29, 0, 0);
@@ -388,7 +388,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     }
     fn next_flight_state(&mut self) -> u32 {
         self.note(49, 0, 0);
-        crate::units::ucn_noted::ee_units_ucn_next_flight_state(self.queries.class, self.queries.unit)
+        crate::units::ucn_noted::ee_units_ucn_next_flight_state(self.owner, self.queries.class, self.queries.unit)
     }
     fn update_armed(&mut self) {
         self.note(54, 0, 0);

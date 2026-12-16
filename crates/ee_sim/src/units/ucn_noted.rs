@@ -140,9 +140,19 @@ pub fn ee_units_ucn_unload_tiles(
 
 /// `GetHeightAt` (note 11).
 pub fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> f32 {
+    ee_units_ucn_height_at_in(&crate::astar::world_view::RegisteredWorld, class, unit, x, y, z)
+}
+pub fn ee_units_ucn_height_at_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> f32 {
     let mut n = note(11);
     n.c(&mut W, class).u(&mut W, unit).p([x, y, z]);
-    let r = crate::units::cls_host::ee_units_cls_height_at(class, unit, x, y, z);
+    let r = crate::units::cls_host::ee_units_cls_height_at(owner, class, unit, x, y, z);
     n.f(r);
     done(n);
     r
@@ -189,10 +199,10 @@ pub fn ee_units_ucn_select_to_release(class: u64, unit: u64) -> bool {
 // ---- EEUnitClassAir.cpp: the landable's flight
 
 /// `LandableReturnToAirport` (note 19).
-pub fn ee_units_ucn_return_to_airport(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_return_to_airport(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
     let mut n = note(19);
     n.c(&mut W, class).s(&mut W, unit);
-    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(class, unit) != 0;
+    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit) != 0;
     n.i(i64::from(r));
     n.s(&mut W, unit);
     done(n);
@@ -200,38 +210,44 @@ pub fn ee_units_ucn_return_to_airport(class: u64, unit: u64) -> bool {
 }
 
 /// `RouteDockWaypoint` (note 20).
-pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
+pub fn ee_units_ucn_route_dock_waypoint(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     let mut n = note(20);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
-    crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(unit);
+    crate::units::cls_carrier_host::ee_units_cr_route_dock_waypoint(owner, unit);
     n.s(&mut W, unit);
     done(n);
 }
 
 /// `IsBombOnTarget` (note 17).
-pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_bomb_on_target(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
-    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::default(), class, unit);
+    let r =
+        crate::units::uca_air::bomb_on_target(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit);
     n.i(i64::from(r));
     done(n);
     r
 }
 
 /// `ApproachCarrier` (note 13).
-pub fn ee_units_ucn_approach_carrier(class: u64, unit: u64, steep: bool) {
+pub fn ee_units_ucn_approach_carrier(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    steep: bool,
+) {
     let mut n = note(13);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(steep));
-    crate::units::cls_carrier_host::ee_units_cr_approach_carrier(class, unit, u8::from(steep));
+    crate::units::cls_carrier_host::ee_units_cr_approach_carrier(owner, class, unit, u8::from(steep));
     n.s(&mut W, unit);
     done(n);
 }
 
 /// `TakeOffFromCarrier` (note 14): the unit's state and its model's scale after.
-pub fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
+pub fn ee_units_ucn_take_off_from_carrier(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
     let mut n = note(14);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
-    crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(class, unit);
+    crate::units::cls_carrier_host::ee_units_cr_take_off_from_carrier(owner, class, unit);
     // SAFETY: the live complex unit
     let scale = RecordRead::scope(|t| unit_view(t, unit).map_or(0.0, |u| u.model_scale()));
     n.s(&mut W, unit).f(scale);
@@ -239,38 +255,50 @@ pub fn ee_units_ucn_take_off_from_carrier(class: u64, unit: u64) {
 }
 
 /// `GetNextFlightState` (note 12).
-pub fn ee_units_ucn_next_flight_state(class: u64, unit: u64) -> u32 {
+pub fn ee_units_ucn_next_flight_state(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> u32 {
     let mut n = note(12);
     n.c(&mut W, class).s(&mut W, unit);
-    let r = crate::units::cls_host::ee_units_cls_next_flight_state(unit);
+    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit);
     n.i(i64::from(r));
     done(n);
     r
 }
 
 /// `ApproachRunway` (note 15).
-pub fn ee_units_ucn_approach_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_ucn_approach_runway(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    dx: i32,
+    dy: i32,
+) {
     let mut n = note(15);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
-    crate::units::cls_host::ee_units_cls_approach_runway(class, unit, dx, dy);
+    crate::units::cls_host::ee_units_cls_approach_runway(owner, class, unit, dx, dy);
     n.s(&mut W, unit);
     done(n);
 }
 
 /// `TakeOffFromRunway` (note 16).
-pub fn ee_units_ucn_take_off_from_runway(class: u64, unit: u64, dx: i32, dy: i32) {
+pub fn ee_units_ucn_take_off_from_runway(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: u64,
+    unit: u64,
+    dx: i32,
+    dy: i32,
+) {
     let mut n = note(16);
     n.c(&mut W, class).s(&mut W, unit).i(i64::from(dx)).i(i64::from(dy));
-    crate::units::cls_host::ee_units_cls_take_off_from_runway(class, unit, dx, dy);
+    crate::units::cls_host::ee_units_cls_take_off_from_runway(owner, class, unit, dx, dy);
     n.s(&mut W, unit);
     done(n);
 }
 
 /// `IsAwayFromGoal` (note 18).
-pub fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
+pub fn ee_units_ucn_away_from_goal(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> bool {
     let mut n = note(18);
     n.c(&mut W, class).s(&mut W, unit).home(&mut W, unit);
-    let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(unit) != 0;
+    let r = crate::units::cls_carrier_host::ee_units_cr_is_away_from_goal(owner, unit) != 0;
     n.i(i64::from(r));
     done(n);
     r

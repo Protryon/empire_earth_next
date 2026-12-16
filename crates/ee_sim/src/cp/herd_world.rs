@@ -276,6 +276,7 @@ pub mod game {
     use ee_base::math::types::Ge3DPoint;
 
     pub(crate) trait HerdAccess {
+        fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R;
         fn update_world<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R;
         fn select<S: Selection, R>(
@@ -292,6 +293,9 @@ pub mod game {
     }
 
     impl HerdAccess for &dyn crate::world::game_hooks::GameWorld {
+        fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            *self
+        }
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
             self.inspect(read)
         }
@@ -635,7 +639,7 @@ pub mod game {
         }
         fn flee(&mut self, u: u64) {
             let class = self.tick.inspect_world(|w| crate::units::rec::unit_class_handle_in(w, u));
-            crate::units::cls_move_host::ee_units_mv_flee(class, u);
+            crate::units::cls_move_host::ee_units_mv_flee(self.tick.owner(), class, u);
         }
         fn can_damage(&mut self, unit: u64, ammo: i32) -> bool {
             self.read_unit(unit, |w, u| {

@@ -8,13 +8,8 @@ use crate::units::cls_host::ClsGame;
 use crate::units::cls_level::{self as lv, LevelHost};
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::UuHost;
-use crate::units::uu_host::Game;
 
-fn with_owner<R>(f: impl FnOnce(&crate::World) -> R) -> R {
-    (&crate::astar::world_view::RegisteredWorld as &dyn crate::world::game_hooks::GameWorld).inspect(f)
-}
-
-impl LevelHost for ClsGame {
+impl LevelHost for ClsGame<'_> {
     type Camera = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
     fn origin(&mut self, x: i64, y: i64) -> Option<(u64, Self::Camera)> {
         crate::units::rec::MapSource::Published
@@ -25,11 +20,11 @@ impl LevelHost for ClsGame {
             .flatten()
     }
     fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        let map = self.0.map();
-        self.0.map_tile(map, x as i32, y as i32)
+        let map = self.queries.map();
+        self.queries.map_tile(map, x as i32, y as i32)
     }
     fn tile_height(&mut self, tile: u64) -> f32 {
-        self.0.tile_height(tile)
+        self.queries.tile_height(tile)
     }
     fn set_tile_height(&mut self, tile: u64, height: f32) {
         if tile != 0 {
@@ -47,19 +42,19 @@ impl LevelHost for ClsGame {
             .expect("level terrain");
     }
     fn map_mesh(&mut self) -> u64 {
-        self.0.map()
+        self.queries.map()
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        crate::units::host_fwd::class_fields_opt(class).unwrap_or_default()
+        self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
     }
     fn land_building(&mut self, class: u64) -> bool {
-        self.0.class(class).land_building != 0
+        self.queries.class(class).land_building != 0
     }
     fn class_of_type(&mut self, unit_type: u64) -> u64 {
-        self.0.class_of_type(unit_type as i32).obj
+        self.queries.class_of_type(unit_type as i32).obj
     }
     fn unit_tile(&mut self, unit: u64) -> [i64; 2] {
-        with_owner(|w| {
+        self.owner.inspect(|w| {
             crate::units::rec::unit_in(w, unit).map_or([0, 0], |u| [u.rts.mTileX as i64, u.rts.mTileY as i64])
         })
     }
@@ -72,7 +67,7 @@ impl LevelHost for ClsGame {
             .expect("runway placement requires an installed simulation")
     }
     fn unit_class(&mut self, unit: u64) -> u64 {
-        with_owner(|w| crate::units::rec::unit_class_handle_in(w, unit))
+        self.owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit))
     }
     fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64 {
         let unit = crate::units::uck_dispatch::game::create_unit(
@@ -82,7 +77,7 @@ impl LevelHost for ClsGame {
             player as i32,
             foundation,
         );
-        with_owner(|w| crate::units::rec::complex_handle_in(w, unit as u64))
+        self.owner.inspect(|w| crate::units::rec::complex_handle_in(w, unit as u64))
     }
     fn link_part(&mut self, unit: u64, other: u64) {
         crate::units::cu_misc::link_part(&mut crate::units::cu_body::game::Game::default(), unit, other);
@@ -96,8 +91,8 @@ impl LevelHost for ClsGame {
     }
 }
 
-fn game() -> ClsGame {
-    ClsGame(Game)
+fn game() -> ClsGame<'static> {
+    ClsGame::new(&crate::astar::world_view::RegisteredWorld)
 }
 
 /// `EEUnitClass::LevelGround(mesh, x, y, z)`.

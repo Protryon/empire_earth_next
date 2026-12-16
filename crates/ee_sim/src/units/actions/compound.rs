@@ -348,7 +348,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             if let Some([x, y, z]) = self.host.step(|step| step.height_point(height)) {
-                let value = ucn_noted::ee_units_ucn_height_at(self.host.class, unit, x, y, z);
+                let value = ucn_noted::ee_units_ucn_height_at_in(self.owner, self.host.class, unit, x, y, z);
                 self.host.step(|step| step.finish_height(height, value));
             }
         }

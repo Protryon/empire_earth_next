@@ -166,9 +166,9 @@ fn traffic_for(unit: u64, traffic: Option<i64>) -> Option<crate::ids::AtcId> {
         atc::controller(world, unit, kind)
     })?
 }
-impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
+impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
-        let id = crate::units::rec::with_unit(unit, |u| u.complex.mBehavior).flatten();
+        let id = crate::units::rec::with_unit_in(self.owner, unit, |u| u.complex.mBehavior).flatten();
         crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
     }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
@@ -199,7 +199,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     }
     fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
         use crate::units::uai_cond::ObstacleState;
-        let Some((goal, stream)) = ObstacleWait.live(unit) else { return ObstacleState::Blocked };
+        let Some((goal, stream)) = ObstacleWait.live_in(self.owner, unit) else { return ObstacleState::Blocked };
         let random = stream.generate() * (1.25 - 0.75) + 0.75;
         ObstacleState::Waiting { goal, random }
     }

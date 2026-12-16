@@ -107,7 +107,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee_attacker(class, unit);
+            crate::units::cls_move_host::ee_units_mv_flee_attacker(self.owner, class, unit);
         }
     }
     pub(super) fn path_to_goal(&mut self) {
@@ -116,7 +116,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_path_to_goal(class, unit);
+            crate::units::cls_move_host::ee_units_mv_path_to_goal(self.owner, class, unit);
         }
     }
     pub(super) fn call_paratroop_plane(&mut self) {
@@ -258,7 +258,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_flee(class, unit);
+            crate::units::cls_move_host::ee_units_mv_flee(self.owner, class, unit);
         }
     }
     pub(super) fn find_path(&mut self) {
@@ -267,7 +267,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_find_path(class, unit);
+            crate::units::cls_move_host::ee_units_mv_find_path(self.owner, class, unit);
         }
     }
     pub(super) fn next_waypoint(&mut self) {
@@ -276,7 +276,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            crate::units::cls_move_host::ee_units_mv_next_waypoint(class, unit);
+            crate::units::cls_move_host::ee_units_mv_next_waypoint(self.owner, class, unit);
         }
     }
     pub(super) fn heal(&mut self) {
