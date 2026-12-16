@@ -14,6 +14,25 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
+/// Bind the variant index to the data installed when the template was selected.
+/// Only building morale effects need a variant row, so other effects can be
+/// constructed before a variant table exists.
+#[cfg_attr(test, derive(Default))]
+pub struct AreaVariant {
+    data: std::sync::Arc<ee_data::tables::SimulationData>,
+    index: usize,
+}
+
+impl AreaVariant {
+    pub fn capture(world: &crate::World, index: usize) -> Self {
+        Self { data: world.data.clone(), index }
+    }
+
+    pub(crate) fn morale_bonus(&self) -> i32 {
+        self.data.game_variant(self.index).expect("active world game variant").mMoraleBonus
+    }
+}
+
 /// A modifier walk pauses for each graphic. On resume the caller resolves
 /// the same unit and borrows its current affecting list, not a saved copy.
 #[derive(Clone, Copy)]
@@ -585,20 +604,16 @@ impl AreaRecords {
         session: &dyn crate::world::game_hooks::GameWorld,
         index: u32,
         owner: Option<AreaOwnerHandle>,
-        variant: usize,
+        variant: AreaVariant,
     ) -> Option<AreaEffectHandle> {
-        let effect = self.construct(
-            index,
-            || ee_data::tables::game_variant(variant).expect("active world game variant").mMoraleBonus,
-            |asset| asset.apply(self),
-        )?;
+        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(self))?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
             crate::units::cu_fwd_view::unit_reference_in(session, u.raw() as u64);
             let id = session
                 .inspect(|w| {
                     crate::world::UnitView::from_world_handle(w, u.raw() as u64)
-                        .and_then(|v| v.player().map(|p| p.id() as i32))
+                        .and_then(|v| v.player_in(w).map(|p| p.id() as i32))
                 })
                 .unwrap_or(0);
             self.effects.update(effect.raw(), |r| r.fields.mPlayer = id);
