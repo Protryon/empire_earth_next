@@ -99,7 +99,9 @@ pub trait UnitProperties {
     #[cfg(test)]
     fn citizen_front_dereference(&mut self, unit: u64, target: u64);
     fn cargo_dereference_at(&mut self, unit: u64, index: i64);
+    #[cfg(test)]
     fn first_queue_len(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
     fn queue_front_goal(&mut self, unit: u64, queue: usize) -> u64;
     fn queue_goal_count(&mut self, unit: u64, queue: usize) -> usize;
     #[cfg(test)]
@@ -322,6 +324,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
     /// None if no resource was held. Otherwise return the waiting worker, or zero.
+    #[cfg(test)]
     fn release_gatherer(&mut self, unit: u64) -> Option<u64>;
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry);
     fn queue_goal(&mut self, unit: u64, entry: (u64, i64));
@@ -376,15 +379,20 @@ pub trait UnitActions {
     fn is_space_map(&mut self, unit: u64) -> bool;
     fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     #[cfg(test)]
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
     fn goal_clone(&mut self, unit: u64, goal: u64) -> u64;
+    #[cfg(test)]
     fn goal_suits(&mut self, unit: u64, goal: u64) -> bool;
+    #[cfg(test)]
     fn goal_start(&mut self, unit: u64, goal: u64);
+    #[cfg(test)]
     fn abandon_goal(&mut self, unit: u64, index: usize);
+    #[cfg(test)]
     fn queue_abandon_front(&mut self, unit: u64, index: usize);
     fn sight_ready(&mut self, unit: u64) -> bool;
     #[cfg(test)]

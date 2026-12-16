@@ -366,20 +366,39 @@ impl super::step::UnitStep<'_> {
 /// `SetGatheredResource(resource)`: the old resource released (a gatherer waiting for it sent there, unless this
 /// one waits), the new one referenced and used.
 pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource: u64) {
+    #[cfg(test)]
     if let Some(waiting) = h.release_gatherer(unit) {
-        if waiting != 0 {
-            h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
-            h.unit_action_changed(unit, waiting);
-        }
-        // Waking a worker can change the resource before the release.
-        let old = h.read_record(unit, Query::Gathered) as u64;
-        h.dereference(unit, old);
-        h.write_record(unit, Change::Link(Link::GatheredResource, 0));
+        finish_release(h, unit, waiting);
     }
-    if resource == 0 {
-        return;
+    #[cfg(not(test))]
+    release_resource(h, super::step::StepUnit::Handle(unit));
+    if resource != 0 {
+        h.start_gathering(unit, resource);
     }
-    h.start_gathering(unit, resource);
+}
+
+#[cfg(not(test))]
+pub(super) fn release_resource<H: CuHost + ?Sized>(h: &mut H, source: super::step::StepUnit) -> u64 {
+    let owner = h.world_owner();
+    let (unit, search) = super::step::UnitStep::for_owner(owner, source, |step| {
+        (step.handle, super::uu_ffi::ResourceSearch::release(step))
+    });
+    if let Some(search) = search {
+        let waiting = search.map_or(0, |search| search.waiting_worker(owner));
+        finish_release(h, unit, waiting);
+    }
+    unit
+}
+
+fn finish_release<H: CuHost + ?Sized>(h: &mut H, unit: u64, waiting: u64) {
+    if waiting != 0 {
+        h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
+        h.unit_action_changed(unit, waiting);
+    }
+    // Waking a worker can change the resource before the release.
+    let old = h.read_record(unit, Query::Gathered) as u64;
+    h.dereference(unit, old);
+    h.write_record(unit, Change::Link(Link::GatheredResource, 0));
 }
 
 /// `PlayEffect(technology)`: the current research's media released (a hero's slot given back), the new research
@@ -571,6 +590,7 @@ pub(super) fn attach_part(step: &mut crate::units::step::UnitStep<'_>, previous:
 /// an air base's queue cleared, the goals refreshed.
 pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
+    #[cfg(test)]
     if index == 0 {
         let mut i = 0;
         while i < h.first_queue_len(unit) {
@@ -578,7 +598,14 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
             i += 1;
         }
     }
+    #[cfg(test)]
     h.goal_queue_clear(unit, index as usize);
+    #[cfg(not(test))]
+    super::goals::QueuePass::abandon(index as usize).run(h.world_owner(), unit);
+    finish_queue_clear(h, unit, index);
+}
+
+pub(super) fn finish_queue_clear<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: u32) {
     h.clear_gathered_resource(unit);
     if h.read_record(unit, Query::HasClass) != 0 {
         if h.is_air_base(unit) && h.read_record(unit, Query::Class(ClassField::AirTrafficType)) != 0 {

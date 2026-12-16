@@ -530,12 +530,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             y as i32,
         )
     }
-    fn release_gatherer(&mut self, unit: u64) -> Option<u64> {
-        use super::uu_ffi::ResourceSearch;
-        let owner = self.world_owner();
-        let search = UnitStep::for_owner(owner, unit, ResourceSearch::release);
-        Some(search?.map_or(0, |search| search.waiting_worker(owner)))
-    }
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry);
     }
@@ -725,9 +719,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index);
     }
-    fn queue_pop_front_goal(&mut self, unit: u64, index: usize) {
-        crate::units::goals::pop_delete_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, true);
-    }
     fn gather_goal(&mut self, unit: u64) -> u64 {
         current_order(crate::units::cu_body::CuHost::world_owner(self), unit, K::kGoalGather)
     }
@@ -741,32 +732,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     }
     fn goal_clone(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal)
-    }
-    fn goal_suits(&mut self, unit: u64, goal: u64) -> bool {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::Suits,
-            (unit, 0),
-        ) != 0
-    }
-    fn goal_start(&mut self, unit: u64, goal: u64) {
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            goal,
-            crate::units::rust_goal::GoalAction::Start,
-            (unit, 0),
-        );
-    }
-    fn abandon_goal(&mut self, unit: u64, index: usize) {
-        let owner = self.world_owner();
-        super::goal_obj::GoalCall::queued(owner, unit, (0, index), super::rust_goal::GoalAction::Abandon)
-            .invoke_in(owner, (unit, 0));
-    }
-    fn queue_abandon_front(&mut self, unit: u64, index: usize) {
-        let owner = self.world_owner();
-        super::goal_obj::GoalCall::queued(owner, unit, (index, 0), super::rust_goal::GoalAction::Abandon)
-            .invoke_in(owner, (unit, 0));
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0

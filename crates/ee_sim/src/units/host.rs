@@ -601,16 +601,8 @@ pub mod game {
             crate::units::selection::Speaker::Live(unit).play(&mut GameGroups::for_owner(self.owner), player.0 as u64)
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            let object = UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle);
-            if object == 0 {
-                return None;
-            }
-            let town = crate::units::cu_world::find_nearest_town_with_capture(
-                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                object,
-                self.town_capture,
-            );
-            uh::town_patrol_point(&mut UhGame(self.owner), unit, town)
+            UnitQueries::order(unit)
+                .inspect_target_for(self.owner, |target| target.town_patrol_point(self.town_capture))
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.0 as u64)
@@ -829,11 +821,10 @@ pub mod game {
             UhGame(self.owner).can_deliver(unit, target, true)
         }
         fn unit_drop_gathered(&mut self, unit: u32) {
-            crate::units::cu_misc::set_gathered_resource(
+            crate::units::cu_misc::release_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                0,
-            )
+                crate::units::step::StepUnit::Live(unit),
+            );
         }
         fn work_farm(&mut self, farm: u32, unit: u32) {
             let (farm, unit) = self.live_pair(farm, unit);
@@ -895,11 +886,11 @@ pub mod game {
             go::remove_unit(&mut GameGroups::for_owner(self.owner), grp(group), complex)
         }
         fn unit_clear_goals(&mut self, unit: u32) {
-            crate::units::cu_life::clear_goals(
+            crate::units::cu_life::clear_actor_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
+                crate::units::step::StepUnit::Live(unit),
                 0,
-            )
+            );
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
             self.sender(player).1
@@ -948,17 +939,18 @@ pub mod game {
             self.view_of(unit, |_, u| u.goal_queues().len()).unwrap_or(0)
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
-            // (the queue an `unsigned long`)
-            crate::units::cu_misc::clear_goal_queue(
+            let index = queue as u32;
+            let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize);
+            crate::units::cu_misc::finish_queue_clear(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
-                queue as u32 as i64,
-            )
+                actor,
+                index,
+            );
         }
         fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            crate::units::cu_small::clear_all_goal_queues(
+            crate::units::cu_small::clear_actor_queues(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.handle),
+                crate::units::goals::QueueActor::Live(unit),
             );
         }
         fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
