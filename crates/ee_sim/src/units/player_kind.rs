@@ -92,7 +92,7 @@ pub fn own_can_produce(
 ) -> bool {
     #[cfg(not(test))]
     return crate::units::player::refs_of(owner, p)
-        .is_some_and(|refs| refs.economy(|e| e.can_produce(owner, order, check, wonder, reason)));
+        .is_some_and(|refs| refs.economy(|e| e.can_produce(order, check, wonder, reason)));
     #[cfg(test)]
     false
 }

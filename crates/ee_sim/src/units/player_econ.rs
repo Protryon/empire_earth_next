@@ -163,7 +163,6 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn can_produce(
         self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
@@ -171,7 +170,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     ) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
-        let ok = self.p.can_produce(owner, (tech, class, count), check, wonder, &mut why);
+        let ok = self.p.can_produce((tech, class, count), check, wonder, &mut why);
         s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
     }
     pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
@@ -419,9 +418,9 @@ pub mod game {
         decision.finish(Trace::Afford, &[id, unit_type, count], ok)
     }
 
-    struct Purchase {
-        query: AffordQuery,
-        base: bool,
+    pub(in crate::units) struct Purchase {
+        pub(in crate::units) query: AffordQuery,
+        pub(in crate::units) base: bool,
     }
     impl PlayerQuery for Purchase {
         type Output = bool;
@@ -469,9 +468,6 @@ pub mod game {
     impl<'a> EeUnitsPlayerRefs<'a> {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             self.read(DecisionContext).decide(self, body)
-        }
-        pub fn hero_count(&self, living: bool, requests: bool) -> i32 {
-            self.read(Heroes(HeroTotal { living, orders: requests }))
         }
         /// The computer player's cap may override the base limit.
         pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {

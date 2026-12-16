@@ -259,33 +259,21 @@ pub trait PlayerHost {
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
     }
-    fn population_limit(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-        #[cfg(not(test))]
-        return self.live().population_limit(owner);
-        #[cfg(test)]
-        {
-            let _ = owner;
-            panic!("missing population limit")
-        }
+    #[cfg(test)]
+    fn population_limit(&mut self) -> i32 {
+        panic!("missing population limit")
     }
+    #[cfg(test)]
     fn extra_population(&mut self, _: i64) -> i32 {
         1
     }
+    #[cfg(test)]
     fn hero_count(&mut self, living: bool, requests: bool) -> i32 {
-        #[cfg(not(test))]
-        return self.live().hero_count(living, requests);
-        #[cfg(test)]
-        {
-            panic!("missing hero count {living} {requests}")
-        }
+        panic!("missing hero count {living} {requests}")
     }
+    #[cfg(test)]
     fn can_afford(&mut self, node: u64, unit_type: i32, count: i32) -> bool {
-        #[cfg(not(test))]
-        return self.live().can_afford(node, unit_type, count);
-        #[cfg(test)]
-        {
-            panic!("missing affordability {node} {unit_type} {count}")
-        }
+        panic!("missing affordability {node} {unit_type} {count}")
     }
     #[cfg(test)]
     fn level(&mut self, t: u32, index: i32) -> Option<i32> {
@@ -329,6 +317,7 @@ pub trait PlayerHost {
     }
 
     /// Scenario games ignore the normal hero cap.
+    #[cfg(test)]
     fn is_scenario_game(&self) -> bool {
         self.live().read(Scenario)
     }
@@ -583,95 +572,44 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.check_price(Price { node, unit_class }, count, Afford::Either)
     }
 
-    fn production_count(&mut self, count: ProductionCount) -> i32 {
-        #[cfg(test)]
-        if let PlayerBacking::Test { fields, saved, .. } = &self.backing {
-            return match count {
-                ProductionCount::Population => saved.borrow().mPopulationCount,
-                ProductionCount::Teleporters => fields.borrow().mNumTeleporters,
-                ProductionCount::HeroLimit => fields.borrow().mHeroLimit,
-            };
-        }
-        self.h.live().read(count)
-    }
-
-    /// `EEPlayer::CanProduce`: an available node; a unit within the population limit (the computer player's extra),
-    /// one teleporter, the hero limit by `wonder_mode`; the cost when `check_cost` (the virtual `CanAfford`); a
-    /// nonempty producer list.
+    /// Computer players may initialize their population cap during a check.
+    /// Keep the candidate, the cap and the nested economic traces together.
     pub fn can_produce(
         &mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
         (tech, unit_class, count): (i32, i32, i32),
         check_cost: bool,
         wonder_mode: i32,
         reason: &mut Option<Rejection>,
     ) -> bool {
-        let Candidate { node, info: n, class, population } = match &self.backing {
-            PlayerBacking::World(_) => {
-                let Some(candidate) = self.h.live().read(Production(tech)) else { return false };
-                candidate
-            }
-            #[cfg(test)]
-            PlayerBacking::Test { saved, .. } => {
-                let node = self.h.node(tech);
-                if node == 0 || !self.h.available(node) {
-                    return false;
-                }
-                let info = self.h.node_info(node);
-                let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
-                Candidate { node, info, class, population: saved.borrow().mPopulationCount }
-            }
-            #[cfg(not(test))]
-            PlayerBacking::_Marker(_) => unreachable!(),
-        };
-        let mut allowed = true;
-        if let Some(class) = class {
-            let fits = class.weight == 0
-                || {
-                    let need = class.population.wrapping_add(population);
-                    let extra = self.h.extra_population(n.unit_class);
-                    need <= extra.wrapping_add(self.h.population_limit(owner))
-                }
-                || (self.production_count(ProductionCount::Population)
-                    == (self.h.population_limit(owner)).wrapping_sub(1)
-                    && {
-                        let need = class.population.wrapping_add(self.production_count(ProductionCount::Population));
-                        let extra = self.h.extra_population(n.unit_class);
-                        need <= extra.wrapping_add(self.h.population_limit(owner))
-                    });
-            if fits {
-                if class.teleporter {
-                    allowed = self.production_count(ProductionCount::Teleporters) < 1;
-                    if !allowed {
-                        *reason = Some(Rejection::MaximumBuilt);
-                    }
-                }
-                if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
-                    let heroes = |me: &mut Self, a: bool, b: bool| me.h.hero_count(a, b);
-                    match wonder_mode {
-                        3 => allowed = heroes(self, true, true) < self.production_count(ProductionCount::HeroLimit),
-                        1 => allowed = heroes(self, false, true) < self.production_count(ProductionCount::HeroLimit),
-                        2 => allowed = heroes(self, true, false) < self.production_count(ProductionCount::HeroLimit),
-                        _ => {}
-                    }
-                    if !allowed {
-                        *reason = Some(Rejection::HeroLimit);
-                    }
-                }
-            } else {
-                allowed = false;
-                *reason = Some(Rejection::Population);
-            }
+        let price = check_cost.then_some((unit_class, count));
+        #[cfg(not(test))]
+        {
+            let refs = self.h.live();
+            PlayerEdit::run(refs.owner, refs.player as u64, |edit| {
+                let player = edit.player;
+                let Some(candidate) = Production(tech).read(edit.world, player) else { return false };
+                candidate.check(edit, price, wonder_mode, reason)
+            })
         }
-        if check_cost && allowed {
-            allowed = self.h.can_afford(node, unit_class, count);
-            if !allowed {
-                *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
-            }
+        #[cfg(test)]
+        {
+            let candidate = match &self.backing {
+                PlayerBacking::World(_) => {
+                    let Some(candidate) = self.h.live().read(Production(tech)) else { return false };
+                    candidate
+                }
+                PlayerBacking::Test { saved, fields, .. } => {
+                    let node = self.h.node(tech);
+                    if node == 0 || !self.h.available(node) {
+                        return false;
+                    }
+                    let info = self.h.node_info(node);
+                    let class = info.makes_unit.then(|| self.h.class(info.unit_class)).flatten();
+                    Candidate::new(node, info, class, &saved.borrow(), &fields.borrow())
+                }
+            };
+            candidate.check(self.h, price, wonder_mode, reason)
         }
-        // A positive count already satisfied the original loop guard,
-        // and an empty list had no producer to inspect.
-        allowed && n.has_producer
     }
 
     fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
@@ -1405,15 +1343,75 @@ impl PlayerQuery for NodeInfo {
     }
 }
 
-/// Resolve eligibility before consulting the computer player's population
-/// policy. That call can reenter, so a retry reads the current population.
+/// Population recounts only change the computer's cap. The production
+/// counts remain valid until this check returns.
 struct Production(i32);
 struct Candidate {
     node: u64,
     info: Node,
     class: Option<Class>,
     population: i32,
+    teleporters: i32,
+    hero_limit: i32,
 }
+
+impl Candidate {
+    fn new(
+        node: u64,
+        info: Node,
+        class: Option<Class>,
+        saved: &EeUnitsPlayerSaved,
+        fields: &EeUnitsPlayerFields,
+    ) -> Self {
+        Self {
+            node,
+            info,
+            class,
+            population: saved.mPopulationCount,
+            teleporters: fields.mNumTeleporters,
+            hero_limit: fields.mHeroLimit,
+        }
+    }
+
+    fn check(
+        self,
+        policy: &mut (impl ProductionPolicy + ?Sized),
+        price: Option<(i32, i32)>,
+        wonder_mode: i32,
+        reason: &mut Option<Rejection>,
+    ) -> bool {
+        if let Some(class) = self.class {
+            let need = class.population.wrapping_add(self.population);
+            // Preserve every cap check, including the original one-slot retry.
+            if class.weight != 0
+                && need > policy.extra(self.info.unit_class).wrapping_add(policy.limit())
+                && (self.population != policy.limit().wrapping_sub(1)
+                    || need > policy.extra(self.info.unit_class).wrapping_add(policy.limit()))
+            {
+                *reason = Some(Rejection::Population);
+                return false;
+            }
+            if class.teleporter && self.teleporters >= 1 {
+                *reason = Some(Rejection::MaximumBuilt);
+                return false;
+            }
+            if class.hero
+                && !policy.scenario()
+                && (1..=3).contains(&wonder_mode)
+                && policy.heroes(wonder_mode != 1, wonder_mode != 2) >= self.hero_limit
+            {
+                *reason = Some(Rejection::HeroLimit);
+                return false;
+            }
+        }
+        if price.is_some_and(|order| !policy.affordable(self.node, order)) {
+            *reason = Some(if self.info.makes_unit { Rejection::Construction } else { Rejection::Research });
+            return false;
+        }
+        self.info.has_producer
+    }
+}
+
 impl PlayerQuery for Production {
     type Output = Option<Candidate>;
     fn read(self, w: &crate::World, p: u64) -> Self::Output {
@@ -1424,25 +1422,55 @@ impl PlayerQuery for Production {
         let info = NodeInfo(id).read(w, p).unwrap_or_default();
         let class =
             if info.makes_unit { super::player_upgrades::ClassAt(info.unit_class as usize).read(w, p) } else { None };
-        Some(Candidate { node: id.to_raw(), info, class, population: ProductionCount::Population.read(w, p) })
+        let owner = w.player_by_handle(p).expect("production owner");
+        Some(Candidate::new(id.to_raw(), info, class, &owner.saved, &owner.fields))
     }
 }
 
-#[derive(Clone, Copy)]
-enum ProductionCount {
-    Population,
-    Teleporters,
-    HeroLimit,
+trait ProductionPolicy {
+    fn extra(&mut self, _: i64) -> i32 {
+        1
+    }
+    fn limit(&mut self) -> i32;
+    fn scenario(&self) -> bool;
+    fn heroes(&mut self, living: bool, orders: bool) -> i32;
+    fn affordable(&mut self, node: u64, order: (i32, i32)) -> bool;
 }
-impl PlayerQuery for ProductionCount {
-    type Output = i32;
-    fn read(self, w: &crate::World, p: u64) -> i32 {
-        let pl = w.player_by_handle(p).expect("production owner");
-        match self {
-            Self::Population => pl.saved.mPopulationCount,
-            Self::Teleporters => pl.fields.mNumTeleporters,
-            Self::HeroLimit => pl.fields.mHeroLimit,
-        }
+
+#[cfg(not(test))]
+impl ProductionPolicy for PlayerEdit<'_> {
+    fn limit(&mut self) -> i32 {
+        crate::cp::player_game::production_limit(self.world, self.player)
+    }
+    fn scenario(&self) -> bool {
+        Scenario.read(self.world, self.player)
+    }
+    fn heroes(&mut self, living: bool, orders: bool) -> i32 {
+        super::player_econ::game::Heroes(super::player_units::HeroTotal { living, orders })
+            .read(self.world, self.player)
+    }
+    fn affordable(&mut self, node: u64, (unit_type, count): (i32, i32)) -> bool {
+        let query = crate::cp::player_game::AffordQuery { node, unit_type, count };
+        super::player_econ::game::Purchase { query, base: false }.read(self.world, self.player)
+    }
+}
+
+#[cfg(test)]
+impl<H: PlayerHost + ?Sized> ProductionPolicy for H {
+    fn extra(&mut self, class: i64) -> i32 {
+        self.extra_population(class)
+    }
+    fn limit(&mut self) -> i32 {
+        self.population_limit()
+    }
+    fn scenario(&self) -> bool {
+        self.is_scenario_game()
+    }
+    fn heroes(&mut self, living: bool, orders: bool) -> i32 {
+        self.hero_count(living, orders)
+    }
+    fn affordable(&mut self, node: u64, (unit_type, count): (i32, i32)) -> bool {
+        self.can_afford(node, unit_type, count)
     }
 }
 

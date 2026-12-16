@@ -423,6 +423,20 @@ fn computer_limit(world: &crate::World, player: &crate::world::Player) -> std::o
     Continue(context_in(world, player).expect("registered computer player"))
 }
 
+/// A production decision already has exclusive access. An inactive computer
+/// can initialize its cap here without leaving the decision or rereading its slot.
+pub(crate) fn production_limit(world: &mut crate::World, player: u64) -> i32 {
+    use std::ops::ControlFlow::{Break, Continue};
+    let owner = world.player_by_handle(player).expect("live player");
+    if !owner.is_computer() {
+        return crate::units::player_econ::base_population_limit(world, owner);
+    }
+    match computer_limit(world, owner) {
+        Break(limit) => limit,
+        Continue(ctx) => RecountPopulation(&ctx).apply_in(world),
+    }
+}
+
 pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorld, seat: PopulationSeat) -> i32 {
     use std::ops::ControlFlow::{Break, Continue};
     let decision = seat.read_for(owner, |world, p| {
