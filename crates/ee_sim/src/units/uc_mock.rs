@@ -371,9 +371,18 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn created(&mut self, _class: u64, event: CreationEvent) {
         self.notices.push(event);
     }
-    fn placement_world(&mut self, class: u64, _: usize) -> crate::units::uc_body::PlacementWorld {
+    fn placement_world(
+        &mut self,
+        class: u64,
+        _: usize,
+        tile_center: Option<&mut [f32; 3]>,
+    ) -> crate::units::uc_body::PlacementWorld {
         self.created(class, CreationEvent::ClassMedia { player: 0, buttons: true });
-        crate::units::uc_body::PlacementWorld { profile: self.class_profile(class), ..Default::default() }
+        let profile = self.class_profile(class);
+        if let Some(center) = tile_center.filter(|_| profile.needs_transform()) {
+            *center = self.project_ground(0, *center);
+        }
+        crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
@@ -766,7 +775,10 @@ impl UcHost for Mock {
         }
     }
 
-    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3]) {
+        if let Some(map) = map {
+            *at = self.project_ground(map, *at);
+        }
         self.ground_calls.push((class, *at));
         if let Some(p) = self.grounded {
             *at = p;

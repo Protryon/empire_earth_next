@@ -1010,11 +1010,9 @@ pub trait UcHost {
         crate::units::cls_dispatch::class_is_land_building(class)
     }
 
+    #[cfg(test)]
     fn project_ground(&mut self, map: u64, point: [f32; 3]) -> [f32; 3] {
-        #[cfg(test)]
-        panic!("unexpected map projection {map} {point:?}");
-        #[cfg(not(test))]
-        self.map_records(|world| crate::terrain::ground::project_in(world, map, point))
+        panic!("unexpected map projection {map} {point:?}")
     }
 
     /// The forced move used to redirect produced and released units.
@@ -1123,11 +1121,18 @@ pub trait UcHost {
         );
     }
 
-    fn ground_location(&mut self, class: u64, at: &mut [f32; 3]) {
+    /// Point placement projects onto the supplied mesh first. Naval
+    /// placement starts from the caller's position and applies only the class rule.
+    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3]) {
         #[cfg(not(test))]
-        self.map_records(|world| crate::units::uck_dispatch::game::ground_location(world, class, at));
+        self.map_records(|world| {
+            if let Some(map) = map {
+                *at = crate::terrain::ground::project_in(world, map, *at);
+            }
+            crate::units::uck_dispatch::game::ground_location(world, class, at);
+        });
         #[cfg(test)]
-        panic!("unexpected ground projection on {class}: {at:?}");
+        panic!("unexpected ground projection on {class} map {map:?}: {at:?}");
     }
     fn new_location_2d(&mut self, [x, y]: [f32; 2]) -> u64 {
         self.new_location([x, y, 0.0])
@@ -1454,7 +1459,7 @@ pub trait UcHost {
 
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit);
 
-    /// Owned unit list for building and gate queries.
+    #[cfg(test)]
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
     }
@@ -1648,7 +1653,7 @@ pub trait PlacementHost: TileSpawn + UnitActionHost {
     fn placement_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn created(&mut self, class: u64, event: crate::units::uc_create::CreationEvent);
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64;
-    fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld;
+    fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld;
     fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32);
     /// Return the dispatch class from before movement can trigger callbacks.
     fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64;
@@ -1904,7 +1909,7 @@ pub(crate) mod game {
                 ),
             }
         }
-        fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
+        fn placement_world(&mut self, class: u64, slot: usize, tile_center: Option<&mut [f32; 3]>) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
             self.records.records(|world| {
                 let placement =
@@ -1916,6 +1921,9 @@ pub(crate) mod game {
                         placement.profile.unit_type as i32,
                         true,
                     );
+                }
+                if let Some(center) = tile_center.filter(|_| placement.profile.needs_transform()) {
+                    *center = crate::terrain::ground::project_in(world, placement.map, *center);
                 }
                 placement
             })
@@ -2130,13 +2138,6 @@ pub(crate) mod game {
         }
         fn remember_tick(&mut self, class: u64, unit: u64) -> Option<(u32, bool)> {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).remember_frame(class))
-        }
-
-        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            self.map_records(|world| {
-                crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
-            })
-            .unwrap_or_default()
         }
     }
 }

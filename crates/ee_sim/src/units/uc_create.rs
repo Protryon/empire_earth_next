@@ -81,6 +81,10 @@ impl ClassProfile {
     pub fn signed_type(self) -> i64 {
         i64::from(self.unit_type as i32)
     }
+    pub(super) fn needs_transform(self) -> bool {
+        self.complex != 0 || self.unit_type == UNIT_TYPE_PATH_POINT
+    }
+
     fn reaches_planet(self) -> bool {
         reaches_planet(i64::from(self.domains), self.unit_type)
     }
@@ -339,7 +343,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     heading: f32,
 ) -> u64 {
     let unit;
-    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if !kind.needs_transform() {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         if map != 0 {
             h.created(class, CreationEvent::SimpleCreated(unit));
@@ -349,8 +353,7 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
         set_position(&mut t, point);
         if map != 0 {
             let mut ground = point;
-            ground = h.project_ground(map, ground);
-            h.ground_location(class, &mut ground);
+            h.ground_location(class, Some(map), &mut ground);
             set_position(&mut t, ground);
             if !is_building_category(kind.category) {
                 orient(h, kind, &mut t, map, heading);
@@ -434,7 +437,7 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let placement = h.placement_world(class, player_id as usize);
+    let placement = h.placement_world(class, player_id as usize, None);
     let player = placement.player;
     let unit;
     let kind = placement.profile;
@@ -475,25 +478,23 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let placement = h.placement_world(class, player_id as usize);
-    let player = placement.player;
-    let map = placement.map;
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
+    let placement = h.placement_world(class, player_id as usize, Some(&mut point));
+    let player = placement.player;
+    let map = placement.map;
     let unit;
     let kind = placement.profile;
-    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
+    if !kind.needs_transform() {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
         let mut t = GeTransformation::IDENTITY;
-        let mut ground = point;
-        ground = h.project_ground(map, ground);
-        set_position(&mut t, ground);
+        set_position(&mut t, point);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
         if !is_building_category(kind.category) {
