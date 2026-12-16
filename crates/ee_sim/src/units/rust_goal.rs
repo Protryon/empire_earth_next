@@ -970,8 +970,7 @@ impl CalamityHost for OpHost<'_> {
     fn contact_range(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            let distance = super::goal_split::contact_distance(self.owner, unit, target);
-            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target, distance)
+            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target)
         }
         #[cfg(test)]
         {

@@ -399,36 +399,33 @@ pub fn in_reach(
     unit: EeCombatHandle,
     target: EeCombatHandle,
 ) -> bool {
-    use super::leaves::{ReachKind, ReachUse};
+    use super::leaves::ReachUse;
     #[cfg(not(test))]
-    let kind = h.read_records(|w| ReachKind::read(w, unit, target, ReachUse::Check));
+    {
+        use super::leaves::{ReachResult, ReachSample};
+        let sample = h.read_records(|w| ReachSample::read(w, unit, target, ReachUse::Check));
+        match sample.resolve(h, unit, target, ReachUse::Check) {
+            ReachResult::Contact(result) | ReachResult::Direct(result) => return result,
+            ReachResult::Ballistic(false) => return false,
+            ReachResult::Ballistic(true) => {}
+        }
+    }
     #[cfg(test)]
-    let kind = ReachKind::recorded(h, unit, target, ReachUse::Check);
-    let limit = match kind {
-        ReachKind::Unavailable => return false,
-        ReachKind::Melee => {
-            #[cfg(not(test))]
-            return super::leaves::in_contact_range(h, unit, target, -1.);
-            #[cfg(test)]
-            {
+    {
+        use super::leaves::ReachKind;
+        match ReachKind::recorded(h, unit, target, ReachUse::Check) {
+            ReachKind::Unavailable => return false,
+            ReachKind::Melee => {
                 let distance = h.hit_distance_squared(target);
                 return h.in_contact_range(target, distance);
             }
+            ReachKind::Direct => return h.in_range_to_hit(target),
+            ReachKind::Ballistic { radius, reach } => {
+                if !(h.hit_distance_squared(target) <= (radius + reach) * (radius + reach)) {
+                    return false;
+                }
+            }
         }
-        ReachKind::Direct => {
-            #[cfg(not(test))]
-            return super::leaves::in_range_to_hit(h, unit, target);
-            #[cfg(test)]
-            return h.in_range_to_hit(target);
-        }
-        ReachKind::Ballistic { radius, reach } => radius + reach,
-    };
-    #[cfg(not(test))]
-    let distance = super::leaves::ballistic_distance(h, unit, target);
-    #[cfg(test)]
-    let distance = h.hit_distance_squared(target);
-    if !(distance <= limit * limit) {
-        return false;
     }
     #[cfg(not(test))]
     let (count, first) = h.read_records(|world| super::world::weapon_tags(world, unit));

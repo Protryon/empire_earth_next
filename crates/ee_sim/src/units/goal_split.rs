@@ -55,9 +55,9 @@ impl GatherTime {
 }
 
 /// Contact uses full 3D positions, unlike planar work reach.
-pub(super) fn contact_distance(owner: &dyn GameWorld, unit: u64, target: u64) -> f32 {
-    use super::unit_geom::{geometry_for, position, position_of_in};
-    geometry_for(owner, target, |world, other| {
+pub(crate) fn contact_distance(world: &crate::World, unit: u64, target: u64) -> f32 {
+    use super::unit_geom::{geometry_in, position, position_of_in};
+    geometry_in(world, target, |world, other| {
         let [x, y, z] = position(other);
         let target = Ge3DPoint { x, y, z };
         let [x, y, z] = position_of_in(world, unit);
