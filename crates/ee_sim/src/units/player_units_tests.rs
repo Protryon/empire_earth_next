@@ -1019,7 +1019,7 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 7);
     assert_eq!(w.player_by_handle(observer).unwrap().saved.mPopulationCount, 0);
 
-    assert_eq!(TakePopulation { player, unit: tail, swapped: false }.apply_in(&mut w), Some(tail));
+    assert_eq!(Removal::Population { swapped: false }.advance(&mut w, player, tail), Some(RemovalCall::Town(tail)));
     assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, 0);
     RecountRoster(&[player]).apply_in(&mut w);
 
@@ -1160,7 +1160,7 @@ fn swaps_debit_population_without_logging_a_loss() {
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     w.shared.log.writer().open(Default::default());
     for (swapped, population, lost) in [(true, 3, 0), (false, 0, 1)] {
-        TakePopulation { player, unit, swapped }.apply_in(&mut w);
+        assert_eq!(Removal::Population { swapped }.advance(&mut w, player, unit), Some(RemovalCall::Town(unit)));
         assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, population);
         assert_eq!(w.shared.log.writer().take(1).lost, [lost, 0, 0]);
     }
@@ -1246,4 +1246,39 @@ fn live_capitol_permissions_change_only_for_the_first_and_last_unit() {
     assert_eq!(flags(), [false, false, false]);
     CapitolChange::Taken.account(&owner, player, unit);
     assert_eq!(flags(), [true, false, false]);
+}
+
+#[test]
+fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
+    use crate::ids::ClassId;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.saved.mPopulationCount = 9;
+    owner.fields.mNumHeroes = 1;
+    owner.fields.mNumTeleporters = 1;
+    let player = world.register_unplaced_player(owner);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mWeight = 3;
+    let kind = ClassId::new(0);
+    world.unit_classes_mut().insert(kind, class);
+    let [(id, unit), (replacement, other)] = [(); 2].map(|_| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(kind);
+        let (id, handle) = world.units_mut().insert(u, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        (id, handle)
+    });
+    assert_eq!(Removal::Population { swapped: true }.advance(&mut world, player, unit), Some(RemovalCall::Town(unit)));
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(replacement);
+    assert_eq!(Removal::Herd.advance(&mut world, player, unit), Some(RemovalCall::Herd(other)));
+    let class = &mut world.class_mut(kind).unwrap().fields;
+    class.mAIKind = AI_KIND_HERO;
+    class.mUnitType = TYPE_TELEPORTER;
+    assert_eq!(Removal::Counts.advance(&mut world, player, unit), Some(RemovalCall::Account { site: None }));
+    let pl = world.player_by_handle(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 6);
+    assert_eq!((pl.fields.mNumHeroes, pl.fields.mNumTeleporters), (0, 0));
 }
