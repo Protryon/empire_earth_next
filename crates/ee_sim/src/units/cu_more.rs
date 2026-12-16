@@ -229,7 +229,7 @@ pub mod game {
         }
 
         fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool) {
-            crate::units::cu_cargo::queue_research(&mut Game::default(), unit, i64::from(technology), front);
+            crate::units::cu_cargo::queue_research(self, unit, i64::from(technology), front);
         }
     }
 
