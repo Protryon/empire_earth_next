@@ -174,7 +174,7 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
     if let Some(class) = moving_class {
         f.moves = true;
         // the terrain it crosses (EEUnitClass::GetTerrainFlags, the classic's sub-group common move flags)
-        let crosses = crate::units::gather_spot::class_terrain_flags(class, u.handle());
+        let crosses = crate::units::gather_spot::class_terrain_flags(state.owner, class, u.handle());
         f.crosses_forest = crosses[k::TILE_FOREST];
         f.crosses_cliff = crosses[k::TILE_CLIFF];
     }

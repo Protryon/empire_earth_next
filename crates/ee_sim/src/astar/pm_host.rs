@@ -340,7 +340,7 @@ impl GraphWorld for PathServices<'_> {
         #[cfg(not(test))]
         {
             let class = self.owner.inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-            (class != 0).then(|| crate::units::gather_spot::class_terrain_flags(class, unit))
+            (class != 0).then(|| crate::units::gather_spot::class_terrain_flags(self.owner, class, unit))
         }
         #[cfg(test)]
         {

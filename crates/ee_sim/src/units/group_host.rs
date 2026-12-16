@@ -263,7 +263,7 @@ mod live {
                             .and_then(|u| u.class_in(w))
                             .map_or(0, |c| c.handle())
                     });
-                    crate::units::gather_spot::class_terrain_flags(class, unit).map(u8::from)
+                    crate::units::gather_spot::class_terrain_flags(self.world_owner(), class, unit).map(u8::from)
                 }
                 #[cfg(test)]
                 {

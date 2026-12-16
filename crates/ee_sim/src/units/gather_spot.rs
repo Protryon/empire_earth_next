@@ -263,9 +263,9 @@ mod game {
     }
 
     /// Class, optional unit-specific terrain mask and gate set share one owner.
-    pub fn class_terrain_flags(class: u64, unit: u64) -> [bool; 17] {
+    pub fn class_terrain_flags(owner: &dyn GameWorld, class: u64, unit: u64) -> [bool; 17] {
         (crate::units::unit_queries::UnitQueries { class, unit })
-            .inspect_target(|target| {
+            .inspect_target_for(owner, |target| {
                 let site = target.dispatch()?;
                 let stats = site.unit.and_then(|u| site.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
                 Some(movement_flags(site.world, unit, site.class, stats))
