@@ -5,15 +5,13 @@
 //! keeps `BuildModel` (the image's surface, the model's creation and material, `volcano.rs`'s mesh stored, the
 //! placement, the radius and the texture). The queue's morph reads and writes the model's vertices through the
 //! raster table (`vertex_count`, `vertex_point`, `set_vertex_point`, `model_bounds`, `model_normals`); its jitter
-//! draws from one generator all volcanoes share (the original's function-static `URandom`, seed 1).
+//! draws from the session's dedicated volcano generator (initial seed 1).
 //!
 //! Step, Load and Save are simulation-side state (the growth and timers are saved): RUST_PLAN 2.1, the C++'s f32
 //! operations in its order.
 
-use std::sync::Mutex;
-
 use ee_base::math::types::Ge3DPoint;
-use ee_base::random::{float_to_long, URandom};
+use ee_base::random::float_to_long;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -81,9 +79,6 @@ unsafe fn mesh<'a>(r: *mut EeGfxEffectRecord) -> &'a mut EeGfxVolcanoMesh {
     }
 }
 
-/// The original's `static URandom sRandom` in `Queue` (seed 0, so 1).
-static JITTER: Mutex<URandom> = Mutex::new(URandom { seed: 1 });
-
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
 ///
 /// # Safety
@@ -148,6 +143,7 @@ pub unsafe fn volcano<H: Effect3DHost>(
                 if result == OK {
                     if !(*r).volcano.done {
                         let model = h.volcano_model();
+                        let rng = h.effect_random();
                         let m = mesh(r);
                         let v = &mut (*r).volcano;
                         let growth = v.growth;
@@ -156,7 +152,7 @@ pub unsafe fn volcano<H: Effect3DHost>(
                             let mut point = Ge3DPoint { x: v.area.center.x, y: v.area.top - 0.2, z: v.area.center.z };
                             let amplitude = g.start_size;
                             let scale = 1.0 / v.area.center.distance_to_squared(point);
-                            let mut random = JITTER.lock().unwrap_or_else(|e| e.into_inner());
+                            let mut random = rng.jitter();
                             let mut i = 0;
                             while i < x.vertex_count(model) {
                                 point = x.vertex_point(model, i);

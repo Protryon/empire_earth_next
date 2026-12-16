@@ -26,18 +26,30 @@ pub struct Appearance {
     enemy: bool,
 }
 
-pub trait CkHost {
-    fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)>;
+pub struct DockTile {
+    kind: i64,
+    edge: bool,
+    free_camera: bool,
+}
+pub trait DockTerrain {
+    fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile>;
     fn terrain(&mut self, x: i32, y: i32) -> Option<i64> {
-        self.dock_tile(x, y).map(|(kind, _)| kind)
+        self.dock_tile(x, y).map(|t| t.kind)
     }
     fn land(&mut self, terrain: i64) -> bool;
-    fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
-    fn create_cloak(&mut self, unit: u64) -> EffectCreated;
-    fn set_cloak(&mut self, unit: u64, handle: u32);
-    fn cloak(&mut self, unit: u64) -> u32;
-    fn destroy(&mut self, handle: u32);
+}
+
+pub trait DockPlacement: DockTerrain {
+    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
+}
+
+pub trait CkHost {
+    type Target;
+    fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated);
+    fn set_cloak(&mut self, target: Self::Target, handle: u32);
+    fn cloak(&mut self, unit: u64) -> (Self::Target, u32);
+    fn destroy(&mut self, target: &Self::Target, handle: u32);
 }
 
 /// `(long)` of a small float: a truncation
@@ -119,7 +131,7 @@ impl Appearance {
 
 /// `EEGetSpaceDockYaw(x, y, size)`: a space dock's yaw from which of the 2 x 2 tiles at (x, y) are space (one or
 /// two space tiles), else the dock facing's.
-pub fn space_dock_yaw<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
+pub fn space_dock_yaw<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
     let left = trunc(x as f32 - 1.5) + 1;
     let bottom = trunc(y as f32 - 1.5) + 1;
     let right = trunc(x as f32 + 1.5);
@@ -179,7 +191,7 @@ pub fn space_dock_yaw<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32) -> f32 {
 
 /// `EECountTilesAround(x, y, any)`: the 3 x 3 tiles around (x, y) that are land (`any`) or space; 0 when the centre
 /// is off the map.
-pub fn count_tiles_around<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, any: bool) -> u16 {
+pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, any: bool) -> u16 {
     if h.terrain(x, y).is_none() {
         return 0;
     }
@@ -201,7 +213,7 @@ pub fn count_tiles_around<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, any: bo
 
 /// `EEIsSpaceDockSiteOpen(x, y, player)`: whether a space dock fits at (x, y): its inner tiles placeable, its border
 /// on the map with at least two land tiles, its inner land and space fitting a dock.
-pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
+pub fn space_dock_site_open<H: DockPlacement + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
     let mut ok = true;
     let mut blocking: i32 = 0;
     let mut inner = 0u16;
@@ -217,7 +229,7 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
             let t = h.dock_tile(tx, ty);
             if tx == left || ty == bottom || tx == right || ty == top {
                 match t {
-                    Some((kind, false)) => {
+                    Some(DockTile { kind, edge: false, .. }) => {
                         if h.land(kind) {
                             blocking += 1;
                         }
@@ -226,9 +238,9 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
                 }
             } else {
                 let placeable = match t {
-                    Some((t, _)) => {
-                        let p = h.can_place(player, [tx, ty], point);
-                        if h.land(t) {
+                    Some(t) => {
+                        let p = h.can_place(t.free_camera, player, [tx, ty], point);
+                        if h.land(t.kind) {
                             inner = inner.wrapping_add(1);
                         }
                         p
@@ -291,17 +303,17 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
 pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let created = h.create_cloak(unit);
+    let (target, created) = h.create_cloak(unit);
     if created.result == 0 {
-        h.set_cloak(unit, created.handle.0)
+        h.set_cloak(target, created.handle.0)
     }
 }
 
 pub fn remove_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    let handle = h.cloak(unit);
+    let (target, handle) = h.cloak(unit);
     if handle as i32 > 0 {
-        h.destroy(handle);
-        h.set_cloak(unit, 0);
+        h.destroy(&target, handle);
+        h.set_cloak(target, 0);
     }
 }
 
@@ -379,6 +391,41 @@ impl PlanetTarget {
     }
 }
 
+/// A sweep resumes on the member whose region was last queried. No references
+/// into the unit store or map survive a recorded region lookup.
+#[derive(Default)]
+pub struct LandSweep(Option<(PlanetTarget, u16)>);
+
+pub struct PendingPlanet {
+    target: PlanetTarget,
+    query: LandQuery,
+    manager: crate::astar::world_view::RegisteredManager,
+}
+
+impl LandSweep {
+    pub fn next_in(self, world: &mut crate::World) -> Option<PendingPlanet> {
+        let handle = self.0.map_or(0, |(target, _)| target.member_handle);
+        let capture = world.shared.recording.active();
+        super::step::UnitStep::new(world, handle, capture).planet_step(PlanetScope::Sweep, self.0).continue_value()
+    }
+}
+
+impl PendingPlanet {
+    pub fn resolve_in(self, world: &crate::World) -> LandSweep {
+        let planet = match self.query {
+            LandQuery::Fixed(id) => id,
+            LandQuery::Region(x, y) => {
+                self.manager.record().expect("the continent manager's record is registered").region_id_in(
+                    world,
+                    crate::astar::continent_grid::EePoint { x, y },
+                    crate::astar::cm_unit::PATH_NON_SPACE,
+                )
+            }
+        };
+        LandSweep(Some((self.target, planet)))
+    }
+}
+
 impl super::step::UnitStep<'_> {
     /// The publication decides whether this is space, but the original
     /// dock-tile probe searches the active terrain during map replacement.
@@ -386,7 +433,7 @@ impl super::step::UnitStep<'_> {
         mut self,
         scope: PlanetScope,
         previous: Option<(PlanetTarget, u16)>,
-    ) -> std::ops::ControlFlow<Option<u16>, (PlanetTarget, LandQuery)> {
+    ) -> std::ops::ControlFlow<Option<u16>, PendingPlanet> {
         use std::ops::ControlFlow::{Break, Continue};
         let target = match scope {
             PlanetScope::Sweep => {
@@ -410,7 +457,8 @@ impl super::step::UnitStep<'_> {
         if let (PlanetScope::Single, LandQuery::Fixed(id)) = (scope, &query) {
             return Break(target.commit(self.world, *id));
         }
-        Continue((target, query))
+        let manager = crate::astar::world_view::RegisteredManager::in_world(self.world);
+        Continue(PendingPlanet { target, query, manager })
     }
 
     /// Apply the prior result and walk over ineligible units in the same
@@ -424,10 +472,7 @@ impl super::step::UnitStep<'_> {
         }
         let units = self.world.units();
         let next = |u: &crate::world::Unit| units.id_of_handle(super::us_fill::tile_link(units, u)?.next as u64);
-        let mut member = self.key?;
-        if result.is_some() {
-            member = next(units.get(member)?)?;
-        }
+        let mut member = if result.is_some() { next(units.get(self.key?)?)? } else { units.chain_first? };
         loop {
             let u = units.get(member)?;
             if let Some(target) = PlanetTarget::resolve(self.world, member, u) {
@@ -441,19 +486,31 @@ impl super::step::UnitStep<'_> {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{host_fwd, rec};
+
     pub struct Game;
 
-    impl CkHost for Game {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            rec::MapSource::Active(0).read(|_, m| dock_tile(m, x, y)).flatten()
+    pub(crate) struct Dock<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl DockTerrain for Dock<'_> {
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            self.0.inspect(|w| {
+                let (kind, edge) = dock_tile(w.map()?, x, y)?;
+                Some(DockTile { kind, edge, free_camera: w.shared.camera.free() })
+            })
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn facing(&mut self, x: i32, y: i32) -> usize {
+            crate::units::ucn_noted::dock_facing(self.0, x, y) as usize
+        }
+    }
+
+    impl DockPlacement for Dock<'_> {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
-                host_fwd::free_camera(),
+                self.0,
+                free_camera,
                 (player, crate::unit_ids::EEUnitTypeID::kUnitTypeSpaceDock as i32),
                 point,
                 tile,
@@ -461,52 +518,49 @@ pub mod game {
                 0,
             )
         }
-        fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::dock_facing(x, y) as usize
+    }
+
+    pub struct Cloak<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
+
+    impl CkHost for Cloak<'_> {
+        type Target = crate::units::uu_cases::Attachment;
+        fn create_cloak(&mut self, unit: u64) -> (Self::Target, EffectCreated) {
+            let target = crate::units::uu_cases::read_records_in(self.0, |v| Self::Target::capture(v.0, unit));
+            let created =
+                target.create(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape, false);
+            (target, created)
         }
-        fn create_cloak(&mut self, unit: u64) -> EffectCreated {
-            let effect =
-                host_fwd::graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape as u32);
-            host_fwd::create_unit_effect(unit, effect, false)
+        fn set_cloak(&mut self, target: Self::Target, handle: u32) {
+            target.commit(
+                &mut crate::units::eu_more::Game::for_owner(self.0),
+                crate::units::uc_body::UnitEdit::Cloaked(handle),
+            );
         }
-        fn set_cloak(&mut self, unit: u64, handle: u32) {
-            rec::with_unit_mut(unit, |u| u.complex.mCloaked = handle);
+        fn cloak(&mut self, unit: u64) -> (Self::Target, u32) {
+            crate::units::uu_cases::read_records_in(self.0, |v| {
+                (Self::Target::capture(v.0, unit), v.0.units().get_by_handle(unit).map_or(0, |u| u.complex.mCloaked))
+            })
         }
-        fn cloak(&mut self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or(0)
-        }
-        fn destroy(&mut self, handle: u32) {
-            host_fwd::destroy_effect(handle);
+        fn destroy(&mut self, _: &Self::Target, handle: u32) {
+            self.0.destroy_effect(crate::world::effects::EffectHandle(handle));
         }
     }
 
-    /// Commit to the original generation after each recorded region query.
-    fn assign_planets(mut unit: u64, scope: PlanetScope) -> Option<u16> {
+    /// Commit to the original generation after the recorded region query.
+    pub(crate) fn set_land_planet(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<u16> {
         use std::ops::ControlFlow::{Break, Continue};
-        let mut previous = None;
-        while unit != 0 {
-            let (target, query) =
-                match crate::units::step::UnitStep::live(unit, |step| step.planet_step(scope, previous)) {
-                    Break(result) => return result,
-                    Continue(next) => next,
-                };
-            let planet = match query {
-                LandQuery::Fixed(id) => id,
-                LandQuery::Region(x, y) => host_fwd::cm().region_id(x, y, crate::astar::cm_unit::PATH_NON_SPACE),
-            };
-            previous = Some((target, planet));
-            unit = target.member_handle;
+        if unit == 0 {
+            return None;
         }
-        None
-    }
-
-    pub(crate) fn set_land_planet(unit: u64) -> Option<u16> {
-        assign_planets(unit, PlanetScope::Single)
-    }
-
-    /// Update the planet of every air unit, space dock, space turret and orbital station.
-    pub fn update_land_continents() {
-        assign_planets(crate::world::game_hooks::world_units_first(), PlanetScope::Sweep);
+        let mut previous = None;
+        loop {
+            match crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+                step.planet_step(PlanetScope::Single, previous)
+            }) {
+                Break(result) => return result,
+                Continue(next) => previous = owner.inspect(|w| next.resolve_in(w).0),
+            }
+        }
     }
 }
 
@@ -534,24 +588,23 @@ mod tests {
             u.unit.mUnitClass = air.then_some(class);
             (id, handle)
         };
-        let (walk, start) = make(false);
+        let (walk, _) = make(false);
         let (first, a) = make(true);
         let (second, b) = make(true);
+        assert!(UnitStep::new(&mut world, 0, false).next_planet_target(None).is_none());
+        world.units_mut().chain_first = Some(walk);
         world.units_mut().get_mut(walk).unwrap().tile_node.as_mut().unwrap().next = a as usize;
-        let std::ops::ControlFlow::Continue((job, LandQuery::Fixed(1))) =
-            UnitStep::new(&mut world, start, false).planet_step(PlanetScope::Sweep, None)
-        else {
-            panic!("eligible first unit")
-        };
-        assert_eq!((job.member_handle, job.complex), (a, first));
+        let job = LandSweep::default().next_in(&mut world).expect("eligible first unit");
+        assert_eq!((job.target.member_handle, job.target.complex), (a, first));
+        world.units_mut().get_mut(first).unwrap().complex.mPlanetID = 4;
         world.units_mut().get_mut(first).unwrap().tile_node.as_mut().unwrap().next = b as usize;
-        let job = UnitStep::new(&mut world, a, false).next_planet_target(Some((job, 4))).unwrap();
-        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 4);
-        assert_eq!(job.member_handle, b);
+        let job = job.resolve_in(&world).next_in(&mut world).unwrap();
+        assert_eq!(world.units().get(first).unwrap().complex.mPlanetID, 1);
+        assert_eq!(job.target.member_handle, b);
         world.units_mut().remove(second);
-        let (new, replacement) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
         world.units_mut().get_mut(new).unwrap().complex.mPlanetID = 7;
-        assert!(UnitStep::new(&mut world, replacement, false).next_planet_target(Some((job, 6))).is_none());
+        assert!(job.resolve_in(&world).next_in(&mut world).is_none());
         assert_eq!(world.units().get(new).unwrap().complex.mPlanetID, 7);
     }
 
@@ -580,33 +633,40 @@ mod tests {
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
         cloak: u32,
         created: EffectCreated,
-        destroyed: Vec<u32>,
+        destroyed: Vec<(u64, u32)>,
     }
-    impl CkHost for Mock {
-        fn dock_tile(&mut self, x: i32, y: i32) -> Option<(i64, bool)> {
-            self.tiles.get(&(x.into(), y.into())).map(|&kind| (kind, false))
+    impl DockTerrain for Mock {
+        fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
+            self.tiles.get(&(x.into(), y.into())).map(|&kind| DockTile { kind, edge: false, free_camera: false })
         }
         fn land(&mut self, t: i64) -> bool {
             t == 1
         }
-        fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
-            self.placed.push((player, tile, point));
-            true
-        }
         fn facing(&mut self, _: i32, _: i32) -> usize {
             self.facing
         }
-        fn create_cloak(&mut self, _: u64) -> EffectCreated {
-            self.created
+    }
+    impl DockPlacement for Mock {
+        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+            assert!(!free_camera);
+            self.placed.push((player, tile, point));
+            true
+        }
+    }
+
+    impl CkHost for Mock {
+        type Target = u64;
+        fn create_cloak(&mut self, unit: u64) -> (u64, EffectCreated) {
+            (unit, self.created)
         }
         fn set_cloak(&mut self, _: u64, handle: u32) {
             self.cloak = handle
         }
-        fn cloak(&mut self, _: u64) -> u32 {
-            self.cloak
+        fn cloak(&mut self, unit: u64) -> (u64, u32) {
+            (unit, self.cloak)
         }
-        fn destroy(&mut self, handle: u32) {
-            self.destroyed.push(handle)
+        fn destroy(&mut self, target: &Self::Target, handle: u32) {
+            self.destroyed.push((*target, handle))
         }
     }
     fn grid(f: impl Fn(i64, i64) -> i64) -> Mock {
@@ -701,7 +761,10 @@ mod tests {
     #[test]
     fn the_land_continent_is_searched_in_rings() {
         let mut h = grid(|x, y| if (x, y) == (7, 5) { 1 } else { TERRAIN_SPACE });
-        assert_eq!(LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y)), LandQuery::Region(7, 5));
+        assert_eq!(
+            LandQuery::search(true, [5, 5], |x, y| h.dock_tile(x, y).map(|t| (t.kind, t.edge))),
+            LandQuery::Region(7, 5)
+        );
         let mut count = 0;
         let none = LandQuery::search(true, [5, 5], |_, _| {
             count += 1;
@@ -726,6 +789,16 @@ mod tests {
         assert!(h.destroyed.is_empty());
     }
     #[test]
+    fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
+        let mut h = Mock { cloak: u32::MAX, ..Default::default() };
+        remove_cloak_effect(&mut h, 35);
+        assert_eq!(h.cloak, u32::MAX);
+        h.cloak = 8;
+        remove_cloak_effect(&mut h, 42);
+        assert_eq!(h.destroyed, [(42, 8)]);
+        assert_eq!(h.cloak, 0);
+    }
+    #[test]
     fn the_cloak_effect_is_kept_and_removed() {
         let mut h = Mock { created: EffectCreated { result: 0, handle: EffectHandle(5) }, ..Default::default() };
         add_cloak_effect(&mut h, 1);
@@ -735,7 +808,7 @@ mod tests {
         assert_eq!(h.cloak, 5);
         remove_cloak_effect(&mut h, 1);
         remove_cloak_effect(&mut h, 1);
-        assert_eq!(h.destroyed, [5]);
+        assert_eq!(h.destroyed, [(1, 5)]);
         assert_eq!(h.cloak, 0);
     }
 }

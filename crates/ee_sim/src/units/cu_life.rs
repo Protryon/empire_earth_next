@@ -287,7 +287,7 @@ impl CopyPair<'_> {
             .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
-        Change::RestoreBehavior.apply(self.destination.world, self.destination.handle);
+        self.destination.change(Change::RestoreBehavior);
     }
     fn copy(&mut self, step: CopyStep) {
         let dst = &mut self.destination;
@@ -330,11 +330,13 @@ impl CopyPair<'_> {
 
 #[cfg(not(test))]
 fn copy_records<H: CuHost + ?Sized, R>(
-    _: &mut H,
+    host: &mut H,
     [unit, source]: [u64; 2],
     edit: impl FnOnce(&mut CopyPair<'_>) -> R,
 ) -> R {
-    super::step::UnitStep::live(unit, |destination| edit(&mut CopyPair { destination, source }))
+    super::step::UnitStep::for_owner(host.world_owner(), unit, |destination| {
+        edit(&mut CopyPair { destination, source })
+    })
 }
 
 /// Preserve the individual statements in the test recorder.
@@ -463,8 +465,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 s.h.set_unload_transport(s.unit, goal);
             }
             goal = s.h.goal_clone(s.unit, goal);
-            s.h.queue_push_goal(s.unit, (goal, i));
-            s.h.goal_set_queue_owner(s.unit, (goal, i));
+            s.h.append_goal_copy(s.unit, crate::units::goals::QueueEntry { goal, index: i });
             j += 1;
         }
         i += 1;
@@ -517,37 +518,73 @@ pub(super) fn reset_behavior(
 
 /// Snapshot the previous model after resetting the record or freeing its parts.
 /// Model release runs outside both unit borrows and may retire the unit.
-struct PendingModelRelease {
-    key: crate::ids::UnitId,
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(super) struct PendingModelRelease {
+    #[cfg(not(test))]
+    models: crate::geom::model_library::ModelReader,
+    pub(super) key: crate::ids::UnitId,
     previous: Option<crate::geom::model_handle::ModelHandle>,
 }
 
 impl PendingModelRelease {
-    fn free_parts(step: super::step::UnitStep<'_>) -> Self {
+    pub(super) fn free_parts(step: super::step::UnitStep<'_>) -> Self {
         let key = step.key.expect("live unit");
         let unit = step.world.units_mut().get_mut(key).expect("live unit");
         LifeUpdate::FreeParts.apply(&mut unit.complex);
-        Self { key, previous: unit.physical_model.model }
+        Self {
+            key,
+            previous: unit.physical_model.model,
+            #[cfg(not(test))]
+            models: step.world.shared.models.clone(),
+        }
     }
 
     fn finish_free_node(
         self,
         step: super::step::UnitStep<'_>,
         cleared: super::cu_small::ModelPlacement,
-    ) -> Result<(), crate::ids::UnitId> {
+        last: bool,
+    ) -> Result<bool, crate::ids::UnitId> {
         if step.key != Some(self.key) {
-            return Ok(());
+            return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, step.handle, None)
+        super::eu_more::release_node(step.world, step.handle, None)?;
+        if last {
+            step.world.units_mut().set_holders(self.key, 0);
+        }
+        Ok(true)
     }
 
-    fn begin(step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
+    /// A model or verification callback can retire the original generation.
+    /// Only continue destruction if its node was actually released.
+    #[cfg(not(test))]
+    pub(super) fn free(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, last: bool) -> bool {
+        use super::{eu_more, step::UnitStep};
+        let cleared = super::cu_small::ModelPlacement::replace(&self.models, self.previous, None);
+        match UnitStep::for_owner(owner, unit, |step| self.finish_free_node(step, cleared, last)) {
+            Ok(released) => released,
+            Err(id) => {
+                eu_more::verify_release(&mut eu_more::Game::for_owner(owner), unit, id);
+                !last
+                    || UnitStep::for_owner(owner, unit, |step| {
+                        step.key == Some(id) && step.world.units_mut().set_holders(id, 0)
+                    })
+            }
+        }
+    }
+
+    fn begin(mut step: super::step::UnitStep<'_>, input: EeUnitsComplexResetIn, has_class: bool) -> Option<Self> {
         let key = step.key?;
         let unit = step.world.units_mut().get_mut(key)?;
         LifeUpdate::ResetRecord(input).apply(&mut unit.complex);
-        Change::ResetLinks { has_class }.apply(step.world, step.handle);
-        Some(Self { key, previous: step.world.units().get(key)?.physical_model.model })
+        step.change(Change::ResetLinks { has_class });
+        Some(Self {
+            key,
+            previous: step.world.units().get(key)?.physical_model.model,
+            #[cfg(not(test))]
+            models: step.world.shared.models.clone(),
+        })
     }
 
     fn finish(
@@ -567,13 +604,53 @@ impl PendingModelRelease {
 }
 
 #[cfg(not(test))]
-fn reset_model(unit: u64, input: EeUnitsComplexResetIn, has_class: bool, queues: usize) {
+fn reset_model(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    input: EeUnitsComplexResetIn,
+    has_class: bool,
+    queues: usize,
+) {
     use super::step::UnitStep;
-    let Some(reset) = UnitStep::live(unit, |step| PendingModelRelease::begin(step, input, has_class)) else { return };
-    let cleared = super::cu_small::ModelPlacement::replace(reset.previous, None);
-    let cleanup =
-        UnitStep::live(unit, |step| reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key));
-    cleanup.release(unit, reset.key, true);
+    let Some(reset) = UnitStep::for_owner(owner, unit, |step| PendingModelRelease::begin(step, input, has_class))
+    else {
+        return;
+    };
+    let cleared = super::cu_small::ModelPlacement::replace(&reset.models, reset.previous, None);
+    let cleanup = UnitStep::for_owner(owner, unit, |step| {
+        reset.finish(step.world, cleared, queues).after_reset(step.world, reset.key)
+    });
+    cleanup.release(owner, unit, reset.key, true);
+}
+
+#[derive(Clone, Copy)]
+struct ResetHeading {
+    random: bool,
+}
+
+impl super::cu_records::RecordQuery for ResetHeading {
+    type Value = (bool, bool, Option<super::cu_records::PendingDraw>);
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let record = super::rec::unit_in(world, unit);
+        let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
+        let has_stats = has_class && super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer)) != 0;
+        let draw = self.random.then(|| super::cu_records::PendingDraw::Stream(world.shared.random.clone()));
+        (has_class, has_stats, draw)
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::{PendingDraw, Trace};
+        let has_class = Query::HasClass.recorded(peer, &mut read) != 0;
+        let has_stats = has_class && read(Trace::HasPlayer, 0, 0) != 0;
+        let draw = self.random.then(|| PendingDraw::Recorded(f32::from_bits(read(Trace::Random, 0, 0) as u32)));
+        (has_class, has_stats, draw)
+    }
 }
 
 /// `ResetEEComplexUnit(goal_queues, random_heading)`: every mobile-unit field to its default (the record's through
@@ -585,14 +662,13 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
     s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
-    let has_class = s.h.read_record(s.unit, Query::HasClass) != 0;
-    let has_stats = has_class && s.h.has_player(s.unit);
-    let heading = if random_heading { s.h.random(s.unit) * TWO_PI } else { TWO_PI };
+    let (has_class, has_stats, draw) = s.h.read_record(unit, ResetHeading { random: random_heading });
+    let heading = draw.map_or(TWO_PI, |draw| draw.generate() * TWO_PI);
     let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
     input.heading = heading;
     input.paid_for = has_class && !s.h.is_land_building(s.unit);
     #[cfg(not(test))]
-    reset_model(unit, input, has_class, goal_queues as usize);
+    reset_model(s.h.world_owner(), unit, input, has_class, goal_queues as usize);
     #[cfg(test)]
     {
         s.h.update_life(unit, LifeUpdate::ResetRecord(input));
@@ -638,13 +714,9 @@ pub fn init<H: CuHost + ?Sized>(
     s.h.pm_set_location(unit, &t);
     s.h.write_record(unit, Change::InitializeClass(class));
     for i in 0..4 {
-        let template = s.h.upgrade_area_template(s.unit, player, i as usize);
-        if template <= 0 {
-            continue;
+        if let Some(template) = s.h.upgrade_area_template(unit, player, i) {
+            s.h.install_area_effect(unit, template);
         }
-        let effect = s.h.create_area_effect(s.unit, template);
-        s.h.add_generated_effect(unit, effect);
-        s.h.effect_dereference(s.unit, effect);
     }
 }
 
@@ -658,12 +730,8 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
     }
     #[cfg(not(test))]
     {
-        use super::{eu_more, step::UnitStep};
-        let pending = UnitStep::live(unit, PendingModelRelease::free_parts);
-        let cleared = super::cu_small::ModelPlacement::replace(pending.previous, None);
-        if let Err(id) = UnitStep::live(unit, |step| pending.finish_free_node(step, cleared)) {
-            eu_more::verify_release(&mut eu_more::game::Game, unit, id);
-        }
+        let owner = _h.world_owner();
+        super::step::UnitStep::for_owner(owner, unit, PendingModelRelease::free_parts).free(owner, unit, false);
     }
 }
 
@@ -672,39 +740,55 @@ pub fn free_node<H: CuHost + ?Sized>(_h: &mut H, unit: u64) {
 #[allow(clippy::manual_clamp)] // the original's tests, in its order
 pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64) {
     let s = &mut S { h, unit };
-    let state = s.h.read_record(s.unit, Query::Animation);
-    let frame = s.h.model_frame(s.unit);
-    let old_start = s.h.graphic_start_frame(old, state);
+    #[cfg(test)]
+    let (state, frame, old, new) = (
+        s.h.read_record(s.unit, Query::Animation),
+        s.h.model_frame(s.unit),
+        AnimationModel { handle: old },
+        AnimationModel { handle: new },
+    );
+    #[cfg(not(test))]
+    let (state, frame, old, new) = s.h.world_owner().inspect(|world| {
+        let record = world.units().get_by_handle(unit);
+        let model = |handle| AnimationModel { handle, assets: world.shared.clone() };
+        (
+            record.map_or(0, |u| i64::from(u.complex.mAnimation)),
+            record.map_or(0, |u| u.physical_model.frame),
+            model(old),
+            model(new),
+        )
+    });
+    let old_start = s.h.graphic_start_frame(&old, state);
     // (float)(unsigned long)(frame - start) / (float)count
-    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(old, state) as f32;
+    let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state) as f32;
     if fraction < 0.0 {
         fraction = 0.0;
     } else if fraction > 1.0 {
         fraction = 1.0;
     }
-    let count = s.h.graphic_frame_count(new, state) as f32;
-    let start = s.h.graphic_start_frame(new, state);
+    let count = s.h.graphic_frame_count(&new, state) as f32;
+    let start = s.h.graphic_start_frame(&new, state);
     let mut frame = (s.h.float_to_long(s.unit, count * fraction) as u32).wrapping_add(start);
-    let last = s.h.graphic_last_frame(new, state);
+    let last = s.h.graphic_last_frame(&new, state);
     if frame > last {
         frame = last;
     }
     s.h.set_animation_frame(s.unit, i64::from(frame));
     frame = frame.wrapping_add(1);
-    if frame > s.h.graphic_last_frame(new, state) {
-        frame = s.h.graphic_start_frame(new, state);
+    if frame > s.h.graphic_last_frame(&new, state) {
+        frame = s.h.graphic_start_frame(&new, state);
     }
     #[cfg(test)]
     s.h.edit_unit(s.unit, crate::units::uc_body::UnitEdit::NextFrame(frame as i32));
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             u.complex.mNextFrame = frame as i32;
         }
     });
     // Read the complete replacement before borrowing the unit to apply its old angles.
-    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(new);
-    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, old) };
+    let GraphicComponents { turrets: count, orbitals, wheels } = s.h.graphic_components(&new);
+    let old_count = if count == 0 { 0 } else { s.h.graphic_num_parts(s.unit, &old) };
     let changes =
         [LifeUpdate::Turrets { count, old_count }, LifeUpdate::Orbitals(orbitals), LifeUpdate::Wheels(wheels)];
     #[cfg(test)]
@@ -712,7 +796,7 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         s.h.update_life(unit, change);
     }
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
+    super::step::UnitStep::for_owner(s.h.world_owner(), unit, |step| {
         if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
             for change in changes {
                 change.apply(&mut u.complex);
@@ -752,6 +836,20 @@ pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     s.h.refresh_goals(s.unit);
 }
 
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+struct StepAsideFootprint(u64);
+
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for StepAsideFootprint {
+    type Value = (i64, std::sync::Arc<ee_base::random::RandomStream>);
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let size = Query::SelectedClass(self.0, ClassField::TileSize).get(world, unit);
+        (size, world.shared.random.clone())
+    }
+}
+
 /// `StepAside(player, class, x, y, force)`: an idle or gathering unit sent to a random free tile around a
 /// footprint being placed (a waiting gatherer looks for another spot); true if it was sent away.
 pub fn step_aside<H: CuHost + ?Sized>(
@@ -783,6 +881,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
         }
         return false;
     }
+    #[cfg(not(test))]
+    let (size, random) = s.h.read_record(s.unit, StepAsideFootprint(class));
+    #[cfg(test)]
     let size = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::TileSize));
     let (min_x, max_x) = (x - size - 1, x + size + 1);
     let (min_y, max_y) = (y - size - 1, y + size + 1);
@@ -798,6 +899,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
             }
         }
     }
+    #[cfg(not(test))]
+    crate::units::uu_direct::ai_random_shuffle(&mut tiles, |min, max| random.generate_int(min, max));
+    #[cfg(test)]
     s.h.shuffle_tiles(s.unit, &mut tiles);
     let mut found = false;
     let (mut fx, mut fy) = (0i64, 0i64);
@@ -976,6 +1080,7 @@ impl FanaticismColors {
 /// Only the first active pulse of a tick needs a sample from the effect catalog.
 /// Do not hold the world while reading the catalog's table lock.
 struct PulseSample {
+    effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
     key: crate::ids::UnitId,
     now: u32,
     left: u32,
@@ -1000,7 +1105,7 @@ impl PulseSample {
             crate::units::uc_body::UnitEdit::Color(colors.tint()).apply_in(step.world, step.handle);
             return None;
         }
-        Some(Self { key, now, left: end.wrapping_sub(now) })
+        Some(Self { key, now, left: end.wrapping_sub(now), effects: step.world.shared.graphic_effects.clone() })
     }
 
     fn finish(self, step: crate::units::step::UnitStep<'_>, period: i32, params: [f32; 6]) {
@@ -1014,19 +1119,19 @@ impl PulseSample {
 }
 
 #[cfg(not(test))]
-pub(crate) fn pulse_live_colors(unit: u64) {
+pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::step::UnitStep;
-    let pending = UnitStep::live(unit, |step| {
+    let pending = UnitStep::for_owner(owner, unit, |step| {
         let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
         PulseSample::begin(step, now)
     });
     if let Some(sample) = pending {
-        let effect = crate::world::game_hooks::shared()
-            .graphic_effects
+        let effect = sample
+            .effects
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
         let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        UnitStep::live(unit, |step| sample.finish(step, effect.mIntParam1, params));
+        UnitStep::for_owner(owner, unit, |step| sample.finish(step, effect.mIntParam1, params));
     }
 }
 
@@ -1110,22 +1215,28 @@ impl QueueCleanup {
     /// The original generation, never the reusable address, identifies the
     /// next queue after a destructor reenters the simulation.
     #[cfg(not(test))]
-    pub(super) fn release(mut self, unit: u64, id: crate::ids::UnitId, reset: bool) {
+    pub(super) fn release(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        id: crate::ids::UnitId,
+        reset: bool,
+    ) {
         loop {
             match self {
                 Self::Done => return,
                 Self::Removed(queues) => {
                     for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::Goals);
+                        queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
                     }
                     return;
                 }
                 Self::Excess(mut queue, count) => {
-                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
                     if count == 0 && !reset {
                         return;
                     }
-                    self = super::step::UnitStep::live(unit, |step| {
+                    self = super::step::UnitStep::for_owner(owner, unit, |step| {
                         let Some(owner) = step.world.units_mut().get_mut(id) else { return Self::Done };
                         let next = if count == 0 { Self::Done } else { Self::pop(owner, count) };
                         if reset {
@@ -1135,7 +1246,7 @@ impl QueueCleanup {
                         }
                     });
                 }
-                Self::Held(held) => return held.run(unit, true),
+                Self::Held(held) => return held.run_in(owner, unit, true),
             }
         }
     }
@@ -1164,7 +1275,7 @@ impl LifeUpdate {
             if len < current {
                 return QueueCleanup::pop(unit, current - len);
             }
-            crate::units::goals::resize_unit_goal_queues(unit, len);
+            crate::units::goals::grow_unit_goal_queues(unit, len);
         }
         QueueCleanup::Done
     }
@@ -1236,8 +1347,14 @@ pub(crate) mod game {
     use crate::units::cu_body::game::Game;
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
-    pub fn ee_units_cu_step_aside(unit: u64, actors: (u64, u64), tile: (i64, i64), force: bool) -> bool {
-        step_aside(&mut Game::default(), unit, actors.0, actors.1, tile.0, tile.1, force)
+    pub fn ee_units_cu_step_aside(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        actors: (u64, u64),
+        tile: (i64, i64),
+        force: bool,
+    ) -> bool {
+        step_aside(&mut Game::for_owner(owner), unit, actors.0, actors.1, tile.0, tile.1, force)
     }
 }
 

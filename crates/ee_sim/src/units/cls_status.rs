@@ -65,7 +65,6 @@ pub struct StatusFields {
     built: bool,
     power: i32,
     regen_timer: i32,
-    roll: f32,
 }
 
 impl From<&EeUnitsComplexUnitFields> for StatusFields {
@@ -80,13 +79,13 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
             built: cx.mIsBuilt,
             power: cx.mPower,
             regen_timer: cx.mPowerRegenTimer,
-            roll: cx.mRoll,
         }
     }
 }
 
 /// Read together before consulting the clock or applying any events.
 pub struct CamouflageStart {
+    pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     pub id: u32,
     pub unit_type: u64,
     pub timer: u32,
@@ -118,8 +117,9 @@ pub trait StatusHost {
     /// the class's `UpdateCloakDetection(unit)`
     fn cloak_detection(&mut self, class: u64, unit: u64);
     /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
-    fn noting(&mut self) -> bool;
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]);
+    fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
+        recording.unit_notes().step(kind, id, words);
+    }
     /// ee_units step.rs' `ee_units_step_camouflage` and `ee_units_step_power` (over the unit store)
     /// `HasEffect(8)`: the area effects' cloak radius (`mAffectingAreaEffects.ApplyModifiers(3, 0, out, unit)`)
     fn area_cloak_radius(&mut self, unit: u64) -> Option<i64>;
@@ -129,9 +129,6 @@ pub trait StatusHost {
     fn position(&mut self, obj: u64) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
     fn enemy(&mut self, player: u64, id: i32) -> bool;
-    /// the unit's `GetMaxVelocity()`; `gPhysics->mRandom.Generate()`, `gPhysics->GetRandom(min, max)`
-    fn random(&mut self) -> f32;
-    fn random_range(&mut self, min: f32, max: f32) -> f32;
 }
 
 /// `CamouflageNote`'s 48 words at most.
@@ -148,9 +145,9 @@ impl Words {
 /// `EEUnitClass::UpdateCamouflageTimer(unit)`: the timers' events (the mini map's move only when the unit is then
 /// a cloaked enemy of the local player), then for a cloakable unit the detection and the cloak's fade.
 pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let CamouflageStart { id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
+    let CamouflageStart { capture, id, unit_type, timer, second, no_vital, tick_ms, events } = h.camouflage_start(unit);
     let mut note = Words(Vec::new());
-    let noting = h.noting() && ((timer & 0x7fff_ffff) > 0 || second > 0);
+    let noting = capture.as_deref().filter(|_| (timer & 0x7fff_ffff) > 0 || second > 0);
     note.add(timer);
     note.add(second);
     note.add(u32::from(no_vital));
@@ -180,11 +177,11 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
             note.add(v);
         }
     }
-    if noting {
+    if let Some(recording) = noting {
         let status = h.status(unit);
         note.add(status.timer as u32);
         note.add(status.second as u32);
-        h.note(STEP_CAMOUFLAGE, id, &note.0);
+        h.note(recording, STEP_CAMOUFLAGE, id, &note.0);
     }
     if !h.status(unit).cloakable {
         return;
@@ -195,7 +192,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
     let cloaked = status.cloakable && status.cloaked;
     let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
-    if h.noting() {
+    if let Some(recording) = capture.as_deref() {
         let words = [
             bits(before),
             u32::from(cloaked),
@@ -204,7 +201,7 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
             clock.game_time as u32,
             bits(opacity),
         ];
-        h.note(STEP_CLOAK_FADE, id, &words);
+        h.note(recording, STEP_CLOAK_FADE, id, &words);
     }
     h.set_opacity_chain(unit, opacity);
 }
@@ -254,7 +251,8 @@ impl UnitStep<'_> {
             land_building: u8::from(land),
             ..Default::default()
         };
-        let out = world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.reads, id, handle, &member, &inp));
+        let out =
+            world.with_unit_store_ctx(|s, d| step::step_power(s, &mut d.unit_notes().reads, id, handle, &member, &inp));
         if out.write != 0 {
             if let Some(u) = key.and_then(|key| world.units_mut().get_mut(key)) {
                 let cx = &mut u.complex;
@@ -278,7 +276,7 @@ impl UnitStep<'_> {
                     words[12] = u.complex.mPowerRegenTimer as u32;
                 }
             }
-            world.unit_diagnostics.notes.step(STEP_POWER, id, &words);
+            world.shared.recording.unit_notes().step(STEP_POWER, id, &words);
         }
     }
 }
@@ -334,36 +332,37 @@ pub fn update_cloak_detection<H: StatusHost + ?Sized>(h: &mut H, class: u64, uni
     }
 }
 
-/// Snapshot the victim's class and its complex unit together. The RNG and
-/// the resulting roll update must run after releasing the world.
-pub struct DamageRoll(u64);
-
-impl DamageRoll {
-    pub fn prepare(world: &crate::World, victim: &crate::world::Unit) -> Option<Self> {
+/// Combat damage and tracer impacts both rock a moving, living space unit.
+/// The two physics draws may run a trace observer. Release the borrow first
+/// and apply the result to the same generation, even if the address is reused.
+pub fn notify_damage(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64) {
+    const MIN_ROLL: f32 = 0.05;
+    const MAX_ROLL: f32 = 0.2;
+    let Some((key, random)) = owner.inspect(|world| {
+        let victim = world.units().get_by_handle(victim)?;
         if world.class(victim.unit.mUnitClass?)?.fields.mDomains & 8 == 0 {
             return None;
         }
-        let unit = world.units().get(victim.unit.mComplexUnit?)?;
+        let key = victim.unit.mComplexUnit?;
+        let unit = world.units().get(key)?;
         (unit.unit.mHitPoints > 0 && crate::units::pm_flight::rates_in(world, unit).linear.max > 0.)
-            .then_some(Self(unit.as_handle()))
-    }
-
-    /// `EEUnitClass::UnitDamaged` rocks a moving, living space unit to either side.
-    pub(super) fn apply_to<H: StatusHost + ?Sized>(self, h: &mut H) {
-        const MIN_ROLL: f32 = 0.05;
-        const MAX_ROLL: f32 = 0.2;
-        let unit = self.0;
-        let delta =
-            if h.random() < 0.5 { h.random_range(MIN_ROLL, MAX_ROLL) } else { h.random_range(-MAX_ROLL, -MIN_ROLL) };
-        let mut value = h.status(unit).roll;
-        value += delta;
-        if value > MAX_ROLL {
-            value = MAX_ROLL;
-        } else if value < -MAX_ROLL {
-            value = -MAX_ROLL;
+            .then(|| (key, world.shared.random.clone()))
+    }) else {
+        return;
+    };
+    let (min, max) = if random.generate() < 0.5 { (MIN_ROLL, MAX_ROLL) } else { (-MAX_ROLL, -MIN_ROLL) };
+    let delta = random.generate() * (max - min) + min;
+    owner.update(|world| {
+        if let Some(unit) = world.units_mut().get_mut(key) {
+            let mut value = unit.complex.mRoll + delta;
+            if value > MAX_ROLL {
+                value = MAX_ROLL;
+            } else if value < -MAX_ROLL {
+                value = -MAX_ROLL;
+            }
+            unit.complex.mRoll = value;
         }
-        h.edit_cx(unit, &mut |cx| cx.mRoll = value);
-    }
+    });
 }
 
 #[cfg(test)]
@@ -429,14 +428,9 @@ mod tests {
         fn enemy(&mut self, _player: u64, _id: i32) -> bool {
             true
         }
-        fn random(&mut self) -> f32 {
-            0.25
-        }
-        fn random_range(&mut self, min: f32, max: f32) -> f32 {
-            (min + max) * 0.5
-        }
         fn camouflage_start(&mut self, _unit: u64) -> CamouflageStart {
             CamouflageStart {
+                capture: Some(Default::default()),
                 id: self.rts.mUnitID,
                 unit_type: self.class.mUnitType as u64,
                 timer: self.cx.mCamouflageTimer,
@@ -472,10 +466,7 @@ mod tests {
                 self.cx.mOpacity = opacity;
             }
         }
-        fn noting(&mut self) -> bool {
-            true
-        }
-        fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
+        fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
         }
     }
@@ -542,9 +533,9 @@ mod tests {
         let unit = world.units().get(id).unwrap();
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
+        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
         expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
-        assert_eq!(world.unit_diagnostics.notes.commit(2), expected.commit(2));
+        assert_eq!(world.shared.recording.unit_notes().commit(2), expected.commit(2));
     }
 
     #[test]
@@ -564,9 +555,7 @@ mod tests {
         assert_eq!(m.log, ["cloaked true"]);
     }
 
-    #[test]
-    fn a_space_unit_rocks() {
-        let mut m = Mock::default();
+    fn moving_space_unit() -> (crate::World, crate::ids::UnitId, u64) {
         let mut world = crate::World::new();
         let id = crate::ids::ClassId::new(2);
         let mut class = crate::world::UnitClass::new();
@@ -577,19 +566,66 @@ mod tests {
         let mut moving = Box::new(crate::world::Unit::new(true));
         moving.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
         moving.unit.mHitPoints = 1;
+        moving.complex.mRoll = 0.1;
         let (complex, _) = world.units_mut().insert(moving, false);
-        let mut victim = crate::world::Unit::new(false);
+        let mut victim = Box::new(crate::world::Unit::new(false));
         victim.unit.mUnitClass = Some(id);
         victim.unit.mComplexUnit = Some(complex);
-        m.cx.mRoll = 0.1;
-        DamageRoll::prepare(&world, &victim).unwrap().apply_to(&mut m);
-        assert_eq!(m.cx.mRoll, 0.2);
-        world.class_mut(id).unwrap().fields.mDomains = 2;
-        m.cx.mRoll = 0.0;
-        assert!(DamageRoll::prepare(&world, &victim).is_none());
-        world.class_mut(id).unwrap().fields.mDomains = 8;
-        world.units_mut().get_mut(complex).unwrap().unit.mHitPoints = 0;
-        assert!(DamageRoll::prepare(&world, &victim).is_none());
-        assert_eq!(m.cx.mRoll, 0.0);
+        let (_, handle) = world.units_mut().insert(victim, false);
+        world.shared.random.set_seed(1);
+        (world, complex, handle)
+    }
+
+    #[test]
+    fn a_space_unit_rocks() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let (world, complex, victim) = moving_space_unit();
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let id = crate::ids::ClassId::new(2);
+        notify_damage(owner, victim);
+        owner.update(|world| {
+            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+            let unit = world.units_mut().get_mut(complex).unwrap();
+            assert_eq!(unit.complex.mRoll, 0.2);
+            unit.complex.mRoll = 0.0;
+            world.class_mut(id).unwrap().fields.mDomains = 2;
+        });
+        notify_damage(owner, victim);
+        owner.update(|world| {
+            world.class_mut(id).unwrap().fields.mDomains = 8;
+            world.units_mut().get_mut(complex).unwrap().unit.mHitPoints = 0;
+        });
+        notify_damage(owner, victim);
+        owner.inspect(|world| {
+            assert_eq!(world.units().get(complex).unwrap().complex.mRoll, 0.0);
+            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        });
+    }
+
+    #[test]
+    fn a_trace_can_reuse_the_address_without_rocking_the_replacement() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use std::sync::{Arc, Mutex};
+        let (world, complex, victim) = moving_space_unit();
+        let random = world.shared.random.clone();
+        let handle = world.units().handle_of(complex).unwrap();
+        let owner = Arc::new(TestOwner(Mutex::new(world)));
+        let observer = owner.clone();
+        random.set_trace(Some(Arc::new(move |stream, _| {
+            stream.set_trace(None);
+            let owner: &dyn GameWorld = observer.as_ref();
+            owner.update(|world| {
+                let unit = world.units_mut().remove(complex).unwrap().unit;
+                let (new_key, new_handle) = world.units_mut().insert(unit, false);
+                assert_ne!(new_key, complex);
+                assert_eq!(new_handle, handle);
+            });
+        })));
+        let owner: &dyn GameWorld = owner.as_ref();
+        notify_damage(owner, victim);
+        owner.inspect(|world| {
+            assert_eq!(world.units().get_by_handle(handle).unwrap().complex.mRoll, 0.1);
+            assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        });
     }
 }

@@ -13,6 +13,12 @@ use record::UnitEdit;
 pub(super) trait UnitRecords {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R;
 }
+impl UnitRecords for crate::World {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        change(self)
+    }
+}
+
 pub(super) trait Lifecycle: UnitRecords {
     fn rts_reset(&mut self, unit: u64) {
         self.records(|w| reset_rts(rec::unit_mut_in(w, unit).expect("live unit")));
@@ -22,9 +28,7 @@ pub(super) trait Lifecycle: UnitRecords {
     fn free_node(&mut self, unit: u64);
     fn retire(&mut self, id: crate::ids::UnitId);
     fn removed(&mut self, unit: u64);
-    fn shutting_down(&self) -> bool;
     fn media(&mut self, unit: u64, load: bool, background: bool);
-    fn deactivate(&mut self, unit: u64);
     fn invalidate(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
     fn reference(&mut self, unit: u64);
@@ -128,7 +132,6 @@ fn publish(
     h: &mut impl UnitRecords,
     mut record: Box<crate::world::Unit>,
     complex: bool,
-    pooled: bool,
     run_constructors: bool,
 ) -> (crate::ids::UnitId, u64) {
     if run_constructors {
@@ -137,6 +140,7 @@ fn publish(
         prepare_complex(&mut record);
     }
     h.records(|w| {
+        let pooled = complex && w.units().pools_complex_units();
         let (id, unit) = w.units_mut().insert(record, pooled);
         if run_constructors {
             reset_rts(w.units_mut().get_mut(id).expect("new unit"));
@@ -192,7 +196,7 @@ impl BaseDestruction {
         finish_destruction(h, self.id);
     }
 
-    pub(super) fn retire(self, lifecycle: &mut Game) {
+    pub(super) fn retire(self, #[cfg(test)] lifecycle: &mut Game, #[cfg(not(test))] lifecycle: &mut OwnedGame<'_>) {
         #[cfg(not(test))]
         self.finish(lifecycle);
         #[cfg(test)]
@@ -236,16 +240,17 @@ pub(super) fn last_dereference(h: &mut impl Lifecycle, unit: u64) {
 pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, background: bool) {
     h.removed(unit);
     let deferred = background
-        && !h.shutting_down()
-        && !h.records(|w| crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing()));
+        && !h.records(|w| {
+            w.shared.shutting_down() || crate::world::WorldView::from_world(w).is_some_and(|v| v.clearing())
+        });
     h.media(unit, false, deferred);
-    let complex = h.records(|w| {
+    h.records(|w| {
         UnitEdit::HitPoints(0).apply_in(w, unit);
-        rec::unit_in(w, unit).is_some_and(|u| u.unit.mComplexUnit.is_some())
+        if let Some(complex) = rec::unit_in(w, unit).and_then(|u| u.unit.mComplexUnit) {
+            let handle = w.units().handle_of_opt(Some(complex));
+            crate::app::active_ffi::queue_unit_in(w, handle, false);
+        }
     });
-    if complex {
-        h.deactivate(unit)
-    }
     h.invalidate(unit)
 }
 
@@ -299,24 +304,46 @@ pub(super) fn load_media(h: &mut impl Lifecycle, unit: u64, foundation: bool) {
     h.media(unit, true, foundation)
 }
 
-pub(super) trait Forest {
+pub(super) struct Regrowth {
+    forest: u64,
+    clock: std::sync::Arc<crate::units::physics_save::SessionClock>,
+    tile: (i32, i32),
+    random: std::sync::Arc<ee_base::random::RandomStream>,
+}
+impl Regrowth {
+    fn capture(world: &crate::World, unit: u64, forest: u64) -> Self {
+        Self {
+            forest,
+            tile: rec::unit_in(world, unit).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default(),
+            random: world.shared.random.clone(),
+            clock: world.shared.clock.clone(),
+        }
+    }
+
+    fn game_time(&self) -> i32 {
+        self.clock.snapshot().map_or(0, |p| p.mGameTime)
+    }
+}
+
+pub(super) trait Forest: UnitRecords {
     fn kind(&self, unit: u64) -> u32;
-    fn due_forest(&self, unit: u64) -> Option<u64>;
+    fn due_forest(&mut self, unit: u64) -> Option<Regrowth>;
     fn citizen(&self, by: u64) -> bool;
-    fn draw(&mut self, min: i32, max: i32) -> i32;
-    fn regrow(&mut self, forest: u64, unit: u64, radius: i32, count: i32);
-    fn time(&self) -> i32;
+    fn draw(&mut self, site: &Regrowth, min: i32, max: i32) -> i32 {
+        site.random.generate_int(min, max)
+    }
+    fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32);
     fn renew(&mut self, forest: u64, next: u32);
 }
 pub(super) fn regrow_forest(h: &mut impl Forest, unit: u64, by: u64) {
     if matches!(h.kind(unit), 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
         return;
     }
-    let Some(forest) = h.due_forest(unit) else { return };
-    let (radius, count) = if by != 0 && h.citizen(by) { (h.draw(0, 2), h.draw(1, 2)) } else { (3, 3) };
-    h.regrow(forest, unit, radius, count);
-    let next = h.time().wrapping_add(h.draw(125_000, 275_000));
-    h.renew(forest, next as u32)
+    let Some(site) = h.due_forest(unit) else { return };
+    let (radius, count) = if by != 0 && h.citizen(by) { (h.draw(&site, 0, 2), h.draw(&site, 1, 2)) } else { (3, 3) };
+    h.regrow(&site, radius, count);
+    let next = site.game_time().wrapping_add(h.draw(&site, 125_000, 275_000));
+    h.renew(site.forest, next as u32)
 }
 pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64) {
     let last = h.records(|w| w.units().handle_of_opt(rec::unit_in(w, unit).and_then(|u| u.complex.mLastAttacker)));
@@ -331,29 +358,31 @@ pub(super) fn set_last_attacker(h: &mut impl Lifecycle, unit: u64, attacker: u64
 }
 /// Both kinds start with the RTS constructor's off-map, unlinked defaults.
 /// Publish the allocation before the EE constructors, which look it up again.
-pub(super) fn allocate_unit(complex: bool, pooled: bool) -> u64 {
+pub(super) fn allocate_unit(#[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld, complex: bool) -> u64 {
     let mut unit = Box::new(crate::world::unit::Unit::new(complex));
     unit.rts.mUnitID = u32::MAX;
     unit.rts.mTileX = -10000;
     unit.rts.mTileY = -10000;
     unit.rts.mIsNodeFreed = true;
     // Bare simulation tests allocate the same arena storage without live resets.
-    let (_, handle) = publish(&mut Game, unit, complex, pooled, !cfg!(test));
+    #[cfg(not(test))]
+    let mut records = Game::for_owner(owner);
+    #[cfg(test)]
+    let mut records = Game;
+    let (_, handle) = publish(&mut records, unit, complex, !cfg!(test));
     #[cfg(not(test))]
     if complex {
-        finish_complex(&mut Game, handle);
+        finish_complex(&mut records, handle);
     }
     handle
 }
 
+#[cfg(test)]
 impl Game {
     /// Keep the original generation visible through the last FreeNode callback.
     /// Headless tests skip the game callback but use the same validity check,
     /// store cleanup and arena retirement.
     pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
-        #[cfg(not(test))]
-        destroy(self, id);
-        #[cfg(test)]
         finish_destruction(self, id);
     }
 }
@@ -370,7 +399,34 @@ pub(super) fn unlink_unit(
     units.remove(id)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct OwnedGame<'a> {
+    pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
+}
+
+impl UnitRecords for OwnedGame<'_> {
+    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.owner.update(change)
+    }
+}
+
+impl OwnedGame<'_> {
+    #[cfg(not(test))]
+    pub(super) fn retire_unit(&mut self, id: crate::ids::UnitId) {
+        destroy(self, id);
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Game;
+
+impl Game {
+    pub(crate) fn for_owner(owner: &dyn crate::world::game_hooks::GameWorld) -> OwnedGame<'_> {
+        OwnedGame { owner }
+    }
+}
+
+#[cfg(test)]
 impl UnitRecords for Game {
     fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
         crate::world::game_hooks::with_world_mut(change)
@@ -382,79 +438,87 @@ pub mod game {
     use super::*;
     use crate::units::{cu_fwd_view as fwd, host_fwd};
 
-    pub(crate) use super::Game;
-    impl Lifecycle for Game {
+    pub(crate) use super::{Game, OwnedGame};
+    impl Lifecycle for OwnedGame<'_> {
         fn reset_complex(&mut self, unit: u64) {
-            crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::default(), unit, 1, false)
+            crate::units::cu_life::reset(&mut crate::units::cu_body::game::Game::for_owner(self.owner), unit, 1, false)
         }
         fn move_to(&mut self, unit: u64, (x, y): (i32, i32)) {
-            crate::units::eu_body::game::move_to(unit, (i64::from(x), i64::from(y)), false)
+            crate::units::eu_body::game::move_to_in(self.owner, unit, (i64::from(x), i64::from(y)), false)
         }
         fn free_node(&mut self, unit: u64) {
-            crate::units::unit_calls::game::free_node(unit)
+            crate::units::unit_calls::game::free_node(self.owner, unit)
         }
         fn retire(&mut self, id: crate::ids::UnitId) {
             self.retire_unit(id)
         }
         fn removed(&mut self, unit: u64) {
             self.records(|world| {
-                crate::units::uc_rest::unit_removed(world, unit, || ee_base::time::ee_time_get() as i32)
+                let now = world.shared.clock.presentation_ms() as i32;
+                crate::units::uc_rest::unit_removed(world, unit, || now)
             });
         }
-        fn shutting_down(&self) -> bool {
-            ee_base::util::system::ee_util_shutdown_in_progress()
-        }
         fn media(&mut self, unit: u64, load: bool, background: bool) {
-            host_fwd::unit_media(unit, load, background)
-        }
-        fn deactivate(&mut self, unit: u64) {
-            crate::app::active_ffi::queue_unit(rec::complex_handle(unit), false);
+            host_fwd::unit_media(self.owner, unit, load, background)
         }
         fn invalidate(&mut self, unit: u64) {
-            crate::units::player_roster::invalidate(unit);
+            crate::units::player_roster::invalidate(self.owner, unit);
         }
         fn release(&mut self, unit: u64) {
-            fwd::unit_dereference(unit)
+            fwd::release_unit_ref_in(self.owner, unit)
         }
         fn reference(&mut self, unit: u64) {
-            fwd::unit_reference(unit);
+            fwd::add_unit_ref_in(self.owner, unit);
         }
     }
-    impl Forest for Game {
+    impl Forest for OwnedGame<'_> {
         fn kind(&self, unit: u64) -> u32 {
-            fwd::unit_type(unit) as u32
+            rec::with_unit_and_class_in(self.owner, unit, |_, _, c| c.map_or(0, |c| c.fields.mUnitType))
+                .unwrap_or_default()
         }
-        fn due_forest(&self, unit: u64) -> Option<u64> {
-            let forest = host_fwd::cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit);
+        fn due_forest(&mut self, unit: u64) -> Option<Regrowth> {
+            let forest = self.owner.inspect(|w| {
+                crate::astar::world_view::RegisteredManager::in_world(w)
+                    .record()
+                    .expect("live continent manager")
+                    .unit_area_at_in(w, crate::astar::cm_queries::CmArea::Forest, unit)
+            });
             if forest == 0 {
                 return None;
             }
-            let next = crate::astar::objects::with_forest(forest, |f| f.next_renewal).unwrap_or_default();
-            (next <= self.time() as u32 && crate::astar::cm_io::area_tile_count(forest) > 1).then_some(forest)
+            self.records(|world| {
+                let area = world.areas().forest(forest)?;
+                let site = Regrowth::capture(world, unit, forest);
+                (area.rec.next_renewal <= site.game_time() as u32 && (area.base.tiles.set.size()) > 1).then_some(site)
+            })
         }
         fn citizen(&self, by: u64) -> bool {
-            rec::with_unit_class(by, |_, c| matches!(c.fields.mCategory, 6 | 0x16)).unwrap_or(false)
+            rec::with_unit_and_class_in(self.owner, by, |_, _, c| {
+                c.is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16))
+            })
+            .unwrap_or(false)
         }
-        fn draw(&mut self, min: i32, max: i32) -> i32 {
-            crate::units::uc_view::physics_random_range(min, max)
-        }
-        fn regrow(&mut self, forest: u64, unit: u64, radius: i32, count: i32) {
-            let (x, y) = rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-            crate::astar::cm_world::ee_astar_forest_regrow(forest, x, y, radius, count);
-        }
-        fn time(&self) -> i32 {
-            crate::units::rec::current_tick().game_time
+        fn regrow(&mut self, site: &Regrowth, radius: i32, count: i32) {
+            let (x, y) = site.tile;
+            crate::astar::cm_world::ee_astar_forest_regrow(self.owner, site.forest, x, y, radius, count, &site.random);
         }
         fn renew(&mut self, forest: u64, next: u32) {
-            crate::astar::objects::with_forest(forest, |f| f.next_renewal = next);
+            self.owner.update(|w| {
+                crate::astar::objects::with_forest_in(w, forest, |f| f.next_renewal = next);
+            });
         }
     }
-    pub fn new_unit() -> u64 {
-        allocate_unit(false, false)
+    pub fn new_unit(owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        allocate_unit(owner, false)
     }
-    pub fn create_unit(class: u64, [x, y]: [i32; 2], player: u64) -> u64 {
-        let unit = new_unit();
-        init_at(&mut Game, unit, class, (x, y), player);
+    pub fn create_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: u64,
+        [x, y]: [i32; 2],
+        player: u64,
+    ) -> u64 {
+        let unit = new_unit(owner);
+        init_at(&mut Game::for_owner(owner), unit, class, (x, y), player);
         unit
     }
 }

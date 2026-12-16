@@ -38,22 +38,7 @@ pub enum MapEdge {
     Bottom,
 }
 
-/// The colour fractal a point's colour is picked by (`U2DFractal(64, 0.0f, 10.5f, seed)`).
-pub trait ColourFractal: Send + Sync {
-    /// `GetValue(x, y)`.
-    fn value(&self, x: u32, y: u32) -> f32;
-    /// `ComputeFractal(0.0f, 10.5f, seed)`.
-    fn compute(&mut self, seed: u32);
-}
-
-impl ColourFractal for EeUtilFractal {
-    fn value(&self, x: u32, y: u32) -> f32 {
-        EeUtilFractal::value(self, x, y)
-    }
-    fn compute(&mut self, seed: u32) {
-        EeUtilFractal::compute(self, 0.0, 10.5, seed);
-    }
-}
+const COLOUR_PERIOD: u32 = 64;
 
 /// The quantized normal of `v` (`GEVector::GetQuantizedVersion`), the C++'s verify (and NULL) when none.
 fn quantized(v: GeVector) -> Option<&'static GeVector> {
@@ -83,7 +68,7 @@ pub struct TerrainField {
     /// left, top, right, bottom: x + y, y - x, x + y, x - y on each edge
     edges: [i32; 4],
     color_sets: Vec<Vec<u32>>,
-    fractal: Option<Box<dyn ColourFractal>>,
+    fractal: Option<EeUtilFractal>,
     fractal_seed: u32,
     space_tile_count: u32,
     water_texture_scale: f32,
@@ -134,18 +119,20 @@ impl Default for TerrainField {
 }
 
 impl TerrainField {
-    /// `GETerrainMesh()`'s terrain: empty, with a 64 x 64 colour fractal seeded from the clock (1 under the
-    /// simulation capture, `EE_SIM_CAPTURE`: TEST ONLY, the app lane's MAPC and MMPX).
-    pub fn new() -> Self {
-        let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::ee_time_get() };
-        let mut fractal = Box::new(EeUtilFractal::new(64));
-        ColourFractal::compute(fractal.as_mut(), seed);
-        Self::with_fractal(seed, fractal)
+    /// Empty terrain with a 64 x 64 colour fractal using the caller's visual seed.
+    pub fn new(seed: u32) -> Self {
+        let mut field =
+            Self { fractal: Some(EeUtilFractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
+        field.compute_colour_fractal();
+        field
     }
 
-    /// An empty terrain over the given fractal, already computed from `seed`.
-    pub fn with_fractal(seed: u32, fractal: Box<dyn ColourFractal>) -> Self {
-        Self { fractal: Some(fractal), fractal_seed: seed, ..Self::default() }
+    /// `U2DFractal` uses the raw seed, including zero. A map without
+    /// terrain keeps its empty colour field even when loading a seed.
+    fn compute_colour_fractal(&mut self) {
+        if let Some(fractal) = &mut self.fractal {
+            fractal.compute(0.0, 10.5, self.fractal_seed);
+        }
     }
 
     /// The view the queries read: the rows and the four planes.
@@ -441,7 +428,7 @@ impl TerrainField {
     pub fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
         let id = set.0;
         let count = self.color_sets[id as usize].len() as u32;
-        let value = self.fractal.as_ref().map_or(0.0, |f| f.value(x & 63, y & 63));
+        let value = self.fractal.as_ref().map_or(0.0, |f| f.value(x % COLOUR_PERIOD, y % COLOUR_PERIOD));
         let index = lrintf(value * (count as f32 - 1.0));
         let color = self.color_sets[id as usize].get(index as usize).copied().unwrap_or(0);
         self.point_mut(x, y).color_table_index = color as u8;
@@ -496,9 +483,7 @@ impl TerrainField {
         self.maximum_z = state.maximum_z;
         self.fractal_seed = state.fractal_seed;
         if state.compute_fractal {
-            if let Some(f) = self.fractal.as_mut() {
-                f.compute(state.fractal_seed);
-            }
+            self.compute_colour_fractal();
         }
         for j in 0..self.point_rows.len() {
             let (start, count) = (self.point_rows[j].start, self.point_rows[j].count);

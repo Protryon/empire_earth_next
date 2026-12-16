@@ -1,10 +1,7 @@
 //! Resolve indexed scenario elements and text tokens. A token uses a saved
 //! element ID, not its position in a list. Release the store before evaluation.
 
-use super::{
-    lists::ScenarioElementKind as Kind,
-    store::{self, ScenarioStore},
-};
+use super::{lists::ScenarioElementKind as Kind, store::ScenarioStore};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::world::unit_arrays::VecMember;
 
@@ -19,9 +16,8 @@ fn find(store: &ScenarioStore, manager: ScenarioManagerId, kind: Kind, number: i
         .find(|&id| store.element(id).is_some_and(|element| element.id() == number as u32))
 }
 
-fn first_unit_type(object: Option<ScenarioElementId>, resolve: impl FnOnce(u32) -> Option<i32>) -> i32 {
-    let id = object.and_then(|id| store::with_object(id, |o| o.mUnits.as_slice().first().copied())).flatten();
-    id.and_then(resolve).unwrap_or(-1)
+pub(super) fn first_unit_id(object: Option<&super::elements::EESMObject>) -> Option<u32> {
+    object?.mUnits.as_slice().first().copied()
 }
 
 fn token_object(
@@ -38,10 +34,8 @@ fn token_object(
 }
 
 /// Evaluation can replace the object's units, so count only after it returns.
-fn token_count(id: Option<ScenarioElementId>, evaluate: impl FnOnce(ScenarioElementId) -> bool) -> Option<usize> {
-    let id = id?;
-    evaluate(id);
-    store::with_object(id, |o| o.mUnits.len())
+fn token_count(store: &ScenarioStore, id: ScenarioElementId) -> Option<usize> {
+    Some(store.element(id)?.as_object()?.mUnits.len())
 }
 
 fn token_value(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -> (u32, bool, u32) {
@@ -50,11 +44,39 @@ fn token_value(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -
     (object.mFields.mAttribute, object.mFields.mIsAttributePercent, object.mUnits.as_slice()[0])
 }
 
-fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i32, attribute: bool) -> Option<u32> {
+fn token_condition(store: &ScenarioStore, manager: ScenarioManagerId, number: i32) -> Option<(u32, u32)> {
     const PLAYER_ATTRIBUTE: u32 = 2;
     let id = find(store, manager, Kind::Conditions, number)?;
     let condition = &store.element(id)?.as_condition()?.mFields;
-    (condition.mType == PLAYER_ATTRIBUTE).then_some(if attribute { condition.mAttribute } else { condition.mPlayer })
+    (condition.mType == PLAYER_ATTRIBUTE).then_some((condition.mPlayer, condition.mAttribute))
+}
+
+#[cfg(not(test))]
+impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::EeScenarioHost<'_, G> {
+    fn object_token(&mut self, number: i32, attribute: bool) -> Option<i64> {
+        let manager = self.scene.manager().expect("live manager");
+        let id = self.scene.owner().inspect(|w| token_object(w.scenario(), manager, number, attribute))?;
+        super::object_effects::evaluate::<G>(self.scene, id);
+        self.scene.owner().inspect(|w| {
+            let count = token_count(w.scenario(), id)?;
+            if !attribute {
+                return Some(count as i64);
+            }
+            if count == 0 {
+                return None;
+            }
+            // Re-resolve the saved ID after evaluation, just as a later token would.
+            let (attribute, percent, unit) =
+                token_value(w.scenario(), self.scene.manager().expect("live manager"), number);
+            let handle = crate::units::uu_cases::world_unit_in_view(w, self.scene.view.expect("live world"), unit);
+            Some(i64::from(super::unit_views::read_attribute(w, handle, attribute, percent)))
+        })
+    }
+
+    fn player_token(&mut self, number: i32) -> Option<(u32, u32)> {
+        let manager = self.scene.manager().expect("live manager");
+        self.scene.owner().inspect(|w| token_condition(w.scenario(), manager, number))
+    }
 }
 
 #[cfg(not(test))]
@@ -64,45 +86,14 @@ pub(super) fn compose<G: super::entry::ScenarioGame>(
     difficulty: i32,
 ) -> Option<i64> {
     use super::{entry, host::ScenarioRead, object_effects};
-    let manager = |world: &crate::World| entry::current_manager_in(world).expect("live manager");
     Some(match op {
-        ScenarioRead::Object(index) => object_effects::evaluate_indexed(index as u32, entry::current_element, |id| {
-            object_effects::evaluate::<G>(scene, id)
-        })
+        ScenarioRead::Object(index) => object_effects::evaluate_indexed(
+            index as u32,
+            |kind, idx| entry::current_element(scene, kind, idx),
+            |id| object_effects::evaluate::<G>(scene, id),
+        )
         .map_or(-1, i64::from),
-        ScenarioRead::ObjectFirstUnitType(index) => {
-            let id = entry::current_element(Kind::Objects, index as u32 as usize);
-            i64::from(first_unit_type(id, |id| {
-                let unit = entry::unit_by_id(i64::from(id));
-                if unit == 0 {
-                    return None;
-                }
-                Some(super::world_views::read_world(|w| {
-                    crate::world::UnitView::from_world_handle(w, unit)
-                        .and_then(|u| u.class_in(w))
-                        .map_or(0, |k| k.unit_type() as i32)
-                }))
-            }))
-        }
-        ScenarioRead::TokenObject(number, check) => {
-            let id = super::world_views::read_world(|w| token_object(w.scenario(), manager(w), number, check != 0));
-            token_count(id, |id| object_effects::evaluate::<G>(scene, id)).map_or(-1, |n| n as i64)
-        }
-        ScenarioRead::TokenValue(number) => {
-            let (attribute, percent, id) =
-                super::world_views::read_world(|w| token_value(w.scenario(), manager(w), number));
-            let unit = entry::unit_by_id(i64::from(id));
-            if unit == 0 {
-                0
-            } else {
-                i64::from(super::unit_views::read_attribute(unit, attribute, percent))
-            }
-        }
-        ScenarioRead::TokenCondition(number, field) => {
-            super::world_views::read_world(|w| token_condition(w.scenario(), manager(w), number, field != 0))
-                .map_or(-1, i64::from)
-        }
-        ScenarioRead::Condition(index) => entry::current_element(Kind::Conditions, index as u32 as usize)
+        ScenarioRead::Condition(index) => entry::current_element(scene, Kind::Conditions, index as u32 as usize)
             .map_or(-1, |id| {
                 i64::from(entry::ee_scenario_en_condition_evaluate::<G>(scene, entry::elem_ptr(id), difficulty))
             }),
@@ -137,37 +128,29 @@ mod tests {
 
     #[test]
     fn object_tokens_evaluate_by_saved_id_before_reading_units() {
-        let manager = store::new_manager();
-        let id = store::new_element(Kind::Objects);
-        store::with_manager_mut(manager, |m| m.lists.list_mut(Kind::Objects).push(id));
-        store::set_element_id(id, 42);
-        let lookup = |number, check| store::with(|s| token_object(s, manager, number, check));
-        assert_eq!(token_count(lookup(0, false), |_| unreachable!()), None);
-        assert_eq!(token_count(lookup(42, true), |_| unreachable!()), None);
-        assert_eq!(first_unit_type(None, |_| unreachable!()), -1);
-        assert_eq!(first_unit_type(Some(id), |_| unreachable!()), -1);
-        store::with_object_mut(id, |o| o.mFields.mHasAttributeCheck = 1);
-        let count = token_count(lookup(42, true), |object| {
-            assert_eq!(object, id);
-            store::with_object_mut(object, |o| {
-                o.mFields.mAttribute = 12;
-                o.mFields.mIsAttributePercent = true;
-                o.mUnits.push(0x8000_0055);
-                o.mUnits.push(9);
-            });
-            false
-        });
-        assert_eq!(count, Some(2));
-        assert_eq!(store::with(|s| token_value(s, manager, 42)), (12, true, 0x8000_0055));
-        assert_eq!(
-            first_unit_type(Some(id), |unit| {
-                assert_eq!(unit, 0x8000_0055);
-                Some(17)
-            }),
-            17
-        );
-        assert_eq!(first_unit_type(Some(id), |_| None), -1);
-        store::remove_manager(manager);
+        let mut world = crate::World::new();
+        let manager = world.scenario_mut().new_manager();
+        let id = world.scenario_mut().new_element(Kind::Objects);
+        world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Kind::Objects).push(id);
+        *world.scenario_mut().element_mut(id).unwrap().id_mut() = 42;
+        assert!(token_object(world.scenario(), manager, 0, false).is_none());
+        assert!(token_object(world.scenario(), manager, 42, true).is_none());
+        assert_eq!(first_unit_id(None), None);
+        assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), None);
+        world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap().mFields.mHasAttributeCheck = 1;
+        let object = token_object(world.scenario(), manager, 42, true).unwrap();
+        assert_eq!(object, id);
+        {
+            let o = world.scenario_mut().element_mut(object).unwrap().as_object_mut().unwrap();
+            o.mFields.mAttribute = 12;
+            o.mFields.mIsAttributePercent = true;
+            o.mUnits.push(0x8000_0055);
+            o.mUnits.push(9);
+        }
+        assert_eq!(token_count(world.scenario(), object), Some(2));
+        assert_eq!(token_value(world.scenario(), manager, 42), (12, true, 0x8000_0055));
+        assert_eq!(first_unit_id(world.scenario().element(id).unwrap().as_object()), Some(0x8000_0055));
+        world.scenario_mut().remove_manager(manager);
     }
 
     #[test]
@@ -181,11 +164,10 @@ mod tests {
         condition.mType = 2;
         condition.mPlayer = 4;
         condition.mAttribute = 9;
-        assert_eq!(token_condition(&store, manager, 5, false), Some(4));
-        assert_eq!(token_condition(&store, manager, 5, true), Some(9));
-        assert_eq!(token_condition(&store, manager, 0, false), None);
+        assert_eq!(token_condition(&store, manager, 5), Some((4, 9)));
+        assert_eq!(token_condition(&store, manager, 0), None);
         store.element_mut(id).unwrap().as_condition_mut().unwrap().mFields.mType = 1;
-        assert_eq!(token_condition(&store, manager, 5, false), None);
+        assert_eq!(token_condition(&store, manager, 5), None);
     }
 
     #[test]

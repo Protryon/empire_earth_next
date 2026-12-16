@@ -11,9 +11,18 @@ use crate::screens::lobby_form::EE_SCREENS_LE_SOURCE_LOBBY;
 use crate::screens::menus_ffi::Form;
 
 impl ViewHost for Form {
+    fn free_camera(&mut self) -> bool {
+        super::ui_objects::manager().is_some_and(|manager| manager.session.camera.free())
+    }
     fn view(&mut self, group: u32, arg: u32) -> EeScreensGameView {
         // the C++ reads (game_view_calls.rs over EEScreens.cpp's shims)
-        let mut v = crate::screens::game_view_calls::view(&mut crate::screens::game_cpp::Ffi, group, arg);
+        let manager = if group == EE_SCREENS_VIEW_WORLD { super::ui_objects::manager() } else { None };
+        let mut v = crate::screens::game_view_calls::view(
+            &mut crate::screens::game_cpp::Ffi,
+            group,
+            arg,
+            manager.as_ref().map(|m| m.session.camera.as_ref()),
+        );
         // Resolve the player and the selected airport from one published roster.
         if group == EE_SCREENS_VIEW_WORLD || group == EE_SCREENS_VIEW_PLAYER {
             super::hud_views::dispatch(|screen| screen.fill_game_view(group, arg, &mut v));

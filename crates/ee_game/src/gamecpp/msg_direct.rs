@@ -50,7 +50,7 @@ pub(crate) fn ui_close_form() {
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
 pub(crate) fn ui_update_jit() {
     if let Some(ui) = crate::screens::ui_objects::ui() {
-        ui.posts.update_jit();
+        ui.posts.refresh_group();
     }
 }
 
@@ -200,19 +200,19 @@ pub(crate) fn voting_propose(edict: u16) {
 }
 
 /// Update the scenario with the received chat text.
-pub(crate) fn scenario_set_last_chat(text: &[u8]) {
+pub(crate) fn scenario_set_last_chat(owner: &dyn ee_sim::world::game_hooks::GameWorld, text: &[u8]) {
     #[cfg(not(test))]
     {
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+            ee_sim::scenario::store::with_manager_mut(owner, mid, |mgr| {
                 mgr.data.mLastChatText.assign_bytes(text);
             });
         }
     }
     #[cfg(test)]
-    let _ = text;
+    let _ = (owner, text);
 }
 
 // ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
@@ -225,6 +225,7 @@ pub(crate) fn saved_group(pl: P, i: i64) -> P {
 /// The game samples its own clock and editor state for message and end-game writes.
 /// The player can still be staged, so use the statistics record it owns.
 pub(crate) fn with_statistics(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
     pl: P,
     write: impl FnOnce(&mut ee_sim::units::player_stats::EeUnitsPlayerStats, u32, u32),
 ) {
@@ -240,27 +241,38 @@ pub(crate) fn with_statistics(
     } else {
         0
     };
-    ee_sim::units::player::with_player_mut(pl as u64, |player| {
-        write(&mut player.stats_store, time, flags);
+    owner.update(|world| {
+        ee_sim::units::player::with_player_mut_in(world, pl as u64, |player| {
+            write(&mut player.stats_store, time, flags);
+        })
     });
 }
 
 /// Message replay tests run without a live simulation player.
-pub(crate) fn player_refs(player: P) -> Option<ee_sim::units::player::EeUnitsPlayerRefs> {
+pub(crate) fn player_refs(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+) -> Option<ee_sim::units::player::EeUnitsPlayerRefs<'_>> {
     #[cfg(not(test))]
     {
-        ee_sim::units::player::refs_of(player as u64)
+        ee_sim::units::player::refs_of(owner, player as u64)
     }
     #[cfg(test)]
     {
-        let _ = player;
+        let _ = (owner, player);
         None
     }
 }
 /// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
-pub(crate) fn refund_technology(pl: P, technology: P, unit_type: i32, fraction: f32) {
-    if let Some(refs) = player_refs(pl) {
-        refs.economy(|e| e.refund(technology as u64, unit_type, fraction));
+pub(crate) fn refund_technology(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    pl: P,
+    technology: P,
+    unit_type: i32,
+    fraction: f32,
+) {
+    if let Some(refs) = player_refs(owner, pl) {
+        refs.economy(|e| e.refund(owner, technology as u64, unit_type, fraction));
     }
 }
 
@@ -270,20 +282,15 @@ pub(crate) fn can_buy_civilization() -> bool {
     super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
 }
 
-/// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
-pub(crate) fn group_formation_type(group: P) -> i32 {
-    ee_sim::units::group_obj::formation_type(group as u64)
-}
-
 // ---- the goals (stored in ee_sim::world::goal::Goals)
 
 fn goal_kind(goal: P) -> u8 {
-    ee_sim::units::goal_obj::goal_kind_at(goal)
+    ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal)
 }
 
 /// `goal->GetCreationTime()`.
 pub(crate) fn goal_creation_time(goal: P) -> u32 {
-    ee_sim::units::goal_obj::goal_creation_time(goal as u64)
+    ee_sim::units::goal_obj::goal_creation_time(crate::sim_world::cell(), goal as u64)
 }
 
 /// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
@@ -304,8 +311,6 @@ pub(crate) fn sound_play(sound: P) {
 }
 
 /// `unit->mGoalQueues[queue].mGoals.back()` (the graphics host's queue reads: its size, then its last goal).
-pub(crate) fn queue_back(unit: P, queue: i64) -> P {
-    let q = super::goal_queue(unit, queue as usize);
-    let size = q.len();
-    q.goal(size - 1).unwrap_or(0) as P
+pub(crate) fn queue_back(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: P, queue: i64) -> P {
+    super::with_goal_queue(owner, unit, queue as usize, |q| q.goals.last().copied().unwrap_or(0) as P)
 }

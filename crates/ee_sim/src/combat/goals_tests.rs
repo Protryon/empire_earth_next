@@ -403,11 +403,13 @@ impl Actions for World {
     fn retarget_gate(&mut self) {
         self.answer(Step::RetargetGate, 0);
     }
-    fn attack_frame_set(&mut self) -> i32 {
-        self.answer(Step::AttackFrameSet, 0)
-    }
-    fn sound_frame(&mut self, arg: i32) -> i32 {
-        self.answer(Step::SoundFrame, arg)
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32) {
+        let set = match source {
+            ShotSource::Unit => self.answer(Step::AttackFrameSet, 0),
+            ShotSource::Ground { over_walls: true } if self.answer(Step::FiringHigh, 0) != 0 => HIGH_FIRING_ANIMATION,
+            ShotSource::Ground { .. } => 0,
+        };
+        (set, self.answer(Step::SoundFrame, set))
     }
     fn frame(&mut self) -> i32 {
         self.answer(Step::Frame, 0)
@@ -423,9 +425,6 @@ impl Actions for World {
     }
     fn path_attempts(&mut self, arg: i32) {
         self.answer(Step::PathAttempts, arg);
-    }
-    fn firing_high(&mut self) -> bool {
-        self.answer(Step::FiringHigh, 0) != 0
     }
 }
 impl World {

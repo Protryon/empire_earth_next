@@ -17,7 +17,6 @@ struct Log {
     messages: Vec<bool>,
     pending: Vec<bool>,
     media: usize,
-    objects: usize,
     voiced: bool,
     scroll: Option<i32>,
 }
@@ -30,7 +29,6 @@ enum Action {
     Unselect(u32),
     CopySelection(u32),
     Execute(usize),
-    Replace(usize, i32, i32),
     Stop,
     Post(usize),
     Move(bool),
@@ -41,7 +39,7 @@ use Action::*;
 impl Drop for Log {
     fn drop(&mut self) {
         for id in self.triggers.drain(..) {
-            crate::scenario::store::remove_element(id);
+            crate::scenario::store::remove_element(crate::scenario::world_views::fixture_scene(None).owner(), id);
         }
     }
 }
@@ -62,6 +60,15 @@ impl Cinematic for Log {
     }
     fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId> {
         self.triggers.get(index).copied()
+    }
+    fn edit_trigger(
+        &mut self,
+        id: crate::ids::ScenarioElementId,
+        edit: impl FnOnce(&mut crate::scenario::fields::EeScenarioTriggerFields),
+    ) {
+        crate::scenario::store::with_trigger_mut(crate::scenario::world_views::fixture_scene(None).owner(), id, |tr| {
+            edit(&mut tr.mFields)
+        });
     }
     fn post_hide(&mut self) {}
     fn message_count(&mut self) -> usize {
@@ -110,12 +117,6 @@ impl Cinematic for Log {
             self.log.push(Execute(index))
         }
     }
-    fn object_count(&mut self) -> usize {
-        self.objects
-    }
-    fn replace_object_unit(&mut self, index: usize, old: i32, new: i32) {
-        self.log.push(Replace(index, old, new))
-    }
     fn message_voiced(&mut self, _index: usize) -> bool {
         self.voiced
     }
@@ -158,6 +159,7 @@ fn an_end_outside_a_cinematic_changes_nothing() {
 
 #[test]
 fn the_end_delays_the_other_triggers_and_restores_the_camera() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut l = Log::default();
     l.f.mTime = 10_500.0;
     l.f.mCinematicStartTime = 2_000.0;
@@ -165,8 +167,8 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     l.f.mSavedZoom = 0.5;
     l.cinematic = true;
     let mk = |f: EeScenarioTriggerFields| {
-        let id = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Triggers);
-        crate::scenario::store::with_trigger_mut(id, |t| t.mFields = f);
+        let id = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
+        crate::scenario::store::with_trigger_mut(owner, id, |t| t.mFields = f);
         id
     };
     l.triggers = vec![
@@ -185,7 +187,7 @@ fn the_end_delays_the_other_triggers_and_restores_the_camera() {
     assert_eq!(
         l.triggers
             .iter()
-            .map(|&id| crate::scenario::store::with_trigger(id, |t| t.mFields.mConditionStartTime).unwrap())
+            .map(|&id| crate::scenario::store::with_trigger(owner, id, |t| t.mFields.mConditionStartTime).unwrap())
             .collect::<Vec<_>>(),
         vec![100 + 8_500 + 3_000, 100, 100]
     );
@@ -247,7 +249,7 @@ fn a_human_plays_unless_observing() {
     assert!(!human_playing(&world, view));
 }
 #[test]
-fn the_pending_effects_replay_and_the_media_and_units_walk() {
+fn the_pending_effects_replay_and_the_media_unload() {
     let mut l = Log::default();
     l.f.mB234 = true;
     l.pending = vec![false, true];
@@ -260,7 +262,4 @@ fn the_pending_effects_replay_and_the_media_and_units_walk() {
     assert_eq!(l.log, [Unload(0), Unload(1)]);
     unload_media(&mut l, true);
     assert!(l.log.ends_with(&[Unload(0), Unload(1), ClearMedia]));
-    l.objects = 1;
-    replace_unit(&mut l, 7, -1);
-    assert_eq!(l.log.last(), Some(&Replace(0, 7, -1)));
 }

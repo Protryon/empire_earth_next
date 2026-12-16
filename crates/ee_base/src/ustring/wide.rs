@@ -447,9 +447,9 @@ impl EeUWideString {
     }
 
     /// `Load`'s end after the bytes were read: terminated at `size`, converted from Windows-1252 when needed, measured.
-    pub fn load_end(&mut self, size: u32) {
+    pub fn load_end(&mut self, size: u32, mode: crate::fs::TextDecoding) {
         self.buf_mut()[size as usize] = 0;
-        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes()) {
+        if let Some((fresh, new_cap)) = convert_loaded(self.as_bytes(), mode) {
             self.replace_buf(fresh, new_cap);
         }
         self.measure();

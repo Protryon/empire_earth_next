@@ -192,6 +192,9 @@ impl EvHost for Fake {
     fn capturing(&mut self) -> bool {
         self.capture
     }
+    fn record(&self, tag: u32) -> Record {
+        Record::for_recording(tag, Default::default())
+    }
     fn commit(&mut self, record: &Record) {
         self.records.push(record.clone());
         if let Some(row) = self.next_event.take() {
@@ -783,7 +786,7 @@ fn event_suppression_is_local_to_the_world() {
     assert!(!first.tech().events.enabled());
     let mut replacement = EvTable::default();
     replacement.events.push(EeScenarioEvent { mID: 88, ..Default::default() });
-    first.tech_mut().events.install(replacement);
+    replacement.install_in(first.tech_mut());
     first.clear();
     assert_eq!(first.tech().events.event_by_id(0).unwrap().mID, 88);
     assert!(!first.tech().events.enabled());
