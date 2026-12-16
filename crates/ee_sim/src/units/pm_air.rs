@@ -256,17 +256,13 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let mut yaw_rate = rate.yaw;
     let mut pitch_rate = rate.pitch;
     let landed = l.z <= 0.0;
-    let y = floor(l.y);
-    let x = floor(l.x);
     let mut splash = false;
-    let mut tile = c.h.tile(x, y);
     let class = c.h.class(u.obj);
     if landed {
         ypr(&mut t, 0.0, 0.0, 0.0);
         new.x = l.x;
         new.y = l.y;
         new.z = l.z - step * 0.5;
-        set_position(&mut t, new);
     } else {
         let turn = accel * 7.5;
         max_rate = max_rate * 7.5;
@@ -303,21 +299,12 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         set_velocity(c, u, speed);
         let r = course.apply_vector(fwd(speed * step));
         new = add(l, r);
-        let ny = floor(new.y);
-        let nx = floor(new.x);
-        let new_tile = c.h.tile(nx, ny);
-        if new_tile == 0 {
-            new.y = l.y;
-            new.x = l.x;
-            set_position(&mut t, new);
-        } else {
-            tile = new_tile;
-            set_position(&mut t, new);
-        }
-        if new.z <= 0.0 {
-            c.h.set_animation(u.obj, 5, -1, false);
-            splash = class.has_splash_effect != 0;
-        }
+    }
+    let tile = c.h.fall_tile(AircraftFall { plane: None, from: l, moved: !landed }, &mut new);
+    set_position(&mut t, new);
+    if !landed && new.z <= 0.0 {
+        c.h.set_animation(u.obj, 5, -1, false);
+        splash = class.has_splash_effect != 0;
     }
     c.h.aircraft_contact(
         u.obj,
@@ -644,7 +631,6 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let class = c.h.class(u.obj);
     c.h.carrier_scale(u.obj, l.z, false);
     let mut splash = false;
-    let mut tile = c.h.tile_of(u.obj);
     let r = forward(&t);
     let heading = um_arctan2(-r.x, r.y);
     let pitch = um_arccos(-r.z) - HALF_PI;
@@ -685,27 +671,18 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         set_velocity(c, u, speed);
         let r = t.apply_vector(fwd(speed * step));
         new = add(l, r);
-        let y = floor(new.y);
-        let x = floor(new.x);
-        let new_tile = c.h.tile(x, y);
-        if new_tile != 0 {
-            tile = new_tile;
-        } else {
-            new.y = l.y;
-            new.x = l.x;
-        }
-        set_position(&mut t, new);
-        let above = new.z > 0.0;
-        if airborne && !above && !landing {
-            c.h.set_animation(u.obj, 5, -1, false);
-            splash = class.has_splash_effect != 0;
-        }
     } else {
         ypr(&mut t, 0.0, -HALF_PI, 0.0);
         new.x = l.x;
         new.y = l.y;
         new.z = l.z - step * 0.5;
-        set_position(&mut t, new);
+    }
+    let tile = c.h.fall_tile(AircraftFall { plane: Some(u.obj), from: l, moved: airborne || landing }, &mut new);
+    set_position(&mut t, new);
+    let above = new.z > 0.0;
+    if airborne && !above && !landing {
+        c.h.set_animation(u.obj, 5, -1, false);
+        splash = class.has_splash_effect != 0;
     }
     c.h.aircraft_contact(
         u.obj,

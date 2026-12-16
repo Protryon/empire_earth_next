@@ -7,7 +7,7 @@
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::UnitQueries;
-use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 
 use crate::app::capture_record;
 use crate::combat::flight::EeCombatFlightIn;
@@ -321,8 +321,16 @@ impl PmHost for Game<'_> {
             (!is_swimming_in(step.world, obj)).then_some(at)
         })
     }
-    fn tile_of(&mut self, obj: u64) -> u64 {
-        rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
+    fn fall_tile(&mut self, fall: super::pm::AircraftFall, at: &mut Ge3DPoint) -> u64 {
+        rec::MapSource::Active(0)
+            .read(self.owner, |w, map| {
+                fall.resolve(
+                    at,
+                    |x, y| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle),
+                    |unit| rec::TileSource::Unit(unit).in_world(w).map_or(0, crate::world::Tile::as_handle),
+                )
+            })
+            .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
     }
     fn motion_goal(&mut self, unit: u64) -> MotionGoal {
         UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, MotionGoal::read)
@@ -465,11 +473,6 @@ impl PmHost for Game<'_> {
         }
         1
     }
-    fn tile(&mut self, x: i32, y: i32) -> u64 {
-        rec::MapSource::Active(0)
-            .read(self.owner, |_, map| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle))
-            .unwrap_or_default()
-    }
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
         rec::MapSource::Active(0)
             .read(self.owner, |_, map| {
@@ -510,14 +513,21 @@ impl PmHost for Game<'_> {
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
         crate::terrain::ground::published_slopes(self.owner, t, pitch, roll)
     }
-    fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
-        // the terrain mesh's left, right, front and back planes (`GE3DPlane`: its point, its normal)
-        crate::units::rec::MapSource::terrain(0)
-            .read(self.owner, |_, m| {
-                let [front, back, left, right] = *m.terrain.planes();
-                [left, right, front, back]
+    fn clip_to_map(&mut self, mv: GeVector, io: &mut Ge3DPoint) -> bool {
+        rec::MapSource::Active(0)
+            .read(self.owner, |w, map| {
+                super::pm::clip_to_map(
+                    mv,
+                    io,
+                    |x, y| map.tile(i64::from(x), i64::from(y)).is_some(),
+                    || {
+                        let published = rec::MapSource::Published.select(w).expect("terrain map");
+                        let [front, back, left, right] = *published.terrain.planes();
+                        [left, right, front, back]
+                    },
+                )
             })
-            .expect("terrain map")
+            .unwrap_or_else(|| super::pm::undo_step(mv, io))
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
