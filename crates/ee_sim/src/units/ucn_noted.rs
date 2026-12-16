@@ -93,7 +93,6 @@ enum ResultNote {
     State(u64),
     Takeoff(u64),
     Resource(u64),
-    Storage { worker: u64, result: u64 },
 }
 
 impl ResultNote {
@@ -101,7 +100,6 @@ impl ResultNote {
         if n.is_on() {
             let unit = match self {
                 Self::State(unit) | Self::Takeoff(unit) | Self::Resource(unit) => unit,
-                Self::Storage { worker, .. } => worker,
             };
             UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
                 let w = target.world;
@@ -115,9 +113,6 @@ impl ResultNote {
                     }
                     Self::Resource(result) => {
                         n.u(w, result);
-                    }
-                    Self::Storage { worker, result } => {
-                        n.u(w, result).resource(w, worker);
                     }
                 }
             });
@@ -447,20 +442,56 @@ pub fn ee_units_ucn_resource_of_kind(
 
 /// `FindStorage` (note 43).
 pub fn ee_units_ucn_find_storage(owner: &dyn GameWorld, class: u64, unit: u64, any_storage: bool) -> u64 {
-    let n = begin(owner, CaptureTag::FindStorage, |n, w| {
-        n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+    use super::{
+        citizen::{storage_search, StoragePhase},
+        citizen_host::Arena,
+    };
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut notes = super::gather_world::FarmNotes::default();
+    let (mut n, phase) = prepare(owner, CaptureTag::FindStorage, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).i(i64::from(any_storage)).resource(w, unit);
+        }
+        match storage_search(&mut Arena(w), unit, any_storage) {
+            StoragePhase::Found(result) => {
+                if n.is_on() {
+                    n.u(w, result).resource(w, unit);
+                }
+                Break(result)
+            }
+            StoragePhase::Farm(search) => {
+                let sites = notes.drop_sites(w, search.farm);
+                Continue((search, sites))
+            }
+        }
     });
-    let r = crate::units::citizen_host::find_storage_in(owner, unit, any_storage);
-    ResultNote::Storage { worker: unit, result: r }.commit(owner, n);
-    r
+    let result = match phase {
+        Break(result) => result,
+        Continue((search, sites)) => {
+            // Publish UUTL before changing the load. The drop sites and
+            // worker can change while the arena is released.
+            notes.publish();
+            super::step::UnitStep::for_owner(owner, unit, |step| {
+                let result = search.finish(&mut Arena(&mut *step.world), sites);
+                if n.is_on() {
+                    n.u(step.world, result).resource(step.world, unit);
+                }
+                result
+            })
+        }
+    };
+    n.commit();
+    result
 }
 
 /// `HasGatherPoint` (note 45).
 pub fn ee_units_ucn_has_gather_point(owner: &dyn GameWorld, class: u64, unit: u64, resource: u64) -> bool {
-    let mut n = begin(owner, CaptureTag::HasGatherPoint, |n, w| {
-        n.c(w, class).u(w, unit).u(w, resource);
+    let (mut n, r) = prepare(owner, CaptureTag::HasGatherPoint, |n, w| {
+        if n.is_on() {
+            n.c(w, class).u(w, unit).u(w, resource);
+        }
+        super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), unit, resource)
     });
-    let r = crate::units::citizen_host::has_gather_point_in(owner, unit, resource);
     n.i(i64::from(r));
     n.commit();
     r

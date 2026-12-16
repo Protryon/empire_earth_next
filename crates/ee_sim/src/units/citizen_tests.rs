@@ -7,7 +7,6 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     reads: usize,
-    writes: usize,
     units: BTreeMap<u64, EeUnitsCzUnit>,
     terrain: BTreeMap<(i32, i32), i32>,
     goals: BTreeMap<u64, (u64, u64, bool)>,
@@ -138,17 +137,9 @@ impl StorageRecords for Mock {
     }
 }
 impl CzHost for Mock {
-    fn farm_drop_sites(&mut self, _farm: u64) -> Vec<u64> {
-        self.drop_sites.clone()
-    }
     type Records<'w> = Self;
-    type Storage<'w> = Self;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         self.reads += 1;
-        f(self)
-    }
-    fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
-        self.writes += 1;
         f(self)
     }
     fn class_tile_size(&mut self, _t: i32) -> i32 {
@@ -206,7 +197,7 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
     m.put(5, 11, 10, |u| u.category = 2);
     let p = find_gather_point(&mut m, 1, 10, 10, 1, 1);
     assert_eq!(p, [10.5, 11.5, 1.0]);
-    assert_eq!(m.reads, 1);
+    assert_eq!(m.reads, 0, "gather points use the caller's map borrow");
     // a farm and a foundation do not hold a tile; a cliff is dropped
     m.units.get_mut(&5).unwrap().unit_type = UNIT_TYPE_FARM;
     assert_eq!(find_gather_point(&mut m, 1, 10, 10, 1, 1), [11.5, 10.5, 1.1]);
@@ -263,6 +254,30 @@ fn resource_search_checks_the_scanned_tile_but_paths_to_the_origin() {
     assert_eq!(m.paths, [[3, 5]]);
 }
 
+fn find_storage(m: &mut Mock, u: u64, any: bool) -> u64 {
+    match storage_search(m, u, any) {
+        StoragePhase::Found(result) => result,
+        StoragePhase::Farm(search) => {
+            let sites = m.drop_sites.clone();
+            search.finish(m, sites)
+        }
+    }
+}
+
+#[test]
+fn farm_storage_rechecks_sites_after_the_utility_callback() {
+    let mut m = Mock::default();
+    m.put(1, 0, 0, |u| (u.category, u.goal_state, u.goal_kind) = (CATEGORY_LAND_CITIZEN, 50, GOAL_GATHER));
+    m.put(30, 2, 0, |u| u.unit_type = UNIT_TYPE_FARM);
+    m.put(31, 3, 0, |_| {});
+    m.put(32, 4, 0, |_| {});
+    m.goals.insert(50, (0, 30, true));
+    let StoragePhase::Farm(search) = storage_search(&mut m, 1, false) else { panic!("expected farm") };
+    assert_eq!(search.farm, 30);
+    m.units.get_mut(&31).unwrap().disabled = 1;
+    assert_eq!(search.finish(&mut m, vec![31, 32]), 32);
+}
+
 #[test]
 fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     let mut m = Mock::default();
@@ -273,7 +288,7 @@ fn storage_prefers_the_goal_then_the_nearest_drop_site() {
     m.player_list = vec![20, 21, 22];
     m.takes = true;
     assert_eq!(find_storage(&mut m, 1, false), 21);
-    assert_eq!((m.reads, m.writes), (1, 0));
+    assert_eq!(m.reads, 0);
     // a gather goal's storage is kept unless asked for any
     m.goals.insert(50, (20, 0, true));
     m.units.get_mut(&1).unwrap().goal_state = 50;
@@ -297,7 +312,7 @@ fn storage_of_a_farm_is_its_drop_site_and_empties_a_load_it_does_not_take() {
     m.player_list = vec![];
     assert_eq!(find_storage(&mut m, 1, false), 31);
     assert_eq!(m.log, vec!["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
+    assert_eq!(m.reads, 0);
 }
 
 #[test]
@@ -313,5 +328,5 @@ fn later_sites_see_the_load_changed_by_an_unfinished_drop_site() {
     m.drop_sites = vec![31, 32];
     assert_eq!(find_storage(&mut m, 1, false), 32);
     assert_eq!(m.log, ["empty 1 6"]);
-    assert_eq!((m.reads, m.writes), (1, 1));
+    assert_eq!(m.reads, 0);
 }

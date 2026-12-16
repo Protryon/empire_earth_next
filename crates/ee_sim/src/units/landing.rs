@@ -55,16 +55,32 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     target[1] = y;
 }
 
+/// The original tile is queried unconditionally. Candidates are tested
+/// against the same continent grid that supplies their land mass.
+#[derive(Clone, Copy)]
+pub enum AheadTile {
+    Origin(i32, i32),
+    Candidate(i32, i32),
+}
+
+impl AheadTile {
+    fn resolve(self, width: u32, height: u32, land: impl FnOnce(i32, i32) -> u16) -> Option<u16> {
+        match self {
+            Self::Origin(x, y) => Some(land(x, y)),
+            Self::Candidate(x, y) if (x as u32) < width && (y as u32) < height => Some(land(x, y)),
+            Self::Candidate(..) => None,
+        }
+    }
+}
+
 /// What `EEGetRandomPointAhead` asks of the world, in the original's order.
 pub trait AheadWorld {
     /// `EEHeadingBetween(from, to)` then `EEJitterHeading(heading, -20, 20)` (the unit utilities', noted)
     fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`
-    fn land_mass(&mut self, x: i32, y: i32) -> u16;
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;
     /// `gPhysics->GetRandom(4.0f, 12.0f)`
     fn radius(&mut self) -> f32;
-    /// `gMapWidth`, `gMapHeight`
-    fn map_size(&mut self) -> (u32, u32);
 }
 
 /// `kAIPathLandMass`
@@ -80,15 +96,14 @@ pub fn point_ahead(
 ) -> (bool, [f32; 2]) {
     let Some(goal) = goal else { return (false, [0.0, 0.0]) };
     let angle = w.heading(goal, position);
-    let continent = w.land_mass(tile.0, tile.1);
+    let continent = w.land_mass(AheadTile::Origin(tile.0, tile.1)).expect("the origin tile");
     let mut out = [0.0f32; 2];
     for _ in 0..13 {
         let radius = w.radius();
         out[0] = um_cos(angle) * radius + position[0];
         out[1] = um_cos(1.570_796_4 - angle) * radius + position[1];
         let (x, y) = (out[0] as i32, out[1] as i32);
-        let (width, height) = w.map_size();
-        if (x as u32) < width && (y as u32) < height && w.land_mass(x, y) == continent {
+        if w.land_mass(AheadTile::Candidate(x, y)) == Some(continent) {
             return (true, out);
         }
     }
@@ -123,24 +138,18 @@ impl AheadWorld for Ahead<'_> {
         use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
         ee_units_uu_jitter_heading(&self.shared, heading_between(&self.shared.recording, from, to), -20.0, 20.0)
     }
-    fn land_mass(&mut self, x: i32, y: i32) -> u16 {
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
         self.owner.inspect(|w| {
             let r = crate::astar::world_view::RegisteredManager::in_world(w)
                 .record()
                 .expect("the continent manager's record");
-            r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, LAND_MASS)
+            tile.resolve(r.width, r.height, |x, y| {
+                r.region_id_in(w, crate::astar::continent_grid::TilePoint { x, y }, LAND_MASS)
+            })
         })
     }
     fn radius(&mut self) -> f32 {
         self.shared.random.generate() * 8.0 + 4.0
-    }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
-    fn map_size(&mut self) -> (u32, u32) {
-        let r = self
-            .owner
-            .inspect(|w| crate::astar::world_view::RegisteredManager::in_world(w).record())
-            .expect("the continent manager's record");
-        (r.width as u32, r.height as u32)
     }
 }
 
@@ -220,16 +229,25 @@ mod tests {
         fn heading(&mut self, _from: [f32; 3], _to: [f32; 3]) -> f32 {
             self.heading
         }
-        fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-            self.asked.push((x, y));
-            self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+        fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+            tile.resolve(64, 64, |x, y| {
+                self.asked.push((x, y));
+                self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+            })
         }
         fn radius(&mut self) -> f32 {
             self.radii.remove(0)
         }
-        fn map_size(&mut self) -> (u32, u32) {
-            (64, 64)
-        }
+    }
+
+    #[test]
+    fn off_map_candidates_never_match_a_zero_land_mass() {
+        let mut w = Ahead { heading: 0.0, radii: vec![5.0, 4.0], land: vec![], asked: vec![] };
+        let (found, p) = point_ahead(&mut w, Some([0.0; 3]), [59.0, 1.5, 0.0], (59, 1));
+        assert!(found);
+        assert_eq!(p[0], 63.0);
+        assert_eq!(w.asked, [(59, 1), (63, 1)]);
+        assert_eq!(AheadTile::Candidate(-1, 0).resolve(64, 64, |_, _| panic!("off map")), None);
     }
 
     #[test]
