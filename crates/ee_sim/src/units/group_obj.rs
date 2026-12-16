@@ -393,6 +393,7 @@ pub enum Append {
 #[derive(Clone, Copy)]
 pub enum MemberSource {
     Unit(u64),
+    Fill(u64),
     Copy { source: G, index: usize },
     Restore { id: u32, linked: bool },
 }
@@ -404,6 +405,7 @@ pub enum AddedMember {
     Selected { unit: u64, owner: Option<std::sync::Arc<SharedWorld>> },
     Admit { unit: u64, departure: Departure },
     Relink { unit: u64, old: u64 },
+    FillAfterRelease { unit: u64, old: u64 },
 }
 
 impl AddedMember {
@@ -423,6 +425,13 @@ impl AddedMember {
                 dereference(h, old as G);
                 h.change_membership(unit, Membership::Join(raw_of(g)));
             }
+            Self::FillAfterRelease { unit, old } => {
+                if old != 0 {
+                    dereference(h, old as G);
+                }
+                h.change_membership(unit, Membership::Join(raw_of(g)));
+                add(h, g, unit);
+            }
         }
     }
 }
@@ -439,13 +448,21 @@ impl MemberSource {
     pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Result<Addition, AddedMember> {
         use AddedMember::Done;
         let unit = match self {
-            Self::Unit(u) => u,
+            Self::Unit(u) | Self::Fill(u) => u,
             Self::Copy { source, index } => unit_at(world, source, index),
             Self::Restore { id, .. } => records.complex_by_id(id).ok_or(Done)?,
         };
         let member = records.snapshot(unit);
         let group = group_in(world, g);
         let mut add = Addition { unit, member, mode: Append::Plain, join: false, after: Done };
+        // Fill assigns the active link even if Add will reject the unit.
+        // A prior release may change eligibility, so check again after it returns.
+        if matches!(self, Self::Fill(_))
+            && member.active_group != raw_of(g)
+            && (member.active_group != 0 || !admissible(&member))
+        {
+            return Err(AddedMember::FillAfterRelease { unit, old: member.active_group });
+        }
         if let Self::Restore { linked, .. } = self {
             // Saved speeds and counts are restored after all the members.
             if linked && member.active_group != raw_of(g) {
@@ -526,8 +543,16 @@ pub trait GroupHost {
     type Records: GroupRecords;
     fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
     fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
-    fn unit(&mut self, unit: u64) -> GroupUnit {
-        self.inspect(|_, records| records.snapshot(unit))
+    /// The released unit may have run callbacks. Count the remaining
+    /// members and resolve the current active link in the same edit.
+    fn finish_removal(&self, removal: RemoveMember) -> u64 {
+        self.update_world(|world| {
+            if removal.erase(world) {
+                let flags = removal.remaining_flags(world, world);
+                removal.publish_flags(world, flags);
+            }
+            removal.previous(world)
+        })
     }
     fn add_from(&mut self, g: G, source: MemberSource) -> AddedMember {
         self.update_world(|world| match source.prepare(world, world, g) {
@@ -1075,59 +1100,59 @@ pub(super) fn clear_saved_button<H: GroupHost>(h: &mut H, g: G, button: i32) {
     clear_with_notice(h, g, Some(button));
 }
 
-struct GroupFlags(G, i32);
-
-impl PlayerMutation for GroupFlags {
-    type Output = ();
-    fn apply_in(self, world: &mut World) {
-        live_group(world, self.0).kind_flags = self.1;
-    }
-}
-
-struct RemoveMember {
+pub struct RemoveMember {
     group: G,
-    index: usize,
-    unit_type: i64,
+    unit: u64,
+    slot: Option<(usize, i64)>,
+    active: bool,
 }
 
-impl PlayerMutation for RemoveMember {
-    type Output = bool;
-    fn apply_in(self, world: &mut World) -> bool {
+impl RemoveMember {
+    pub(super) fn erase(&self, world: &mut World) -> bool {
+        let Some((index, unit_type)) = self.slot else { return false };
         let gr = live_group(world, self.group);
-        gr.units.remove(self.index);
-        let Some(count) = gr.type_counts.get_mut(&self.unit_type) else { return false };
+        gr.units.remove(index);
+        let Some(count) = gr.type_counts.get_mut(&unit_type) else { return false };
         *count -= 1;
         if *count != 0 {
             return false;
         }
-        gr.type_counts.remove(&self.unit_type);
+        gr.type_counts.remove(&unit_type);
         true
     }
-}
 
-/// `UpdateKindFlags()`.
-pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
-    let flags = h.inspect(|world, records| {
-        let groups = world.groups();
-        let group = groups.get_raw(raw_of(g)).expect("live group handle");
-        group.units.iter().fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
-    });
-    apply_group_mutation(h, GroupFlags(g, flags));
-}
-
-/// Release the first matching unit. Losing the last of a type recomputes the kind flags.
-fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let Some(removal) = h.inspect(|world, records| {
-        let gr = world.groups().get_raw(raw_of(g)).expect("live group handle");
-        let index = gr.units.iter().position(|&u| u == unit)?;
-        Some(RemoveMember { group: g, index, unit_type: records.snapshot(unit).unit_type })
-    }) else {
-        return;
-    };
-    h.dereference_unit(unit);
-    if apply_group_mutation(h, removal) {
-        update_kind_flags(h, g);
+    pub(super) fn remaining_flags(&self, world: &World, records: &impl GroupRecords) -> i32 {
+        group_in(world, self.group)
+            .units
+            .iter()
+            .fold(0, |flags, &unit| flags | records.snapshot(unit).kind_flags as i32)
     }
+
+    pub(super) fn previous(&self, records: &impl GroupRecords) -> u64 {
+        if self.active {
+            records.snapshot(self.unit).active_group
+        } else {
+            0
+        }
+    }
+
+    pub(super) fn publish_flags(&self, world: &mut World, flags: i32) {
+        live_group(world, self.group).kind_flags = flags;
+    }
+}
+
+/// Saved-button callbacks can change membership. Resolve the slot after the notification.
+fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, active: bool) -> u64 {
+    let slot = h.inspect(|world, records| {
+        let index = group_in(world, g).units.iter().position(|&u| u == unit)?;
+        Some((index, records.snapshot(unit).unit_type))
+    });
+    if slot.is_some() {
+        h.dereference_unit(unit);
+    } else if !active {
+        return 0;
+    }
+    h.finish_removal(RemoveMember { group: g, unit, slot, active })
 }
 
 /// `RemoveUnit(unit)` (virtual): a hot-key group refreshes its button first when the unit was its first; a selection
@@ -1145,10 +1170,10 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
             if let Some((owner, index)) = notice {
                 h.post_saved_group(&owner, index);
             }
-            base_remove_unit(h, g, unit);
+            base_remove_unit(h, g, unit, false);
         }
         GroupKind::Selected => {
-            base_remove_unit(h, g, unit);
+            base_remove_unit(h, g, unit, false);
             refresh_selection_areas(h, g, unit);
             if let Some(owner) = h.selection_owner(player) {
                 h.post_selection(&owner);
@@ -1157,8 +1182,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
         }
         GroupKind::Active => {
             h.reference_unit(unit);
-            base_remove_unit(h, g, unit);
-            let old = h.unit(unit).active_group;
+            let old = base_remove_unit(h, g, unit, true);
             if old != 0 {
                 dereference(h, old as G);
             }
@@ -2345,18 +2369,6 @@ pub(super) fn join_split(
     group
 }
 
-/// `EEComplexUnit::SetActiveGroup(group)`: the unit's group reference moves to `group`.
-pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
-    let old = h.unit(unit).active_group;
-    if old == group as u64 {
-        return;
-    }
-    if old != 0 {
-        dereference(h, old as G);
-    }
-    h.change_membership(unit, Membership::Join(raw_of(group)));
-}
-
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.
 pub(super) fn active_group_in(world: &World, records: &impl GroupRecords, player: u64, unit: u64) -> u64 {
     SAVED_LISTS
@@ -2479,8 +2491,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         if old != 0 {
             remove_unit(h, old as G, unit);
         }
-        unit_set_active_group(h, unit, g);
-        add(h, g, unit);
+        h.add_from(g, MemberSource::Fill(unit)).finish(h, g);
     }
     h.order_members(g, MemberOrder::Active { by_speed: sort == 1 });
 }
