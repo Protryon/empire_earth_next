@@ -48,6 +48,62 @@ impl UnitMutation for ComplexEdit {
     }
 }
 
+/// The selected part supplies the player. The complex root receives the AI edit.
+pub(super) struct DetachTask;
+
+impl UnitMutation for DetachTask {
+    type Output = u64;
+    fn apply(self, world: &mut crate::World, part: u64) -> u64 {
+        let Some(unit) = world.units().get_by_handle(part) else { return 0 };
+        let owner = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
+        let complex = world.units().handle_of_opt(unit.unit.mComplexUnit);
+        crate::units::player_kind::detach_in(world, owner, complex);
+        complex
+    }
+}
+
+pub(super) struct TaskPermissions;
+
+impl UnitMutation for TaskPermissions {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, part: u64) {
+        let Some(unit) = world.units().get_by_handle(part) else { return };
+        let Some(root) = unit.unit.mComplexUnit else { return };
+        // EffectUnit reports false without a publication or a live class.
+        let deletable = crate::world::WorldView::from_world(world).is_some()
+            && crate::world::UnitView::from_world_handle(world, part)
+                .and_then(|u| u.class_in(world))
+                .is_some_and(|c| c.unit_class().fields.mIsDeletable);
+        if let Some(unit) = world.units_mut().get_mut(root) {
+            unit.complex.mIsCommandable = true;
+            unit.complex.mIsDeletable = deletable;
+        }
+    }
+}
+
+#[test]
+fn task_permissions_resolve_the_root_again_after_enabling() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let (old, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (new, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (part, source) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(old);
+    world.units_mut().get_mut(old).unwrap().complex.mIsCommandable = false;
+    assert_eq!(DetachTask.apply(&mut world, source), handle);
+    assert!(world.units().get(old).unwrap().complex.mIsDetachedFromAI);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(new);
+    world.units_mut().get_mut(new).unwrap().complex.mIsDeletable = true;
+    TaskPermissions.apply(&mut world, source);
+    assert!(!world.units().get(old).unwrap().complex.mIsCommandable);
+    let updated = &world.units().get(new).unwrap().complex;
+    assert!(updated.mIsCommandable);
+    assert!(!updated.mIsDeletable);
+    world.units_mut().remove(new);
+    assert_eq!(DetachTask.apply(&mut world, source), 0);
+    TaskPermissions.apply(&mut world, source);
+}
+
 pub enum RenameTarget {
     LivingUnit(u32),
     Class { slot: i32, class: u32 },

@@ -93,11 +93,6 @@ impl SavedUnit<'_> {
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
-    pub(super) fn detach_pair(&self) -> (u64, u64) {
-        use crate::units::rec;
-        let Some(unit) = rec::unit_in(self.world, self.handle) else { return (0, 0) };
-        (rec::player_handle_in(self.world, unit.rts.mPlayer), self.world.units().handle_of_opt(unit.unit.mComplexUnit))
-    }
     pub(super) fn attack_pair(&self, group: crate::units::group_obj::G) -> (u64, u64) {
         (crate::units::group_obj::unit_at(self.world, group, 0), self.handle)
     }

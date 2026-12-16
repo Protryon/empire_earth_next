@@ -237,12 +237,17 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let (player, complex) = self.scene.records(|records| records.saved(id).detach_pair());
-        crate::units::player_kind::detach_unit(self.scene.owner(), player, complex);
-        self.set_disabled(id, false);
-        self.set_commandable(id, true);
-        let deletable = self.scene.records(|records| records.saved(id).effect()).unwrap_or_default().deletable;
-        self.set_deletable(id, deletable);
+        use super::unit_effects::{DetachTask, TaskPermissions};
+        use super::world_views::ScenarioUnit::PlayerBucket;
+        let complex = self.scene.edit_unit(PlayerBucket(id), DetachTask);
+        crate::units::cu_misc::set_disabled(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            complex,
+            false,
+            0,
+        );
+        // Enabling the unit may replace the selected part or its complex root.
+        self.scene.edit_unit(PlayerBucket(id), TaskPermissions);
     }
 
     fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {

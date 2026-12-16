@@ -174,13 +174,8 @@ pub fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amoun
     }
 }
 
-/// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
-#[cfg(not(test))]
-pub fn detach_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    owner.update(|w| detach_in(w, player, unit));
-}
-
-pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
+/// Detach an active unit. Computer players also change its AI state.
+pub(crate) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
     let computer = world.player_by_handle(player).is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Computer);
     let Some(unit) = super::rec::unit_mut_in(world, unit) else { return };
     if computer {
