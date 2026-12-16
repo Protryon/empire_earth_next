@@ -62,12 +62,8 @@ impl EeCpPlaceCtx {
         owner: &dyn crate::world::game_hooks::GameWorld,
         read: impl FnOnce(&EeCpFields) -> R,
     ) -> R {
-        owner
-            .inspect(|world| {
-                crate::units::player::with_player_in(world, self.player, |p| {
-                    read(&p.computer().expect("computer player").fields)
-                })
-            })
+        Owner::Player(self.player)
+            .read_for(owner, |_, p| read(&p.computer().expect("computer player").fields))
             .expect("registered player")
     }
 
@@ -134,14 +130,14 @@ impl<'a> Game<'a> {
         sel: S,
         read: impl for<'w> FnOnce(&'w crate::World, S::Matched<'w>) -> R,
     ) -> Option<R> {
-        self.owner.inspect(|world| sel.read_in(world, read))
+        sel.read_for(self.owner, read)
     }
     fn read_unit<R>(
         &self,
         key: impl Into<super::UnitKey>,
         read: impl FnOnce(&crate::World, crate::world::UnitView<'_>) -> R,
     ) -> Option<R> {
-        self.owner.inspect(|world| super::read_unit_in(world, key, read))
+        self.select(super::LiveUnit(key.into()), read)
     }
     fn town_slot(&self, set: Option<Tile>) -> Tile {
         if let Some(t) = set {
