@@ -190,8 +190,8 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_PLAYER => g_player(i(0) as usize) as isize,
         EE_SCREENS_SEAX_PLAYER_HUMAN => {
-            (ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human)
-                as isize
+            (cell.inspect(std::panic::Location::caller(), |w| ee_sim::units::player_kind::kind_of(w, p as u64))
+                == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human) as isize
         }
         EE_SCREENS_SEAX_UNIT_LOAD_MEDIA => {
             let complex = rts(p).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;

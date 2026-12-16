@@ -36,13 +36,13 @@ pub struct EeUnitsPlayerKind {
 }
 
 /// Player `p`'s kind (`Plain` for none).
-pub fn kind_of(p: u64) -> EeUnitsPlayerKindTag {
-    crate::units::player::with_player(p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
+pub fn kind_of(world: &crate::World, p: u64) -> EeUnitsPlayerKindTag {
+    crate::units::player::with_player_in(world, p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
 }
 
 /// Whether player `p` is a computer player.
-pub fn is_computer(p: u64) -> bool {
-    kind_of(p) == EeUnitsPlayerKindTag::Computer
+pub fn is_computer(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> bool {
+    owner.inspect(|w| kind_of(w, p)) == EeUnitsPlayerKindTag::Computer
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -60,10 +60,12 @@ pub fn own_add_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64,
 }
 
 /// `EEPlayer::TakeResource`.
-pub fn own_take_resource(p: u64, index: i32, amount: i32) {
-    crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(p), |pl| {
-        let caps = &mut pl.saved.mResourceCaps;
-        caps[index as usize] = caps[index as usize].wrapping_sub(amount);
+pub fn own_take_resource(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, index: i32, amount: i32) {
+    owner.update(|w| {
+        crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(p), |pl| {
+            let caps = &mut pl.saved.mResourceCaps;
+            caps[index as usize] = caps[index as usize].wrapping_sub(amount);
+        })
     });
 }
 
@@ -162,11 +164,16 @@ pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64
 /// # Safety
 /// `player` is a live player.
 #[cfg(not(test))]
-pub fn ee_units_player_take_resource(player: *mut c_void, index: i32, amount: i32) {
+pub fn ee_units_player_take_resource(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: *mut c_void,
+    index: i32,
+    amount: i32,
+) {
     let p = player as u64;
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(p, index, amount),
-        _ => own_take_resource(p, index, amount),
+    match owner.inspect(|w| kind_of(w, p)) {
+        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_take_resource(owner, p, index, amount),
+        _ => own_take_resource(owner, p, index, amount),
     }
 }
 

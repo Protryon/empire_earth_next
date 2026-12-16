@@ -206,7 +206,7 @@ fn load_player(owner: &crate::sim_world::WorldCell, helper: P, file: Pf, major: 
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
     r = if pl == 0 {
         PF_FAILED
-    } else if ee_sim::units::player_kind::is_computer(pl as u64) {
+    } else if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
         ee_sim::cp::player_game::ee_cp_pl_load(
             owner,
             pl as u64,
@@ -326,7 +326,7 @@ pub(super) fn ee_gamecpp_pph_save(helper: *mut c_void, major: u32, minor: u32, f
         let kind = player_type(pl);
         r = file.write_long(kind);
         if r == PF_OK {
-            r = if ee_sim::units::player_kind::is_computer(pl as u64) {
+            r = if ee_sim::units::player_kind::is_computer(owner, pl as u64) {
                 ee_sim::cp::player_game::ee_cp_pl_save(owner, pl as u64, major, minor, file.0 as u64) as i64
             } else {
                 ee_sim::units::player_save::player_save(

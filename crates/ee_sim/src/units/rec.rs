@@ -326,7 +326,7 @@ impl MapSource {
         Some(WorldView::from_world(world)?.rts().get().mMap.addr() as u64)
     }
 
-    pub(super) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
+    pub(crate) fn select(self, world: &crate::World) -> Option<&crate::world::Map> {
         match self {
             Self::Published => world.map_by_handle(Self::published_handle(world)?),
             Self::Installed(handle) => world.map_by_handle(handle),

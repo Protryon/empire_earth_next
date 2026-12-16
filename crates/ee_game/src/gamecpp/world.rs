@@ -462,8 +462,8 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(owner, player);
-    let computer =
-        ee_sim::units::player_kind::is_computer(player).then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
+    let computer = ee_sim::units::player_kind::is_computer(owner, player)
+        .then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
     let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
     #[cfg(not(test))]

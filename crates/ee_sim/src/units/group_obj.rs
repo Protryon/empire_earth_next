@@ -2765,11 +2765,6 @@ pub enum GroupList {
 
 const SAVED_LISTS: [GroupList; 2] = [GroupList::Running, GroupList::Pending];
 
-/// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
-pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::units::player::with_player_mut(p, |player| player.group_lists.as_mut().map(f)).flatten()
-}
-
 /// Lists keep the command order. The group bodies own the references.
 #[derive(Debug, Default)]
 pub struct EeUnitsPlayerGroups {

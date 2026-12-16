@@ -777,15 +777,18 @@ pub(crate) mod game {
         }
         fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
             let tag = *self.tags.first()?;
-            let (scale, frame, assets) = crate::units::player_units::UnitQuery::Unit(cargo).read(|world, handle| {
-                let scale = world
-                    .units()
-                    .get_by_handle(unit)
-                    .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                    .map(|upgrade| upgrade.fields.mScale);
-                let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
-                (scale, frame, world.shared.clone())
-            })?;
+            let (scale, frame, assets) = crate::units::player_units::UnitQuery::Unit(cargo).read_for(
+                self.records.session_owner().expect("cargo release session"),
+                |world, handle| {
+                    let scale = world
+                        .units()
+                        .get_by_handle(unit)
+                        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                        .map(|upgrade| upgrade.fields.mScale);
+                    let frame = world.units().get_by_handle(handle).map_or(0, |u| u.physical_model.frame);
+                    (scale, frame, world.shared.clone())
+                },
+            )?;
             if let Some(scale) = scale {
                 crate::geom::graphic::scale(matrix, scale);
             }

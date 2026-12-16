@@ -1106,7 +1106,12 @@ pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how
         }
         ResourceChange::Take => {
             // SAFETY: a live player
-            ee_sim::units::player_kind::ee_units_player_take_resource(pl as *mut c_void, r as i32, amount as i32);
+            ee_sim::units::player_kind::ee_units_player_take_resource(
+                owner,
+                pl as *mut c_void,
+                r as i32,
+                amount as i32,
+            );
         }
         ResourceChange::Trade => {
             let trade = &mut psaved(pl).mResourceTrade[(r - 2) as usize];

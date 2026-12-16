@@ -271,7 +271,8 @@ impl<T: PlacementSource> UuHost for T {
         player_read(player, |p| p.enemy(other_id as usize) != 0)
     }
     fn is_human(&mut self, player: u64) -> bool {
-        crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human
+        self.manager(|w, _| crate::units::player_kind::kind_of(w, player))
+            == crate::units::player_kind::EeUnitsPlayerKindTag::Human
     }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))

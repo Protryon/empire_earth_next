@@ -1252,25 +1252,16 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
     // Satisfy scenario prerequisite 9999 for 2080 in `first` only; `second` keeps 2080 unavailable.
     bound_first.walk_in(first_owner).require(2080, 9999);
-    assert_eq!(
-        goal_in(Some(first_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p1, b: 0, arg: 2080 }),
-        Some(1)
-    );
-    assert_eq!(
-        goal_in(Some(second_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 2080 }),
-        Some(0)
-    );
-    assert_eq!(
-        goal_in(Some(second_owner), GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 1074 }),
-        Some(1)
-    );
+    assert_eq!(goal_in(first_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p1, b: 0, arg: 2080 }), Some(1));
+    assert_eq!(goal_in(second_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 2080 }), Some(0));
+    assert_eq!(goal_in(second_owner, GoalCall { op: GoalOp::PlayerTechAvailable, a: p2, b: 0, arg: 1074 }), Some(1));
 
     // Obsoleting 1074 and 2080 in `second` refuses research there while `first` researches 2080.
     bound_second.walk_in(second_owner).make_obsolete(1074);
     bound_second.walk_in(second_owner).make_obsolete(2080);
     research_unit_in(second_owner, u2, 2080);
     assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
-    assert_eq!(goal_in(Some(first_owner), GoalCall { op: GoalOp::ResearchClass, a: p1, b: u1, arg: 0 }), Some(0));
+    assert_eq!(goal_in(first_owner, GoalCall { op: GoalOp::ResearchClass, a: p1, b: u1, arg: 0 }), Some(0));
 
     first_owner.inspect(|w| {
         assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);

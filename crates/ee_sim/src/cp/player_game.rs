@@ -425,9 +425,9 @@ pub fn add_resource_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
 ///
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_take_resource(player: u64, index: i32, amount: i32) {
+pub fn ee_cp_pl_take_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
     if amount > 0 {
-        pk::own_take_resource(player, index, amount);
+        pk::own_take_resource(owner, player, index, amount);
     }
 }
 

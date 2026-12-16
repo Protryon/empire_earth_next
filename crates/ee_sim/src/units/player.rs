@@ -159,7 +159,7 @@ pub trait PlayerHost {
         }) == Some(true)
         {
             #[cfg(not(test))]
-            crate::cp::player_game::ee_cp_pl_take_resource(p, resource, amount);
+            crate::cp::player_game::ee_cp_pl_take_resource(self.live().owner, p, resource, amount);
             #[cfg(test)]
             panic!("test requested the computer player's resource accounting");
         }

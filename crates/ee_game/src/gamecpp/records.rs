@@ -650,7 +650,9 @@ pub fn unit_tile_next(u: P) -> P {
 
 /// `player->IsHuman()` (its kind tag)
 pub fn player_is_human(p: P) -> bool {
-    ee_sim::units::player_kind::kind_of(p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+    crate::sim_world::cell()
+        .inspect(std::panic::Location::caller(), |w| ee_sim::units::player_kind::kind_of(w, p as u64))
+        == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 
 /// An `EEUnit`'s record ([`un_fields`]).

@@ -38,7 +38,7 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::Random(a, b) => scene.draw(a, b) as i64,
         ScenarioRead::Population(a) | ScenarioRead::PopulationLimit(a) => {
             use crate::units::player;
-            let Some(refs) = scene.player(a as usize).and_then(player::refs_of) else {
+            let Some(refs) = scene.player(a as usize).and_then(|p| player::refs_of(scene.owner(), p)) else {
                 return 0;
             };
             let value = if matches!(op, ScenarioRead::Population(_)) {
