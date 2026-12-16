@@ -267,6 +267,13 @@ pub fn with_in<R>(
 pub(super) struct TechEdit<'a>(&'a mut crate::World);
 
 impl<'a> TechEdit<'a> {
+    pub(super) fn civilization(
+        self,
+        source: crate::units::player_units::Roster,
+    ) -> super::civ_session::CivilizationEdit<'a> {
+        super::civ_session::CivilizationEdit::new(self.0, source)
+    }
+
     pub(super) fn tree(self, id: TechTreeId) -> super::nodes::TreeMutation<'a> {
         super::nodes::TreeMutation::new(self.0, id)
     }
