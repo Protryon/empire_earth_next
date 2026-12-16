@@ -1205,14 +1205,14 @@ fn the_selection_members_select_view_toggle_and_acknowledge() {
 impl crate::units::selection::UpgradesHost for World {
     fn refresh_next(
         &mut self,
-        _player: u64,
+        player: u64,
         cursor: &mut crate::units::selection::UpgradeCursor,
-    ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
+    ) -> Option<crate::units::selection::UpgradeBatch> {
         cursor.advance(2, &[0, 0x900])?;
         let old = self.upgrade_values;
         self.upgrade_values =
             crate::units::selection::UpgradeValues { flight: 20, hit_points: 30, kind: 0, unit_type: 7 };
-        Some((old, self.upgrade_values))
+        crate::units::selection::UpgradeBatch::prepare(self, player, old, self.upgrade_values)
     }
     fn upgrade_member(
         &mut self,
@@ -1238,6 +1238,16 @@ impl crate::units::selection::UpgradesHost for World {
     fn make_area_effects(&mut self, complex: u64) {
         self.log.push(format!("effects {complex:#x}"));
     }
+}
+
+#[test]
+fn a_unit_type_only_change_does_not_refresh_members() {
+    use crate::units::selection::{UpgradeBatch, UpgradeValues};
+    let w = World::default();
+    let before = UpgradeValues { unit_type: 4, ..Default::default() };
+    let after = UpgradeValues { unit_type: 7, ..before };
+    assert!(UpgradeBatch::prepare(&w, PLAYER, before, after).is_none());
+    assert!(UpgradeBatch::prepare(&w, PLAYER, before, UpgradeValues { kind: 1, ..after }).is_some());
 }
 
 #[test]

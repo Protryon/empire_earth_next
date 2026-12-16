@@ -391,10 +391,31 @@ pub struct UpgradeValues {
     pub unit_type: i64,
 }
 
-/// The player calls of `RefreshUpgrades` beyond the selection's.
-pub trait UpgradesHost: SelectionHost {
+/// Read the roster in the edit that finishes the upgrade. Each member is
+/// checked again after previous members' hit-point and area-effect callbacks.
+pub struct UpgradeBatch {
+    before: UpgradeValues,
+    after: UpgradeValues,
+    units: Vec<u64>,
+}
+
+impl UpgradeBatch {
+    pub(super) fn prepare(
+        records: &impl GroupRecords,
+        player: u64,
+        before: UpgradeValues,
+        after: UpgradeValues,
+    ) -> Option<Self> {
+        if before.hit_points == after.hit_points && before.flight == after.flight && before.kind == after.kind {
+            return None;
+        }
+        Some(Self { before, after, units: records.player_units(player) })
+    }
+}
+
+pub trait UpgradesHost {
     /// the upgrade's `Init()`
-    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<(UpgradeValues, UpgradeValues)>;
+    fn refresh_next(&mut self, player: u64, cursor: &mut UpgradeCursor) -> Option<UpgradeBatch>;
     /// Return the complex unit after any hit point callback and flight adjustment.
     fn upgrade_member(&mut self, unit: u64, before: UpgradeValues, after: UpgradeValues) -> Option<u64>;
     fn make_area_effects(&mut self, complex: u64);
@@ -451,15 +472,10 @@ impl MemberUpgrade {
 /// one), before the game reapplies civilization upgrades.
 pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
     let mut cursor = UpgradeCursor::default();
-    while let Some((before, after)) = h.refresh_next(player, &mut cursor) {
-        let UpgradeValues { flight: old_flight, hit_points: old_hit_points, kind: old_kind, .. } = before;
-        let UpgradeValues { flight, hit_points, kind, .. } = after;
-        if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
-            continue;
-        }
-        for unit in h.inspect(|_, records| records.player_units(player)) {
+    while let Some(UpgradeBatch { before, after, units }) = h.refresh_next(player, &mut cursor) {
+        for unit in units {
             if let Some(complex) = h.upgrade_member(unit, before, after) {
-                if old_kind != kind {
+                if before.kind != after.kind {
                     h.make_area_effects(complex);
                 }
             }
