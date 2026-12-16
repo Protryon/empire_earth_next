@@ -235,7 +235,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::cp::herd_game::{delete_herd_in, new_herd_in};
     use ee_sim::cp::town_game::{delete_town_in, new_town_in};
     use ee_sim::ids::{ClassId, PlayerId};
-    use ee_sim::units::dm_body::{self, DmHost};
+    use ee_sim::units::dm_body;
     use ee_sim::units::group_host::GameGroups;
     use ee_sim::units::group_obj::{self, GroupHost, GroupRecords};
     use ee_sim::units::rec::ClassRef;
@@ -382,10 +382,15 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     assert_eq!(ee_sim::tech::store::with_in(&first, |s, _| s.tree_fields(tree_a).mCurrentEpoch), 7);
     assert_eq!(ee_sim::tech::store::with_in(&second, |s, _| s.tree_fields(tree_b).mCurrentEpoch), 11);
 
-    let dm_a = dm_body::game::Game::for_owner(&first);
-    let dm_b = dm_body::game::Game::for_owner(&second);
-    assert_eq!(dm_a.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
-    assert_eq!(dm_b.read(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
+    // Equal image handles in different worlds must retire independently.
+    let dm_a = first.update(|w| w.register_doppelganger(Default::default()));
+    let dm_b = second.update(|w| w.register_doppelganger(Default::default()));
+    assert_eq!(dm_a, dm_b);
+    dm_body::free(&mut dm_body::game::Game::for_owner(&first), dm_a.to_raw());
+    assert!(first.inspect(|w| w.doppelganger(dm_a).is_none()));
+    assert!(second.inspect(|w| w.doppelganger(dm_b).is_some()));
+    dm_body::free(&mut dm_body::game::Game::for_owner(&second), dm_b.to_raw());
+    assert!(second.inspect(|w| w.doppelganger(dm_b).is_none()));
 }
 
 mod goals {
