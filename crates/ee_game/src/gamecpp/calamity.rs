@@ -36,10 +36,10 @@ use super::{cptr, pa, position, ptr, set_position, P};
 use ee_sim::tech::area_records::AreaRecords;
 
 /// `EEContagionHelperAddUnit(helper, unit, true)`: the unit joins the helper's list, the functors told.
-fn helper_add_unit(helper: P, unit: P) {
+fn helper_add_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, unit: P) {
     // SAFETY: the calamity's live helper (the world's manager's, by address)
     let helper = super::records::at_head_mut::<ee_sim::tech::contagion_store::EeContagionHelper>(helper, 0);
-    helper.add_unit(&mut crate::gamecpp::calamity_io::GameContagion, unit as u64, true);
+    helper.add_unit(&mut crate::gamecpp::calamity_io::GameContagion(owner), unit as u64, true);
 }
 
 /// The calamity classes (`EECalamityEnum`, ee/EECalamityManager.h).
@@ -484,7 +484,7 @@ fn apply_effect(run: &Run<'_>) {
                     eff_unit(u, effect_out, None);
                 }
             } else {
-                helper_add_unit(helper, u);
+                helper_add_unit(run.owner, helper, u);
             }
         } else if caster(c) != 0 {
             let caster_player = unit_player(caster(c));
@@ -492,13 +492,13 @@ fn apply_effect(run: &Run<'_>) {
             if (player != caster_player && enemy(caster_player, player_id(player)) != 0)
                 || klass(kl).mClassEnum as i32 == kind::CAL_K_AE_MIND_CONTROL
             {
-                helper_add_unit(helper, u);
+                helper_add_unit(run.owner, helper, u);
             }
         } else {
             let gaia = crate::gamecpp::records::g_player(0);
             let player = unit_player(u);
             if player != gaia && enemy(gaia, player_id(player)) != 0 {
-                helper_add_unit(helper, u);
+                helper_add_unit(run.owner, helper, u);
             }
         }
     }
@@ -1340,12 +1340,12 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::DestroyHelper => {
             let done = super::calamity_objects::contagion_rust()
-                .destroy(&mut crate::gamecpp::calamity_io::GameContagion, call.index as i32);
+                .destroy(&mut crate::gamecpp::calamity_io::GameContagion(r.owner), call.index as i32);
             crate::gamecpp::gameops_direct::verify(0, &[done as i64, call.value as i64], &[]);
         }
         C::StartHelper => {
             let functor = klass(kl).mFunctor as P;
-            let id = super::calamity_objects::contagion_create(functor, c, 0);
+            let id = super::calamity_objects::contagion_create(r.owner, functor, c, 0);
             out.ok = super::calamity_objects::contagion_helper(id) != 0;
             out.value = id as i32;
         }
@@ -1517,7 +1517,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             bomb_disable(r.owner, kl, c);
         }
         C::CreateHelper => {
-            let id = super::calamity_objects::contagion_create(klass(kl).mFunctor as P, c, 0);
+            let id = super::calamity_objects::contagion_create(r.owner, klass(kl).mFunctor as P, c, 0);
             capture(cap::CAL_W_CREATE_HELPER, id as i64, 0, 0.0, 0.0);
             out.value = id as i32;
         }

@@ -378,8 +378,13 @@ pub fn contagion_helper(id: i32) -> P {
 }
 
 /// `CreateContagionHelper(functor, calamity, target)`: the new id.
-pub fn contagion_create(functor: P, c: P, target: P) -> i32 {
-    contagion_rust().create(&mut crate::gamecpp::calamity_io::GameContagion, functor as u64, c as u64, target as u64)
+pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, c: P, target: P) -> i32 {
+    contagion_rust().create(
+        &mut crate::gamecpp::calamity_io::GameContagion(owner),
+        functor as u64,
+        c as u64,
+        target as u64,
+    )
 }
 
 // ---- EECalamityManager
@@ -451,7 +456,7 @@ fn new_calamity(
     } else if let Some(at) = at {
         super::records::cal_links(c).mTargetLocation = at;
     }
-    calamity_class_reset(kl, c);
+    calamity_class_reset(owner, kl, c);
     c
 }
 
@@ -634,7 +639,7 @@ pub fn calamity_update_all(
             r.i32(update as i32);
             r.commit_to(&index.recording, u32::from_le_bytes(*b"CALU"));
         }
-        cap::ee_gamecpp_capture_calamity_aged(index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
+        cap::ee_gamecpp_capture_calamity_aged(owner, index, c as *mut c_void, i as u32, before); // CALK (TEST ONLY)
         if update == 7 {
             let c = index.active_handle(i).expect("active calamity");
             cap::ee_gamecpp_capture_calamity_start(owner, env, class_of(c) as *mut c_void, c as *mut c_void, true); // CALT (TEST ONLY): Stop
@@ -860,7 +865,7 @@ fn options_variant() -> i64 {
 
 /// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the
 /// fire's and the plague's contagion helper on the target.
-fn calamity_class_reset(kl: P, c: P) {
+fn calamity_class_reset(owner: &dyn ee_sim::world::game_hooks::GameWorld, kl: P, c: P) {
     let mut r = EeCalamityReset::default();
     let t = target(c);
     r.has_target = t != 0;
@@ -889,7 +894,7 @@ fn calamity_class_reset(kl: P, c: P) {
     super::records::cal_tail(c).mTilePlaceHolder1 =
         ee_sim::tech::calamity_record::EeCalamityTile { mX: r.tile_x as u32, mY: r.tile_y as u32 };
     if r.create_helper {
-        let id = contagion_create(klass(kl).mFunctor as P, c, t);
+        let id = contagion_create(owner, klass(kl).mFunctor as P, c, t);
         cal(c).mIntPlaceHolder1 = id as i32;
     }
 }

@@ -303,7 +303,7 @@ pub fn ee_gamecpp_state_repair_restorables(
                 super::weather::ee_gamecpp_env_repair(m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
-                super::persist_parts::pch_repair(helper);
+                super::persist_parts::pch_repair(owner, helper);
             }
             Restorable::Doppelganger(r) => {
                 ee_sim::units::dop_calls::repair_pointers_in(owner, r.to_raw(), shared);
