@@ -98,7 +98,6 @@ impl SaveRecords<'_> {
     }
 }
 
-
 pub(super) enum SavePause {
     Goals(usize),
     Path,
@@ -129,8 +128,8 @@ pub(super) fn write_section(
         file: SaveCtx(archive.file),
     };
     match phase.advance(&mut writer, &input(archive)) {
-        SaveAction::Goals(_, count) => Ok(Some(SavePause::Goals(count))),
-        SaveAction::Path(_) => Ok(Some(SavePause::Path)),
+        SaveAction::Goals(count) => Ok(Some(SavePause::Goals(count))),
+        SaveAction::Path => Ok(Some(SavePause::Path)),
         SaveAction::Done(0) => Ok(None),
         SaveAction::Done(status) => Err(status),
     }

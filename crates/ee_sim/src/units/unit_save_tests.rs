@@ -276,12 +276,13 @@ fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_error
     rts.mObjectKind.mValue = 2;
     let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
     let mut first = Mock::default();
-    let SaveAction::Goals(cx, 3) = SavePhase::Begin(&snapshot).advance(&mut first, &NOW) else {
+    let cx = snapshot.complex.as_ref().unwrap();
+    let SaveAction::Goals(3) = SavePhase::Begin(&snapshot).advance(&mut first, &NOW) else {
         panic!("expected goal queues")
     };
     assert!(!first.ids.contains(&SavedId::Herd));
     let mut after_goals = Mock::default();
-    let SaveAction::Path(cx) = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, &NOW) else {
+    let SaveAction::Path = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, &NOW) else {
         panic!("expected path")
     };
     assert_eq!(after_goals.ids, [SavedId::Herd, SavedId::Holder]);

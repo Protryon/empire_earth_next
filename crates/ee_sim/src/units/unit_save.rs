@@ -213,14 +213,14 @@ pub(super) enum SavePhase<'a> {
     AfterPath(&'a EeUnitsComplexUnitFields, i32),
 }
 
-pub(super) enum SaveAction<'a> {
-    Goals(&'a EeUnitsComplexUnitFields, usize),
-    Path(&'a EeUnitsComplexUnitFields),
+pub(super) enum SaveAction {
+    Goals(usize),
+    Path,
     Done(i32),
 }
 
 impl<'a> SavePhase<'a> {
-    pub(super) fn advance(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> SaveAction<'a> {
+    pub(super) fn advance(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> SaveAction {
         let mut w = W { host };
         let cx = match self {
             Self::Begin(snapshot) => {
@@ -232,11 +232,11 @@ impl<'a> SavePhase<'a> {
                 let Some(cx) = &snapshot.complex else { return SaveAction::Done(r) };
                 // An earlier error is overwritten by the goal queue count.
                 save_to_goals(&mut w, cx);
-                return SaveAction::Goals(cx, w.host.queue_count());
+                return SaveAction::Goals(w.host.queue_count());
             }
             Self::AfterGoals(cx, status) => {
                 if save_to_path(&mut w, cx, status) == 0 {
-                    return SaveAction::Path(cx);
+                    return SaveAction::Path;
                 }
                 cx
             }
@@ -252,11 +252,15 @@ impl<'a> SavePhase<'a> {
 
     #[cfg(test)]
     fn run(self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
+        let cx = match self {
+            Self::Begin(snapshot) => snapshot.complex.as_ref(),
+            Self::AfterGoals(cx, _) | Self::AfterPath(cx, _) => Some(cx),
+        };
         let mut phase = self;
         loop {
             phase = match phase.advance(host, inp) {
-                SaveAction::Goals(cx, count) => Self::AfterGoals(cx, host.save_goal_queues(count)),
-                SaveAction::Path(cx) => Self::AfterPath(cx, host.save_path()),
+                SaveAction::Goals(count) => Self::AfterGoals(cx.unwrap(), host.save_goal_queues(count)),
+                SaveAction::Path => Self::AfterPath(cx.unwrap(), host.save_path()),
                 SaveAction::Done(status) => return status,
             };
         }
