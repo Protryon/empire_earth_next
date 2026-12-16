@@ -1043,17 +1043,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body class_count 0x0 0 0".to_owned());
         self.answer("class_count") as usize
     }
-    fn create_upgrade(&mut self, _player: u64, index: usize) {
-        self.log.push(format!("body upgrade_new 0x0 {} 0", index));
-    }
     fn destroy_upgrade(&mut self, _player: u64, index: usize) {
         self.log.push(format!("body upgrade_delete 0x0 {} 0", index));
     }
     fn upgrades_clear(&mut self, _player: u64) {
         self.log.push("body upgrades_clear 0x0 0 0".to_owned());
-    }
-    fn create_tech_tree(&mut self, _player: u64) {
-        self.log.push("body tech_new 0x0 0 0".to_owned());
     }
     fn tech_copy(&mut self, _player: u64) {
         self.log.push("body tech_copy 0x0 0 0".to_owned());
@@ -1137,16 +1131,8 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn requeue(&mut self, _player: u64) {
         self.log.push("body requeue 0x0 0 0".to_owned());
     }
-    fn capitols(&mut self, _player: u64) -> i32 {
-        self.log.push("body capitols 0x0 0 0".to_owned());
-        self.answer("capitols") as i32
-    }
-    fn tech_obsolete(&mut self, _player: u64, tech: i64) -> bool {
-        self.log.push(format!("body tech_obsolete 0x0 {} 0", tech));
-        self.answer("tech_obsolete") != 0
-    }
-    fn allow_tech(&mut self, _player: u64, tech: i64, allowed: bool) {
-        self.log.push(format!("body tech_allow 0x0 {} {}", tech, i64::from(allowed)));
+    fn restore_town_techs(&mut self, _player: u64) {
+        self.log.push("body restore_town_techs".to_owned());
     }
     fn town_refresh(&mut self, town: u64) {
         self.log.push(format!("body town_refresh {:#x} 0 0", town));
@@ -1203,12 +1189,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body town_patrol {:#x} 0 0", town));
         (self.answer("town_patrol") == 0).then_some(town)
     }
-    fn restore_off_map(&mut self, _player: u64, unit: u64) {
-        if self.unit_tile(unit).0 != -10000 {
-            return;
-        }
-        self.log.push(format!("body add_off_map {:#x} 0 0", unit));
-    }
     fn line_of_sight(&mut self, unit: u64) -> f32 {
         self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
         f32::from_bits(self.answer("line_of_sight") as u32)
@@ -1216,11 +1196,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn complex_sight_off(&mut self, unit: u64) {
         self.log.push(format!("body complex_sight_off {:#x} 0 0", unit));
     }
-    fn set_sight(&mut self, unit: u64, value: f32) {
-        self.log.push(format!("body set_sight {:#x} {} 0", unit, value.to_bits()));
-    }
-    fn sight_zero(&mut self, unit: u64) {
-        self.log.push(format!("body sight_zero {:#x} 0 0", unit));
+    fn set_sight(&mut self, unit: u64, value: Option<f32>) {
+        if let Some(value) = value {
+            self.log.push(format!("body set_sight {:#x} {} 0", unit, value.to_bits()));
+        } else {
+            self.log.push(format!("body sight_zero {:#x} 0 0", unit));
+        }
     }
     fn sight_on(&mut self, unit: u64) {
         self.log.push(format!("body sight_on {:#x} 0 0", unit));
@@ -1229,13 +1210,20 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push("body is_local 0x0 0 0".to_owned());
         self.answer("is_local") != 0
     }
-    fn waterless(&mut self, _player: u64) -> bool {
-        self.log.push("body waterless 0x0 0 0".to_owned());
-        self.answer("waterless") != 0
-    }
-    fn excludes_space_docks(&mut self, _player: u64) -> bool {
-        self.log.push("body not_space 0x0 0 0".to_owned());
-        self.answer("not_space") != 0
+    fn restrict_docks(&mut self, _player: u64, dock: crate::units::player_body::Dock) -> bool {
+        use crate::units::player_body::Dock;
+        let name = match dock {
+            Dock::Water => "waterless",
+            Dock::Space => "not_space",
+        };
+        self.log.push(format!("body {name} 0x0 0 0"));
+        if self.answer(name) == 0 {
+            return false;
+        }
+        for tech in dock.technologies() {
+            self.log.push(format!("body tech_allow 0x0 {tech} 0"));
+        }
+        true
     }
     fn has_camouflage(&mut self, _player: u64) -> bool {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
@@ -1273,11 +1261,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
         self.log.push(format!("body tile_x {:#x} 0 0", unit));
         (self.answer("tile_x") as i32, self.answer("tile_y") as i32)
     }
-    fn class_stats(&mut self, _player: u64, class: i64) -> u64 {
-        self.log.push(format!("body class_stats 0x0 {} 0", class));
-        self.answer("class_stats") as u64
-    }
-    fn terrain_mask(&mut self, stats: u64) -> u32 {
+    fn citizen_terrain_mask(&mut self, _player: u64) -> u32 {
+        self.log.push(format!("body class_stats 0x0 {} 0", crate::units::player_body::TYPE_CITIZEN));
+        let stats = self.answer("class_stats") as u64;
+        if stats == 0 {
+            return 0;
+        }
         self.log.push(format!("body terrain_mask {:#x} 0 0", stats));
         self.answer("terrain_mask") as u32
     }
@@ -1290,11 +1279,16 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         0
     }
-    fn button_loads(&mut self, stats: u64) -> i32 {
+    fn loaded_button_media(&mut self, _player: u64, class: i64) -> Option<Self::MediaOwner> {
+        self.log.push(format!("body class_stats 0x0 {} 0", class));
+        let stats = self.answer("class_stats") as u64;
+        if stats == 0 {
+            return None;
+        }
         self.log.push(format!("body button_loads {:#x} 0 0", stats));
-        self.answer("button_loads") as i32
-    }
-    fn human_media(&mut self, _player: u64) -> Option<Self::MediaOwner> {
+        if self.answer("button_loads") <= 0 {
+            return None;
+        }
         self.log.push("body is_human 0x0 0 0".to_owned());
         (self.answer("is_human") != 0).then_some(())
     }
@@ -1307,13 +1301,12 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn record_damage(&mut self, _player: u64, (attacker, amount): (usize, i32)) {
         self.log.push(format!("body damage_add 0x0 {} {}", attacker, amount));
-    }
-    fn is_enemy_attacker(&mut self, _player: u64, from: usize) -> bool {
-        self.log.push(format!("body is_self 0x0 {} 0", from));
-        self.answer("is_self") == 0 && self.answer("enemy_of") != 0
-    }
-    fn set_combat(&mut self, _player: u64, state: i64) {
-        self.log.push(format!("body set_combat 0x0 {} 0", state));
+        if attacker != 0 {
+            self.log.push(format!("body is_self 0x0 {} 0", attacker));
+            if self.answer("is_self") == 0 && self.answer("enemy_of") != 0 {
+                self.log.push("body set_combat 0x0 2 0".to_owned());
+            }
+        }
     }
     fn bind_tree_and_reset_economy(&mut self, _player: u64) {
         self.log.push("body tech_set_player 0x0 0 0".to_owned());
@@ -1333,13 +1326,18 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
     }
-    fn reset_record(&mut self, _: u64) {
+    fn reset_record_and_tree(&mut self, player: u64) {
         self.log.push("record".to_string());
         self.log.push("body stats_clear 0x0 0 0".to_owned());
         self.log.push("body stats_name 0x0 0 0".to_owned());
         self.log.push("body store_table 0x0 0 0".to_owned());
         let size = self.unit_class_count();
         self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
+        for index in 0..self.unit_class_count() {
+            self.log.push(format!("body upgrade_new 0x0 {} 0", index));
+        }
+        self.log.push("body tech_new 0x0 0 0".to_owned());
+        self.tech_copy(player);
     }
     fn reset_trade_and_buildings(&mut self, _: u64) {
         self.log.push("record trade and buildings".to_string());
@@ -1356,8 +1354,18 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_off_map(&mut self, _: u64) {
         self.log.push("clear off map".to_string());
     }
-    fn repair_off_map(&mut self, _: u64) {
-        self.log.push("repair off map".to_string());
+    fn repair_off_map(&mut self, player: u64, legacy: bool) {
+        if legacy {
+            let mut unit = self.next_player_unit(player, 0);
+            while unit != 0 {
+                if self.unit_tile(unit).0 == -10000 {
+                    self.log.push(format!("body add_off_map {:#x} 0 0", unit));
+                }
+                unit = self.next_player_unit(player, unit);
+            }
+        } else {
+            self.log.push("repair off map".to_string());
+        }
     }
     fn patrol_repair(&mut self, group: u64) {
         self.log.push(format!("patrol repair {group:#x}"));
@@ -1587,10 +1595,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     assert!(!b.contains(&"body town_refresh 0x50 0 0".to_owned()));
     // a newer save repairs the off-map records instead of rescanning the units
     assert!(w.log.contains(&"repair off map".to_string()));
-    // no capitol: the capitol allowed; the settlement not obsolete: settlement and town center off
-    assert!(b.contains(&"body tech_allow 0x0 1053 1".to_owned()));
-    assert!(b.contains(&"body tech_allow 0x0 1028 0".to_owned()));
-    assert!(b.contains(&"body tech_allow 0x0 1025 0".to_owned()));
+    assert!(b.contains(&"body restore_town_techs".to_owned()));
     assert_eq!(b.last().unwrap(), &"body recount_heroes 0x0 0 0".to_owned());
 }
 
