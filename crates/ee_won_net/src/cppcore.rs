@@ -27,7 +27,6 @@ use crate::ipobj::{ee_won_ipaddr_free, EeWonIpAddr};
 use crate::opobj::{EeWonAsyncOp, EeWonCompletion};
 use crate::qsock::{EeWonQueueSocket, QueueSocketHost};
 use crate::rc::WonObj;
-use crate::servconn::{EeWonServerConn, ServerConnHost};
 use crate::sockobj::{EeWonAsyncSocket, EeWonAsyncSocketHooks};
 use crate::sockop::{EeWonSocketOp, EeWonSocketOpBaseHooks};
 use crate::sockops::{ee_won_socketop_address, ee_won_socketop_received};
@@ -165,14 +164,6 @@ pub struct EeWonCoreHooks {
     pub socket_duplicate: Option<unsafe extern "C" fn(socket: *mut c_void) -> *mut c_void>,
     /// the socket's virtual `OpenHook` (0), `CloseHook` (1) or `KillHook` (2)
     pub socket_hook: Option<unsafe extern "C" fn(socket: *mut c_void, which: i32)>,
-    /// `new RoutingOp(conn, type)` (a `RoutingDetectFirewallOp` for `RoutingOp_DetectFirewall`)
-    pub new_route_op: Option<unsafe extern "C" fn(conn: *mut c_void, ty: i32) -> *mut c_void>,
-    /// a routing connection's virtual `RoutingOpCompleteHook(op)` (`which` 0: null returned) or
-    /// `GetUnsolicitedDerivedOp(type)` (1: the new op with one reference for the caller, or null)
-    pub route_virtual:
-        Option<unsafe extern "C" fn(conn: *mut c_void, which: i32, op: *mut c_void, message_type: u8) -> *mut c_void>,
-    /// `new HTTPConnection(NULL)`
-    pub new_http_conn: Option<unsafe extern "C" fn() -> *mut c_void>,
 }
 
 /// `new RustServerOp(op)`: the C++ op of a Rust op on the op base (it takes `op`; no reference yet). ServerOp.cpp
@@ -241,13 +232,6 @@ pub fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_void {
         None if crate::rc::bound() => crate::objreg::object_of(object, kind),
         None => null_mut(),
     }
-}
-
-/// The Rust op of a C++ `RoutingOp` (its `RefCount*`; none for NULL or another class), for the lobby's readers
-/// (ee_won_lobby modelobj.rs): borrowed while the caller holds the C++ op.
-pub fn route_op_of<'a>(o: *mut c_void) -> Option<&'a crate::routeop::RouteOp> {
-    // SAFETY: a Rust op lives as long as its C++ op, which the caller holds
-    unsafe { (object_of(o, EeWonCoreObject::RouteOp) as *const crate::routeop::EeWonRouteOp).as_ref() }.map(|r| &r.0)
 }
 
 /// The Rust op of a C++ `RustServerOp` (its `RefCount*`; none for NULL or another class), as above.
@@ -409,9 +393,6 @@ pub(crate) fn n_op_killed(o: *mut c_void) -> bool {
 }
 pub(crate) fn n_op_mode(o: *mut c_void) -> i32 {
     op(o).map_or(0, EeWonAsyncOp::run_mode)
-}
-pub(crate) fn n_op_completion(o: *mut c_void) -> *mut c_void {
-    op(o).map_or(null_mut(), EeWonAsyncOp::completion)
 }
 pub(crate) unsafe fn n_op_set_completion(o: *mut c_void, c: *mut c_void) {
     if let Some(x) = op(o) {
@@ -1252,283 +1233,6 @@ pub static NATIVE_SOCKET: EeWonAsyncSocketHooks = EeWonAsyncSocketHooks {
 };
 
 // ---- the server connection
-
-/// What only the C++ `ServerConnection` answers: the peer authentication op's maker and its virtual `MsgCallback`.
-#[derive(Clone, Copy)]
-pub struct EeWonServerConnCpp {
-    /// `new PeerAuthOp(*address, context, type, conn, true)` (the op's reference not yet taken)
-    pub new_peer_auth: Option<
-        unsafe extern "C" fn(conn: *mut c_void, address: *const c_void, context: *mut c_void, auth: i32) -> *mut c_void,
-    >,
-    /// `conn->MsgCallback(message)` (a `ByteBuffer*`)
-    pub msg_callback: Option<unsafe extern "C" fn(conn: *mut c_void, message: *mut c_void)>,
-}
-
-static SERVCONN: AtomicPtr<EeWonServerConnCpp> = AtomicPtr::new(null_mut());
-
-/// Binds the server connection's C++ table (the same one every time).
-pub fn bind_servconn(cpp: *const EeWonServerConnCpp) {
-    if !cpp.is_null() {
-        SERVCONN.store(cpp.cast_mut(), Ordering::Release);
-    }
-}
-fn servconn_cpp() -> Option<&'static EeWonServerConnCpp> {
-    // SAFETY: a bound table lives for the program
-    unsafe { SERVCONN.load(Ordering::Acquire).as_ref() }
-}
-fn servconn(conn: *mut c_void) -> *const EeWonServerConn {
-    object_of(conn, EeWonCoreObject::ServerConn).cast()
-}
-
-fn n_op_run_block(o: *mut c_void, t: u32) {
-    if let Some(x) = op(o) {
-        x.run(2, t);
-    }
-}
-/// `new PeerAuthOp(*address, context, type, conn, true)` (ServerConnection.cpp's maker until R6 WONLobby round 12):
-/// the Rust peer op and its C++ op (hostcore.rs), or a bound C++ table's (the drivers' stand-ins).
-unsafe fn n_new_peer_auth(conn: *mut c_void, a: *const c_void, ctx: *mut c_void, auth: i32) -> *mut c_void {
-    if let Some(h) = servconn_cpp().and_then(|c| c.new_peer_auth) {
-        // SAFETY: the table's contract
-        return unsafe { h(conn, a, ctx, auth) };
-    }
-    // SAFETY: `a` is a live `IPAddr*`, whose one member is its Rust value (`GetSixByte()`: six bytes)
-    let six = unsafe {
-        let value = *(a as *const *const crate::ipobj::EeWonIpAddr);
-        std::slice::from_raw_parts(crate::ipobj::ee_won_ipaddr_six(value).cast::<u8>(), 6)
-    };
-    let mut addr = [0u8; 6];
-    addr.copy_from_slice(six);
-    let obj = |p: *mut c_void| crate::hostop::HostObj(p as usize);
-    crate::hostcore::new_peer_auth(addr, obj(ctx), auth, obj(conn), true)
-}
-/// `StaticConnectCallback` / `StaticKeepAliveCallback`, holding the connection
-fn conn_completion(conn: *mut c_void, keep_alive: bool) -> *mut c_void {
-    let held = hold(conn);
-    completion(move |o| {
-        let _param = hold(held.get());
-        let _op = hold(o);
-        let c = servconn(held.get());
-        if !c.is_null() {
-            // SAFETY: the connection's live Rust object
-            let c = unsafe { &*c };
-            if keep_alive {
-                c.keep_alive_callback(WonObj::of(o));
-            } else {
-                c.connect_callback(WonObj::of(o));
-            }
-        }
-    })
-}
-/// `ServerConnectionConnectOp::RunHook` (2ac2f0; [`ServConnConnect`]'s run): the connection's connect completion finishes the op with the
-/// connect's status while it is pending (`StaticConnectCompletion` 2ac240 / `ConnectCompletion` 2ac2d0, a
-/// `ParamCompletion` holding the op), then `ConnectAsync(*address, timeout)`.
-///
-/// # Safety
-/// `conn` is a live `ServerConnection*`, `op` the live op (its `RefCount*`), `address` its `IPAddr*`.
-pub unsafe fn ee_won_servconn_connect_op_run(conn: *mut c_void, op: *mut c_void, address: *const c_void, timeout: u32) {
-    let c = servconn(conn);
-    if c.is_null() {
-        return;
-    }
-    let held = hold(op);
-    let done = completion(move |o| {
-        let _param = hold(held.get());
-        let _op = hold(o);
-        if let Some(me) = self::op(held.get()) {
-            if me.status() == WS_PENDING {
-                me.finish(self::op(o).map_or(WS_NONE, EeWonAsyncOp::status));
-            }
-        }
-    });
-    // SAFETY: the connection's live Rust object; it takes the completion's reference
-    unsafe {
-        (*c).set_connect_completion(done);
-        (*c).connect_async(address, timeout as i32);
-    }
-}
-
-/// `ServerConnectionConnectOp` (2abfc0) on the Rust op base (R6 WON lobby and network round 40; the C++ class is
-/// gone): the connection (a reference, the original's `SmartPtr<ServerConnection>` +0x44) and the address (+0x48).
-/// Its run is [`ee_won_servconn_connect_op_run`] with the op's time-out; its cleanup drops the connection's connect
-/// completion (2ac380).
-pub(crate) struct ServConnConnect {
-    conn: crate::hostop::HostObj,
-    addr: Box<EeWonIpAddr>,
-}
-
-impl crate::hostop::Plan for ServConnConnect {
-    fn run(h: &crate::hostop::Host<ServConnConnect>) {
-        let (conn, addr) = {
-            let st = h.st();
-            (st.conn, &*st.addr as *const EeWonIpAddr)
-        };
-        // the address as an `IPAddr*` (its one member is its Rust value), alive with the op
-        let ip: *const EeWonIpAddr = addr;
-        let op = h.own().op as *mut c_void;
-        // SAFETY: the op's live connection and itself; the address lives in the op's members
-        unsafe {
-            ee_won_servconn_connect_op_run(conn.ptr(), op, (&ip as *const *const EeWonIpAddr).cast(), h.timeout())
-        };
-    }
-
-    fn callback(_h: &crate::hostop::Host<ServConnConnect>, _id: i32, _op: crate::hostop::HostObj) -> bool {
-        false
-    }
-
-    fn cleanup(h: &crate::hostop::Host<ServConnConnect>) {
-        let conn = h.st().conn;
-        let c = servconn(conn.ptr());
-        if !c.is_null() {
-            // SAFETY: the connection's live Rust object
-            unsafe { (*c).set_connect_completion(null_mut()) };
-        }
-    }
-
-    fn describe(&self) -> String {
-        format!("servconn connect {}", crate::hostop::hex(&self.addr.six()))
-    }
-
-    fn take_objects(&mut self) -> Vec<crate::hostop::HostObj> {
-        vec![std::mem::take(&mut self.conn)]
-    }
-}
-
-/// `new ServerConnectionConnectOp(conn, address)`: the C++ op of the Rust op (no reference yet), holding a reference
-/// to the connection and a copy of the address.
-///
-/// # Safety
-/// `conn` is a live `ServerConnection*` (its `RefCount*`), `address` a live value.
-pub unsafe fn ee_won_servconn_connect_op_new(conn: *mut c_void, address: *const EeWonIpAddr) -> *mut c_void {
-    ref_add(conn);
-    // SAFETY: the contract
-    let addr = Box::new(unsafe { (*address).clone() });
-    new_host_op(crate::hostop::EeWonHostOp::boxed(ServConnConnect { conn: crate::hostop::HostObj::of(conn), addr }))
-}
-pub struct NativeServerConnHost;
-
-impl ServerConnHost for NativeServerConnHost {
-    fn add_ref(&self, o: WonObj) {
-        ref_add(o.ptr());
-    }
-    fn release(&self, o: WonObj) {
-        ref_release(o.ptr());
-    }
-    fn op_status(&self, o: WonObj) -> Status {
-        op(o.ptr()).map_or(WS_NONE, EeWonAsyncOp::status)
-    }
-    fn op_killed(&self, o: WonObj) -> bool {
-        op(o.ptr()).is_some_and(EeWonAsyncOp::killed)
-    }
-    fn op_kill(&self, o: WonObj) {
-        if let Some(x) = op(o.ptr()) {
-            x.kill(true);
-        }
-    }
-    fn op_set_completion(&self, o: WonObj, c: WonObj) {
-        if let Some(x) = op(o.ptr()) {
-            // SAFETY: a live completion or null; the op takes its own reference
-            unsafe { x.set_completion(c.ptr()) };
-        }
-    }
-    fn op_run_async(&self, o: WonObj, t: i32) {
-        if let Some(x) = op(o.ptr()) {
-            x.run(1, t as u32);
-        }
-    }
-    fn op_run_block(&self, o: WonObj, timeout: u32) {
-        n_op_run_block(o.ptr(), timeout);
-    }
-    fn complete(&self, c: WonObj, o: WonObj) {
-        // SAFETY: the completion and op
-        unsafe { n_completion_call(c.ptr(), o.ptr()) };
-    }
-    fn new_peer_auth(&self, conn: WonObj, address: WonObj, context: WonObj, auth: i32) -> WonObj {
-        // SAFETY: the connection and address
-        WonObj::of(unsafe { n_new_peer_auth(conn.ptr(), address.ptr(), context.ptr(), auth) })
-    }
-    fn route_connect(&self, conn: WonObj, o: WonObj) {
-        // SAFETY: a live op; it takes the completion's reference
-        unsafe { n_op_set_completion(o.ptr(), conn_completion(conn.ptr(), false)) };
-    }
-    fn new_keep_alive(&self, conn: WonObj) -> WonObj {
-        // SAFETY: the table's contract
-        let t = core().and_then(|c| c.new_op).map_or(null_mut(), |h| unsafe { h() });
-        // SAFETY: the new op takes the completion's reference
-        unsafe { n_op_set_completion(t, conn_completion(conn.ptr(), true)) };
-        WonObj::of(t)
-    }
-    fn start_messages(&self, conn: WonObj) {
-        let conn = conn.ptr();
-        let Some(q) = queue(conn) else { return };
-        let held = hold(conn);
-        // `StaticMsgCallback`: a received message to the virtual MsgCallback
-        q.set_repeat_completion(completion(move |o| {
-            let _param = hold(held.get());
-            let _op = hold(o);
-            if op(o).map_or(WS_NONE, EeWonAsyncOp::status) != WS_SUCCESS {
-                return;
-            }
-            let so = socket_op(o);
-            // SAFETY: the op's live Rust object; the message is held for the call (`GetMsg()`'s temporary)
-            let message =
-                hold(if so.is_null() { null_mut() } else { unsafe { crate::sockops::ee_won_socketop_message(so) } });
-            if let Some(h) = servconn_cpp().and_then(|c| c.msg_callback) {
-                // SAFETY: the table's contract
-                unsafe { h(held.get(), message.get()) };
-            } else if let Some(r) = crate::routecpp::route_conn_of(held.get()) {
-                // the virtual MsgCallback: RoutingConnection's, the game's one override (the base's is empty)
-                // SAFETY: the held message's buffer
-                let b = unsafe { n_bytes_of(message.get()) };
-                if !b.is_null() {
-                    // SAFETY: the buffer's bytes, alive while the message is held
-                    let (data, len) = unsafe { (ee_won_bytes_data(b), ee_won_bytes_length(b) as usize) };
-                    // SAFETY: as above
-                    r.msg_callback(if data.is_null() || len == 0 {
-                        &[]
-                    } else {
-                        unsafe { std::slice::from_raw_parts(data, len) }
-                    });
-                }
-            }
-        }));
-        q.set_repeat_op(new_socket_op(EeWonCoreSocketOp::RecvMsg, null_mut(), null_mut(), std::ptr::null(), 0));
-    }
-    fn stop_messages(&self, conn: WonObj) {
-        if let Some(q) = queue(conn.ptr()) {
-            q.set_repeat_completion(null_mut());
-        }
-    }
-    fn queue_message(&self, conn: WonObj, bytes: &[u8]) {
-        // SAFETY: the caller's bytes; a new buffer with one reference (`ByteBufferPtr aMsg`)
-        let b = unsafe { n_bytes_adopt(ee_won_bytes_copy(bytes.as_ptr(), bytes.len() as _)) };
-        if let Some(q) = queue(conn.ptr()) {
-            q.queue_op(new_socket_op(EeWonCoreSocketOp::SendMsg, null_mut(), b, std::ptr::null(), 0), -1);
-        }
-        ref_release(b);
-    }
-    fn close(&self, conn: WonObj) {
-        if let Some(x) = socket(conn.ptr()) {
-            x.close();
-        }
-    }
-    fn length_field_size(&self, conn: WonObj) -> u8 {
-        socket(conn.ptr()).map_or(0, EeWonAsyncSocket::length_field_size)
-    }
-    fn queue_close_hook(&self, conn: WonObj) {
-        if let Some(q) = queue(conn.ptr()) {
-            q.close_hook();
-        }
-    }
-    fn queue_kill_hook(&self, conn: WonObj) {
-        if let Some(q) = queue(conn.ptr()) {
-            q.kill_hook();
-        }
-    }
-}
-
-/// The server connection's calls: in Rust but the peer authentication op's maker and `MsgCallback`.
-pub static NATIVE_SERVCONN: NativeServerConnHost = NativeServerConnHost;
 
 #[cfg(test)]
 #[path = "cppcore_tests.rs"]

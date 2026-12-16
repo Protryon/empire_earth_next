@@ -137,26 +137,8 @@ impl<P: Plan> Host<P> {
                 }
                 owned(op)
             }
-            EE_WON_HOST_NEW_HTTP_GET => {
-                let cut = (n[0].max(0) as usize).min(data.len());
-                let (host, path) = data.split_at(cut);
-                // SAFETY: the two parts
-                let op = unsafe {
-                    crate::httpget::ee_won_httpget_open(host.as_ptr(), host.len(), path.as_ptr(), path.len())
-                };
-                owned(cppcore::new_host_op(op))
-            }
             EE_WON_HOST_ADD_CRYPT => {
                 cppcore::add_crypt(o[0].ptr(), o[1].ptr());
-                obj(null_mut())
-            }
-            EE_WON_HOST_SESSION_ADD => {
-                let s =
-                    cppcore::object_of(o[0].ptr(), EeWonCoreObject::HttpSession).cast::<crate::httpget::HttpSession>();
-                // SAFETY: the session's live Rust object; the caller's op
-                if let Some(s) = unsafe { s.as_ref() } {
-                    s.add_op(o[1].ptr());
-                }
                 obj(null_mut())
             }
             EE_WON_HOST_AUTH_CORE => obj(cppcore::object_of(o[0].ptr(), EeWonCoreObject::AuthCtx)),

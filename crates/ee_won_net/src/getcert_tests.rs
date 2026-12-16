@@ -16,7 +16,7 @@ use crate::hostop::{
     EE_WON_HOST_CERT_TIMES, EE_WON_HOST_CERT_USER, EE_WON_HOST_CERT_VALID, EE_WON_HOST_CERT_VERIFIER_PUBLIC,
     EE_WON_HOST_RELEASE,
 };
-use crate::reqhost::{Calls, Plain, ReqPlan};
+use crate::reqhost::{Calls, HostRequest, ReqPlan};
 use std::fmt::Write as _;
 
 fn hex(d: &[u8]) -> String {
@@ -473,8 +473,39 @@ unsafe extern "C" fn std_host(host: *mut c_void, call: *mut EeWonHostCall) {
     }
 }
 
+/// A derived op with no exchange of its own: the host calls the tests make are the base's.
+struct Idle;
+
+impl HostRequest for Idle {
+    fn length_field_size(&self) -> u8 {
+        4
+    }
+    fn use_auth2(&self) -> bool {
+        true
+    }
+    fn run_hook(&mut self, _c: &Calls) -> Option<i32> {
+        None
+    }
+    fn next_request(&mut self, _c: &Calls, _datagram: bool) -> (i32, Option<Vec<u8>>) {
+        (0, None)
+    }
+    fn check_response(&mut self, _c: &Calls, _response: &[u8]) -> crate::reqop::Checked {
+        crate::reqop::Checked::Cut
+    }
+    fn reset(&mut self, _c: &Calls) {}
+    fn describe(&self) -> String {
+        String::new()
+    }
+    fn num(&self, _which: i32, _index: i64) -> i64 {
+        0
+    }
+    fn bytes(&self, _which: i32, _index: i64) -> Option<Vec<u8>> {
+        None
+    }
+}
+
 fn new_host() -> Host<ReqPlan> {
-    Host::new(ReqPlan::new(Box::new(Plain(Box::new(crate::reqops::UserIdOp::default())))))
+    Host::new(ReqPlan::new(Box::new(Idle)))
 }
 
 /// `$body` over the stand-in itself, or over the base's host calls answered by it.

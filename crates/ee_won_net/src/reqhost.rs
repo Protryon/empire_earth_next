@@ -5,27 +5,21 @@
 //! primitives), [`ReqPlan`]'s `run`, `cleanup` and `callback` (its virtual hooks) and the datagram path
 //! (ReportPatchStatusOp's `SetUDPSocket`).
 //!
-//! A derived op is a [`HostRequest`]: its `RunHook` prelude, request, reply, `Reset` and results. The ops of
-//! rounds 7 and 8 (reqop.rs's [`RequestOp`]) are one through [`Plain`], which asks the host for the certificate's
-//! user id and the tick count as `ServerRequestOp::GetNextRequest` and `CheckResponse` did; since round 12 no op
-//! derives from it in C++ (the last two, the create account and the group list request, are reqlast.rs's), so
-//! `ServerRequestOp` has no C++ class left. The derived op sits
+//! A derived op is a [`HostRequest`]: its `RunHook` prelude, request, reply, `Reset` and results; the one left is
+//! the certificate request (certhost.rs). `ServerRequestOp` has no C++ class left. The derived op sits
 //! behind a lock of its own: its steps may make host calls (none that call back into the op), while the
 //! exchange's members stay behind the base's lock, taken only for statements that make no call.
 //!
-//! The behaviour is `golden_hostop.txt`'s `R` sequences: `tests/won/won_hostop_test.cpp`'s original half is
-//! ServerRequestOp.cpp's statements as they were (server.rs's exchange over its members and the host calls), with
-//! a contest call, a ping and a user id lookup as the derived ops. Reached by nothing in the game but the lobby's
-//! version check, add friend and lost password and user name requests (an Internet login; the servers are gone).
+//! The behaviour was `golden_hostop.txt`'s `R` sequences (a contest call, a ping and a user id lookup as the derived
+//! ops), removed with those Internet ops and the round 7/8 `RequestOp`s; the tests below drive a scripted derived op.
 
-use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::hostop::{
-    hex, EeWonHostOp, Host, Obj, Plan, SetValue, EE_WON_HOST_OP_CONNECT, EE_WON_HOST_OP_RECV_MSG,
-    EE_WON_HOST_OP_SEND_BYTES_TO, EE_WON_HOST_OP_SEND_MSG, FOREVER,
+    hex, Host, Obj, Plan, SetValue, EE_WON_HOST_OP_CONNECT, EE_WON_HOST_OP_RECV_MSG, EE_WON_HOST_OP_SEND_BYTES_TO,
+    EE_WON_HOST_OP_SEND_MSG, FOREVER,
 };
-use crate::reqop::{Checked, EeWonReqOp, RequestOp};
+use crate::reqop::Checked;
 use crate::server::{self, st, EeWonServerReqDone, RequestEnv};
 
 /// The current server's address (`GetCurAddr()`, six bytes): `ee_won_hostop_bytes`
@@ -68,10 +62,6 @@ pub(crate) trait HostRequest: Send {
     fn reset(&mut self, c: &Calls);
     /// the op's `CleanupHook` statements before (`after` false) and after the base's
     fn cleanup(&mut self, _c: &Calls, _after: bool) {}
-    /// the op's `CallbackHook` for a completion of its own (`None`: the base's)
-    fn callback(&mut self, _c: &Calls, _id: i32, _op: Obj) -> Option<Own> {
-        None
-    }
     /// the op's `RecvServerDatagram` (`CheckResponse`'s [`Checked::Datagram`]): its status, or a receive op to
     /// track with id 1000 and run asynchronously with the wait
     fn datagram(&mut self, _c: &Calls) -> Result<i32, (Obj, u32)> {
@@ -85,71 +75,9 @@ pub(crate) trait HostRequest: Send {
     fn bytes(&self, which: i32, index: i64) -> Option<Vec<u8>>;
     /// a setter by the op's number
     fn set(&mut self, _c: &Calls, _which: i32, _value: &SetValue) {}
-    /// a result list of directory entities by the op's number
-    fn entities(&self, _which: i32, _index: i64) -> Vec<crate::dir::Entity> {
-        Vec::new()
-    }
     /// every object reference the op holds, taken
     fn take_objects(&mut self) -> Vec<Obj> {
         Vec::new()
-    }
-}
-
-/// A derived op's own completion (`CallbackHook`), run after its lock is let go.
-pub(crate) enum Own {
-    /// `Finish(status); return true`
-    Finish(i32),
-    /// `RecvServerDatagram(); return true`
-    Datagram,
-}
-
-/// A round 7/8 op (reqop.rs) on the base: `ServerRequestOp`'s own statements around its calls.
-pub(crate) struct Plain(pub(crate) Box<dyn RequestOp>);
-
-impl HostRequest for Plain {
-    fn length_field_size(&self) -> u8 {
-        self.0.length_field_size()
-    }
-    fn use_auth2(&self) -> bool {
-        self.0.use_auth2()
-    }
-    fn run_hook(&mut self, c: &Calls) -> Option<i32> {
-        let auth_type = c.h.auth_type();
-        if let Some(s) = self.0.refuses(auth_type) {
-            return Some(s);
-        }
-        self.0.run_hook();
-        None
-    }
-    fn next_request(&mut self, c: &Calls, datagram: bool) -> (i32, Option<Vec<u8>>) {
-        let user_id = if self.0.needs_user_id() { c.h.cert_user_id() } else { 0 };
-        let now = c.h.tick();
-        self.0.set_env(user_id, now);
-        let lfs = if datagram { 0 } else { c.h.lfs() };
-        self.0.next_request(lfs)
-    }
-    fn check_response(&mut self, c: &Calls, response: &[u8]) -> Checked {
-        let now = c.h.tick();
-        self.0.set_env(0, now);
-        self.0.check_response(response)
-    }
-    fn reset(&mut self, _c: &Calls) {
-        self.0.reset()
-    }
-    fn describe(&self) -> String {
-        self.0.describe()
-    }
-    fn num(&self, which: i32, index: i64) -> i64 {
-        self.0.num_at(which, index)
-    }
-    fn bytes(&self, which: i32, index: i64) -> Option<Vec<u8>> {
-        self.0.bytes_at(which, index)
-    }
-    fn set(&mut self, _c: &Calls, which: i32, value: &SetValue) {
-        self.0.set(which, value.num, value.data)
-    }
-    fn entities(&self, which: i32, index: i64) -> Vec<crate::dir::Entity> {
-        self.0.entities(which, index)
     }
 }
 
@@ -590,17 +518,6 @@ impl Plan for ReqPlan {
     }
 
     fn callback(h: &Host<Self>, id: i32, op: Obj) -> bool {
-        match with_op!(h, |o| o.callback(&Calls { h }, id, op)) {
-            Some(Own::Finish(s)) => {
-                h.finish(s);
-                return true;
-            }
-            Some(Own::Datagram) => {
-                recv_datagram(h);
-                return true;
-            }
-            None => {}
-        }
         let killed = h.op_killed(op);
         let status = h.op_status(op);
         let cert_status =
@@ -667,10 +584,6 @@ impl Plan for ReqPlan {
         (o.length_field_size(), o.max_times())
     }
 
-    fn entities(&self, which: i32, index: i64) -> Vec<crate::dir::Entity> {
-        self.op().entities(which, index)
-    }
-
     fn describe(&self) -> String {
         let e = &self.ex;
         let mut a = String::new();
@@ -716,77 +629,14 @@ impl Plan for ReqPlan {
     }
 }
 
-/// An op derived from `ServerRequestOp` on the base: the round 7/8 Rust op (`ee_won_reqop_*`'s constructors), taken.
-/// Its server context or address are set after the bind (`EE_WON_REQHOST_CONTEXT`, `EE_WON_REQHOST_ADDR`).
-///
-/// # Safety
-/// `op` came from a Rust op constructor and is not used after.
-pub unsafe fn ee_won_hostop_request(op: *mut EeWonReqOp) -> *mut EeWonHostOp {
-    // SAFETY: the constructors' box, taken
-    let b = unsafe { Box::from_raw(op) };
-    EeWonHostOp::boxed(ReqPlan::new(Box::new(Plain(b.op))))
-}
-
-/// `RustServerOp::NewRequest` (R6 WON round 33): the C++ op of a request op (the maker's `new RustServerOp`, bound),
-/// then its server context (`context` true: `obj`, NULL too) or its first server's six address bytes, then, when
-/// `auth_type` is not negative, the auth type and context (`SetAuthType`: the account requests'). Returns the C++
-/// op (`RefCount*`, no reference yet; NULL without a maker).
-///
-/// # Safety
-/// `op` came from a Rust op constructor and is not used after; `obj` and `auth` NULL or live `RefCount*`s; `addr`
-/// six bytes when `context` is false.
-pub unsafe fn ee_won_hostop_new_request(
-    op: *mut EeWonReqOp,
-    context: bool,
-    obj: *mut c_void,
-    addr: *const u8,
-    auth_type: i32,
-    auth: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: the caller's request op
-    let host = unsafe { ee_won_hostop_request(op) };
-    let cpp = crate::cppcore::new_host_op(host);
-    if cpp.is_null() {
-        return cpp;
-    }
-    // SAFETY: the C++ op owns `host`, bound by its constructor
-    unsafe {
-        if context {
-            crate::hostop::ee_won_hostop_set(
-                host,
-                EE_WON_REQHOST_CONTEXT,
-                0,
-                std::ptr::null(),
-                0,
-                std::ptr::null(),
-                obj,
-            );
-        } else {
-            crate::hostop::ee_won_hostop_set(
-                host,
-                EE_WON_REQHOST_ADDR,
-                0,
-                std::ptr::null(),
-                0,
-                addr,
-                std::ptr::null_mut(),
-            );
-        }
-        if auth_type >= 0 {
-            crate::hostbase::ee_won_hostop_set_auth(host, auth_type, auth, false, std::ptr::null_mut());
-        }
-    }
-    cpp
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reqops::UserIdOp;
+    use crate::hostop::EeWonHostOp;
 
     #[test]
     fn a_new_request_starts_at_the_list_begin() {
-        let p = ReqPlan::new(Box::new(Plain(Box::new(UserIdOp::default()))));
+        let p = ReqPlan::new(Box::new(Scripted));
         assert_eq!(p.setup(), (4, [20000; 3]));
         assert!(p.ex.use_auth2 && p.ex.close_connection);
         assert_eq!((p.ex.last_error, p.ex.get_cert_status), (st::NONE, st::NONE));
@@ -808,12 +658,21 @@ mod tests {
     /// A derived op asking for one reply, its read throwing on the first `LOG.1` replies.
     struct Scripted;
 
-    impl RequestOp for Scripted {
-        fn next_request(&mut self, _field_size: u8) -> (i32, Option<Vec<u8>>) {
+    impl HostRequest for Scripted {
+        fn length_field_size(&self) -> u8 {
+            4
+        }
+        fn use_auth2(&self) -> bool {
+            true
+        }
+        fn run_hook(&mut self, _c: &Calls) -> Option<i32> {
+            None
+        }
+        fn next_request(&mut self, _c: &Calls, _datagram: bool) -> (i32, Option<Vec<u8>>) {
             LOG.with(|l| l.borrow_mut().0.push("next".into()));
             (st::RECV, Some(vec![1, 2]))
         }
-        fn check_response(&mut self, response: &[u8]) -> Checked {
+        fn check_response(&mut self, _c: &Calls, response: &[u8]) -> Checked {
             LOG.with(|l| {
                 let mut l = l.borrow_mut();
                 l.0.push(format!("check {}", hex(response)));
@@ -824,11 +683,17 @@ mod tests {
                 Checked::Status(st::SUCCESS)
             })
         }
-        fn reset(&mut self) {
+        fn reset(&mut self, _c: &Calls) {
             LOG.with(|l| l.borrow_mut().0.push("reset".into()));
         }
         fn describe(&self) -> String {
             String::new()
+        }
+        fn num(&self, _which: i32, _index: i64) -> i64 {
+            0
+        }
+        fn bytes(&self, _which: i32, _index: i64) -> Option<Vec<u8>> {
+            None
         }
     }
 
@@ -856,7 +721,7 @@ mod tests {
 
     fn run_scripted(throws: i32) -> Vec<String> {
         LOG.with(|l| *l.borrow_mut() = (Vec::new(), throws));
-        let op = EeWonHostOp::boxed(ReqPlan::new(Box::new(Plain(Box::new(Scripted)))));
+        let op = EeWonHostOp::boxed(ReqPlan::new(Box::new(Scripted)));
         let a = [0u8, 80, 10, 0, 0, 1];
         // SAFETY: the new op
         unsafe {
@@ -885,7 +750,7 @@ mod tests {
 
     #[test]
     fn a_derived_ops_server_error_is_the_exchanges() {
-        let h = Host::new(ReqPlan::new(Box::new(Plain(Box::new(Scripted)))));
+        let h = Host::new(ReqPlan::new(Box::new(Scripted)));
         let v = SetValue { num: 100063, data: &[], addr: [0; 6], obj: Obj::none() };
         ReqPlan::set(&h, EE_WON_REQHOST_LAST_ERROR, &v);
         let st_now = {

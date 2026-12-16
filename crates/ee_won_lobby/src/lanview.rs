@@ -1260,10 +1260,20 @@ fn help_page() -> String {
     document(home_location(&cfg))
 }
 
+/// Whether `location` names a web page (an `http`, `https` or `ftp` address; the scheme ends at a NUL, as the
+/// original URL reader read it). A location without a scheme, or a `file` one, is a local page.
+fn is_web_address(location: &[u8]) -> bool {
+    let Some(end) = location.windows(3).position(|w| w == b"://") else {
+        return false;
+    };
+    let prefix = &location[..end];
+    let scheme = &prefix[..prefix.iter().position(|&c| c == 0).unwrap_or(end)];
+    [&b"http"[..], b"https", b"ftp"].iter().any(|s| scheme.eq_ignore_ascii_case(s))
+}
+
 fn document(location: &str) -> String {
     use crate::lobby_data::resource_file;
-    use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
-    if matches!(url_kind(location.as_bytes()), EE_WON_URL_HTTP | EE_WON_URL_FTP) {
+    if is_web_address(location.as_bytes()) {
         return format!("{location}\n\n(a web page: the lobby shows no web pages)");
     }
     let path = resource_file(location.as_bytes());
@@ -1762,6 +1772,18 @@ pub fn submit_direct_connect(name: &str, address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_addresses_are_told_from_local_pages() {
+        for web in
+            [&b"http://example.com/a"[..], b"HTTPS://example.com/a", b"ftp://host/file", b"http\0extra://host/path"]
+        {
+            assert!(is_web_address(web));
+        }
+        for local in [&b"file:///tmp/a.html"[..], b"local/path.html", b"", b"gopher://old/"] {
+            assert!(!is_web_address(local));
+        }
+    }
 
     #[test]
     fn discovery_respects_show_games_in_progress() {

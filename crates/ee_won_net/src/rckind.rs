@@ -83,9 +83,6 @@ pub unsafe fn free_net(p: *mut std::ffi::c_void, kind: u32) {
     } else if kind == EeWonRcKind::ServerContext as u32 {
         // SAFETY: the contract: one servctx.rs made
         unsafe { crate::servctx::free_rc(p) }
-    } else if kind == EeWonRcKind::RustRef as u32 {
-        // SAFETY: the contract: one rustref.rs made
-        unsafe { crate::rustref::free_rc(p) }
     } else {
         // SAFETY: the contract: one opobj.rs made
         unsafe { crate::opobj::ee_won_completion_free_rc(p) }

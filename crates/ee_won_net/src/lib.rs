@@ -10,8 +10,6 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 #![deny(unsafe_op_in_unsafe_fn)]
 
-pub mod admin;
-pub mod adminop;
 pub mod apicore;
 pub mod asyncop;
 pub mod auth;
@@ -37,11 +35,7 @@ pub mod configobj;
 pub mod cppcore;
 pub mod cppnet;
 pub mod crc16;
-pub mod db;
 pub mod der;
-pub mod dir;
-pub mod dirlist;
-pub mod dirops;
 pub mod dnstest;
 pub mod elgamal;
 pub mod exc;
@@ -50,9 +44,6 @@ pub mod ffi_net;
 pub mod ffi_ops;
 pub mod ffi_parse;
 pub mod file;
-pub mod ftp;
-pub mod fwhost;
-pub mod fwop;
 pub mod getcert;
 pub mod hostauth;
 pub mod hostbase;
@@ -60,13 +51,10 @@ pub mod hostcore;
 pub mod hostnative;
 pub mod hostop;
 pub mod hostsock;
-pub mod httpdoc;
-pub mod httpget;
 /// cbindgen:ignore
 pub mod ipaddr;
 pub mod ipobj;
 pub mod md5;
-pub mod miscops;
 pub mod netmade;
 /// cbindgen:ignore
 pub mod netstats;
@@ -74,7 +62,6 @@ pub mod objreg;
 pub mod opobj;
 pub mod ops;
 pub mod parser;
-pub mod patch;
 pub mod path;
 pub mod peerauth;
 pub mod peerobj;
@@ -88,24 +75,13 @@ pub mod rckind;
 /// The records C++ classes derive from or embed (include/rust/won_net/records.h, declaring no function).
 pub mod records;
 pub mod regkey;
-pub mod reqdir;
 pub mod reqhost;
-pub mod reqlast;
-pub mod reqmake;
 pub mod reqop;
-pub mod reqops;
-pub mod routeconn;
-pub mod routecpp;
-pub mod routemsg;
-pub mod routeop;
 pub mod runtime;
-pub mod rustref;
-pub mod servconn;
 pub mod servctx;
 pub mod server;
 /// The lobby objects' process-wide table (was thread-local: invisible to the game thread).
 pub mod shared;
-pub mod smartroute;
 pub mod socket;
 pub mod sockobj;
 pub mod sockop;
@@ -121,8 +97,6 @@ pub mod titlecfg;
 pub mod titleobj;
 pub mod udpmgr;
 pub mod udpops;
-pub mod userstatus;
-pub mod verop;
 pub mod virt;
 pub mod wire;
 pub mod wonfile;
