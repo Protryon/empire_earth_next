@@ -1177,7 +1177,8 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         C::CasterHandle => out.key = caster(c) as u64,
         C::WorldHandle => out.key = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize as u64,
         C::HelperUpdate => {
-            let helper = ee_sim::tech::contagion_store::ActiveHelper::begin(r.owner, call.index as i32);
+            let helper =
+                r.owner.update(std::panic::Location::caller(), |w| w.contagions.begin_update(call.index as i32));
             capture(cap::CAL_W_HELPER_UPDATE, call.index as i64, helper.is_some() as i64, 0.0, 0.0);
             if let Some(mut active) = helper {
                 crate::gamecpp::calamity_capture::ee_gamecpp_capture_contagion(
@@ -1187,7 +1188,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                     &mut active.helper,
                     call.x,
                 );
-                active.finish();
+                r.owner.update(std::panic::Location::caller(), |w| active.finish(&mut w.contagions));
             }
         }
         C::Sound => {
