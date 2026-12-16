@@ -279,11 +279,14 @@ pub fn find_gate_wall<H: GateHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option
 /// `FindNearestTargetBuilding(unit)`: the first living targetable land building in rings 1..19 around the unit's
 /// tile.
 pub(super) fn nearest_target_building(world: &crate::World, unit: u64) -> u64 {
-    use super::{rec, uu_ffi};
+    use super::rec;
     let [x, y] = rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
     let map = rec::MapSource::Active(0).select(world);
     search_rings(|radius| {
-        let tiles = uu_ffi::square_ring_tiles(&world.shared.recording, x, y, radius);
+        #[cfg(test)]
+        let tiles = super::uu_tiles::square_ring_tiles(x, y, radius);
+        #[cfg(not(test))]
+        let tiles = super::uu_ffi::square_ring_tiles(&world.shared.recording, x, y, radius);
         tiles.into_iter().find_map(|[i, j]| {
             map?.tile(i.into(), j.into())?
                 .unit_snapshot()
