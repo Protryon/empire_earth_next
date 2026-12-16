@@ -252,11 +252,9 @@ impl EeDx7Rasterizer {
         g.secondary_surface = secondary;
         g.window = window as H;
         g.is_screen_activated = true;
-        // SAFETY: the screen's live secondary surface
-        unsafe {
-            self.set_render_target(secondary, screen);
-            objects::surface_reference(secondary);
-        }
+        // SAFETY: the activation's live secondary surface, now the record's
+        unsafe { objects::surface_reference(secondary) };
+        self.target_secondary(screen);
     }
 
     /// `Deactivate`: each screen's lights, device and Direct3D released and its screen deleted, then the base's.
@@ -284,13 +282,10 @@ impl EeDx7Rasterizer {
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------
 
-    /// `BeginScene`: the render target, then the scene (9 when the surface is lost).
-    ///
-    /// # Safety
-    /// `target` is a live surface of this screen.
-    pub unsafe fn begin_scene(&mut self, target: H, screen: u32) -> i32 {
-        // SAFETY: the caller's contract
-        unsafe { self.set_render_target(target, screen) };
+    /// `BeginScene(secondary)`: the screen's secondary surface (the game's only render target) the target, then the
+    /// scene (9 when the surface is lost).
+    pub fn begin_scene(&mut self, screen: u32) -> i32 {
+        self.target_secondary(screen);
         raster::begin_scene(&mut RawGx, &mut RawHost, self.device_of(screen))
     }
 
@@ -326,24 +321,23 @@ impl EeDx7Rasterizer {
 
     // ---- target, viewport ------------------------------------------------------------------------------------------
 
-    /// `SetRenderTarget`: the target referenced (the previous one dereferenced), the device target and viewport size.
-    /// `target` is a surface handle (a reference-counted `DX7Surface`).
-    /// # Safety
-    /// `target` is a live surface of this screen.
-    unsafe fn set_render_target(&mut self, target: H, screen: u32) {
-        let current = self.ge(screen).render_target;
+    /// `SetRenderTarget(secondary)`: the screen's secondary surface the device's target, referenced while it is.
+    fn target_secondary(&mut self, screen: u32) {
+        let (current, target) = (self.ge(screen).render_target, self.ge(screen).secondary_surface);
         if target == current {
             return;
         }
-        if !current.is_null() {
-            // SAFETY: the current target, referenced when it was set
-            unsafe { objects::surface_dereference(current) };
-        }
+        assert!(!target.is_null(), "an activated screen's secondary surface");
+        // SAFETY: the record's surfaces are live and referenced: the current target since it was set, the secondary
+        // since the activation
+        let (gx_target, (width, height)) = unsafe {
+            if !current.is_null() {
+                objects::surface_dereference(current);
+            }
+            objects::surface_reference(target);
+            (objects::surface_gx(target), objects::surface_size(target))
+        };
         self.ge(screen).render_target = target;
-        // SAFETY: the caller's live surface
-        unsafe { objects::surface_reference(target) };
-        // SAFETY: the target is live (referenced above)
-        let (gx_target, (width, height)) = unsafe { (objects::surface_gx(target), objects::surface_size(target)) };
         raster::set_render_target(&mut RawGx, &mut self.screens[screen as usize], gx_target, width, height);
     }
 

@@ -82,9 +82,11 @@ pub fn raster_clear_view(rasterizer: usize, screen: u32) {
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
     rs(rasterizer, screen).clear_black(&GeRectangle { bottom, left: 0.0, right, top: 0.0 });
 }
-/// `BeginScene(inSurface, inScreen)`.
+/// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
-    rs(rasterizer, screen).begin_scene(surface as *mut c_void)
+    let r = rs(rasterizer, screen);
+    assert_eq!(surface, r.secondary_surface() as usize, "the graphics draw on the screen's secondary surface");
+    r.begin_scene()
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
