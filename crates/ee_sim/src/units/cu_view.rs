@@ -138,14 +138,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
-    fn goal_kind(&mut self, goal: u64) -> u8 {
-        self.owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
-    }
     fn nearby_search(&mut self, unit: u64, goal: u64) -> Option<crate::units::uai_cond::NearbySearch> {
         self.owner.inspect(|world| crate::units::uai_cond::NearbySearch::read(world, unit, goal))
-    }
-    fn goal_b1c(&mut self, goal: u64) -> bool {
-        self.owner.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal))
     }
     fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
         crate::units::uu_body::find_target_near(
@@ -158,8 +152,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
         crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::Search(self.owner), unit)
     }
-    fn goal_state(&mut self, unit: u64) -> u64 {
-        rec::with_unit_in(self.owner, unit, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0)
+    fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
+        self.owner.inspect(|w| {
+            let id = rec::unit_in(w, unit)?.complex.mGoalState?;
+            let goal = w.goals().get_raw(id.to_raw())?;
+            Some((goal.kind, goal.b1c))
+        })
     }
     fn obstacle_state(&mut self, unit: u64) -> crate::units::uai_cond::ObstacleState {
         use crate::units::uai_cond::ObstacleState;
@@ -226,17 +224,22 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         })
         .unwrap_or(false)
     }
-    fn motion(&mut self, unit: u64) -> crate::units::uai_cond::Motion {
-        rec::with_unit_and_class_in(self.owner, unit, |_, u, cls| crate::units::uai_cond::Motion {
-            melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            category: cls.map_or(0, |c| c.fields.mCategory),
-            velocity: u.complex.mVelocity,
-            collisions: u.complex.mCollisionResolutionCount,
+    fn finish_obstacle_wait(&mut self, unit: u64, goal: u64, random: f32) -> bool {
+        self.owner.update(|w| {
+            let Some((u, cls)) = rec::unit_and_class_in(w, unit) else { return false };
+            let motion = crate::units::uai_cond::Motion {
+                melee: cls.is_some_and(|c| c.fields.mIsMelee),
+                category: cls.map_or(0, |c| c.fields.mCategory),
+                velocity: u.complex.mVelocity,
+                collisions: u.complex.mCollisionResolutionCount,
+            };
+            let kind = crate::units::goal_obj::goal_kind_at_in(w, goal as usize);
+            if !motion.wait_expired(kind, random) {
+                return false;
+            }
+            UnitEdit::ClearCollisionCount.apply_in(w, unit);
+            true
         })
-        .unwrap_or_default()
-    }
-    fn clear_collision_count(&mut self, unit: u64) {
-        self.owner.update(|w| UnitEdit::ClearCollisionCount.apply_in(w, unit));
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(self.owner, 0, point)[2]
@@ -294,14 +297,12 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
     fn clearance(&mut self, cargo: u64) -> bool {
         rec::with_unit_in(self.owner, cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
     }
-    fn clear_exiting(&mut self, unit: u64) {
-        self.owner.update(|w| UnitEdit::ExitingUnit(-1).apply_in(w, unit));
-    }
-    fn world_unit(&mut self, id: u32) -> u64 {
-        self.owner.inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).resolve(w)).unwrap_or_default()
-    }
-    fn complex_of(&mut self, target: u64) -> u64 {
-        self.owner.inspect(|w| rec::complex_handle_in(w, target))
+    fn clear_exiting(&mut self, unit: u64, id: u32) -> u64 {
+        self.owner.update(|w| {
+            UnitEdit::ExitingUnit(-1).apply_in(w, unit);
+            let target = crate::units::player_units::UnitQuery::WorldId(id).resolve(w).unwrap_or_default();
+            rec::complex_handle_in(w, target)
+        })
     }
     fn remove_plane(&mut self, unit: u64, plane: u64) {
         if let Some(c) = traffic_for(self.owner, unit, None) {

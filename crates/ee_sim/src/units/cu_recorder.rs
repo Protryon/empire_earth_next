@@ -473,11 +473,12 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters);
     }
-    fn has_swim_animation(&mut self, unit: u64) -> bool {
-        self.record(Trace::HasSwimAnimation, unit, 0, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn is_swimming(&mut self, unit: u64) -> bool {
-        self.record(Trace::IsSwimming, unit, 0, 0, 0, &mut [0.0; 4]) != 0
+    fn swim_animation(&mut self, unit: u64) -> Option<(bool, i64)> {
+        if self.record(Trace::HasSwimAnimation, unit, 0, 0, 0, &mut [0.0; 4]) == 0 {
+            return None;
+        }
+        let swimming = self.record(Trace::IsSwimming, unit, 0, 0, 0, &mut [0.0; 4]) != 0;
+        Some((swimming, self.read_record(unit, crate::units::cu_records::Query::Animation)))
     }
     fn fanaticism_period(&mut self) -> i32 {
         self.record(Trace::FanaticismPeriod, 0, 0, 0, 0, &mut [0.0; 4]) as i32
