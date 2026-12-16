@@ -238,8 +238,12 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             use crate::units::cu_records::{FloatField, RecordQuery};
-            let sight = self.host.inspect_target(|t| FloatField::LineOfSight.resolve(t.world, unit));
-            crate::units::uc_rest::find_target_near(&mut crate::units::uc_body::game::Game::default(), unit, sight)
+            let sight = self.owner.inspect(|world| FloatField::LineOfSight.resolve(world, unit));
+            crate::units::uc_rest::find_target_near(
+                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+                unit,
+                sight,
+            )
         }
     }
     pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool) {
