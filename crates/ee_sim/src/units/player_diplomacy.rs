@@ -413,7 +413,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 }
 
 /// A synchronous diplomacy order from the game, a script or a scenario.
-/// The minimap must be redrawn before checking the reciprocal stance.
+/// Invalidate the minimap before checking the reciprocal stance.
 pub struct WorldStance {
     pub ids: [u32; 2],
     pub players: [u64; 2],
@@ -422,7 +422,13 @@ pub struct WorldStance {
 }
 
 impl WorldStance {
-    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, redraw: impl FnOnce()) {
+    /// AI orders update simulation state immediately. The game redraws after the AI turn.
+    pub(crate) fn apply(self, owner: &dyn GameWorld) {
+        self.apply_with_redraw(owner, || owner.inspect(|world| world.shared.minimap.request_redraw()));
+    }
+
+    /// Game and scenario orders still redraw synchronously before team reconciliation.
+    pub fn apply_with_redraw(self, owner: &dyn GameWorld, redraw: impl FnOnce()) {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
