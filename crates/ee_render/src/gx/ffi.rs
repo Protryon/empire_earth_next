@@ -341,11 +341,6 @@ pub fn surface_set_color_key(surface: SurfaceId, color: Option<u32>) -> GxResult
     with_gx(|gx| gx.set_color_key(surface, color))
 }
 
-/// The GPU copy's pixels per logical pixel.
-pub fn surface_render_scale(surface: SurfaceId) -> f32 {
-    with_gx(|gx| gx.s(surface).scale)
-}
-
 // ---- vertex buffers and devices
 
 pub fn vb_release(buffer: VertexBufferId) -> u32 {

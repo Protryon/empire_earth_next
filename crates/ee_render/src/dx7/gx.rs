@@ -63,11 +63,6 @@ impl RawDevice {
     }
 }
 
-/// `GXSurface::GetRenderScale`: the GPU copy's pixels per logical pixel.
-pub fn surface_render_scale(s: H) -> f32 {
-    gxffi::surface_render_scale(surface(s))
-}
-
 /// A locked surface's bytes, read while the lock lasts.
 pub fn with_surface_bytes<R>(s: H, read: impl FnOnce(&[u8]) -> Option<R>) -> Option<R> {
     gxffi::with_surface_bytes(surface_or_none(s)?, read)
