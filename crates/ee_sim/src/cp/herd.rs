@@ -380,14 +380,6 @@ pub(super) fn nearest_herd(herds: &[u64], mut distance: impl FnMut(u64) -> f32) 
     chosen
 }
 
-/// Non-owning hunting candidate. Only the winner needs its unit roster.
-pub struct Candidate {
-    pub handle: u64,
-    pub animal_id: u32,
-    pub animal: u64,
-    pub continent: u16,
-}
-
 /// Use explicit tiles for new territories and the post-media roster for a loaded one.
 pub enum HerdTerritory<'a> {
     Tiles(&'a [EeHerdPoint]),
@@ -416,7 +408,9 @@ pub trait HerdHost {
     /// None keeps the target. Some releases it before scanning the region.
     fn ship_targets(&mut self, search: ShipSearch, continent: u16, target: u32) -> Option<Vec<u64>>;
     fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect;
-    fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
+    /// Resolve the leader and candidates before releasing the old target,
+    /// then measure the nearest herd and resolve its current members.
+    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>);
     fn stand(&mut self, u: u64, x: i32, y: i32, members: &[u32]) -> bool;
     fn media(&mut self, media: u64, load: bool);
     fn animal(&mut self, index: i32) -> u64;
@@ -430,7 +424,6 @@ pub trait HerdHost {
     fn distance_squared(&mut self, a: u64, b: u64) -> f32;
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
-    fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
     fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)>;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
@@ -1035,29 +1028,9 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     where
         H: HerdTickHost,
     {
-        let leader = self.f().mLeader;
-        let mut leader = self.h.resolve(leader);
-        if leader == 0 {
-            leader = if self.unit_count() > 0 { self.unit_at(0) } else { 0 };
-        }
-        let this = self.h.this();
-        let player = self.f().mPlayer;
-        let all = self.h.other_herds(player);
-        let (own_animal, own_continent) = (self.f().mAnimalID, self.f().mContinent);
-        let mut herds = Vec::new();
-        for Candidate { handle: herd, animal_id, animal, continent } in all {
-            if animal_id != own_animal
-                && animal != 0
-                && !self.h.animal_fields(animal).mIsPredator
-                && continent == own_continent
-            {
-                herds.push(herd);
-            }
-        }
-        self.release_target();
-        if !herds.is_empty() {
-            // Releasing the previous target can mutate the live roster.
-            let others = self.h.nearest_prey(this, &herds);
+        let (leader, others) = self.h.nearest_prey(self.f);
+        self.f.mTarget = NO_UNIT;
+        if !others.is_empty() {
             let mut target = 0u64;
             let mut nearest = 0.0f32;
             for &u in others.iter().rev() {

@@ -171,11 +171,13 @@ impl HerdHost for World {
         self.set_herd(unit, HERD);
         Some((u, 1))
     }
-    fn nearest_prey(&mut self, _: u64, herds: &[u64]) -> Vec<u64> {
-        if nearest_herd(herds, |_| 0.) == 0 {
-            return Vec::new();
+    fn nearest_prey(&mut self, fields: &EeHerdFields) -> (u64, Vec<u64>) {
+        let leader = self.lookup(fields.mLeader);
+        let target = self.lookup(fields.mTarget);
+        if target != 0 {
+            self.dereference(target);
         }
-        self.prey.iter().map(|&id| self.lookup(id)).collect()
+        (leader, self.prey.iter().map(|&id| self.lookup(id)).collect())
     }
     fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
@@ -215,12 +217,6 @@ impl HerdHost for World {
     }
     fn destination_side(&mut self, _: i32, _: i32, _: u16) -> Option<i32> {
         None
-    }
-    fn other_herds(&mut self, _: u64) -> Vec<Candidate> {
-        if self.prey.is_empty() {
-            return vec![];
-        }
-        vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
     fn next_exit(&mut self, walk: &mut ExitWalk<'_>) -> Option<(u64, EeHerdPoint)> {
         if self.off_map {
