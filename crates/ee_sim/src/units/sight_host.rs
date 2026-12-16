@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::sight_capture::Sight;
-use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
+use crate::units::sight::{sight, BuildingSight, EeUnitsSightUnit, SightHost};
 use crate::units::tile_sight_host as ts;
 use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
@@ -73,17 +73,25 @@ impl SightHost for OwnedGame<'_> {
     fn current_player(&mut self) -> u64 {
         self.token.view().map_or(0, |w| w.current_player().map_or(0, |p| p.handle()))
     }
-    fn shared_los(&mut self, player: u64) -> bool {
-        self.owner.inspect(|world| PlayerView::from_world_handle(world, player).is_some_and(|p| p.shared_los()))
-    }
-    fn building_sight(&mut self, player: u64, wonder: bool) -> (Vec<u64>, Option<f32>) {
+    fn next_sharer(&mut self, building: &mut BuildingSight) -> Option<(u64, bool)> {
         use ee_data::world_constants::EEWorldConstant;
+        let current = self.current_player();
+        if !building.needs_records(current) {
+            return building.next_remote();
+        }
         self.owner.inspect(|world| {
-            let sharers = PlayerView::from_world_handle(world, player)
-                .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
-                .unwrap_or_default();
-            let radius = wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
-            (sharers, radius)
+            building.advance(
+                current,
+                |player, wonder| {
+                    let sharers = PlayerView::from_world_handle(world, player)
+                        .map(|p| (0..p.sight_sharers_len()).map(|i| p.sight_sharer_handle(i)).collect())
+                        .unwrap_or_default();
+                    let radius =
+                        wonder.then(|| world.data.entry(EEWorldConstant::kWorldWonderSightRadius as u32).mFloatValue);
+                    (sharers, radius)
+                },
+                |player| PlayerView::from_world_handle(world, player).is_some_and(|p| p.shared_los()),
+            )
         })
     }
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
