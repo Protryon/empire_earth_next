@@ -76,11 +76,7 @@ impl CarrierHost for ClsGame<'_> {
         cls_host::air_control(self.owner, unit).is_some()
     }
     fn deck_goal(&mut self, unit: u64, deck: Ge3DPoint) {
-        if let Some((goal, _)) = cls_host::movement_goal(self.owner, unit) {
-            self.owner.update(|w| {
-                crate::units::goal_calls::goal_set_location_point_any_in(w, goal, [deck.x, deck.y, deck.z])
-            });
-        } else {
+        if !super::step::UnitStep::for_owner(self.owner, unit, |step| step.move_deck_goal(deck)) {
             cls_host::set_flight_goal(self.owner, unit, deck, false);
         }
     }

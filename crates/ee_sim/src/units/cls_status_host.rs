@@ -5,7 +5,7 @@
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
-use crate::units::uu::{SearchHost, UuHost};
+use crate::units::uu::PlacementReader;
 
 impl crate::units::cu_records::RecordQuery for crate::tech::area_records::ModifierPass {
     type Value = Option<(Self, Option<crate::tech::area_records::ModifierGraphic>)>;
@@ -33,35 +33,34 @@ impl StatusHost for ClsGame<'_> {
             }
         });
     }
-    fn unit_meta(&mut self, obj: u64) -> st::UnitMeta {
-        crate::units::rec::with_unit_and_class_in(self.owner, obj, |w, u, cls| {
-            let pl = u.rts.mPlayer.and_then(|id| w.player(id));
-            let player = pl.map_or(0, crate::world::Player::as_handle);
-            let player_id = pl.map_or(0, |p| p.raw_id() as i32);
-            st::UnitMeta {
-                id: u.rts.mUnitID,
-                hit_points: u.unit.mHitPoints,
-                unit_type: cls.map_or(0, |c| c.fields.mUnitType as u64),
-                is_projectile: cls.is_some_and(|c| c.fields.mIsProjectile),
-                player,
-                player_id,
+    fn cloak_source(&mut self, unit: u64) -> Option<st::CloakSource> {
+        super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
+            (u.unit.mHitPoints > 0).then(|| st::CloakSource {
+                unit,
+                player: u.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, crate::world::Player::as_handle),
+                position: super::unit_geom::position_of_in(world, unit),
                 concealed: u.complex.mIsCloakable && u.complex.mIsCloaked,
-            }
+            })
         })
-        .unwrap_or_default()
+        .flatten()
     }
-    fn class_fields(&mut self, class: u64) -> crate::units::unit_class_fields::EeUnitsUnitClassFields {
-        self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
-    }
-    fn area_cloak_radius(&mut self, unit: u64) -> Option<i64> {
+    fn cloak_radii(&mut self, class: u64, unit: u64) -> (i64, Option<i64>) {
         use crate::units::cu_records::RecordQuery;
-        let mut pass = crate::tech::area_records::ModifierPass::cloak();
-        loop {
-            let (progress, graphic) = pass.live_in(self.owner, unit)?;
-            let Some(graphic) = graphic else { return Some(progress.value.into()) };
+        // Preserve the original class radius, but advance the modifier pass
+        // against live records after each graphic has been shown.
+        let (base, mut next) =
+            super::unit_queries::UnitQueries { class, unit }.inspect_target_for(self.owner, |target| {
+                let base = target.dispatch().map_or(0, |r| r.class.fields.mCloakRadius as i64);
+                (base, crate::tech::area_records::ModifierPass::cloak().resolve(target.world, unit))
+            });
+        while let Some((pass, graphic)) = next {
+            let Some(graphic) = graphic else {
+                return (base, Some(pass.value.into()));
+            };
             graphic.show(self.owner);
-            pass = progress;
+            next = pass.live_in(self.owner, unit);
         }
+        (base, None)
     }
     fn camouflage_range(&mut self, unit: u64) -> Option<(f32, f32)> {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {
@@ -76,16 +75,13 @@ impl StatusHost for ClsGame<'_> {
             Some((timing, target.stats().map_or(0., |s| s.mRange)))
         })
     }
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.queries.position(obj)
-    }
-    fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64> {
-        self.owner.inspect(|world| {
-            crate::units::cls_building::BuildingHost::units_near(&mut super::uu_cases::View(world), point, radius)
+    fn detected(&mut self, source: st::CloakSource, radius: f32) -> bool {
+        super::uu_cases::read_records_in(self.owner, |view| {
+            let peers = super::cls_building::BuildingHost::units_near(view, source.position, radius);
+            peers
+                .into_iter()
+                .any(|other| source.detector(view.0, other).is_some_and(|id| view.hostile(source.player, id)))
         })
-    }
-    fn enemy(&mut self, player: u64, id: i32) -> bool {
-        self.queries.enemy(player, id)
     }
     fn camouflage_start(&mut self, unit: u64) -> st::CamouflageStart {
         UnitStep::for_owner(self.owner, unit, |frame| {

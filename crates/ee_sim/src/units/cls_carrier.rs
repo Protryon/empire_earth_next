@@ -17,7 +17,6 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::units::cls_move::{add_waypoint_at, path_toward, MoveHost};
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 use ee_base::math::um::{lrintf, um_arctan2, um_cos, um_sin, um_tan};
@@ -82,10 +81,6 @@ pub trait CarrierHost: MoveHost {
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool;
 }
 
-fn class<H: CarrierHost + ?Sized>(h: &mut H, class: u64) -> EeUnitsUnitClassFields {
-    h.class(class)
-}
-
 fn stats<H: CarrierHost + ?Sized>(h: &mut H, unit: u64) -> EeUnitsUnitClassUpgradeFields {
     h.stats(unit)
 }
@@ -123,7 +118,7 @@ pub fn return_to_airport<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64
     let p = t.apply_point(at(0.0, 3.0, 0.0));
     add_waypoint_at(h, unit, p.x, p.y, ground, true);
     let mut p = t.apply_point(at(0.0, 7.0, 0.0));
-    let mut height = class(h, cls).mCruiseAltitude * 0.75;
+    let mut height = h.cruise_and_command(cls, unit).0 * 0.75;
     if ground > height {
         height += ground;
     }
@@ -308,7 +303,7 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
     h.drop_path(unit);
     let home = h.home_base(unit);
     let (tile, random) = h.holding_base(home);
-    let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, class(h, cls).mCruiseAltitude);
+    let target = at(tile[0] as f32 + 1.5, tile[1] as f32 + 1.5, h.cruise_and_command(cls, unit).0);
     path_toward(h, unit, position, target, true);
     random_side(h, unit, &random);
     with_cx_mut(h, unit, |cx| {
@@ -323,6 +318,21 @@ pub fn holding_pattern<H: CarrierHost + ?Sized>(h: &mut H, cls: u64, unit: u64) 
                 cx.mHeight = height;
             }
         });
+    }
+}
+
+impl crate::units::step::UnitStep<'_> {
+    /// Update only the live movement goal. An absent or recycled link
+    /// requires a new flight goal once the caller releases this borrow.
+    pub(super) fn move_deck_goal(self, deck: Ge3DPoint) -> bool {
+        let id = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mGoalState);
+        let goal = super::goal_obj::GoalLink::read(self.world, id);
+        if goal.movement().is_none() {
+            return false;
+        }
+        let handle = goal.handle;
+        super::goal_calls::goal_set_location_point_any_in(self.world, handle, [deck.x, deck.y, deck.z]);
+        true
     }
 }
 

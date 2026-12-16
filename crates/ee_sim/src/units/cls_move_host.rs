@@ -47,13 +47,36 @@ impl MoveHost for ClsGame<'_> {
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
         self.queries.unit(obj)
     }
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-        self.owner.inspect(|world| crate::units::host_fwd::class_fields_in(world, class)).unwrap_or_default()
+    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(mv::Route<'_>) -> R) -> R {
+        super::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
+            let origin = u.map_or([0.; 3], |u| {
+                let t = &u.physical_model.location;
+                [t.x(), t.y(), t.z()]
+            });
+            read(mv::Route {
+                path: u.and_then(|u| u.waypoints.as_deref()),
+                origin,
+                domains: world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mDomains),
+                unit_domains: u
+                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|id| world.class(id))
+                    .map_or(0, |c| c.fields.mDomains),
+            })
+        })
     }
-    fn melee_sphere(&mut self, obj: u64) -> Option<f32> {
-        rec::with_unit_and_class_in(self.owner, obj, |_, u, cls| {
+    fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)> {
+        rec::with_unit_and_class_in(self.owner, unit, |world, u, cls| {
             let fields = &cls?.fields;
-            (fields.mIsMelee && u.complex.mVelocity > 0.0).then_some(fields.mInnerCollisionSphere)
+            let record = world.goals().get_raw(attack)?;
+            let moving_melee = fields.mIsMelee && u.complex.mVelocity > 0.;
+            if !moving_melee || record.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+                return None;
+            }
+            let first = match &record.state {
+                crate::world::GoalKind::AttackUnit(a) => a.sidestep == 0,
+                _ => true,
+            };
+            Some((fields.mInnerCollisionSphere, first))
         })
         .flatten()
     }
@@ -206,15 +229,11 @@ impl MoveHost for ClsGame<'_> {
         );
         point(p)
     }
-    fn sidestep_count(&mut self, goal: u64) -> u32 {
-        crate::combat::goal_attack::attack_of_for(self.owner, goal).sidestep as u32
-    }
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
         self.owner.update(|w| change.apply_in(w, attack));
     }
-    fn attack_target(&mut self, goal: u64) -> u64 {
-        let target = crate::combat::goal_attack::attack_of_for(self.owner, goal).target;
-        self.owner.inspect(|w| rec::complex_handle_in(w, target))
+    fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64> {
+        super::uu_cases::read_records_in(self.owner, |view| mv::retarget_candidate(view.0, attack, goal))
     }
     fn stop_and_check_wood(&mut self, unit: u64, goal: u64) -> bool {
         // The blocker callback may have changed the unit. The movement
@@ -280,26 +299,8 @@ impl MoveHost for ClsGame<'_> {
     fn add_waypoint(&mut self, unit: u64, p: Ge3DPoint, snap: bool) {
         waypoints::add(self.owner, unit, [p.x, p.y, p.z], snap);
     }
-    fn waypoints(&mut self, unit: u64) -> i32 {
-        crate::units::cls_air::FlightHost::waypoints(self, unit)
-    }
-    fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint {
-        point(
-            self.owner
-                .inspect(|w| {
-                    waypoints::list_in(w, unit).map(|l| l.get(index as usize).expect("a waypoint index").location)
-                })
-                .unwrap_or_default(),
-        )
-    }
-    fn second_waypoint(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        self.owner.inspect(|w| waypoints::list_in(w, unit)?.second()).map(point)
-    }
     fn next_waypoint(&mut self, unit: u64) {
         waypoints::advance_waypoint_in(self.owner, unit);
-    }
-    fn distance_squared_3d(&mut self, unit: u64, p: Ge3DPoint) -> f32 {
-        crate::units::uc_rest::game::distance_3d(self.owner, unit, [p.x, p.y, p.z])
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
         self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
@@ -330,7 +331,7 @@ impl MoveHost for ClsGame<'_> {
     fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>) {
         // EEPathManager::MergeWaypoints(path, the unit's waypoints) (waypoints.rs)
         let mut p: Vec<[f32; 3]> = path.iter().map(|q| [q.x, q.y, q.z]).collect();
-        if let Some(locs) = self.owner.inspect(|w| waypoints::list_in(w, unit).map(|l| l.locations())) {
+        if let Some(locs) = self.route(0, unit, |route| route.path.map(|l| l.locations())) {
             crate::units::waypoints::merge(&mut p, &locs);
         }
         *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();
