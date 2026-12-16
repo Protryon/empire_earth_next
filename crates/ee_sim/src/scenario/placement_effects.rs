@@ -228,6 +228,7 @@ struct CreatedUnit {
 }
 
 struct PendingChange {
+    target: super::unit_change::UnitIdentity,
     change: super::effect_types::AttributeChange,
     maximum: u32,
     random: bool,
@@ -246,6 +247,7 @@ fn placed_unit(
         .filter(|o| o.mHasAttributeCheck != 0)
     {
         return Err(PendingChange {
+            target: super::unit_change::UnitIdentity::read(world, unit),
             change: super::effect_types::AttributeChange {
                 attribute: o.mAttribute,
                 percent: o.mIsAttributePercent,
@@ -625,7 +627,13 @@ mod live {
                 Ok(unit) => break unit,
                 Err(pending) => pending,
             };
-            entry::ee_scenario_en_change_unit::<G>(scene, unit, pending.change, pending.maximum, pending.random);
+            entry::ee_scenario_en_change_unit::<G>(
+                scene,
+                pending.target,
+                pending.change,
+                pending.maximum,
+                pending.random,
+            );
         };
         if copy_from.is_none() {
             run.state.lists().created.push(id);
@@ -717,7 +725,8 @@ mod tests {
             fields.mAttributeMax = 42;
             assert!(matches!(
                 placed_unit(world, handle, Some(object)),
-                Err(PendingChange { change, maximum: 42, random: true }) if change.amount == 7
+                Err(PendingChange { target, change, maximum: 42, random: true })
+                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == handle
             ));
             assert!(matches!(placed_unit(world, handle, None), Ok(CreatedUnit { id: 0x0100_0002, .. })));
             world.units_mut().remove(f.soldier_id);

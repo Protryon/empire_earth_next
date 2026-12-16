@@ -20,6 +20,7 @@ use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
 use super::world_views::{capture_player, capture_unit};
 
 use super::lists::ScenarioElementKind;
+use super::unit_change::UnitIdentity;
 
 #[derive(Clone, Copy, Default)]
 pub struct CaptureClock {
@@ -101,8 +102,6 @@ pub trait CaptureWorld {
     fn unit_checksum(&mut self, unit: u64) -> u32;
     fn find_unit(&mut self, id: u32) -> u64;
     fn clock(&mut self) -> CaptureClock;
-    /// A unit class upgrade's plain fields.
-    fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields;
 }
 
 /// SMOB's units before (`EESMCaptureObjectState`): their count and FNV-1a, the seed.
@@ -791,14 +790,14 @@ pub fn placement<W: CaptureWorld>(
 }
 
 /// SMCU stores either the surviving unit or the affected player's class.
-/// The class record stores the already resolved player id, including -1 for none.
-pub enum ChangeTarget {
-    Unit(u64),
-    Class { player_id: i32, upgrade: Option<crate::ids::StatsHandle> },
+/// Class fields are resolved alongside the player and class ID.
+pub enum ChangeTarget<'a> {
+    Unit(UnitIdentity),
+    Class { player_id: i32, upgrade: Option<&'a EeUnitsUnitClassUpgradeFields> },
 }
 pub fn unit_change<W: CaptureWorld>(
     w: &mut W,
-    target: ChangeTarget,
+    target: ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
     version: EeScenarioCapVersion,
@@ -815,11 +814,10 @@ pub fn unit_change<W: CaptureWorld>(
     let now = r.seed();
     r.u32(now);
     match target {
-        ChangeTarget::Unit(unit) => {
+        ChangeTarget::Unit(UnitIdentity { handle: unit, id }) => {
             r.u32((unit != 0) as u32);
             if unit != 0 {
-                let id = r.w.owner().inspect(|world| world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID));
-                r.u32(id);
+                r.u32(id as u32);
                 let sum = r.w.unit_checksum(unit);
                 r.i32(sum as i32);
                 let state = r.w.owner().inspect(|world| capture_unit(world, unit));
@@ -851,8 +849,7 @@ pub fn unit_change<W: CaptureWorld>(
         ChangeTarget::Class { player_id, upgrade } => {
             r.i32(player_id);
             r.u32(u32::from(upgrade.is_some()));
-            if let Some(upgrade) = upgrade {
-                let u = r.w.upgrade_fields(upgrade);
+            if let Some(u) = upgrade {
                 for a in u.mArmor {
                     r.f32(a);
                 }

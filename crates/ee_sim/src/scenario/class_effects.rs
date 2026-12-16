@@ -227,8 +227,13 @@ mod live {
         unit_type: Option<u32>,
         sight: Option<SightChange>,
     }
+    enum Details<'a> {
+        Class,
+        Sight(AttributeChange),
+        Capture(&'a mut Upgrade),
+    }
     impl Target {
-        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>, sight: Option<AttributeChange>) -> Self {
+        fn resolve(scene: ScenarioContext<'_>, slot: i32, ty: Option<u32>, details: Details<'_>) -> Self {
             let Some(owner) = scene.view.and_then(|view| view.player(slot as usize)) else {
                 return Self::default();
             };
@@ -241,12 +246,18 @@ mod live {
                     let Some(u) = world.upgrade(upgrade) else { return };
                     let class = u.class_id().and_then(|id| world.class(id));
                     target.unit_type = class.map(|c| c.fields.mUnitType);
-                    target.sight = sight.map(|change| SightChange {
-                        first: PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
-                        class: class.map_or(0, crate::world::UnitClass::as_handle),
-                        result: adjustment(change)
-                            .scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
-                    });
+                    match details {
+                        Details::Class => {}
+                        Details::Capture(fields) => *fields = u.fields,
+                        Details::Sight(change) => {
+                            target.sight = Some(SightChange {
+                                first: PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
+                                class: class.map_or(0, crate::world::UnitClass::as_handle),
+                                result: adjustment(change)
+                                    .scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
+                            })
+                        }
+                    }
                 });
             }
             target
@@ -256,7 +267,8 @@ mod live {
     impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::host::EeScenarioHost<'_, G> {
         fn modify_class(&mut self, slot: i32, ty: u32, change: AttributeChange) -> bool {
             let sight_change = (change.attribute == LINE_OF_SIGHT_PLUS).then_some(change);
-            let target = Target::resolve(self.scene, slot, Some(ty), sight_change);
+            let target =
+                Target::resolve(self.scene, slot, Some(ty), sight_change.map_or(Details::Class, Details::Sight));
             if target.upgrade == 0 {
                 return false;
             }
@@ -292,7 +304,7 @@ mod live {
         }
 
         fn queue_class_change(&mut self, slot: i32, ty: u32, change: AttributeChange) {
-            let target = Target::resolve(self.scene, slot, Some(ty), None);
+            let target = Target::resolve(self.scene, slot, Some(ty), Details::Class);
             let unit_type = target.unit_type.unwrap_or(0);
             let id = target.id;
             crate::scenario::entry::edit_current_scenario(self.scene, |s, manager| {
@@ -301,14 +313,15 @@ mod live {
         }
 
         fn capture_class_change(&mut self, slot: i32, ty: Option<u32>, change: AttributeChange, seed: u32) {
-            let target = Target::resolve(self.scene, slot, ty, None);
+            let mut fields = Upgrade::default();
+            let target = Target::resolve(self.scene, slot, ty, Details::Capture(&mut fields));
             let id = if target.player == 0 { -1 } else { target.id };
             let args = capture_args(change, id, target.unit_type);
             crate::scenario::entry::capture_class_change::<G>(
                 self.scene,
                 &args,
                 id,
-                crate::ids::StatsHandle::from_u64(target.upgrade),
+                crate::ids::StatsHandle::from_u64(target.upgrade).map(|_| &fields),
                 seed,
             );
         }

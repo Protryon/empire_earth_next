@@ -375,9 +375,10 @@ mod live {
             if self.scene.view.is_none() {
                 return;
             }
+            use crate::scenario::unit_change::UnitIdentity;
             crate::scenario::entry::ee_scenario_en_change_unit::<G>(
                 self.scene,
-                id.map_or(0, |id| self.scene.saved_unit(id as i32, |_, unit| unit)),
+                id.map_or(UnitIdentity::MISSING, |id| self.scene.saved_unit(id as i32, UnitIdentity::read)),
                 change,
                 0,
                 false,

@@ -102,10 +102,6 @@ impl CaptureWorld for Table {
     fn clock(&mut self) -> CaptureClock {
         self.clock
     }
-    fn upgrade_fields(&mut self, upgrade: crate::ids::StatsHandle) -> EeUnitsUnitClassUpgradeFields {
-        assert_eq!(upgrade.raw_u64(), 88);
-        EeUnitsUnitClassUpgradeFields { mAttack: -0.5, mMaxHitPoints: 42, mCameraFocus: 1.25, ..Default::default() }
-    }
 }
 
 fn words(r: &Record) -> Vec<u32> {
@@ -407,7 +403,15 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
     unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, 0);
     unit_change(
         &mut w,
-        ChangeTarget::Class { player_id: 4, upgrade: crate::ids::StatsHandle::from_u64(88) },
+        ChangeTarget::Class {
+            player_id: 4,
+            upgrade: Some(&EeUnitsUnitClassUpgradeFields {
+                mAttack: -0.5,
+                mMaxHitPoints: 42,
+                mCameraFocus: 1.25,
+                ..Default::default()
+            }),
+        },
         &args,
         11,
         0,
@@ -418,6 +422,16 @@ fn class_change_preserves_signed_player_and_optional_upgrade_words() {
     assert_eq!(data[19], (-0.5f32).to_bits());
     assert_eq!(data[25], 42);
     assert_eq!(data.last(), Some(&1.25f32.to_bits()));
+}
+
+#[test]
+fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
+    let world = crate::World::new();
+    assert_eq!(UnitIdentity::read(&world, 0), UnitIdentity::MISSING);
+    assert_eq!(UnitIdentity::read(&world, 1), UnitIdentity { handle: 1, id: 0 });
+    let mut w = Table { seed: 13, ..Default::default() };
+    unit_change(&mut w, ChangeTarget::Unit(UnitIdentity::MISSING), &[1, 2, -1, 4, 5, 6, 7], 11, 0);
+    assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);
 }
 
 #[test]
@@ -445,7 +459,8 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
     });
     let mut w = Table { seed: 13, ..Default::default() };
     w.links.insert(unit, (0xfabcde01, 0));
-    unit_change(&mut w, ChangeTarget::Unit(unit), &[1, 2, 3, 4, 5, 6, 7], 11, 0);
+    let identity = w.owner().inspect(|world| UnitIdentity::read(world, unit));
+    unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, 0);
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
         words(&w.committed[0]),
