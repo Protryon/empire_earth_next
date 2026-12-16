@@ -230,7 +230,7 @@ impl EeDx7Rasterizer {
                     return (ee_ge_tex_get(texture(), EeGeTexVal::HasChanged) != 0) as isize
                 }
                 EeDx7RastOp::TexturePromote => {
-                    crate::ge::texobj_tex::EeGeTexture::promote(texture());
+                    let _ = crate::ge::texobj_tex::EeGeTexture::promote(texture());
                     return 0;
                 }
                 EeDx7RastOp::TextureStage => return ee_ge_tex_stage(texture()) as isize,
@@ -491,7 +491,7 @@ impl EeDx7Rasterizer {
             }
         }
         rs(p).screens.clear();
-        crate::ge::rastobj::EeGeRasterizer::deactivate(rs(p).base);
+        (*rs(p).base).deactivate();
     }
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------

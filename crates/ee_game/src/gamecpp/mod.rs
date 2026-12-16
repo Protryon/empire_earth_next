@@ -426,11 +426,6 @@ pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
     ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).as_file_mut().write_bytes(buf).0 as i32
 }
 
-/// Allocates a new `GEBitmap` handle.
-pub(crate) fn new_bitmap() -> P {
-    ee_render::ge::cppobj::made::ee_ge_bitmap_make() as P
-}
-
 /// Whether the scenario editor brush highlight is shown.
 pub(crate) fn brush_highlight_shown() -> bool {
     #[cfg(not(test))]
