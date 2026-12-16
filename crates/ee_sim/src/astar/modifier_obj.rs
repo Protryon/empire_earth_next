@@ -16,14 +16,13 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::astar::ffi::CView;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm, Unit};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
-use crate::astar::world_view::{self, EeAStarWorldView};
+use crate::astar::world_view::{EeAStarWorldView, SearchView};
 use crate::world::WorldView;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -110,7 +109,6 @@ pub struct EeAStarModifier {
     goal: GoalLink,
     bounded_goal: GoalLink,
     registry: Weak<Handles>,
-    storm_random: Option<Arc<ee_base::random::RandomStream>>,
     pub(crate) kind: Kind,
 }
 
@@ -142,11 +140,8 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
-    let (registry, storm_random) = owner.inspect(|world| {
-        (world.path_modifiers.0.clone(), matches!(kind, Kind::Storm(_)).then(|| world.shared.random.clone()))
-    });
+    let registry = owner.inspect(|world| world.path_modifiers.0.clone());
     let m = Arc::new(EeAStarModifier {
-        storm_random,
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
         registry: Arc::downgrade(&registry),
@@ -208,32 +203,24 @@ pub(crate) fn new_for_machine(
     Some(m)
 }
 
-/// One tile query owns its modifier and snapshots the current map handle alongside the
-/// tile. Neither the registry nor the World remains borrowed across modifier callbacks.
+/// A modifier and its quiet terrain queries share the expansion's world.
+/// The registry lock is released before evaluating the modifier.
 pub(super) struct TileModifier<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    world: &'a crate::World,
     modifier: Modifier,
     map: u64,
 }
 
 impl<'a> TileModifier<'a> {
-    pub(super) fn resolve(
-        owner: &'a dyn crate::world::game_hooks::GameWorld,
-        world: &crate::World,
-        handle: *const c_void,
-    ) -> Option<Self> {
+    pub(super) fn resolve(world: &'a crate::World, handle: *const c_void) -> Option<Self> {
         let modifier = lookup_in(world, handle as u64)?;
         let map = world.map().map_or(0, |map| map.as_handle());
-        Some(Self { owner, modifier, map })
+        Some(Self { world, modifier, map })
     }
 
-    fn with_view<R>(&self, f: impl FnOnce(&mut CView<'_>) -> R) -> R {
-        let cb = world_view::world_view_callbacks(EeAStarWorldView {
-            map: self.map,
-            storm_random: self.modifier.storm_random.clone(),
-            ..Default::default()
-        });
-        f(&mut CView { callbacks: &cb, owner: self.owner })
+    fn with_view<R>(&self, f: impl FnOnce(&mut SearchView<'_>) -> R) -> R {
+        let view = EeAStarWorldView { map: self.map, ..Default::default() };
+        f(&mut view.bind(self.world))
     }
 }
 

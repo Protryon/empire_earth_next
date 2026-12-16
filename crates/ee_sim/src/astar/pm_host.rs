@@ -132,14 +132,13 @@ impl TileWorld for PathServices<'_> {
         }
         self.owner.inspect(|w| w.map().map_or(0, |m| m.size() as i32))
     }
-    fn new_view(&mut self, map: u64) -> crate::astar::ffi::EeAStarViewCallbacks {
-        let view = crate::astar::world_view::EeAStarWorldView {
+    fn new_view(&mut self, map: u64) -> crate::astar::world_view::EeAStarWorldView {
+        crate::astar::world_view::EeAStarWorldView {
             map,
             quiet: false,
             notes: crate::astar::search_note::Notes::new(self.recording.clone()),
             ..Default::default()
-        };
-        crate::astar::world_view::world_view_callbacks(view)
+        }
     }
     fn reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
