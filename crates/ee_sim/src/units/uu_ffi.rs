@@ -1094,13 +1094,18 @@ pub fn plan_wall_in(
     pieces: &mut Vec<u64>,
 ) {
     let foundation = matches!(placement, uu_world::WallPlacement::Foundation);
-    let (wall, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (wall, player_id, prefix, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (uu_world::WallClass::read(reader, class), session.player_id(reader.0, player), session)
+        (
+            uu_world::WallClass::read(reader, class),
+            session.player_id(reader.0, player),
+            session.unit_ids(reader.0, pieces),
+            session,
+        )
     });
     let n = Note::for_session(74, Some(session));
     n.f(start_x).f(start_y).f(end_x).f(end_y).i(wall.record_type()).i(player_id).i(i64::from(foundation));
-    n.i(i64::from(skip_player_checks)).us_in(owner, pieces);
+    n.i(i64::from(skip_player_checks)).ids(prefix.into_iter());
     uu_world::plan_wall(
         &mut Scoped(owner),
         [start_x, start_y],
@@ -1111,7 +1116,15 @@ pub fn plan_wall_in(
         skip_player_checks,
         pieces,
     );
-    n.us_in(owner, pieces);
+    // Placement can replace existing handles as well as append pieces.
+    if n.on() {
+        if pieces.is_empty() {
+            n.i(0);
+        } else {
+            let ids = super::uu_cases::read_records_in(owner, |v| super::uu_note::unit_ids_in(v.0, pieces));
+            n.ids(ids.into_iter());
+        }
+    }
 }
 
 /// `EEShapeWall` (76) (its raised corners unused but noted).
