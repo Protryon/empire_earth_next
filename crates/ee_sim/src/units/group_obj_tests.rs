@@ -36,7 +36,6 @@ struct World {
     hot_keys: Vec<u64>,
     slot_reads: std::cell::Cell<usize>,
     lists: BTreeMap<(u64, GroupList), Vec<u64>>,
-    computed: u32,
     keeps: BTreeMap<u32, bool>,
     selections: [u64; 2],
     viewed: u64,
@@ -140,6 +139,9 @@ impl GroupRecords for World {
     fn selection_pair(&self, _player: u64) -> SelectionPair {
         SelectionPair { active: self.selections[0], selected: self.selections[1] }
     }
+    fn area_effect_radius(&self, _template: i64) -> f32 {
+        2.0
+    }
     fn current_selection(&self) -> Option<(u64, u64)> {
         (self.current != 0).then_some((self.current, self.selected))
     }
@@ -174,7 +176,7 @@ impl GroupHost for World {
         let result = self
             .update_world(|world| super::step::UnitStep::new(world, unit, false).append_member(group, &member, sort));
         if update_speeds {
-            self.compute_values(group);
+            self.update_world(|world| update_group_speeds(world, group));
         }
         result
     }
@@ -195,8 +197,10 @@ impl GroupHost for World {
         });
         change.update_group(self.arena.borrow_mut().groups_mut(), id);
         let Membership::Remove(group) = change else { return None };
-        self.compute_values(group);
-        self.update_world(|w| remove_path_member(w, group as G, id))
+        self.update_world(|w| {
+            update_group_speeds(w, group);
+            remove_path_member(w, group as G, id)
+        })
     }
     fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), _flags: &[u8; 17]) -> u64 {
         self.log.push(format!("request {player_id} {from:?} {to:?}"));
@@ -253,9 +257,6 @@ impl GroupHost for World {
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
-    fn compute_values(&mut self, _group: u64) {
-        self.computed += 1;
-    }
     fn goal_location(&mut self, _goal: u64) -> [f32; 3] {
         [9.5, 3.25, 0.0]
     }
@@ -265,17 +266,19 @@ impl GroupHost for World {
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         goal == 0xaa
     }
-    fn clear_area_outlines_if_shown(&mut self) {
-        if std::mem::take(&mut self.areas_shown) {
-            self.log.push("clear outlines".into());
+    fn refresh_outlines(&mut self, group: G, changed: Option<u64>) {
+        match self.inspect(|world, records| selection_outlines(world, records, group, changed)) {
+            Outlines::Keep => {}
+            Outlines::Clear => {
+                if std::mem::take(&mut self.areas_shown) {
+                    self.log.push("clear outlines".into());
+                }
+            }
+            Outlines::Draw { areas, continents } => {
+                self.log.push(format!("outlines {areas:?} {continents:?}"));
+                self.areas_shown = true;
+            }
         }
-    }
-    fn area_outlines(&mut self, areas: &[[i64; 4]], continents: &[u16]) {
-        self.log.push(format!("outlines {areas:?} {continents:?}"));
-        self.areas_shown = true;
-    }
-    fn area_effect_radius(&mut self, _records: &crate::tech::area_records::AreaRecords, _template: i64) -> f32 {
-        2.0
     }
 }
 
