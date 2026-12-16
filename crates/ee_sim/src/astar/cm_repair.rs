@@ -116,6 +116,7 @@ fn neighbours_in(world: &crate::World, r: &EeAStarCmRecord, p: EePoint) -> ([EeA
     (tiles, areas)
 }
 
+/// `GetAdjacentAreaID`: inspect the tile and its neighbours in the same world.
 fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_area: (i32, i32), p: EePoint) -> u16 {
     if crate::astar::cm_host::map_size_in(world) < 0 {
         return 0;
@@ -123,11 +124,6 @@ fn adjacent_area_id_in(world: &crate::World, r: &EeAStarCmRecord, region_and_are
     let (centre, _) = area_tile_in(world, r, p);
     let (around, _) = neighbours_in(world, r, p);
     repair::adjacent_area_id(region_and_area.0, region_and_area.1, &centre, &around)
-}
-
-/// `GetAdjacentAreaID(kind, tile, area kind)`: the tile and its neighbours read again, then `repair`'s choice.
-pub fn adjacent_area_id(r: &EeAStarCmRecord, kind: i32, x: i32, y: i32, area_kind: i32) -> u16 {
-    crate::astar::world_view::read_world(|world| adjacent_area_id_in(world, r, (kind, area_kind), EePoint { x, y }))
 }
 
 fn points_of_in(world: &crate::World, h: u64, out: &mut Vec<EeHullPoint>) {
@@ -400,9 +396,11 @@ mod tests {
     #[test]
     fn no_area_no_change() {
         let r = &mut EeAStarCmRecord::new();
-        repair_path_area(crate::astar::cm_passes::RegionOwner(&crate::astar::cm_passes::Fixture), r, 3, 4);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let session = crate::astar::cm_passes::RegionOwner(&owner);
+        repair_path_area(session, r, 3, 4);
         assert_eq!(r.last_serial, 0);
-        assert_eq!(adjacent_area_id(r, 1, 3, 4, 2), 0);
+        assert_eq!(session.inspect(|w| adjacent_area_id_in(w, r, (1, 2), EePoint { x: 3, y: 4 })), 0);
     }
 
     #[test]

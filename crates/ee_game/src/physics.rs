@@ -357,11 +357,6 @@ fn unit_step(owner: &crate::sim_world::WorldCell, unit: P) {
     sys::update_after_ai(owner, unit as u64);
 }
 
-/// `gContinentManagerChecksum`
-fn continent_checksum() -> u32 {
-    ee_sim::astar::world_view::cm().map_or(0, |record| record.checksum as u32)
-}
-
 /// `gWorld.mGameOptions.CanBuyCivilization()`
 fn can_buy_civilization() -> bool {
     let options = crate::gamecpp::records::world_options_ptr(crate::gamecpp::records::g_world());
@@ -915,7 +910,10 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
     put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
     put(
         file,
-        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continent_checksum() as i32),
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
+            frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum) as i32
+        ),
     );
     put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
     put(
@@ -999,7 +997,12 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
         );
     }
     if flags & 0x100 != 0 {
-        add(&mut sum, continent_checksum() as i64);
+        add(
+            &mut sum,
+            i64::from(
+                frame.owner.inspect(std::panic::Location::caller(), ee_sim::astar::world_view::continent_checksum),
+            ),
+        );
     }
     if flags & 0x10 != 0 {
         add(

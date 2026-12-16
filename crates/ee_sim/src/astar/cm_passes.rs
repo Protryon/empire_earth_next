@@ -209,25 +209,11 @@ pub fn register_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, 
     cm.rec_mut().tables_mut().add_area(serial, handle);
 }
 
-#[cfg(not(test))]
-pub(crate) fn register_player_area(handle: u64) {
-    let mut cm = Cm::registered().expect("live continent manager");
-    let serial = cm.new_serial();
-    crate::astar::world_view::write_world(|world| objects::restore_serial(world, handle, Some(serial)))
-        .expect("live town or herd");
-    cm.rec_mut().tables_mut().add_area(serial, handle);
-}
-
 impl Cm {
     /// The registered record (none before the game made it).
     fn for_session(session: RegionOwner<'_>) -> Option<Cm> {
         session.inspect(|w| NonNull::new(w.continent_record.load(std::sync::atomic::Ordering::Relaxed)).map(Cm))
     }
-    #[cfg(not(test))]
-    fn registered() -> Option<Cm> {
-        NonNull::new(crate::astar::world_view::cm_ptr()).map(Cm)
-    }
-
     fn rec(&mut self) -> &EeAStarCmRecord {
         self.rec_mut()
     }

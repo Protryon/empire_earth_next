@@ -99,17 +99,9 @@ impl RegisteredManager {
     }
 }
 
-pub(crate) fn with_manager<R>(read: impl FnOnce(&crate::World, RegisteredManager) -> R) -> R {
-    read_world(|world| read(world, RegisteredManager::in_world(world)))
-}
-
-/// The registered record to change (null before it is registered).
-pub fn cm_ptr() -> *mut EeAStarCmRecord {
-    with_manager(|_, manager| manager.0)
-}
-
-pub fn cm() -> Option<&'static EeAStarCmRecord> {
-    with_manager(|_, manager| manager.record())
+/// The physics checksum is zero before this world has a continent manager.
+pub fn continent_checksum(world: &crate::World) -> u32 {
+    RegisteredManager::in_world(world).record().map_or(0, |record| record.checksum as u32)
 }
 
 /// The dimensions, active terrain limits and draw stream used by map searches.
@@ -127,11 +119,6 @@ pub(crate) fn search_map_in(world: &crate::World) -> SearchMap {
         limits: world.map().map(|map| [map.rts.mL195614, map.rts.mL195610]).unwrap_or_default(),
         random: world.shared.random.clone(),
     }
-}
-
-/// The registered record, once the game has made it (its queries' callers run after).
-pub fn registered() -> &'static EeAStarCmRecord {
-    cm().expect("the continent manager's record is registered")
 }
 
 // ---- the query numbers the capture notes (the C++ view's enum)
