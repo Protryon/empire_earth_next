@@ -288,8 +288,6 @@ pub trait AgRecords {
     /// the tile at the point (`UMFloorUnsigned` of x and y): its height and terrain, None for none
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)>;
     fn can_attack_class(&self, u: u64, class: u64) -> bool;
-    /// `GetCommandType()`
-    fn command_type(&self, u: u64) -> i32;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: u64) -> u32;
     /// the units on tile (x, y) (its `mUnits` chain; empty for no tile)
@@ -370,6 +368,8 @@ pub trait AgHost {
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32);
     /// `SetGoal(goal, 0, q)`
     fn set_goal(&mut self, u: u64, goal: u64, q: u32);
+    /// Replace the flight order and sample its command after ownership callbacks.
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32;
     /// `mGoalQueues[q].Add(goal)`, `RefreshGoals()`, `RefreshActiveGoal()`
     fn queue_add(&mut self, u: u64, goal: u64, q: u32);
     /// `mGoalQueues[1].AddTime(1)`
@@ -1584,12 +1584,13 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         } else {
             h.clear_goals(u, 0);
             h.clear_goal_queue(u, 0);
-            h.set_goal(u, goal, 0);
-            if s.flies() && h.read_plan(|r| r.command_type(u)) == ACTION_IDLE {
-                h.act(u, ACTION_TAKEOFF);
-                continue;
-            }
-            h.act(u, ACTION_PREPARE_TO_MOVE);
+            let takeoff = if s.flies() {
+                h.set_flight_goal(u, goal) == ACTION_IDLE
+            } else {
+                h.set_goal(u, goal, 0);
+                false
+            };
+            h.act(u, if takeoff { ACTION_TAKEOFF } else { ACTION_PREPARE_TO_MOVE });
         }
     }
     for u in replaced {
