@@ -509,11 +509,13 @@ pub(crate) fn civh_load_effect(kind: i64) -> usize {
 }
 
 pub(crate) fn civh_add_effect(player: i32, effect: usize) {
-    let p = player_handle(player as i64);
+    let world = crate::gamecpp::records::PublishedWorld::capture();
+    let p = world.at(player as i64) as u64;
     if p == 0 || effect == 0 {
         return;
     }
-    ee_sim::units::player_lists::player_op(
+    ee_sim::units::player_lists::player_op_in(
+        world.owner.expect("player media session"),
         p,
         ee_sim::units::player_lists::PlayerList::Media,
         ee_sim::units::player_lists::ListOp::Add(effect as u64),

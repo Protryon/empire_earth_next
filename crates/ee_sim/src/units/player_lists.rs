@@ -660,12 +660,6 @@ pub fn player_op_in(
     }
 }
 
-/// One [`ListOp`] on player `p`'s list `list` (the game's hosts').
-#[cfg(not(test))]
-pub fn player_op(p: impl Into<super::player::PlayerLookup>, list: PlayerList, op: ListOp) -> u64 {
-    player_op_in(&crate::astar::world_view::RegisteredWorld, p, list, op)
-}
-
 /// The unit ID written by the player archive in `world`.
 pub fn unit_id_in(world: &crate::World, unit: u64) -> u64 {
     u64::from(super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID))

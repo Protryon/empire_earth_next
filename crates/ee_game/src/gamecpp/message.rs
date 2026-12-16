@@ -690,7 +690,7 @@ fn set_diplomatic_stance(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P)
     let pl = sender(m);
     super::world::ee_gamecpp_world_set_stance(
         owner,
-        world() as *mut c_void,
+        world(),
         prts(pl).mPlayerID,
         get_i32(m, 1) as i32,
         get_i32(m, 2) as i32,

@@ -107,9 +107,9 @@ pub trait UnitChanges {
     fn recompute(&mut self);
     fn remove_tree(&mut self, unit: u64);
     fn camouflage(&mut self, on: bool);
-    fn register_wonder(&mut self, unit: u64);
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
-    fn wonder(&mut self, unit: u64, add: bool);
+    fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
+    fn wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool);
     fn heal_set(&mut self, index: Option<u32>);
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
     fn hit_points(&mut self, unit: u64, value: i32);
@@ -192,23 +192,20 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
     fn camouflage(&mut self, on: bool) {
         super::player_body::camouflage(&mut super::group_host::GameGroups, self.player as u64, on);
     }
-    fn register_wonder(&mut self, unit: u64) {
-        let player = UnitQuery::Unit(unit)
-            .read(|world, handle| world.units().get_by_handle(handle)?.rts.mPlayer.map(|id| world.player_handle(id)))
-            .flatten()
-            .unwrap_or(0);
-        if let Some(owner) = super::player::refs_of(player) {
-            super::player::with_ref(&owner, |p| p.add_wonder(unit, false));
+    fn register_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let player = owner.inspect(|world| Roster::OwnerOf(unit).resolve(world));
+        if let Some(refs) = super::player::refs_of(player) {
+            super::player::with_ref(&refs, |p| p.add_wonder(owner, unit, false));
         }
     }
     fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         super::player_rest::clear_footprint(&mut super::player_rest::game::ClearFootprint(owner), unit);
     }
-    fn wonder(&mut self, unit: u64, add: bool) {
-        use super::player_lists::{player_op, ListOp, PlayerList};
+    fn wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, add: bool) {
+        use super::player_lists::{player_op_in, ListOp, PlayerList};
         let player = self.player as u64;
-        player_op(player, PlayerList::Wonders, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
-        super::player_native::PlayerEdit::WonderTimer { unit, add }.apply();
+        player_op_in(owner, player, PlayerList::Wonders, if add { ListOp::Add(unit) } else { ListOp::Remove(unit) });
+        owner.update(|w| super::player_native::PlayerEdit::WonderTimer { unit, add }.apply_in(w));
         let wonders = super::player_stats::series(player, 0x10);
         if add {
             wonders.raise(1)
@@ -1048,7 +1045,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if let Some(complex) = removed {
             let node = self.h.unit_node(x);
             if self.is_wonder_node(node) && complex != 0 {
-                self.remove_wonder(complex);
+                self.remove_wonder(owner, complex);
             }
             let u = self.unit(x);
             if u.land_building && u.vital {
@@ -1123,7 +1120,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let tech = self.unit(c).technology;
         let node = self.h.node(tech);
         if self.is_wonder_node(node) {
-            self.h.changes().register_wonder(c);
+            self.h.changes().register_wonder(owner, c);
         }
         let u = self.unit(c);
         let mut unit_type = u.unit_type;
@@ -1275,9 +1272,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::AddWonder`: the wonder listed (its timer started) unless loading; the first of its type grants its
     /// power.
-    pub fn add_wonder(&mut self, x: u64, loading: bool) {
+    pub fn add_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64, loading: bool) {
         if !loading {
-            self.h.changes().wonder(x, true);
+            self.h.changes().wonder(owner, x, true);
         }
         let unit_type = self.unit(x).unit_type as i32;
         let first = self.wonders(|w| match w.counts.get_mut(&unit_type) {
@@ -1291,14 +1288,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         });
         if first {
-            self.add_wonder_power(x);
+            self.add_wonder_power(owner, x);
         }
     }
 
     /// `EEPlayer::RemoveWonder`: the wonder off the list; the last of its type takes its power away. (A type never
     /// counted goes to -1 and stays, as `operator[]`'s did.)
-    pub fn remove_wonder(&mut self, x: u64) {
-        self.h.changes().wonder(x, false);
+    pub fn remove_wonder(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
+        self.h.changes().wonder(owner, x, false);
         let unit_type = self.unit(x).unit_type as i32;
         let last = self.wonders(|w| {
             let n = w.counts.entry(unit_type).or_insert(0);
@@ -1306,7 +1303,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             *n == 0
         });
         if last {
-            self.remove_wonder_power(x);
+            self.remove_wonder_power(owner, x);
             self.wonders(|w| w.counts.remove(&unit_type));
         }
     }
@@ -1333,7 +1330,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// each other player this player is at war with (stance 1), in id order from 1, shares its sight (`add`) or stops
-    fn sight_sharers(&mut self, add: bool) {
+    fn sight_sharers(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, add: bool) {
         let me = self.h.player_id();
         let mut p = 1;
         while p < self.h.player_count() {
@@ -1341,7 +1338,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if p != me {
                 let player = self.h.player_at(p);
                 if player != 0 && enemy == Some(1) {
-                    self.h.request_sharing(player, add);
+                    self.h.request_sharing(owner, player, add);
                 }
             }
             p += 1;
@@ -1351,7 +1348,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::AddWonderPower`: by the class's wonder bonus, area conversion (1), the unit set's hit points (2),
     /// power 3, the population share (4, the world's share bonus taken off and given again around it), the
     /// enemies' sight (5: each enemy shares its buildings' sight with this player), the unit set's healing (6).
-    pub fn add_wonder_power(&mut self, x: u64) {
+    pub fn add_wonder_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         let u = self.unit(x);
         let push = |p: &mut Self, power: i32| p.wonders(|w| w.powers.push(power));
         match u.wonder_bonus {
@@ -1371,7 +1368,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             5 => {
                 push(self, 5);
-                self.sight_sharers(true);
+                self.sight_sharers(owner, true);
             }
             6 => {
                 self.fields_mut(|f| f.mHealsUnits = true);
@@ -1384,7 +1381,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `EEPlayer::RemoveWonderPower`: [`Self::add_wonder_power`] undone.
-    pub fn remove_wonder_power(&mut self, x: u64) {
+    pub fn remove_wonder_power(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, x: u64) {
         let u = self.unit(x);
         match u.wonder_bonus {
             1 => {
@@ -1403,7 +1400,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             5 => {
                 self.take_power(5);
-                self.sight_sharers(false);
+                self.sight_sharers(owner, false);
             }
             6 => {
                 self.fields_mut(|f| f.mHealsUnits = false);
