@@ -114,7 +114,7 @@ mod live {
             Class::resolve(host_fwd::class_of_kind(handle, crate::units::kinds::EE_CLASS_KIND_GATE))
         }
         fn wall_class(&self, player: u64, tech: i64) -> Class {
-            Class::resolve(crate::units::tech_cases::wall_class(player, tech))
+            Class::resolve(crate::units::tech_cases::wall_class(self.owner, player, tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
             i64::from(crate::units::uc_host_fwd::farm_type(self.owner, player))

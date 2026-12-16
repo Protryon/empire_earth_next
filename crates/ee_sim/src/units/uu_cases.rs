@@ -515,7 +515,7 @@ mod game {
             crate::units::player_lists::register_site(self.world_owner(), unit);
         }
         fn space_wall_available(&mut self, player: u64) -> bool {
-            crate::units::tech_cases::space_wall_available(player)
+            crate::units::tech_cases::space_wall_available(self.world_owner(), player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(

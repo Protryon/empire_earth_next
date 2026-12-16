@@ -91,7 +91,7 @@ impl Repair<'_> {
         let current = self.read(|u| u.complex.mCurrentResearch);
         if current == TECH_NONE {
             self.edit(UnitEdit::ProductionTime(0));
-        } else if current < TECH_LIMIT && !tech_cases::repair_technology(self.unit, current, false) {
+        } else if current < TECH_LIMIT && !tech_cases::repair_technology(self.owner, self.unit, current, false) {
             self.edit(UnitEdit::CurrentResearch(TECH_NONE));
             self.edit(UnitEdit::ProductionTime(0));
         }
@@ -100,11 +100,12 @@ impl Repair<'_> {
         ) {
             let current = self.read(|u| u.complex.mCurrentResearch);
             if current != TECH_NONE && current < TECH_LIMIT {
-                tech_cases::repair_technology(self.unit, current, true);
+                tech_cases::repair_technology(self.owner, self.unit, current, true);
             }
         }
         let queue = self.read(|u| u.complex.mBuildQueue.clone());
-        let restored = repair_build_queue(queue, |tech| tech_cases::repair_technology(self.unit, tech, true));
+        let restored =
+            repair_build_queue(queue, |tech| tech_cases::repair_technology(self.owner, self.unit, tech, true));
         self.edit(UnitEdit::BuildQueue(restored));
     }
 

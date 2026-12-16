@@ -473,7 +473,7 @@ pub mod game {
 
     impl GateHost for OwnedGate<'_> {
         fn owner_class(&mut self, index: i32, technology: i32) -> GatePlan {
-            tech_cases::gate_plan(index, technology)
+            tech_cases::gate_plan(self.0, index, technology)
         }
         fn wall_type(&mut self, unit: u64) -> Option<u32> {
             self.inspect_unit(unit, |w, u| {

@@ -1825,7 +1825,7 @@ pub mod game {
         }
 
         fn tech_available(&self, player: u64, technology: i64) -> bool {
-            crate::units::tech_cases::tech_available(player, technology)
+            crate::units::tech_cases::tech_available(self.owner, player, technology)
         }
 
         fn unload_last(&mut self, container: u64) -> Option<u64> {

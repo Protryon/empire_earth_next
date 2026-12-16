@@ -604,7 +604,7 @@ pub(crate) mod game {
                 .inspect_target(|target| target.owner().map_or(0, crate::world::Player::raw_id)) as i32
         }
         fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
-            crate::units::tech_cases::carrier_fighter(player, priority)
+            crate::units::tech_cases::carrier_fighter(self.records.owner, player, priority)
         }
         fn aircraft_and_cargo(&self, carrier: u64, index: usize) -> (u64, i32) {
             crate::units::player_units::UnitQuery::Unit(carrier)
