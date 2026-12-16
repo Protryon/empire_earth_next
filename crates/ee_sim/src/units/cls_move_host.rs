@@ -84,11 +84,9 @@ impl MoveHost for ClsGame<'_> {
             (tile != 0).then(|| reader.tile_occupants(tile))
         })
     }
-    fn waypoint_height(&mut self, p: Ge3DPoint, snap: bool) -> Option<f32> {
-        super::uu_cases::read_records_in(self.owner, |view| mv::waypoint_height_in(view.0, p, snap))
-    }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        self.queries.passable_by(obj, by)
+        use super::uu::PlacementRead;
+        self.queries.read_placement(|view| view.passable(obj, by))
     }
     fn can_stand_on(&mut self, tile: Tile, unit: u64) -> bool {
         uu_ffi::can_stand_on_in(self.owner, tile, unit)
@@ -133,13 +131,6 @@ impl MoveHost for ClsGame<'_> {
             (tile(from), tile(to))
         });
         uu_ffi::tile_direction(recording, a, b)
-    }
-    fn path_stride(&mut self, unit: u64) -> mv::PathStride {
-        rec::with_unit_and_class_in(self.owner, unit, |w, u, class| {
-            let rates = crate::units::pm_flight::rates_in(w, u);
-            mv::PathStride::new(rates.linear.max, rates.angular.max, class.map_or(0.0, |c| c.fields.mCruiseAltitude))
-        })
-        .unwrap_or_else(|| mv::PathStride::new(0.0, 0.0, 0.0))
     }
     fn random_1_2(&mut self, random: &ee_base::random::RandomStream) -> i32 {
         random.generate_int(1, 2)
@@ -268,11 +259,8 @@ impl MoveHost for ClsGame<'_> {
     fn drop_path(&mut self, unit: u64) {
         waypoints::drop_path(self.owner, unit);
     }
-    fn add_waypoint(&mut self, unit: u64, p: Ge3DPoint, snap: bool) {
-        waypoints::add(self.owner, unit, [p.x, p.y, p.z], snap);
-    }
-    fn next_waypoint(&mut self, unit: u64) {
-        waypoints::advance_waypoint_in(self.owner, unit);
+    fn install_route(&mut self, unit: u64, route: mv::RouteEdit) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| route.install(step));
     }
     fn clear_bounded_tiles(&mut self, unit: u64) {
         self.edit_cx(unit, |cx| cx.mBoundedPathTiles.clear());
@@ -292,14 +280,6 @@ impl MoveHost for ClsGame<'_> {
         let (_, path) =
             crate::astar::pm_entry::find_bounded_path(self.owner, unit, map, kind, from, (to[0], to[1]), 50);
         path.iter().map(|p| Ge3DPoint { x: p.x, y: p.y, z: p.z }).collect()
-    }
-    fn merge_waypoints(&mut self, unit: u64, path: &mut Vec<Ge3DPoint>) {
-        // EEPathManager::MergeWaypoints(path, the unit's waypoints) (waypoints.rs)
-        let mut p: Vec<[f32; 3]> = path.iter().map(|q| [q.x, q.y, q.z]).collect();
-        if let Some(locs) = self.route(0, unit, |route| route.path.map(|l| l.locations())) {
-            crate::units::waypoints::merge(&mut p, &locs);
-        }
-        *path = p.iter().map(|q| Ge3DPoint { x: q[0], y: q[1], z: q[2] }).collect();
     }
     fn start_action(&mut self, unit: u64, action: i32) {
         crate::units::cu_body::start_action(

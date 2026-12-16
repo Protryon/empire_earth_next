@@ -135,6 +135,7 @@ impl Host for World {
             id,
             complex_handle: if u.complex { 2 } else { 0 },
             hit_points: u.hp as i32,
+            turns: true,
             tile: (u.x as i32, u.y as i32),
             on_tile: u.x != -10000,
             player: u.player as i32,
@@ -183,6 +184,24 @@ fn effect(ty: u32) -> EeScenarioEffectFields {
 fn of(w: &World, op: Trace) -> Vec<String> {
     let prefix = format!("{op}");
     w.log.iter().filter(|l| l.split(' ').next() == Some(&prefix)).cloned().collect()
+}
+
+#[test]
+fn flare_follows_the_first_present_units_container_and_stops_at_a_missing_tile() {
+    let mut w = World::new(2)
+        .object(0, &[9, 1, 2])
+        .unit(1, Unit { container: 3, ..living(1, 1, 1) })
+        .unit(2, living(1, 2, 2))
+        .unit(3, living(1, 5, 6));
+    let mut e = effect(2);
+    e.mPlayerAction = 11;
+    e.mUsesLocationArea = false;
+    execute(&mut w, &e, false);
+    assert_eq!(of(&w, Trace::Flare), [format!("{} 1 5 6", Trace::Flare)]);
+    w.log.clear();
+    w.units.get_mut(&3).unwrap().x = -10000;
+    execute(&mut w, &e, false);
+    assert!(of(&w, Trace::Flare).is_empty());
 }
 
 #[test]
@@ -268,6 +287,21 @@ fn kill_takes_only_living_units_and_evaluates_a_dynamic_object() {
     e.mObject = 3;
     execute(&mut w, &e, false);
     assert_eq!(w.calls(), vec!["evaluate 3", "21 10 1"]);
+}
+
+#[test]
+fn face_skips_dead_units_and_selects_the_requested_turn() {
+    let mut e = effect(1);
+    e.mObjectAction = 11;
+    e.mAttributeAmount = 90;
+    for (immediate, step) in [(false, Trace::FaceGoal), (true, Trace::FaceSet)] {
+        let mut w = World::new(2).object(0, &[1, 2]).unit(1, Unit::default()).unit(2, living(1, 0, 0));
+        w.answers.insert(Trace::FaceTest, 1);
+        e.mUsesPercent = immediate;
+        execute(&mut w, &e, false);
+        let yaw = (90. * DEGREE).to_bits();
+        assert_eq!(w.log, ["evaluate 0".to_owned(), format!("{} 2 {yaw}", Trace::FaceTest), format!("{step} 2 {yaw}")]);
+    }
 }
 
 #[test]
@@ -499,6 +533,23 @@ fn script_camera_moves_between_units_without_camera_objects() {
     execute(&mut w, &e, false);
     let level = (-1.1f32).to_bits();
     assert_eq!(of(&w, Trace::CameraMove), vec![format!("93 2 1 0 100 {level}")]);
+}
+
+#[test]
+fn ai_toggle_visits_computers_in_choice_order_and_excludes_humans() {
+    let mut w = World::new(4);
+    let mut e = effect(6);
+    e.mAIAction = 4;
+    e.mPlayer = 4;
+    e.mAIToggle = 2;
+    e.mIsOn = true;
+    execute(&mut w, &e, false);
+    let tag = Trace::AiToggle;
+    assert_eq!(of(&w, tag), [format!("{tag} 2 2 1"), format!("{tag} 3 2 1")]);
+    w.log.clear();
+    w.answers.insert(Trace::PlayerIsHuman, 1);
+    execute(&mut w, &e, false);
+    assert!(of(&w, tag).is_empty());
 }
 
 #[test]

@@ -75,7 +75,16 @@ impl Fake {
 
     fn update_at(&mut self, manager: &mut PathManager, time: u32) {
         let mut work = Work::first(manager, time);
-        while let Some(resume) = work.and_then(|w| w.run(manager, self)) {
+        while let Some(current) = work {
+            let resume = match current.run(manager, self) {
+                std::ops::ControlFlow::Break(time) => {
+                    self.calls += 1;
+                    manager.finish_repair(time, false);
+                    return;
+                }
+                std::ops::ControlFlow::Continue(Some(resume)) => resume,
+                std::ops::ControlFlow::Continue(None) => return,
+            };
             let clock = PathClock { time: self.time as u32, ..Default::default() };
             work = self.session().inspect(|world| resume.read(world, manager, clock));
         }
@@ -338,7 +347,7 @@ fn borrowed_pruning_preserves_loading_regions_and_skips_missing_units() {
     let loading = PathClock { time: 50, loading: true, ..Default::default() };
     assert!(Resume::Prune { history: false, regions: true }.read(&world, &mut manager, loading).is_none());
     assert_eq!(manager.record.regions.len(), 1);
-    PathPhase {
+    PathSchedule {
         manager: &mut manager,
         work: &mut pending,
         scope: None,
@@ -362,6 +371,32 @@ fn an_idle_tick_keeps_its_own_queues_until_the_guard_returns_them() {
     assert!(tick.run().is_none());
     drop(tick);
     assert!(PathUpdate::begin(first.as_ref()).is_some());
+}
+
+#[test]
+fn sector_repair_publishes_queues_through_output_and_restores_nested_edits() {
+    let fixture = install_for_test();
+    let owner: &dyn GameWorld = fixture.as_ref();
+    with_manager(owner, |m, _| {
+        m.updating_regions = true;
+        m.next_region_time = 0;
+    })
+    .unwrap();
+    let mut tick = PathUpdate::begin(owner).unwrap();
+    let Some(PathPhase::Repair(repair)) = tick.run() else { panic!("region repair due") };
+    let output = owner.update(|world| repair.advance(world));
+    with_manager(owner, |m, _| {
+        assert!(m.updating_regions);
+        m.next_region_time = 777;
+    })
+    .expect("nested manager during repair");
+    assert!(output.commit().is_none());
+    assert!(with_manager(owner, |_, _| ()).is_none());
+    assert!(!tick.running.manager.updating_regions);
+    assert_eq!(tick.running.manager.next_region_time, 777);
+    assert!(tick.run().is_none());
+    drop(tick);
+    assert_eq!(with_manager(owner, |m, _| m.next_region_time), Some(777));
 }
 
 /// The dump's lines.
@@ -900,6 +935,49 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
 }
 
 #[test]
+fn automatic_routes_keep_the_old_path_until_a_live_waypoint_is_available() {
+    use crate::astar::pm_host::PathUnits;
+    use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
+    use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let mut services = test_services(owner);
+    let unit = owner.update(|world| {
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 4;
+        map.rts.mU19561C = 4;
+        map.reserve_tiles(16);
+        map.reset_grid(16);
+        for (x, y) in [(1, 2), (2, 3)] {
+            let (id, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(id));
+        }
+        world.install_map(map);
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
+        let waypoint = EeUnitsLocationGoal { location: [2.75, 3.25, 0.], auto_waypoint: true, ..Default::default() };
+        world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::Location(waypoint));
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mTileX = 1;
+        unit.rts.mTileY = 2;
+        unit.complex.mGoalState = Some(goal);
+        let mut path = Box::<EeUnitsWaypoints>::default();
+        path.push_back(EeUnitsWaypoint { location: [1., 2., 0.], distance: 1., start_distance: 0. });
+        unit.waypoints = Some(path);
+        world.units_mut().insert(unit, false).1
+    });
+    assert!(services.begin_unit_path(unit, PathOrigin::AutoWaypoint).is_none());
+    assert_eq!(services.path_position(unit, None).count, 1);
+    owner.update(|world| {
+        world.units_mut().get_by_handle_mut(unit).unwrap().rts.mTile = Some(crate::ids::TilePos::new(1, 2));
+    });
+    let route = services.begin_unit_path(unit, PathOrigin::AutoWaypoint).unwrap();
+    assert_eq!((route.from, route.raw_to), ((1, 2), (2, 3)));
+    assert!(matches!(route.search, UnitSearch::Tile(_)));
+    assert_eq!(services.path_position(unit, None).count, 0);
+    assert_eq!(owner.inspect(|w| w.units().get_by_handle(unit).unwrap().complex.mNumPathRequests), 1);
+}
+
+#[test]
 fn request_endpoints_resolve_the_current_map_before_clamping() {
     use crate::astar::pm_host::PathUnits;
     let owner: &dyn GameWorld = &TestOwner::default();
@@ -918,17 +996,18 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let handle = owner.update(|world| world.install_map(map));
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
-    let origin = PathOrigin::Explicit { from: tiles[0], graph: true };
-    let bound = services.begin_unit_path(0, origin, tiles[1]).unwrap();
+    let origin = PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: true };
+    let bound = services.begin_unit_path(0, origin).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
     assert!(matches!(bound.search, UnitSearch::Graph { player: 0, count: 1 }));
-    let tile = services.begin_unit_path(0, PathOrigin::Explicit { from: tiles[0], graph: false }, tiles[1]).unwrap();
+    let tile =
+        services.begin_unit_path(0, PathOrigin::Explicit { from: tiles[0], to: tiles[1], graph: false }).unwrap();
     assert_eq!(tile.endpoints, bound.endpoints);
     assert!(matches!(tile.search, UnitSearch::Tile(request) if request.to == tiles[1] && request.history.is_none()));
     owner.update(|world| world.remove_map(handle));
-    let unbound = services.begin_unit_path(0, origin, tiles[1]).unwrap();
+    let unbound = services.begin_unit_path(0, origin).unwrap();
     assert_eq!(unbound.endpoints, Endpoints { map: 0, tiles });
-    let pending = services.begin_unit_path(0, PathOrigin::Pending, tiles[1]).unwrap();
+    let pending = services.begin_unit_path(0, PathOrigin::Pending { to: tiles[1] }).unwrap();
     assert_eq!(pending.endpoints.tiles, [(0, 0), tiles[1]]);
     assert!(matches!(pending.search, UnitSearch::Tile(_)));
 }
@@ -941,13 +1020,13 @@ impl crate::astar::path_search::Bounded for Fake {
     fn free_bounded(&mut self) {
         self.calls += 1;
     }
-    fn bounded_kind(&mut self, _: i64) {
-        self.calls += 1;
-    }
-    fn bounded_modifier(&mut self, _: crate::astar::modifier_obj::TilePlan) {
-        self.calls += 1;
-    }
-    fn bounded_unit(&mut self, _: u64) {
+    fn bind_bounded(
+        &mut self,
+        _: u64,
+        _: i64,
+        _: Option<crate::astar::modifier_obj::TilePlan>,
+        _: Option<crate::astar::path_search::MarginWindow>,
+    ) {
         self.calls += 1;
     }
     fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
@@ -959,19 +1038,13 @@ impl crate::astar::path_search::Bounded for Fake {
             BoundedBudget::Find { .. } => 0,
         }
     }
-    fn bounded_limit(&mut self, _: i32) {
-        self.calls += 1;
-    }
-    fn set_bounds(&mut self, _: &EePathBounds) {
-        self.calls += 1;
-    }
-    fn run_bounded(&mut self) {
+    fn run_bounded(&mut self, _: Option<EePathBounds>) {
         self.calls += 1;
         self.short_runs += 1;
     }
-    fn bounded_tile(&mut self) -> Tile {
+    fn short_result(&mut self, _: u64) -> (bool, Tile) {
         self.calls += 1;
-        (0, 0)
+        (self.short_done, (0, 0))
     }
     fn reset_bounded(&mut self) {
         self.calls += 1;
@@ -980,13 +1053,11 @@ impl crate::astar::path_search::Bounded for Fake {
         self.calls += 1;
         (Vec::new(), Vec::new())
     }
-    fn start_bounded(&mut self, _: u64, _: i32, _: Tile, _: Tile) {
+    fn finish_bounded(&mut self, _: u64) -> (Vec<EePathPoint>, Tile) {
         self.calls += 1;
+        (Vec::new(), (0, 0))
     }
-    fn release_bounded_modifier(&mut self) {
-        self.calls += 1;
-    }
-    fn run_detour(&mut self, _: u64, _: i32, _: Tile, _: Tile) -> bool {
+    fn run_detour(&mut self, _: u64, _: EePathBounds, _: u64, _: [Tile; 2]) -> bool {
         self.calls += 1;
         false
     }
@@ -1001,10 +1072,6 @@ impl crate::astar::path_search::Bounded for Fake {
     fn tile_flags(&mut self, _: u64) -> (bool, bool) {
         self.calls += 1;
         (self.short_done, self.short_done)
-    }
-    fn tile_kind(&mut self, _: u64) -> i64 {
-        self.calls += 1;
-        0
     }
 }
 
@@ -1033,10 +1100,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
     fn unit_reference(&mut self, unit: u64, add: bool) {
         self.calls += 1;
         *self.refs.entry(unit).or_default() += if add { 1 } else { -1 };
-    }
-    fn rebuild_regions(&mut self) -> bool {
-        self.calls += 1;
-        false
     }
     fn current_map(&mut self) -> u64 {
         self.calls += 1;
@@ -1080,27 +1143,36 @@ impl crate::astar::pm_host::PathUnits for Fake {
         self.dropped += 1;
         self.waypoints.clear();
     }
-    fn take_path(&mut self, _: u64, _: &[EePathPoint], _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
+    fn deliver_path(&mut self, unit: u64, delivery: crate::astar::pm_host::PathDelivery<'_>) {
+        use crate::astar::pm_host::PathDelivery;
+        if matches!(delivery, PathDelivery::Detour { replace: true, .. }) {
+            self.drop_path(unit);
+        }
+        if !matches!(delivery, PathDelivery::AfterReset) {
+            self.calls += 1;
+            self.unit_ops += 1;
+        }
+        if matches!(delivery, PathDelivery::Found(_)) {
+            self.path_done(unit);
+        }
+        if !matches!(delivery, PathDelivery::Detour { .. }) {
+            self.calls += 1;
+            self.unit_ops += 1;
+            self.snaps += 1;
+        }
     }
-    fn snap_path(&mut self, _: u64, _: bool) {
-        self.calls += 1;
-        self.unit_ops += 1;
-        self.snaps += 1;
-    }
-    fn auto_path(&mut self, _: u64) -> Option<(Tile, Tile)> {
-        self.calls += 1;
-        None
-    }
-    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin, to: Tile) -> Option<UnitStart> {
-        let (from, graph) = match origin {
-            PathOrigin::Pending => {
+    fn begin_unit_path(&mut self, unit: u64, origin: PathOrigin) -> Option<UnitStart> {
+        let (from, to, graph) = match origin {
+            PathOrigin::AutoWaypoint => {
+                self.calls += 1;
+                return None;
+            }
+            PathOrigin::Pending { to } => {
                 self.calls += 1;
                 self.pending.push(unit);
-                ((0, 0), false)
+                ((0, 0), to, false)
             }
-            PathOrigin::Explicit { from, graph } => (from, graph),
+            PathOrigin::Explicit { from, to, graph } => (from, to, graph),
         };
         let endpoints = self.endpoints(0, [from, to]);
         let search = if graph {
@@ -1108,7 +1180,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
         } else {
             UnitSearch::Tile(self.prepare_tile_request(unit, to, GraphAttempt::Skipped)?)
         };
-        Some(UnitStart { from, endpoints, search })
+        Some(UnitStart { from, raw_to: to, endpoints, search })
     }
     fn path_done(&mut self, unit: u64) -> crate::astar::pm_host::PathPosition {
         self.unit_ops += 1;
@@ -1195,10 +1267,12 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
         true
     }
-    fn run_graph(&mut self, h: u64, complete: bool) -> (bool, i64) {
+    fn run_graph(&mut self, h: u64, run: GraphRun) -> (bool, i64) {
         self.calls += 1;
-        if complete {
-            self.machines.get_mut(&h).unwrap().rev_limit = -1;
+        match run {
+            GraphRun::Start(limit) => self.machines.get_mut(&h).unwrap().max_revs = limit.into(),
+            GraphRun::Complete => self.machines.get_mut(&h).unwrap().rev_limit = -1,
+            GraphRun::Resume => {}
         }
         let running = self.run(h, Event::GraphRun);
         (running, self.progress(h).0)
@@ -1219,17 +1293,19 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.note(Event::GraphRelease);
         self.reset(h);
     }
-    fn start_graph(&mut self, h: u64, args: GraphStart) -> [Tile; 2] {
+    fn start_graph(
+        &mut self,
+        h: u64,
+        args: GraphStart,
+        requested: i64,
+    ) -> ([Tile; 2], crate::astar::graph_search::GraphBudget) {
         self.calls += 1;
         if !args.unlimited {
             self.machines.get_mut(&h).unwrap().rev_limit = 0xf;
         }
-        args.tiles
-    }
-    fn set_graph_budget(&mut self, h: u64, _: [Tile; 2], requested: i64, _: &PathRecord) {
-        self.calls += 1;
-        self.machines.get_mut(&h).unwrap().max_revs =
-            if requested > 0 { requested } else { crate::astar::path_splice::graph_revs(10, true, false).into() };
+        let limit =
+            if requested > 0 { requested as i32 } else { crate::astar::path_splice::graph_revs(10, true, false) };
+        (args.tiles, crate::astar::graph_search::GraphBudget::Fixed(limit))
     }
     fn apply_graph(&mut self, _: u64, _: GraphTarget) -> bool {
         self.calls += 1;

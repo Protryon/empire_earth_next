@@ -36,6 +36,7 @@ struct World {
     path: Option<Tile>,
     map_reads: u32,
     placement_reads: u32,
+    surfaces: u32,
     terrain_reads: u32,
     sight: f32,
 }
@@ -108,6 +109,16 @@ impl SearchHost for World {
 }
 
 impl SearchTerrain for World {
+    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
+        point
+    }
+    fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
+        0.0
+    }
+    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
+        1
+    }
+
     fn surrounding_tiles(&mut self, _target: u64, _virtual_call: bool) -> Vec<Tile> {
         Vec::new()
     }
@@ -118,11 +129,14 @@ impl SearchTerrain for World {
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
-    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
-        self.continent_id(x, y)
+    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
+        1
+    }
+    fn build_continent(&mut self, _at: Tile) -> u16 {
+        1
     }
     fn build_region(&mut self, id: u16) -> u64 {
-        self.continent_by_id(id)
+        u64::from(id)
     }
     fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
         None
@@ -131,16 +145,17 @@ impl SearchTerrain for World {
         1
     }
     fn surface(&mut self, tile: u64) -> i32 {
+        self.surfaces += 1;
         self.tile_terrain(tile)
     }
     fn flat_site(&mut self, [x, y]: Tile) -> bool {
         self.is_tile_flat(x, y)
     }
-    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
-        self.continent_at(x, y)
+    fn tile_continent(&mut self, _tile: Tile) -> u64 {
+        1
     }
-    fn connected_for(&mut self, unit: u64, [a, b]: [u64; 2]) -> bool {
-        self.are_connected_for_unit(unit, a, b)
+    fn connected_for(&mut self, _unit: u64, [a, b]: [u64; 2]) -> bool {
+        a == b
     }
     fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
         a == b
@@ -231,21 +246,6 @@ impl UuHost for World {
         // the even units move on terrain 1
         terrain == 1 && h_of(unit).is_multiple_of(2)
     }
-    fn passable_flags(&mut self, _class: u64, _unit: u64) -> i32 {
-        1
-    }
-    fn continent_id(&mut self, _x: i32, _y: i32) -> u16 {
-        1
-    }
-    fn continent_by_id(&mut self, id: u16) -> u64 {
-        u64::from(id)
-    }
-    fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
-        1
-    }
-    fn are_connected_for_unit(&mut self, _unit: u64, a: u64, b: u64) -> bool {
-        a == b
-    }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
     }
@@ -271,12 +271,6 @@ impl UuHost for World {
     fn reserved(&mut self, _group: u64, _point: [f32; 3]) -> bool {
         false
     }
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-        point
-    }
-    fn terrain_tilt(&mut self, _m: &GeTransformation, _roll: bool) -> f32 {
-        0.0
-    }
     fn enemy(&mut self, player: u64, other_id: i32) -> bool {
         player != other_id as u64
     }
@@ -285,9 +279,6 @@ impl UuHost for World {
     }
     fn inspect_unit(&mut self, obj: u64, _overlap: Option<Overlap>) -> (EeUnitsUuUnit, bool) {
         (self.unit(obj), false)
-    }
-    fn player_units(&mut self, _index: i32) -> Vec<u64> {
-        Vec::new()
     }
     fn part(&mut self, _complex: u64, _next: bool) -> u64 {
         0
@@ -306,8 +297,9 @@ impl UuHost for World {
     fn set_animation(&mut self, complex: u64, animation: i32) {
         self.acts.push(format!("animation {} {animation}", h_of(complex)));
     }
-    fn set_transformation(&mut self, complex: u64, _m: &GeTransformation) {
+    fn set_transformation(&mut self, complex: u64, m: &GeTransformation) -> [[f32; 4]; 4] {
         self.acts.push(format!("frame {}", h_of(complex)));
+        m.m
     }
     fn is_tile_flat(&mut self, _x: i32, _y: i32) -> bool {
         true
@@ -329,21 +321,6 @@ impl UuHost for World {
     }
     fn center_offset(&mut self, _complex: u64, x: f32, y: f32) -> (f32, f32) {
         (x, y)
-    }
-    fn open_water_tile(&mut self, [x, y]: [u32; 2], _shore: Tile) -> bool {
-        self.tiles.contains_key(&(x as i32, y as i32))
-    }
-    fn continent_of(&mut self, _x: i32, _y: i32, _kind: i32) -> u16 {
-        1
-    }
-    fn footprint_continent(&mut self, _complex: u64, _kind: i32) -> u16 {
-        1
-    }
-    fn in_same_area(&mut self, _tiles: &[Tile], _kind: i32) -> bool {
-        true
-    }
-    fn has_shore_tile(&mut self, _tiles: &[Tile]) -> bool {
-        false
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         let l = self.u(target).location;
@@ -385,6 +362,9 @@ impl WorldSearch for World {
     }
     fn units_near(&mut self, _center: [f32; 3], _radius: f32) -> Vec<u64> {
         self.near.clone()
+    }
+    fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
+        unit_type == 0x70
     }
     fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
         crate::units::uu_world::spacing_candidates([x, y], 4, |rx, ry, units| {
@@ -438,9 +418,6 @@ impl UuWorld for World {
         let b = search.bounds;
         self.acts.push(format!("path {from:?} {to:?} {b:?} {limit}"));
         self.path
-    }
-    fn editor_transport_takes(&mut self, _player: u64, unit_type: i32) -> bool {
-        unit_type == 0x70
     }
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
@@ -510,6 +487,7 @@ fn the_selection_bounds_follow_the_terrain_filter() {
     selection_bounds(&mut w, &[a, b, c], &mut r, 2);
     assert_eq!(r, [4.0, 2.0, 6.0, 4.0]);
     selection_bounds(&mut w, &[a, b, c], &mut r, 1);
+    assert_eq!(w.placement_reads, 3, "one borrow per nonempty selection, even with terrain filters");
     assert_eq!(r, [1.0, 4.0, 4.0, 6.0]);
 }
 
@@ -751,7 +729,7 @@ fn a_wall_on_the_line_blocks_it() {
     let reads = w.placement_reads;
     let (blocked, blocker, x, y) = line_blocked(&mut w, 1, 1, 5, 1);
     assert_eq!((blocked, blocker, x, y), (true, Some(wall), 3, 1));
-    assert_eq!(w.placement_reads - reads, 2, "endpoints and one scan after the line capture");
+    assert_eq!(w.placement_reads - reads, 1, "endpoints, line capture and obstruction scan share one read");
     assert_eq!(tile_top_above(&mut w, 20, 1, -1., false), (false, 0));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., true), (false, wall));
     assert_eq!(tile_top_above(&mut w, 3, 1, 1., false), (true, wall));
@@ -871,9 +849,10 @@ fn the_editor_places_away_from_the_edges_and_other_units() {
     assert!(can_place(&mut w, 0x70, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x70, [0.5, 5.5, 0.0], [0, 5]));
     // a complex unit on open ground, then next to another unit
-    assert_eq!(w.terrain_reads, 0, "transport bypasses the terrain test");
+    assert_eq!(w.surfaces, 0, "transport bypasses the terrain test");
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
-    assert_eq!(w.terrain_reads, 1, "terrain, elevation and occupants share the editor read");
+    assert_eq!(w.surfaces, 1);
+    assert_eq!((w.placement_reads, w.terrain_reads), (0, 0), "the borrowed editor site needs no host reads");
     w.add(6, 5, 1, 2, |_| {});
     assert!(can_place(&mut w, 0x50, [5.5, 5.5, 0.0], [5, 5]));
     assert!(!can_place(&mut w, 0x50, [6.0, 5.5, 0.0], [5, 5]));

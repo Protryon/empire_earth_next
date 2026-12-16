@@ -179,4 +179,25 @@ fn release_uses_the_retained_generation_and_skips_absent_links() {
     let (replacement, _) = insert_unit(&mut world, 11, 2);
     assert_ne!(owner, replacement);
     assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(0));
+    assert!(world.units_mut().set_holders(replacement, 2));
+    assert!(RetainedLink::Owner.apply(&mut world, handle).is_none());
+    assert_eq!(world.units().get(unit).unwrap().complex.mOwner, None);
+    assert_eq!(world.units().get(replacement).unwrap().reference_count, 2);
+}
+
+#[test]
+fn only_last_holder_needs_the_retained_link_during_destruction() {
+    let mut world = crate::World::new();
+    let (unit, handle) = insert_unit(&mut world, 10, 2);
+    let (target, other) = insert_unit(&mut world, 11, 1);
+    assert!(world.units_mut().set_holders(target, 2));
+    let cx = &mut world.units_mut().get_mut(unit).unwrap().complex;
+    cx.mLastAttacker = Some(target);
+    cx.mOwner = Some(target);
+    assert!(RetainedLink::LastAttacker.apply(&mut world, handle).is_none());
+    assert_eq!(world.units().get(unit).unwrap().complex.mLastAttacker, None);
+    assert_eq!(world.units().get(target).unwrap().reference_count, 1);
+    let last = RetainedLink::Owner.apply(&mut world, handle).unwrap();
+    assert_eq!(last.unit, other);
+    assert_eq!(world.units().get(unit).unwrap().complex.mOwner, Some(target));
 }

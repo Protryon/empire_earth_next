@@ -103,18 +103,11 @@ impl EeCpPlaceScope {
         }
     }
     /// The computer player's state (CPEV, at the close): the record's hash, the lists' digest, the town centre tile.
-    fn player_state(&mut self, world: &dyn crate::world::game_hooks::GameWorld) {
-        let Some((h, lists, town)) = with_player_in(world, self.player, |p| {
-            let cp = p.computer()?;
-            Some((
-                fields_hash(&cp.fields),
-                lists_digest(cp.fields.lists()),
-                cp.objects.placement.as_deref().map(super::placement::EeCpPlacementObj::town_tile),
-            ))
-        })
-        .flatten() else {
-            return;
-        };
+    fn player_state(&mut self, player: &Player) {
+        let Some(cp) = player.computer() else { return };
+        let h = fields_hash(&cp.fields);
+        let lists = lists_digest(cp.fields.lists());
+        let town = cp.objects.placement.as_deref().map(super::placement::EeCpPlacementObj::town_tile);
         self.word(h as u32);
         self.word((h >> 32) as u32);
         for w in lists {
@@ -169,6 +162,16 @@ pub(super) fn placement_in(
     begin(recording, player, method, false, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
 }
 
+/// Only for events completed without yielding the world to another driver.
+pub(super) fn event_in(
+    world: &crate::World,
+    recording: &Arc<Recording>,
+    player: u64,
+    method: u32,
+) -> Option<EeCpPlaceScope> {
+    begin(recording, player, method, true, || super::Owner::Installed(player).select_in(world).map(Player::raw_id))
+}
+
 pub(crate) fn scope_end_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     scope: Option<EeCpPlaceScope>,
@@ -178,12 +181,21 @@ pub(crate) fn scope_end_in(
     debug_assert_eq!(events, s.events);
     s.owner.with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
     if s.events {
-        s.player_state(world);
+        let _ = with_player_in(world, s.player, |player| s.player_state(player));
     }
     record(s).commit();
 }
 
 impl EeCpPlaceScope {
+    pub(super) fn finish_event(mut self, world: &crate::World) {
+        debug_assert!(self.events);
+        self.owner.with_placement(|scopes| scopes.leave(true, std::thread::current().id()));
+        if let Some(player) = super::Owner::Installed(self.player).select_in(world) {
+            self.player_state(player);
+        }
+        record(self).commit();
+    }
+
     pub(super) fn finish_placement(mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
         debug_assert!(!self.events);
         self.state(placement);
@@ -263,6 +275,19 @@ mod tests {
         let next = scope_begin_in(&world, &recording, 0, 2, false);
         assert!(next.is_some());
         scope_end_in(&world, next, false);
+    }
+
+    #[test]
+    fn nested_borrowed_events_keep_the_outer_capture_only() {
+        let world = crate::World::new();
+        let recording = Arc::new(Recording::default());
+        recording.attach(std::io::sink(), &[]).unwrap();
+        assert!(event_in(&world, &recording, 0, 1).is_none());
+        ee_cp_capture_thread(&recording);
+        let outer = event_in(&world, &recording, 0, 1).unwrap();
+        assert!(event_in(&world, &recording, 0, 2).is_none());
+        outer.finish_event(&world);
+        event_in(&world, &recording, 0, 3).unwrap().finish_event(&world);
     }
 
     #[test]

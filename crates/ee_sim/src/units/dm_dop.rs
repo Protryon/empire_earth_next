@@ -18,66 +18,57 @@ pub struct LinkedImage {
     pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
 }
 
-pub trait ImageRecord: DmHost {
-    fn update(&mut self, image: u64, links: Links) -> LinkedImage;
-    fn reference(&mut self, unit: u64);
-    fn release(&mut self, unit: u64);
-    fn media(&mut self, unit: u64, load: bool);
-    fn restore_source(&mut self, image: u64, id: u32) -> u64;
-    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, super::dm_body::Image);
+/// Snapshot a simple image's model in the same phase that resolves its unit.
+/// Keep the session alive through media delivery, never the arena borrow.
+pub struct ImageMedia {
+    pub unit: u64,
+    pub(super) model: Option<(std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize)>,
 }
 
-/// Retain the image's media owner before invoking any release callbacks.
-pub(super) fn release_references<H: ImageRecord + ?Sized, R>(
-    h: &mut H,
-    d: u64,
-    retain: impl FnOnce(&H::View) -> R,
-) -> R {
-    let (image, owner) = h.read(|v| (v.image(d), retain(v)));
-    if image.unit != 0 {
-        if !image.complex {
-            h.media(image.unit, false)
-        }
-        h.release(image.unit);
+impl ImageMedia {
+    pub(super) fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
+        let model = if complex {
+            None
+        } else {
+            super::rec::unit_in(world, unit)
+                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                .map(|stats| (world.shared.clone(), stats.model_handle() as usize))
+        };
+        Self { unit, model }
     }
-    owner
+}
+
+pub trait ImageRecord: DmHost {
+    fn media(&mut self, media: ImageMedia, load: bool);
 }
 
 impl Links {
     pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
 }
 
-pub fn clear<H: ImageRecord + ?Sized, R>(
-    h: &mut H,
-    d: u64,
-    retain: impl FnOnce(&H::View) -> R,
-) -> (R, Option<crate::world::unit_class_fields::GraphicObjectHandle>) {
-    let owner = release_references(h, d, retain);
-    (owner, h.update(d, Links::CLEAR).complex.map(|c| c.mModel))
+/// The target receives the viewer before retaining the source. Retention
+/// only increments the arena count, so the copy remains one borrowed edit.
+pub struct CopyImage {
+    pub other: u64,
+    pub player: u64,
 }
 
-/// Link the image and return whether its complex tail needs initialization.
-pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) -> bool {
-    let image = h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
+impl CopyImage {
+    /// Load the returned simple image media after releasing the world.
+    #[must_use = "deliver the source media after releasing the world"]
+    pub fn initialize(self, world: &mut crate::World, target: u64) -> Option<ImageMedia> {
+        use super::dop_records::{ModelView, RecordEdit, RecordUpdate};
+        let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
+        let source = world.image(self.other);
+        let _ = super::step::UnitStep::for_tick(world, source.unit).retain();
+        let bound = Links { unit: Some(source.unit), tile: Some(source.tile), player: None }.apply(world, target);
+        if linked.complex.is_some() {
+            RecordEdit::Model(ModelView::Copy(self.other)).apply(world, target);
+            None
+        } else {
+            Some(ImageMedia::read(world, bound.unit, false))
+        }
     }
-    h.reference(unit);
-    h.update(d, Links { tile: Some(tile), ..Default::default() });
-    image.complex.is_some()
-}
-
-/// Preserve the target kind across reference callbacks.
-pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) -> bool {
-    let target = h.update(d, Links { player: Some(player), ..Default::default() });
-    let unit = h.read(|v| v.image(other).unit);
-    h.reference(unit);
-    let source = h.read(|v| v.image(other));
-    let image = h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
-    }
-    target.complex.is_some()
 }
 
 /// The saved unit ID is transferred even on a short read. Only the
@@ -100,23 +91,25 @@ pub(super) struct SavedImage {
     pub model: Option<u32>,
 }
 
-pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved: SavedImage) -> i64 {
-    let unit = h.restore_source(d, saved.unit);
-    if unit != 0 {
-        h.reference(unit)
-    }
-    let (linked, image) = h.restore_viewer(d, saved.player, unit != 0);
+pub(super) struct RestoredImage {
+    pub linked: bool,
+    pub complex: bool,
+    pub media: ImageMedia,
+}
+
+pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, restored: RestoredImage) -> i64 {
+    let RestoredImage { linked, complex, media } = restored;
     if !linked {
-        if image.complex {
+        if complex {
             return 9;
         }
         // A surviving unit's media must balance the unload performed by clear.
-        if image.unit != 0 {
-            h.media(image.unit, true)
+        if media.unit != 0 {
+            h.media(media, true)
         }
         free(h, d);
-    } else if !image.complex {
-        h.media(image.unit, true);
+    } else if !complex {
+        h.media(media, true);
     }
     0
 }

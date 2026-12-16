@@ -37,7 +37,7 @@ pub fn can_stand_on(owner: &dyn GameWorld, x: i32, y: i32, unit: u64) -> bool {
 
 /// `EEIsLineBlocked` with its outputs dropped.
 pub fn line_blocked(owner: &dyn GameWorld, x1: i32, y1: i32, x2: i32, y2: i32) -> bool {
-    game!(ffi::line_blocked_in(owner, [x1, y1], [x2, y2]).0)
+    game!(super::uu_adapt::line_blocked_in(owner, super::uu_adapt::LineOrigin::Tile([x1, y1]), [x2, y2]))
 }
 
 /// `EEGetAttackPart`.
@@ -76,46 +76,60 @@ pub fn path_length_to(owner: &dyn GameWorld, unit: u64, tile: Tile, limit: u32, 
     })
 }
 
-/// `EEGetTileUnitStanding`.
-pub fn tile_unit_standing(owner: &dyn GameWorld, unit: u64, player: u64, unit_type: i32, ignore_owner: bool) -> i32 {
-    game!(ffi::tile_unit_standing_in(owner, (unit, player), unit_type, ignore_owner))
+/// Geometry and occupants for construction decisions. Each utility note
+/// closes before the next one starts, including skipped and empty tiles.
+pub(crate) fn footprint_in(world: &crate::World, unit: u64) -> Vec<Tile> {
+    let mut tiles = Vec::new();
+    #[cfg(not(test))]
+    drop(ffi::footprint_note(world, unit, &mut tiles));
+    #[cfg(test)]
+    super::uu::footprint_from(
+        &mut super::uu_cases::View(world),
+        super::uu::UuView(super::uu::unit_record(world, unit)),
+        &mut tiles,
+    );
+    tiles
 }
 
-/// `EEGetBlockingUnits` (2) and `EEGetMovableTileUnits` (1) at published map coordinates.
-pub fn tile_units_standing(
-    owner: &dyn GameWorld,
-    player: u64,
-    unit_type: i32,
-    [x, y]: Tile,
-    standing: i32,
-) -> Vec<u64> {
-    game!({
-        let tile = super::rec::TileSource::Published(x.into(), y.into());
-        ffi::tile_units_standing_in(owner, (player, tile), (unit_type, standing), false).1
-    })
+impl super::world::SiteRecords for super::uu_cases::View<'_> {
+    fn site_unit(&mut self, unit: u64) -> super::rust_goal::EeUnitsBuildUnit {
+        if unit == 0 {
+            return Default::default();
+        }
+        let view = crate::world::UnitView::from_world_handle(self.0, unit).expect("a unit handle");
+        super::rust_goal::build_unit_in(self.0, &view, false)
+    }
+    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
+        footprint_in(self.0, unit).into_iter().map(|[x, y]| (x, y)).collect()
+    }
+    fn footprint_units(&mut self, unit: u64) -> Vec<u64> {
+        game!({
+            let tiles = footprint_in(self.0, unit);
+            let mut units = Vec::new();
+            ffi::units_on_tiles(self, &tiles, &mut units);
+            units
+        })
+    }
+    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
+        game!({
+            let tile = super::rec::TileSource::Published(x.into(), y.into());
+            ffi::standing_units(self, (player, tile), (unit_type, 2), false).finish().1
+        })
+    }
+    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
+        game!({
+            let tile = super::rec::TileSource::Published(x.into(), y.into());
+            ffi::standing_units(self, (player, tile), (unit_type, 1), false).finish().1
+        })
+    }
+    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
+        game!(ffi::tile_unit_standing_in(self, (unit, player), unit_type))
+    }
 }
 
 /// EEGetTilesAroundUnit followed by EEPickTileNear for boarding.
 pub(crate) fn pick_adjacent(owner: &dyn GameWorld, actors: (u64, u64), io: &mut [f32; 3]) -> bool {
     game!(ffi::pick_tile_near_in(owner, actors, ffi::Approach::Adjacent, io))
-}
-
-/// `EEGetFootprintTiles` (into an empty list).
-pub fn footprint_tiles(owner: &dyn GameWorld, unit: u64) -> Vec<Tile> {
-    game!({
-        let mut tiles = Vec::new();
-        ffi::footprint_tiles_in(owner, unit, &mut tiles);
-        tiles
-    })
-}
-
-/// `EEGetUnitsOn` (into an empty list).
-pub fn units_on(owner: &dyn GameWorld, tiles: &[Tile]) -> Vec<u64> {
-    game!({
-        let mut units = Vec::new();
-        ffi::units_on_in(owner, tiles, &mut units);
-        units
-    })
 }
 
 /// `EEGetPlayerUnitsOfType` (into an empty list).
@@ -181,11 +195,6 @@ pub fn ring_corners(
 /// `EEGetSquareRingTiles`.
 pub fn square_ring_tiles(recording: &crate::app::capture::Recording, x: i32, y: i32, radius: i32) -> Vec<Tile> {
     game!(ffi::square_ring_tiles(recording, x, y, radius))
-}
-
-/// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.
-pub fn farm_drop_sites(owner: &dyn GameWorld, farm: u64) -> (bool, Vec<u64>) {
-    game!(ffi::farm_drop_sites_in(owner, farm))
 }
 
 /// `EEAIRandomShuffle(first, last)`: Dinkum's `random_shuffle` with the AI's generator (`GetRandom(0, count - 1)`

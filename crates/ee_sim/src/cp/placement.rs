@@ -268,7 +268,7 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, false, None) == SiteSafety::Blocked
+    h.site_safety(t, None, None) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
@@ -335,6 +335,16 @@ pub(super) fn strict_site(
     }
 }
 
+/// Only strict farm placement checks for forage. Terrain rejection
+/// short-circuits the recorded tile lookup.
+pub(super) fn farm_clearance(safety: SiteSafety, class: i32, forage: impl FnOnce() -> bool) -> SiteSafety {
+    if safety != SiteSafety::Blocked && matches!(class, CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM) && forage() {
+        SiteSafety::Blocked
+    } else {
+        safety
+    }
+}
+
 /// `CanBuildAt`: free ground on the right (or a reachable) continent, no enemies; strictly also no choke point, hill,
 /// bush, runway end, town centre, gate near and walkable ground around it but for one run (at least 3 tiles for the
 /// site classes, which need a side or corner tile on the continent).
@@ -367,17 +377,11 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
         return false;
     }
     let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
-    let safety = h.site_safety(t, strict, access);
+    let safety = h.site_safety(t, strict.then_some(class), access);
     if !strict || safety == SiteSafety::Blocked {
         return safety != SiteSafety::Blocked;
     }
     let open = safety == SiteSafety::OpenMap;
-    if class == CP_TYPE_FARM || class == CP_TYPE_ROBOTIC_FARM {
-        result = !h.tile_unit_of_type(t, CP_TYPE_FORAGE_BUSH);
-    }
-    if !result {
-        return false;
-    }
     if count_own(h, CP_TYPE_AIRPORT) > 0 {
         result = !is_near_airport_end(h, [x, y], size, 2.0);
     }

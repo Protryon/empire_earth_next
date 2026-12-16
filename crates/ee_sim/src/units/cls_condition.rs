@@ -64,6 +64,48 @@ pub enum MapCheck {
     OffMap,
     Space,
     Stray,
+    BelowGround,
+}
+
+impl MapCheck {
+    fn tile([x, y, _]: [f32; 3]) -> [u32; 2] {
+        use ee_base::math::um::floor_unsigned;
+        [floor_unsigned(x), floor_unsigned(y)]
+    }
+
+    fn matches(self, world: &crate::World, source: Option<&crate::world::Unit>) -> bool {
+        use super::rec::MapSource;
+        use ee_base::math::types::Ge3DPoint;
+        let position = |u: &crate::world::Unit| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        };
+        match self {
+            Self::OffMap => {
+                let [x, y] = Self::tile(source.map(position).unwrap_or_default());
+                MapSource::Published.select(world).is_none_or(|map| !map.terrain.is_valid_tile(x, y))
+            }
+            Self::Space => {
+                super::cu_records::Query::InSpace.get(world, source.map_or(0, crate::world::Unit::as_handle)) != 0
+            }
+            Self::Stray => source.is_some_and(|u| {
+                let point = Ge3DPoint::new(u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, u.complex.mHeight);
+                let distance = world
+                    .data
+                    .entry(ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32)
+                    .mFloatValue;
+                u.physical_model.location.distance_to_point(point) > distance
+            }),
+            Self::BelowGround => {
+                let [x, y, z] = source
+                    .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+                    .map(position)
+                    .unwrap_or_default();
+                let map = MapSource::Published.select(world).expect("terrain map");
+                z < crate::terrain::ground::ground_point(&map.terrain, &Ge3DPoint::new(x, y, z)).z
+            }
+        }
+    }
 }
 
 /// Safe unit snapshot for condition evaluation.
@@ -101,9 +143,14 @@ pub enum Focus {
     AutoWaypoint,
     GoalClock(u64),
     Motion,
+    DeathAnimation,
     Attack,
     Contact,
-    Target(u64),
+    /// Without an explicit target, sample the current attacker in this read.
+    Response(Option<u64>),
+    Owner,
+    Map(MapCheck),
+    BuildQueue,
 }
 
 #[derive(Default)]
@@ -118,6 +165,10 @@ pub struct TriggerState {
     pub position: [f32; 3],
     pub line_of_sight: f32,
     pub initial_contact: [f32; 3],
+    pub owner: Owner,
+    pub response_range: f32,
+    pub map_match: bool,
+    pub build_queued: bool,
     pub distance_squared: f32,
     pub tile: (i32, f32),
     pub crusader: bool,
@@ -127,6 +178,7 @@ pub struct TriggerState {
     pub auto_waypoint_queued: bool,
     pub elapsed: u32,
     pub max_velocity: f32,
+    pub animation_finished: bool,
     pub fighter_goal: bool,
     pub secondary_target: bool,
 }
@@ -190,6 +242,19 @@ impl TriggerState {
             let now = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
             return TriggerState { elapsed: now.wrapping_sub(start), ..Default::default() };
         }
+        match focus {
+            Focus::Owner => {
+                return Self { owner: super::uai_cond::OwnerState::read(world, source).flags, ..Default::default() }
+            }
+            Focus::Map(test) => return Self { map_match: test.matches(world, source), ..Default::default() },
+            Focus::BuildQueue => {
+                return Self {
+                    build_queued: source.is_some_and(|u| !u.complex.mCitizenBuildQueue.is_empty()),
+                    ..Default::default()
+                }
+            }
+            _ => {}
+        }
         let Some(u) = source else { return Self::default() };
         // A herd and the member's attack capability must describe the
         // same generation. Resolve the animal flags in that same read.
@@ -204,6 +269,14 @@ impl TriggerState {
                 })
             };
             return TriggerState { herd, ..Default::default() };
+        }
+        if matches!(focus, Focus::DeathAnimation) {
+            let animation_finished = u.complex.mIsAnimationPaused || {
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                let handle = super::uu_body::linked_graphic(world, u, class).raw() as u64;
+                world.shared.graphics.fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+            };
+            return Self { animation_finished, ..Default::default() };
         }
         if matches!(focus, Focus::Motion) {
             let max_velocity = crate::units::pm_flight::rates_in(world, u).linear.max;
@@ -279,7 +352,13 @@ impl TriggerState {
                     .and_then(|id| world.class(id))
                     .is_some_and(|class| matches!(class.fields.mUnitType, 0x2e6..=0x2e9));
             }
-            Focus::Target(target) => {
+            Focus::Response(target) => {
+                let target = target.unwrap_or(state.last_attacker);
+                if target == 0 {
+                    return state;
+                }
+                let owner = super::uai_cond::OwnerState::read(world, Some(u));
+                state.response_range = owner.response(|| world.data.cp_behavior(48).mFloatValue);
                 if let Some(other) = world.units().get_by_handle(target) {
                     state.distance_squared = crate::units::unit_geom::distance_squared_y_first(
                         crate::units::unit_geom::physical_xy(Some(u)),
@@ -287,7 +366,16 @@ impl TriggerState {
                     );
                 }
             }
-            Focus::Unit | Focus::Motion | Focus::Orders | Focus::AutoWaypoint | Focus::GoalClock(_) | Focus::Herd => {}
+            Focus::Unit
+            | Focus::Owner
+            | Focus::Map(_)
+            | Focus::BuildQueue
+            | Focus::Motion
+            | Focus::DeathAnimation
+            | Focus::Orders
+            | Focus::AutoWaypoint
+            | Focus::GoalClock(_)
+            | Focus::Herd => {}
         }
         state
     }
@@ -372,17 +460,11 @@ pub trait CondHost {
     fn hit_distance(&mut self, unit: u64, target: u64) -> f32;
     fn enemy_in_range(&mut self, unit: u64) -> bool;
     fn can_convert(&mut self, unit: u64, target: u64) -> bool;
-    fn frame_count(&mut self, unit: u64) -> u32;
     fn sunk_top_z(&mut self, unit: u64) -> f32;
     fn permits(&mut self, unit: u64, rule: OrderRule) -> bool;
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
-    fn response_range(&mut self, unit: u64) -> f32;
-    fn owner(&mut self, unit: u64) -> Owner;
-    fn map_test(&mut self, unit: u64, test: MapCheck) -> bool;
     fn obstacle(&mut self, unit: u64) -> bool;
     fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest) -> bool;
-    fn ground_z(&mut self, unit: u64, point: [f32; 3]) -> f32;
-    fn has_build_target(&mut self, unit: u64) -> bool;
     fn start_next_build(&mut self, unit: u64) -> bool;
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool;
     fn launch(&mut self, unit: u64, clearance: bool) -> bool;
@@ -772,17 +854,16 @@ fn submerged_naval<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
     if x.event != TRIGGER_DYING_ANIMATION_FINISHED {
         return base_of(h, x);
     }
-    let point = h.trigger_state(x.unit, Focus::Terrain).position;
-    let z = point[2];
-    let height = h.ground_z(x.unit, point);
-    i32::from(z < height)
+    i32::from(h.trigger_state(x.unit, Focus::Map(MapCheck::BelowGround)).map_match)
 }
 
 /// `BasicCitizenEvaluateCondition`.
 fn citizen<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
     let flag = match x.event {
-        TRIGGER_BUILDING_IN_BUILD_QUEUE => h.has_build_target(x.unit) && h.start_next_build(x.unit),
-        TRIGGER_BUILD_QUEUE_EMPTY => !h.has_build_target(x.unit),
+        TRIGGER_BUILDING_IN_BUILD_QUEUE => {
+            h.trigger_state(x.unit, Focus::BuildQueue).build_queued && h.start_next_build(x.unit)
+        }
+        TRIGGER_BUILD_QUEUE_EMPTY => !h.trigger_state(x.unit, Focus::BuildQueue).build_queued,
         // true while the citizen still has a goal (EEUnitClassPeople.cpp's note on the original's sense)
         TRIGGER_SMART_TASK_NOT_ASSIGNED => goal(h, x.unit, true).is_some(),
         TRIGGER_GOAL_IS_REPAIR_SITE => goal(h, x.unit, false).is_some_and(|g| g.kind == GOAL_BUILD_REPAIR),
@@ -1003,11 +1084,8 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_HAS_VALID_INITIAL_CONTACT_LOCATION => rec(h, u).cx().mInitialContactHeading != NO_HEADING,
         TRIGGER_IS_ATTACKER_IN_RETALIATION_RANGE => {
-            let attacker = h.trigger_state(u, Focus::Unit).last_attacker;
-            attacker != 0 && {
-                let range = h.response_range(u);
-                h.trigger_state(u, Focus::Target(attacker)).distance_squared < range
-            }
+            let state = h.trigger_state(u, Focus::Response(None));
+            state.last_attacker != 0 && state.distance_squared < state.response_range
         }
         TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION => h.permits(u, OrderRule::Return),
         TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING => idle_or_defenseless(h, u, g),
@@ -1025,8 +1103,8 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         }
         TRIGGER_GOAL_IS_UNIT => g.is_some() && kind == GOAL_ATTACK_UNIT,
         TRIGGER_ENEMY_UNIT_IN_LOS => h.enemy_in_range(u),
-        TRIGGER_OWNER_IS_COMPUTER => h.owner(u).computer,
-        TRIGGER_OWNER_IS_HUMAN => h.owner(u).human,
+        TRIGGER_OWNER_IS_COMPUTER => h.trigger_state(u, Focus::Owner).owner.computer,
+        TRIGGER_OWNER_IS_HUMAN => h.trigger_state(u, Focus::Owner).owner.human,
         TRIGGER_GOAL_IS_PLAYER_INITIATED => b1c,
         TRIGGER_ONE_SECOND_ELAPSED => elapsed(h, 1000),
         TRIGGER_GOAL_IS_ATTACK_LOCATION => g.is_some() && kind == GOAL_ATTACK_GROUND,
@@ -1034,10 +1112,10 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
         TRIGGER_GOAL_IS_CALAMITY => g.is_some() && kind == GOAL_CAST_CALAMITY,
         TRIGGER_GOAL_IS_EXPLORE => g.is_some() && kind == GOAL_EXPLORE,
         TRIGGER_TWO_SECONDS_ELAPSED => elapsed(h, 2000),
-        TRIGGER_LOCATION_OFF_MAP => h.map_test(u, MapCheck::OffMap),
-        TRIGGER_LOCATION_IN_SPACE => h.map_test(u, MapCheck::Space),
+        TRIGGER_LOCATION_OFF_MAP => h.trigger_state(u, Focus::Map(MapCheck::OffMap)).map_match,
+        TRIGGER_LOCATION_IN_SPACE => h.trigger_state(u, Focus::Map(MapCheck::Space)).map_match,
         TRIGGER_GOAL_IS_NOT_CALAMITY => g.is_none() || kind != GOAL_CAST_CALAMITY,
-        TRIGGER_LOCATION_WAY_OFF_MAP => h.map_test(u, MapCheck::Stray),
+        TRIGGER_LOCATION_WAY_OFF_MAP => h.trigger_state(u, Focus::Map(MapCheck::Stray)).map_match,
         TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED => elapsed(h, 1500),
         TRIGGER_THREE_SECONDS_ELAPSED => elapsed(h, 3000),
         TRIGGER_CARGO_IS_EMPTY => idle.map_or_else(|| h.trigger_state(u, Focus::Unit).cargo, |x| x.1) == 0,
@@ -1049,10 +1127,7 @@ pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClass
             let point = h.trigger_state(u, Focus::Terrain).position;
             point[2] <= DIVE_DEPTH
         }
-        TRIGGER_DYING_ANIMATION_FINISHED => {
-            let r = rec(h, u);
-            r.flag(&r.cx().mIsAnimationPaused) || h.frame_count(u) == 1
-        }
+        TRIGGER_DYING_ANIMATION_FINISHED => h.trigger_state(u, Focus::DeathAnimation).animation_finished,
         TRIGGER_CAN_I_MOVE => h.trigger_state(u, Focus::Motion).max_velocity > 0.1,
         TRIGGER_MOVE_PREPARATION_COMPLETE => {
             let r = rec(h, u);
@@ -1151,8 +1226,8 @@ fn should_retaliate<H: CondHost + ?Sized>(h: &mut H, u: u64, g: Option<Goal>) ->
             }
         }
     }
-    let range = h.response_range(u);
-    h.trigger_state(u, Focus::Target(attacker)).distance_squared < range && h.can_reach(u, attacker)
+    let state = h.trigger_state(u, Focus::Response(Some(attacker)));
+    state.distance_squared < state.response_range && h.can_reach(u, attacker)
 }
 
 #[cfg(test)]

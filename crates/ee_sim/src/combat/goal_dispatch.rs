@@ -199,7 +199,6 @@ fn heal_body<H: GoalHost>(
         }
         GoalAction::Destroy => {
             heal::destroy(h, goal);
-            goal_drop(h.session(), goal);
             0
         }
         GoalAction::Clone => {
@@ -235,15 +234,7 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::MaxPathAttempts => 3,
-        GoalAction::Suits => {
-            let target = heal::heal_target_for(h.session(), goal);
-            let result = h.can_heal(a, target);
-            read_goal(h.session(), goal, |record| {
-                record.observe(a, target, GoalCapture::Suits { kind: GOAL_HEAL_UNIT, result, point: [0; 3] })
-            })
-            .commit(h);
-            i64::from(result)
-        }
+        GoalAction::Suits => i64::from(heal::suits(h, goal, a)),
         GoalAction::Work => {
             heal::work(h, goal, a);
             0
@@ -292,10 +283,6 @@ pub fn body<H: GoalHost>(
             attack::retarget_gate_part(h, goal);
             0
         }
-        GoalAction::UpdateTile => {
-            attack::update_target_tile(h, goal);
-            0
-        }
         GoalAction::Destroy => {
             if ground {
                 goal_drop(h.session(), goal);
@@ -306,12 +293,7 @@ pub fn body<H: GoalHost>(
         }
         GoalAction::Clone => {
             let copy = h.allocate_goal(kind, b != 0);
-            if ground {
-                GoalPatch::CopyGround { source: goal, destination: copy }.commit_for(h.session());
-            } else {
-                let x = attack::attack_of_for(h.session(), goal);
-                attack::create(h, copy, x.attacker, x.target, x.convert != 0);
-            }
+            GoalPatch::Copy { source: goal, destination: copy, ground }.commit_for(h.session());
             copy as i64
         }
         GoalAction::Dump | GoalAction::DebugLine | GoalAction::DebugText => {
@@ -336,21 +318,19 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::Destination => {
-            let out =
-                if ground { ground_destination(h, goal, a) } else { attack::destination(h, goal, a, bits_of(*point)) };
+            let (out, capture) = if ground {
+                let out = ground_destination(h, goal, a);
+                let capture = read_goal(h.session(), goal, |record| {
+                    let grouped = crate::world::UnitView::from_world_handle(record.world, a)
+                        .is_some_and(|u| u.active_group_handle() != 0);
+                    record.observe(a, 0, GoalCapture::Destination { kind, grouped, point: out, tile: [0, 0] })
+                });
+                (out, capture)
+            } else {
+                attack::destination(h, (goal, kind), a, bits_of(*point))
+            };
             *point = floats(out);
-            read_goal(h.session(), goal, |record| {
-                let (target, tile) = if ground {
-                    (0, [0, 0])
-                } else {
-                    let attack = record.attack();
-                    (attack.target, attack.tile)
-                };
-                let grouped = crate::world::UnitView::from_world_handle(record.world, a)
-                    .is_some_and(|u| u.active_group_handle() != 0);
-                record.observe(a, target, GoalCapture::Destination { kind, grouped, point: out, tile })
-            })
-            .commit(h);
+            capture.commit(h);
             0
         }
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),

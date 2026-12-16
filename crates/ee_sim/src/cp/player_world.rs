@@ -29,10 +29,7 @@ pub(crate) fn start_action(owner: &dyn crate::world::game_hooks::GameWorld, unit
         unit,
         action as i32 as i64,
     );
-    let class = super::LiveUnit(unit.into())
-        .read_for(owner, |w, u| u.class_in(w).map_or(0, |c| c.handle()))
-        .unwrap_or_default();
-    crate::units::uck_kinds::game::action_changed_in(owner, class, unit);
+    crate::units::uck_kinds::game::current_action(owner, unit, false);
 }
 
 use super::Owner;

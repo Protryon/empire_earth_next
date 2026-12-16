@@ -388,42 +388,52 @@ impl ListEdit {
             }
         }
     }
-
-    /// Commit references in order until the first reentrant release.
-    pub(super) fn begin(self, world: &mut crate::World) -> (u64, ListDrain) {
-        let mut changes = Vec::new();
-        let result = self.apply(world, &mut changes);
-        let mut drain = ListDrain { changes: changes.into_iter(), pending: None };
-        drain.advance(world);
-        (result, drain)
-    }
 }
 
-pub(super) struct ListDrain {
+/// Do not detach a later list before an earlier destructor has run.
+/// A release may append to either list. Only the original entries of the
+/// current list are detached, while the following edit sees all additions.
+pub(super) struct ListDrain<const N: usize> {
+    edits: std::array::IntoIter<ListEdit, N>,
     changes: std::vec::IntoIter<RefChange>,
-    pending: Option<ListRelease>,
+    pub result: u64,
 }
 
-impl ListDrain {
-    pub(super) fn advance(&mut self, world: &mut crate::World) {
-        debug_assert!(self.pending.is_none());
-        self.pending = advance_references(world, &mut self.changes);
+impl<const N: usize> ListDrain<N> {
+    pub(super) fn new(edits: [ListEdit; N]) -> Self {
+        Self { edits: edits.into_iter(), changes: Vec::new().into_iter(), result: 0 }
     }
 
-    #[cfg(not(test))]
-    pub(super) fn run(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        match self.pending.take() {
-            Some(ListRelease::Unit(release)) => release.finish(owner),
-            Some(ListRelease::Patrol(group)) => super::patrol_group::game_dereference(owner, group),
-            None => return false,
+    pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<ListRelease> {
+        loop {
+            if let Some(release) = advance_references(world, &mut self.changes) {
+                return Some(release);
+            }
+            let edit = self.edits.next()?;
+            let mut changes = Vec::new();
+            self.result = edit.apply(world, &mut changes);
+            self.changes = changes.into_iter();
         }
-        !self.changes.as_slice().is_empty()
+    }
+
+    pub(super) fn done(&self) -> bool {
+        self.edits.len() == 0 && self.changes.len() == 0
     }
 }
 
-enum ListRelease {
+pub(super) enum ListRelease {
     Unit(super::cu_records::FinalRelease),
     Patrol(u64),
+}
+
+#[cfg(not(test))]
+impl ListRelease {
+    pub(super) fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        match self {
+            Self::Unit(release) => release.finish(owner),
+            Self::Patrol(group) => super::patrol_group::game_dereference(owner, group),
+        }
+    }
 }
 
 /// Nonfinal unit releases cannot call back. Continue through them and any
@@ -725,17 +735,19 @@ pub(super) fn move_off_map(
     op: OffMapOp,
 ) -> Option<super::cu_records::FinalRelease> {
     assert!(!matches!(op, OffMapOp::Clear));
-    let (_, drain) = ListEdit::OffMap(player, op).begin(world);
-    debug_assert!(drain.changes.as_slice().is_empty());
-    match drain.pending? {
+    let mut drain = ListDrain::new([ListEdit::OffMap(player, op)]);
+    let release = drain.advance(world);
+    debug_assert!(drain.done());
+    match release? {
         ListRelease::Unit(release) => Some(release),
         ListRelease::Patrol(_) => unreachable!(),
     }
 }
 
 pub(super) fn register_site(world: &mut crate::World, unit: u64) {
-    let (_, drain) = ListEdit::RegisterSite(unit).begin(world);
-    debug_assert!(drain.pending.is_none());
+    let mut drain = ListDrain::new([ListEdit::RegisterSite(unit)]);
+    let release = drain.advance(world);
+    debug_assert!(release.is_none());
 }
 
 /// ReplacePlayer appends the new handle after removing the first matching
@@ -766,17 +778,23 @@ pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new:
     }
 }
 
-/// Storm setup draws once for a nonempty town list and never for an empty one.
-pub fn random_town(world: &crate::World, player: u64, random: &ee_base::random::RandomStream) -> u64 {
-    with_player_lists_in(world, player, |lists| {
-        let towns = &lists[PlayerList::Towns];
-        if towns.is_empty() {
+/// The ordered town slots at storm setup. Release the player before the
+/// random observer runs, then query the selected area's current terrain.
+pub struct StormTowns(Vec<u64>);
+
+impl StormTowns {
+    pub fn read(world: &crate::World, player: u64) -> Self {
+        with_player_lists_in(world, player, |lists| Self(lists[PlayerList::Towns].clone()))
+            .expect("live player for mLists")
+    }
+
+    pub fn draw(self, random: &ee_base::random::RandomStream) -> u64 {
+        if self.0.is_empty() {
             return 0;
         }
-        let slot = random.generate_int(0, towns.len() as i32 - 1) as u32 as usize;
-        towns.get(slot).copied().unwrap_or(0)
-    })
-    .expect("live player for mLists")
+        let slot = random.generate_int(0, self.0.len() as i32 - 1) as u32 as usize;
+        self.0.get(slot).copied().unwrap_or(0)
+    }
 }
 
 /// The unit ID written by the player archive in `world`.

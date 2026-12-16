@@ -163,7 +163,6 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn can_produce(
         self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
         (tech, class, count): (i32, i32, i32),
         check: bool,
         wonder: i32,
@@ -171,7 +170,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     ) -> bool {
         let s = Decision::new(self.e);
         let mut why = None;
-        let ok = self.p.can_produce(owner, (tech, class, count), check, wonder, &mut why);
+        let ok = self.p.can_produce((tech, class, count), check, wonder, &mut why);
         s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
     }
     pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
@@ -332,8 +331,13 @@ pub mod game {
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
+    enum BalanceSource<'a> {
+        Live(EeUnitsPlayerRefs<'a>),
+        Borrowed(&'a crate::World, u64),
+    }
+
     pub struct GameEcon<'a> {
-        refs: EeUnitsPlayerRefs<'a>,
+        source: BalanceSource<'a>,
         owner: Option<std::sync::Arc<capture::Recording>>,
     }
 
@@ -373,7 +377,80 @@ pub mod game {
             text.length() as i32
         }
         fn player_record(&mut self, payment: Option<u64>) -> Balance {
-            self.refs.read(Receipt(payment))
+            match &self.source {
+                BalanceSource::Live(refs) => refs.read(Receipt(payment)),
+                BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
+            }
+        }
+    }
+
+    /// Counting pending and garrisoned units is read-only. Reuse the
+    /// economy decision scope so a nested population query stays silent.
+    pub(crate) fn population_in(
+        world: &crate::World,
+        player: u64,
+        query: crate::units::player_views::TotalPopulation,
+    ) -> i32 {
+        let mut host = GameEcon {
+            source: BalanceSource::Borrowed(world, player),
+            owner: DecisionContext.read(world, player).recording,
+        };
+        let decision = Decision::new(&mut host);
+        let flags = [i32::from(query.pending), i32::from(query.garrisoned)];
+        let count = query.read(world, player);
+        decision.finish(Trace::Population, &flags, count)
+    }
+
+    use crate::cp::player_game::{self, AffordQuery};
+    use crate::units::player_units::HeroTotal;
+
+    // Keep the decision trace and its final balances on the same player
+    // record. Controller overrides bypass the base trace as before.
+    pub(crate) fn affordable(world: &crate::World, player: u64, query: AffordQuery) -> bool {
+        let AffordQuery { node, unit_type, count } = query;
+        let mut host = GameEcon {
+            source: BalanceSource::Borrowed(world, player),
+            owner: DecisionContext.read(world, player).recording,
+        };
+        let decision = Decision::new(&mut host);
+        let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
+        let (id, ok) = if player == 0 { (-1, false) } else { quote.read(world, player) };
+        decision.finish(Trace::Afford, &[id, unit_type, count], ok)
+    }
+
+    pub(in crate::units) struct Purchase {
+        pub(in crate::units) query: AffordQuery,
+        pub(in crate::units) base: bool,
+    }
+    impl PlayerQuery for Purchase {
+        type Output = bool;
+        fn read(self, world: &crate::World, player: u64) -> bool {
+            if !self.base
+                && world
+                    .player_by_handle(player)
+                    .is_some_and(|p| p.is_computer() && player_game::free_epoch(world, p, self.query.node))
+            {
+                return true;
+            }
+            affordable(world, player, self.query)
+        }
+    }
+
+    pub(in crate::units) struct Heroes(pub HeroTotal);
+    impl PlayerQuery for Heroes {
+        type Output = i32;
+        fn read(self, world: &crate::World, player: u64) -> i32 {
+            let participant = DecisionContext.read(world, player);
+            let HeroTotal { living, orders } = self.0;
+            if participant.computer {
+                return world
+                    .player_by_handle(player)
+                    .map_or(0, |p| player_game::count_heroes_in(world, p, living, orders));
+            }
+            let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
+            let decision = Decision::new(&mut host);
+            let count = self.0.read(world, player);
+            decision.finish(Trace::Heroes, &[living as i32, orders as i32], count)
         }
     }
 
@@ -384,7 +461,7 @@ pub mod game {
             refs: &EeUnitsPlayerRefs<'a>,
             body: impl FnOnce(Economy<'_, '_, EeUnitsPlayerRefs<'a>, GameEcon<'a>>) -> R,
         ) -> R {
-            let mut host = GameEcon { refs: *refs, owner: self.recording };
+            let mut host = GameEcon { source: BalanceSource::Live(*refs), owner: self.recording };
             with_ref(refs, |p| body(Economy { p, e: &mut host }))
         }
     }
@@ -392,45 +469,16 @@ pub mod game {
         pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon<'a>>) -> R) -> R {
             self.read(DecisionContext).decide(self, body)
         }
-        pub fn hero_count(&self, owner: &dyn crate::world::game_hooks::GameWorld, living: bool, requests: bool) -> i32 {
-            let p = self.player as u64;
-            let participant = self.read(DecisionContext);
-            if participant.computer {
-                return crate::cp::player_game::hero_count_in(owner, p, living, requests);
-            }
-            participant.decide(self, |e| e.heroes(living, requests))
-        }
         /// The computer player's cap may override the base limit.
         pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
             use crate::cp::player_game::{population_limit_in, PopulationSeat};
             population_limit_in(owner, PopulationSeat::Player(self.player as u64))
         }
-        pub fn can_afford(
-            &self,
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            node: u64,
-            unit_type: i32,
-            count: i32,
-        ) -> bool {
-            let p = self.player as u64;
-            let participant = self.read(DecisionContext);
-            if participant.computer {
-                return crate::cp::player_game::can_afford_in(
-                    owner,
-                    p,
-                    crate::cp::player_game::AffordQuery { node, unit_type, count },
-                );
-            }
-            participant.decide(self, |e| e.can_afford(owner, node, (unit_type, count)))
+        pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
+            self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: false })
         }
-        pub fn base_can_afford(
-            &self,
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            node: u64,
-            unit_type: i32,
-            count: i32,
-        ) -> bool {
-            self.economy(|e| e.can_afford(owner, node, (unit_type, count)))
+        pub fn base_can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
+            self.read(Purchase { query: AffordQuery { node, unit_type, count }, base: true })
         }
     }
 }

@@ -4,7 +4,6 @@
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
 
-#[cfg(not(test))]
 use super::world_views as views;
 
 /// A saved scenario unit is addressed by its player bucket. Retain the
@@ -17,6 +16,15 @@ pub(super) struct SavedUnit<'a> {
 impl<'a> SavedUnit<'a> {
     pub(super) fn resolve(world: &'a crate::World, id: u32) -> Self {
         Self { world, handle: crate::units::uu_cases::world_unit_in(world, id) }
+    }
+
+    pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
+        let view = crate::world::WorldView::from_world(self.world)?;
+        views::effect_unit_in(self.world, &view, self.handle)
+    }
+
+    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
+        super::unit_change::UnitIdentity::read(self.world, self.handle)
     }
 
     pub(super) fn selected_by(&self, player: u64) -> bool {
@@ -70,16 +78,6 @@ impl<'a> SavedUnit<'a> {
 
 #[cfg(not(test))]
 impl SavedUnit<'_> {
-    pub(super) fn identity(&self) -> super::unit_change::UnitIdentity {
-        super::unit_change::UnitIdentity::read(self.world, self.handle)
-    }
-    pub(super) fn action_change(&self) -> crate::units::uck_kinds::ActionChange {
-        crate::units::uck_kinds::ActionChange::for_part(self.world, self.handle)
-    }
-    pub(super) fn effect(&self) -> Option<super::effect::EffectUnit> {
-        let view = crate::world::WorldView::from_world(self.world)?;
-        views::effect_unit_in(self.world, &view, self.handle)
-    }
     pub(super) fn transform(&self) -> Option<ee_base::math::types::GeTransformation> {
         views::unit_transform(self.world, self.handle)
     }
@@ -88,9 +86,6 @@ impl SavedUnit<'_> {
     }
     pub(super) fn line_of_sight(&self) -> f32 {
         views::line_of_sight(self.world, self.handle)
-    }
-    pub(super) fn flare_tile(&self) -> Option<(i32, i32)> {
-        views::flare_tile(self.world, self.handle)
     }
     pub(super) fn object_unit(&self) -> Option<super::host::ObjectUnit> {
         views::object_unit(self.world, self.handle)
@@ -103,18 +98,8 @@ impl SavedUnit<'_> {
         let (_, x, y) = crate::units::eu_body::game::nearest_tile_in(self.world, (self.handle, other.handle));
         (x as i32, y as i32)
     }
-    pub(super) fn town_patrol(&self, town: u64) -> Option<(crate::ids::PatrolGroupId, u64)> {
-        let Self { world, handle } = *self;
-        let patrol = world.towns().get(town)?.town.mPatrolGroup?;
-        let tile = world
-            .units()
-            .get_by_handle(handle)
-            .and_then(|unit| unit.unit.mComplexUnit)
-            .and_then(|cid| world.units().get(cid))
-            .map(|u| [u.rts.mTileX, u.rts.mTileY])
-            .unwrap_or_default();
-        let route = world.patrol_groups().get(patrol)?;
-        Some((patrol, route.closest(world.units(), tile)))
+    pub(super) fn town_patrol(&self) -> Option<(crate::ids::PatrolGroupId, u64)> {
+        crate::units::player_body::nearest_patrol(self.world, self.complex_handle())
     }
 }
 
@@ -196,7 +181,7 @@ mod tests {
         assert_eq!(query(ClassEpoch(1)), Some(-2));
         assert_eq!(query(ClassFamily(0)), None);
         assert_eq!(query(ClassCategory(65537)), None);
-        assert_eq!(query(ContextUnitCount), None);
+        assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
             let mut catalog = crate::scenario::world_views::Catalog(world);
             assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0), [-1]);

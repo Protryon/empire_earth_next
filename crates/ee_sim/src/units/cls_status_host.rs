@@ -107,19 +107,28 @@ impl StatusHost for ClsGame<'_> {
             }
         })
     }
-    fn fade_state(&mut self, unit: u64, capitol: bool) -> (st::StatusFields, bool, Clock) {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .read_for(self.owner, |world, handle| {
-                let unit = world.units().get_by_handle(handle)?;
-                let status = st::StatusFields::from(&unit.complex);
-                let power =
-                    world.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats)).map_or(0, |s| s.fields.mPower);
-                let clock = clock_in(crate::world::WorldView::from_world(world).expect("the world"));
-                let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, unit);
-                Some((status, visible, clock))
-            })
-            .flatten()
-            .unwrap_or_default()
+    fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+        UnitStep::for_owner(self.owner, unit, |step| {
+            let world = step.world;
+            let (status, visible, clock) = world
+                .units()
+                .get_by_handle(unit)
+                .map(|record| {
+                    let status = st::StatusFields::from(&record.complex);
+                    let power = world
+                        .upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats))
+                        .map_or(0, |s| s.fields.mPower);
+                    let clock = clock_in(crate::world::WorldView::from_world(world).expect("the world"));
+                    let visible = capitol && power > 0 && !crate::units::uu_reads::cloaked_from_viewer(world, record);
+                    (status, visible, clock)
+                })
+                .unwrap_or_default();
+            let (opacity, words) = st::fade_opacity(status, visible, clock);
+            if let Some((recording, id)) = capture {
+                recording.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
+            }
+            super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), unit);
+        });
     }
     fn cloaked_enemy(&mut self, unit: u64) -> bool {
         use crate::units::cu_records::RecordQuery;
@@ -132,11 +141,6 @@ impl StatusHost for ClsGame<'_> {
     fn set_cloaked_chain(&mut self, unit: u64, on: bool) {
         UnitStep::for_owner(self.owner, unit, |step| {
             super::player_rest::CloakChange::Cloaked(on).apply_in(step.world.units_mut(), unit)
-        });
-    }
-    fn set_opacity_chain(&mut self, unit: u64, opacity: f32) {
-        UnitStep::for_owner(self.owner, unit, |step| {
-            super::player_rest::CloakChange::Opacity(opacity).apply_in(step.world.units_mut(), unit)
         });
     }
     fn cloak_detection(&mut self, class: u64, unit: u64) {

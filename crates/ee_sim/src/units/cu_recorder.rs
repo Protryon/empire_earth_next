@@ -3,6 +3,36 @@ use super::{CuHost, UnitActions, UnitProperties, UnitServices};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
+    fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
+        self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4]) as u64
+    }
+
+    fn current_node(&mut self, unit: u64) -> u64 {
+        self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn unload_research_media(&mut self, unit: u64) {
+        self.record(Trace::UnloadResearchMedia, unit, 0, 0, 0, &mut [0.0; 4]);
+    }
+
+    fn node_unit_class(&mut self, unit: u64, node: u64) -> i64 {
+        self.record(Trace::NodeUnitClass, unit, node, 0, 0, &mut [0.0; 4])
+    }
+    fn set_node_allowed(&mut self, unit: u64, node: u64, allowed: bool) {
+        self.record(Trace::SetNodeAllowed, unit, node, i64::from(allowed), 0, &mut [0.0; 4]);
+    }
+    fn unit_upgrade(&mut self, unit: u64, target: u64) -> u64 {
+        self.record(Trace::UnitUpgrade, unit, target, 0, 0, &mut [0.0; 4]) as u64
+    }
+    fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::AreaTemplate> {
+        super::AreaTemplate::recorded(self.record(
+            Trace::UpgradeAreaTemplate,
+            unit,
+            player,
+            index as i64,
+            0,
+            &mut [0.0; 4],
+        ))
+    }
     fn keep_strongest(&mut self, unit: u64) {
         self.record(Trace::KeepStrongest, unit, 0, 0, 0, &mut [0.0; 4]);
     }
@@ -100,15 +130,6 @@ impl<H: CuHost + ?Sized> UnitProperties for H {
     }
     fn unit_start_action(&mut self, other: u64, action: i64) {
         self.record(Trace::UnitStartAction, 0, other, action, 0, &mut [0.0; 4]);
-    }
-    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
-        let (unit, part) = parts;
-        use crate::units::cu_records::{ClassField, Query};
-        let traffic = self.read_peer(unit, part, Query::Class(ClassField::AirTrafficType));
-        if traffic == 0 {
-            return;
-        }
-        self.record(Trace::PartAtcAddAirport, 0, part, player as i64, traffic, &mut [0.0; 4]);
     }
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool) {
         self.record(Trace::CargoAdded, unit, cargo, i64::from(flag), 0, &mut [0.0; 4]);
@@ -347,9 +368,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         self.record(Trace::RefundTechnology, unit, node, i64::from(fraction.to_bits()), 0, &mut [0.0; 4]);
     }
-    fn part_unit_completed(&mut self, part: u64, player: u64) {
-        self.record(Trace::PartUnitCompleted, 0, part, player as i64, 0, &mut [0.0; 4]);
-    }
     fn player_update_selection(&mut self, part: u64, player: i64) {
         self.record(Trace::PlayerUpdateSelection, 0, part, player, 0, &mut [0.0; 4]);
     }
@@ -367,9 +385,7 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool) {
         self.record(Trace::SCaptureCanReach, unit, target, i64::from(result), 0, &mut [0.0; 4]);
     }
-    fn capture_bordering(&mut self, unit: u64, target: u64, result: bool) {
-        self.record(Trace::SCaptureBordering, unit, target, i64::from(result), 0, &mut [0.0; 4]);
-    }
+
     fn sight_on(&mut self, unit: u64, tile: (i64, i64)) {
         let (x, y) = tile;
         self.record(Trace::SightOn, unit, 0, x, y, &mut [0.0; 4]);
@@ -389,9 +405,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     }
     fn unit_remove(&mut self, unit: u64) {
         self.record(Trace::UnitRemove, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn unit_load_media(&mut self, unit: u64, foundation: bool) {
-        self.record(Trace::UnitLoadMedia, unit, 0, i64::from(foundation), 0, &mut [0.0; 4]);
     }
     fn remove_cloak_effect(&mut self, unit: u64) {
         self.record(Trace::RemoveCloakEffect, unit, 0, 0, 0, &mut [0.0; 4]);
@@ -484,9 +497,6 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn hero_count(&mut self, unit: u64) -> i32 {
         self.record(Trace::HeroCount, unit, 0, 0, 0, &mut [0.0; 4]) as i32
     }
-    fn part_owner(&mut self, unit: u64, part: u64) -> u64 {
-        self.record(Trace::PartOwner, unit, part, 0, 0, &mut [0.0; 4]) as u64
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         self.record(Trace::Deselect, unit, part, 0, 0, &mut [0.0; 4]);
     }
@@ -504,23 +514,11 @@ impl<H: CuHost + ?Sized> UnitServices for H {
         self.record(Trace::DisbandEffect, unit, 0, 0, 0, &mut [0.0; 4]);
         Some(player)
     }
-    fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
-        use crate::units::cu_records::{ClassField, Query};
-        if self.read_record(unit, Query::Class(ClassField::UnitType)) == crate::units::cu_cargo::UNIT_TYPE_TELEPORTER {
-            self.record(Trace::TeleportInEffect, unit, cargo, 0, 0, &mut [0.0; 4]);
-        }
-    }
     fn reference_unit(&mut self, unit: u64) {
         self.record(Trace::ReferenceUnit, unit, 0, 0, 0, &mut [0.0; 4]);
     }
     fn sight_on_here(&mut self, unit: u64) {
         self.record(Trace::SightOnHere, unit, 0, 0, 0, &mut [0.0; 4]);
-    }
-    fn part_sight_off(&mut self, unit: u64, part: u64) {
-        self.record(Trace::PartSightOff, unit, part, 0, 0, &mut [0.0; 4]);
-    }
-    fn part_sight_on(&mut self, unit: u64, part: u64) {
-        self.record(Trace::PartSightOn, unit, part, 0, 0, &mut [0.0; 4]);
     }
     fn record_death(&mut self, unit: u64, count: super::DeathCount) {
         use super::DeathCount;
@@ -672,9 +670,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn load_buttons(&mut self, unit: u64) {
         self.record(Trace::LoadButtons, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn part_load_buttons(&mut self, part: u64) {
-        self.record(Trace::PartLoadButtons, 0, part, 0, 0, &mut [0.0; 4]);
-    }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         self.record(Trace::SetAnimationModel, unit, 0, 0, 0, &mut [0.0; 4]);
         self.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame));
@@ -696,8 +691,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_foundation_model(&mut self, unit: u64) {
         self.record(Trace::SetFoundationModel, unit, 0, 0, 0, &mut [0.0; 4]);
     }
-    fn set_graphic_model(&mut self, unit: u64, graphic: u64) {
-        self.record(Trace::SetGraphicModel, unit, graphic, 0, 0, &mut [0.0; 4]);
+    fn set_graphic_model(&mut self, unit: u64) -> Option<super::AnimationModel> {
+        let model = self.model(unit);
+        self.record(Trace::SetGraphicModel, unit, model.handle, 0, 0, &mut [0.; 4]);
+        Some(model)
     }
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList) {
@@ -729,9 +726,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool {
         self.record(Trace::WorldCanReach, unit, target, 0, 0, &mut [0.0; 4]) != 0
-    }
-    fn world_bordering(&mut self, unit: u64, target: u64) -> bool {
-        self.record(Trace::WorldBordering, unit, target, 0, 0, &mut [0.0; 4]) != 0
     }
 
     fn model(&mut self, unit: u64) -> super::AnimationModel {
@@ -783,8 +777,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn is_space_map(&mut self, unit: u64) -> bool {
         self.record(Trace::IsSpaceMap, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn add_event(&mut self, unit: u64, event: i32) {
-        self.record(Trace::AddEvent, unit, 0, event.into(), 0, &mut [0.0; 4]);
+    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
+        if let Some(event) = self.read_record(unit, crate::units::cu_cargo::UnloadFailure { transport }) {
+            self.record(Trace::AddEvent, unit, 0, event.into(), 0, &mut [0.0; 4]);
+        }
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         self.record(Trace::GoalQueueClear, unit, 0, index as i64, 0, &mut [0.0; 4]);

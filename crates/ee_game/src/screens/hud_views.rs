@@ -18,8 +18,7 @@
 use super::world_stack;
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
-use ee_sim::units::group_host::GameGroups;
-use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
+use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 
 use ee_base::math::types::Ge3DPoint;
@@ -425,7 +424,7 @@ pub(crate) fn selection_takes_facing() -> bool {
     WorldScope::with_current(|t| {
         let Some(owner) = t.owner else { return false };
         let Some(player) = current(t) else { return false };
-        GameGroups::for_owner(owner).inspect(|world, _| {
+        owner.inspect(std::panic::Location::caller(), |world| {
             PlayerGroups::in_world(world, player.handle()).is_some_and(|groups| {
                 groups
                     .selected_units()
@@ -648,7 +647,7 @@ impl ScreenWorld<'_> {
 /// Inspect the selection of the player already resolved by the game view.
 fn airport_selected(owner: Option<&crate::sim_world::WorldCell>, player: PlayerView<'_>) -> bool {
     let Some(owner) = owner else { return false };
-    GameGroups::for_owner(owner).inspect(|world, _| {
+    owner.inspect(std::panic::Location::caller(), |world| {
         PlayerGroups::in_world(world, player.handle())
             .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
     })

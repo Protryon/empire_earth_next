@@ -5,9 +5,7 @@ use crate::world::Unit;
 #[derive(Debug, PartialEq)]
 enum Event {
     ComplexReset,
-    Move((i32, i32)),
     Free(u8),
-    Retire(UnitId),
     Removed,
     Media(bool, bool),
     Deactivate,
@@ -45,24 +43,16 @@ impl Lifecycle for Fixture {
         assert!(unit.waypoints.is_some());
         self.log.push(ComplexReset)
     }
-    fn move_to(&mut self, _: u64, tile: (i32, i32)) {
-        self.log.push(Move(tile))
-    }
     fn free_node(&mut self, u: u64) {
         self.log.push(Free(self.unit(u).rts.mObjectKind.mValue))
     }
-    fn retire(&mut self, id: UnitId) {
-        assert_eq!(self.world.units().holders(id), Some(0));
-        self.log.push(Retire(id))
-    }
-    fn removal_media(&mut self, unit: u64, complex: bool) -> bool {
+    fn removal_media(&mut self, unit: u64, complex: bool) {
         self.log.push(Removed);
-        removal_media(&mut self.world, unit, complex, 81)
-    }
-    fn media(&mut self, _: u64, load: bool, bg: bool) {
-        self.log.push(Media(load, bg))
+        let background = removal_media(&mut self.world, unit, complex, 81);
+        self.log.push(Media(false, background))
     }
     fn invalidate(&mut self, u: u64) {
+        deactivate(&mut self.world, u);
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
@@ -95,8 +85,7 @@ fn remove_unloads_in_the_background_unless_shutting_down() {
     h.log.clear();
     remove(&mut h, u, false);
     assert_eq!(h.world.class(class).unwrap().fields.mLastUnitGoneTime, 81);
-    load_media(&mut h, u, true);
-    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate, Media(true, true)]);
+    assert_eq!(h.log, [Removed, Media(false, false), Deactivate, Invalidate]);
 }
 
 #[test]
@@ -126,7 +115,7 @@ fn copy_from_scales_the_health_fraction() {
     u.unit.mHitPoints = 7;
     u.unit.mResourceType = 3;
     u.unit.mResourceAmount = 91;
-    copy_from(&mut h, to, from);
+    copy_from(&mut h.world, to, from);
     let u = &h.unit(to).unit;
     assert_eq!((u.mHitPoints, u.mResourceType, u.mResourceAmount), (10, 3, 91));
 }
@@ -134,17 +123,17 @@ fn copy_from_scales_the_health_fraction() {
 #[test]
 fn the_inits() {
     let mut h = Fixture::new();
-    let (id, u) = h.add();
-    h.world.units_mut().set_holders(id, 0);
-    init_at(&mut h, u, 0, (-2, 3), 0);
-    assert_eq!(h.log, [Move((-2, 3))]);
+    let u = create_simple(&mut h.world, 0, [-2, 3], 0);
+    let id = h.world.units().id_of_handle(u).unwrap();
+    assert_eq!((h.unit(u).rts.mTileX, h.unit(u).rts.mTileY), (-2, 3));
+    assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert!(h.unit(u).rts.mIsValid);
     assert!(h.unit(u).rts.mTileNode.is_none());
     assert_eq!(h.world.units().holders(id), Some(1));
     assert_eq!(h.unit(u).unit.mComplexUnit, None);
     h.world.units_mut().set_holders(id, 2);
     h.log.clear();
-    init_complex(&mut h, u, 0, 0);
+    init_complex(&mut h.world, u, 0, 0);
     assert!(h.log.is_empty());
     assert!(h.unit(u).rts.mIsValid);
     assert_eq!(h.unit(u).rts.mTileNode, crate::ids::TileNodeHandle::from_u64(id.to_raw()));
@@ -157,15 +146,16 @@ fn clear_and_last_dereference_in_the_originals_order() {
     let mut h = Fixture::new();
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mIsValid = true;
-    let (id, u) = publish(&mut h, unit, false, true);
+    let (id, u) = publish(&mut h.world, unit, false, true);
     assert_eq!(h.unit(u).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
     assert_eq!(h.unit(u).rts.mTileY, -10000);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = true;
     h.log.clear();
-    clear(&mut h, u);
+    clear(rec::unit_mut_in(&mut h.world, u).unwrap());
     assert!(!h.unit(u).rts.mIsValid);
     last_dereference(&mut h, u);
-    assert_eq!(h.log, [Free(EE_OBJECT_UNIT), Retire(id)]);
+    assert_eq!(h.log, [Free(EE_OBJECT_UNIT)]);
+    assert!(h.world.units().get(id).is_none());
 }
 
 #[test]
@@ -176,7 +166,7 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     unit.complex.mFlightTime = 12;
     unit.unit.mHitPoints = 15;
     h.world.units_mut().configure_diagnostics(true, false);
-    let (id, u) = publish(&mut h, unit, true, true);
+    let (id, u) = publish(&mut h.world, unit, true, true);
     finish_complex(&mut h, u);
     assert_eq!(h.unit(u).complex.mDisabledReason, 0);
     assert_eq!(h.world.units().holders(id), Some(0));
@@ -198,11 +188,61 @@ fn the_constructors_and_the_destructor_in_the_originals_order() {
     assert_eq!(h.unit(u).complex.mFlightTime, 0);
     assert_eq!(h.unit(u).rts.mTile, None);
     h.world.units_mut().get_mut(id).unwrap().rts.mIsValid = false;
-    destroy(&mut h, id);
+    Retirement::Begin(id).run(&mut h);
     assert!(h.world.units().get(id).is_none());
-    destroy(&mut h, id);
-    assert_eq!(h.log, [ComplexReset, Free(EE_OBJECT_UNIT)]);
+    Retirement::Begin(id).run(&mut h);
+    assert_eq!(h.log, [ComplexReset]);
 }
+#[test]
+fn base_release_resets_holders_and_detaches_the_deferred_id_in_the_same_edit() {
+    let mut h = Fixture::new();
+    let (id, unit) = h.add();
+    initialize_rts(&mut h.world, unit, true);
+    let record = h.world.units_mut().get_mut(id).unwrap();
+    record.rts.mUnitID = 123;
+    record.rts.mIsValid = false;
+    h.world.unit_ids.register(123, unit as usize);
+    release_node(&mut h.world, unit, None).unwrap();
+    let Ok(Some(detached)) = Retirement::AfterFree(unit).advance(&mut h.world) else {
+        panic!("invalidated unit should detach without verification");
+    };
+    assert_eq!(detached.holders, 0);
+    assert_eq!(detached.unit.rts.mObjectKind.mValue, 0);
+    assert!(detached.unit.rts.mIsNodeFreed);
+    assert!(h.world.units().get(id).is_none());
+    assert_eq!(h.world.unit_ids.resolve(123, crate::units::ffi::UnitLookup::Held), 0);
+}
+
+#[test]
+fn retirement_revalidates_the_generation_after_each_verification() {
+    for replaced_after_node in [false, true] {
+        let mut h = Fixture::new();
+        let (id, handle) = h.add();
+        initialize_rts(&mut h.world, handle, true);
+        let Err(retry @ Retirement::RetryNode(_)) = Retirement::Begin(id).advance(&mut h.world) else {
+            panic!("live base node needs verification");
+        };
+        assert_eq!(h.unit(handle).rts.mObjectKind.mValue, EE_OBJECT_UNIT);
+        let retry = if replaced_after_node {
+            let Err(detach @ Retirement::RetryDetach(_)) = retry.advance(&mut h.world) else {
+                panic!("still valid after node release");
+            };
+            assert_eq!(h.unit(handle).rts.mObjectKind.mValue, 0);
+            assert!(h.unit(handle).rts.mIsNodeFreed);
+            detach
+        } else {
+            retry
+        };
+        h.world.units_mut().remove(id).unwrap();
+        let (replacement, unit) = h.add();
+        initialize_rts(&mut h.world, unit, true);
+        assert!(matches!(retry.advance(&mut h.world), Ok(None)));
+        assert_ne!(id, replacement);
+        assert!(h.unit(unit).rts.mTileNode.is_some());
+        assert!(h.unit(unit).rts.mIsValid);
+    }
+}
+
 #[test]
 fn unlink_clears_the_tile_link_and_never_removes_a_reused_slot() {
     use crate::world::unit::{RtsUnitLink, Unit, Units};
@@ -234,14 +274,14 @@ fn rts_link_and_deferred_id_are_retired_together() {
     h.world.with_unit_store_ctx(|store, _| {
         store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
     });
-    rts_free_node(&mut h, unit);
+    release_node(&mut h.world, unit, None).unwrap();
     let u = h.unit(unit);
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
     assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit as usize);
-    rts_free_node(&mut h, unit);
+    release_node(&mut h.world, unit, None).unwrap();
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), 0);
     initialize_rts(&mut h.world, unit, false);
     let u = h.unit(unit);
@@ -272,10 +312,10 @@ fn rts_and_unit_resets_apply_independently_and_keep_the_dynamic_kind() {
     record.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     record.unit.mHitPoints = 25;
     record.rts.mUnitID = 55;
-    h.rts_reset(unit);
+    reset_rts(rec::unit_mut_in(&mut h.world, unit).unwrap());
     assert_eq!(h.unit(unit).rts.mUnitID, u32::MAX);
     assert_eq!(h.unit(unit).unit.mHitPoints, 25);
-    reset(&mut h, unit);
+    reset_unit(rec::unit_mut_in(&mut h.world, unit).unwrap());
     assert_eq!(h.unit(unit).unit.mHitPoints, 0);
     assert_eq!(h.unit(unit).rts.mObjectKind.mValue, EE_OBJECT_COMPLEX_UNIT);
 }
@@ -286,8 +326,8 @@ fn pool_policy_belongs_to_the_publishing_world() {
     let mut pool = Fixture::new();
     heap.world.units_mut().configure_diagnostics(true, true);
     for _ in 0..2 {
-        let (_, handle) = publish(&mut pool, Box::new(Unit::new(true)), true, false);
-        publish(&mut heap, Box::new(Unit::new(true)), true, false);
+        let (_, handle) = publish(&mut pool.world, Box::new(Unit::new(true)), true, false);
+        publish(&mut heap.world, Box::new(Unit::new(true)), true, false);
         assert_eq!(pool.world.units().pooled_handles(), [handle]);
         assert!(heap.world.units().pooled_handles().is_empty());
         drop(pool.world.units_mut().drain_all());

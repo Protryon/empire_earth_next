@@ -431,7 +431,7 @@ pub mod game {
             Update::Torpedo => shots::torpedo_update_for_owner(owner, CaptureScope::default(), class, unit),
             Update::Missile => shots::missile_update_for_owner(owner, CaptureScope::default(), class, unit),
             Update::Projectile => shots::projectile_update_for_owner(owner, CaptureScope::default(), class, unit),
-            Update::Citizen => crate::units::ucp_people::game::citizen(owner, class, unit),
+            Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit),
             Update::None => {}
         }
         None

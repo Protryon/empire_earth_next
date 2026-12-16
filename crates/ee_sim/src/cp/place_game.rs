@@ -80,7 +80,7 @@ impl Selection for Regions {
 struct AssessSite {
     player: crate::ai::CpHandle,
     tile: Tile,
-    strict: bool,
+    strict_class: Option<i32>,
     access: Option<LandAccess>,
 }
 
@@ -109,13 +109,14 @@ impl crate::units::player::PlayerMutation for AssessSite {
         if crate::ai::next_game::next_site_threat(world, self.player, self.tile) {
             return SiteSafety::Blocked;
         }
-        if !self.strict {
-            return SiteSafety::Clear;
-        }
+        let Some(class) = self.strict_class else { return SiteSafety::Clear };
         let flags = world.map().map_or(0, |m| m.fields.mMapCharacteristics);
         let regions = Regions.select_in(world).expect("live continent manager");
         let [x, y] = self.tile;
-        pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }) != 0)
+        let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }) != 0);
+        pl::farm_clearance(safety, class, || {
+            crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32) != 0
+        })
     }
 }
 
@@ -444,11 +445,8 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn site_safety(&mut self, tile: Tile, strict: bool, access: Option<LandAccess>) -> SiteSafety {
-        self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict, access })
-    }
-    fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
-        crate::units::uu_ffi::tile_unit_of_type_in(self.cp.owner, t, unit_type as u32) != 0
+    fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety {
+        self.cp.notify(AssessSite { player: self.cp.cp_handle(), tile, strict_class, access })
     }
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
         let bounds = (rect.left, rect.top, rect.right, rect.bottom);
@@ -458,12 +456,11 @@ impl PlaceHost for Game<'_> {
         self.cp.session().shared.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
-        crate::units::uu_cloak::space_dock_site_open(
-            &mut crate::units::uu_cloak::game::Dock(self.cp.owner),
-            t[0],
-            t[1],
-            self.cp.me(),
-        )
+        self.cp
+            .select(pw::Grid, |mut world, _| {
+                crate::units::uu_cloak::space_dock_site_open(&mut world, t[0], t[1], self.cp.me())
+            })
+            .unwrap_or(false)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
@@ -525,11 +522,15 @@ impl PlaceHost for Game<'_> {
         crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
+        // All four corners are kept. No wall or terrain query is needed.
+        let ring = super::place_host::square_block_ring_all(t[0], t[1], size);
         if self.capture() {
-            crate::units::uu_ffi::block_ring(self.cp.owner, 1, t[0], t[1], size, size, tiles, false, true);
-            return;
+            use crate::units::uu_note::{Note, Session};
+            let recording = &self.cp.session().shared.recording;
+            let n = Note::for_session(22, Some(Session::borrowed(recording)));
+            n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).b(false).t(tiles).t(&ring);
         }
-        *tiles = super::place_host::square_block_ring_all(t[0], t[1], size);
+        *tiles = ring;
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
@@ -551,10 +552,14 @@ impl PlaceHost for Game<'_> {
         crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
+        let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
         if self.capture() {
-            return crate::units::uu_ffi::ring_corners(self.cp.owner, 1, t[0], t[1], size, size, true);
+            use crate::units::uu_note::{Note, Session};
+            let recording = &self.cp.session().shared.recording;
+            let n = Note::for_session(25, Some(Session::borrowed(recording)));
+            n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).t(&corners);
         }
-        super::place_host::corner_tiles_all(t[0], t[1], size)
+        corners
     }
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
         if self.capture() {
@@ -575,9 +580,6 @@ impl PlaceHost for Game<'_> {
 impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
-    }
-    fn behavior_float(&mut self, i: i32) -> f32 {
-        self.cp.session().data().cp_behavior(i as usize).mFloatValue
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cp.session().switches().cheat_on(
@@ -611,25 +613,6 @@ impl PlayerHost for Game<'_> {
             })
         })
         .unwrap_or_default()
-    }
-    fn population_policy(&mut self) -> super::events::PopulationPolicy {
-        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
-        let player = self.cp.ctx.player_id;
-        let deathmatch = super::player_game::is_deathmatch(&self.cp.ctx.game_options());
-        self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| {
-                super::events::PopulationPolicy::resolve(
-                    &p.computer().expect("computer player").fields,
-                    crate::units::player_econ::base_population_limit(w, p),
-                    deathmatch,
-                    || (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team)),
-                    || super::place_world::human_players_in(w, super::player_game::player_count(w)),
-                )
-            })
-            .expect("registered player")
-    }
-    fn player_population(&mut self, player: u64) -> i32 {
-        super::player_world::total_population(self.cp.owner, player, true, true) as i32
     }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
@@ -821,10 +804,6 @@ pub(crate) fn center_get_center_at(cp: &Cp<'_>, i: usize, tile: &mut Tile) {
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
-
-pub(super) fn work_out_population_in(cp: &Cp<'_>) {
-    ev::work_out_population(&mut game_in(cp))
-}
 
 pub(super) fn regroup_in(cp: &Cp<'_>) {
     ev::regroup(&mut game_in(cp))

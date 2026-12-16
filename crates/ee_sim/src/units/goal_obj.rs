@@ -434,18 +434,35 @@ impl GoalFile for ee_base::fs::FileHandle {
     }
 }
 
+/// Choose the actor from the same world that receives the new goal.
+struct GoalAllocation<U> {
+    kind: u8,
+    arg: bool,
+    actor: U,
+}
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for GoalAllocation<U> {
+    type Pending = (u64, u64);
+
+    fn prepare_in(self, world: &mut World) -> Self::Pending {
+        let actor = self.actor.handle(world);
+        let goal = GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("a resolved goal needs no targets");
+        (goal, actor)
+    }
+}
+
 /// No callback separates allocation from initialization. Dispatch with the
 /// allocated kind, leaving all world borrows behind before the constructor.
 pub(super) fn construct_goal_for_owner(
     owner: &dyn crate::world::game_hooks::GameWorld,
     spec: (u8, bool),
     action: GoalAction,
-    targets: (u64, u64),
+    (actor, target): (impl super::unit_queries::UnitAddress, u64),
     io: &mut EeUnitsGoalIo,
 ) -> u64 {
     let (kind, arg) = spec;
-    let goal = GoalSeed::Bare(kind).allocate_for(owner, arg).expect("a resolved goal needs no targets");
-    initialize_for_owner(owner, goal, kind, action, targets, io);
+    let (goal, actor) = GoalAllocation { kind, arg, actor }.commit_for(owner);
+    initialize_for_owner(owner, goal, kind, action, (actor, target), io);
     goal
 }
 
@@ -930,11 +947,11 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
 
 /// Clone `goal` in `owner` with its original construction argument.
 pub fn clone_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, false)
+    clone_order_for_owner(owner, goal, false, None).0
 }
 
 pub fn clone_unit_order_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    clone_order_for_owner(owner, goal, true)
+    clone_order_for_owner(owner, goal, true, None).0
 }
 
 struct CloneOrder {
@@ -947,9 +964,8 @@ enum PreparedClone {
     Dispatch(Dispatch, bool),
 }
 
-impl GoalMutation for CloneOrder {
-    type Pending = Option<PreparedClone>;
-    fn prepare_in(self, world: &mut World) -> Self::Pending {
+impl CloneOrder {
+    fn prepare_in(self, world: &mut World) -> Option<PreparedClone> {
         #[cfg(test)]
         if !world.goals().executes_orders() {
             return None;
@@ -967,15 +983,35 @@ impl GoalMutation for CloneOrder {
     }
 }
 
-fn clone_order_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, dispatch_missing: bool) -> u64 {
-    let prepared = CloneOrder { goal, dispatch_missing }.commit_for(owner);
-    match prepared {
+/// Sample the destination before cloning can call a constructor that
+/// changes the queue. Ordinary clones have no destination to inspect.
+impl GoalMutation for (CloneOrder, Option<(u64, usize)>) {
+    type Pending = (Option<PreparedClone>, bool);
+    fn prepare_in(self, world: &mut World) -> Self::Pending {
+        let (order, queue) = self;
+        let append = queue.is_some_and(|(unit, index)| {
+            super::goals::with_queue_in(world, unit, index, |q| q.goals.first().copied().unwrap_or(0) != 0)
+                .unwrap_or(false)
+        });
+        (order.prepare_in(world), append)
+    }
+}
+
+pub(super) fn clone_order_for_owner(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: u64,
+    dispatch_missing: bool,
+    queue: Option<(u64, usize)>,
+) -> (u64, bool) {
+    let (prepared, append) = (CloneOrder { goal, dispatch_missing }, queue).commit_for(owner);
+    let copy = match prepared {
         Some(PreparedClone::Copied(copy)) => copy,
         Some(PreparedClone::Dispatch(dispatch, arg)) => {
             GoalCall { goal, action: GoalAction::Clone, dispatch }.invoke_in(owner, (0, u64::from(arg))) as u64
         }
         None => 0,
-    }
+    };
+    (copy, append)
 }
 
 pub use crate::units::gather::{gather_units, gather_units_in};
@@ -1006,6 +1042,22 @@ pub(super) fn ee_units_goal_counter() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goal_allocation_distinguishes_saved_and_live_targets() {
+        use crate::units::unit_queries::{SavedComplex, UnitQueries};
+        let mut world = World::new();
+        let (_, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.unit_ids.register(7, unit as usize);
+        let kind = crate::units::rust_goal::GOAL_HEAL_UNIT;
+        let (first, saved) = GoalAllocation { kind, arg: true, actor: SavedComplex(7) }.prepare_in(&mut world);
+        let (second, live) =
+            GoalAllocation { kind, arg: true, actor: UnitQueries::order(7).unit }.prepare_in(&mut world);
+        assert_eq!((saved, live), (0, unit));
+        assert_ne!(first, second);
+        assert_eq!(world.goals().get_raw(first).unwrap().kind, kind);
+        assert_eq!(world.goals().get_raw(second).unwrap().kind, kind);
+    }
 
     #[test]
     fn prepared_locations_follow_the_arena_even_for_equal_goal_ids() {
@@ -1159,6 +1211,23 @@ mod tests {
         let pending = missing(true).prepare_in(&mut world);
         assert!(matches!(pending, Some(PreparedClone::Dispatch(_, false))));
         assert_eq!(world.goal_counter(), before);
+    }
+
+    #[test]
+    fn formation_clone_samples_the_selected_queue_before_copying() {
+        let mut world = World::new();
+        world.goals_mut().enable_fixture_orders();
+        let goal = (GoalSeed::Location(Default::default()), true).prepare_in(&mut world).unwrap();
+        let mut shipyard = Box::new(crate::world::Unit::new(true));
+        crate::units::goals::grow_unit_goal_queues(&mut shipyard, 3);
+        shipyard.owned_goal_queue_mut(2).unwrap().goals.push(goal);
+        let (_, unit) = world.units_mut().insert(shipyard, false);
+        for (index, expected) in [(0, false), (2, true)] {
+            let order = CloneOrder { goal, dispatch_missing: false };
+            let (clone, append) = (order, Some((unit, index))).prepare_in(&mut world);
+            assert_eq!(append, expected);
+            assert!(matches!(clone,Some(PreparedClone::Copied(copy)) if copy!=goal));
+        }
     }
 
     #[test]
@@ -1678,8 +1747,8 @@ mod tests {
 
         first.inspect(|w| assert_eq!(gather_units_in(w, gather_a), (res_a, alt_a)));
         second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (res_b, sto_b)));
-        assert_eq!(invoke_in(first, load_a, GoalAction::LoadUnitCount, (0, 0)), 2);
-        assert_eq!(invoke_in(second, load_b, GoalAction::LoadUnitCount, (0, 0)), 1);
+        first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
+        second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
         assert_eq!(invoke_in(first, patrol_a, GoalAction::PatrolTarget, (0, 0)) as u64, res_a);
         assert_eq!(invoke_in(second, patrol_b, GoalAction::PatrolTarget, (0, 0)) as u64, res_b);
 

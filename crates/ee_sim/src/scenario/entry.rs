@@ -115,7 +115,6 @@ pub mod game {
 
     use super::*;
     use crate::app::capture_record::Record;
-    use crate::ids::ScenarioElementId;
     use crate::scenario::area;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
@@ -262,27 +261,14 @@ pub mod game {
         }
     }
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
-        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
+        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
             let id = elem_id(self.ctx.host().object);
-            self.scene
-                .records(|records| records.current_lists().object_by_id(id).map(|o| o.mFields).unwrap_or_default())
+            self.scene.edit(|edit| edit.evaluate_object(id, scan, resume))
         }
 
-        fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
-            edit_object_units(self.scene, elem_id(self.ctx.host().object), edit);
+        fn shuffle(&mut self, items: &mut [u32]) {
+            crate::units::uu_direct::ai_random_shuffle(items, |low, high| self.scene.draw(low, high));
         }
-    }
-
-    fn edit_object_units(scene: v::ScenarioContext<'_>, id: ScenarioElementId, edit: objeval::ObjectEdit<'_>) {
-        use objeval::ObjectEdit;
-        // No unit slice survives a random draw, which can trigger nested gameplay.
-        let shuffled = matches!(edit, ObjectEdit::FinishRebuild).then(|| {
-            let mut items = scene
-                .records(|records| records.current_lists().object_by_id(id).expect("live object").mUnits.items.clone());
-            crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
-            items
-        });
-        scene.edit(|phase| phase.object(id, edit, shuffled));
     }
 
     pub(crate) fn host_object(
@@ -437,21 +423,40 @@ pub mod game {
         maximum: u32,
         random: bool,
     ) {
-        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
-        let s = if scene.capturing() { scene.seed() } else { 0 };
-        use crate::scenario::unit_change::UnitIdentity;
-        let UnitIdentity { handle: unit, id } = target;
-        {
-            let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
-            crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        let seed = if scene.capturing() { scene.seed() } else { 0 };
+        let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+        crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
+        capture_change::<G>(scene, target.id, change, maximum, random, seed);
+    }
+
+    pub(in crate::scenario) fn apply_attributes<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        targets: crate::scenario::unit_effects::AttributeTargets,
+        change: crate::scenario::effect_types::AttributeChange,
+    ) {
+        let mut walk = crate::scenario::unit_effects::AttributeWalk::new(targets, change);
+        while !walk.finished() {
+            let recording = scene.capturing();
+            let seed = if recording { scene.seed() } else { 0 };
+            let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording)) else { break };
+            let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
+            crate::scenario::unit_change::resume_change(&mut h, next);
+            capture_change::<G>(scene, target.id, change, 0, false, seed);
         }
+    }
+
+    fn capture_change<G: ScenarioGame>(
+        scene: v::ScenarioContext<'_>,
+        id: i32,
+        change: crate::scenario::effect_types::AttributeChange,
+        maximum: u32,
+        random: bool,
+        s: u32,
+    ) {
+        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 {
-                scene.records(|records| records.saved(id as u32).identity())
-            } else {
-                UnitIdentity::MISSING
-            };
+            let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
@@ -548,20 +553,22 @@ pub mod game {
     /// become the object's units when it made any.
     pub(crate) fn ee_scenario_en_effect_create_units<G: ScenarioGame>(scene: v::ScenarioContext<'_>, e: *mut c_void) {
         with_run::<G>(e, scene, |h| {
-            let Some((index, object, fields)) = scene.records(|records| {
-                let lists = records.current_lists();
-                let index = lists.by_id(elem_id(e)).and_then(|e| e.as_effect()).expect("live effect").mFields.mObject;
-                let object = *lists.list(lists::ScenarioElementKind::Objects).get(index as usize)?;
-                let fields = lists.object_by_id(object).expect("live object").mFields;
-                Some((index, object, fields))
-            }) else {
-                return;
-            };
-            h.ctx.host_mut().object = elem_ptr(object);
-            if crate::scenario::create::create_units(h, index as i32, &fields) {
-                let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
-                if !created.is_empty() {
-                    edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+            use crate::scenario::create::{create_new, Creation, Step};
+            let mut creation = Creation::new(elem_id(e));
+            while let Some((object, step)) = scene.records(|records| creation.advance(&records)) {
+                h.ctx.host_mut().object = elem_ptr(object);
+                match step {
+                    Step::Create { index, fields } => {
+                        create_new(h, index, &fields);
+                        let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
+                        if !created.is_empty() {
+                            scene.edit(|edit| edit.object(object, objeval::ObjectEdit::Created(created)));
+                        }
+                        break;
+                    }
+                    Step::Copy(unit) => {
+                        crate::scenario::placement_effects::create_unit(h, unit.player, unit.class, Some(unit.index))
+                    }
                 }
             }
         });

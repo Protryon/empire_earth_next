@@ -44,9 +44,10 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+    fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) -> bool {
         self.placement = Some(*m);
         self.record(Trace::TPmSetLocation, unit, 0, 0, 0, &mut [0.0; 4]);
+        true
     }
     fn begin_copy(&mut self, unit: u64, source: u64) -> Option<u64> {
         assert_eq!(source, 8);
@@ -688,11 +689,13 @@ fn copy_dispatch_uses_live_kinds_before_animation() {
     let mut w = crate::World::new();
     let mut source = Box::new(Unit::new(true));
     source.complex.mProjectileStart.x = 9.0;
+    source.unit.mResourceAmount = 125;
     source.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     let (src_id, src) = w.units_mut().insert(source, true);
     let (id, dst) = w.units_mut().insert(Box::new(Unit::new(true)), true);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), None);
+    assert_eq!(w.units().get(id).unwrap().unit.mResourceAmount, 125);
     w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(dst), Some(dst));
     assert_eq!(UnitStep::new(&mut w, dst, false).begin_copy(src), Some(src));
@@ -760,6 +763,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
         let mut records =
             CopyPair { destination: super::super::step::UnitStep::new(&mut world, pair[0], false), source: pair[1] };
         assert_eq!(records.upgrades(), [43, 89]);
+        assert_eq!(records.parts(src), 0);
         assert_ne!(records.read(Query::SameTileSize(src)), 0);
         records.transform();
         records.copy(CopyStep::State { same_size: true });
@@ -811,6 +815,27 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     let u = world.units().get(other).unwrap();
     assert_eq!(u.physical_model.model, old);
     assert!(!u.rts.mIsNodeFreed);
+}
+
+#[test]
+fn garrison_transfer_runs_before_a_missing_first_queue() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 4;
+    world.unit_classes_mut().insert(class, fields);
+    let mut receiver = Box::new(crate::world::Unit::new(true));
+    receiver.unit.mUnitClass = Some(class);
+    let (id, handle) = world.units_mut().insert(receiver, true);
+    let mut donor = Box::new(crate::world::Unit::new(true));
+    donor.complex.mGarrisonCount = 2;
+    let (source, other) = world.units_mut().insert(donor, true);
+    let mut pair = CopyPair { destination: UnitStep::for_tick(&mut world, handle), source: other };
+    pair.take_over_load();
+    assert!(!pair.shared_queue(0));
+    assert_eq!(world.units().get(id).unwrap().complex.mGarrisonCount, 2);
+    assert_eq!(world.units().get(source).unwrap().complex.mGarrisonCount, 0);
 }
 
 #[test]
@@ -887,4 +912,53 @@ fn effect_checksum_wraps_across_both_lists() {
         .answer(Trace::AreaEffectChecksum, 0, 0, 1);
     assert_eq!(get_checksum(&mut h, 1, 8), i64::from(i32::MIN));
     assert_eq!(h.count(Trace::GoalQueueCount), 0);
+}
+
+#[test]
+fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let key = crate::ids::ClassId::new(3);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 2;
+    class.fields.mTileSize = 3;
+    class.fields.mDomains = 4;
+    class.fields.mWaterKind = 2;
+    class.fields.mIsCollidable = true;
+    class.fields.mMaxVelocity = 1.;
+    class.fields.mScale = 2.;
+    world.unit_classes_mut().insert(key, class);
+    let mut first = crate::world::UnitClassUpgrade::new(None);
+    first.fields.mAreaEffectTemplates = [0, 4, 5, 6];
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.objects.upgrades = vec![0, 0, world.register_upgrade(first)];
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(player, owner);
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.unit.mUnitClass = Some(key);
+    record.complex.mNumAreaEffects = 11;
+    let (id, unit) = world.units_mut().insert(record, true);
+    let mut placement = [[0.; 4]; 4];
+    placement[0][3] = 2.25;
+    placement[1][3] = 6.75;
+    let setup = InitialPlacement { class: 0, placement, player: world.player_handle(player) };
+    let mut slots = 0..4;
+    assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
+    let u = world.units_mut().get_mut(id).unwrap();
+    assert_eq!((u.rts.mTileX, u.rts.mTileY), (2, 6));
+    assert_eq!(u.complex.mWaterState, 3);
+    assert_eq!(u.complex.mIsCollidable, 1);
+    assert!(u.complex.mCanBeHidden);
+    let m = &u.physical_model.location.m;
+    assert_eq!((m[0][3], m[1][3]), (3.25, 7.75));
+    assert_eq!(u.physical_model.scale, 2.);
+    u.physical_model.scale = 3.;
+    let mut second = crate::world::UnitClassUpgrade::new(None);
+    second.fields.mAreaEffectTemplates = [1, 2, 0, 9];
+    let replacement = world.register_upgrade(second);
+    world.player_mut(player).unwrap().objects.upgrades[2] = replacement;
+    assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 9);
+    let u = world.units().get(id).unwrap();
+    assert_eq!(u.physical_model.scale, 3.);
+    assert_eq!(u.complex.mNumAreaEffects, 11);
 }

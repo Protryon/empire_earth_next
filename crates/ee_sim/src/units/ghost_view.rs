@@ -98,9 +98,9 @@ mod live {
         }
     }
     impl Placement {
-        pub fn space_site_open(self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+        pub fn space_site_open(self, mut world: &World) -> bool {
             let [x, y] = self.tile;
-            uu_cloak::space_dock_site_open(&mut uu_cloak::game::Dock(owner), x, y, self.player)
+            uu_cloak::space_dock_site_open(&mut world, x, y, self.player)
         }
 
         pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {
@@ -114,6 +114,9 @@ mod live {
     }
 
     impl GhostRecords for World {
+        fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2] {
+            crate::units::uu_ffi::slot_tile(&self.shared.recording, tile, direction)
+        }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
             let (count, parts) = ghosts::parts::<N>(self, i);
             (count, parts.map(|id| id.map_or(0, |id| id.to_raw())))

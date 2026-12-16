@@ -231,7 +231,7 @@ struct Member {
 
 impl Member {
     fn read(world: &crate::World, id: u32) -> Option<Self> {
-        let order = super::uh_body::Order::new(world, id);
+        let order = super::unit_queries::UnitQueries::order(id).resolve(world);
         if order.handle == 0 {
             return None;
         }
@@ -840,17 +840,22 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
         self.log(&[PLAYER_SELECTION, self.game.pid(player)]);
         group_ref(0) // the sweep's selection
     }
-    fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-        self.game.unit_seen_by(unit, player)
+    fn airport_selection(
+        &mut self,
+        selection: HostRef,
+        player: HostRef,
+        target: Option<crate::units::rally::AirportTarget>,
+        ids: &mut Vec<u32>,
+    ) -> Option<(crate::units::store::EeUnitRecord, bool)> {
+        ids.clear();
+        if !selection.0.is_null() {
+            self.group_ids(selection, ids);
+        }
+        // The sweep owns selection order. Only the target is live.
+        self.game.airport_selection(HostRef(std::ptr::null_mut()), player, target, &mut Vec::new())
     }
-    fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-        self.game.unit_attackable(unit, damage_index)
-    }
-    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-        self.game.rally_targetable(unit, seen)
-    }
-    fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-        self.game.unit_can_attack_class(unit, target)
+    fn rally_attack(&mut self, target: u32, viewer: HostRef, aircraft: Option<u32>) -> bool {
+        self.game.rally_attack(target, viewer, aircraft)
     }
     fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
         self.game.unit_max_hit_points(unit)

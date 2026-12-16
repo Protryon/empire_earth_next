@@ -769,10 +769,9 @@ fn assignment_copies_each_kinds_fields() {
 #[test]
 fn memory_file_round_trip_needs_only_the_selected_tree() {
     use crate::units::player_save::SaveCtx;
-    use crate::world::game_hooks::{GameWorld, TestOwner};
     use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
-    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
-    let id = owner.update(|world| {
+    let mut world = crate::World::new();
+    let id = {
         let id = world.tech_mut().new_tree();
         let tree = world.tech_mut().tree_fields_mut(id);
         tree.mCurrentEpoch = 2;
@@ -780,22 +779,25 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
         tree.mEndEpoch = 4;
         tree.mEpochsBeforeWonders = 3;
         id
-    });
+    };
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
-    assert_eq!(ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(owner, id, SaveCtx::of(h))), 0);
+    assert_eq!(
+        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(&mut world, id, SaveCtx::of(h))),
+        0
+    );
     assert_eq!(file.state().position(), 24);
     file.state_mut().set_position(0, 0);
-    let loaded = owner.update(|world| world.tech_mut().new_tree());
+    let loaded = world.tech_mut().new_tree();
     assert_eq!(
         ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            owner,
+            &mut world,
             loaded,
             SaveCtx::of(h),
             crate::save_versions::CURRENT
         )),
         0
     );
-    let result = owner.update(|world| world.tech_mut().remove_tree(loaded)).unwrap();
+    let result = world.tech_mut().remove_tree(loaded).unwrap();
     assert!(result.mIsLoaded);
     assert_eq!((result.mCurrentEpoch, result.mStartEpoch, result.mEndEpoch, result.mEpochsBeforeWonders), (2, 1, 4, 3));
     assert_eq!(result.mSaved.unwrap().researched, vec![0, 1, 2]);
@@ -984,24 +986,25 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });
 
-    // Save from `first` and load into `second`'s staged tree through explicit owners.
+    // Transfer directly through each session borrow. A nested acquisition
+    // here would reenter the owning test session.
     let mut file = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
-            first_owner,
+        first_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| save_player_tree_in(
+            world,
             first_live_tree,
             SaveCtx::of(h)
-        )),
+        ))),
         0
     );
     file.state_mut().set_position(0, 0);
     assert_eq!(
-        ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
-            second_owner,
+        second_owner.update(|world| ee_base::fs::FileHandle::lend_memory(&mut file, |h| load_player_tree_in(
+            world,
             second_staged_tree,
             SaveCtx::of(h),
             crate::save_versions::CURRENT
-        )),
+        ))),
         0
     );
     second_owner
@@ -1021,7 +1024,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::tech_cases::{research_building, research_unit_in, technology_available};
+    use crate::units::tech_cases::{technology_available, Completion};
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
@@ -1247,9 +1250,9 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     // Obsoleting 1074 and 2080 in `second` refuses research there while `first` researches 2080.
     bound_second.walk_in(second_owner).make_obsolete(1074);
     bound_second.walk_in(second_owner).make_obsolete(2080);
-    research_unit_in(second_owner, u2, 2080);
+    second_owner.inspect(|w| Completion::Explicit(2080).plan(w, u2).unwrap()).finish(second_owner);
     assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
-    assert_eq!(research_building(first_owner, u1, u1), p1);
+    assert_eq!(first_owner.inspect(|w| Completion::Building(u1).plan(w, u1).unwrap()).finish(first_owner).player, p1);
 
     first_owner.inspect(|w| {
         assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);

@@ -181,7 +181,7 @@ impl Production for Mock {
             });
         }
         let boarding = if product.traffic == 0 {
-            Boarding::Local { capacity: 8, room: self.cargo_room(unit) }
+            Boarding::Local { capacity: 8, room: 3 }
         } else {
             assert_eq!((unit, product.traffic), (1, 2));
             Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 })
@@ -249,10 +249,6 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed.push(unit)
-    }
-
-    fn cargo_room(&mut self, _: u64) -> i32 {
-        3
     }
 
     fn new_location(&mut self, at: [f32; 3]) -> u64 {

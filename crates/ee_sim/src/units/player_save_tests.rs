@@ -156,11 +156,11 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("rts", 0));
         OK
     }
-    type HerdSnapshot = u32;
+    type HerdSnapshot = (u32, bool);
     fn new_herd(&mut self) -> u64 {
         1
     }
-    fn transfer_herd(&mut self, index: u32, save: bool) -> i32 {
+    fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot) -> i32 {
         self.log.push((Trace::HerdTransfer, index, i64::from(save)));
         if save {
             self.out.push(Tok::Obj("herd", i64::from(index)));
@@ -181,13 +181,6 @@ impl PlayerArchive for Mock {
     }
     fn copy_database(&mut self, _: Self::Technology) {
         self.log.push((Trace::TechCopy, 0, 0));
-    }
-    fn load_tech(&mut self, _: Self::Technology) -> i32 {
-        self.obj("tech", 0)
-    }
-    fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
-        self.out.push(Tok::Obj("tech", 0));
-        OK
     }
     fn load_patrol(&mut self) -> i32 {
         self.obj("patrol", -1)
@@ -212,10 +205,10 @@ impl PlayerRecords for Mock {
     fn forget_wonders(&mut self) {
         self.log.push((Trace::WondersForgotten, 0, 0));
     }
-    type Herd = u32;
+    type Herd = (u32, bool);
     fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
         self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
-        index
+        (index, replacement.is_none())
     }
     type Tree = ();
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
@@ -233,10 +226,14 @@ impl PlayerRecords for Mock {
     fn create_tech(&mut self) {
         self.tech = true;
     }
-    fn after_copy(&mut self) {
+    fn load_copied_tech(&mut self) -> i32 {
         assert!(self.tech);
+        self.obj("tech", 0)
     }
-
+    fn save_tech(&mut self, _tree: Self::Tree) -> i32 {
+        self.out.push(Tok::Obj("tech", 0));
+        OK
+    }
     fn begin_upgrades(&mut self, line: u32) -> bool {
         self.log.push((Trace::UpgradeDummyNew, line, 0));
         true

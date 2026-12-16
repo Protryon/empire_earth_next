@@ -4,7 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
-use crate::scenario::aivar::{ai_variable, EeScenarioAiWrite};
+use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::effect_types::{AiToggle, Favorite};
@@ -13,6 +13,7 @@ use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::SetAttribute;
+use crate::scenario::technology_effects::ComputerEffect;
 use crate::tech::calamity_class::{EE_CALAMITY_TARGET_GLOBAL, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::CastTarget;
 
@@ -333,7 +334,6 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                     use super::technology_effects::TechnologyChange;
                     let change = if e.mIsAddTechnology { TechnologyChange::Grant } else { TechnologyChange::Remove };
                     h.change_technology(p, change);
-                    h.queue_technology_effect();
                 }
             }
             9 | 10 => {
@@ -348,8 +348,8 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             11 => {
                 if exists(h) {
-                    if let Some(tile) = flare_tile(h, e) {
-                        h.flare(p, tile);
+                    if let Some(target) = flare_target(h, e) {
+                        h.flare(p, target);
                     }
                 }
             }
@@ -358,28 +358,20 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     }
 }
 
-/// The mini map flare's tile: the location area's centre (a map tile) or the location object's first existing unit's
-/// (or its container's); `None` for no flare. (The original read through a missing area; none is skipped.)
-fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i32)> {
+/// Area and object evaluation can re-enter. Resolve the surviving target
+/// together with the first event update after those calls return.
+fn flare_target<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<super::media_effects::FlareTarget> {
+    use super::media_effects::FlareTarget;
     if e.mUsesLocationArea {
         let (unset, off) = area_state(h, e.mLocationArea)?;
         if off || unset {
             return None;
         }
         let (x, y) = h.area_center(e.mLocationArea);
-        return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some((x, y));
+        return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some(FlareTarget::Tile(x, y));
     }
     evaluate(h, e.mLocationObject);
-    let mut found = None;
-    let mut i = 0;
-    while found.is_none() && i < count(h, e.mLocationObject) {
-        let id = unit_at(h, e.mLocationObject, i);
-        if exists(h, id) {
-            found = Some(id);
-        }
-        i += 1;
-    }
-    h.flare_unit_tile(found? as u32)
+    Some(FlareTarget::Object(e.mLocationObject))
 }
 
 fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAction, cinematic: bool) {
@@ -537,31 +529,8 @@ fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bo
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        if !alive_complex(h, id) {
-            continue;
-        }
-        if freeze {
-            h.clear_goals(id as u32, 0);
-            let target = unit(h, id);
-            let category = i64::from(target.category);
-            if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32);
-            } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32);
-            } else if !target.wall {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32);
-            }
-            h.set_deletable(id as u32, false);
-        } else {
-            let deletable = unit(h, id).deletable;
-            h.set_deletable(id as u32, deletable);
-        }
-        h.set_disabled(id as u32, freeze);
-        h.set_commandable(id as u32, !freeze);
-    }
+    use super::unit_effects::MemberEffect;
+    h.change_members(e.mObject, if freeze { MemberEffect::Freeze } else { MemberEffect::Unfreeze });
 }
 
 /// Kill (or Remove) the object's living units.
@@ -569,11 +538,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        h.kill_living_unit(id as u32, kill);
-    }
+    h.change_members(e.mObject, super::unit_effects::MemberEffect::Kill(kill));
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
@@ -615,27 +580,7 @@ fn face_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return; // (the original read through a missing object)
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        let target = unit(h, id);
-        if !target.alive_complex()
-            || (target.has_goal && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE)
-            || !target.turns()
-        {
-            continue;
-        }
-        let yaw = e.mAttributeAmount as f32 * DEGREE;
-        let id = id as u32;
-        if !h.needs_turn(id, yaw) {
-            continue;
-        }
-        if e.mUsesPercent {
-            h.turn_now(id, yaw);
-        } else {
-            h.turn_goal(id, yaw);
-        }
-    }
+    h.face_members(e.mObject, e.mAttributeAmount as f32 * DEGREE, e.mUsesPercent);
 }
 
 /// Whether the object selects its units beyond its class and owner (any check or a parent): then it is evaluated.
@@ -656,17 +601,12 @@ fn set_class_name<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     if selects(&f) {
         evaluate(h, e.mObject);
     }
-    let n = count(h, e.mObject);
-    if n > 0 {
-        for i in 0..n {
-            let id = unit_at(h, e.mObject, i);
-            h.rename(super::unit_effects::RenameTarget::LivingUnit(id as u32));
-        }
-    } else {
+    use super::unit_effects::{RenameResult, RenameTarget};
+    if h.rename(RenameTarget::Members(e.mObject)) == RenameResult::EmptySelection {
         let list = players(h, f.mOwner);
         for &p in &list {
             if let Some(class) = h.pick_object_class(e.mObject) {
-                h.rename(super::unit_effects::RenameTarget::Class { slot: p, class });
+                h.rename(RenameTarget::Class { slot: p, class });
             }
         }
     }
@@ -679,14 +619,18 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         return;
     }
     evaluate(h, e.mObject);
-    let n = count(h, e.mObject);
-    for i in 0..n {
+    use super::unit_effects::Stance;
+    match e.mStance {
+        2 | 3 => return h.set_member_stance(e.mObject, Stance::Lock(e.mStance == 2)),
+        5..=10 => return h.set_member_stance(e.mObject, Stance::Behavior((e.mStance - 5) as usize)),
+        _ => {}
+    }
+    for i in 0..count(h, e.mObject) {
         let id = unit_at(h, e.mObject, i);
-        use super::unit_effects::Stance;
+        if !alive_complex(h, id) {
+            continue;
+        }
         match e.mStance {
-            2 | 3 => h.set_unit_stance(id as u32, Stance::Lock(e.mStance == 2)),
-            5..=10 => h.set_unit_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
-            _ if !alive_complex(h, id) => continue,
             0 => {
                 h.explore(id as u32);
             }
@@ -706,6 +650,7 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
 /// Unit-Attribute / Class-Attribute: the object's units' attribute, or a class attribute of each (type, player) the
 /// object covers; without an object, the effect's own unit or the player's class upgrade.
 fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
+    use super::unit_effects::AttributeTargets;
     let change = super::effect_types::AttributeChange {
         attribute: e.mAttribute,
         percent: e.mUsesPercent,
@@ -717,13 +662,10 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         Some(f) if e.mAttributeUnit == NONE && e.mAttributeUnitType == 0 => {
             if e.mAttribute < ATTRIBUTE_CLASS_FIRST {
                 evaluate(h, e.mObject);
-                let n = count(h, e.mObject);
-                for i in 0..n {
-                    let id = unit_at(h, e.mObject, i);
-                    if h.effect_unit(id as u32).is_some_and(|u| !f.mIsSelectOnMap || u.hit_points > 0 || u.tree) {
-                        h.change_unit_attribute(u32::try_from(id).ok(), change);
-                    }
-                }
+                h.change_unit_attribute(
+                    AttributeTargets::Members { object: e.mObject, selected: f.mIsSelectOnMap },
+                    change,
+                );
                 return;
             }
             let mut targets: Vec<(Option<u32>, i32)> = Vec::new();
@@ -762,77 +704,39 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
                 modify_unit_attribute(h, p, class, change);
             } else {
                 let id = (e.mAttributeUnit != NONE).then_some(e.mAttributeUnit);
-                h.change_unit_attribute(id, change);
+                h.change_unit_attribute(AttributeTargets::Single(id), change);
             }
         }
     }
-}
-
-/// The chosen players that are computer players (`!IsHuman()`), in the choice's order.
-fn computer_players<H: EffectHost>(h: &mut H, kind: u32) -> Vec<i32> {
-    let list = players(h, kind);
-    let mut out = Vec::new();
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) != 0 && !h.player_is_human(p) {
-            out.push(p);
-        }
-    }
-    out
 }
 
 fn set_ai_toggle<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
-            continue;
-        }
-        let toggle = match e.mAIToggle {
-            0 => AiToggle::Active,
-            1 => AiToggle::Cheating,
-            2 => AiToggle::Attack,
-            3 => AiToggle::Defense,
-            4 => AiToggle::Building,
-            5 => AiToggle::Exploration,
-            6 => AiToggle::IgnoreOthers,
-            7 => AiToggle::Gathering,
-            _ => continue,
-        };
-        h.set_ai_toggle(p, toggle, e.mIsOn);
-    }
+    let toggle = match e.mAIToggle {
+        0 => AiToggle::Active,
+        1 => AiToggle::Cheating,
+        2 => AiToggle::Attack,
+        3 => AiToggle::Defense,
+        4 => AiToggle::Building,
+        5 => AiToggle::Exploration,
+        6 => AiToggle::IgnoreOthers,
+        7 => AiToggle::Gathering,
+        _ => return,
+    };
+    h.computer_effect(&list, ComputerEffect::Toggle(toggle, e.mIsOn));
 }
 
-/// Set AI Variable: the stores of [`crate::aivar`] on each chosen computer player; a deferred behaviour also queues a
-/// copy of the effect for that player (player value id + 6).
 fn set_ai_variable<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    let mut writes: Vec<EeScenarioAiWrite> = Vec::new();
+    let mut writes = Vec::new();
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
-    for &p in &list {
-        if h.read(ScenarioRead::PlayerExists(p)) == 0 || h.player_is_human(p) {
-            continue;
-        }
-        for write in &writes {
-            h.store_ai_variable(p, *write);
-        }
-        if deferred {
-            let id = h.read(ScenarioRead::PlayerId(p));
-            h.queue_ai_effect((id + 6) as u32);
-        }
-    }
+    h.computer_effect(&list, ComputerEffect::Variables { writes: &writes, deferred });
 }
 
-/// Set Favorite Units: the air (`mObject`), land (`mIntValue1`) and sea (`mIntValue2`) unit types, each only when the
-/// class is a moving unit of that kind (air and sea ones must attack).
 fn set_favorite_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
-    for p in computer_players(h, e.mPlayer) {
-        for (slot, class) in
-            [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)]
-        {
-            if h.can_favor(slot, class) {
-                h.set_ai_favorite(p, slot, class as u32);
-            }
-        }
-    }
+    let list = players(h, e.mPlayer);
+    let choices = [(Favorite::Air, e.mObject as i32), (Favorite::Land, e.mIntValue1), (Favorite::Sea, e.mIntValue2)];
+    h.computer_effect(&list, ComputerEffect::Favorites(choices));
 }
 
 /// `0.02f`: a zoom step.

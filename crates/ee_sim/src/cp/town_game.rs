@@ -14,8 +14,9 @@ fn edit_town_in<R>(
     body: impl FnOnce(&mut TownPhase<'_>, &mut EeTownFields) -> R,
 ) -> (u64, R) {
     use std::ops::ControlFlow::{Break, Continue};
-    edit.run_phase(
+    AreaEdit::run_phase(
         owner,
+        |_| edit,
         |world, town, fields, runtime| {
             let mut phase = TownPhase { world, town, transition: runtime.transition, patrol: None };
             let outcome = (town, body(&mut phase, fields));
@@ -74,11 +75,6 @@ pub(crate) fn update_near_water_in(world: &mut crate::World, town: u64) {
         town.town.mNearWater = fields.mNearWater;
         town.town.mNearMapEdge = fields.mNearMapEdge;
     }
-}
-
-/// `EETown::RefreshPatrolGroup`.
-pub fn refresh_patrol_group_in(owner: &dyn GameWorld, town: u64) {
-    with_town_in(owner, town, |t| t.refresh_patrol_group())
 }
 
 /// `new EETown(player, id)` in `owner`.

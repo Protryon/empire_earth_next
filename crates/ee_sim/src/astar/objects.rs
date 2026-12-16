@@ -302,6 +302,14 @@ impl TownTable {
         self.towns.get(id).map(Box::as_ref)
     }
 
+    /// A point callback can retire a town and reuse its handle. Only the
+    /// original generation receives the new group, keeping nested field edits.
+    pub(crate) fn assign_patrol(&mut self, id: AreaId, group: crate::ids::PatrolGroupId) {
+        if let Some(town) = self.towns.get_mut(id) {
+            town.town.mPatrolGroup = Some(group);
+        }
+    }
+
     pub fn get_mut(&mut self, handle: u64) -> Option<&mut EeCpTownObj> {
         let id = *self.town_by_handle.get(&handle)?;
         self.towns.get_mut(id).map(Box::as_mut)
@@ -969,6 +977,19 @@ impl AreaRuntime {
     }
 }
 
+/// Pin the simulation tables with the roster. Animal indices and media
+/// must come from the same database generation throughout the operation.
+pub(crate) struct HerdInputs {
+    pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+}
+
+impl HerdInputs {
+    pub(crate) fn read(world: &crate::World) -> Self {
+        Self { assets: world.shared.clone(), data: world.data().clone() }
+    }
+}
+
 /// Player ticks and archives already own the roster read. Keep that generation through
 /// the callback and merge only the fields that the update itself changed.
 pub struct HerdSnapshot {
@@ -976,7 +997,8 @@ pub struct HerdSnapshot {
     handle: u64,
     before: EeHerdFields,
     runtime: AreaRuntime,
-    shared: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    inputs: HerdInputs,
+    growth: Option<crate::cp::herd_world::Growth>,
 }
 
 impl HerdSnapshot {
@@ -988,7 +1010,8 @@ impl HerdSnapshot {
             handle,
             before: current.map(|(_, f)| f.clone()).unwrap_or_default(),
             runtime: AreaRuntime::read(world, false),
-            shared: world.shared.clone(),
+            inputs: HerdInputs::read(world),
+            growth: None,
         }
     }
 
@@ -1005,7 +1028,8 @@ impl HerdSnapshot {
                 handle,
                 before: fields.clone(),
                 runtime: AreaRuntime::read(world, true),
-                shared: world.shared.clone(),
+                inputs: HerdInputs::read(world),
+                growth: crate::cp::herd_world::Growth::new(fields),
             }),
             ended_members: (!due && fields.mState == 0xb).then(|| {
                 fields
@@ -1018,12 +1042,21 @@ impl HerdSnapshot {
         })
     }
 
+    pub(crate) fn grow(&mut self, world: &mut crate::World, time: u32) -> Option<crate::units::FinalRelease> {
+        let growth = self.growth.as_mut()?;
+        let animal = self.inputs.data.animal_fields(self.before.mAnimal).unwrap_or_default();
+        growth.advance(world, &self.before, animal, time, self.runtime.time)
+    }
+
     fn edit<R>(
         self,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
     ) -> (R, AreaWrite<EeHerdFields>) {
         let mut fields = self.before.clone();
-        let result = body(self.handle, &mut fields, self.runtime, self.shared);
+        if let Some(growth) = self.growth {
+            fields.mNumYoung = growth.young;
+        }
+        let result = body(self.handle, &mut fields, self.runtime, self.inputs);
         let write =
             AreaWrite { handle: self.handle, original: self.id.map(|id| (id, self.before)), fields, deleting: false };
         (result, write)
@@ -1033,7 +1066,7 @@ impl HerdSnapshot {
     /// checking the current occupant of the slot for terminal members.
     pub(crate) fn tick(
         self,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs),
     ) -> Option<Box<HerdWrite>> {
         let ((), write) = self.edit(body);
         write.changed().then(|| Box::new(HerdWrite(write)))
@@ -1044,7 +1077,7 @@ impl HerdSnapshot {
     pub(crate) fn run<R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
+        body: impl FnOnce(u64, &mut EeHerdFields, AreaRuntime, HerdInputs) -> R,
     ) -> R {
         let (result, write) = self.edit(body);
         write.finish(super::cm_passes::RegionOwner(owner));
@@ -1113,14 +1146,16 @@ impl<F: PlayerArea> AreaEdit<F> {
 
     /// Project companion fields in the same generation as the destination, using
     /// the supplied simulation owner across callbacks and nested deletions.
+    #[cfg(test)]
     pub(crate) fn run_with_in<T, R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: impl FnOnce(&crate::World) -> T,
         body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
     ) -> R {
-        self.run_phase(
+        Self::run_phase(
             owner,
+            |_| self,
             |world, handle, _, runtime| std::ops::ControlFlow::Continue((handle, runtime, inputs(world))),
             |fields, (handle, runtime, companion)| body(handle, fields, runtime, companion),
         )
@@ -1129,17 +1164,18 @@ impl<F: PlayerArea> AreaEdit<F> {
     /// Complete pure area work under one borrow. If a route or herd needs
     /// game callbacks, release the borrow first and publish the changes last.
     pub(crate) fn run_phase<T, R>(
-        self,
         owner: &dyn crate::world::game_hooks::GameWorld,
+        select: impl FnOnce(&crate::World) -> Self,
         prepare: impl FnOnce(&mut crate::World, u64, &mut F, AreaRuntime) -> std::ops::ControlFlow<R, T>,
         resume: impl FnOnce(&mut F, T) -> R,
     ) -> R {
         use std::ops::ControlFlow::{Break, Continue};
         let session = super::cm_passes::RegionOwner(owner);
-        let deleting = matches!(self, Self::Delete(_));
-        let timed = matches!(self, Self::TimedUpdate(_));
         let pending = session.update(|world| {
-            let handle = match self {
+            let edit = select(world);
+            let deleting = matches!(edit, Self::Delete(_));
+            let timed = matches!(edit, Self::TimedUpdate(_));
+            let handle = match edit {
                 Self::Create(init) => F::allocate(world, init),
                 Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
             };
@@ -1310,12 +1346,13 @@ mod tests {
         let pending = |time| owner.inspect(|w| HerdSnapshot::inspect(w, h, time).unwrap().due);
         assert!(pending(Some(14)).is_none());
         assert!(pending(None).is_none());
-        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, assets| {
+        pending(Some(15)).unwrap().run(owner, |handle, fields, runtime, inputs| {
             assert_eq!(handle, h);
             assert_eq!(runtime.time, None);
             fields.mBirthTimer = 4000;
             owner.update(|world| {
-                assert!(std::sync::Arc::ptr_eq(&assets, &world.shared));
+                assert!(std::sync::Arc::ptr_eq(&inputs.assets, &world.shared));
+                assert!(std::sync::Arc::ptr_eq(&inputs.data, world.data()));
                 world.areas_mut().herd_fields_mut(h).unwrap().mNumYoung = 1;
             });
         });

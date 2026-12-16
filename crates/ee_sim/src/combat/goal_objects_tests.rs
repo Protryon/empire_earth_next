@@ -135,7 +135,12 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
     });
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());
     assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), 0);
-    assert_eq!(host.restore_heal_target(91), parent);
+    use crate::combat::goal_heal::{heal_of_for, repair, EeCombatHealGoal};
+    let goal = 0x71000;
+    let saved = GoalKind::Heal(EeCombatHealGoal { target: 91, ..Default::default() });
+    set_goal_kind_for(host.session(), goal, saved.clone());
+    assert_eq!(repair(&mut host, goal), 0);
+    assert_eq!(heal_of_for(host.session(), goal).target, parent);
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
     assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), parent);
     assert_eq!(host.unit_id(part), 91);
@@ -145,7 +150,9 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
     assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), 0);
-    assert_eq!(host.restore_heal_target(91), 0);
+    set_goal_kind_for(host.session(), goal, saved);
+    assert_eq!(repair(&mut host, goal), 3);
+    assert_eq!(heal_of_for(host.session(), goal).target, 0);
     assert_eq!(host.unit_id(0), 0);
 }
 

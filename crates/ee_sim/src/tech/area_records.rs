@@ -582,27 +582,42 @@ impl AreaRecords {
         AreaEffectHandle::from_raw(handle)
     }
 
-    /// The media load precedes installing the owner. Reference the live unit
-    /// before resolving its player, matching CreateAreaEffect.
+    /// Load media before resolving the live owner. Transfer the constructor's
+    /// single reference to the generated list and return its non-owning handle.
     #[cfg(not(test))]
-    pub fn create(
+    pub fn install_generated(
         &self,
         session: &dyn crate::world::game_hooks::GameWorld,
         index: u32,
-        owner: Option<AreaOwnerHandle>,
+        unit: u64,
         variant: AreaVariant,
     ) -> Option<AreaEffectHandle> {
-        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
-        if let Some(u) = owner {
-            self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
-            let id = crate::units::step::UnitStep::for_owner(session, u.raw() as u64, |mut step| {
-                step.retain();
-                crate::world::UnitView::from_world_handle(step.world, step.handle)
-                    .and_then(|v| v.player_in(step.world).map(|p| p.id() as i32))
-                    .unwrap_or(0)
-            });
-            self.effects.update(effect.raw(), |r| r.fields.mPlayer = id);
+        let effect = self
+            .construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))
+            .expect("live area effect");
+        let installed =
+            crate::units::step::UnitStep::for_owner(session, unit, |step| self.attach_generated(step, effect));
+        if installed.is_none() {
+            // Media loading can retire the owner. Release temporary media only
+            // after the world edit so its unload callbacks may reenter.
+            self.release(session, effect);
         }
+        installed
+    }
+
+    fn attach_generated(
+        &self,
+        mut step: crate::units::step::UnitStep<'_>,
+        effect: AreaEffectHandle,
+    ) -> Option<AreaEffectHandle> {
+        let owner = AreaOwnerHandle::from_raw(step.handle as usize)?;
+        step.retain()?;
+        self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(owner));
+        let player = crate::world::UnitView::from_world_handle(step.world, step.handle)
+            .and_then(|v| v.player_in(step.world).map(|p| p.id() as i32))
+            .unwrap_or(0);
+        self.effects.update(effect.raw(), |r| r.fields.mPlayer = player);
+        crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(step.world, step.handle)?;
         Some(effect)
     }
 
@@ -1075,6 +1090,43 @@ mod tests {
                 Some(AreaMedia::Object(sound, false))
             ]
         );
+    }
+
+    #[test]
+    fn generated_effect_binds_the_current_owner_and_transfers_one_reference() {
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(2).unwrap();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.rts.mPlayerID = 5;
+        world.set_player(player, owner);
+        let records = world.shared.areas.clone();
+        let effect =
+            AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: Default::default(),
+            }))
+            .unwrap();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let count = world.units().holders(key).unwrap();
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(player);
+        assert_eq!(
+            records.attach_generated(crate::units::step::UnitStep::retained(&mut world, key), effect),
+            Some(effect)
+        );
+        assert_eq!(records.fields(effect.raw()).mUnit, AreaOwnerHandle::from_raw(unit as usize));
+        assert_eq!(records.fields(effect.raw()).mPlayer, 5);
+        assert_eq!(world.units().holders(key), Some(count + 1));
+        assert_eq!(world.units().get(key).unwrap().complex.mAreaEffects.items, [effect]);
+        assert_eq!(records.effects.read(effect.raw(), |r| r.count.mReferenceCount), 1);
+        let missing =
+            AreaEffectHandle::from_raw(records.effects.insert(AreaEffectHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: Default::default(),
+            }))
+            .unwrap();
+        world.units_mut().remove(key);
+        assert!(records.attach_generated(crate::units::step::UnitStep::retained(&mut world, key), missing).is_none());
+        assert!(records.fields(missing.raw()).mUnit.is_none());
     }
 
     #[test]

@@ -38,8 +38,8 @@ pub(crate) fn displayed_dive(c: &mut Ctx, u: EeUnitsPmUnit, v: f32, cap: f32) ->
 
 /// `EEPMAirplane::ComputeRoll` (`EEPMSeaAnimal`'s the same body): the bank for the turn rate up to the class's
 /// maximum roll, none below 10% of the stats' top turn rate.
-pub(crate) fn bank_for_turn(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let mut ratio = v / h.stats(u.obj).max_angular_velocity;
+pub(crate) fn bank_for_turn(v: f32, angular_max: f32, max_roll: f32) -> f32 {
+    let mut ratio = v / angular_max;
     if v < 0.0 {
         ratio = ratio + 0.100_000_024;
         if ratio > 0.0 {
@@ -51,7 +51,7 @@ pub(crate) fn bank_for_turn(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32
             ratio = 0.0;
         }
     }
-    (ratio * 1.111_111_2) * h.class(u.obj).max_roll
+    (ratio * 1.111_111_2) * max_roll
 }
 
 /// `EEPMHelicopter::ComputePitch`: the pitch scaled by the share of top speed (0 when the class does not pitch).
@@ -67,25 +67,11 @@ pub(crate) fn heli_compute_pitch(c: &mut Ctx, u: EeUnitsPmUnit, v: f32) -> f32 {
 
 /// `EEPMHelicopter::ComputeRoll`: as the airplane's over the unit's (its group's) top turn rate, 0 when the class
 /// does not roll.
-pub(crate) fn heli_compute_roll(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) -> f32 {
-    let sample = h.motion(u.obj);
+pub(crate) fn heli_compute_roll(sample: MotionSample, v: f32) -> f32 {
     if !sample.rolls {
-        return 0.0;
+        return 0.;
     }
-    let ratio = if v < 0.0 {
-        let mut r = v / sample.angular.max + 0.100_000_024;
-        if r > 0.0 {
-            r = 0.0;
-        }
-        r
-    } else {
-        let mut r = v / sample.angular.max - 0.100_000_024;
-        if r < 0.0 {
-            r = 0.0;
-        }
-        r
-    };
-    (ratio * 1.111_111_2) * sample.max_roll
+    bank_for_turn(v, sample.angular.max, sample.max_roll)
 }
 
 /// `EEPMHelicopter::ClipStep`: a move onto a tile the unit cannot enter or an edge tile undone
@@ -272,6 +258,7 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let landed = l.z <= 0.0;
     let y = floor(l.y);
     let x = floor(l.x);
+    let mut splash = false;
     let mut tile = c.h.tile(x, y);
     let class = c.h.class(u.obj);
     if landed {
@@ -329,18 +316,13 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         }
         if new.z <= 0.0 {
             c.h.set_animation(u.obj, 5, -1, false);
-            if c.h.tile_info(tile).height < 0.0 && class.has_splash_effect != 0 {
-                c.h.splash(u.obj, Ge3DPoint { x: new.x, y: new.y, z: 0.0 });
-            }
+            splash = class.has_splash_effect != 0;
         }
     }
-    let height = c.h.tile_info(tile).height;
-    if new.z < height {
-        set_velocity(c, u, 0.0);
-        if height >= 0.0 && class.has_death_effect != 0 {
-            c.h.death_effect(u.obj);
-        }
-    }
+    c.h.aircraft_contact(
+        u.obj,
+        AircraftContact { tile, at: new, plane: false, splash, death: class.has_death_effect != 0, decal: false },
+    );
     c.h.set_transformation(u.obj, &t);
 }
 
@@ -408,11 +390,8 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMHelicopter::Step5`: a stopped helicopter turned to its location goal's facing (a moving one slows first).
 pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
@@ -423,10 +402,9 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let (pitch_rate, pitch) = approach_pitch(c, k, u, o.pitch, 0.0);
     let current = heading(&t);
     let (_, yaw_rate, yaw) = turn_toward_angle(c, u, current, goal_yaw, false);
-    c.set_angular(u, yaw_rate, pitch_rate, 0.0);
+    c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch);
     let bank = compute_pitch(c, k, u, pitch);
     let roll = compute_roll(c, k, u, yaw_rate);
-    c.h.set_orientation(u.obj, GeOrientation { yaw, pitch, roll: 0.0 });
     ypr(&mut t, yaw, bank, roll);
     c.h.set_transformation(u.obj, &t);
     apply_bob(c, k, u);
@@ -468,38 +446,30 @@ impl crate::units::step::UnitStep<'_> {
 /// `EEPMAirplane::IsDocked` (0x5581a0): a carrier plane (air traffic 2 or 4) with a carrier, taxiing or braking with
 /// clearance, whose path does not start at the deck tag point (2) yet; without a tag list the deck point is the
 /// carrier's position at height 1.
-pub(crate) fn docked(c: &mut Ctx, u: EeUnitsPmUnit) -> bool {
-    let class = c.h.class(u.obj);
-    if class.air_traffic_type != 2 && class.air_traffic_type != 4 {
-        return false;
+pub(crate) fn docked(c: &mut Ctx, route: &AirRoute) -> Option<CarrierDeck> {
+    if !matches!(route.traffic, 2 | 4)
+        || route.carrier == 0
+        || !matches!(route.command, ACTION_TAXI | ACTION_BRAKE)
+        || !route.clearance
+    {
+        return None;
     }
-    let home = c.h.home_base(u.obj);
-    let carrier = home.carrier;
-    if carrier == 0 {
-        return false;
-    }
-    let command = c.h.command_type(u.obj);
-    if (command != ACTION_TAXI && command != ACTION_BRAKE) || !rb!(c, u, mIsClearanceGranted) {
-        return false;
-    }
-    let t = home.location;
-    let next = c.h.path_start(u.obj);
-    // the original reads point 2 of any list it has (an empty one is not met: every carrier model has its points)
-    let deck =
-        if let Some(tags) = c.h.carrier_deck(carrier) { tags.deck } else { Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 } };
-    // GE3DPoint's operator!=
-    next.x != deck.x || next.y != deck.y || next.z != deck.z
+    let t = route.carrier_pose;
+    let next = route.next;
+    let tags =
+        c.h.carrier_deck(route.carrier)
+            .unwrap_or_else(|| CarrierDeck { deck: Ge3DPoint { x: t.x(), y: t.y(), z: 1.0 }, start: None });
+    let deck = tags.deck;
+    (next.x != deck.x || next.y != deck.y || next.z != deck.z).then_some(tags)
 }
 
 /// `EEPMAirplane::FollowCarrier` (0x557999): a docked plane kept on its carrier's deck between the tag points 0 and
 /// 2, at its path's distance from the deck point.
-pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit) {
-    let home = c.h.home_base(u.obj);
-    let carrier = home.carrier;
-    let carrier_t = home.location;
-    let Some(CarrierDeck { deck, start: Some(start) }) = c.h.carrier_deck(carrier) else { return };
-    let next = c.h.path_start(u.obj);
-    let here = position(&c.h.location(u.obj));
+pub(crate) fn follow_carrier(c: &mut Ctx, u: EeUnitsPmUnit, route: &AirRoute, tags: CarrierDeck) {
+    let CarrierDeck { deck, start: Some(start) } = tags else { return };
+    let carrier_t = route.carrier_pose;
+    let next = route.next;
+    let here = position(&route.location);
     let walked = here.distance_to(next);
     let distance = start.distance_to(deck) - walked;
     orient_on_carrier(c, u, &carrier_t, start, distance);
@@ -513,7 +483,7 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
     t.m[1][3] = p.y;
     t.m[2][3] = p.z;
     let at = t.apply_point(Ge3DPoint { x: 0.0, y: offset, z: 0.0 });
-    let mut t = c.h.home_base(u.obj).location;
+    let mut t = *carrier;
     t.m[0][3] = at.x;
     t.m[1][3] = at.y;
     t.m[2][3] = at.z;
@@ -524,11 +494,12 @@ fn orient_on_carrier(c: &mut Ctx, u: EeUnitsPmUnit, carrier: &GeTransformation, 
 /// `EEPMAirplane::Step0` (`EEPMAirAnimal::Step0` with `animal`: no descent floor, no roll kept): toward its next
 /// waypoint at its height (straight on without one), following its carrier while docked; arrived when close.
 fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
-    let mut t = c.h.location(u.obj);
-    let command = c.h.command_type(u.obj);
+    let route = c.h.air_route(u.obj);
+    let mut t = route.location;
+    let command = route.command;
     let step = c.t.tick_seconds;
-    if docked(c, u) {
-        follow_carrier(c, u);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
         t = c.h.location(u.obj);
     }
     let mut l = position(&t);
@@ -556,9 +527,12 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
     let (pitch_rate, pitch) = pitch_toward_slope(c, k, u, l, target, distance);
-    c.set_angular(u, yaw_rate, pitch_rate, 0.0);
     let roll = if animal { 0.0 } else { rd!(c, u, mRoll) };
-    c.h.set_orientation(u.obj, GeOrientation { yaw, pitch, roll });
+    c.h.steer(
+        u.obj,
+        GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
+        Some(GeOrientation { yaw, pitch, roll }),
+    );
     ypr(&mut t, yaw, pitch, 0.0);
     let speed = accelerate(c, k, u, distance, turn);
     set_velocity(c, u, speed);
@@ -594,7 +568,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut l = position(&t);
     let step = c.t.tick_seconds;
     c.h.carrier_scale(u.obj, l.z, false);
-    let attack = c.h.attack_target(u.obj);
+    let attack = c.h.motion_goal(u.obj).attack;
     let mut target = Ge3DPoint::default();
     if attack.unit != 0 {
         target = attack.point;
@@ -627,13 +601,11 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// the base mode when taxiing (not carried), else cruising (3).
 pub(crate) fn airplane_speed_mode(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, turn: f32) -> MotionMode {
     let animal = k == Kind::AirAnimal;
-    let home_speed = c.h.home_base(u.obj).velocity;
-    let limit = c.h.stats(u.obj).max_velocity * 0.75 + home_speed;
-    let class = c.h.class(u.obj);
-    let carried =
-        if animal { class.air_traffic_type == 2 } else { class.air_traffic_type == 2 || class.air_traffic_type == 4 };
-    let waypoints = c.h.waypoint_count(u.obj);
-    let command = c.h.command_type(u.obj);
+    let route = c.h.air_route(u.obj);
+    let limit = route.max_velocity * 0.75 + route.carrier_speed;
+    let carried = route.traffic == 2 || (!animal && route.traffic == 4);
+    let waypoints = route.waypoints;
+    let command = route.command;
     let near_end = animal || (!carried && waypoints <= 6) || (carried && waypoints <= 3);
     if near_end
         && (command == ACTION_DESCEND
@@ -671,6 +643,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let landing = c.h.command_type(u.obj) == ACTION_FADING_OUT_IN_SPACE;
     let class = c.h.class(u.obj);
     c.h.carrier_scale(u.obj, l.z, false);
+    let mut splash = false;
     let mut tile = c.h.tile_of(u.obj);
     let r = forward(&t);
     let heading = um_arctan2(-r.x, r.y);
@@ -725,9 +698,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         let above = new.z > 0.0;
         if airborne && !above && !landing {
             c.h.set_animation(u.obj, 5, -1, false);
-            if c.h.tile_info(tile).height < 0.0 && class.has_splash_effect != 0 {
-                c.h.splash(u.obj, Ge3DPoint { x: new.x, y: new.y, z: 0.0 });
-            }
+            splash = class.has_splash_effect != 0;
         }
     } else {
         ypr(&mut t, 0.0, -HALF_PI, 0.0);
@@ -736,28 +707,28 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         new.z = l.z - step * 0.5;
         set_position(&mut t, new);
     }
-    let info = c.h.tile_info(tile);
-    if new.z < info.height && info.terrain_type != TERRAIN_SPACE {
-        set_velocity(c, u, 0.0);
-        if info.height >= 0.0 {
-            if class.has_death_effect != 0 {
-                c.h.death_effect(u.obj);
-            }
-            if class.has_shell_hole_effect != 0 {
-                c.h.impact_decal(u.obj, new);
-            }
-        }
-    }
+    c.h.aircraft_contact(
+        u.obj,
+        AircraftContact {
+            tile,
+            at: new,
+            plane: true,
+            splash,
+            death: class.has_death_effect != 0,
+            decal: class.has_shell_hole_effect != 0,
+        },
+    );
     c.h.update_tile(u.obj, &t);
 }
 
 /// `EEPMAirplane::Step4` (the air animal's too): speed and turn slowed to a stop, moved and turned by what is left.
 pub(crate) fn airplane_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
+    let route = c.h.air_route(u.obj);
+    let mut t = route.location;
     let step = c.t.tick_seconds;
     let mut yaw_rate = c.h.angular_velocity(u.obj).yaw;
-    if docked(c, u) {
-        follow_carrier(c, u);
+    if let Some(tags) = docked(c, &route) {
+        follow_carrier(c, u, &route, tags);
         t = c.h.location(u.obj);
     }
     let mut l = position(&t);

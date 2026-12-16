@@ -50,13 +50,15 @@ pub(super) fn conversion_cost_and_trace(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
 ) -> (i32, FormulaTrace) {
+    (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| conversion_cost_in(&t))
+}
+
+pub(super) fn conversion_cost_in(t: &crate::units::unit_queries::Target<'_>) -> (i32, FormulaTrace) {
     use ee_data::world_constants::EEWorldConstant as W;
-    let (input, trace) = (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(owner, |t| {
-        let input = crate::combat::EeCombatConversionCostIn {
-            cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).mLongValue,
-            power: t.stats().map_or(0, |s| s.mPower),
-        };
-        (input, FormulaTrace::for_session(&t.world.shared))
-    });
+    let input = crate::combat::EeCombatConversionCostIn {
+        cost: t.world.data.entry(W::kWorldConversionFaithCost as u32).mLongValue,
+        power: t.stats().map_or(0, |s| s.mPower),
+    };
+    let trace = FormulaTrace::for_session(&t.world.shared);
     (trace.conversion_cost(&input), trace)
 }

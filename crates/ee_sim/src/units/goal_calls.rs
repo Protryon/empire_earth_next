@@ -45,7 +45,12 @@ pub fn calamity_in(
         &mut io3([tile[0].into(), tile[1].into(), technology.into()]),
     )
 }
-pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, transport: u64, tile: [i32; 2]) -> u64 {
+pub fn unload_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    transport: impl super::unit_queries::UnitAddress,
+    tile: [i32; 2],
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, arg),
@@ -57,6 +62,32 @@ pub fn unload_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, tra
 pub fn gather_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, resource: u64, storage: u64) -> u64 {
     GoalSeed::Gather { resource, storage }.allocate_for(owner, arg).expect("a gather goal accepts absent targets")
 }
+struct BuildByWorker(u64);
+impl GoalMutation for BuildByWorker {
+    type Pending = (u64, u64);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let player =
+            super::rec::player_handle_in(world, super::rec::unit_in(world, self.0).and_then(|u| u.rts.mPlayer));
+        let goal =
+            GoalSeed::Bare(super::build::GOAL_BUILD_REPAIR).insert_in(world, true).expect("build goal allocation");
+        (goal, player)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn build_by_worker(owner: &dyn crate::world::game_hooks::GameWorld, worker: u64, site: u64) -> u64 {
+    let (goal, player) = BuildByWorker(worker).commit_for(owner);
+    initialize_for_owner(
+        owner,
+        goal,
+        super::build::GOAL_BUILD_REPAIR,
+        GoalAction::NewBuild,
+        (player, site),
+        &mut EeUnitsGoalIo::default(),
+    );
+    goal
+}
+
 pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, player: u64, building: u64) -> u64 {
     construct_goal_for_owner(
         owner,
@@ -66,7 +97,11 @@ pub fn build_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, play
         &mut EeUnitsGoalIo::default(),
     )
 }
-pub fn heal_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, healee: u64) -> u64 {
+pub fn heal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    healee: impl super::unit_queries::UnitAddress,
+) -> u64 {
     construct_goal_for_owner(
         owner,
         (crate::units::rust_goal::GOAL_HEAL_UNIT, arg),
@@ -109,6 +144,56 @@ impl GoalMutation for LoadOrder<'_> {
             sort_load_units_in(world.units(), self.handles);
         }
         GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("load goals allow an empty unit list")
+    }
+}
+
+/// Resolve all command IDs, sort and allocate before running the load
+/// constructor. The constructor may replace registry entries.
+struct RegisteredLoad<'a> {
+    kind: u8,
+    arg: bool,
+    carrier: u32,
+    passengers: &'a [u32],
+}
+impl GoalMutation for RegisteredLoad<'_> {
+    type Pending = (u64, u64, Vec<u64>);
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let mut handles = super::uh_body::units_in(world, self.passengers);
+        let carrier = super::ffi::UnitLookup::Live.resolve_in(world, self.carrier) as u64;
+        let goal = LoadOrder { kind: self.kind, arg: self.arg, handles: &mut handles }.prepare_in(world);
+        (goal, carrier, handles)
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn load_order(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    arg: bool,
+    carrier: u32,
+    passengers: &[u32],
+) -> u64 {
+    let (goal, container, list) = RegisteredLoad { kind, arg, carrier, passengers }.commit_for(owner);
+    let mut io = EeUnitsGoalIo { list, ..Default::default() };
+    initialize_for_owner(owner, goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
+    goal
+}
+
+/// Keep the original passenger handles through each callback but prepare
+/// later goal calls afresh, since the previous one can remove the goal.
+#[cfg(not(test))]
+pub(super) fn add_load_order(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, ids: &[u32]) {
+    if ids.is_empty() {
+        return;
+    }
+    let action = GoalAction::LoadAddUnit;
+    let (mut units, call) = super::goal_obj::read_goal(owner, goal, |record| {
+        let units = super::uh_body::units_in(record.world, ids).into_iter();
+        (units, record.prepare(goal, action).2)
+    });
+    call.invoke_in(owner, (units.next().expect("nonempty load order"), 0));
+    for unit in units {
+        super::goal_obj::invoke_in(owner, goal, action, (unit, 0));
     }
 }
 
@@ -287,6 +372,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn build_goal_records_the_workers_current_owner_during_allocation() {
+        let mut world = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(id, Box::new(crate::world::Player::new()));
+        let (key, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (_, missing) = BuildByWorker(worker).prepare_in(&mut world);
+        assert_eq!(missing, 0);
+        world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(id);
+        let (goal, owner) = BuildByWorker(worker).prepare_in(&mut world);
+        assert_eq!(owner, world.player_handle(id));
+        assert_ne!(owner, 0);
+        assert_eq!(world.goals().kind_id(goal).0, crate::units::build::GOAL_BUILD_REPAIR);
+    }
+
+    #[test]
     fn loading_a_goal_preserves_the_next_id_across_wraparound() {
         let mut goals = crate::world::goal::Goals::new();
         goals.set_counter(u32::MAX);
@@ -298,6 +398,33 @@ mod tests {
         assert_eq!(goals.kind_id(next), (1, 0));
         goals.remove_raw(loaded);
         assert_eq!(goals.kind_id(loaded), (0, 0));
+    }
+
+    #[test]
+    fn registered_load_binds_the_live_carrier_and_sort_order_before_callbacks() {
+        let mut world = crate::World::new();
+        let mut insert = |id| {
+            let mut record = Box::new(crate::world::Unit::new(true));
+            record.rts.mUnitID = id;
+            let (_, handle) = world.units_mut().insert(record, true);
+            world.unit_ids.register(id, handle as usize);
+            handle
+        };
+        let carrier = insert(40);
+        let late = insert(99);
+        let early = insert(3);
+        let kind = super::super::load::GOAL_LOAD_TRANSPORT;
+        let (goal, container, passengers) =
+            RegisteredLoad { kind, arg: true, carrier: 40, passengers: &[99, 88, 3, 99] }.prepare_in(&mut world);
+        assert_eq!(world.goals().kind_id(goal).0, kind);
+        assert_eq!(container, carrier);
+        assert_eq!(passengers, [0, early, late]);
+        world.unit_ids.unregister(40, carrier as usize);
+        world.unit_ids.unregister(3, early as usize);
+        let (_, container, pending) =
+            RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[3] }.prepare_in(&mut world);
+        assert_eq!((container, pending), (0, vec![0]));
+        assert_eq!(passengers, [0, early, late]);
     }
 
     #[test]

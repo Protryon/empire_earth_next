@@ -268,10 +268,9 @@ impl SpatialSound {
         Self { assets: world.shared.clone(), point, camera, motion, visibility }
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn parameters(self, owner: &dyn crate::world::game_hooks::GameWorld, sound: u64) -> [f32; 3] {
+    pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(sound);
-        if self.visibility.is_some_and(|unit| !crate::combat::cg_query::seen_by_current(owner, unit)) {
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
             params[0] = 0.;
         }
         params
@@ -300,12 +299,12 @@ impl SpatialSound {
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-pub(super) struct SoundClass(pub Option<u64>);
+pub(super) struct SoundClass(pub Option<u64>, pub u64);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
-    type Value = SpatialSound;
+    type Value = [f32; 3];
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        SpatialSound::read(world, unit, self.0)
+        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
     }
 }
 
@@ -584,16 +583,6 @@ pub mod game {
         }
         crate::units::host_fwd::apply_influence(influence);
     }
-    pub(crate) fn unload_at(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, x: i64, y: i64) {
-        use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
-        let h = &mut Game::for_owner(owner);
-        let kinds = h.map_records(|world| class_kinds(world, class));
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            ucx_transports::fortress_unload_at(h, class, unit, x, y);
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            ucx_transports::unload_at(h, class, unit, x, y);
-        }
-    }
     pub(crate) fn call_paratroop_plane(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
         use crate::units::{ucg_ground, unit_queries::UnitQueries};
         let Some(start) = (UnitQueries { unit, class }).inspect_link_for(owner, |world, u| {
@@ -846,48 +835,8 @@ pub mod game {
         }
     }
 
-    pub fn launch_projectile(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-        location: [f32; 3],
-    ) -> bool {
-        use crate::units::{uc_body::game::Game, ucs_shots};
-        let h = &mut Game::for_owner(owner);
-        let k = h.map_records(|world| class_kinds(world, class));
-        if k & EE_CLASS_KIND_BOMB != 0 {
-            ucs_shots::bomb_launch(h, class, unit)
-        } else if k & EE_CLASS_KIND_MISSILE != 0 {
-            ucs_shots::missile_launch(h, class, unit)
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            ucs_shots::projectile_launch(h, class, unit, location)
-        } else {
-            false
-        }
-    }
-
-    pub fn check_impact(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, water: bool) -> bool {
-        use crate::units::{uc_body::game::Game, ucs_impact};
-        let h = &mut Game::for_owner(owner);
-        let k = h.map_records(|world| class_kinds(world, class));
-        if k & EE_CLASS_KIND_TORPEDO != 0 {
-            !water && ucs_impact::torpedo_ground(h, class, unit)
-        } else if k & EE_CLASS_KIND_MISSILE != 0 {
-            if water {
-                ucs_impact::missile_water(h, class, unit)
-            } else {
-                ucs_impact::missile_ground(h, class, unit)
-            }
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            if water {
-                ucs_impact::projectile_water(h, class, unit)
-            } else {
-                ucs_impact::projectile_ground(h, class, unit)
-            }
-        } else {
-            false
-        }
-    }
+    pub use crate::units::ucs_impact::check_impact;
+    pub use crate::units::ucs_shots::launch_projectile;
 }
 
 #[cfg(test)]

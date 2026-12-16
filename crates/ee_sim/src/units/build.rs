@@ -132,6 +132,11 @@ fn state_in(world: &crate::World, goal: u64) -> Build {
     }
 }
 
+pub(super) fn site_events(world: &crate::World, goal: u64) -> super::player_events::EventBatch {
+    let b = state_in(world, goal);
+    super::player_events::EventBatch::site(world, b.player, b.target.object(), b.repair)
+}
+
 fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Build {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal).body {
@@ -295,12 +300,15 @@ pub trait BuildHost: GoalHost {
     fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)>;
     /// the unbuilt building finished by the worker's player (research, built, the space wall's energy wall, the
     /// AI's gates, the local sound, the panel), `target_type` the goal's building's class type
+    #[cfg(test)]
     fn complete_building(&mut self, worker: u64, outer: u64, target_type: i32);
     /// the unit's `PlayEffect`, `SetProductionTime`, `SetWorkTimer`, `FaceTarget`
     fn play_effect(&mut self, unit: u64, effect: i32);
+    #[cfg(test)]
     fn finish_production(&mut self, unit: u64, goal: u64) -> bool;
     fn face_target(&mut self, unit: u64, target: u64);
     /// the building's other parts at full hit points
+    #[cfg(test)]
     fn fill_parts(&mut self, outer: u64);
     /// `EEFindNextFreeTile(unit, target, out)`
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]>;
@@ -315,7 +323,7 @@ pub trait BuildHost: GoalHost {
     /// the gate class's `IsSidePart(target)`
     fn gate_side_part(&mut self, target: u64) -> bool;
     /// the player's event at the building's tile (the repair's text or the build's)
-    fn build_event(&mut self, player: u64, target: u64, repair: bool);
+    fn build_event(&mut self, goal: u64);
     /// the computer player's build manager: `BuildingAbandoned(target)`
     fn abandon_building(&mut self, unit: u64, target: u64);
     /// `SetCurrentPhysicsAction(action)`, `SetVelocity(0)`, no angular velocity
@@ -451,6 +459,104 @@ fn at_build_site(b: &Build, unit: u64, host: &mut dyn BuildHost) -> bool {
 
 /// `FinishBuilding`: at full hit points an unbuilt building is completed; when this is the unit's goal the other
 /// parts are filled, a mine starts gathering and the builder is uncounted (true).
+#[cfg(not(test))]
+fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
+    use super::goal_obj::{read_goal, GoalMutation};
+    let Some(site) = read_goal(host.world_owner(), goal, |record| ReadySite::read(record, unit)) else {
+        return false;
+    };
+    let outer = site.outer;
+    if let Some((target_type, plan)) = site.new_building {
+        let player = plan.finish(host.world_owner()).player;
+        super::goal_view::complete_building(host.world_owner(), (player, outer), target_type);
+    }
+    let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
+    if end.run(host.world_owner(), unit).expect("a unit handle") != goal {
+        return false;
+    }
+    let mut parts = FinishParts { outer, goal, current: Some(outer) };
+    while let Some(next) = (&mut parts).commit_for(host.world_owner()) {
+        match next {
+            PartCallback::Selected(ui) => super::host_fwd::post_424(&ui),
+            PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE),
+        }
+    }
+    true
+}
+
+struct ReadySite {
+    outer: u64,
+    new_building: Option<(i32, super::tech_cases::CompletionPlan)>,
+}
+
+impl ReadySite {
+    fn read(record: super::goal_obj::GoalRecord<'_>, worker: u64) -> Option<Self> {
+        let Some(GoalKind::Build(state)) = record.kind else { return None };
+        let world = record.world;
+        let target = state.target.object();
+        if target == 0 {
+            return None;
+        }
+        let target = crate::world::UnitView::from_world_handle(world, target).expect("a unit handle");
+        let outer = super::rust_goal::work_outer_in(world, &target)?;
+        let maximum = outer.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints);
+        if (outer.hit_points() as i32) < maximum {
+            return None;
+        }
+        let new_building = (!(outer.is_complex() && outer.is_built())).then(|| {
+            let kind = target.class_in(world).map_or(0, |c| c.unit_type() as i32);
+            let plan = super::tech_cases::Completion::Building(outer.handle()).plan(world, worker).unwrap_or_default();
+            (kind, plan)
+        });
+        Some(Self { outer: outer.handle(), new_building })
+    }
+}
+
+/// A selected part's UI callback can change its next link. Starting a mine
+/// can also replace the goal, so only release the builder after it returns.
+struct FinishParts {
+    outer: u64,
+    goal: u64,
+    current: Option<u64>,
+}
+
+enum PartCallback {
+    Selected(std::sync::Arc<crate::world::game_hooks::SharedWorld>),
+    Gather,
+}
+
+impl super::goal_obj::GoalMutation for &mut FinishParts {
+    type Pending = Option<PartCallback>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        if let Some(mut current) = self.current.take() {
+            while let Some((part, maximum)) = super::goal_split::next_part_health(world, current) {
+                current = part;
+                if let Some(ui) = maximum.and_then(|points| super::eu_body::set_points_in(world, part, points)) {
+                    self.current = Some(part);
+                    return Some(PartCallback::Selected(ui));
+                }
+            }
+            if crate::world::UnitView::from_world_handle(world, self.outer)
+                .expect("a unit handle")
+                .class_in(world)
+                .is_some_and(|c| c.category() as i32 == CATEGORY_MINING_BUILDING)
+            {
+                return Some(PartCallback::Gather);
+            }
+        }
+        let mut state = state_in(world, self.goal);
+        if state.worker_counted {
+            let row = world.units_mut().get_by_handle_mut(self.outer).expect("a unit handle");
+            let complex = row.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT;
+            BuilderChange::Leave.apply(&mut row.complex.mNumBuilders, complex);
+            state.worker_counted = false;
+            GoalUpdate::Build(state).apply_in(world.goals_mut(), self.goal);
+        }
+        None
+    }
+}
+
+#[cfg(test)]
 fn finish_building(goal: u64, unit: u64, host: &mut dyn BuildHost) -> bool {
     let mut b = state(host, goal);
     let t = b.target.object();
@@ -785,10 +891,7 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn BuildHost) {
     match host.unit_command(unit) {
         ACTION_MOVE_TO_REPAIR_SITE => host.set_physics_action(unit, 0),
         ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR => retarget_gate(goal, unit, host),
-        ACTION_INSUFFICIENT_RESOURCES => {
-            let b = state(host, goal);
-            host.build_event(b.player, b.target.object(), b.repair);
-        }
+        ACTION_INSUFFICIENT_RESOURCES => host.build_event(goal),
         ACTION_TASK_SMART_CITIZEN => {
             if host.build_unit(unit).human && !shift_queue_next(goal, unit, host) {
                 find_next_work(goal, unit, host);
@@ -1495,7 +1598,9 @@ pub(crate) mod tests {
         fn gate_side_part(&mut self, _t: u64) -> bool {
             false
         }
-        fn build_event(&mut self, p: u64, t: u64, r: bool) {
+        fn build_event(&mut self, goal: u64) {
+            let b = state(self, goal);
+            let (p, t, r) = (b.player, b.target.object(), b.repair);
             self.log.push(format!("event {p:x} {t:x} {r}"));
         }
         fn abandon_building(&mut self, u: u64, t: u64) {
@@ -1807,6 +1912,64 @@ pub(crate) mod tests {
         assert_eq!(payment().prepare_in(&mut world), (state, Some(player_handle)));
         assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
         assert_eq!(payment().prepare_in(&mut world), (state, None));
+    }
+
+    #[test]
+    fn finish_uses_the_workers_player_and_rechecks_the_goal_after_starting_a_mine() {
+        use crate::units::goal_obj::{GoalMutation, GoalRecord};
+        let mut world = crate::World::new();
+        let pid = crate::ids::PlayerId::new(2).unwrap();
+        world.set_player(pid, Box::new(crate::world::Player::new()));
+        let mut builder = Box::new(crate::world::Unit::new(true));
+        builder.rts.mPlayer = Some(pid);
+        let (_, worker) = world.units_mut().insert(builder, false);
+        let key = crate::ids::ClassId::new(10);
+        let mut mine = crate::world::UnitClass::new();
+        mine.fields.mCategory = CATEGORY_MINING_BUILDING as u32;
+        mine.fields.mUnitType = 10;
+        world.unit_classes_mut().insert(key, mine);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mMaxHitPoints = 250;
+        let mut part = Box::new(crate::world::Unit::new(true));
+        part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        part.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+        part.unit.mUnitClass = Some(key);
+        let (part_key, target) = world.units_mut().insert(part, false);
+        let mut mine = Box::new(crate::world::Unit::new(true));
+        mine.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        mine.unit.mUnitClass = Some(key);
+        mine.complex.mNextPart = Some(part_key);
+        mine.complex.mNumBuilders = 1;
+        mine.unit.mHitPoints = -1;
+        let (id, outer) = world.units_mut().insert(mine, false);
+        world.units_mut().get_mut(part_key).unwrap().unit.mComplexUnit = Some(id);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
+        let mut state = Build { target: Held::Object(target), worker_counted: true, ..Build::empty() };
+        world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
+        assert!(ReadySite::read(GoalRecord::in_world(&world, goal), worker).is_none());
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+        let site = ReadySite::read(GoalRecord::in_world(&world, goal), worker).unwrap();
+        assert_eq!(site.outer, outer);
+        let (kind, plan) = site.new_building.unwrap();
+        assert_eq!((kind, plan.player), (10, world.player_handle(pid)));
+        let mut parts = FinishParts { goal, outer, current: Some(outer) };
+        match (&mut parts).prepare_in(&mut world) {
+            Some(PartCallback::Gather) => {}
+            Some(PartCallback::Selected(ui)) => panic!("unexpected UI post to {:p}", std::sync::Arc::as_ptr(&ui)),
+            None => panic!("mine should gather"),
+        }
+        assert_eq!(world.units().get(part_key).unwrap().unit.mHitPoints, 250);
+        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
+        state.worker_counted = false;
+        world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
+        assert!((&mut parts).prepare_in(&mut world).is_none());
+        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 1);
+        state.worker_counted = true;
+        world.goals_mut().set_kind_state(goal, GoalKind::Build(state));
+        assert!((&mut parts).prepare_in(&mut world).is_none());
+        assert_eq!(world.units().get(id).unwrap().complex.mNumBuilders, 0);
+        assert!(!state_in(&world, goal).worker_counted);
     }
 
     #[test]

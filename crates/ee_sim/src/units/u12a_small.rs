@@ -38,8 +38,23 @@ fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z:
 
 /// Move to the matrix translation before applying the model transform.
 pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4]; 4], update: bool) {
+    place_transform(h, unit, m, update);
+}
+
+/// Movement may retire the unit. Return the matrix that was actually
+/// installed, or the missing-model capture value if the unit went away.
+pub(super) fn place_transform<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    m: &[[f32; 4]; 4],
+    update: bool,
+) -> [[f32; 4]; 4] {
     move_to(h, unit, m[0][3], m[1][3], update);
-    h.pm_set_location(unit, m);
+    if h.pm_set_location(unit, m) {
+        *m
+    } else {
+        [[0.; 4]; 4]
+    }
 }
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
@@ -53,8 +68,15 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H) -> u64 {
     let unit = crate::units::eu_more::allocate_unit(h.world_owner(), true);
     #[cfg(test)]
     let unit = crate::units::eu_more::allocate_unit(true);
-    h.reset_rts(unit);
-    h.reset_unit(unit);
+    #[cfg(test)]
+    {
+        h.reset_rts(unit);
+        h.reset_unit(unit);
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        super::eu_more::reset_base(super::rec::unit_mut_in(step.world, unit).expect("published unit"));
+    });
     h.reset_complex(unit);
     unit
 }
@@ -68,12 +90,19 @@ fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
 pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
-    let tag_before = h.read_record(unit, Query::WeaponTag);
-    let reach = h.in_reach(unit, target);
-    if !scope.query {
-        h.capture_in_reach(unit, target, (reach, tag_before));
+    #[cfg(not(test))]
+    {
+        crate::combat::cg_query::cgq_in_reach(h.world_owner(), unit, target, scope)
     }
-    reach
+    #[cfg(test)]
+    {
+        let tag_before = h.read_record(unit, Query::WeaponTag);
+        let reach = h.in_reach(unit, target);
+        if !scope.query {
+            h.capture_in_reach(unit, target, (reach, tag_before));
+        }
+        reach
+    }
 }
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
@@ -240,7 +269,7 @@ mod tests {
         let mut matrix = [[0.0; 4]; 4];
         matrix[0][3] = 7.0;
         matrix[1][3] = 8.0;
-        set_transformation(&mut r, 1, &matrix, true);
+        assert_eq!(place_transform(&mut r, 1, &matrix, true), matrix);
         assert_eq!(
             r.log,
             [

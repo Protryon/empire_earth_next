@@ -25,8 +25,7 @@ fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
     };
     let a = insert([1., 2., 3.]);
     let b = insert([4., 6., 15.]);
-    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    assert_eq!(contact_distance(&session, a, b), 169.);
+    assert_eq!(contact_distance(&world, a, b), 169.);
 }
 
 #[test]
@@ -42,12 +41,10 @@ fn health_is_resolved_again_after_a_building_part_changes() {
     let mut outer = Box::new(Unit::new(true));
     outer.complex.mNextPart = Some(id);
     let (key, outer) = world.units_mut().insert(outer, false);
-    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    let owner: &dyn GameWorld = &session;
-    assert_eq!(next_part_health(owner, outer), Some((part, Some(250))));
-    assert_eq!(next_part_health(owner, part), None);
-    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mNextPart = None);
-    assert_eq!(next_part_health(owner, outer), None);
+    assert_eq!(next_part_health(&world, outer), Some((part, Some(250))));
+    assert_eq!(next_part_health(&world, part), None);
+    world.units_mut().get_mut(key).unwrap().complex.mNextPart = None;
+    assert_eq!(next_part_health(&world, outer), None);
 }
 
 #[test]

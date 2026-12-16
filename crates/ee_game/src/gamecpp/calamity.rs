@@ -547,9 +547,13 @@ fn leprosy_effects(run: &Run<'_>) {
 /// onto the first free ring tile (nearest the sort corner), their path dropped.
 fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
     let host = run.host;
-    let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], ucf(uc).mTileSize);
     let v = host_scratch(host);
-    ee_sim::units::uu_ffi::units_in_rectangle(run.owner, run.recording, site.area, v);
+    let site = run.owner.inspect(std::panic::Location::caller(), |world| {
+        let class = world.unit_classes().by_handle(uc as u64).expect("live volcano class");
+        let site = ee_sim::units::uu_reads::VolcanoSite::new([x, y], class.fields.mTileSize);
+        site.collect_units(world, run.recording, v);
+        site
+    });
     for part in v.clone() {
         let tiles = &mut ch(host).tiles;
         let Some(displacement) =
@@ -1051,7 +1055,6 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         let unit_type = ucf(unit_class(caster_unit)).mUnitType as i64;
         let tech = crate::tech_tree::objects::handle_of(tech);
         out.ok = ee_sim::units::player::ee_units_player_refs(r.owner, player as *const c_void).can_afford(
-            r.owner,
             tech as u64,
             unit_type as i32,
             1,
@@ -1129,12 +1132,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
             let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
             (cx, AreaVariant::capture(world, ee_sim::world::view::game_variant_id(world)))
         });
-        let area_effect = r
-            .areas
-            .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
-            .expect("live area effect");
-        crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
-        r.areas.release(r.owner, area_effect);
+        let area_effect = r.areas.install_generated(r.owner, 0x2e, cx as u64, variant).expect("live unit");
         super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
@@ -1271,16 +1269,19 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 out.flags |= 4;
                 let member =
                     ee_sim::units::UnitMembership { unit: u as u64, index: klass(kl).mUnitSet as u32 as usize };
-                if member.read_for(r.owner) {
-                    out.flags |= 8;
-                    if uf(u).mHitPoints > 0 {
-                        out.flags |= 16;
-                        out.x = ee_sim::units::uu_ffi::distance_squared_in(r.owner, u as u64, storm_unit as u64);
-                        out.y = ee_sim::units::uu_ffi::unit_radius_in(r.owner, u as u64, storm_unit as u64);
-                        if player == crate::gamecpp::records::g_player(0) {
-                            out.flags |= 32;
-                        }
+                r.owner.inspect(std::panic::Location::caller(), |world| {
+                    if !member.resolve(world) {
+                        return;
                     }
+                    out.flags |= 8;
+                    if ee_sim::world::UnitView::from_world_handle(world, u as u64).is_some_and(|v| v.hit_points() > 0) {
+                        out.flags |= 16;
+                        out.x = ee_sim::units::uu_ffi::distance_squared_in(world, u as u64, storm_unit as u64);
+                        out.y = ee_sim::units::uu_ffi::unit_radius_in(world, u as u64, storm_unit as u64);
+                    }
+                });
+                if out.flags & 16 != 0 && player == crate::gamecpp::records::g_player(0) {
+                    out.flags |= 32;
                 }
             }
         }

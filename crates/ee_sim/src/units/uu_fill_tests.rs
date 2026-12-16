@@ -43,6 +43,9 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
     m.edit(a).complex.mAnimation = 7;
+    let arc = ArcParameters::read(&m.world, a, handle);
+    assert!(arc.clears_walls);
+    assert!(!arc.high);
     ballistic_pitch(&mut m, a, handle, [0.; 3], [3., 0., 0.]);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
     m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
@@ -86,6 +89,20 @@ fn can_heal_asks_the_set_only_in_range() {
 }
 
 #[test]
+fn saved_healing_pair_resolves_inside_one_recorded_read() {
+    use crate::units::unit_queries::SavedComplex;
+    let mut m = Mock::recording();
+    let a = m.unit(1);
+    let b = m.unit(2);
+    m.world.unit_ids.register(1, a as usize);
+    m.world.unit_ids.register(2, b as usize);
+    assert!(!can_heal_target(&mut m, SavedComplex(1), SavedComplex(2)));
+    assert_eq!(m.reads.get(), 1);
+    assert!(!can_heal_target(&mut m, 0_u64, 0_u64));
+    assert_eq!(m.records[0].data, m.records[1].data);
+}
+
+#[test]
 fn attach_point_walks_the_chain_at_sound_frame_0() {
     let mut m = Mock::recording();
     let a = m.unit(1);
@@ -99,4 +116,18 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     assert_eq!(m.records[0].tag, TAG_CBAP);
     approach_attach_point(&mut m, a);
     assert_eq!(m.chains.len(), 1);
+}
+
+#[test]
+fn saved_pose_uses_selected_tag_even_when_unit_advances_before_resolution() {
+    let mut m = Mock::recording();
+    let unit = m.unit(1);
+    let tag = m.tag(40);
+    m.tag(50);
+    let pose = AttachPose::read(&m, &m.world, unit);
+    m.edit(unit).complex.mWeaponTagPoint = 1;
+    pose.resolve(&mut m);
+    assert_eq!(m.chains, [(tag, 7)]);
+    assert_eq!(m.reads.get(), 0);
+    assert_eq!(m.records[0].tag, TAG_CBAP);
 }

@@ -7,7 +7,9 @@
 use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Link, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, Link, Query};
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
@@ -19,9 +21,16 @@ use crate::units::rec;
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.reset_complex(unit);
-    h.reset_unit(unit);
-    h.reset_rts(unit);
-    h.write_record(unit, Change::Field(Field::Invalidate));
+    #[cfg(test)]
+    {
+        h.reset_unit(unit);
+        h.reset_rts(unit);
+        h.write_record(unit, Change::Field(Field::Invalidate));
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
+    });
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
@@ -157,7 +166,7 @@ fn destroy_complex(
     }
     #[cfg(test)]
     assert!(queues.into_iter().all(|q| q.is_empty()), "live goal destruction requires a world owner");
-    lifecycle.retire_unit(id);
+    super::eu_more::retire_unit(lifecycle, id);
 }
 
 enum Detached {
@@ -281,16 +290,52 @@ impl HoldTransfer {
 
 /// `ClearAllGoalQueues()`.
 pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
+    #[cfg(not(test))]
+    clear_actor_queues(h, super::goals::QueueActor::Handle(unit));
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.goal_queue_count(unit) {
+            h.clear_goal_queue(unit, i);
+            i += 1;
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
+    let mut index = 0;
+    while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index) {
+        super::cu_misc::finish_queue_clear(h, unit, index as u32);
+        actor = super::goals::QueueActor::Handle(unit);
+        index += 1;
     }
 }
 
 /// `PartFinished()`: the finished part's sight, and the minimap for another player's.
 pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.sight_on_here(unit);
+    show_finished_part(h, unit);
+}
+
+pub(super) fn show_finished_part<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    #[cfg(not(test))]
+    {
+        use super::cu_records::RecordQuery;
+        use crate::app::minimap::live::{Movement, UnitDot};
+        let dot = super::rec::with_world_unit_in(h.world_owner(), unit, |world, _, record| {
+            let local = super::cu_view::LocalOwnership.resolve(world, unit);
+            if local.viewer.is_none_or(|viewer| viewer == local.owner) {
+                return None;
+            }
+            UnitDot::read(world, record)
+        })
+        .flatten();
+        if let Some(dot) = dot {
+            dot.apply(Movement::Show);
+        }
+    }
+    #[cfg(test)]
     if h.not_current_player(unit) {
         h.show_on_minimap(unit);
     }
@@ -306,18 +351,11 @@ pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, 
     h.target_ignored(unit, target, check_location)
 }
 
-/// `CanReachUnit(target)` (`bordering` false) or `IsOnTileBorderingTarget(target)`: the combat world's answer,
-/// recorded.
-pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, bordering: bool) -> bool {
-    if bordering {
-        let result = h.world_bordering(unit, target);
-        h.capture_bordering(unit, target, result);
-        result
-    } else {
-        let result = h.world_can_reach(unit, target);
-        h.capture_can_reach(unit, target, result);
-        result
-    }
+/// Record the reachability decision after the path and link queries.
+pub fn reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
+    let result = h.world_can_reach(unit, target);
+    h.capture_can_reach(unit, target, result);
+    result
 }
 
 /// `IDS_YOU_HAVE_RECEIVED`, `IDS_IN_INSURANCE`, `IDS_RESOURCE_NAME_BASE` (ee/EEStringIDs.h)
@@ -660,11 +698,8 @@ mod tests {
         assert!(is_target_ignored(&mut r, 1, 9, true));
         assert_eq!(r.log, [(Trace::TargetIgnored, 9, 1, 0), (Trace::CaptureIgnored, 9, 1, 1)]);
         let mut r = Rec::default();
-        assert!(!reach(&mut r, 1, 9, false));
+        assert!(!reach(&mut r, 1, 9));
         assert_eq!(r.log, [(Trace::WorldCanReach, 9, 0, 0), (Trace::SCaptureCanReach, 9, 0, 0)]);
-        let mut r = Rec { answers: vec![(Trace::WorldBordering, 1)], ..Default::default() };
-        assert!(reach(&mut r, 1, 9, true));
-        assert_eq!(r.log[1], (Trace::SCaptureBordering, 9, 1, 0));
         let mut r = Rec::default();
         ignore_target(&mut r, 1, 9);
         assert_eq!(ops(&r), [Trace::IgnoreTarget, Trace::CaptureIgnore]);

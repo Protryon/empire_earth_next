@@ -1932,9 +1932,11 @@ impl TechHost for TreeWalk<'_> {
         store::edit_in(self.owner, |edit| edit.tree(self.t.0).unload_obsolete_media(node))
     }
 }
-/// Save streams need the tree's own records and a file, never gameplay callbacks.
+/// The concrete player archive transfers only file primitives through
+/// SaveCtx. Its memory and disk backends never invoke simulation callbacks.
+/// Generic TechFile users can still reacquire their records between fields.
 struct Archive<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    world: &'a mut crate::World,
     tree: Tree,
     file: crate::units::player_save::SaveCtx,
 }
@@ -1946,10 +1948,10 @@ impl TreeRecords for Archive<'_> {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        store::with_in(self.owner, f)
+        f(self.world.tech(), self.world)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        store::with_mut_in(self.owner, f)
+        f(self.world.tech_mut())
     }
 }
 impl TechFile for Archive<'_> {
@@ -1968,22 +1970,18 @@ impl TechFile for Archive<'_> {
 }
 
 pub fn load_player_tree_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    world: &mut crate::World,
     id: TechTreeId,
     file: crate::units::player_save::SaveCtx,
     (major, minor): (u32, u32),
 ) -> i32 {
     let tree = Tree(id);
-    tree_load(&mut Archive { owner, tree, file }, tree, major, minor)
+    tree_load(&mut Archive { world, tree, file }, tree, major, minor)
 }
 
-pub fn save_player_tree_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    id: TechTreeId,
-    file: crate::units::player_save::SaveCtx,
-) -> i32 {
+pub fn save_player_tree_in(world: &mut crate::World, id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
     let tree = Tree(id);
-    tree_save(&mut Archive { owner, tree, file }, tree)
+    tree_save(&mut Archive { world, tree, file }, tree)
 }
 
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).

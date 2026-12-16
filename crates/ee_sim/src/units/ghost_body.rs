@@ -66,7 +66,6 @@ pub trait GhostHost {
     fn facing(&self, tile: [i32; 2], airport: bool) -> usize;
     fn in_view(&self) -> bool;
     fn ground(&mut self) -> (bool, [f32; 3]);
-    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn pick(&self) -> u64;
     fn release(&mut self, unit: u64);
     fn cursor_tile(&self) -> [i32; 2];
@@ -75,6 +74,7 @@ pub trait GhostHost {
 /// A placement operation may borrow the live list, class table and terrain
 /// together. Only GhostHost operations may invoke services outside that borrow.
 pub trait GhostRecords {
+    fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]);
     fn count(&self) -> usize {
         self.parts::<0>(0).0
@@ -378,15 +378,9 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
         let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
         Some((count, g, initial, half))
     }) {
-        let slot = match initial.class.kind {
-            UNIT_TYPE_AIRPORT => {
-                let half = half.expect("airport footprint");
-                direction = h.facing([x.wrapping_sub(half), y.wrapping_sub(half)], true);
-                None
-            }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => Some(h.farm_slot(initial.tile, i as i32)),
-            _ => None,
-        };
+        if let Some(half) = half {
+            direction = h.facing([x.wrapping_sub(half), y.wrapping_sub(half)], true);
+        }
         let c = h.edit_ghosts(|h| {
             match initial.class.kind {
                 UNIT_TYPE_AIRPORT => {
@@ -404,11 +398,11 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
                         _ => {}
                     });
                 }
-                _ => {
-                    if let Some([tx, ty]) = slot {
-                        h.edit(g, |o| o.tile(tx, ty));
-                    }
+                UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
+                    let [tx, ty] = h.farm_slot(initial.tile, i as i32);
+                    h.edit(g, |o| o.tile(tx, ty));
                 }
+                _ => {}
             }
             let p = h.placement(g);
             let c = p.class;

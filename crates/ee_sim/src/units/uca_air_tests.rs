@@ -11,7 +11,6 @@ enum Event {
     Explore,
     Step,
     Map([i32; 2]),
-    TileHeight([i32; 2], [f32; 3]),
     Traffic,
     Remove,
     Load,
@@ -86,12 +85,10 @@ impl UcHost for Flight {
 }
 
 impl UcaRust for Flight {
-    fn spin_input(&mut self, _: u64, _: u64) -> (Option<i32>, GeOrientation) {
-        (Some(1), GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 })
-    }
-    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
-        assert_eq!((model, unit, yaw), (1, 2, 0.5));
-        0.75
+    fn spin_on_death(&mut self, _class: u64, unit: u64, animal: bool) {
+        let spin = GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 };
+        let motion = crate::units::pm::MotionSample { max_roll: 0.75, ..Default::default() };
+        self.edit_unit(unit, death_spin(spin, Some(crate::units::pm::Kind::Airplane), animal, 0.5, motion));
     }
     fn flight_order(&mut self, _: (u64, u64), retained: Option<u64>) -> FlightOrder {
         FlightOrder {
@@ -149,10 +146,6 @@ impl UcaRust for Flight {
     }
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
-    }
-    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
-        self.events.push(TileHeight(xy, point));
-        -2.
     }
     fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
         unreachable!()
@@ -217,9 +210,15 @@ impl UcaRust for Flight {
     fn action_changed(&mut self, _: u64, _: u64) {
         self.events.push(Changed);
     }
-    fn next_airport(&mut self, control: Option<AtcId>, index: u32, _: u64) -> Option<(u32, u64, u64)> {
-        control?;
-        Some((index, *self.slots.get(index as usize)?, self.container))
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool {
+        if control.is_none() {
+            return false;
+        }
+        let mut scan = AirportScan::new(choice);
+        while let Some(base) = scan.select(|index| Some((*self.slots.get(index as usize)?, self.container))) {
+            self.set_home(unit, base)
+        }
+        scan.index != 0
     }
     fn kill(&mut self, _: u64) {
         self.events.push(Kill);
@@ -245,20 +244,23 @@ impl UcaRust for Flight {
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool) {
         self.events.push(Ground(unit, target, flag));
     }
-    fn pursuit(&mut self, _: u64, _: u64) -> (f32, bool) {
-        unreachable!()
+    fn attack_profile(&mut self, _unit: u64, _enemy: u64) -> AttackProfile {
+        AttackProfile::default()
     }
     fn hit_distance_squared(&mut self, _: u64, _: u64) -> f32 {
         unreachable!()
     }
-    fn bomb_range(&mut self, _: u64, _: u64) -> (f32, bool, u32) {
-        (0., false, 0)
-    }
     fn drop_path(&mut self, _: u64) {
         self.events.push(DropPath);
     }
-    fn ground_under(&mut self, _: u64) -> f32 {
-        0.
+    fn install_return(&mut self, _class: u64, unit: u64, t: GeTransformation) -> [f32; 3] {
+        self.drop_path(unit);
+        let points = return_points(t, 0., self.cruise);
+        for p in points {
+            self.add_waypoint_at(unit, p, true);
+        }
+        self.edit_unit(unit, UnitEdit::Orientation(t.orientation()));
+        points[1]
     }
     fn path_toward(&mut self, _: u64, _: [f32; 3], to: [f32; 3], snap: bool) {
         self.events.push(Path(to, snap));
@@ -312,13 +314,6 @@ fn an_attack_on_a_simple_unit_flies_to_its_footprint_centre() {
 }
 
 #[test]
-fn ground_height_is_never_below_sea_level() {
-    let mut h = Flight::default();
-    assert_eq!(ground_height(&mut h, 1, [-1.5, 2.5, 0.]), 0.);
-    assert_eq!(h.events, [TileHeight([-2, 2], [-1.5, 2.5, 0.])]);
-}
-
-#[test]
 fn the_carrier_boards_its_plane_in_order() {
     let mut h = Flight { traffic: true, ..Default::default() };
     board_carrier(&mut h, (1, 2));
@@ -367,6 +362,34 @@ fn the_death_roll_copies_the_yaw_into_the_roll() {
         h.base.edits.as_slice(),
         [(_, 2, UnitEdit::DeathSpin { roll: Some(0.75), velocity: GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 } })]
     ));
+}
+
+#[test]
+fn death_roll_uses_group_turn_speed_only_for_helicopters() {
+    use crate::units::pm::{Kind, MotionSample, Rates};
+    let spin = GeOrientation { yaw: -0.5, ..Default::default() };
+    let sample = MotionSample {
+        rolls: true,
+        max_roll: 1.,
+        angular: Rates { max: 2., ..Default::default() },
+        ..Default::default()
+    };
+    let roll = |model, animal| {
+        let UnitEdit::DeathSpin { roll, .. } = death_spin(spin, Some(model), animal, 0.5, sample) else {
+            unreachable!()
+        };
+        roll
+    };
+    assert!((roll(Kind::Airplane, false).unwrap() + 1.).abs() < 1e-5);
+    assert!((roll(Kind::Helicopter, true).unwrap() + 1. / 6.).abs() < 1e-5);
+    assert_eq!(roll(Kind::Helicopter, false), None);
+}
+
+#[test]
+fn return_waypoints_use_the_same_ground_and_keep_the_original_height_rule() {
+    let t = GeTransformation::IDENTITY;
+    assert_eq!(return_points(t, 3., 4.), [[0., 3., 3.], [0., 7., 3.]]);
+    assert_eq!(return_points(t, 4., 4.), [[0., 3., 4.], [0., 7., 7.]]);
 }
 
 #[test]
@@ -548,10 +571,12 @@ fn an_airport_slot_uses_the_current_container_after_each_home_change() {
     let control = world.atcs_mut().insert(atc::EeUnitsAtc { slots: slots.into(), ..Default::default() });
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(a);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, first)));
-    assert_eq!(next_airport(&world, control, 1, aircraft), None);
+    let mut scan = AirportScan::new(AirportChoice::Takeoff);
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), Some(first));
     world.units_mut().get_mut(plane).unwrap().complex.mContainer = Some(b);
     assert_eq!(atc::airport_slot(&world, control, 1, aircraft), Some((second, second)));
-    assert_eq!(next_airport(&world, control, 1, aircraft), Some((1, second, second)));
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), Some(second));
+    assert_eq!(scan.select(|index| atc::airport_slot(&world, control, index, aircraft)), None);
     world.units_mut().remove(b);
     assert_eq!(atc::airport_slot(&world, control, 0, aircraft), Some((first, 0)));
     world.atcs_mut().remove(control);
@@ -676,4 +701,14 @@ fn off_map_target_search_starts_at_plane_then_uses_fresh_target() {
     };
     choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.events, [Search([2, 3], 3.), NewLocation([6.5, 9.5, 4.], true), SetGoal(60), Start(0), Changed]);
+}
+
+#[test]
+fn holding_takes_the_first_base_and_unmatched_takeoff_still_returns() {
+    let mut flight = Flight { traffic: true, container: 60, slots: vec![50, 51], ..Default::default() };
+    takeoff(&mut flight, (1, 2));
+    assert_eq!(flight.events, [Traffic, Return]);
+    flight.events.clear();
+    spaceship_holding(&mut flight, 1, 2);
+    assert_eq!(flight.events, [Traffic, Home(50)]);
 }

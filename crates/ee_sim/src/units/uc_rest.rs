@@ -745,7 +745,6 @@ pub mod game {
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 unit,
                 other,
-                false,
             )
         }
     }

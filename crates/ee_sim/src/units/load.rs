@@ -33,7 +33,6 @@ const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_LOAD_INTO_CONTAINER: i64 = 12000;
 const ACTION_BUMP_EXTRA_LOADABLE_UNITS: i64 = 12006;
 const ACTION_GARRISON_UPGRADE: i64 = 12007;
-const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
 const ACTION_WAIT_FOR_PASSENGERS: i64 = 12010;
 const ACTION_WAIT_FOR_TRANSPORT: i64 = 12011;
 const ACTION_CANNOT_REACH_CONTAINER: i64 = 12012;
@@ -117,6 +116,14 @@ impl Load {
 
 /// A manifest is immutable for the lifetime of an operation. Reentrant
 /// edits publish a new manifest before issuing any reference callbacks.
+pub(crate) fn passengers_in(world: &crate::World, goal: u64) -> &[u64] {
+    let Some(record) = world.goals().get_raw(goal) else { return &[] };
+    match (record.kind, &record.state) {
+        (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
+        _ => &[],
+    }
+}
+
 fn state_in(world: &crate::World, goal: u64) -> Option<Arc<Load>> {
     match GoalOrder::read_in(world.goals(), goal).body {
         crate::units::rust_goal::BodySnapshot::Load(state) => Some(state),
@@ -266,8 +273,6 @@ pub trait LoadHost: GoalHost {
     fn play_sound(&mut self, unit: u64, sound: i64);
     /// `EEReplaceUnit(container, its player, gUnitClassTable[class])` when that class exists
     fn replace_class(&mut self, replacement: super::uu_body::Replacement);
-    /// Stop movement and choose the next animation before calling the animation handler.
-    fn begin_waiting(&mut self, unit: u64) -> Option<i64>;
     fn hit_points(&mut self, unit: u64) -> i32;
     /// the typed `float` file calls
     fn write_f32(&mut self, value: f32) -> i32;
@@ -629,68 +634,74 @@ fn load_unit(goal: u64, unit: u64, host: &mut dyn LoadHost) -> bool {
 
 /// The command and any successor are decided from the same manifest.
 /// Replacing the building can reenter and must run after releasing it.
-pub struct LoadingAction {
-    load: Arc<Load>,
-    command: i64,
-    replacement: Option<super::uu_body::Replacement>,
+pub enum LoadingAction {
+    Board,
+    Bump(Arc<Load>),
+    Unreachable(u64),
+    Upgrade(super::uu_body::Replacement),
+    Animate(i64),
 }
 
 impl LoadingAction {
+    fn waiting(command: i64) -> bool {
+        matches!(command, ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT)
+    }
+
     fn prepare(
         load: Arc<Load>,
         command: i64,
         resolve: impl FnOnce(u64, i32) -> Option<super::uu_body::Replacement>,
-    ) -> Self {
-        let replacement = if load.garrison() && command == ACTION_GARRISON_UPGRADE && load.upgrade != 0 {
-            resolve(load.container.object(), load.upgrade)
-        } else {
-            None
-        };
-        Self { load, command, replacement }
+    ) -> Option<Self> {
+        match command {
+            ACTION_LOAD_INTO_CONTAINER => Some(Self::Board),
+            ACTION_BUMP_EXTRA_LOADABLE_UNITS => Some(Self::Bump(load)),
+            ACTION_CANNOT_REACH_CONTAINER => Some(Self::Unreachable(load.container.object())),
+            ACTION_GARRISON_UPGRADE if load.garrison() && load.upgrade != 0 => {
+                resolve(load.container.object(), load.upgrade).map(Self::Upgrade)
+            }
+            _ => None,
+        }
     }
 
-    pub(super) fn read(world: &crate::World, goal: u64, unit: u64) -> Option<Self> {
+    /// Decide the command, stop movement and draw any waiting animation
+    /// under the same borrow. Only the animation handler runs afterwards.
+    pub(super) fn begin(world: &mut crate::World, goal: u64, unit: u64) -> Option<Self> {
         let load = state_in(world, goal)?;
-        let command = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type();
-        Some(Self::prepare(load, i64::from(command), |container, index| {
-            super::rust_goal::replacement_for(world, container, index)
-        }))
+        let command =
+            i64::from(crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle").command_type());
+        if Self::waiting(command) {
+            let _ = super::uc_body::UnitEdit::PhysicsAction(3).apply_in(world, unit);
+            let view = crate::world::UnitView::from_world_handle(world, unit).expect("a unit handle");
+            let animation = view.complex_fields().mAnimation as i64;
+            return waiting_animation(animation, &world.shared.random, || {
+                view.stats().is_some_and(|s| s.upgrade().fields.mCanFireOverWalls)
+            })
+            .map(Self::Animate);
+        }
+        Self::prepare(load, command, |container, index| super::rust_goal::replacement_for(world, container, index))
     }
 }
 
-/// `Step`: on the unit's action, the base's loading, bumping, giving up and waiting; the garrison's upgrade.
+/// `Step`: apply the prepared command after releasing the manifest and unit records.
 pub fn step(goal: u64, unit: u64, host: &mut dyn LoadHost) {
-    let Some(LoadingAction { load: l, command, replacement }) = host.loading_action(goal, unit) else {
-        return;
-    };
-    if let Some(request) = replacement {
-        host.replace_class(request);
-        return;
-    }
-    if l.garrison() && matches!(command, ACTION_GARRISON_UPGRADE | ACTION_WAIT_FOR_GARRISON_COST) {
-        return;
-    }
-    match command {
-        ACTION_LOAD_INTO_CONTAINER => {
+    let Some(action) = host.loading_action(goal, unit) else { return };
+    match action {
+        LoadingAction::Board => {
             if is_loadable(goal, unit, host) {
                 load_unit(goal, unit, host);
             }
         }
-        ACTION_BUMP_EXTRA_LOADABLE_UNITS => {
-            if free_capacity(&l, host) == 0 {
+        LoadingAction::Bump(load) => {
+            if free_capacity(&load, host) == 0 {
                 clear_units(goal, host);
             }
         }
-        ACTION_CANNOT_REACH_CONTAINER => {
-            host.remove_passenger(l.container.object(), unit, None);
+        LoadingAction::Unreachable(container) => {
+            host.remove_passenger(container, unit, None);
             remove_unit(goal, unit, host);
         }
-        ACTION_REACQUIRE_GOAL | ACTION_WAIT_FOR_PASSENGERS | ACTION_WAIT_FOR_TRANSPORT => {
-            if let Some(animation) = host.begin_waiting(unit) {
-                host.set_animation(unit, animation);
-            }
-        }
-        _ => {}
+        LoadingAction::Upgrade(request) => host.replace_class(request),
+        LoadingAction::Animate(animation) => host.set_animation(unit, animation),
     }
 }
 
@@ -1139,8 +1150,6 @@ pub(super) enum ManifestRead {
     Clone,
     Checksum,
     Location,
-    Contains,
-    Count,
     Unit,
     Fields,
 }
@@ -1151,8 +1160,6 @@ impl ManifestRead {
             GoalAction::Clone => Self::Clone,
             GoalAction::Checksum => Self::Checksum,
             GoalAction::Location => Self::Location,
-            GoalAction::LoadHasUnit => Self::Contains,
-            GoalAction::LoadUnitCount => Self::Count,
             GoalAction::LoadUnitAt => Self::Unit,
             GoalAction::LoadFields => Self::Fields,
             _ => return None,
@@ -1166,8 +1173,6 @@ impl ManifestRead {
                 io.f[..3].copy_from_slice(&l.destination);
                 0
             }
-            Self::Contains => i64::from(l.units.contains(&a)),
-            Self::Count => l.units.len() as i64,
             Self::Unit => l.units.get(a as usize).copied().unwrap_or(0) as i64,
             Self::Fields => {
                 io.i[..6].copy_from_slice(&[
@@ -1481,17 +1486,18 @@ mod tests {
         }
         fn loading_action(&mut self, goal: u64, unit: u64) -> Option<LoadingAction> {
             let load = state(self, goal)?;
-            Some(LoadingAction::prepare(load, self.unit_command(unit), |unit, index| {
+            let command = self.unit_command(unit);
+            if LoadingAction::waiting(command) {
+                self.set_physics_action(unit, 3);
+                self.log.push("read animation".into());
+                return waiting_animation(self.animation, &self.random, || false).map(LoadingAction::Animate);
+            }
+            LoadingAction::prepare(load, command, |unit, index| {
                 Some(crate::units::uu_body::Replacement { unit, class: index as u64, player: 0 })
-            }))
+            })
         }
         fn replace_class(&mut self, r: crate::units::uu_body::Replacement) {
             self.log.push(format!("replace {:x} {}", r.unit, r.class as i32));
-        }
-        fn begin_waiting(&mut self, unit: u64) -> Option<i64> {
-            self.set_physics_action(unit, 3);
-            self.log.push("read animation".into());
-            waiting_animation(self.animation, &self.random, || false)
         }
         fn hit_points(&mut self, u: u64) -> i32 {
             self.units.get(&u).map_or(0, |x| x.hit_points)
@@ -1601,6 +1607,20 @@ mod tests {
     }
 
     #[test]
+    fn passenger_scan_refreshes_after_replacement_and_rejects_a_retired_goal() {
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_LOAD_TRANSPORT, false, 0);
+        for passengers in [vec![U2, U1], vec![U3]] {
+            let mut load = Load::empty(GOAL_LOAD_TRANSPORT);
+            load.units = passengers.clone();
+            world.goals_mut().set_kind_state(goal.to_raw(), crate::world::GoalKind::Load(load.into()));
+            assert_eq!(passengers_in(&world, goal.to_raw()), passengers);
+        }
+        world.goals_mut().remove(goal);
+        assert!(passengers_in(&world, goal.to_raw()).is_empty());
+    }
+
+    #[test]
     fn load_order_reads_one_manifest_and_ignores_retired_goals() {
         let mut world = crate::World::new();
         let goal = world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
@@ -1692,9 +1712,8 @@ mod tests {
         assert_eq!(get(g).unwrap().units, [U1, U2]);
         let mut io = EeUnitsGoalIo::default();
         body(GoalAction::LoadAddUnit, GOAL_LOAD_GARRISON, g, U3, 0, &mut io, &mut w);
-        assert_eq!(body(GoalAction::LoadUnitCount, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), 3);
+        assert_eq!(get(g).unwrap().units, [U1, U2, U3]);
         assert_eq!(body(GoalAction::LoadUnitAt, GOAL_LOAD_GARRISON, g, 2, 0, &mut io, &mut w), U3 as i64);
-        assert_eq!(body(GoalAction::LoadHasUnit, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
         // the base goal's answers the classes keep: Suits true (a replaced building's goal follows it), 6 attempts
         assert_eq!(body(GoalAction::Suits, GOAL_LOAD_GARRISON, g, U2, 0, &mut io, &mut w), 1);
         assert_eq!(body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, 0, 0, &mut io, &mut w), 6);

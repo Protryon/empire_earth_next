@@ -240,16 +240,23 @@ mod game {
             Self { result, to, query }
         }
 
-        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
-            let Self { result, to, query } = self;
-            let result = match result {
+        fn resolve(self, assign: impl FnOnce(u64, (i32, i32)) -> bool) -> bool {
+            let result = match self.result {
                 ReachResult::Done(value) => value,
-                ReachResult::Planet(unit) => {
-                    UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to))
-                }
+                ReachResult::Planet(unit) => assign(unit, self.to),
             };
-            query.i(result as i64);
+            self.query.i(result as i64);
             result
+        }
+
+        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
+            self.resolve(|unit, to| UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to)))
+        }
+
+        /// The landing search owns a mutable world throughout. Finish each
+        /// CNTQ (including a possible planet assignment) before the next probe.
+        pub(crate) fn in_world(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+            Self::read(world, unit, to).resolve(|complex, tile| assign_and_check(world, complex, tile))
         }
     }
 
@@ -287,8 +294,13 @@ mod game {
     /// # Safety
     /// `unit` a live complex unit.
     pub fn update_wall_unit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, now: bool) {
-        let (q, queued) = UnitStep::for_owner(owner, unit, |step| {
+        update_wall(owner, unit, crate::units::player_units::WallUpdate::Explicit(now));
+    }
+
+    pub(crate) fn update_wall(owner: &dyn GameWorld, unit: u64, request: crate::units::player_units::WallUpdate) {
+        let Some((q, now, queued)) = UnitStep::for_owner(owner, unit, |step| {
             let world = step.world;
+            let now = request.timing(world, unit)?;
             let u = UnitView::from_world_handle(world, unit);
             let id = u.as_ref().map_or(-1, |u| i64::from(u.id()));
             let ready = world.map().is_some()
@@ -309,15 +321,17 @@ mod game {
                         q.state_in(world, r);
                     }
                 }
-                return (q, false);
+                return Some((q, now, false));
             }
             let mut tiles = Vec::new();
             let note = footprint_note(world, unit, &mut tiles);
             let points: Vec<_> = tiles.into_iter().map(|[x, y]| crate::astar::hull::EeHullPoint::new(x, y)).collect();
             drop(note);
             crate::astar::cm_passes::queue_wall_tiles(world, &points);
-            (q, true)
-        });
+            Some((q, now, true))
+        }) else {
+            return;
+        };
         if !queued {
             return;
         }

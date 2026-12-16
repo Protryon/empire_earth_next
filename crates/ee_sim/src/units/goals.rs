@@ -8,7 +8,7 @@
 use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
-use crate::units::unit_queries::UnitQueries;
+use crate::units::unit_queries::{UnitAddress, UnitQueries};
 
 /// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -223,9 +223,10 @@ pub(super) enum QueueCommand {
     Refresh,
 }
 
-impl RecordUpdate for QueueCommand {
+impl<U: UnitAddress> RecordUpdate<U> for QueueCommand {
     type Output = bool;
-    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+    fn apply(self, world: &mut crate::World, source: U) -> bool {
+        let unit = source.handle(world);
         let Self::Timer { index, update } = self else {
             refresh_both_in(world, unit);
             return true;
@@ -251,14 +252,13 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     type Pending = bool;
     fn prepare_in(self, world: &mut crate::World) -> bool {
         let (id, command) = self;
-        let handle = super::uh_body::Order::new(world, id).handle;
-        command.apply(world, handle)
+        command.apply(world, UnitQueries::order(id).unit)
     }
 }
 
 pub fn change_timer_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: impl UnitAddress,
     index: usize,
     update: TimerUpdate,
 ) -> bool {
@@ -299,6 +299,36 @@ impl RecordUpdate for InsertGoal {
             Insertion::Copied => owner.unwrap_or(0),
         };
         Some((owner, goal_obj::GoalCall::bind_owner(world.goals_mut(), goal, owner)))
+    }
+}
+
+struct AppendAndRefresh<U>(UnitQueries<U>, QueueEntry);
+
+impl<U: super::unit_queries::UnitAddress> goal_obj::GoalMutation for AppendAndRefresh<U> {
+    type Pending = Option<(u64, u64, goal_obj::GoalCall)>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let Self(source, QueueEntry { index, goal }) = self;
+        let unit = source.unit.handle(world);
+        let insert = InsertGoal { index, insertion: Insertion::At(usize::MAX), goal };
+        if let Some((recipient, Some(call))) = insert.apply(world, unit) {
+            return Some((unit, recipient, call));
+        }
+        refresh_both_in(world, unit);
+        None
+    }
+}
+
+/// An owner callback may change either queue. Refresh only after it returns.
+#[cfg(not(test))]
+pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    source: UnitQueries<U>,
+    entry: QueueEntry,
+) {
+    use super::goal_obj::GoalMutation;
+    if let Some((unit, recipient, call)) = AppendAndRefresh(source, entry).commit_for(owner) {
+        call.invoke_in(owner, (recipient, 0));
+        refresh_both_for(owner, unit);
     }
 }
 
@@ -658,6 +688,12 @@ impl End {
 /// Operations are local until an external goal body must run. The next phase
 /// describes what remains after it returns, without retaining arena records.
 enum Phase {
+    RequireQueue,
+    Missing,
+    Abandon(usize),
+    Cancel,
+    RemoveCancelled,
+    Reselect,
     Clear,
     Clearing { pass: ClearPass, tick: Option<u32> },
     Tick,
@@ -676,33 +712,58 @@ enum Phase {
     Done,
 }
 
-enum Callback {
+pub(super) enum Callback {
+    Abandon(goal_obj::GoalCall),
+    StartOrCancel { suits: goal_obj::GoalCall, goal: u64 },
     Delete(goal_obj::PendingDelete),
     Bind { call: goal_obj::GoalCall, owner: u64 },
     Suits(goal_obj::GoalCall),
     TryStart { suits: goal_obj::GoalCall, goal: u64 },
 }
 
-struct QueuePass {
+pub(super) struct QueuePass {
     index: usize,
     phase: Phase,
     remove: Option<End>,
     released: Option<u64>,
+    flight_command: Option<u32>,
 }
 
 impl QueuePass {
     fn new(index: usize, phase: Phase) -> Self {
-        Self { index, phase, remove: None, released: None }
+        Self { index, phase, remove: None, released: None, flight_command: None }
     }
 
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let pending = (&mut self).commit_in(owner, unit);
-        self.resume(owner, unit, pending);
+    pub(super) fn flight(goal: u64) -> Self {
+        Self { flight_command: Some(0), ..Self::new(0, Phase::Set { goal, keep: false }) }
     }
 
-    fn resume(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Callback>) {
+    pub(super) fn command(&self) -> u32 {
+        self.flight_command.expect("flight order")
+    }
+
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: impl UnitAddress) -> Self {
+        self.run_for(owner, unit).1
+    }
+
+    fn resume(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut pending: Option<Callback>,
+    ) -> Self {
         while let Some(callback) = pending {
             match callback {
+                Callback::Abandon(call) => {
+                    call.invoke_in(owner, (unit, 0));
+                }
+                Callback::StartOrCancel { suits, goal } => {
+                    if suits.invoke_in(owner, (unit, 0)) != 0 {
+                        goal_obj::invoke_in(owner, goal, GoalAction::Start, (unit, 0));
+                    } else {
+                        self.phase = Phase::Cancel;
+                    }
+                }
                 Callback::Delete(delete) => self.released = Some(delete.release(owner)),
                 Callback::Bind { call, owner: recipient } => {
                     call.invoke_in(owner, (recipient, 0));
@@ -721,33 +782,95 @@ impl QueuePass {
             }
             pending = (&mut self).commit_in(owner, unit);
         }
+        self
     }
 }
 
 /// Resolve an order once, in the edit that begins replacing the queue.
 /// A destructor can rebind the ID, but the remaining steps still belong to
 /// the original handle.
-impl goal_obj::GoalMutation for (u32, &mut QueuePass) {
+impl<U: UnitAddress> goal_obj::GoalMutation for (U, &mut QueuePass) {
     type Pending = (u64, Option<Callback>);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let (id, pass) = self;
-        let unit = super::uh_body::Order::new(world, id).handle;
+        let (source, pass) = self;
+        let unit = source.handle(world);
         (unit, pass.apply(world, unit))
     }
 }
 
 #[cfg(not(test))]
 pub(super) fn set_order_goal(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, goal: u64) {
-    use super::goal_obj::GoalMutation;
-    let mut pass = QueuePass::new(0, Phase::Set { goal, keep: false });
-    let (unit, pending) = (id, &mut pass).commit_for(owner);
-    pass.resume(owner, unit, pending);
+    QueuePass::new(0, Phase::Set { goal, keep: false }).run_for(owner, UnitQueries::order(id).unit);
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_order_queue(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, index: usize) {
+    QueuePass::new(index, Phase::Clear).run_for(owner, UnitQueries::order(id).unit);
+}
+
+impl QueuePass {
+    pub(super) fn run_for(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        source: impl UnitAddress,
+    ) -> (u64, Self) {
+        use super::goal_obj::GoalMutation;
+        let (unit, pending) = (source, &mut self).commit_for(owner);
+        (unit, self.resume(owner, unit, pending))
+    }
+}
+
+#[cfg(not(test))]
+pub(super) enum QueueActor {
+    Live(u32),
+    Handle(u64),
+}
+
+impl QueuePass {
+    #[cfg(not(test))]
+    pub(super) fn cancel(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
+        Self::new(index, Phase::Cancel).run(owner, unit);
+    }
+
+    pub(super) fn abandon(index: usize) -> Self {
+        Self::new(index, if index == 0 { Phase::Abandon(0) } else { Phase::Clear })
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn clear_order(owner: &dyn crate::world::game_hooks::GameWorld, id: u32, index: usize) -> u64 {
+        Self::abandon(index).run_for(owner, UnitQueries::order(id).unit).0
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn clear_existing(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        source: QueueActor,
+        index: usize,
+    ) -> Option<u64> {
+        let pass = Self::new(index, Phase::RequireQueue);
+        let (unit, pass) = match source {
+            QueueActor::Live(id) => pass.run_for(owner, UnitQueries::order(id).unit),
+            QueueActor::Handle(unit) => (unit, pass.run(owner, unit)),
+        };
+        (!matches!(pass.phase, Phase::Missing)).then_some(unit)
+    }
 }
 
 impl RecordUpdate for &mut QueuePass {
     type Output = Option<Callback>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let pending = self.advance(world, unit);
+        if pending.is_none() && self.flight_command.is_some() {
+            self.flight_command =
+                Some(crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()));
+        }
+        pending
+    }
+}
+
+impl QueuePass {
+    fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<Callback> {
         if let Some(goal) = self.released.take() {
             goal_obj::dealloc_in(world, goal);
         }
@@ -765,6 +888,61 @@ impl RecordUpdate for &mut QueuePass {
             let mut remove = None;
             self.phase = match std::mem::replace(&mut self.phase, Phase::Done) {
                 Phase::Done => return None,
+                Phase::RequireQueue => {
+                    if queue.is_none() {
+                        self.phase = Phase::Missing;
+                        return None;
+                    }
+                    if index == 0 {
+                        Phase::Abandon(0)
+                    } else {
+                        Phase::Clear
+                    }
+                }
+                Phase::Missing => return None,
+                Phase::Abandon(slot) => {
+                    // Abandon can insert or remove goals. Read the next live
+                    // slot after each callback before taking the clear range.
+                    if let Some(goal) = queue.and_then(|q| q.goal(slot)) {
+                        self.phase = Phase::Abandon(slot + 1);
+                        return Some(Callback::Abandon(goal_obj::GoalCall::from_record(
+                            goal,
+                            GoalAction::Abandon,
+                            world.goals().get_raw(goal),
+                        )));
+                    }
+                    Phase::Clear
+                }
+                Phase::Cancel => {
+                    queue?;
+                    if let Some(goal) = front {
+                        self.phase = Phase::RemoveCancelled;
+                        return Some(Callback::Abandon(goal_obj::GoalCall::from_record(
+                            goal,
+                            GoalAction::Abandon,
+                            world.goals().get_raw(goal),
+                        )));
+                    }
+                    Phase::Relink(LinkUpdate::Both)
+                }
+                Phase::RemoveCancelled => {
+                    remove = Some(End::Front);
+                    Phase::Reselect
+                }
+                Phase::Reselect => {
+                    if index == 0 {
+                        use super::cu_records::{Change, Field};
+                        Change::Field(Field::ClearActiveGoal).apply(world, unit);
+                    }
+                    refresh_both_in(world, unit);
+                    if let Some(goal) = front {
+                        self.phase = Phase::Relink(LinkUpdate::Both);
+                        let suits =
+                            goal_obj::GoalCall::from_record(goal, GoalAction::Suits, world.goals().get_raw(goal));
+                        return Some(Callback::StartOrCancel { suits, goal });
+                    }
+                    Phase::Relink(LinkUpdate::Both)
+                }
                 Phase::Clear => Phase::Clearing { pass: ClearPass { index, slots: 0..queue?.len() }, tick: None },
                 Phase::Clearing { mut pass, tick } => {
                     if let Some(delete) = pass.advance(world, unit) {
@@ -982,7 +1160,7 @@ pub fn append_and_set_owner_in(
 }
 
 /// `QueueGoal(goal, index)` in `owner`.
-pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, entry: QueueEntry) {
+pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: impl UnitAddress, entry: QueueEntry) {
     QueuePass::new(entry.index, Phase::Insert { goal: entry.goal, end: End::Back }).run(owner, unit);
 }
 
@@ -994,7 +1172,7 @@ pub(super) fn force_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)` in `owner`.
 pub fn unit_set_goal_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: impl UnitAddress,
     QueueEntry { index, goal }: QueueEntry,
     keep: bool,
 ) {
@@ -1068,6 +1246,24 @@ mod tests {
     }
 
     #[test]
+    fn flight_order_samples_the_command_only_after_owner_binding() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
+        world.goals_mut().enable_fixture_orders();
+        let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0).to_raw();
+        let mut pass = QueuePass::flight(goal);
+        // Mark the output to distinguish an untouched slot from a sampled
+        // command of zero (the unit has no script command installed).
+        pass.flight_command = Some(u32::MAX);
+        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Bind { .. })));
+        assert_eq!(pass.command(), u32::MAX);
+        assert!(pass.apply(&mut world, unit).is_none());
+        assert_eq!(pass.command(), 0);
+    }
+
+    #[test]
     fn queue_links_publish_immediately_unless_an_owner_callback_is_pending() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -1088,6 +1284,35 @@ mod tests {
     }
 
     #[test]
+    fn abandoning_a_queue_resumes_on_the_live_slots_after_each_callback() {
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let mut missing = QueuePass::new(0, Phase::RequireQueue);
+        assert!(missing.apply(&mut world, unit).is_none());
+        assert!(matches!(missing.phase, Phase::Missing));
+        world.units_mut().get_mut(key).unwrap().push_owned_goal_queue(Box::new(queue(unit, &[0])));
+        let mut pass = QueuePass::abandon(0);
+        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Abandon(_))));
+        world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(0);
+        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Abandon(_))));
+        assert!(pass.apply(&mut world, unit).is_none());
+        assert!(world.units().get(key).unwrap().owned_goal_queue(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cancellation_reselects_the_front_after_abandon() {
+        let mut world = crate::World::new();
+        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let next = world.goals_mut().alloc(4, false, 0);
+        world.units_mut().get_mut(key).unwrap().push_owned_goal_queue(Box::new(queue(unit, &[0])));
+        let mut pass = QueuePass::new(0, Phase::Cancel);
+        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Abandon(_))));
+        world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(next.to_raw());
+        assert!(matches!(pass.apply(&mut world,unit),Some(Callback::StartOrCancel{goal,..}) if goal==next.to_raw()));
+        assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(next));
+    }
+
+    #[test]
     fn queue_commands_follow_the_live_id_after_reload() {
         use super::goal_obj::GoalMutation;
         let mut world = crate::World::new();
@@ -1105,7 +1330,11 @@ mod tests {
         let read = |u| with_queue_in(&world, u, 0, |q| q.timer.time).unwrap();
         assert_eq!((read(old), read(new)), (0, 9));
         let goal = world.goals_mut().alloc(4, false, 0);
-        world.units_mut().get_by_handle_mut(new).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(goal.to_raw());
+        let entry = QueueEntry { index: 0, goal: goal.to_raw() };
+        let pending = AppendAndRefresh(UnitQueries::order(7), entry).prepare_in(&mut world);
+        assert!(pending.is_none());
+        assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
+        assert!(world.units().get_by_handle(old).unwrap().owned_goal_queue(0).unwrap().goals.is_empty());
         (7, QueueCommand::Refresh).prepare_in(&mut world);
         assert_eq!(world.units().get_by_handle(new).unwrap().complex.mGoalState, Some(goal));
         assert_eq!(world.units().get_by_handle(old).unwrap().complex.mGoalState, None);
@@ -1422,7 +1651,12 @@ mod tests {
         use super::goal_obj::GoalMutation;
         let mut pass = QueuePass::new(0, Phase::Set { goal: replacement.to_raw(), keep: false });
         world.unit_ids.register(7, unit as usize);
-        let (recipient, pending) = (7, &mut pass).prepare_in(&mut world);
+        let mut missing = QueuePass::new(0, Phase::RequireQueue);
+        let (saved, pending) = (crate::units::unit_queries::SavedComplex(7), &mut missing).prepare_in(&mut world);
+        assert_eq!(saved, 0);
+        assert!(pending.is_none());
+        assert!(matches!(missing.phase, Phase::Missing));
+        let (recipient, pending) = (UnitQueries::order(7).unit, &mut pass).prepare_in(&mut world);
         assert_eq!(recipient, unit);
         assert!(matches!(pending, Some(Callback::Delete(_))));
         let other = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1;
