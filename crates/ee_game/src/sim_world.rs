@@ -458,7 +458,16 @@ impl WorldScope {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
         let (token, owner) = if let Some(owner) = installed_cell() {
-            (WorldRead::from_publication(owner, &owner.publication()), Some(owner))
+            let records = owner.publication();
+            let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
+                // StopAndReset may need game speed before entering the writer.
+                // Only the publication is available until the gate is held.
+                WorldRead::records_only(&records)
+            } else {
+                owner.check_access(Location::caller());
+                WorldRead::from_store(&owner.world, &records)
+            };
+            (token, Some(owner))
         } else {
             (WorldRead::unpublished(), None)
         };
