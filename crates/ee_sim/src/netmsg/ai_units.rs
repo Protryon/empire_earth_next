@@ -1,5 +1,5 @@
 //! A local order advances under the sender's World edit. Only owned actions
-//! cross the callback boundary, including the results of placement checks.
+//! cross the callback boundary. Footprint tests only read the current edit.
 
 use super::bodies::{
     decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, Research, SelectedAction,
@@ -45,9 +45,6 @@ pub(crate) enum Action {
     Gate(GateOrder),
     Improve(Improvement),
     Delete(u64, Option<DeleteRefund>),
-    Place {
-        free_camera: bool,
-    },
     Replace(Replacement, bool),
     StepAside {
         unit: u64,
@@ -121,8 +118,17 @@ impl Orders {
                     while check.pending() {
                         let [x, y] = check.tile;
                         if world.map().and_then(|map| map.tile(x, y)).is_some() {
-                            self.resume = Resume::Probe(request, check);
-                            return Some(Action::Place { free_camera: world.shared.camera.free() });
+                            let ok = uu_adapt::can_place_at(
+                                world,
+                                world.shared.camera.free(),
+                                (self.player(), check.kind as i32),
+                                [check.at[0] as f32, check.at[1] as f32, 0.0],
+                                check.tile.map(|coord| coord as i32),
+                                false,
+                                0,
+                            );
+                            check.checked(ok);
+                            continue;
                         }
                         check.checked(false);
                     }
@@ -188,20 +194,6 @@ impl Orders {
                     }
                 }
                 unit_calls::game::kill_for(owner, u, true, false, false);
-            }
-            Action::Place { free_camera } => {
-                let player = self.player();
-                let Resume::Probe(_, check) = &mut self.resume else { unreachable!("missing footprint") };
-                let ok = uu_adapt::can_place_at(
-                    owner,
-                    free_camera,
-                    (player, check.kind as i32),
-                    [check.at[0] as f32, check.at[1] as f32, 0.0],
-                    check.tile.map(|coord| coord as i32),
-                    false,
-                    0,
-                );
-                check.checked(ok);
             }
             Action::Replace(request, packed) => {
                 let old = request.unit;

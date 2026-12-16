@@ -456,12 +456,11 @@ impl PlaceHost for Game<'_> {
         self.cp.session().shared.random.generate_int(0, max)
     }
     fn space_dock_open(&mut self, t: Tile) -> bool {
-        crate::units::uu_cloak::space_dock_site_open(
-            &mut crate::units::uu_cloak::game::Dock(self.cp.owner),
-            t[0],
-            t[1],
-            self.cp.me(),
-        )
+        self.cp
+            .select(pw::Grid, |mut world, _| {
+                crate::units::uu_cloak::space_dock_site_open(&mut world, t[0], t[1], self.cp.me())
+            })
+            .unwrap_or(false)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
