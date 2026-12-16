@@ -98,12 +98,12 @@ impl UpgradeBudget {
         })
     }
 
-    pub fn snapshot(player: u64) -> Option<Self> {
+    pub fn snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
         use crate::units::player::PlayerQuery;
         if player == 0 {
             return None;
         }
-        BudgetQuery.query(player)
+        owner.inspect(|w| BudgetQuery.query_in(w, player))
     }
 
     pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {

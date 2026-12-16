@@ -1539,7 +1539,7 @@ pub mod game {
                     self.world_owner().inspect(|w| MapTraits.query_in(w, player)).not_space
                 }
                 fn has_camouflage(&mut self, player: u64) -> bool {
-                    crate::units::player_civ::has_power(
+                    crate::units::player_civ::has_power(self.world_owner(),
                         player as usize,
                         crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32,
                     )

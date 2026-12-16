@@ -655,8 +655,8 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => ee_sim::units::player_objects::player_name(p as u64),
-        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(p as u64),
+        O::PlayerName => ee_sim::units::player_objects::player_name(crate::sim_world::cell(), p as u64),
+        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(crate::sim_world::cell(), p as u64),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
                 ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {

@@ -50,8 +50,8 @@ pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
 }
 
 /// `AddPoints`: to both the available and the maximum points.
-pub fn ee_gamecpp_civ_add_points(player: u64, amount: i32) {
-    with_player_civ_mut(player, |_, civ| {
+pub fn ee_gamecpp_civ_add_points(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, amount: i32) {
+    with_player_civ_mut(owner, player, |_, civ| {
         civ.mAvailablePoints = civ.mAvailablePoints.wrapping_add(amount as u32);
         civ.mMaxPoints = civ.mMaxPoints.wrapping_add(amount as u32);
         civ.mNoPointsAdded = false;
@@ -63,14 +63,18 @@ pub(crate) fn allow_custom() -> bool {
     crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
-pub fn ee_gamecpp_civ_can_afford_all(player: u64, items: &[u32]) -> bool {
-    let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
+pub fn ee_gamecpp_civ_can_afford_all(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: u64,
+    items: &[u32],
+) -> bool {
+    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return false };
     budget.affords_all(items, allow_custom())
 }
 
 /// The cost is needed even for a refused purchase.
-pub(crate) fn price(player: u64, upgrade: u32) -> (bool, u32) {
-    let Some(budget) = UpgradeBudget::snapshot(player) else { return (false, 0) };
+pub(crate) fn price(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64, upgrade: u32) -> (bool, u32) {
+    let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return (false, 0) };
     budget.quote(upgrade, allow_custom())
 }
 
@@ -82,18 +86,18 @@ fn buy(
     purchase_rules: Option<bool>,
 ) -> bool {
     let player_id = if let Some(allow) = purchase_rules {
-        let Some(budget) = UpgradeBudget::snapshot(player) else { return false };
+        let Some(budget) = UpgradeBudget::snapshot(owner, player) else { return false };
         let (affordable, cost) = budget.quote(upgrade, allow);
         if !affordable {
             return false;
         }
-        with_player_civ_mut(player, |id, civ| budget.commit(civ, upgrade, cost).then_some(id)).flatten()
+        with_player_civ_mut(owner, player, |id, civ| budget.commit(civ, upgrade, cost).then_some(id)).flatten()
     } else {
-        with_player_civ(player, |id, _| id)
+        with_player_civ(owner, player, |id, _| id)
     };
     let Some(id) = player_id else { return false };
     apply(owner, upgrade, target.unwrap_or(id as i32));
-    with_player_civ_mut(player, |_, civ| civ.mUnchanged = false);
+    with_player_civ_mut(owner, player, |_, civ| civ.mUnchanged = false);
     true
 }
 
@@ -106,7 +110,7 @@ pub(crate) fn buy_for_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, p
 #[cfg(not(test))]
 pub(crate) fn refresh_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
     if let Some((target, items)) =
-        with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     {
         ee_gamecpp_civ_add_upgrades(owner, player, &items, target, false);
     }
@@ -128,7 +132,7 @@ pub fn ee_gamecpp_civ_add_upgrades(
 }
 
 pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    let items = with_player_civ(player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
+    let items = with_player_civ(owner, player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
     for u in items {
         if u & CIV_LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
             apply(owner, u, 0);
@@ -138,12 +142,13 @@ pub fn ee_gamecpp_civ_apply_level21(owner: &dyn ee_sim::world::game_hooks::GameW
 
 /// Reapply purchased upgrades after a load. Defer level 21 until every player exists.
 pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) {
-    let Some((id, items)) = with_player_civ(player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
+    let Some((id, items)) =
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec()))
     else {
         return;
     };
     let (_, deferred) = reapply(&items, |u| apply(owner, u, id));
-    with_player_civ_mut(player, |_, civ| {
+    with_player_civ_mut(owner, player, |_, civ| {
         for u in deferred {
             civ.mDeferredUpgrades.push(u);
         }
@@ -152,14 +157,14 @@ pub(crate) fn reapply_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld
 
 pub fn ee_gamecpp_civ_apply_deferred(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u64) -> i32 {
     let Some((id, deferred)) =
-        with_player_civ(player, |id, civ| (id as i32, civ.mDeferredUpgrades.as_slice().to_vec()))
+        with_player_civ(owner, player, |id, civ| (id as i32, civ.mDeferredUpgrades.as_slice().to_vec()))
     else {
         return CIV_FAILED;
     };
     if !apply_all(&deferred, |u| apply(owner, u, id)) {
         return CIV_FAILED;
     }
-    with_player_civ_mut(player, |_, civ| civ.mDeferredUpgrades.clear());
+    with_player_civ_mut(owner, player, |_, civ| civ.mDeferredUpgrades.clear());
     0
 }
 
@@ -260,27 +265,29 @@ mod tests {
 
     #[test]
     fn staged_player_prices_use_the_captured_tables_and_reject_stale_purchases() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
         let mut staged = Box::new(ee_sim::world::player::Player::default());
         staged.civilization.mAvailablePoints = 50;
         staged.civilization.mUnchanged = true;
-        let player = crate::sim_world::with_world_mut(|world| world.register_unplaced_player(staged));
-        let budget = UpgradeBudget::snapshot(player).unwrap();
+        let player = owner.update(|world| world.register_unplaced_player(staged));
+        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
         // A second World lookup while the player is borrowed would panic.
-        with_player_civ_mut(player, |_, _| {
+        with_player_civ_mut(owner, player, |_, _| {
             assert_eq!(budget.quote(1, true), (true, 0));
             assert!(budget.affords_all(&[1, 2], true));
         })
         .unwrap();
-        assert!(buy(&crate::sim_world::WorldCell::isolated(), player, 1, None, Some(true)));
-        with_player_civ_mut(player, |_, civ| {
+        assert!(buy(owner, player, 1, None, Some(true)));
+        with_player_civ_mut(owner, player, |_, civ| {
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
             assert!(!civ.mUnchanged);
             assert!(!budget.commit(civ, 2, 7), "stale purchase list");
             assert_eq!(civ.mAvailablePoints, 50);
         })
         .unwrap();
-        let budget = UpgradeBudget::snapshot(player).unwrap();
-        let mut player = crate::sim_world::with_world_mut(|world| world.take_player_by_addr(player as usize)).unwrap();
+        let budget = UpgradeBudget::snapshot(owner, player).unwrap();
+        let mut player = owner.update(|world| world.take_player_by_addr(player as usize)).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);

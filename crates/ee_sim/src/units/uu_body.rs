@@ -1421,12 +1421,13 @@ pub mod game {
 
         fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
             use crate::units::player::PlayerQuery;
-            let (player, purchases, class) =
-                ConversionSource(unit).query(crate::units::player_units::Roster::Slot(index as usize));
+            let (player, purchases, class) = self.owner.inspect(|w| {
+                ConversionSource(unit).query_in(w, crate::units::player_units::Roster::Slot(index as usize))
+            });
             (player, purchases.map(Purchases::resolve_powers).unwrap_or_default(), class)
         }
         fn purchases(&self, player: u64) -> Purchases {
-            crate::units::player_objects::with_player_civ(player, |_, civ| Purchases::copy_from(civ))
+            crate::units::player_objects::with_player_civ(self.owner, player, |_, civ| Purchases::copy_from(civ))
                 .map(Purchases::resolve_powers)
                 .unwrap_or_default()
         }

@@ -175,8 +175,8 @@ pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
     use ee_sim::units::uu_body::UnitAction;
     match action {
         UnitAction::Grant { owner, player, upgrade } => {
-            let (_, cost) = crate::civilization::price(player, upgrade);
-            with_player_civ_mut(player, |_, civ| {
+            let (_, cost) = crate::civilization::price(owner, player, upgrade);
+            with_player_civ_mut(owner, player, |_, civ| {
                 civ.mMaxPoints = civ.mMaxPoints.wrapping_add(cost);
                 civ.mAvailablePoints = civ.mMaxPoints;
             });

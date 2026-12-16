@@ -395,7 +395,7 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         (&self.name, ee_base::plat_core::utf8::char_len(&self.name) as u32, &self.upgrades)
     }
     fn can_afford_all(&mut self) -> bool {
-        crate::civilization::ee_gamecpp_civ_can_afford_all(self.player as u64, &self.upgrades)
+        crate::civilization::ee_gamecpp_civ_can_afford_all(self.owner, self.player as u64, &self.upgrades)
     }
     fn grant(&mut self, name_id: i32) {
         use super::mrecord::{new_record, EeGamecppMrValue as V};

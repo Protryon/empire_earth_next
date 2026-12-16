@@ -300,7 +300,7 @@ mod sys {
     pub fn ee_screens_aem_tick(_: &crate::sim_world::WorldCell, _: &ee_sim::world::game_hooks::SharedWorld, _: f32) {
         panic!("no world in the tests")
     }
-    pub fn ee_screens_civm_has_power(_: usize, _: i32) -> bool {
+    pub fn ee_screens_civm_has_power(_: &dyn ee_sim::world::game_hooks::GameWorld, _: usize, _: i32) -> bool {
         panic!("no world in the tests")
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
@@ -1192,7 +1192,11 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
         if resource_time as f32 <= get!(r, mGameClock) {
             set!(r, mResourceTimerPending, false);
             if options().mResources == 4
-                && sys::ee_screens_civm_has_power(view.current_player().map_or(0, |pl| pl.handle() as P), JIT_POWER)
+                && sys::ee_screens_civm_has_power(
+                    object(p).owner,
+                    view.current_player().map_or(0, |pl| pl.handle() as P),
+                    JIT_POWER,
+                )
             {
                 chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
             }

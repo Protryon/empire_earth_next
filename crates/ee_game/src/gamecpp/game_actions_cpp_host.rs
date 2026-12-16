@@ -510,10 +510,11 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_KEEP_TEXT | EE_SCREENS_GAH_N_KEEP_HUMAN | EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
             use ee_sim::units::player_objects::{human_name, player_name};
             let player = rec::g_player(i[1] as usize) as u64;
+            let Some(owner) = owner else { return 0 };
             match op {
-                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = human_name(player),
-                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = player_name(player),
-                _ => r.data.game_name = player_name(player),
+                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = human_name(owner, player),
+                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = player_name(owner, player),
+                _ => r.data.game_name = player_name(owner, player),
             }
             0
         }

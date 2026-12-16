@@ -196,8 +196,11 @@ mod imp {
                     r
                 }
                 AppCmd::StPlayerIsLocalName(pl) => {
-                    let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(pl as u64))
-                        .unwrap_or_default();
+                    let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(
+                        crate::sim_world::cell(),
+                        pl as u64,
+                    ))
+                    .unwrap_or_default();
                     let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");
                     (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64

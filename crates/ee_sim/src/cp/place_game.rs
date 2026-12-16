@@ -193,6 +193,7 @@ impl PlaceHost for Game<'_> {
     }
     fn has_pathfinding(&mut self) -> bool {
         crate::units::player_civ::has_power(
+            self.owner,
             self.ctx.player as usize,
             crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
         )

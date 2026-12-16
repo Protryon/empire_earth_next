@@ -1109,8 +1109,8 @@ shims! {
     fn mg_current_player() -> usize = uit_world::mg_current_player;
     fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
     fn mg_player_human(player: usize) -> bool = ui14a_direct::mg_player_human;
-    fn mg_player_fanaticism(player: usize) -> bool = ui14a_direct::mg_player_fanaticism;
-    fn mg_player_jit(player: usize) -> bool = ui14a_direct::mg_player_jit;
+    fn mg_player_fanaticism(player: usize) -> bool = [owner] ui14a_direct::mg_player_fanaticism;
+    fn mg_player_jit(player: usize) -> bool = [owner] ui14a_direct::mg_player_jit;
     fn mg_player_jit_on(player: usize) -> bool = uit_direct::mg_player_jit_on;
     fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
     fn mg_button_object(index: u32) -> usize = ui14a_direct::mg_button_object;
@@ -1297,8 +1297,8 @@ shims! {
     fn gt_intro_hints(out: EeScreensShimOut) = form_managers::gt_intro_hints;
     fn gt_intro_history(out: EeScreensShimOut) = form_managers::gt_intro_history;
     fn gt_player(index: u32) -> usize = es_direct::gt_player;
-    fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
-    fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
+    fn gt_player_name_of(player: usize, out: EeScreensShimOut) = [owner] es_direct::gt_player_name_of;
+    fn gt_player_civilization(player: usize, out: EeScreensShimOut) = [owner] es_direct::gt_player_civilization;
     fn gt_world_campaign_name(out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_world_campaign_name;
     fn gt_record_count() -> u32 = crate::gamecpp::stats_history::ee_screenscpp_gt_record_count;
     fn gt_record_name(index: u32, out: &mut Vec<u8>) = crate::gamecpp::stats_history::ee_screenscpp_gt_record_name;

@@ -1252,13 +1252,17 @@ pub fn gt_player(index: u32) -> usize {
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
-pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&ee_sim::units::player_objects::player_name(player as u64));
+pub fn gt_player_name_of(owner: Option<&crate::sim_world::WorldCell>, player: usize, out: EeScreensShimOut) {
+    out.0.extend_from_slice(
+        &owner.map(|o| ee_sim::units::player_objects::player_name(o, player as u64)).unwrap_or_default(),
+    );
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
-pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&ee_sim::units::player_objects::civilization_name(player as u64));
+pub fn gt_player_civilization(owner: Option<&crate::sim_world::WorldCell>, player: usize, out: EeScreensShimOut) {
+    out.0.extend_from_slice(
+        &owner.map(|o| ee_sim::units::player_objects::civilization_name(o, player as u64)).unwrap_or_default(),
+    );
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.

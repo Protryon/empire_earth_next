@@ -132,12 +132,12 @@ fn epoch_of(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) ->
 }
 
 /// The player's civilization's name (`mCivilization.GetName()`).
-fn civ_name(pl: P) -> String {
-    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(pl as u64)).into_owned()
+fn civ_name(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> String {
+    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(owner, pl as u64)).into_owned()
 }
 
-fn civilization(p: &PlayerView) -> String {
-    narrow(&civ_name(p.handle() as P))
+fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> String {
+    narrow(&civ_name(owner, p.handle() as P))
 }
 
 fn open(l: &mut Writer<'_>) {
@@ -207,7 +207,7 @@ fn write_header(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer
         } else {
             ("-".to_string(), "-".to_string())
         };
-        let civ = civ_name(pl);
+        let civ = civ_name(owner, pl);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         l.write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
@@ -287,7 +287,7 @@ pub fn count(
 fn sample(owner: &dyn ee_sim::world::game_hooks::GameWorld, l: &mut Writer<'_>, world: &WorldView, time: u64) {
     for i in 1..(world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS) {
         let Some(p) = world.player(i) else { continue };
-        let civ = civilization(&p);
+        let civ = civilization(owner, &p);
         if civ != l.state.civ[i] {
             // chosen after the start (the civilization screen opens in the game)
             l.write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));

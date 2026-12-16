@@ -592,7 +592,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
 
 /// `player->GetName()`: the player's name (empty for no player).
 pub fn player_name(pl: P) -> Vec<u8> {
-    ee_sim::units::player_objects::player_name(pl as u64)
+    ee_sim::units::player_objects::player_name(crate::sim_world::cell(), pl as u64)
 }
 
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
@@ -1214,7 +1214,7 @@ pub(crate) fn ui_editor_clear_selection() {
 /// Sets a player's civilization name from a `UWideString` handle and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P) {
     let name = wstr::bytes(name);
-    ee_sim::units::player_objects::with_player_civ_mut(pl as u64, |_, civ| {
+    ee_sim::units::player_objects::with_player_civ_mut(crate::sim_world::cell(), pl as u64, |_, civ| {
         civ.mName.assign_bytes(&name);
         civ.mUnchanged = false;
     });

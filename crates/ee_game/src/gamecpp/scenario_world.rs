@@ -67,7 +67,7 @@ impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_hos
     }
     fn add_civilization_points(player: u32, points: i32) {
         let player = g_player(player as usize);
-        crate::civilization::ee_gamecpp_civ_add_points(player as u64, points);
+        crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), player as u64, points);
     }
     fn blink_civilization() {
         crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(true);

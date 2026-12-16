@@ -89,12 +89,14 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
         }
         O::AvailablePoints => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            ee_sim::units::player_objects::with_player_civ(pl as u64, |_, civ| civ.mAvailablePoints as i64)
-                .unwrap_or_default()
+            ee_sim::units::player_objects::with_player_civ(crate::sim_world::cell(), pl as u64, |_, civ| {
+                civ.mAvailablePoints as i64
+            })
+            .unwrap_or_default()
         }
         O::AddPoints(points) => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32);
+            crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), pl as u64, points as i32);
             0
         }
         O::CivBuilderEdit => {

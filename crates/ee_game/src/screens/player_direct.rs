@@ -10,7 +10,8 @@ impl CivFileContext<'_> {
     /// Each file operation resolves its player again. A context can outlive
     /// a player removed by an earlier upgrade callback.
     fn edit_civ<R: Default>(&self, edit: impl FnOnce(&mut EeGameCivFields) -> R) -> R {
-        ee_sim::units::player_objects::with_player_civ_mut(self.player as u64, |_, civ| edit(civ)).unwrap_or_default()
+        ee_sim::units::player_objects::with_player_civ_mut(self.owner, self.player as u64, |_, civ| edit(civ))
+            .unwrap_or_default()
     }
 }
 
@@ -46,7 +47,7 @@ pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
 }
 
 pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
-    crate::civilization::price(ctx.player as u64, upgrade).1
+    crate::civilization::price(ctx.owner, ctx.player as u64, upgrade).1
 }
 
 pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {

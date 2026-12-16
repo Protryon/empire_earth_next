@@ -82,11 +82,11 @@ impl<F: FormatError> Text for Document<'_, F> {
         self.scene.players() as u32
     }
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
-        self.scene.player(player as usize).map(crate::units::player_objects::player_name)
+        self.scene.player(player as usize).map(|p| crate::units::player_objects::player_name(self.scene.owner(), p))
     }
     fn set_player_name(&mut self, player: u32, name: &[u8]) {
         if let Some(handle) = self.scene.player(player as usize) {
-            crate::units::player_objects::set_player_name(handle, before_nul(name));
+            crate::units::player_objects::set_player_name(self.scene.owner(), handle, before_nul(name));
         }
     }
     fn write(&mut self, text: &[u8]) -> bool {
