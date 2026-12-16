@@ -192,11 +192,11 @@ impl Shot<'_> {
     pub(super) fn refresh_sound(&mut self) {
         self.events.push(SoundRefresh);
     }
-    pub(super) fn update_rotting(&mut self) {
-        self.events.push(RotTick);
-    }
-    pub(super) fn elapsed(&self) -> i32 {
-        self.tick.max(1)
+    pub(super) fn finish_motion(&mut self) -> u32 {
+        if self.state.command == A_UNIT_ROTTING {
+            self.events.push(RotTick);
+        }
+        self.state.command
     }
     pub(super) fn position_z(&self) -> f32 {
         self.position_z
@@ -204,11 +204,14 @@ impl Shot<'_> {
     pub(super) fn opacity(&mut self, value: f32) {
         self.events.push(Opacity(value));
     }
-    pub(super) fn set_flight(&mut self, value: i32) {
-        self.events.push(FlightTime(value));
-    }
-    pub(super) fn set_cloak(&mut self, value: i32) {
-        self.events.push(Cloak(value));
+    pub(super) fn tick_timers(&mut self, timer: FlightTimer) {
+        let (time, cloak) = timer.changes(self.state, self.tick.max(1));
+        if let Some(value) = time {
+            self.events.push(FlightTime(value));
+        }
+        if let Some(value) = cloak {
+            self.events.push(Cloak(value));
+        }
     }
     pub(super) fn water_plane(&mut self) {
         self.events.push(WaterPlane);
@@ -364,6 +367,16 @@ fn a_physics_step_can_change_the_order_and_flight_timer() {
     m.position_z = -3.;
     projectile_update(&mut m);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
+}
+
+#[test]
+fn flight_timers_preserve_signed_cloak_checks_and_wrapping_projectile_time() {
+    let inactive = Flight { flight_time: 0, cloak: u32::MAX as i32, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(inactive, 5), (None, None));
+    let falling = Flight { flight_time: -2, cloak: 1, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(falling, 5), (Some(0), Some(0)));
+    let rising = Flight { flight_time: i32::MAX, cloak: 5, ..Default::default() };
+    assert_eq!(FlightTimer::Projectile.changes(rising, 1), (Some(i32::MIN), None));
 }
 
 #[test]
