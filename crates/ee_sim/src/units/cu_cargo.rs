@@ -872,7 +872,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
     h.take_off_map(unit, cargo);
     Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);
-    h.record_death(unit, super::cu_body::DeathCount::Garrison { dead: cargo });
+    CargoLoss::Garrison(cargo).finish(h, unit);
     true
 }
 
@@ -997,18 +997,64 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
     }
 }
 
+/// Each kill may change the manifest and replacement lists. Account for
+/// that death before choosing the next passenger from the live tail.
+enum CargoLoss {
+    Garrison(u64),
+    Passengers { killed: Option<u64> },
+}
+
+impl CargoLoss {
+    fn count(&self, swap: impl FnOnce(DeathSwap) -> Option<i32>) -> Option<super::cu_body::DeathCount> {
+        use super::cu_body::DeathCount;
+        match *self {
+            Self::Garrison(dead) => Some(DeathCount::Garrison { dead }),
+            Self::Passengers { killed } => {
+                let dead = killed?;
+                let kind = swap(DeathSwap(Some(dead)))?;
+                (kind != 1).then_some(DeathCount::Cargo { dead, special: (5..=8).contains(&kind) })
+            }
+        }
+    }
+
+    fn advance(self, step: UnitStep<'_>) -> Option<u64> {
+        use super::cu_records::RecordQuery;
+        if let Some(count) = self.count(|swap| swap.resolve(step.world, step.handle)) {
+            count.apply(step.world, step.handle);
+        }
+        if matches!(self, Self::Garrison(_)) {
+            return None;
+        }
+        let units = step.world.units();
+        let tail = units.get_by_handle(step.handle)?.complex.mCargo.last()?;
+        Some(units.handle_of_opt(*tail))
+    }
+
+    fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64) {
+        loop {
+            #[cfg(not(test))]
+            let next = UnitStep::for_owner(h.world_owner(), unit, |step| self.advance(step));
+            #[cfg(test)]
+            let next = {
+                if let Some(count) = self.count(|swap| h.read_record(unit, swap)) {
+                    h.record_death(unit, count);
+                }
+                if matches!(self, Self::Garrison(_)) || h.read_record(unit, Query::CargoCount) == 0 {
+                    return;
+                }
+                let last = h.read_record(unit, Query::CargoCount) - 1;
+                Some(h.read_record(unit, Query::Cargo(last as u32 as usize)) as u64)
+            };
+            let Some(cargo) = next else { return };
+            h.kill_unit(cargo);
+            self = Self::Passengers { killed: Some(cargo) };
+        }
+    }
+}
+
 /// `KillCargo()`: every cargo unit killed (from the back) and counted in its player's statistics.
 pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    while h.read_record(unit, Query::CargoCount) != 0 {
-        let last = h.read_record(unit, Query::CargoCount) - 1;
-        let cargo = h.read_record(unit, Query::Cargo(last as u32 as usize)) as u64;
-        h.kill_unit(cargo);
-        let Some(kind) = h.read_record(unit, DeathSwap(Some(cargo))) else { continue };
-        if kind == 1 {
-            continue;
-        }
-        h.record_death(unit, super::cu_body::DeathCount::Cargo { dead: cargo, special: (5..=8).contains(&kind) });
-    }
+    CargoLoss::Passengers { killed: None }.finish(h, unit);
 }
 
 /// Replacement searches from the front. Release and immediate unloading

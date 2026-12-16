@@ -229,6 +229,27 @@ pub enum DeathCount {
 }
 
 impl DeathCount {
+    pub(super) fn apply(self, world: &mut crate::World, unit: u64) {
+        use super::player_stats::series;
+        use super::player_units::Roster;
+        let dead = self.target(unit);
+        if let Some(index) = self.loss(|q| q.get(world, dead)) {
+            series(Roster::OwnerOf(dead), index).raise_in(world, 1);
+        }
+        let index = super::player_rest::death_series(world, dead);
+        if index != 0 {
+            // Garrison losses belong to the building even when the passenger had another owner.
+            let credited = if matches!(self, Self::Cargo { .. }) { dead } else { unit };
+            series(Roster::OwnerOf(credited), index).lower_in(world, 1);
+        }
+    }
+
+    fn dying_unit(killed: bool, state: Option<i32>) -> Option<Self> {
+        let state = state?;
+        let special = (5..=8).contains(&state);
+        (state != 1 && (killed || special)).then_some(Self::Unit { special })
+    }
+
     pub(super) fn target(self, unit: u64) -> u64 {
         match self {
             Self::Unit { .. } => unit,
@@ -317,6 +338,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn reference_unit(&mut self, unit: u64);
     fn sight_on_here(&mut self, unit: u64);
+    #[cfg(test)]
     fn record_death(&mut self, unit: u64, count: DeathCount);
     fn dereference(&mut self, unit: u64, other: u64);
     #[cfg(test)]
@@ -604,27 +626,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
-    /// Inactive classes still step while dying. Resolve replacement state
-    /// under the same borrow as the activation, before statistics callbacks.
-    fn death_activity(&mut self, unit: u64) -> Option<i32> {
-        #[cfg(not(test))]
-        {
-            super::step::UnitStep::for_owner(self.world_owner(), unit, |step| {
-                if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
-                    crate::app::active_ffi::queue_unit_in(step.world, unit, true);
-                }
-                DeathSwap(None).resolve(step.world, unit)
-            })
-        }
-        #[cfg(test)]
-        {
-            if self.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
-                self.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
-            }
-            self.read_record(unit, DeathSwap(None))
-        }
-    }
-
     #[cfg(test)]
     fn unloaded_activity(&mut self, _unit: u64, cargo: u64) {
         if self.read_peer(_unit, cargo, Query::PreviousPart) == 0 {
@@ -978,6 +979,87 @@ impl RecordQuery for DeathObject {
     }
 }
 
+/// The set is checked once. An enemy's free-unit callback can change
+/// the remaining roster and diplomacy before we visit the next slot.
+#[derive(Default)]
+struct DeathPass {
+    next: Option<u16>,
+}
+
+impl DeathPass {
+    fn next_enemy(&mut self, killed: bool, mut read: impl FnMut(Query) -> i64) -> Option<u64> {
+        if self.next.is_none() {
+            if !killed || read(Query::WorldClearing) != 0 {
+                return None;
+            }
+            let set = read(Query::UnitSet(0x92)) as u64;
+            if set == 0 || read(Query::SetHasType(set)) == 0 {
+                return None;
+            }
+        }
+        let mut slot = self.next.unwrap_or_default();
+        while i64::from(slot) < read(Query::NumPlayers) {
+            let player = read(Query::PlayerAt(slot)) as u64;
+            slot = slot.wrapping_add(1);
+            if player != 0 && read(Query::EnemyState(player)) == 1 {
+                self.next = Some(slot);
+                return Some(player);
+            }
+        }
+        None
+    }
+
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, killed: bool, suppress: bool) -> Option<f32> {
+        #[cfg(not(test))]
+        loop {
+            let result = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+                if let Some(enemy) = self.next_enemy(killed, |q| q.get(step.world, unit)) {
+                    return Err(enemy);
+                }
+                Ok(death_activity(step, killed, suppress))
+            });
+            match result {
+                Err(enemy) => h.update_free_unit_power(unit, enemy),
+                Ok(coverage) => return coverage,
+            }
+        }
+        #[cfg(test)]
+        {
+            while let Some(enemy) = self.next_enemy(killed, |q| h.read_record(unit, q)) {
+                h.update_free_unit_power(unit, enemy);
+            }
+            if h.read_record(unit, Query::Class(ClassField::Inactive)) != 0 {
+                h.record(crate::units::cu_records::Trace::Activate, unit, 0, 0, 0, &mut [0.; 4]);
+            }
+            if let Some(count) = DeathCount::dying_unit(killed, h.read_record(unit, DeathSwap(None))) {
+                h.record_death(unit, count);
+            }
+            if killed && !suppress {
+                h.read_record(unit, Insurance)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Inactive classes still step while dying. Activation, replacement
+/// accounting and the insurance decision all precede the refund callback.
+fn death_activity(step: super::step::UnitStep<'_>, killed: bool, suppress: bool) -> Option<f32> {
+    let unit = step.handle;
+    if Query::Class(ClassField::Inactive).get(step.world, unit) != 0 {
+        crate::app::active_ffi::queue_unit_in(step.world, unit, true);
+    }
+    if let Some(count) = DeathCount::dying_unit(killed, DeathSwap(None).resolve(step.world, unit)) {
+        count.apply(step.world, unit);
+    }
+    if killed && !suppress {
+        Insurance.resolve(step.world, unit)
+    } else {
+        None
+    }
+}
+
 /// `Kill(killed, keep_research, other)`: the dying unit's world released (the statistics, the insurance, its
 /// references, cargo, holder, paths, air traffic, parts, death and remains units, goals and effects), then
 /// `EEUnit::Kill`.
@@ -987,34 +1069,8 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
         return;
     }
     h.unit_taken(unit, suppress);
-    if killed && h.read_record(unit, Query::WorldClearing) == 0 {
-        let set = h.read_record(unit, Query::UnitSet(0x92)) as u64;
-        if set != 0 && h.read_record(unit, Query::SetHasType(set)) != 0 {
-            let mut i: u32 = 0;
-            while i64::from(i as u16) < h.read_record(unit, Query::NumPlayers) {
-                let player = h.read_record(unit, Query::PlayerAt(i as u16)) as u64;
-                if player != 0 && h.read_record(unit, Query::EnemyState(player)) == 1 {
-                    h.update_free_unit_power(unit, player);
-                }
-                i = i.wrapping_add(1);
-            }
-        }
-    }
-    let mut refund = true;
-    if let Some(state) = h.death_activity(unit) {
-        let special = (5..=8).contains(&state);
-        if state != 1 {
-            if killed || special {
-                h.record_death(unit, DeathCount::Unit { special });
-            } else {
-                refund = false;
-            }
-        }
-    }
-    if refund && killed && !suppress {
-        if let Some(amount) = h.read_record(unit, Insurance) {
-            h.pay_insurance(unit, amount);
-        }
+    if let Some(amount) = DeathPass::default().run(h, unit, killed, suppress) {
+        h.pay_insurance(unit, amount);
     }
     release_links(h, unit, &[LinkSlot::LastAttacker, LinkSlot::Owner]);
     h.update_jit(unit);
