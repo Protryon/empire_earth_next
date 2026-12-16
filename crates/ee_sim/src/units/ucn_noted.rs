@@ -3,8 +3,6 @@
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
 //! builder is ucbd_note.rs's [`Note`]; each phase borrows the issuing world.
 
-use crate::combat::capture_units::game::{capture_read_for, ReadCapture};
-use crate::combat::cg_query::CaptureScope;
 use crate::units::ucbd_note::Note;
 use crate::world::{game_hooks::GameWorld, UnitView};
 
@@ -577,57 +575,22 @@ pub(super) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
 
 // ---- EEUnitClass.cpp: the facing test's host-read record
 
-/// FacesTarget owns the query record, including its nested FacesPoint.
 pub fn ee_units_ucn_faces_target(owner: &dyn GameWorld, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
-    use crate::units::uc_body::game::Game;
-    let capture = CaptureScope::default().in_query();
-    let mut host = Game::for_owner(owner);
-    host.capture = capture;
-    let faces = crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance);
-    capture_read_for(
+    crate::combat::cg_query::Aim::for_unit(
         owner,
-        ReadCapture {
-            which: 0,
-            func: crate::combat::cg_query::EE_COMBAT_HR_FACES_TARGET,
-            unit,
-            target,
-            result: i32::from(faces),
-            extra: [0, 0, u32::from(tolerance)],
-        },
-    );
-    faces
+        (class, unit),
+        crate::combat::cg_query::AimAt::Target(target),
+        tolerance,
+    )
 }
 
-/// Standalone point queries record the point and tolerance.
 pub fn ee_units_ucn_faces_point(owner: &dyn GameWorld, class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
-    faces_point(owner, CaptureScope::default(), class, unit, x, y, tolerance)
-}
-
-pub(crate) fn faces_point(
-    owner: &dyn GameWorld,
-    scope: CaptureScope,
-    class: u64,
-    unit: u64,
-    x: f32,
-    y: f32,
-    tolerance: bool,
-) -> bool {
-    use crate::combat::cg_query as q;
-    let faces = q::faces_point_for(owner, (class, unit), (x, y), tolerance);
-    if !scope.query {
-        capture_read_for(
-            owner,
-            ReadCapture {
-                which: 0,
-                func: q::EE_COMBAT_HR_FACES_POINT,
-                unit,
-                target: 0,
-                result: i32::from(faces),
-                extra: [x.to_bits(), y.to_bits(), u32::from(tolerance)],
-            },
-        );
-    }
-    faces
+    crate::combat::cg_query::Aim::for_unit(
+        owner,
+        (class, unit),
+        crate::combat::cg_query::AimAt::Point([x, y]),
+        tolerance,
+    )
 }
 
 // ---- EEUnitClassBuildings.cpp: the gate pieces (units round 11; the C++ EEUCNote's last two users)
@@ -669,19 +632,14 @@ pub fn ee_units_ucn_gate_part(world: &crate::World, class: u64, gate: u64, index
 pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::cg_query as q;
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::fire_shot(h, unit));
-    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    capture_x_action_for(owner, |world| XActionCapture {
-        func: q::EE_COMBAT_XA_FIRE_SHOT,
-        unit,
-        target: q::shot_target_in(world, unit),
-        before: 0,
-    });
+    use crate::combat::capture_units::game::capture_x_action_for;
+    capture_x_action_for(owner, unit, (q::EE_COMBAT_XA_FIRE_SHOT, 0), |w| q::shot_target_in(w, unit));
 }
 
 /// `Attacked(unit)`: the world plan's reaction (world.rs attacked), then its CBXA record with the last attacker's id
 /// from before it (0: none).
 pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
-    use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
+    use crate::combat::capture_units::game::capture_x_action_for;
     let before = owner.inspect(|world| {
         let units = world.units();
         units
@@ -691,10 +649,5 @@ pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
             .map_or(0, |u| u.rts.mUnitID)
     });
     crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::attacked(h, unit));
-    capture_x_action_for(owner, |_| XActionCapture {
-        func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED,
-        unit,
-        target: 0,
-        before,
-    });
+    capture_x_action_for(owner, unit, (crate::combat::cg_query::EE_COMBAT_XA_ATTACKED, before), |_| 0);
 }
