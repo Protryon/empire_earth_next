@@ -10,7 +10,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 
 use ee_base::math::transform::RotationOrder;
@@ -135,9 +135,8 @@ static TERRAIN_LAST: Mutex<Option<u32>> = Mutex::new(None);
 /// The space-cliff textures (was gU4E8EF0, 0x4e8ef0; the renderer's, loaded once by LoadCliffTextures and kept for
 /// the session, handed to the terrain mesh).
 pub(crate) static CLIFF_TEXTURES: Mutex<Vec<Option<AnimatedTextureId>>> = Mutex::new(Vec::new());
-/// `sSceneInitialised` (0x529064) and the scene's bitmap `sU529060`
+/// `sSceneInitialised` (0x529064)
 static SCENE_INITIALISED: AtomicBool = AtomicBool::new(false);
-static SCENE_BITMAP: AtomicUsize = AtomicUsize::new(0);
 
 /// Render environment and its scene state. Fade, fog and sunlight are copied
 /// together for each lighting pass, before calling the renderer.
@@ -398,7 +397,6 @@ pub fn ee_gamecpp_ro_initialise_scene(camera: &ee_sim::world::camera_targets::Ca
         }
     });
     SCENE_INITIALISED.store(true, Relaxed);
-    SCENE_BITMAP.store(super::new_bitmap(), Relaxed);
 }
 
 fn effect_queues_clear(all: bool) {
@@ -420,7 +418,6 @@ pub fn ee_gamecpp_ro_release_scene() {
     set_object_count(0);
     unload_ghost_records();
     super::world_read_lock(false);
-    super::release_counted(SCENE_BITMAP.load(Relaxed));
     crate::gamecpp::sim_calls::picker_reset();
     SCENE_INITIALISED.store(false, Relaxed);
 }
