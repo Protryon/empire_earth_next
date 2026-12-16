@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 76, 2026-12-16. Code checkpoint `63af4e8a6d`. Fetch `origin/rust`
+Round 77, 2026-12-16. Code checkpoint `10fd42681d`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -73,6 +73,7 @@ removed from the count before measuring round 65.
 | 74 (`8784316ab3`) | 0 | 0 | 0 | 0 | 0 |
 | 75 (`e54369481e`) | 0 | 0 | 0 | 0 | 0 |
 | 76 (`63af4e8a6d`) | 0 | 0 | 0 | 0 | 0 |
+| 77 (`10fd42681d`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -369,6 +370,50 @@ Remaining dependencies include the store selector, output sink, game
 scheduling, resource availability and shared content loading. The engine
 still needs a full standalone driver that matches a connected game.
 
+## Round 77 shared tick phases and output delivery
+
+[PhysicsTick](../../crates/ee_sim/src/units/physics_tick.rs) begins an owed
+tick, processes active lists, evaluates civilization and resource timers,
+advances paths, tracks area and shift intervals and commits pending lists.
+The game supplies network role, player choices, clock samples and local
+inputs. It still drives the phases. The player sweep now resolves the
+disabled flag alongside each unit ID, runs AI and class steps itself and
+returns capture errors to the host. The game no longer supplies a per-unit
+callback.
+
+Guarded game reads bind [WorldRead](../../crates/ee_sim/src/world/view.rs)
+to one WorldStore. Pre-lock publication reads have metadata only.
+Other owner-based operations still use GameWorld. The unit and AI phases
+defer eight kinds of owned notifications in order. A record requiring
+a live resource, capture scope or transfer destination flushes pending
+records before the next edit. A tile alert also flushes immediately.
+It changes a terrain reference count included in the next sight hash.
+Deferring it changed 14 of 48,665 TSGT records in oracle seed 2.
+Nested phases join their caller and a
+failed phase drops undelivered notices. This leaves immediate host
+reentry possible for operations with lifetime constraints.
+
+[EffectUpdate](../../crates/ee_sim/src/world/effect_store.rs) sequences
+goal updates, queued destruction, stepping and completed-effect release
+from one EffectTick. The renderer still runs each individual effect
+and reports completion. Moving that work requires tracking its random
+draws, unit references, capture records and handle allocation order.
+
+[physics_replay](../../crates/ee_sim/tests/physics_replay.rs) compares a
+connected driver with a standalone driver for 66 steps, interleaved with
+another seeded world. The checkpoint on tick 24 preserves two active fire
+handles. It uses the production clock codec and a fixture payload for units,
+resources and the handle counter. The clock codec omits shift polling
+debt, so this checkpoint falls on a four-second boundary. This is a
+focused replay test. A full standalone match still needs an independent
+driver for game setup, commands, AI scripts, scenarios and effect execution.
+
+The save/load comparison rejects gaps in checksum tick numbers before
+comparing state or updating expectations. On incomplete traces, check
+available disk space and rerun with a fresh name. The recording writers
+can still silently drop writes. Check the unreferenced TSGT digests as
+well as the golden streams when changing notification delivery.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -429,6 +474,23 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 77 evidence.** The Rust gate passed with 8,678 tests and eight
+ignored. All 19 standalone World tests and the physics replay passed.
+Both Linux builds, Linux and Windows x64 MSVC cross-target Clippy, the
+globals and unsafe checks, 23 guard tests and WON coverage passed.
+The editor matched 9,358 lines and all 28 scenarios passed.
+
+The 13 capture runs matched 1,684 reference digests. The 1,094 digests
+without golden records also matched the round 76 logs. A separate rebuild
+of round 76 confirmed the corrected oracle seed 2 sight payloads match
+byte for byte. No golden or expectation files changed.
+
+The tour, two-AI game and LAN game passed. All 16 save/load comparisons
+matched to the end. The calamity seed 2 reload at 1,900 seconds initially
+timed out under heavy load. Retrying the same save matched 914 ticks.
+The 2,100-second reload matched all 686 remaining ticks. Native Windows
+execution and full standalone match parity remain unverified.
 
 **Round 76 evidence.** The Rust gate passed with 8,666 tests and eight
 ignored. All 19 standalone World tests and four contagion integration
