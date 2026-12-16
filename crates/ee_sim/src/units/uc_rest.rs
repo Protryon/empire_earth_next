@@ -139,6 +139,12 @@ pub trait ContainerHost: UcHost {
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
+/// Resolve the current gather goal and check its storage in the same session.
+pub trait GatherStorage: UcHost + UcRestRust {
+    fn gathering_storage(&mut self, goal: u64) -> u64;
+    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
+}
+
 pub trait UcRestRust {
     fn elevation_site(
         &mut self,
@@ -159,8 +165,6 @@ pub trait UcRestRust {
     fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
 
     fn sight_range(&mut self, unit: u64) -> f32;
-    fn gathering_storage(&mut self, goal: u64) -> u64;
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
     fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
     fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
     fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
@@ -235,7 +239,7 @@ pub fn helicopter_priest_created<H: PriestPath + ?Sized>(h: &mut H, class: u64, 
 
 /// Search within five lines of sight, trying reachable gather storage before the unit itself.
 /// The caller supplies the search with its borrowed exclusion list.
-pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
+pub fn find_next_resource<H: GatherStorage + ?Sized>(
     h: &mut H,
     _class: u64,
     unit: u64,
@@ -766,6 +770,21 @@ pub mod game {
         }
     }
 
+    impl GatherStorage for crate::units::uc_body::game::SessionGame<'_> {
+        fn gathering_storage(&mut self, goal: u64) -> u64 {
+            crate::units::goal_obj::invoke_in(
+                self.records.owner,
+                goal,
+                crate::units::rust_goal::GoalAction::GatherFields,
+                (0, 0),
+            ) as u64
+        }
+        fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
+            let (_, x, y) = self.records.owner.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, unit));
+            crate::astar::cm_unit::can_get_to_unit(self.records.owner, storage, x, y)
+        }
+    }
+
     impl<R: crate::units::eu_more::UnitRecords> UcRestRust for crate::units::uc_body::game::ClassGame<R> {
         fn elevation_site(
             &mut self,
@@ -814,13 +833,6 @@ pub mod game {
                     Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
                 })
                 .unwrap_or_default()
-        }
-        fn gathering_storage(&mut self, goal: u64) -> u64 {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64
-        }
-        fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-            let (_, x, y) = self.records.records(|w| crate::astar::cm_queries::unit_facts_in(w, unit));
-            crate::astar::cm_unit::can_get_to_unit(storage, x, y)
         }
         fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(unit, other) != 0

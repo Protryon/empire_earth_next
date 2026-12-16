@@ -222,7 +222,7 @@ impl<T: PlacementSource> UuHost for T {
     }
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool {
         // SAFETY: as are_connected; a live unit
-        crate::astar::cm_unit::connected_for_unit(unit, a, b)
+        self.manager(|w, _| crate::astar::cm_unit::connected_for_unit_in(w, unit, a, b))
     }
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32 {
         self.manager(|w, _| crate::astar::world_view::ee_astar_tile_flag(w, x, y))
@@ -357,7 +357,8 @@ impl<T: PlacementSource> UuHost for T {
         })
     }
     fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16 {
-        crate::astar::cm_unit::footprint_region(complex, kind)
+        let tiles = crate::units::uu_direct::footprint_tiles(self.placement_owner(), complex);
+        self.manager(|w, _| crate::astar::cm_unit::footprint_region_in(w, &tiles, kind))
     }
     fn in_same_area(&mut self, tiles: &[Tile], kind: i32) -> bool {
         let pts: Vec<crate::astar::hull::EeHullPoint> =
@@ -382,12 +383,6 @@ impl<T: PlacementSource> UuHost for T {
         use crate::units::uc_body::{EditTarget, UnitEdit};
         EditTarget::Direct(unit).edit(&mut crate::units::eu_more::Game, UnitEdit::LaunchYaw(yaw));
     }
-}
-
-/// `gContinentManager.CanGetTo(unit, x, y)` (the AI lane's C++: landing.rs).
-pub(crate) fn can_get_to(unit: u64, x: i32, y: i32) -> bool {
-    // SAFETY: a live unit
-    crate::astar::cm_unit::can_get_to_unit(unit, x, y)
 }
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.

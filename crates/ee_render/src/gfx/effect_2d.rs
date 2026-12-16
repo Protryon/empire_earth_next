@@ -369,19 +369,19 @@ impl Effect2DHost for &EeGfxEffect2DHost<'_> {
         self.ask().icon_unit()
     }
     fn area_effect(&mut self, kind: i32, x: f32, y: f32, player: u32) -> bool {
-        let search = self.unit.with_views(|views| {
+        self.unit.with_views(|views| {
             let exclude = views
                 .source()
                 .and_then(|u| u.complex_unit_in(views.world))
                 .and_then(|complex| ee_sim::ids::AreaOwnerHandle::from_raw(complex.handle() as usize));
-            self.unit.token.session.areas.search_in(
-                views.world,
-                ee_sim::tech::area_records::Search::Effect(kind),
-                player,
-                exclude,
-            )
-        });
-        search.find(ee_base::math::types::Ge2DPoint { x, y }).is_some()
+            self.unit
+                .token
+                .session
+                .areas
+                .search_in(views.world, ee_sim::tech::area_records::Search::Effect(kind), player, exclude)
+                .find_in(views.world, ee_base::math::types::Ge2DPoint { x, y })
+                .is_some()
+        })
     }
     fn area_effects(&mut self) -> i32 {
         (self.area_effects)(self.call)

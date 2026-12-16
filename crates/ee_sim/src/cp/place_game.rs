@@ -546,22 +546,18 @@ impl PlaceHost for Game<'_> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
     fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
-        let Some(((tile, size), areas)) = self.select(site, |world, footprint| {
-            (
-                footprint,
-                self.ctx.session.shared.areas.search_in(
-                    world,
-                    crate::tech::area_records::Search::Effect(kind),
-                    player,
-                    None,
-                ),
-            )
-        }) else {
-            return false;
-        };
-        super::place_host::effect_in_square(tile, size, |x, y| {
-            areas.find(ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
+        self.select(site, |world, (tile, size)| {
+            let areas = self.ctx.session.shared.areas.search_in(
+                world,
+                crate::tech::area_records::Search::Effect(kind),
+                player,
+                None,
+            );
+            super::place_host::effect_in_square(tile, size, |x, y| {
+                areas.find_in(world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
+            })
         })
+        .unwrap_or(false)
     }
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;

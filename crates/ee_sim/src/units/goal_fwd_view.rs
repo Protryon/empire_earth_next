@@ -353,7 +353,7 @@ pub(crate) fn goal_fwd(
                 .unwrap_or_default();
                 if op == GoalOp::SelectNextResource {
                     crate::units::uc_rest::find_next_resource(
-                        &mut crate::units::uc_body::game::Game::default(),
+                        &mut crate::units::uc_body::game::Game::for_owner(world_owner),
                         class,
                         a,
                         |center, range| {

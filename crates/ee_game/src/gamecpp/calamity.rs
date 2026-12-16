@@ -442,20 +442,24 @@ fn affected_tiles(run: &Run<'_>, immunity: bool) -> Vec<[i32; 2]> {
         v,
     );
     let player = (immunity && klass(kl).mIsBlockedByImmunity).then(|| cal(c).mPlayerNumber as u32);
-    let Some((mut tiles, protected)) = run.owner.inspect(std::panic::Location::caller(), |world| {
-        let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
-        let map = world.map_by_handle(published as u64)?;
-        let tiles: Vec<_> =
-            v.iter().copied().filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some()).collect();
-        let protected = player.map(|p| areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), p, None));
-        Some((tiles, protected))
-    }) else {
-        return Vec::new();
-    };
-    if let Some(search) = protected {
-        tiles.retain(|[x, y]| search.find(ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none());
-    }
-    tiles
+    run.owner
+        .inspect(std::panic::Location::caller(), |world| {
+            let published = ee_sim::world::WorldView::from_world(world)?.rts().get().mMap;
+            let map = world.map_by_handle(published as u64)?;
+            let mut tiles: Vec<_> = v
+                .iter()
+                .copied()
+                .filter(|[x, y]| map.tile(i64::from(*x as u32), i64::from(*y as u32)).is_some())
+                .collect();
+            if let Some(player) = player {
+                let search = areas.search_in(world, ee_sim::tech::area_records::Search::Effect(3), player, None);
+                tiles.retain(|[x, y]| {
+                    search.find_in(world, ee_base::math::types::Ge2DPoint { x: *x as f32, y: *y as f32 }).is_none()
+                });
+            }
+            Some(tiles)
+        })
+        .unwrap_or_default()
 }
 
 /// EECCAreaEffect::ApplyEffect 0xaf726 (also the extra damage's and the mind control's, which affects the caster's

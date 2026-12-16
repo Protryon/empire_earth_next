@@ -81,6 +81,16 @@ impl ContainerHost for Mock {
     }
 }
 
+impl GatherStorage for Mock {
+    fn gathering_storage(&mut self, _: u64) -> u64 {
+        self.rest.storage
+    }
+    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
+        assert_eq!((storage, unit), (30, 2));
+        true
+    }
+}
+
 impl UcRestRust for Mock {
     fn elevation_site(&mut self, class: crate::units::rec::ClassRef, _: u64, _: u64) -> (ElevationSite, FormulaTrace) {
         let crate::units::rec::ClassRef::Handle(class) = class else { panic!("expected class object") };
@@ -132,13 +142,6 @@ impl UcRestRust for Mock {
 
     fn sight_range(&mut self, _: u64) -> f32 {
         self.rest.sight
-    }
-    fn gathering_storage(&mut self, _: u64) -> u64 {
-        self.rest.storage
-    }
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-        assert_eq!((storage, unit), (30, 2));
-        true
     }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
         self.rest.checked.push(other);

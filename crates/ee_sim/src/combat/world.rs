@@ -1254,7 +1254,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
     #[cfg(not(test))]
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
         use crate::astar::cm_unit::{can_get_to_unit_safe, Destination};
-        can_get_to_unit_safe(unit, Destination::Unit(target))
+        can_get_to_unit_safe(self.action_session(), unit, Destination::Unit(target))
     }
     #[cfg(not(test))]
     fn continent(&mut self, unit: u64) -> u64 {
@@ -1284,7 +1284,8 @@ impl WorldHost for EeCombatWorldHost<'_> {
     }
     #[cfg(not(test))]
     fn continents_connected(&mut self, target: u64, continents: (u64, u64)) -> bool {
-        crate::astar::cm_unit::connected_for_unit_safe(target, continents)
+        self.action_session()
+            .inspect(|world| crate::astar::cm_unit::connected_for_unit_in(world, target, continents.0, continents.1))
     }
     #[cfg(not(test))]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {

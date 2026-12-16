@@ -128,7 +128,7 @@ impl CarrierHost for ClsGame<'_> {
         })
     }
     fn can_get_to(&mut self, unit: u64, x: i32, y: i32) -> bool {
-        crate::units::uu_host::can_get_to(unit, x, y)
+        crate::astar::cm_unit::can_get_to_unit(self.owner, unit, x, y)
     }
 }
 

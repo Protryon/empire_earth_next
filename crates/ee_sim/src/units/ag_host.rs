@@ -191,7 +191,7 @@ impl AgHost for AgGame<'_> {
             .flatten()
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
-        crate::astar::cm_unit::ee_astar_cm_can_get_to(u, x, y)
+        crate::astar::cm_unit::can_get_to_unit(self.owner, u, x, y)
     }
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)

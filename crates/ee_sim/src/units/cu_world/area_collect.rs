@@ -82,20 +82,15 @@ impl Collection {
                 }
                 Scope::Nearby { .. } => {
                     for &u in &alive {
-                        let Some((key, target, check)) = owner.inspect(|world| {
+                        let Some((key, target)) = owner.inspect(|world| {
                             let key = world.units().get_by_handle(u)?.unit.mComplexUnit?;
                             let target = world.units().get(key)?.as_handle();
                             let check =
                                 records.coverage_in(world, effect.raw(), target, Some((self.player, self.point)))?;
-                            Some((key, target, check))
+                            check.covers_in(world).then_some((key, target))
                         }) else {
                             continue;
                         };
-                        // The region lookups can emit capture records. Both
-                        // those and the graphic must run outside the arena.
-                        if !check.covers() {
-                            continue;
-                        }
                         let graphic = UnitStep::for_owner(owner, target, |step| {
                             if step.key != Some(key) {
                                 return None;
@@ -126,7 +121,7 @@ impl Collection {
             let target = world.units().get_by_handle(unit).and_then(|u| world.units().get(u.unit.mComplexUnit?));
             if let Some(target) = target.map(crate::world::Unit::as_handle) {
                 let check = records.coverage_in(world, effect.raw(), target, Some((self.player, self.point)));
-                if check.is_some_and(|check| check.covers_global()) {
+                if check.is_some_and(|check| check.covers_global(world)) {
                     scope.apply(records, world.units_mut(), effect, self.source, target);
                 }
             }

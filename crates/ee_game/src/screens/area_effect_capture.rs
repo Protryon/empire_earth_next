@@ -101,9 +101,11 @@ fn own<C: AreaCpp + ?Sized>(world: &crate::sim_world::WorldCell, c: &mut C, r: &
     if owner != 0 {
         let point = ee_base::math::types::Ge2DPoint { x, y };
         let check = world.inspect(std::panic::Location::caller(), |w| {
-            c.records().coverage_in(w, effect, owner as u64, Some((e.mPlayer, point)))
+            c.records()
+                .coverage_in(w, effect, owner as u64, Some((e.mPlayer, point)))
+                .is_some_and(|check| check.covers_in(w))
         });
-        r.u32(check.is_some_and(ee_sim::tech::area_records::CoverageCheck::covers) as u32);
+        r.u32(check as u32);
     } else {
         r.u32(2);
     }

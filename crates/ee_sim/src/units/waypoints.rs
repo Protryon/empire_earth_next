@@ -655,7 +655,7 @@ mod game {
             (!bomber || view.cargo_len() != 0).then_some(next)
         });
         let Some(mut target) = next else { return };
-        if !crate::units::uu_host::can_get_to(unit, target[0] as i32, target[1] as i32) {
+        if !crate::astar::cm_unit::can_get_to_unit(owner, unit, target[0] as i32, target[1] as i32) {
             UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
             crate::units::landing::find_landing_point_in(owner, unit, &mut target);
             UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at: target, snap: false }));

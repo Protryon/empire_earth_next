@@ -47,11 +47,6 @@ impl EeAStarCmRecord {
         }
     }
 
-    /// `GetContinentAt(x, y)`: the continent at the tile (0 if none).
-    pub fn continent_at(&self, x: i32, y: i32) -> u64 {
-        self.continent_of_id(self.continent_id_at(x, y))
-    }
-
     /// Region at the unit's tile with its CNTQ record.
     pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: i32) -> u16 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
@@ -421,10 +416,10 @@ mod tests {
     #[test]
     fn lookups_of_an_empty_manager_are_none() {
         let r = record();
-        assert_eq!(r.continent_id_at(3, 4), 0);
-        assert_eq!(r.continent_at(-1, 4), 0);
-        assert_eq!(r.sector_at(0, 0), 0);
         let world = crate::World::new();
+        assert_eq!(r.continent_id_at_in(&world, EePoint { x: 3, y: 4 }), 0);
+        assert_eq!(r.continent_at_in(&world, EePoint { x: -1, y: 4 }), 0);
+        assert_eq!(r.sector_at(0, 0), 0);
         let point = EePoint { x: 0, y: 0 };
         assert_eq!(r.sub_sector_id_at_in(&world, point), 0);
         assert_eq!(r.sub_sector_at_in(&world, point), 0);
