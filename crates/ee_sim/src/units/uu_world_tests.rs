@@ -116,6 +116,24 @@ impl SearchTerrain for World {
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
     }
+    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
+        self.continent_id(x, y)
+    }
+    fn build_region(&mut self, id: u16) -> u64 {
+        self.continent_by_id(id)
+    }
+    fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
+        None
+    }
+    fn citizen_flags(&mut self, _player: u64) -> i32 {
+        1
+    }
+    fn surface(&mut self, tile: u64) -> i32 {
+        self.tile_terrain(tile)
+    }
+    fn flat_site(&mut self, [x, y]: Tile) -> bool {
+        self.is_tile_flat(x, y)
+    }
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
         self.continent_at(x, y)
     }
@@ -295,20 +313,8 @@ impl UuHost for World {
     fn tile_visible_to(&mut self, tile: u64, _player: u64) -> bool {
         tile_of(tile).0 >= 3
     }
-    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
-        None
-    }
-    fn citizen_passability(&mut self, _player: u64) -> i32 {
-        1
-    }
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
-    }
-    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
-        (id != 0).then_some(1)
-    }
-    fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
-        a == b
     }
     fn naval_occupied(&mut self, _x: i32, _y: i32) -> bool {
         false
