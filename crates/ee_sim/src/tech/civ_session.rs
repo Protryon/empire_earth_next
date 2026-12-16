@@ -325,8 +325,11 @@ impl CivHost for Session<'_> {
         crate::units::player::refs_of(self.owner, self.player(player)).map_or(0, |p| p.population_limit(self.owner))
     }
     fn area_effects(&mut self, player: i32) {
-        crate::units::uu_body::recompute_area_effects(self.owner, self.player(player));
-        if let Some(group) = self.read(player, |_, p| Some(p.objects.mSelectedGroup)) {
+        use crate::units::player::PlayerQuery;
+        if let Some(group) = self.read(player, |world, p| {
+            crate::units::uu_body::GeneratedEffects.read(world, p.as_handle());
+            Some(p.objects.mSelectedGroup)
+        }) {
             crate::units::group_obj::show_selection_areas(&mut GameGroups::for_owner(self.owner), group.cast());
         }
     }

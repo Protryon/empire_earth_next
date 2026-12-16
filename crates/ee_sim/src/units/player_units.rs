@@ -133,6 +133,7 @@ pub trait UnitChanges {
     fn lost(&mut self, unit: u64);
     fn pulse(&mut self, unit: u64);
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool);
+    #[cfg(test)]
     fn recompute(&mut self);
     #[cfg(test)]
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -145,6 +146,23 @@ pub trait UnitChanges {
     #[cfg(test)]
     fn heal_set(&mut self, index: Option<u32>);
     fn hit_points(&mut self, unit: u64, value: i32);
+}
+
+/// The footprint callback may have replaced the building. Resolve both
+/// the house refresh and the wall check from its new record.
+#[cfg(not(test))]
+struct CompletedFootprint(u64);
+
+#[cfg(not(test))]
+impl super::player::PlayerQuery for CompletedFootprint {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        let unit = super::player_views::unit_info(world, self.0);
+        if unit.unit_type == TYPE_HOUSE {
+            super::player::PlayerQuery::read(super::uu_body::GeneratedEffects, world, player);
+        }
+        unit.wall
+    }
 }
 
 #[cfg(not(test))]
@@ -201,9 +219,6 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     }
     fn wall(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, remove: bool) {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
-    }
-    fn recompute(&mut self) {
-        super::uu_body::recompute_area_effects(self.owner, self.player as u64);
     }
     fn camouflage(&mut self, on: bool) {
         super::player_body::camouflage(
@@ -760,7 +775,10 @@ enum RemovalCall {
     Camouflage,
     Town(u64),
     Herd(u64),
-    Account { site: Option<u64> },
+    Account {
+        site: Option<u64>,
+    },
+    #[cfg(test)]
     Recompute,
     Wall,
     Forest,
@@ -793,8 +811,16 @@ impl Removal {
             clearing: state.as_ref().is_some_and(|v| v.clearing()),
             game_screen: state.is_some_and(|v| v.game_screen_active()),
         };
+        let step = if self == Self::AreaEffects {
+            if u.unit_type == TYPE_HOUSE {
+                super::uu_body::GeneratedEffects.read(world, player);
+            }
+            Self::Wall
+        } else {
+            self
+        };
         let pl = world.player_by_handle_mut(player)?;
-        let call = self.decide(info, &mut pl.saved, &mut pl.fields);
+        let call = step.decide(info, &mut pl.saved, &mut pl.fields);
         #[cfg(not(test))]
         if call == Some(RemovalCall::Forest) {
             // The wall callback can replace the tree. Clear its stock before
@@ -865,6 +891,7 @@ impl Removal {
                     return Some(RemovalCall::Account { site });
                 }
                 Self::AreaEffects => {
+                    #[cfg(test)]
                     if u.unit_type == TYPE_HOUSE {
                         return Some(RemovalCall::Recompute);
                     }
@@ -1340,6 +1367,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     self.account_unit(x, CapitolChange::Taken);
                     Removal::AreaEffects
                 }
+                #[cfg(test)]
                 RemovalCall::Recompute => {
                     self.h.changes().recompute();
                     Removal::Wall
@@ -1390,10 +1418,16 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         self.exploration_pulse(c, unit_type);
         self.h.changes().clear_footprint(owner, c);
-        if self.unit(c).unit_type == TYPE_HOUSE {
-            self.h.changes().recompute();
-        }
-        if self.unit(c).wall {
+        #[cfg(test)]
+        let wall = {
+            if self.unit(c).unit_type == TYPE_HOUSE {
+                self.h.changes().recompute();
+            }
+            self.unit(c).wall
+        };
+        #[cfg(not(test))]
+        let wall = self.h.live().read(CompletedFootprint(c));
+        if wall {
             self.h.changes().remove_site(owner, c);
         }
         let state = self.h.play_state();

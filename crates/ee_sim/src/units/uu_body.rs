@@ -1338,13 +1338,6 @@ impl HealthWalk {
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub fn recompute_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    use super::player::PlayerQuery;
-    if player != 0 {
-        owner.inspect(|w| GeneratedEffects.read(w, player));
-    }
-}
-
 pub(crate) struct GeneratedEffects;
 impl super::player::PlayerQuery for GeneratedEffects {
     type Output = ();

@@ -1385,12 +1385,3 @@ pub fn units_in_radius_in(owner: &dyn GameWorld, [x, y]: [f32; 2], radius: f32) 
     }
     units
 }
-
-/// Is this class targetable by the given attacker? Zero asks only about the class.
-pub fn targetable_in(owner: &dyn GameWorld, attacker: u64, class: u64) -> bool {
-    owner.inspect(|world| {
-        let Some(class) = crate::world::ClassView::from_world_handle(world, class) else { return false };
-        let input = crate::units::uh_body::targetable_input(world, attacker, class);
-        crate::combat::leaves::targetable(&input)
-    })
-}
