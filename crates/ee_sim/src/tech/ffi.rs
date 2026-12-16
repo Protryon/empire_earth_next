@@ -4,7 +4,6 @@ use crate::tech::calamity_start;
 use crate::tech::calamity_update::{
     self, CalamityHost, EeCalamityCall, EeCalamityParams, EeCalamityReply, EeCalamityState,
 };
-use crate::tech::contagion::{self, EeCalamityDiscrete};
 use crate::tech::tree::{self, EeTechCostInput, SumCostsView};
 
 /// `EETechTreeNode::GetCost`.
@@ -79,16 +78,6 @@ pub fn ee_calamity_stop(
     host: impl FnMut(&mut EeCalamityState, &EeCalamityCall) -> EeCalamityReply,
 ) {
     calamity_start::stop(&mut FnCalamityHost(host, owner), state, params)
-}
-
-/// `EECalamity::GetDiscreteUpdates` (`contagion::discrete_updates`).
-pub fn ee_calamity_discrete_updates(elapsed: f32, discrete: f32) -> EeCalamityDiscrete {
-    contagion::discrete_updates(elapsed, discrete)
-}
-
-/// The fire's burn on infection (`contagion::fire_burn`).
-pub fn ee_contagion_fire_burn(burn: i32, max_hit_points: i32) -> i32 {
-    contagion::fire_burn(burn, max_hit_points)
 }
 
 /// `EETechTreeEpoch::GetBuildTime` (`tree::epoch_build_time`).

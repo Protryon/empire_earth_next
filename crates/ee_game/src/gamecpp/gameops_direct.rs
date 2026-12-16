@@ -267,14 +267,6 @@ mod stubs {
         unreachable!("EffGet: no C++ in the tests")
     }
 
-    pub(crate) fn eff_kind_of(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffKindOf: no C++ in the tests")
-    }
-
-    pub(crate) fn eff_finish_damaged(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("EffFinishDamaged: no C++ in the tests")
-    }
-
     pub(crate) fn sound_object_get(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("SoundObjectGet: no C++ in the tests")
     }
@@ -371,10 +363,6 @@ mod stubs {
         unreachable!("GeModelRadius: no C++ in the tests")
     }
 
-    pub(crate) fn un_stats_attack_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("UnStatsAttack: no C++ in the tests")
-    }
-
     pub(crate) fn variant_quake_factor_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("VariantQuakeFactor: no C++ in the tests")
     }
@@ -387,7 +375,6 @@ mod imp {
 
     use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, GeTransformation, U2DPointFloat};
     use ee_render::gfx::effect_reads::{model_radius, Gobj};
-    use ee_render::gfx::effect_state::EeGfxEffectRecord;
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
 
     use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
@@ -475,11 +462,6 @@ mod imp {
 
     fn sound_manager() -> usize {
         super::super::globals::get!(gSoundManager) as usize
-    }
-
-    fn effect_record<'a>(e: P) -> &'a mut EeGfxEffectRecord {
-        let p = *rec::at_head_mut::<P>(e, 0);
-        rec::at_head_mut(p, 0)
     }
 
     /// `ESVERIFY_AT(ok, line)`.
@@ -1174,25 +1156,6 @@ mod imp {
         ee_gfx_manager_find(effects(), a[0] as u32) as i64
     }
 
-    /// `EffKindOf`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_kind_of(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        effect_record(p).kind as i32 as i64
-    }
-
-    /// `EffFinishDamaged`.
-    #[allow(unused_variables)]
-    pub(crate) fn eff_finish_damaged(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                effect_record(p).damaged.finished = true;
-                0
-            }
-        }
-    }
-
     /// `SoundObjectGet`.
     #[allow(unused_variables)]
     pub(crate) fn sound_object_get(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1404,13 +1367,6 @@ mod imp {
     pub(crate) fn ge_model_radius_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
         f64::from(model_radius(ee_sim::geom::model_handle::ModelHandle::from_raw(p as u64), a[0] as u32 as usize))
-    }
-
-    /// `UnStatsAttack`.
-    #[allow(unused_variables)]
-    pub(crate) fn un_stats_attack_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        f64::from(rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mAttack)
     }
 
     /// `VariantQuakeFactor`.

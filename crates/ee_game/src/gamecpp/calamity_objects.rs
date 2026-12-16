@@ -2,10 +2,9 @@
 //! units and out-of-sync dump; EECalamity.cpp 0xacb75..0xadcd9), EECalamityManager (the classes' load, the casts'
 //! creation, the active list's start, update and stop; EECalamityManager.cpp 0xadf97..0xaebb7), EECalamityClass
 //! (its media lists, Initialize, the run's parameters, Reset, the sound, the cast tests' entry, the volcano's random
-//! location; EECalamityClass.cpp 0xadcd9..0xadf97), the contagion functors' Infect, Cure and Apply
-//! (EEContagionManager.cpp) and the cast tests' host (EECalamityCast.cpp). The decisions were Rust already (ee_sim
-//! tech calamity_class.rs, calamity_record.rs, contagion_functor.rs, calamity_cast.rs); these are the orders of the
-//! C++ calls around them, each a case of EEGameOps.cpp.
+//! location; EECalamityClass.cpp 0xadcd9..0xadf97) and the cast tests' host (EECalamityCast.cpp).
+//! Contagion gameplay runs in ee_sim. This module owns class media and copies the
+//! live cast inputs before the simulation can reenter the game.
 //!
 //! The capture records (CALT, CALW, CALS, CALU, CALK, CCAS, CONT) are written by the calls the C++ made, in its order.
 
@@ -26,21 +25,16 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_base::math::um::floor;
 use ee_sim::tech::calamity_class::{
     self as cc, EeCalamityClassFields, EeCalamityClassMedia, EeCalamityData, EeCalamityReset,
 };
 use ee_sim::tech::calamity_record::EeCalamityFields;
-use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
+use ee_sim::world::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::{cptr, pa, ptr, P};
+use super::{cptr, ptr, P};
 use crate::gamecpp::calamity_capture as cap;
 
-/// The effect kind `kEffectDamaged`; the action `kActionIdle`.
-const CAL_O_EFFECT_DAMAGED: i64 = 0x3e;
-const CAL_O_ACTION_IDLE: i64 = 5000;
 // ---- the records
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
@@ -63,25 +57,6 @@ fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     crate::gamecpp::records::un(u)
 }
 
-fn cxf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::cx(cx)
-}
-
-fn ucf<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
-    // SAFETY: as rts
-    crate::gamecpp::records::uc(uc)
-}
-
-/// `EEContagionFunctor`, Rust-owned (game core round 25; was a C++ class over the record): its numbers, then its
-/// effects (the fire's burning effect, referenced, or the mind control's effect; the area effect's target effect; its
-/// hit effect).
-#[repr(C)]
-pub struct ContagionFunctor {
-    pub fields: EeContagionFunctorFields,
-    pub effects: [P; 3],
-}
-
 fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
     // SAFETY: a live functor (made by `functor_new`), used before the next C++ call
     super::records::at_head_mut(fu, 0)
@@ -96,26 +71,8 @@ pub(crate) fn functor_effect(fu: P, i: usize) -> P {
     fobj(fu).effects[i]
 }
 
-fn player_id(pl: P) -> u32 {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
-}
-
-fn enemy(pl: P, other: u32) -> u32 {
-    // SAFETY: as player_id
-    crate::gamecpp::records::saved(pl).mEnemies[other as usize]
-}
-
 fn complex(u: P) -> P {
     crate::gamecpp::records::complex_of(u)
-}
-
-fn unit_class(u: P) -> P {
-    crate::gamecpp::records::unit_class(u)
-}
-
-fn unit_player(u: P) -> P {
-    crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize
 }
 
 fn target(c: P) -> P {
@@ -304,14 +261,6 @@ pub fn calamity_dump(c: P, file: P) {
     s += &format!("{d} Discrete Update Time is {}\n", f6(f.mDiscreteUpdateTime));
     s += &format!("{d} Time Elapsed Since Last Update is {}\n", f6(f.mTimeElapsedSinceLastUpdate));
     puts(file, &s);
-}
-
-/// `GetDiscreteUpdates`: the whole discrete update periods elapsed; the remainder kept.
-fn calamity_discrete_updates(c: P) -> u32 {
-    let f = cal(c);
-    let d = ee_sim::tech::ffi::ee_calamity_discrete_updates(f.mTimeElapsedSinceLastUpdate, f.mDiscreteUpdateTime);
-    cal(c).mTimeElapsedSinceLastUpdate = d.elapsed;
-    d.updates as u32
 }
 
 /// `PlaySound`: the class's.
@@ -991,9 +940,7 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
 /// `EEContagionFunctor::CanInfect(unit)` (every kind's `CanInfectType`, the ICF-shared 0xb6c4d): the unit's class's
 /// type is in the functor's unit set.
 pub(crate) fn functor_can_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, unit: P) -> bool {
-    let set =
-        super::records::at_head_mut::<ee_sim::tech::contagion_functor::EeContagionFunctorFields>(functor, 0).mUnitSet;
-    ee_sim::units::UnitMembership { unit: unit as u64, index: set as usize }.read_for(owner)
+    fobj(functor).can_infect(owner, unit as u64)
 }
 
 // ---- the contagion functors
@@ -1001,20 +948,11 @@ pub(crate) fn functor_can_infect(owner: &dyn ee_sim::world::game_hooks::GameWorl
 /// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
 /// effects each kind kept.
 fn functor_new(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, kind: u32) -> P {
-    let fu =
-        Box::into_raw(Box::new(ContagionFunctor { fields: EeContagionFunctorFields::default(), effects: [0; 3] })) as P;
-    fobj(fu).fields = EeContagionFunctorFields::new(klass(kl), kind);
-    let k = klass(kl);
+    let functor = ContagionFunctor::new(klass(kl), kind);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
-        fobj(fu).effects[0] = k.mGraphicEffect2 as P;
-        table.retain(fobj(fu).effects[0]);
-    } else if kind == cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL {
-        fobj(fu).effects[0] = k.mGraphicEffect3 as P;
-    } else if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
-        fobj(fu).effects[1] = k.mGraphicEffect2 as P;
-        fobj(fu).effects[2] = k.mGraphicEffect3 as P;
+        table.retain(functor.effects[0]);
     }
-    fu
+    Box::into_raw(Box::new(functor)) as P
 }
 
 /// `delete functor` (none when NULL): the fire's burning effect released.
@@ -1031,228 +969,26 @@ fn functor_delete(table: &ee_sim::world::graphic_effects::GraphicEffects, fu: P)
 
 /// `Update`: the whole discrete update periods elapsed on the calamity for this update's damage.
 pub fn functor_update(fu: P, elapsed: f32, c: P) {
-    cal(c).mDiscreteUpdateTime = functor(fu).discrete_time();
-    cal(c).mTimeElapsedSinceLastUpdate += elapsed;
-    functor(fu).mUpdates = calamity_discrete_updates(c);
+    fobj(fu).update(elapsed, cal(c));
 }
 
-fn contagion_event(op: i64, a: i64, b: i64) {
-    cap::ee_gamecpp_capture_contagion_event(op as i32, a as i32, b as i32, 0.0, 0.0);
-    // CONT (TEST ONLY)
+fn cast(c: P) -> Cast {
+    if c == 0 {
+        return Cast::default();
+    }
+    Cast { caster: caster(c) as u64, player: cal(c).mPlayerNumber, target: target_location(c) }
 }
 
-/// `kContagionInfect`, `kContagionCure`, `kContagionDamage` (ee/EETechCapture.h).
-const CONT_DAMAGE: i64 = 7;
-const CONT_INFECT: i64 = 8;
-const CONT_CURE: i64 = 9;
-
-/// `Infect`: the kind's effect on a newly infected unit (the fire's burn, the leprosy's and plague's effects, the
-/// area effect's target effect, the extra damage's morale, the mind control's hold).
 pub fn functor_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, c: P) {
-    contagion_event(CONT_INFECT, rts(u).mUnitID as i64, 0);
-    let cx = complex(u);
-    let kind = functor(fu).mKind;
-    match kind {
-        cc::EE_CALAMITY_FUNCTOR_FIRE => {
-            // alight: the burning effect once, then burn percent of its maximum hit points as damage unless carried
-            let max_hit_points =
-                super::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
-                    .mMaxHitPoints as i32;
-            let damage = ee_sim::tech::ffi::ee_contagion_fire_burn(functor(fu).mBurn as i32, max_hit_points);
-            if cx != 0 {
-                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
-            }
-            if crate::gamecpp::records::cx(cx).mFireEffect.mValue == 0 {
-                let mut handle = 0u32;
-                crate::gamecpp::gameops_direct::eff_unit(
-                    cx,
-                    &[pa(functor_effect(fu, 0)), ptr(&mut handle), 0, 0, 0],
-                    &[],
-                );
-                crate::gamecpp::records::cx(cx).mFireEffect.mValue = handle;
-            }
-            if cx == 0 || crate::gamecpp::records::linked_carrier(cx).is_none_or(|carrier| carrier == cx) {
-                contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
-                let mode = functor(fu).mMode as i64;
-                ee_sim::units::eu_hit::game::run_take_hit(
-                    owner,
-                    (u as u64, caster(c) as u64),
-                    damage as i64,
-                    cal(c).mPlayerNumber as u32,
-                    mode as i32 as i64,
-                );
-            }
-        }
-        cc::EE_CALAMITY_FUNCTOR_LEPROSY | cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
-            // the unit class's leprosy or plague effect; the plague keeps the unit from being deleted
-            let links = crate::gamecpp::records::uc_links(unit_class(u));
-            let e =
-                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect }.raw();
-            if e != 0 {
-                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
-            }
-            if kind == cc::EE_CALAMITY_FUNCTOR_PLAGUE && cx != 0 {
-                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
-            }
-        }
-        cc::EE_CALAMITY_FUNCTOR_AREA => {
-            // the target effect at the calamity's target on the ground (at height 0 on water terrain types 1 and 10)
-            let mut at = target_location(c);
-            let tile =
-                crate::gamecpp::gameops_direct::map_tile(0, &[floor(at.x) as i64, floor(at.y) as i64], &[]) as usize;
-            let terrain = super::map::tile_terrain_type(tile) as i64;
-            if terrain != 1 && terrain != 10 {
-                at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
-            } else {
-                at.z = 0.0;
-            }
-            let e = functor_effect(fu, 1);
-            if e != 0 {
-                crate::gamecpp::gameops_direct::eff_at(u, &[cptr(&at), pa(e), 0, 0], &[]);
-            }
-        }
-        cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
-            // an enemy of the caster (any unit without a caster): its class's pulse cannon or battle cry effect, one
-            // more negative morale
-            let cs = caster(c);
-            if cs != 0 {
-                let (up, cp) = (unit_player(u), unit_player(cs));
-                if up == cp || enemy(cp, player_id(up)) == 0 {
-                    return;
-                }
-            }
-            let links = crate::gamecpp::records::uc_links(unit_class(u));
-            let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect }.raw();
-            if e != 0 {
-                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
-            }
-            let f = cxf(cx);
-            f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
-        }
-        cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
-            // the effect on a caught unit, disabled (reason 0x1a) and halted
-            let e = functor_effect(fu, 0);
-            if e != 0 {
-                crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
-            }
-            ee_sim::units::cu_misc::set_disabled(
-                &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                cx as u64,
-                true,
-                0x1a,
-            );
-            ee_sim::units::cu_misc::halt(&mut ee_sim::units::cu_body::game::Game::for_owner(owner), cx as u64);
-        }
-        _ => {}
-    }
+    (*fobj(fu)).infect(owner, u as u64, cast(c));
 }
 
-/// `Cure`: the kind's effect undone (the fire put out, the plague's deletable flag, the extra damage's morale, the
-/// mind control's release); nothing for the leprosy and the area effects.
-pub fn functor_cure(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, c: P) {
-    let _ = c;
-    let kind = functor(fu).mKind;
-    if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY || kind == cc::EE_CALAMITY_FUNCTOR_AREA {
-        return;
-    }
-    contagion_event(CONT_CURE, rts(u).mUnitID as i64, 0);
-    let cx = complex(u);
-    match kind {
-        cc::EE_CALAMITY_FUNCTOR_FIRE => {
-            // the fire put out: the deletable flag restored, the burning effect finished or removed
-            if cx == 0 {
-                return;
-            }
-            crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[ucf(unit_class(u)).mIsDeletable as i64], &[]);
-            let handle = crate::gamecpp::records::cx(cx).mFireEffect.mValue as i64;
-            if handle == 0 {
-                return;
-            }
-            let e = crate::gamecpp::gameops_direct::eff_get(0, &[handle], &[]) as usize;
-            if e != 0 {
-                if crate::gamecpp::gameops_direct::eff_kind_of(e, &[], &[]) == CAL_O_EFFECT_DAMAGED {
-                    crate::gamecpp::gameops_direct::eff_finish_damaged(e, &[], &[]);
-                // the damage controller (0x3e, on EEE2DRust)
-                } else {
-                    crate::gamecpp::gameops_direct::eff_destroy(0, &[handle], &[]);
-                }
-            }
-            crate::gamecpp::records::cx(cx).mFireEffect.mValue = 0;
-        }
-        cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
-            if cx != 0 {
-                crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[ucf(unit_class(u)).mIsDeletable as i64], &[]);
-            }
-        }
-        cc::EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
-            let f = cxf(cx);
-            f.mNegativeMorale = f.mNegativeMorale.wrapping_sub(1);
-        }
-        cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
-            // re-enabled; a living one first loses its build targets, goals and orders and goes idle (handing the
-            // unit back to its owner is not done here)
-            if cx == 0 {
-                return;
-            }
-            if uf(cx).mHitPoints > 0 {
-                super::calamity::clear_orders(owner, cx);
-                ee_sim::units::cu_body::start_action(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    cx as u64,
-                    CAL_O_ACTION_IDLE,
-                );
-                crate::gamecpp::gameops_direct::uc_action_changed(unit_class(u), &[pa(cx)], &[]);
-            } else {
-                ee_sim::units::cu_misc::set_disabled(
-                    &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    cx as u64,
-                    false,
-                    0,
-                );
-            }
-        }
-        _ => {}
-    }
+pub fn functor_cure(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, _c: P) {
+    (*fobj(fu)).cure(owner, u as u64);
 }
 
-/// `Apply`: the unit damaged per elapsed period (ee_tech contagion_functor.rs apply_damage); the fire and the plague
-/// keep it from being deleted (the fire before, unless it is carried; the plague after), the area effect shows its
-/// hit effect.
-pub fn functor_apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, elapsed: f32, c: P) {
-    let _ = elapsed;
-    let cx = complex(u);
-    let kind = functor(fu).mKind;
-    if kind == cc::EE_CALAMITY_FUNCTOR_FIRE && cx != 0 {
-        crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
-    }
-    let attack = if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
-        crate::gamecpp::gameops_direct::un_stats_attack_f(u, &[], &[]) as f32
-    } else {
-        0.0
-    };
-    let hit = functor(fu).apply_damage(uf(u).mHitPoints as i32, attack);
-    if hit.hits
-        && (kind != cc::EE_CALAMITY_FUNCTOR_FIRE
-            || cx == 0
-            || crate::gamecpp::records::linked_carrier(cx).is_none_or(|carrier| carrier == cx))
-    {
-        let e = functor_effect(fu, 2);
-        if kind == cc::EE_CALAMITY_FUNCTOR_AREA && e != 0 {
-            crate::gamecpp::gameops_direct::eff_unit(u, &[pa(e), 0, 0, 0, 0], &[]);
-        }
-        contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, hit.damage as i64);
-        let mode = functor(fu).mMode as i64;
-        ee_sim::units::eu_hit::game::run_take_hit(
-            owner,
-            (u as u64, caster(c) as u64),
-            hit.damage as i64,
-            cal(c).mPlayerNumber as u32,
-            mode as i32 as i64,
-        );
-    }
-    if kind == cc::EE_CALAMITY_FUNCTOR_PLAGUE && cx != 0 {
-        crate::gamecpp::gameops_direct::cx_set_is_deletable(cx, &[0], &[]);
-    }
+pub fn functor_apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, _elapsed: f32, c: P) {
+    (*fobj(fu)).apply(owner, u as u64, cast(c));
 }
 
 #[cfg(test)]
@@ -1297,6 +1033,6 @@ mod tests {
     #[test]
     fn the_capture_tags_are_little_endian_fourccs() {
         assert_eq!(u32::from_le_bytes(*b"CALS"), 0x534c4143);
-        assert_eq!(CONT_CURE - CONT_INFECT, 1);
+        assert_eq!(u32::from_le_bytes(*b"CONT"), 0x544e4f43);
     }
 }

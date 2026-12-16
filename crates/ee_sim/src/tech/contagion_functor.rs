@@ -10,8 +10,8 @@
 //!   [`EeContagionFunctorFields::apply_damage`]: `Apply`'s damage by kind (the arithmetic
 //!   is [`crate::contagion`]'s).
 //!
-//! The functor's effects and its world steps (`Infect`, `Cure`, `Apply`: the units' flags, effects, damage, orders)
-//! are the C++ `EEContagionFunctor`'s (`EEContagionManager.cpp`), one switch by kind.
+//! The owning simulation applies unit flags, damage and orders, and issues
+//! presentation requests after releasing the affected unit's records.
 
 // the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
@@ -27,7 +27,7 @@ use crate::tech::contagion::{
 
 /// A functor's numbers (the six classes' members, each under its C++ name; the plague's `mDamageTime` and the area
 /// effects' `mUpdateTime` are `mSpreadTime`, the area effects' unit set `mValue` is `mUnitSet`, the extra damage's
-/// flag `mFlag`). Its effects are C++ members of `EEContagionFunctor`.
+/// flag `mFlag`). Its graphic links belong to [`ContagionFunctor`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeContagionFunctorFields {
     /// The functor's kind (`EE_CALAMITY_FUNCTOR_*`).
@@ -155,6 +155,338 @@ impl EeContagionFunctorFields {
             _ => 0,
         };
         EeContagionFunctorHit { hits: damage != 0, damage }
+    }
+}
+
+/// The class owns these three graphic links. Copy the values before calling into
+/// combat or presentation so a nested infection cannot retain a class borrow.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ContagionFunctor {
+    pub fields: EeContagionFunctorFields,
+    pub effects: [usize; 3],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cast {
+    pub caster: u64,
+    pub player: u32,
+    pub target: ee_base::math::types::Ge3DPoint,
+}
+
+impl ContagionFunctor {
+    pub fn new(class: &EeCalamityClassFields, kind: u32) -> Self {
+        let effects = match kind {
+            EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2 as usize, 0, 0],
+            EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3 as usize, 0, 0],
+            EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2 as usize, class.mGraphicEffect3 as usize],
+            _ => [0; 3],
+        };
+        Self { fields: EeContagionFunctorFields::new(class, kind), effects }
+    }
+
+    pub fn can_infect(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        crate::units::UnitMembership { unit, index: self.fields.mUnitSet as usize }.read_for(owner)
+    }
+
+    pub fn update(&mut self, elapsed: f32, calamity: &mut super::calamity_record::EeCalamityFields) {
+        let period = self.fields.discrete_time();
+        calamity.mDiscreteUpdateTime = period;
+        let step = super::contagion::discrete_updates(calamity.mTimeElapsedSinceLastUpdate + elapsed, period);
+        calamity.mTimeElapsedSinceLastUpdate = step.elapsed;
+        self.fields.mUpdates = step.updates;
+    }
+}
+
+#[cfg(not(test))]
+pub use live::clear_orders;
+
+#[cfg(not(test))]
+mod live {
+    use super::*;
+    use crate::ids::UnitId;
+    use crate::units::{cu_body, cu_life, cu_misc, cu_world, eu_hit, uck_kinds};
+    use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
+    use crate::world::game_hooks::GameWorld;
+    use crate::world::outputs::ContagionEvent;
+    use crate::World;
+    use ee_base::math::um::floor;
+
+    pub fn clear_orders(owner: &dyn GameWorld, unit: u64) {
+        let mut game = cu_body::game::Game::for_owner(owner);
+        cu_world::clear_build_targets(&mut game, unit);
+        let mut i = 0;
+        while owner.inspect(|world| {
+            world.units().get_by_handle(unit).is_some_and(|u| {
+                u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && i < u.goal_queues().len()
+            })
+        }) {
+            cu_misc::clear_goal_queue(&mut game, unit, i as i64);
+            i += 1;
+        }
+        cu_life::clear_goals(&mut game, unit, 0);
+        cu_misc::set_disabled(&mut game, unit, false, 0);
+    }
+
+    fn unit_effect(unit: u64, graphic: usize) -> EffectRequest<'static> {
+        EffectRequest {
+            graphic_effect: graphic as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        }
+    }
+
+    fn show(owner: &dyn GameWorld, unit: u64, graphic: usize) {
+        if graphic != 0 {
+            owner.emit_effect(unit_effect(unit, graphic));
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Victim {
+        key: UnitId,
+        complex: Option<UnitId>,
+    }
+
+    impl Victim {
+        fn read(world: &World, unit: u64) -> Option<Self> {
+            let key = world.units().id_of_handle(unit)?;
+            Some(Self { key, complex: world.units().get(key)?.unit.mComplexUnit })
+        }
+
+        fn complex(self, world: &World) -> Option<u64> {
+            world.units().handle_of(self.complex?)
+        }
+
+        fn class(self, world: &World) -> Option<&crate::world::UnitClass> {
+            world.class(world.units().get(self.key)?.unit.mUnitClass?)
+        }
+
+        fn edit(
+            self,
+            owner: &dyn GameWorld,
+            edit: impl FnOnce(&mut crate::world::unit_fields::EeUnitsComplexUnitFields),
+        ) {
+            owner.update(|world| {
+                if let Some(unit) = self.complex.and_then(|id| world.units_mut().get_mut(id)) {
+                    edit(&mut unit.complex);
+                }
+            });
+        }
+
+        fn hit(self, owner: &dyn GameWorld, cast: Cast, damage: i32, fields: EeContagionFunctorFields) {
+            let Some(unit) = owner.update(|world| {
+                let unit = world.units().get(self.key)?;
+                let (handle, id) = (unit.as_handle(), unit.rts.mUnitID);
+                world.contagion_event(ContagionEvent::Damage { id, damage });
+                Some(handle)
+            }) else {
+                return;
+            };
+            eu_hit::game::run_take_hit(
+                owner,
+                (unit, cast.caster),
+                i64::from(damage),
+                cast.player,
+                i64::from(fields.mMode),
+            );
+        }
+
+        fn carried(self, world: &World) -> bool {
+            self.complex.and_then(|id| world.units().get(id)).is_some_and(|cx| {
+                crate::units::cu_inline::outermost_carrier(world.units(), cx).as_handle() != cx.as_handle()
+            })
+        }
+    }
+
+    impl ContagionFunctor {
+        pub fn infect(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
+            let Some(victim) = owner.update(|world| {
+                let victim = Victim::read(world, unit)?;
+                let id = world.units().get(victim.key)?.rts.mUnitID;
+                world.contagion_event(ContagionEvent::Infect { id });
+                Some(victim)
+            }) else {
+                return;
+            };
+            let kind = self.fields.mKind;
+            match kind {
+                EE_CALAMITY_FUNCTOR_FIRE => {
+                    let (damage, ignite) = owner.update(|world| {
+                        let max_hp = world
+                            .units()
+                            .get(victim.key)
+                            .and_then(|u| world.upgrade(u.unit.mStats?.raw_u64()))
+                            .map_or(0, |stats| stats.fields.mMaxHitPoints);
+                        let ignite = victim.complex.and_then(|id| world.units_mut().get_mut(id)).and_then(|cx| {
+                            cx.complex.mIsDeletable = false;
+                            (cx.complex.mFireEffect.mValue == 0).then(|| cx.as_handle())
+                        });
+                        (crate::tech::contagion::fire_burn(self.fields.mBurn, max_hp), ignite)
+                    });
+                    if let Some(cx) = ignite {
+                        let handle = owner.create_effect(unit_effect(cx, self.effects[0])).handle;
+                        victim.edit(owner, |u| u.mFireEffect.mValue = handle.0);
+                    }
+                    if !owner.inspect(|world| victim.carried(world)) {
+                        victim.hit(owner, cast, damage, self.fields);
+                    }
+                }
+                EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_PLAGUE => {
+                    if let Some(graphic) = owner.inspect(|world| {
+                        let links = &victim.class(world)?.links;
+                        Some(
+                            if kind == EE_CALAMITY_FUNCTOR_LEPROSY {
+                                links.mLeprosyEffect
+                            } else {
+                                links.mPlagueEffect
+                            }
+                            .raw(),
+                        )
+                    }) {
+                        show(owner, unit, graphic);
+                    }
+                    if kind == EE_CALAMITY_FUNCTOR_PLAGUE {
+                        victim.edit(owner, |u| u.mIsDeletable = false);
+                    }
+                }
+                EE_CALAMITY_FUNCTOR_AREA if self.effects[1] != 0 => {
+                    let mut at = cast.target;
+                    at.z = owner
+                        .inspect(|world| {
+                            let map = world.map()?;
+                            let tile = map.tile(i64::from(floor(at.x)), i64::from(floor(at.y)))?;
+                            Some(if matches!(tile.terrain_type(), 1 | 10) {
+                                0.
+                            } else {
+                                map.terrain.mesh_z(at.x, at.y)
+                            })
+                        })
+                        .unwrap_or(0.);
+                    owner.emit_effect(EffectRequest {
+                        graphic_effect: self.effects[1] as u64,
+                        place: EffectPlace::UnitToPoint { unit, at, goal_index: 0 },
+                    });
+                }
+                EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
+                    let Some(graphic) = owner.inspect(|world| {
+                        if cast.caster != 0 {
+                            let player = |handle| {
+                                let slot = world.units().get_by_handle(handle)?.rts.mPlayer?;
+                                world.player_by_handle(world.player_handle(slot))
+                            };
+                            let caster = player(cast.caster)?;
+                            let target = player(unit)?;
+                            if std::ptr::eq(caster, target)
+                                || *caster.saved.mEnemies.get(target.rts.mPlayerID as usize)? == 0
+                            {
+                                return None;
+                            }
+                        }
+                        let links = &victim.class(world)?.links;
+                        Some(if self.fields.mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect }.raw())
+                    }) else {
+                        return;
+                    };
+                    show(owner, unit, graphic);
+                    victim.edit(owner, |u| u.mNegativeMorale = u.mNegativeMorale.wrapping_add(1));
+                }
+                EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+                    show(owner, unit, self.effects[0]);
+                    if let Some(cx) = owner.inspect(|w| victim.complex(w)) {
+                        let mut game = cu_body::game::Game::for_owner(owner);
+                        cu_misc::set_disabled(&mut game, cx, true, 0x1a);
+                        cu_misc::halt(&mut game, cx);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        pub fn cure(self, owner: &dyn GameWorld, unit: u64) {
+            let kind = self.fields.mKind;
+            if matches!(kind, EE_CALAMITY_FUNCTOR_LEPROSY | EE_CALAMITY_FUNCTOR_AREA) {
+                return;
+            }
+            let Some(victim) = owner.update(|world| {
+                let victim = Victim::read(world, unit)?;
+                let id = world.units().get(victim.key)?.rts.mUnitID;
+                world.contagion_event(ContagionEvent::Cure { id });
+                Some(victim)
+            }) else {
+                return;
+            };
+            match kind {
+                EE_CALAMITY_FUNCTOR_FIRE | EE_CALAMITY_FUNCTOR_PLAGUE => {
+                    owner.update(|world| {
+                        let Some(class) = victim.class(world) else { return };
+                        let deletable = class.fields.mIsDeletable;
+                        let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) else { return };
+                        cx.complex.mIsDeletable = deletable;
+                        if kind == EE_CALAMITY_FUNCTOR_FIRE {
+                            let handle = std::mem::take(&mut cx.complex.mFireEffect.mValue);
+                            if handle != 0 {
+                                world.finish_fire(EffectHandle(handle));
+                            }
+                        }
+                    });
+                }
+                EE_CALAMITY_FUNCTOR_EXTRA_DAMAGE => {
+                    victim.edit(owner, |u| u.mNegativeMorale = u.mNegativeMorale.wrapping_sub(1));
+                }
+                EE_CALAMITY_FUNCTOR_MIND_CONTROL => {
+                    let Some((cx, alive)) = owner.inspect(|w| {
+                        let cx = w.units().get(victim.complex?)?;
+                        Some((cx.as_handle(), cx.unit.mHitPoints > 0))
+                    }) else {
+                        return;
+                    };
+                    let mut game = cu_body::game::Game::for_owner(owner);
+                    if alive {
+                        clear_orders(owner, cx);
+                        cu_body::start_action(&mut game, cx, 5000);
+                        if let Some(class) = owner.inspect(|w| victim.class(w).map(|k| k.as_handle())) {
+                            uck_kinds::game::action_changed_in(owner, class, cx);
+                        }
+                    } else {
+                        cu_misc::set_disabled(&mut game, cx, false, 0);
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
+            let kind = self.fields.mKind;
+            let Some((victim, hit)) = owner.update(|world| {
+                let victim = Victim::read(world, unit)?;
+                if kind == EE_CALAMITY_FUNCTOR_FIRE {
+                    if let Some(cx) = victim.complex.and_then(|id| world.units_mut().get_mut(id)) {
+                        cx.complex.mIsDeletable = false;
+                    }
+                    if victim.carried(world) {
+                        return None;
+                    }
+                }
+                let row = world.units().get(victim.key)?;
+                let attack = if kind == EE_CALAMITY_FUNCTOR_AREA {
+                    row.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |stats| stats.fields.mAttack)
+                } else {
+                    0.
+                };
+                Some((victim, self.fields.apply_damage(row.unit.mHitPoints, attack)))
+            }) else {
+                return;
+            };
+            if hit.hits {
+                if kind == EE_CALAMITY_FUNCTOR_AREA {
+                    show(owner, unit, self.effects[2]);
+                }
+                victim.hit(owner, cast, hit.damage, self.fields);
+            }
+            if kind == EE_CALAMITY_FUNCTOR_PLAGUE {
+                victim.edit(owner, |u| u.mIsDeletable = false);
+            }
+        }
     }
 }
 
