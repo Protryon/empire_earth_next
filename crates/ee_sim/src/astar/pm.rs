@@ -550,7 +550,7 @@ impl PathManager {
         flags: crate::astar::request::EePathAsgFlags,
         kind: i64,
         revs: i64,
-        modifier: u64,
+        modifier: Option<super::modifier_obj::GraphPlanner>,
         unlimited: bool,
     ) -> u64 {
         let request =
@@ -605,7 +605,7 @@ impl PathManager {
         unlimited: bool,
         revs: i64,
         use_graph: bool,
-        modifier: u64,
+        modifier: Option<super::modifier_obj::GraphPlanner>,
         arg8: bool,
     ) {
         let (raw_from, raw_to) = (from, to);
@@ -680,7 +680,7 @@ impl PathManager {
             self.during_callback(|| host.apply_graph(node.graph_machine, GraphTarget { unit, request: node.request }));
         if unit != 0 && self.auto_paths.contains(&n) {
             if let Some((from, to)) = host.auto_path(unit) {
-                self.request_unit_path(host, unit, from, to, false, -1, false, 0, false);
+                self.request_unit_path(host, unit, from, to, false, -1, false, None, false);
             }
         }
         result
@@ -689,7 +689,7 @@ impl PathManager {
     /// `RequestPendingPath`: one unit's path asked again.
     pub fn request_pending_path(&mut self, host: &mut dyn PathHost, unit: u64, tile: (i32, i32)) {
         let (from, graph) = host.pending_path(unit);
-        self.request_unit_path(host, unit, from, tile, false, -1, graph, 0, false);
+        self.request_unit_path(host, unit, from, tile, false, -1, graph, None, false);
     }
 
     /// `RequestPendingPaths`: last first, then none is pending.
@@ -1614,13 +1614,13 @@ impl PathManager {
                 && endpoints_present;
             let mut modifier = None;
             if ok && s.g.modifier != EE_PATH_MODIFIER_NONE {
-                modifier = crate::astar::modifier_obj::from_saved(session, &s.g);
+                modifier = crate::astar::modifier_obj::from_saved(&s.g);
                 ok = modifier.is_some();
             }
             let mut machine = 0;
             if ok {
                 machine = self.new_graph_machine(host, GraphSpec { kind: s.g.machine[2], count: graph_size });
-                ok = self.during_callback(|| host.load_graph(machine, modifier.as_ref(), goal_unit, &s.g, &s.storage));
+                ok = self.during_callback(|| host.load_graph(machine, modifier, goal_unit, &s.g, &s.storage));
             }
             if ok {
                 let n = self.new_node(host);
@@ -1641,8 +1641,6 @@ impl PathManager {
             } else if machine != 0 {
                 self.release_graph_machine(host, machine);
             }
-            // the maker's reference
-            drop(modifier);
             if unit != 0 && !ok {
                 // (as the load did before 0.278)
                 self.request_pending_path(host, unit, (s.node[1], s.node[2]));
@@ -1880,7 +1878,7 @@ pub(super) fn prepare_path<'a, T>(
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
-/// requests, flags and modifiers as their handles.
+/// requests by handle, flags and route planners by value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PathCall {
     Reset,
@@ -1922,7 +1920,7 @@ pub enum PathCall {
         flags: crate::astar::request::EePathAsgFlags,
         kind: i64,
         revs: i64,
-        modifier: u64,
+        modifier: Option<super::modifier_obj::GraphPlanner>,
         unlimited: bool,
     },
     RequestUnitPath {
@@ -1932,7 +1930,7 @@ pub enum PathCall {
         unlimited: bool,
         revs: i64,
         graph: bool,
-        modifier: u64,
+        modifier: Option<super::modifier_obj::GraphPlanner>,
         arg8: bool,
     },
     /// `AddPending`: unit id `unit` waits for the map to ask its path to `tile`

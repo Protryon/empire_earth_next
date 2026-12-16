@@ -278,7 +278,7 @@ pub fn request_path(
     flags: &EePathAsgFlags,
     kind: i64,
     revs: i64,
-    modifier: u64,
+    modifier: Option<super::modifier_obj::GraphPlanner>,
     unlimited: bool,
 ) -> u64 {
     crate::astar::pm::call(
@@ -333,7 +333,7 @@ pub(crate) fn reachable_for_exploration(owner: &dyn GameWorld, unit: u64, from: 
                     flags,
                     kind: 1,
                     revs: 10,
-                    modifier: 0,
+                    modifier: None,
                     unlimited: true,
                 },
                 flags,

@@ -133,7 +133,7 @@ fn tile_search_runs_until_done() {
     // 32 steps a run: one run per update (a lone search under the budget runs again in the same update)
     let mut host = Fake::new(3, 32);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, None, false);
     assert_eq!(m.paths.len(), 1);
     let n = m.paths[0];
     assert_eq!(m.node(n).tile, (5, 6));
@@ -157,7 +157,7 @@ fn tile_search_runs_until_done() {
     assert_eq!(m.spare_paths.len(), 1);
     assert!(m.is_path_done(&mut host, unit(7)));
     // the spare machine is the next search's
-    m.request_unit_path(&mut host, unit(8), (1, 2), (3, 3), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(8), (1, 2), (3, 3), false, -1, false, None, false);
     assert_eq!(m.node(m.paths[0]).path_machine, mach);
 }
 
@@ -167,7 +167,7 @@ fn update_spends_32_steps() {
     let mut host = Fake::new(100, 10);
     let mut m = PathManager::default();
     for id in 1..=5 {
-        m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, 0, false);
+        m.request_unit_path(&mut host, unit(id), (0, 0), (id as i32, 0), false, -1, false, None, false);
     }
     let first: Vec<u32> = m.paths.iter().copied().collect();
     host.update(&mut m);
@@ -185,16 +185,16 @@ fn short_path_settles() {
     let mut host = Fake::new(3, 1);
     host.short_done = true;
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), false, -1, false, None, false);
     assert!(m.paths.is_empty());
     // an unlimited request skips it
-    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), true, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (2, 2), true, -1, false, None, false);
     assert_eq!(m.paths.len(), 1);
     let mach = m.node(m.paths[0]).path_machine;
     assert_eq!(host.machines[&mach].rev_limit, -1);
     // a start of -10000 asks nothing
     let calls = host.calls;
-    m.request_unit_path(&mut host, unit(1), (-10000, 0), (2, 2), true, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (-10000, 0), (2, 2), true, -1, false, None, false);
     assert_eq!(host.calls, calls);
 }
 
@@ -203,8 +203,17 @@ fn short_path_settles() {
 fn graph_requests() {
     let mut host = Fake::new(3, 1);
     let mut m = PathManager::default();
-    let r =
-        m.request_path(&mut host, 2, (0, 0), (9, 9), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
+    let r = m.request_path(
+        &mut host,
+        2,
+        (0, 0),
+        (9, 9),
+        crate::astar::request::EePathAsgFlags::default(),
+        1,
+        -1,
+        None,
+        false,
+    );
     assert_ne!(r, 0);
     assert_eq!(request::record(host.session(), r).r.id, 0);
     assert_eq!(m.next_request_id, 1);
@@ -213,8 +222,17 @@ fn graph_requests() {
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
     assert!(m.has_auto_path(&mut host, 0));
     assert!(!m.has_auto_path(&mut host, unit(3)));
-    let r2 =
-        m.request_path(&mut host, 2, (0, 0), (8, 8), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
+    let r2 = m.request_path(
+        &mut host,
+        2,
+        (0, 0),
+        (8, 8),
+        crate::astar::request::EePathAsgFlags::default(),
+        1,
+        -1,
+        None,
+        false,
+    );
     m.complete_auto_path(&mut host, r2);
     assert_eq!(m.auto_paths.len(), 1);
     assert_eq!(host.count(Event::ApplyGraph), 1);
@@ -238,7 +256,7 @@ fn spare_pool_caps() {
     let mut host = Fake::new(100, 1);
     let mut m = PathManager::default();
     for id in 0..40 {
-        m.request_unit_path(&mut host, unit(id), (0, 0), (1, 1), false, -1, false, 0, false);
+        m.request_unit_path(&mut host, unit(id), (0, 0), (1, 1), false, -1, false, None, false);
     }
     m.free_paths(&mut host);
     assert_eq!(m.spare_paths.len(), SPARE_PATH_MACHINES);
@@ -282,7 +300,7 @@ fn region_updates() {
 fn dump_lines() {
     let mut host = Fake::new(3, 2);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(7), (1, 2), (5, 6), false, -1, false, None, false);
     m.pending.push(Pending { unit: 9, x: 3, y: 4 });
     let mut world = crate::World::new();
     let mut live = Box::new(crate::world::Unit::new(true));
@@ -367,7 +385,7 @@ fn saved_layouts() {
 fn loaded_searches_go_first() {
     let mut host = Fake::new(5, 1);
     let mut m = PathManager::default();
-    m.request_unit_path(&mut host, unit(1), (0, 0), (1, 1), false, -1, false, 0, false);
+    m.request_unit_path(&mut host, unit(1), (0, 0), (1, 1), false, -1, false, None, false);
     let s = SavedSearch { unit: 2, tile: [7, 7], ..SavedSearch::default() };
     let mut w: Vec<Item> = vec![Item::U32(1)];
     s.write(&mut w);
@@ -526,7 +544,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
         with_manager(owner.as_ref(), |m, _| {
             let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
             for id in [7, 8] {
-                m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, 0, false);
+                m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, None, false);
             }
             let before = m.queued();
             assert_eq!(before.len(), 2);
@@ -551,7 +569,7 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
     with_manager(owner.as_ref(), |m, _| {
         let mut host = Fake { owner: owner.clone(), ..Fake::new(3, 32) };
         for id in [7, 8] {
-            m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, 0, false);
+            m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, None, false);
         }
         let before = m.queued();
         host.cancel_on = Some((Event::TileRelease, unit(7)));
@@ -785,7 +803,7 @@ impl crate::astar::path_search::Bounded for Fake {
     fn bounded_kind(&mut self, _: i64) {
         self.calls += 1;
     }
-    fn bounded_modifier(&mut self, _: u64) {
+    fn bounded_modifier(&mut self, _: crate::astar::modifier_obj::TilePlan) {
         self.calls += 1;
     }
     fn bounded_unit(&mut self, _: u64) {
@@ -1071,7 +1089,7 @@ impl crate::astar::graph_search::GraphMachines for Fake {
     fn load_graph(
         &mut self,
         _: u64,
-        _: Option<&crate::astar::modifier_obj::Modifier>,
+        _: Option<crate::astar::modifier_obj::GraphPlanner>,
         _: u64,
         _: &EePathSavedGraph,
         _: &[u8],

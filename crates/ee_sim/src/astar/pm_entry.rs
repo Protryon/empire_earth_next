@@ -82,7 +82,7 @@ mod game {
     /// path, and the visited tiles when `visited`.
     ///
     /// # Safety
-    /// `unit` 0 or a live complex unit, `map` the live map, `modifier` 0 or a live modifier.
+    /// `unit` 0 or a live complex unit, `map` the live map.
     #[allow(clippy::too_many_arguments)]
     pub fn find_path_visited(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -93,7 +93,7 @@ mod game {
         b: EePathWindow,
         kind: i32,
         revs: i32,
-        modifier: u64,
+        modifier: Option<crate::astar::modifier_obj::TilePlan>,
         visited: bool,
     ) -> (Vec<TilePoint>, Vec<TilePoint>) {
         bounded(
@@ -101,7 +101,7 @@ mod game {
             3,
             unit,
             |id, record| {
-                put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier != 0, visited));
+                put(record, &find_path_inputs(id, from, to, b, kind, revs, modifier.is_some(), visited));
             },
             |host, capture| {
                 let mut path: Vec<TilePoint> = Vec::new();
@@ -148,7 +148,7 @@ mod game {
         b: EePathWindow,
         kind: i32,
         revs: i32,
-        modifier: u64,
+        modifier: Option<crate::astar::modifier_obj::TilePlan>,
     ) -> Vec<TilePoint> {
         // SAFETY: the caller's contract
         find_path_visited(owner, unit, map, from, to, b, kind, revs, modifier, false).0

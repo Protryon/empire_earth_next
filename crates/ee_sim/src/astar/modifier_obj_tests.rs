@@ -1,6 +1,10 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
 
+fn new(owner: &dyn GameWorld, kind: Kind) -> Modifier {
+    owner.inspect(|world| register(world, kind))
+}
+
 fn session() -> impl GameWorld {
     crate::world::game_hooks::TestOwner(Mutex::new(crate::World::new()))
 }
@@ -21,8 +25,6 @@ fn a_modifier_lives_until_its_last_reference() {
     // null is no modifier
     assert!(lookup(owner, 0).is_none());
     assert!(TileModifier::resolve(&crate::World::new(), ptr::null()).is_none());
-    assert_eq!(handle_of(None), 0);
-    assert_eq!(handle_of(Some(&m)), handle(&m));
 }
 
 #[test]
@@ -31,7 +33,10 @@ fn attackable_modifiers_hold_both_units_until_the_search_returns() {
     let [(a, unit), (b, target), (c, other)] =
         owner.update(|w| std::array::from_fn(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false)));
     let holders = || owner.inspect(|w| [a, b, c].map(|id| w.units().holders(id).unwrap()));
-    let key = with_attackable(owner, unit, target, |key| {
+    let key = with_attackable(owner, unit, target, |plan| {
+        assert!(owner.inspect(|world| world.path_modifiers.0.lock().unwrap().is_empty()));
+        let modifier = owner.inspect(|world| plan.register(world));
+        let key = handle(&modifier);
         assert!(lookup(owner, key).is_some());
         assert_eq!(holders(), [2, 2, 1]);
         with_attackable(owner, unit, other, |_| assert_eq!(holders(), [3, 2, 2]));
@@ -88,12 +93,7 @@ fn the_flat_costs() {
     assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
     assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
     assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
-    // the storm planners are no tile modifiers: the base's answers
-    let r = query(Kind::StormRain);
-    assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
-    assert!(r.can_enter(7, 0, 0, false));
-    assert!(!r.can_enter(0, 0, 0, false));
-    assert!(r.modifier.kind.graph_can_enter(
+    assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
         5,
@@ -135,23 +135,18 @@ fn the_squared_distance_is_two_float_terms() {
 
 #[test]
 fn the_saved_route_planners_come_back() {
-    let owner: &dyn GameWorld = &session();
     let mut out = EePathSavedGraph::default();
     let mut i = Influence { player: 3, enemy: 2, ..Default::default() };
     i.weights[4] = 1.5;
-    let e = new(owner, Kind::EnemyAvoidance(i));
-    assert_eq!(e.kind.save(&mut out), Some(SAVED_ENEMY_AVOIDANCE));
+    let planner = GraphPlanner::EnemyAvoidance(i);
+    assert_eq!(planner.save(&mut out), SAVED_ENEMY_AVOIDANCE);
     assert_eq!((out.modifier_player, out.modifier_enemy, out.weights[4]), (3, 2, 1.5));
     out.modifier = SAVED_ENEMY_AVOIDANCE as i32;
-    let back = from_saved(owner, &out).unwrap();
-    assert_eq!(back.kind, Kind::EnemyAvoidance(i));
-    let r = new(owner, Kind::StormSnow);
-    assert_eq!(r.kind.save(&mut out), Some(SAVED_STORM_SNOW));
-    let t = new(owner, Kind::WallsDoNotBlock);
-    assert_eq!(t.kind.save(&mut out), None, "a tile modifier is no route planner");
-    for (kind, want) in [(2, Some(Kind::WallPlanner(Influence::default()))), (9, Some(Kind::StormRain)), (5, None)] {
+    assert_eq!(from_saved(&out), Some(planner));
+    assert_eq!(GraphPlanner::storm(false).save(&mut out), SAVED_STORM_SNOW);
+    for (kind, want) in [(2, Some(GraphPlanner::wall(0, 0))), (9, Some(GraphPlanner::StormRain)), (5, None)] {
         let s = EePathSavedGraph { modifier: kind, ..Default::default() };
-        assert_eq!(from_saved(owner, &s).map(|m| m.kind), want);
+        assert_eq!(from_saved(&s), want);
     }
 }
 
@@ -170,7 +165,7 @@ fn a_modifier_unregisters_without_borrowing_the_world_again() {
 #[test]
 fn a_different_world_cannot_resolve_a_live_modifier() {
     let owner: &dyn GameWorld = &session();
-    let m = new(owner, Kind::StormRain);
+    let m = new(owner, Kind::WallPather);
     let key = handle(&m);
     let other = crate::World::new();
     assert!(!other.path_modifiers.0.lock().unwrap().contains_key(&key));
@@ -250,7 +245,8 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
 #[test]
 fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let owner: &dyn GameWorld = &session();
-    let shaper = new_storm_shaper(owner, AStarRect::default(), AStarRect::default(), 3, true, false);
+    let shaper =
+        owner.inspect(|w| TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false).register(w));
     owner.inspect(|w| {
         assert!(Arc::ptr_eq(&w.shared.environment.random, &w.shared.random));
         let weather = &w.shared.environment;

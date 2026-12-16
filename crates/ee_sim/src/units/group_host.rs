@@ -274,7 +274,7 @@ mod live {
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
             let f = request::EePathAsgFlags { player: 0, flags: flags.map(|b| b != 0) };
-            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, 0, false)
+            request::request_path(self.world_owner(), player_id as i32 as i64, from, to, &f, 1, -1, None, false)
         }
         fn path_cancel(&mut self, path: u64) {
             request::cancel(self.world_owner(), path);
