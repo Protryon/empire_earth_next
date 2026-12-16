@@ -280,7 +280,7 @@ pub fn ee_gamecpp_menu_width(width: u32, height: u32) -> u32 {
 /// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size (the C++ callers call
 /// [`ee_gamecpp_menu_width`] with the window's size).
 pub fn menu_width() -> u32 {
-    let s = super::records::settings();
+    let s = super::records::settings_snapshot();
     ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight)
 }
 
@@ -290,7 +290,7 @@ pub fn menu_width() -> u32 {
 #[cfg_attr(windows, export_name = "?EEMenuHeight@@YAKXZ")]
 #[cfg_attr(not(windows), export_name = "_Z12EEMenuHeightv")]
 pub fn menu_height() -> u32 {
-    super::records::settings().mGameWindowHeight.min(768)
+    super::records::with_settings(|s| s.mGameWindowHeight).min(768)
 }
 
 #[cfg(test)]

@@ -260,7 +260,7 @@ fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::globals::get!(gDataPath);
-        let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
+        let load = crate::gamecpp::global_objects::with_settings(|p| gobj_media::EeGfxGobjLoad {
             collision,
             data_path,
             pixel_depth: p.mTextureBitDepth as u32,

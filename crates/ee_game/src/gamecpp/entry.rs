@@ -828,17 +828,16 @@ mod tests {
 /// PTs per Second, the driver's rate), the driver's autosave period, no music, no v-sync.
 fn sim_preferences() {
     let (pt_rate, autosave) = crate::sim_driver::driver::driver().map_or((40, 0), |d| d.preferences());
-    let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
-    // SAFETY: gGamePreferences.mSettings' plain members (ee_game app settings.rs), on the main thread at start-up
-    let s = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings, 0);
-    s.mFullScreen = false;
-    s.mGameBitDepth = 32;
-    s.mTextureBitDepth = 32;
-    s.mGameWindowWidth = 800;
-    s.mGameWindowHeight = 600;
-    s.mMinPTsPerSecond = pt_rate;
-    s.mMaxPTsPerSecond = pt_rate;
-    s.mAutoSaveInMilliseconds = autosave as u32;
-    s.mMusicEnabled = false;
-    s.mWaitForVSync = false;
+    gobj::with_settings_mut(|s| {
+        s.mFullScreen = false;
+        s.mGameBitDepth = 32;
+        s.mTextureBitDepth = 32;
+        s.mGameWindowWidth = 800;
+        s.mGameWindowHeight = 600;
+        s.mMinPTsPerSecond = pt_rate;
+        s.mMaxPTsPerSecond = pt_rate;
+        s.mAutoSaveInMilliseconds = autosave as u32;
+        s.mMusicEnabled = false;
+        s.mWaitForVSync = false;
+    });
 }

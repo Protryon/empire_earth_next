@@ -248,7 +248,7 @@ fn surface_size(surface: P, height: bool) -> u32 {
 
 /// `gTexturePixelDepth`.
 fn pixel_depth() -> u32 {
-    super::records::settings().mTextureBitDepth as u32
+    super::records::with_settings(|s| s.mTextureBitDepth) as u32
 }
 
 /// The primary surface's width on the game's screen (`gRasterizer->GetPrimarySurface(gScreenIndex)->GetWidth()`).
@@ -596,10 +596,10 @@ pub fn ee_gamecpp_db_terrain_attach(terrain: *mut c_void, texture_set: &mut Terr
 /// modes (modulated, clamped, MIP bias -1; the filters are the terrain pass's sampler's). One use of it, released
 /// with the terrain's textures.
 pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option<AnimatedTextureId> {
-    let mip = if super::global_objects::with_pref(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
+    let mip = if super::global_objects::with_settings(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
     let load = EeGfxTextureLoad {
         pixel_depth: pixel_depth(),
-        mip_levels_to_drop: super::records::settings().mTerrainMIPLevelsToDrop as u32,
+        mip_levels_to_drop: super::records::with_settings(|s| s.mTerrainMIPLevelsToDrop) as u32,
         frame_format: 0,
         volatility: 1,
         use_pack: true,

@@ -39,7 +39,7 @@ pub fn file_name(t: &ee_base::plat_core::time::PlatDateTime) -> String {
 
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
-    let on = gobj::with_pref(|s| s.mGameLog != 0);
+    let on = gobj::with_settings(|s| s.mGameLog != 0);
     if !on || ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
         return None;
     }

@@ -455,7 +455,7 @@ fn send_auto_save(name: &[u8]) {
 
 /// `gGamePreferences.mSettings`' plain members.
 fn settings() -> crate::app::settings::EeAppSettingsFields {
-    gc::global_objects::with_pref(|s| *s)
+    gc::global_objects::settings_snapshot()
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
@@ -718,10 +718,7 @@ fn auto_save(_p: P) {
             t.mSecond as i32,
             String::from_utf8_lossy(&ext[..ext_len])
         );
-        gc::wstr::assign(
-            gc::global_objects::settings() as usize + gc::global_objects::SET_LAST_AUTO_SAVE,
-            name.as_bytes(),
-        );
+        gc::wstr::assign(gc::global_objects::settings_addr() + gc::global_objects::SET_LAST_AUTO_SAVE, name.as_bytes());
         let name = cstr(&name);
         crate::gamecpp::preferences::save_g_prefs();
         send_auto_save(&name);
@@ -1217,7 +1214,7 @@ fn finish_tick(p: P, frame: PhysicsFrame<'_>) {
     #[cfg(not(test))]
     {
         let manager = scenario_id(view);
-        let difficulty = crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel);
+        let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = object(p).shared.clone();
         ee_sim::scenario::entry::update_manager::<crate::gamecpp::scenario_host::Game>(
             manager,

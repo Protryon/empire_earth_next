@@ -932,7 +932,8 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
     super::app_direct::path_manager_call(2);
     progress(25);
     if (wf(w).mEnvironmentManager as P) != 0 {
-        let enabled = super::records::settings().mDisplayWeatherEffects && !super::cheats::multiplayer_session();
+        let enabled =
+            super::records::with_settings(|s| s.mDisplayWeatherEffects) && !super::cheats::multiplayer_session();
         super::weather::ee_gamecpp_env_set_enabled(wf(w).mEnvironmentManager as *mut c_void, enabled);
     }
     set_calamity_helper(owner, w, sf(st).mCalamityHelper as P);

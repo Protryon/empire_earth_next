@@ -68,8 +68,8 @@ pub fn ee_gamecpp_gu_scene_starting(camera: &ee_sim::world::camera_targets::Came
     if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
         return;
     }
-    let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
-    let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
+    let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32 as f32;
+    let height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,
@@ -174,7 +174,7 @@ fn gs_effects(_: *mut c_void) {
 pub fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
+    let draw = super::global_objects::with_settings(|p| p.mDisplayShadows);
     if draw {
         let frame = lists_view();
         for pair in frame.maps[5].iter() {
@@ -233,9 +233,9 @@ pub fn ee_gamecpp_gs_render_scene() {
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: super::global_objects::with_pref(|p| p.mMIPLevelsToDrop as u32),
-        trilinear: super::global_objects::with_pref(|p| p.mTrilinearFilter),
-        draw_clouds: super::global_objects::with_pref(|p| p.mDisplayClouds),
+        mip_levels_to_drop: super::global_objects::with_settings(|p| p.mMIPLevelsToDrop as u32),
+        trilinear: super::global_objects::with_settings(|p| p.mTrilinearFilter),
+        draw_clouds: super::global_objects::with_settings(|p| p.mDisplayClouds),
     }
 }
 
@@ -373,7 +373,7 @@ fn te_terrain_frame(frame: &EeGfxTerrainFrame, mesh: &TerrainRender) {
     let grid_phase = super::globals::get!(gU4E9330);
     let sampler = TerrainSampler::for_settings(
         frame.media.trilinear,
-        super::global_objects::with_pref(|p| p.mTextureFiltering) as u32,
+        super::global_objects::with_settings(|p| p.mTextureFiltering) as u32,
     );
     ee_render::gx::ffi::with_renderer(|r| {
         let (ripple, time) = r.terrain_ripple();
