@@ -117,19 +117,20 @@ impl Tick {
     pub fn prepare<T: FnOnce() -> i64>(
         self,
         scripts: ScriptInputs<'_>,
-        response: Option<crate::ai::llm::LlmResponse>,
+        mut response: Option<crate::ai::llm::LlmResponse>,
         start_profile: impl FnOnce() -> T,
     ) -> Option<Turn<'_, T>> {
         let Self { time, session } = self;
-        if let Some(response) = response {
-            session.llm.complete(response);
-        }
         let mut scan = crate::ai::units_bind::MicroScan::default();
         let mut pending = None;
         let (player, seat) = loop {
-            let work = scripts
-                .owner
-                .update(|world| NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world));
+            let work = scripts.owner.update(|world| {
+                // Publish the sampled reply once, before the first micro script.
+                if let Some(response) = response.take() {
+                    world.llm.complete(response);
+                }
+                NextSeat { time, scan: &mut scan, pending: pending.take() }.apply_in(world)
+            });
             pending = match work? {
                 Work::Restore(deadline) => ee_ai_next_prepare(&session, deadline.player, scripts).then_some(deadline),
                 Work::Run(cp, lua) => micro_script(scripts.owner, &session, time, cp, lua),

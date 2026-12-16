@@ -906,23 +906,17 @@ const LUA_TNONE: i32 = -1;
 /// request and returns the sequence to poll with (nil when disabled or busy)
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
-    StateRef::charged(l, me_ptr, COST_CALL);
+    let state = StateRef::charged(l, me_ptr, COST_CALL);
     let player = input.game().map_or(0, |g| g.me.id() as i32);
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
-        let reply = crate::ai::llm::poll(&crate::ai::lua_host::session(l), player, since);
+        let (reply, seq) = state.read(|world, _| world.llm.poll(player, since));
         match reply {
-            Some((answer, seq)) => {
-                l.push_bytes(&answer);
-                l.push_integer(seq as i64);
-            }
-            None => {
-                l.push_nil();
-                let seq = crate::ai::llm::seq(&crate::ai::lua_host::session(l), player);
-                l.push_integer(seq as i64);
-            }
+            Some(answer) => l.push_bytes(&answer),
+            None => l.push_nil(),
         }
+        l.push_integer(seq as i64);
         return 2;
     }
     if kind == LUA_TTABLE {
@@ -945,25 +939,24 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        crate::ai::llm::configure(
-            &crate::ai::lua_host::session(l),
-            &url,
-            &key,
-            &model,
+        state.change(crate::ai::llm::Configure {
+            url,
+            key,
+            model,
             enabled,
-            timeout,
+            timeout_s: timeout,
             think,
             max_tokens,
             temperature,
-            &extra,
-        );
+            extra,
+        });
         l.push_boolean(true);
         return 1;
     }
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = crate::ai::llm::request(input.owner, &crate::ai::lua_host::session(l), player, system, prompt);
+        let seq = state.change(crate::ai::llm::Submit { player, system, prompt });
         if seq == 0 {
             l.push_nil();
         } else {
