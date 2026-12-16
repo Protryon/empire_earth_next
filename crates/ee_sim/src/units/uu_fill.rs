@@ -167,45 +167,63 @@ pub fn can_heal_target<H: LfHost + ?Sized>(h: &mut H, unit: impl UnitAddress, ta
 /// chain, the unit's frame), scaled by its size; false (and the point half a tile up) when the part has none.
 /// CBAP records it.
 pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool, [f32; 3]) {
-    let (model, slot, mut i, recording) = h.read_line(|w| {
+    let pose = h.read_line(|w| AttachPose::read(h, w, unit));
+    pose.resolve(h)
+}
+
+/// Model and launch inputs from a single generation of the selected tag.
+/// Resolve frame and attachment chain only after releasing the world.
+pub(crate) struct AttachPose<M> {
+    model: M,
+    slot: usize,
+    input: EeCombatLaunchIn,
+    recording: CombatCapture,
+}
+
+impl<M> AttachPose<M> {
+    pub(crate) fn read<H: LfHost<Model = M> + ?Sized>(h: &H, w: &crate::World, unit: u64) -> Self {
         let u = unit_in(w, unit);
-        (
-            h.model(w, u),
-            u.map_or(0, |u| u.complex.mAnimation as usize),
-            EeCombatLaunchIn {
+        Self {
+            model: h.model(w, u),
+            slot: u.map_or(0, |u| u.complex.mAnimation as usize),
+            input: EeCombatLaunchIn {
                 kind: EE_COMBAT_LAUNCH_KIND_ATTACH,
                 weapon_index: u.map_or(0, |u| u.complex.mWeaponTagPoint as i32),
                 scale: stats(w, u).map_or(0., |s| s.fields.mScale),
                 location: location(u),
                 ..Default::default()
             },
-            h.active_capture(w),
-        )
-    });
-    let part = h.part(&model, slot);
-    if part.tag_count.is_some() {
-        i.point_count = part.points.len() as i32;
-    }
-    let mut chain = Vec::new();
-    if i.point_count != 0 {
-        let frame = h.sound_frame(&model);
-        if let Some(&tag) = part.points.get(i.weapon_index as usize) {
-            let data = h.tag_chain(&model, tag, frame);
-            i.point = data.point;
-            chain = data.transforms;
-            i.chain = chain.len() as i32;
+            recording: h.active_capture(w),
         }
     }
-    let out: EeCombatLaunchOut = launch(&i, &chain);
-    if let Some(mut r) = recording.record(TAG_CBAP) {
-        write_launch_in(&mut r, &i);
-        for step in &chain {
-            step.iter().for_each(|&v| r.f32(v));
+
+    pub(crate) fn resolve<H: LfHost<Model = M> + ?Sized>(self, h: &mut H) -> (bool, [f32; 3]) {
+        let Self { model, slot, input: mut i, recording } = self;
+        let part = h.part(&model, slot);
+        if part.tag_count.is_some() {
+            i.point_count = part.points.len() as i32;
         }
-        write_launch_out(&mut r, &out);
-        h.commit(&r);
+        let mut chain = Vec::new();
+        if i.point_count != 0 {
+            let frame = h.sound_frame(&model);
+            if let Some(&tag) = part.points.get(i.weapon_index as usize) {
+                let data = h.tag_chain(&model, tag, frame);
+                i.point = data.point;
+                chain = data.transforms;
+                i.chain = chain.len() as i32;
+            }
+        }
+        let out: EeCombatLaunchOut = launch(&i, &chain);
+        if let Some(mut r) = recording.record(TAG_CBAP) {
+            write_launch_in(&mut r, &i);
+            for step in &chain {
+                step.iter().for_each(|&v| r.f32(v));
+            }
+            write_launch_out(&mut r, &out);
+            h.commit(&r);
+        }
+        (out.result != 0, out.point)
     }
-    (out.result != 0, out.point)
 }
 
 #[cfg(not(test))]

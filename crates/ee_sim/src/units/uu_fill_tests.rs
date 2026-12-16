@@ -114,3 +114,17 @@ fn attach_point_walks_the_chain_at_sound_frame_0() {
     approach_attach_point(&mut m, a);
     assert_eq!(m.chains.len(), 1);
 }
+
+#[test]
+fn saved_pose_uses_selected_tag_even_when_unit_advances_before_resolution() {
+    let mut m = Mock::recording();
+    let unit = m.unit(1);
+    let tag = m.tag(40);
+    m.tag(50);
+    let pose = AttachPose::read(&m, &m.world, unit);
+    m.edit(unit).complex.mWeaponTagPoint = 1;
+    pose.resolve(&mut m);
+    assert_eq!(m.chains, [(tag, 7)]);
+    assert_eq!(m.reads.get(), 0);
+    assert_eq!(m.records[0].tag, TAG_CBAP);
+}

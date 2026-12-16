@@ -2011,10 +2011,20 @@ pub mod game {
     /// Resolve the launch point, continent and destination in gameplay order. The
     /// pitch evaluation may re-enter the simulation, so read the wall flags afterwards.
     pub(crate) fn can_ballistic_hit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
-        use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
-
+        use crate::units::{uu_fill, uu_line};
         let mut line = uu_line::game::Game::for_owner(owner);
         let (_, tag) = uu_fill::approach_attach_point(&mut line, unit);
+        ballistic_from(&mut line, unit, target, tag)
+    }
+
+    pub(crate) fn ballistic_from(
+        line: &mut crate::units::eu_more::OwnedGame<'_>,
+        unit: u64,
+        target: u64,
+        tag: [f32; 3],
+    ) -> bool {
+        use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
+        let owner = line.owner;
         if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target) {
             return false;
         }
@@ -2025,7 +2035,7 @@ pub mod game {
             let stats = rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
             (uu_fill::ballistic_input(world, unit, stats, tag, drop), line.active_capture(world))
         });
-        if !uu_fill::resolve_ballistic(&mut line, input, capture).0 {
+        if !uu_fill::resolve_ballistic(line, input, capture).0 {
             return false;
         }
         let over = rec::with_unit_and_class_in(owner, unit, |w, u, c| {
