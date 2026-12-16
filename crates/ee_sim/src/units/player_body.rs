@@ -1122,26 +1122,20 @@ fn distance_squared(a: (i32, i32), b: (i32, i32)) -> i32 {
 }
 
 /// `GetNearestConstructionSite(unit)`: the first nearest site within a squared distance below 100 (0 none).
-pub fn nearest_construction_site<H: GroupHost>(h: &mut H, p: u64, unit: u64) -> u64 {
-    h.inspect(|world, _| {
-        let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
-        let center = tile(unit);
-        let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
-        lists[PlayerList::Sites]
-            .iter()
-            .copied()
-            .map(|site| (site, distance_squared(center, tile(site))))
-            .filter(|&(_, distance)| distance < 100)
-            .min_by_key(|&(_, distance)| distance)
-            .map_or(0, |(site, _)| site)
-    })
+pub(super) fn nearest_construction_site(world: &crate::World, p: u64, unit: u64) -> u64 {
+    let tile = |u| super::rec::unit_in(world, u).map(|u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default();
+    let center = tile(unit);
+    let lists = world.player_by_handle(p).and_then(|pl| pl.lists.as_deref()).expect("live player for mLists");
+    lists[PlayerList::Sites]
+        .iter()
+        .copied()
+        .map(|site| (site, distance_squared(center, tile(site))))
+        .filter(|&(_, distance)| distance < 100)
+        .min_by_key(|&(_, distance)| distance)
+        .map_or(0, |(site, _)| site)
 }
 
 /// `GetCitizenPassability()`: the citizens' terrain mask as passability flags (1 land 4, 0x200 1, 2 2, 0x1000 8).
-pub fn citizen_passability<H: GroupHost>(h: &mut H, p: u64) -> i32 {
-    h.inspect(|world, _| citizen_passability_in(world, p))
-}
-
 pub(crate) fn citizen_passability_in(world: &crate::World, p: u64) -> i32 {
     use super::player::PlayerQuery;
     let stats = super::player_upgrades::SlotAt(TYPE_CITIZEN).read(world, p).upgrade;
@@ -1166,11 +1160,9 @@ fn passability(flags: u32) -> i32 {
 }
 
 /// `GetTeamIndex()`: the first team holding the player's id (0 none).
-pub fn team_index<H: GroupHost>(h: &mut H, p: u64) -> usize {
-    h.inspect(|world, _| {
-        let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
-        world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
-    })
+pub(crate) fn team_index(world: &crate::World, p: u64) -> usize {
+    let id = world.player_by_handle(p).map_or(0, crate::world::Player::raw_id);
+    world.teams.iter().position(|members| members.contains(&id)).unwrap_or(0)
 }
 
 /// Only a human player with a loaded class button participates in a swap.
@@ -2548,13 +2540,9 @@ mod borrowed_player_tests {
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites]
             .extend([far, first, second]);
-        let store = WorldStore::new(world);
-        let mut h = OwnedGroups::for_owner(&store);
-        assert_eq!(nearest_construction_site(&mut h, player, center), first);
-        store.update(|world| {
-            world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites].truncate(1)
-        });
-        assert_eq!(nearest_construction_site(&mut h, player, center), 0);
+        assert_eq!(nearest_construction_site(&world, player, center), first);
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites].truncate(1);
+        assert_eq!(nearest_construction_site(&world, player, center), 0);
     }
 
     #[test]
@@ -2570,11 +2558,9 @@ mod borrowed_player_tests {
         pl.objects.upgrades[TYPE_CITIZEN] = world.register_upgrade(upgrade);
         let player = world.register_unplaced_player(pl);
         world.teams = std::sync::Arc::new(vec![vec![1], vec![3, 4], vec![4]]);
-        let store = WorldStore::new(world);
-        let mut h = OwnedGroups::for_owner(&store);
-        assert_eq!(team_index(&mut h, player), 1);
-        assert_eq!(citizen_passability(&mut h, player), 14);
-        assert_eq!(citizen_passability(&mut h, 0), 0);
+        assert_eq!(team_index(&world, player), 1);
+        assert_eq!(citizen_passability_in(&world, player), 14);
+        assert_eq!(citizen_passability_in(&world, 0), 0);
     }
 
     #[test]

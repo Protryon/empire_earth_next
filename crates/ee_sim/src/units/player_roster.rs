@@ -357,11 +357,12 @@ pub(crate) struct RosterWalk {
     slots: std::ops::Range<usize>,
     removals: bool,
     current: Option<(u64, Action)>,
+    groups: Option<Box<super::group_obj::GroupRemovals>>,
 }
 
 impl RosterWalk {
     pub(crate) fn additions(players: usize) -> Self {
-        Self { slots: 0..players, removals: false, current: None }
+        Self { slots: 0..players, removals: false, current: None, groups: None }
     }
 
     pub(crate) fn removals(players: usize) -> Self {
@@ -386,7 +387,19 @@ impl RosterWalk {
                     (player, action)
                 }
             };
+            if let Some(groups) = &mut self.groups {
+                if groups.advance(world, player) {
+                    self.current = Some((player, action));
+                    return true;
+                }
+                self.groups = None;
+            }
             let next = action.advance(world, player);
+            if matches!(next, Action::RemovalsDone) {
+                self.groups = super::group_obj::GroupRemovals::begin(world, player);
+                self.current = Some((player, next));
+                continue;
+            }
             if !matches!(next, Action::Done) {
                 self.current = Some((player, next));
                 return true;
@@ -418,7 +431,7 @@ pub fn remove_killed_units(owner: &dyn crate::world::game_hooks::GameWorld, play
 
 #[cfg(not(test))]
 fn change_roster(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, action: Action) {
-    let walk = RosterWalk { slots: 0..0, removals: false, current: Some((player, action)) };
+    let walk = RosterWalk { slots: 0..0, removals: false, current: Some((player, action)), groups: None };
     crate::app::active::drain_roster(owner, walk);
 }
 
@@ -457,7 +470,10 @@ impl RosterWalk {
                 action = Action::Next(index);
             }
             Action::RemovalsDone => {
-                super::group_obj::removals_done(&mut super::group_host::GameGroups::for_owner(owner), player)
+                self.groups
+                    .as_mut()
+                    .expect("pending group cleanup")
+                    .deliver(&mut super::group_host::GameGroups::for_owner(owner));
             }
             Action::Done
             | Action::Pending(_)
@@ -488,6 +504,7 @@ mod tests {
         let install = |world: &mut World, slot| {
             let mut pl = Box::new(crate::world::Player::new());
             pl.lists = Some(Box::default());
+            pl.group_lists = Some(Default::default());
             let id = crate::ids::PlayerId::new(slot).unwrap();
             world.set_player(id, pl);
             world.player(id).unwrap().as_handle()
@@ -495,13 +512,25 @@ mod tests {
         let first = install(&mut world, 2);
         let mut empty = RosterWalk::additions(5);
         assert!(!empty.advance(&mut world));
+        let mut empty = RosterWalk::removals(5);
+        assert!(!empty.advance(&mut world));
+        let id = super::super::group_obj::new_active_group(&mut world, first);
+        world.player_by_handle_mut(first).unwrap().group_lists =
+            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
         let mut walk = RosterWalk::removals(5);
         assert!(walk.advance(&mut world));
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==first));
         let second = install(&mut world, 4);
-        assert!(walk.advance(&mut world));
+        let id = super::super::group_obj::new_active_group(&mut world, second);
+        world.player_by_handle_mut(second).unwrap().group_lists =
+            Some(super::super::group_obj::EeUnitsPlayerGroups { running: vec![id], ..Default::default() });
+        let store = crate::world::game_hooks::WorldStore::new(world);
+        let mut host = super::super::group_host::GameGroups::for_owner(&store);
+        walk.groups.as_mut().unwrap().deliver(&mut host);
+        assert!(store.update(|w| walk.advance(w)));
         assert!(matches!(walk.current,Some((p,RemovalsDone)) if p==second));
-        assert!(!walk.advance(&mut world));
+        walk.groups.as_mut().unwrap().deliver(&mut host);
+        assert!(!store.update(|w| walk.advance(w)));
     }
 
     #[test]

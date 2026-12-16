@@ -713,18 +713,17 @@ pub(super) fn rc_fill(
             .chain(p.ghosts.iter().map(|g| g.unit.head.info))
             .collect::<Vec<_>>()
     });
-    use ee_sim::units::group_obj::{GroupHost, GroupRecords};
-    let (picked, world_key, classes) =
-        ee_sim::units::group_host::GameGroups::for_owner(owner).inspect(|world, groups| {
-            let (player, group) = groups.current_selection().expect("RFIL player");
-            let picked = if info.picked_unit == 0 {
-                -1
-            } else {
-                world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
-            };
-            let world_key = super::render_object::world_key(owner, world, player, group);
-            (picked, world_key, rfil::ClassNames::capture(world, handles))
-        });
+    use ee_sim::units::group_obj::GroupRecords;
+    let (picked, world_key, classes) = owner.inspect(std::panic::Location::caller(), |world| {
+        let (player, group) = world.current_selection().expect("RFIL player");
+        let picked = if info.picked_unit == 0 {
+            -1
+        } else {
+            world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
+        };
+        let world_key = super::render_object::world_key(owner, world, player, group);
+        (picked, world_key, rfil::ClassNames::capture(world, handles))
+    });
     super::ro_lists::with_view(|lists| {
         let f = rfil::EeGfxRfilFrame {
             frame: info.frame,
