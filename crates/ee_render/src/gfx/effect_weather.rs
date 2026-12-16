@@ -268,7 +268,7 @@ pub unsafe fn weather<H: Effect3DHost>(
                     place(r, h, p);
                 }
                 if (*r).kind == EE_GFX_EFFECT_KIND_RAIN {
-                    crate::gfx::ffi_effect::ee_gfx_rain_new(&mut *r);
+                    crate::gfx::ffi_effect::ee_gfx_rain_new(&h.effect_random(), &mut *r);
                 }
                 OK
             }
@@ -282,7 +282,8 @@ pub unsafe fn weather<H: Effect3DHost>(
             // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
             EeGfxEffect3DOp::Repair => {
                 settings(r, g, h, x);
-                on_storm(r, |r, l| effect_storm::storm_repair(r, l, &mut Weather(h)));
+                let rng = h.effect_random();
+                on_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, &mut Weather(h)));
                 OK
             }
             EeGfxEffect3DOp::Queue => queue(r, h),
@@ -290,12 +291,13 @@ pub unsafe fn weather<H: Effect3DHost>(
             // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
             // out, both levels); then the storm's 0xfa70d: the drops and the age
             EeGfxEffect3DOp::Step => {
+                let rng = h.effect_random();
                 if (*r).kind == EE_GFX_EFFECT_KIND_RAIN {
                     let start = (*r).storm.elapsed == 0.0 || (*r).storm.restored;
-                    let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(&mut *r, g.tick_time);
+                    let rumble = crate::gfx::ffi_effect::ee_gfx_rain_rumble(&rng, &mut *r, g.tick_time);
                     h.rain_sounds(start, rumble);
                 }
-                on_storm(r, |r, l| effect_storm::storm_step(r, l, g.tick_time, g.world_speed, &mut Weather(h)))
+                on_storm(r, |r, l| effect_storm::storm_step(&rng, r, l, g.tick_time, g.world_speed, &mut Weather(h)))
             }
             _ => OK,
         }
