@@ -429,11 +429,12 @@ pub(crate) fn population_limit_in(owner: &dyn crate::world::game_hooks::GameWorl
     cp.read_fields(|f| f.mPopulationCap)
 }
 
-pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> i32 {
-    let (cp, r) = Cp::with_inputs(owner, player, super::events::pending_epoch);
-    let s = cp.scope(cpev::PENDING_EPOCH);
-    s.i(r as i64);
-    r
+impl Cp<'_> {
+    /// The roster pass already sampled the epoch. Emit the capture only
+    /// after its World borrow ends and the incident trace has run.
+    pub(crate) fn record_pending_epoch(&self, pending: i32) {
+        self.scope(cpev::PENDING_EPOCH).i(i64::from(pending));
+    }
 }
 
 pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> bool {
@@ -1261,7 +1262,8 @@ impl ScheduledPlayer {
 
 /// The first update may need a game or user file. Keep the capture scope
 /// open across that load, without retaining any World references.
-pub(crate) struct Update {
+pub(crate) struct Update<'t> {
+    strategy: Option<crate::ai::next_game::Strategy<'t>>,
     cp: Cp<'static>,
     saved: &'static str,
     starting: bool,
@@ -1270,8 +1272,8 @@ pub(crate) struct Update {
     strategy_scope: Option<&'static str>,
 }
 
-impl Update {
-    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'_>) -> Self {
+impl<'t> Update<'t> {
+    pub(crate) fn prepare(seat: ScheduledPlayer, scripts: crate::ai::next_game::ScriptInputs<'t>) -> Self {
         let ScheduledPlayer { mut ctx, starting, observer } = seat;
         let player = ctx.player;
         ctx.capture = ctx.session.shared.recording.active();
@@ -1295,7 +1297,7 @@ impl Update {
                 choice = Some(choose_civilization(&cp, scripts.owner));
             }
         }
-        Self { cp, saved, starting, choice, cursor: Default::default(), strategy_scope: None }
+        Self { cp, saved, starting, choice, cursor: Default::default(), strategy_scope: None, strategy: None }
     }
 
     pub(crate) fn civilization_file(&self) -> Option<(u64, &'static [u8])> {
@@ -1315,6 +1317,7 @@ impl Update {
         world: &mut crate::World,
         time: u32,
         bonus: Option<bool>,
+        scripts: crate::ai::next_game::ScriptInputs<'t>,
     ) -> Option<ops::TurnAction> {
         let player = self.cp.me();
         if let Some(choice) = &self.choice {
@@ -1330,7 +1333,14 @@ impl Update {
             crate::ai::next_game::ensure_next_state(p);
         }
         let action = self.cursor.next_in(world, player, time);
-        if !matches!(action, Some(ops::TurnAction::Regroup | ops::TurnAction::Population | ops::TurnAction::Engine)) {
+        if matches!(action, Some(ops::TurnAction::Engine)) {
+            if self.strategy.is_none() {
+                self.strategy = crate::ai::next_game::Strategy::new(scripts, self.cp.cp_handle());
+            }
+            if let Some(strategy) = &mut self.strategy {
+                strategy.advance_in(world, self.cp.session(), time);
+            }
+        } else if !matches!(action, Some(ops::TurnAction::Regroup | ops::TurnAction::Population)) {
             // A missing placement or technology tree skips the engine entirely.
             if let Some(outer) = self.strategy_scope.take() {
                 trace_manager(&self.cp, outer);
@@ -1356,7 +1366,13 @@ impl Update {
             ops::TurnAction::Regroup => update_groups(cp),
             ops::TurnAction::Population => work_out_population(cp),
             ops::TurnAction::Engine => {
-                crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time, scripts);
+                if let Some(strategy) = &mut self.strategy {
+                    if !strategy.issue(cp) {
+                        return;
+                    }
+                    self.strategy.take().expect("completed strategy").finish(cp.session(), time, scripts);
+                }
+                self.cursor.finish_engine();
                 trace_manager(cp, self.strategy_scope.take().expect("strategy scope"));
             }
             ops::TurnAction::Kill(unit) => {
