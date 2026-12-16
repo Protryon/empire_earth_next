@@ -85,10 +85,27 @@ pub enum PlayerCommand {
     UpdateJit,
     PatrolGroup { unit_id: i64 },
 }
+/// A gate is built for the player named in the record, independently of
+/// the sender's network slot. Both AI and network commands use this layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GateOrder {
+    tile: [i32; 2],
+    player: i32,
+    technology: i32,
+    direction: i32,
+}
+
+impl GateOrder {
+    #[cfg(not(test))]
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        crate::units::ucb_gate::game::build(owner, self.tile, self.player, self.technology, self.direction);
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
     AttackPlayers { unit_id: i64, target: i64 },
-    BuildGate { gate: i64, start: i64, end: i64, x: f32, y: f32 },
+    BuildGate(GateOrder),
     Edict { edict: i64 },
     EndCinematic,
     GameSpeed { speed: f32 },
@@ -427,6 +444,10 @@ impl<'a> Record<'a> {
     pub fn point(&self, index: u32) -> (f32, f32) {
         let b: [u8; 8] = self.get(index);
         (f32::from_le_bytes(b[..4].try_into().unwrap()), f32::from_le_bytes(b[4..].try_into().unwrap()))
+    }
+    pub(crate) fn gate_order(&self) -> GateOrder {
+        let (x, y) = self.point(1);
+        GateOrder { tile: [x as i32, y as i32], technology: self.i32(2), direction: self.i32(3), player: self.i32(4) }
     }
     fn set(&mut self, index: u32, value: &[u8]) {
         let at = self.at(index, value.len());
@@ -1604,19 +1625,7 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             b.message,
             WorldCommand::AttackPlayers { unit_id: b.m.i32(1) as i64, target: b.m.u8(2) as i64 },
         ),
-        t::BUILD_GATE => {
-            let (x, y) = b.m.point(1);
-            b.h.world_command(
-                b.message,
-                WorldCommand::BuildGate {
-                    gate: b.m.i32(4) as i64,
-                    start: b.m.i32(2) as i64,
-                    end: b.m.i32(3) as i64,
-                    x,
-                    y,
-                },
-            );
-        }
+        t::BUILD_GATE => b.h.world_command(b.message, WorldCommand::BuildGate(b.m.gate_order())),
         t::EDICT_PROPOSAL => b.h.world_command(b.message, WorldCommand::Edict { edict: b.m.u16(1) as i64 }),
         t::END_CINEMATIC => b.h.world_command(b.message, WorldCommand::EndCinematic),
         t::GAME_SPEED => b.h.world_command(b.message, WorldCommand::GameSpeed { speed: b.m.f32(1) }),
@@ -2293,6 +2302,21 @@ mod tests {
             let mut r = [0u8; EE_NETMSG_RECORD_BYTES];
             run(&mut h, t, &mut r, &[]);
         }
+    }
+
+    #[test]
+    fn build_gate_uses_the_record_player_and_truncates_tile_coordinates() {
+        let mut h = Script::default().on(Question::Sender, 0x50);
+        let point = [7.9_f32.to_le_bytes(), (-2.75_f32).to_le_bytes()].concat();
+        let mut r = record(
+            t::BUILD_GATE,
+            &[(1, &point), (2, &91_i32.to_le_bytes()), (3, &4_i32.to_le_bytes()), (4, &2_i32.to_le_bytes())],
+        );
+        run(&mut h, t::BUILD_GATE, &mut r, &[]);
+        assert_eq!(
+            h.world,
+            [WorldCommand::BuildGate(GateOrder { tile: [7, -2], technology: 91, direction: 4, player: 2 })]
+        );
     }
 
     #[test]
