@@ -25,6 +25,40 @@ const TYPE_FARM: i64 = 0x2a;
 const OK: i32 = 0;
 const OFF_MAP: i32 = -10000;
 
+/// A callback can change a player's list between entries. Teardown keeps
+/// its original bounds while herd repair checks the current end each time.
+pub enum ListWalk {
+    Backward(Option<usize>),
+    Forward { next: usize, limit: Option<usize> },
+    Live(usize),
+}
+
+impl ListWalk {
+    pub(super) fn next(&mut self, entries: &[u64]) -> Option<u64> {
+        let index = match self {
+            Self::Backward(remaining) => {
+                let cursor = remaining.get_or_insert(entries.len());
+                *cursor = cursor.checked_sub(1)?;
+                *cursor
+            }
+            Self::Forward { next, limit } => {
+                let count = *limit.get_or_insert(entries.len());
+                if *next >= count {
+                    return None;
+                }
+                *next += 1;
+                *next - 1
+            }
+            Self::Live(next) => {
+                let value = *entries.get(*next)?;
+                *next += 1;
+                return Some(value);
+            }
+        };
+        Some(entries.get(index).copied().unwrap_or(0))
+    }
+}
+
 /// Player lifecycle and gameplay operations beyond groups and selection.
 pub trait PlayerBodyHost: SelectionHost {
     type MediaOwner;
@@ -46,7 +80,7 @@ pub trait PlayerBodyHost: SelectionHost {
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
     fn requeue(&mut self, player: u64);
     fn media_batch(&mut self, player: u64) -> (Self::MediaOwner, usize);
-    fn repatrol_target(&mut self, player: u64, index: usize) -> Option<PatrolTarget>;
+    fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget>;
     fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64;
     fn keep_mobile(&mut self, group: u64);
     fn plan_patrol(&mut self, group: u64);
@@ -55,11 +89,14 @@ pub trait PlayerBodyHost: SelectionHost {
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
-    /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
+    fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64>;
+    /// Apply an edit to the player's lists.
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
+    #[cfg(test)]
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
         self.list_op(player, list, ListOp::Len) as usize
     }
+    #[cfg(test)]
     fn list_at(&mut self, player: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(player, list, ListOp::At(i))
     }
@@ -285,8 +322,8 @@ fn unload_player_effects<H: PlayerBodyHost>(h: &mut H, p: u64, assets: &H::Media
 /// `UnloadAllMedia()`: the player's media unloaded, the last first; the list emptied.
 pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
     let (assets, count) = h.media_batch(p);
-    for i in (0..count).rev() {
-        let media = h.list_at(p, PlayerList::Media, i);
+    let mut walk = ListWalk::Backward(Some(count));
+    while let Some(media) = h.next_entry(p, PlayerList::Media, &mut walk) {
         if media != 0 {
             h.media_unload(&assets, media);
         }
@@ -298,8 +335,8 @@ pub fn unload_all_media<H: PlayerBodyHost>(h: &mut H, p: u64) -> H::MediaOwner {
 /// `KillStrandedUnits()`: each stranded unit (the last first) killed, taken from the player and released; the list
 /// emptied.
 pub fn kill_stranded_units<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, PlayerList::Stranded)).rev() {
-        let unit = h.list_at(p, PlayerList::Stranded, i);
+    let mut walk = ListWalk::Backward(None);
+    while let Some(unit) = h.next_entry(p, PlayerList::Stranded, &mut walk) {
         if unit == 0 {
             continue;
         }
@@ -344,8 +381,8 @@ fn repatrol_target(world: &crate::World, player: u64, index: usize) -> Option<Pa
 /// `RestorePatrols()`: each enabled unit waiting to repatrol (the last first) goes to the nearest point of its
 /// nearest town's patrol in a new group; the list emptied (released).
 pub fn restore_patrols<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    for i in (0..h.list_len(p, PlayerList::Repatrol)).rev() {
-        let Some(PatrolTarget { unit, point, patrol }) = h.repatrol_target(p, i) else { continue };
+    let mut remaining = None;
+    while let Some(PatrolTarget { unit, point, patrol }) = h.next_patrol_target(p, &mut remaining) {
         let g = go::new(h, GroupKind::Active, p, 0);
         // SAFETY (below): the new live group
         go::add(h, g, unit);
@@ -400,8 +437,8 @@ fn reset_records(world: &mut crate::World, player: u64) -> Option<super::player_
 /// The towns' (`towns`) or the herds' `EEDeletePointers`: each area deleted in order, then the list cleared.
 fn delete_areas<H: PlayerBodyHost>(h: &mut H, p: u64, towns: bool) {
     let list = if towns { PlayerList::Towns } else { PlayerList::Herds };
-    for i in 0..h.list_len(p, list) {
-        let area = h.list_at(p, list, i);
+    let mut walk = ListWalk::Forward { next: 0, limit: None };
+    while let Some(area) = h.next_entry(p, list, &mut walk) {
         if towns {
             h.delete_town(area);
         } else {
@@ -728,11 +765,9 @@ impl PlayerRepair {
             let g = h.player_group(p, i) as G;
             go::repair_pointers(h, g);
         }
-        let mut i = 0;
-        while i < h.list_len(p, PlayerList::Herds) {
-            let herd = h.list_at(p, PlayerList::Herds, i);
+        let mut walk = ListWalk::Live(0);
+        while let Some(herd) = h.next_entry(p, PlayerList::Herds, &mut walk) {
             h.herd_repair(herd, version);
-            i += 1;
         }
         h.register_herds(p);
         result = h.events_repair(p, version);
@@ -1753,8 +1788,26 @@ pub mod game {
                         (world.shared.clone(), lists[PlayerList::Media].len())
                     })
                 }
-                fn repatrol_target(&mut self, player: u64, index: usize) -> Option<PatrolTarget> {
-                    self.inspect(|world, _| repatrol_target(world, player, index))
+                fn next_entry(&mut self, player: u64, list: PlayerList, walk: &mut ListWalk) -> Option<u64> {
+                    self.inspect(|world, _| {
+                        player_lists::with_player_lists_in(world, player, |lists| walk.next(&lists[list]))
+                            .expect("live player for mLists")
+                    })
+                }
+                fn next_patrol_target(&mut self, player: u64, remaining: &mut Option<usize>) -> Option<PatrolTarget> {
+                    self.inspect(|world, _| {
+                        let count = remaining.get_or_insert_with(|| {
+                            player_lists::with_player_lists_in(world, player, |lists| lists[PlayerList::Repatrol].len())
+                                .expect("live player for mLists")
+                        });
+                        while *count != 0 {
+                            *count -= 1;
+                            if let Some(target) = repatrol_target(world, player, *count) {
+                                return Some(target);
+                            }
+                        }
+                        None
+                    })
                 }
                 fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
                     crate::units::goal_calls::patrol_in(self.world_owner(),true, patrol, point)

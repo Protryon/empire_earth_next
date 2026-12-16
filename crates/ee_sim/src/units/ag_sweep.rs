@@ -55,7 +55,6 @@ pub trait GroupCapture {
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]);
 }
 pub trait ActiveGroups: GroupCapture {
-    fn create_group(&mut self, player: u64) -> u64;
     fn add_member(&mut self, group: u64, unit: u64);
     fn set_formation(&mut self, group: u64, source: crate::formations::units::FormationSource);
     fn set_goal(&mut self, group: u64, goal: u64, queued: bool);
@@ -105,7 +104,22 @@ struct Sweep<'h, G> {
 impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
     /// A new active group of the player: the units that live and are valid added, formation kind `formation` set
     fn group(&mut self, units: &[u64], formation: i64) -> u64 {
-        let g = self.h.create_group(self.player);
+        self.group_when(units, formation, |_, _| Some(())).unwrap().0
+    }
+
+    /// Resolve the patrol (when required) before allocating any group. No
+    /// member or formation callbacks run with this arena borrowed.
+    fn group_when<T>(
+        &mut self,
+        units: &[u64],
+        formation: i64,
+        prepare: impl FnOnce(&crate::World, u64) -> Option<T>,
+    ) -> Option<(u64, T)> {
+        let (g, target) = self.groups.update_world(|world| {
+            let target = prepare(world, self.player)?;
+            let g = super::group_obj::new_active_group(world, self.player);
+            Some((g, target))
+        })?;
         for &u in units {
             if self.groups.inspect(|world, _| {
                 crate::units::rec::unit_in(world, u).is_some_and(|v| v.unit.mHitPoints > 0 && v.rts.mIsValid)
@@ -114,7 +128,7 @@ impl<G: crate::units::group_obj::GroupHost> Sweep<'_, G> {
             }
         }
         self.h.set_formation(g, crate::formations::units::FormationSource::New(formation as i32));
-        g
+        Some((g, target))
     }
     /// `Run(group, goal, action, queued)`; `action` < 0: the goal set alone (the spreads'); `special` the group's
     /// `mIsSpecialAttack` first
@@ -280,8 +294,7 @@ pub fn sweep(
             s.run(g, goal, ACTION_DISBAND, false, false);
             s.record(g, &mobile, &[]);
             // patrol along the player's first town patrol with a last point (the host finds it)
-            if let Some(patrol) = crate::units::player_lists::first_town_patrol(arena, player) {
-                let g = s.group(&all, 5);
+            if let Some((g, patrol)) = s.group_when(&all, 5, super::player_lists::first_town_patrol) {
                 let goal = s.h.patrol(patrol.to_raw());
                 s.run(g, goal, ACTION_MOVE_TO_NEXT_PATROL_POINT, false, false);
                 s.record(g, &all, &[]);
