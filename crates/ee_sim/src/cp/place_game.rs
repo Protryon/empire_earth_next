@@ -71,10 +71,6 @@ impl EeCpPlaceCtx {
             .expect("registered player")
     }
 
-    pub(crate) fn read_fields<R>(&self, read: impl FnOnce(&EeCpFields) -> R) -> R {
-        self.read_fields_in(&crate::astar::world_view::RegisteredWorld, read)
-    }
-
     pub(crate) fn edit_fields_in<R>(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -89,17 +85,8 @@ impl EeCpPlaceCtx {
             .expect("registered player")
     }
 
-    pub(crate) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        self.edit_fields_in(&crate::astar::world_view::RegisteredWorld, edit)
-    }
-
     pub(crate) fn center_handles_in(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> Vec<u64> {
         self.read_fields_in(owner, |r| r.lists().handles().collect())
-    }
-
-    /// The record's centres' handles, in order (taken before the forwarders run).
-    pub fn center_handles(&self) -> Vec<u64> {
-        self.center_handles_in(&crate::astar::world_view::RegisteredWorld)
     }
     /// Reads or writes the placement's town centre tile (`None` when the player has no placement).
     pub(crate) fn town_tile(&self) -> Option<Tile> {
@@ -214,7 +201,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).units(self.owner).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
-        crate::units::uu_ffi::player_units_of_type(unit_type, player_id as i32, units);
+        crate::units::uu_ffi::player_units_of_type_in(self.owner, unit_type, player_id as i32, units);
     }
     fn nature_units(&mut self) -> Option<Vec<u64>> {
         Owner::Slot(0).units(self.owner)
@@ -501,6 +488,7 @@ impl PlaceHost for Game<'_> {
     }
     fn site_threat(&mut self, t: Tile) -> bool {
         crate::ai::next_game::next_site_threat(
+            self.owner,
             std::ptr::with_exposed_provenance_mut(self.ctx.player as usize),
             t[0],
             t[1],
@@ -509,12 +497,12 @@ impl PlaceHost for Game<'_> {
         .0 != 0
     }
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool {
-        crate::units::uu_ffi::ee_units_uu_tile_unit_of_type(t[0], t[1], unit_type as u32) != 0
+        crate::units::uu_ffi::tile_unit_of_type_in(self.owner, t, unit_type as u32) != 0
     }
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>) {
         let bounds = (rect.left, rect.top, rect.right, rect.bottom);
         if filter == RectFilter::Any {
-            crate::units::uu_ffi::collect_units(bounds, units);
+            crate::units::uu_ffi::collect_units_in(self.owner, bounds, units);
         } else {
             self.select(pw::Grid, |_, grid| {
                 grid.houses(bounds, self.ctx.player, filter == RectFilter::LiveHouse, units)
@@ -556,14 +544,18 @@ impl PlaceHost for Game<'_> {
     fn morale_radius(&mut self, unit: u64) -> Option<f32> {
         let records = &self.ctx.session.shared.areas;
         let effect = pw::morale_effect(self.owner, unit, records)?;
-        Some(records.radius(effect.raw()))
+        Some(records.radius_for(self.owner, effect.raw()))
     }
     fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)> {
         let records = &self.ctx.session.shared.areas;
         let effect = pw::morale_effect(self.owner, unit, records)?;
         records.mark_dirty(effect.raw());
-        records.recount(effect);
-        Some((records.level(effect.raw()), records.max_level(effect.raw()), records.radius(effect.raw())))
+        records.recount_in(self.owner, effect);
+        Some((
+            records.level_in(self.owner, effect.raw()),
+            records.max_level(effect.raw()),
+            records.radius_for(self.owner, effect.raw()),
+        ))
     }
     fn effect_templates(&mut self, class: i32) -> [u32; 4] {
         Owner::Player(self.ctx.player).upgrade(self.owner, class, |u| u.fields.mAreaEffectTemplates.map(|id| id as u32))
@@ -821,11 +813,6 @@ fn game_in<'a>(owner: &'a dyn crate::world::game_hooks::GameWorld, ctx: &'a EeCp
     Game { owner, ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
-/// The host over a call's context, and the placement's own data (None: no placement).
-fn game(ctx: &EeCpPlaceCtx) -> Game<'_> {
-    game_in(&crate::astar::world_view::RegisteredWorld, ctx)
-}
-
 /// Runs `f` with the host over `ctx` and its placement state (None when absent).
 fn with_state_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -835,10 +822,6 @@ fn with_state_in<R>(
     let mut h = game_in(owner, ctx);
     let mut guard = ctx.placement.as_ref().map(|p| p.rust.lock().unwrap_or_else(|e| e.into_inner()));
     f(&mut h, guard.as_deref_mut())
-}
-
-fn with_state<R>(ctx: &EeCpPlaceCtx, f: impl FnOnce(&mut Game<'_>, Option<&mut EeCpPlacement>) -> R) -> R {
-    with_state_in(&crate::astar::world_view::RegisteredWorld, ctx, f)
 }
 
 // ---- EECPPlacement's members
@@ -851,22 +834,12 @@ pub(super) fn unit_added_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx
     });
 }
 
-/// `UnitAdded`
-pub fn unit_added(ctx: &EeCpPlaceCtx, unit: u64) {
-    unit_added_in(&crate::astar::world_view::RegisteredWorld, ctx, unit);
-}
-
 pub(super) fn placement_reset_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     with_state_in(owner, ctx, |h, s| {
         if let Some(s) = s {
             pl::reset(h, s);
         }
     });
-}
-
-/// `Reset`
-pub fn placement_reset(ctx: &EeCpPlaceCtx) {
-    placement_reset_in(&crate::astar::world_view::RegisteredWorld, ctx);
 }
 
 pub(super) fn placement_restore_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) -> i32 {
@@ -876,23 +849,14 @@ pub(super) fn placement_restore_in(owner: &dyn crate::world::game_hooks::GameWor
     })
 }
 
-/// `Restore`
-pub fn placement_restore(ctx: &EeCpPlaceCtx) -> i32 {
-    placement_restore_in(&crate::astar::world_view::RegisteredWorld, ctx)
-}
-
 pub(super) fn count_own_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
     pl::count_own(&mut game_in(owner, ctx), unit_type)
-}
-
-/// `EECPCountOwn`
-pub fn count_own(ctx: &EeCpPlaceCtx, unit_type: i32) -> i32 {
-    count_own_in(&crate::astar::world_view::RegisteredWorld, ctx, unit_type)
 }
 
 /// `EECPNextPlaceSearch`
 #[allow(clippy::too_many_arguments)]
 pub fn next_place_search(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
     class: i32,
     mode: pl::PlacementMode,
@@ -903,7 +867,9 @@ pub fn next_place_search(
     ids: &[i64],
     site: i32,
 ) -> EeCpPlaceResult {
-    with_state(ctx, |h, s| pl::next_place_search(h, s.as_deref(), class, mode, [x, y], first, last, ids, site))
+    with_state_in(owner, ctx, |h, s| {
+        pl::next_place_search(h, s.as_deref(), class, mode, [x, y], first, last, ids, site)
+    })
 }
 
 /// `EECPGateClass`
@@ -936,27 +902,12 @@ pub(super) fn centers_delete_in(owner: &dyn crate::world::game_hooks::GameWorld,
     lists::delete_centers(&mut game_in(owner, ctx), centers);
 }
 
-/// `DeleteVectorContents(mResourceCenters)` (`Clear`).
-pub fn centers_delete(ctx: &EeCpPlaceCtx) {
-    centers_delete_in(&crate::astar::world_view::RegisteredWorld, ctx);
-}
-
 pub(super) fn centers_adopt_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, unit: u64) {
     lists::adopt_by_all(&mut game_in(owner, ctx), &ctx.center_handles_in(owner), unit);
 }
 
-/// Every centre's `AdoptDropSite(unit)` (`UnitCompleted`, `UnitsSwapped`; `unit` an `EEUnit*`).
-pub fn centers_adopt(ctx: &EeCpPlaceCtx, unit: u64) {
-    centers_adopt_in(&crate::astar::world_view::RegisteredWorld, ctx, unit);
-}
-
 pub(super) fn centers_release_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, unit: u64) {
     lists::release_by_all(&mut game_in(owner, ctx), &ctx.center_handles_in(owner), unit);
-}
-
-/// Every centre's `ReleaseUnit(unit)` (`UnitTaken`).
-pub fn centers_release(ctx: &EeCpPlaceCtx, unit: u64) {
-    centers_release_in(&crate::astar::world_view::RegisteredWorld, ctx, unit);
 }
 
 pub(super) fn centers_restore_in(
@@ -965,11 +916,6 @@ pub(super) fn centers_restore_in(
     version: (u32, u32),
 ) -> i32 {
     lists::restore_all(&mut game_in(owner, ctx), &ctx.center_handles_in(owner), version.0, version.1)
-}
-
-/// Every centre's `Restore` until one fails (`RestoreManagers`): the result.
-pub fn centers_restore(ctx: &EeCpPlaceCtx, major: u32, minor: u32) -> i32 {
-    centers_restore_in(&crate::astar::world_view::RegisteredWorld, ctx, (major, minor))
 }
 
 pub(super) fn center_load_in(
@@ -984,11 +930,6 @@ pub(super) fn center_load_in(
     r
 }
 
-/// A new centre loaded from the file and listed (`cp::save`'s CENTER_LOAD): the read's result.
-pub fn center_load(ctx: &EeCpPlaceCtx, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
-    center_load_in(&crate::astar::world_view::RegisteredWorld, ctx, f, (major, minor))
-}
-
 pub(super) fn center_save_at_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: &EeCpPlaceCtx,
@@ -1001,15 +942,10 @@ pub(super) fn center_save_at_in(
     lists::save(&mut h, c, version.0, version.1, f)
 }
 
-/// Centre `i`'s `Save` (`cp::save`'s CENTER_SAVE).
-pub fn center_save_at(ctx: &EeCpPlaceCtx, i: usize, f: &mut SaveFile<'_>, major: u32, minor: u32) -> i32 {
-    center_save_at_in(&crate::astar::world_view::RegisteredWorld, ctx, i, f, (major, minor))
-}
-
 /// Centre `i`'s main unit (`EEUnit*`, 0 none), active flag and unit count (the next engine's view).
-pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
-    let mut h = game(ctx);
-    let (main, active, n) = ctx.read_fields(|r| {
+pub fn center_info(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
+    let mut h = game_in(owner, ctx);
+    let (main, active, n) = ctx.read_fields_in(owner, |r| {
         let c = &r.lists().centers[i];
         (c.main, c.active, c.units.len())
     });
@@ -1018,16 +954,21 @@ pub fn center_info(ctx: &EeCpPlaceCtx, i: usize) -> [i64; 3] {
 }
 
 /// Centre `i`'s unit `j` (`EEUnit*`, 0 freed).
-pub fn center_unit(ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
-    let mut h = game(ctx);
-    let id = ctx.read_fields(|r| r.lists().centers[i].units[j]);
+pub fn center_unit(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx, i: usize, j: usize) -> u64 {
+    let mut h = game_in(owner, ctx);
+    let id = ctx.read_fields_in(owner, |r| r.lists().centers[i].units[j]);
     h.resolve(id)
 }
 
 /// Centre `i`'s `GetCenter` on a default tile (the next engine's view).
-pub fn center_get_center_at(ctx: &EeCpPlaceCtx, i: usize, tile: &mut Tile) {
-    let mut h = game(ctx);
-    let c = ctx.read_fields(|r| r.lists().handle_at(i));
+pub fn center_get_center_at(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    ctx: &EeCpPlaceCtx,
+    i: usize,
+    tile: &mut Tile,
+) {
+    let mut h = game_in(owner, ctx);
+    let c = ctx.read_fields_in(owner, |r| r.lists().handle_at(i));
     lists::get_center(&mut h, c, tile);
 }
 
@@ -1037,27 +978,12 @@ pub(super) fn work_out_population_in(owner: &dyn crate::world::game_hooks::GameW
     ev::work_out_population(&mut game_in(owner, ctx))
 }
 
-/// `WorkOutPopulation`
-pub fn work_out_population(ctx: &EeCpPlaceCtx) {
-    work_out_population_in(&crate::astar::world_view::RegisteredWorld, ctx)
-}
-
 pub(super) fn regroup_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     ev::regroup(&mut game_in(owner, ctx))
 }
 
-/// `Regroup`
-pub fn regroup(ctx: &EeCpPlaceCtx) {
-    regroup_in(&crate::astar::world_view::RegisteredWorld, ctx)
-}
-
 pub(super) fn update_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     ev::update_groups(&mut game_in(owner, ctx))
-}
-
-/// `UpdateGroups`
-pub fn update_groups(ctx: &EeCpPlaceCtx) {
-    update_groups_in(&crate::astar::world_view::RegisteredWorld, ctx)
 }
 
 pub(super) fn choose_favorite_in(
@@ -1068,18 +994,8 @@ pub(super) fn choose_favorite_in(
     ev::choose_favorite(&mut game_in(owner, ctx), domain_kind)
 }
 
-/// `ChooseFavorite*Type` (`kind`: `EE_CP_FAVORITE_*`)
-pub fn choose_favorite(ctx: &EeCpPlaceCtx, kind: i32) {
-    choose_favorite_in(&crate::astar::world_view::RegisteredWorld, ctx, kind)
-}
-
 pub(super) fn restore_favorites_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     ev::restore_favorites(&mut game_in(owner, ctx))
-}
-
-/// RestoreManagers' missing favourites
-pub fn restore_favorites(ctx: &EeCpPlaceCtx) {
-    restore_favorites_in(&crate::astar::world_view::RegisteredWorld, ctx)
 }
 
 pub(super) fn choose_civilization_in(
@@ -1094,27 +1010,12 @@ pub(super) fn choose_civilization_in(
     Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
-/// Selected file name without the table's trailing NUL.
-pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {
-    choose_civilization_in(&crate::astar::world_view::RegisteredWorld, ctx, epoch, waterless, space)
-}
-
 pub(super) fn retire_obsolete_units_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) {
     ev::retire_obsolete_units(&mut game_in(owner, ctx))
 }
 
-/// `EECPRetireObsoleteUnits`
-pub fn retire_obsolete_units(ctx: &EeCpPlaceCtx) {
-    retire_obsolete_units_in(&crate::astar::world_view::RegisteredWorld, ctx)
-}
-
 pub(super) fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, ctx: &EeCpPlaceCtx) -> i32 {
     ev::pending_epoch(&mut game_in(owner, ctx))
-}
-
-/// `EECPPendingEpoch`
-pub fn pending_epoch(ctx: &EeCpPlaceCtx) -> i32 {
-    pending_epoch_in(&crate::astar::world_view::RegisteredWorld, ctx)
 }
 
 pub(super) fn avoids_enemies_in(
@@ -1123,9 +1024,4 @@ pub(super) fn avoids_enemies_in(
     unit: u64,
 ) -> bool {
     ev::avoids_enemies(&mut game_in(owner, ctx), unit)
-}
-
-/// `AvoidsEnemies`
-pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
-    avoids_enemies_in(&crate::astar::world_view::RegisteredWorld, ctx, unit)
 }

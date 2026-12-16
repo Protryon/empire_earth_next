@@ -173,11 +173,6 @@ pub fn ctx_of_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -
     try_context_in(owner, player).expect("ee_sim::cp: expected a registered computer player")
 }
 
-/// The context `EECPPlaceContext` builds, from the player's layout.
-pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    ctx_of_in(&crate::astar::world_view::RegisteredWorld, player)
-}
-
 fn try_context_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<EeCpPlaceCtx> {
     let mut ctx =
         owner.inspect(|world| super::Owner::Player(player).select_in(world).and_then(|p| context_in(world, p)))?;
@@ -430,14 +425,6 @@ pub fn set_next_attack_time_in(owner: &dyn crate::world::game_hooks::GameWorld, 
     cp.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
 }
 
-/// `SetNextAttackTime`.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_set_next_attack_time(player: u64, time: u32) {
-    set_next_attack_time_in(&crate::astar::world_view::RegisteredWorld, player, time);
-}
-
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
 pub fn is_deathmatch(options: &crate::app::options_fields::EeAppOptionsFields) -> bool {
     options.mResources == 4 && !options.mIsScenarioGame
@@ -563,14 +550,6 @@ pub fn pending_epoch_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     let r = pg::pending_epoch_in(owner, &cp.ctx) as i32;
     s.i(r as i64);
     r
-}
-
-/// `EECPPendingEpoch` with its CPEV scope.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_pending_epoch(player: u64) -> i32 {
-    pending_epoch_in(&crate::astar::world_view::RegisteredWorld, player)
 }
 
 pub fn avoids_enemies_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) -> bool {
@@ -719,7 +698,7 @@ pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     }
     let trace = cp.trace_on();
     if trace && !swapped {
-        crate::ai::next_game::trace::ee_ai_trace_unit_lost(cp.cp_handle(), unit);
+        crate::ai::next_game::trace::ee_ai_trace_unit_lost(owner, cp.cp_handle(), unit);
     }
     let next = cp.next_state();
     if trace && !swapped && !next.is_null() {
@@ -764,12 +743,6 @@ pub fn units_swapped_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     pk::own_units_swapped(player, swaps);
 }
 
-/// `UnitsSwapped`: the script's held set and ids follow the new units; a replacing drop site is offered to the
-/// centres; then the player's.
-pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
-    units_swapped_in(&crate::astar::world_view::RegisteredWorld, player, swaps);
-}
-
 pub fn unit_stranded_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNIT_STRANDED);
@@ -796,14 +769,6 @@ pub fn flare_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, fr
         let id = with_player_view(from, |p| p.id()).unwrap_or(0) as i32;
         crate::ai::units_bind::on_flare_in(owner, cp.cp_handle(), id, pos);
     }
-}
-
-/// `FlareReceived`: the seat's Lua AI gets the flare (not in observer mode).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`]; `from` is 0 or a live player.
-pub fn ee_cp_pl_flare(player: u64, from: u64, x: i32, y: i32) {
-    flare_in(&crate::astar::world_view::RegisteredWorld, player, from, (x, y));
 }
 
 pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, hit: (i32, i32), unit: u64) {
@@ -837,7 +802,7 @@ pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
             })
             .flatten();
         if let Some(last) = last {
-            crate::ai::next_game::reflex::ee_ai_next_naval_flee(cp.cp_handle(), unit, last);
+            crate::ai::next_game::reflex::ee_ai_next_naval_flee(owner, cp.cp_handle(), unit, last);
         }
     }
     if category == ops::CATEGORY_NAVAL_CITIZEN || category == ops::CATEGORY_LAND_CITIZEN {
@@ -853,6 +818,7 @@ pub fn damage_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: 
             if let Some((human, Some(militia))) = response {
                 if human || cp.experiment("flee") || cp.session().switches().militia_on(cp.id()) {
                     crate::ai::next_game::reflex::ee_ai_next_note_danger(
+                        owner,
                         cp.cp_handle(),
                         unit,
                         attacker as u32,
@@ -1085,7 +1051,8 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;
     }
-    let found = crate::units::uu_ffi::dock_ship_placement(point, class, sorted[0].handle, false, true, &mut m);
+    let found =
+        crate::units::uu_ffi::dock_ship_placement_in(cp.owner, point, (class, sorted[0].handle), (false, true), &mut m);
     if found {
         let goal = crate::units::goal_calls::ee_units_goal_new_location(
             false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,
@@ -1559,12 +1526,9 @@ impl DeferredManagers {
             restore_managers(&Cp::in_world(owner, player), version, result);
         }
     }
-
-    pub fn restore(self, version: (u32, u32)) {
-        self.restore_in(&crate::astar::world_view::RegisteredWorld, version);
-    }
 }
 
+/// A deferred restore resolves the player again once all towns are available.
 pub fn repair_managers_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     ctx: EeCpPlaceCtx,
@@ -1580,17 +1544,6 @@ pub fn repair_managers_in(
     } else {
         restore_managers(&cp, version, result)
     }
-}
-
-/// Use the pre-repair placement context when restoring immediately. A deferred
-/// restore resolves the player again after every player's towns are available.
-pub fn repair_managers(
-    ctx: EeCpPlaceCtx,
-    version: (u32, u32),
-    result: i32,
-    deferred: Option<&mut DeferredManagers>,
-) -> i32 {
-    repair_managers_in(&crate::astar::world_view::RegisteredWorld, ctx, version, result, deferred)
 }
 
 fn placement_restore(cp: &Cp<'_>) -> i32 {

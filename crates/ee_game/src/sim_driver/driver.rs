@@ -707,7 +707,7 @@ impl Driver {
         if options.flare_ms >= 0 && time >= options.flare_ms {
             self.opt().flare_ms = -1;
             let s = if (options.flare_player as usize) < count {
-                self.game.flare(options.flare_player)
+                self.game.flare(owner, options.flare_player)
             } else {
                 EeSimDriverSpot::default()
             };

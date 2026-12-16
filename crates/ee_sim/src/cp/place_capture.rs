@@ -143,12 +143,6 @@ pub(crate) fn scope_begin_in(
     Some(EeCpPlaceScope { owner: owner.clone(), player, events, method, player_id, words: Vec::new() })
 }
 
-/// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
-/// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
-pub fn scope_begin(owner: &Arc<Recording>, player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
-    scope_begin_in(&crate::astar::world_view::RegisteredWorld, owner, player, method, events)
-}
-
 pub(crate) fn scope_end_in(
     world: &dyn crate::world::game_hooks::GameWorld,
     scope: Option<EeCpPlaceScope>,
@@ -163,17 +157,7 @@ pub(crate) fn scope_end_in(
     record(s).commit();
 }
 
-/// Closes a scope: a recording one appends the player's state (CPEV) and commits its record.
-pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
-    scope_end_in(&crate::astar::world_view::RegisteredWorld, scope, events);
-}
-
 impl EeCpPlaceScope {
-    /// A unit's id (`unit` its `RTSUnit*`; 0: none, recorded as 0xfffffffe).
-    pub fn record_unit(&mut self, unit: u64) {
-        self.record_unit_in(&crate::astar::world_view::RegisteredWorld, unit);
-    }
-
     pub(crate) fn record_unit_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let id = world.inspect(|w| crate::cp::read_unit_in(w, unit, |_, u| u.id())).unwrap_or(0xffff_fffe);
         self.word(id);
@@ -182,11 +166,6 @@ impl EeCpPlaceScope {
     /// The placement's state (`None`: nothing).
     pub fn record_state(&mut self, placement: Option<&super::placement::EeCpPlacementObj>) {
         self.state(placement);
-    }
-
-    /// Every resource centre of the computer player `player`: their count and FNV-1a 64.
-    pub fn record_centers(&mut self, player: u64) {
-        self.record_centers_in(&crate::astar::world_view::RegisteredWorld, player);
     }
 
     pub(crate) fn record_centers_in(&mut self, world: &dyn crate::world::game_hooks::GameWorld, player: u64) {

@@ -1552,10 +1552,7 @@ fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_ta
         |swaps| {
             #[cfg(not(test))]
             for i in 1..frame.world.num_players() as usize {
-                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
-                    frame.player_at(i) as *mut c_void,
-                    swaps,
-                );
+                ee_sim::units::player_kind::units_swapped(frame.owner, frame.player_at(i) as u64, swaps);
             }
             #[cfg(test)]
             let _ = (swaps, frame);
