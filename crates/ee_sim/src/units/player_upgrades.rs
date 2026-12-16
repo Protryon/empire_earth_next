@@ -15,11 +15,6 @@ pub fn at(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, i: usize
         .unwrap_or(0)
 }
 
-/// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before).
-pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    owner.update(|w| crate::units::player::with_player_mut_in(w, player, |p| p.objects.upgrades.clear()));
-}
-
 /// The player's upgrade of unit class `class` (`GetUpgrade`; 0 past the vector or for none): EETechTree.cpp's
 /// `TkUpgrade`.
 pub fn upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: i64) -> u64 {

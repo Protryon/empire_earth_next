@@ -140,16 +140,17 @@ pub trait PlayerHost {
             }
         }
     }
+    #[cfg(test)]
     fn allow(&mut self, tech: i64, on: bool) {
-        self.live()
-            .owner
-            .update(|w| AllowTech { player: self.live().player as u64, tech: tech as i32, on }.apply_in(w));
+        panic!("unexpected tech change {tech} {on}");
     }
+    #[cfg(test)]
     fn obsolete(&mut self, tech: i64) -> bool {
-        self.live().read(PlayerTechObsolete(tech as i32))
+        panic!("unexpected settlement check {tech}");
     }
+    #[cfg(test)]
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
-        self.live().read(CitizenContains(unit_type as i32))
+        panic!("unexpected citizen check {unit_type}");
     }
     fn cost(&mut self, node: u64, resource: i32, unit_class: i32) -> i32 {
         let cost =
@@ -1472,15 +1473,7 @@ impl PlayerQuery for NodeAvailable {
     }
 }
 
-struct PlayerTechObsolete(i32);
-impl PlayerQuery for PlayerTechObsolete {
-    type Output = bool;
-    fn read(self, w: &crate::World, p: u64) -> bool {
-        PlayerNode(self.0).read(w, p).is_some_and(|n| w.tech().is_obsolete(n))
-    }
-}
-
-struct CitizenContains(i32);
+pub(super) struct CitizenContains(pub(super) i32);
 impl PlayerQuery for CitizenContains {
     type Output = bool;
     fn read(self, w: &crate::World, p: u64) -> bool {
@@ -1490,20 +1483,6 @@ impl PlayerQuery for CitizenContains {
     }
 }
 
-struct AllowTech {
-    player: u64,
-    tech: i32,
-    on: bool,
-}
-impl PlayerMutation for AllowTech {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        let Some(tree) = world.player_by_handle(self.player).and_then(|p| p.objects.mTechnologies) else { return };
-        if let Some(node) = world.tech().tree_get(tree, self.tech) {
-            world.tech_mut().fields_mut(node).mIsAllowed = self.on;
-        }
-    }
-}
 struct Price {
     node: crate::ids::TechNodeId,
     unit_class: i32,
