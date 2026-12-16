@@ -390,19 +390,35 @@ impl super::CpHandle {
 /// live queue must remain untouched if charging or writing the table raises.
 pub(super) struct BindingEntry<'a> {
     pub player: super::CpHandle,
-    pub used: bool,
-    pub events: Option<&'a mut [UnitsEvent; MAX_EVENTS]>,
+    pub input: BindingInput<'a>,
+}
+
+pub(super) enum BindingInput<'a> {
+    Open,
+    Call,
+    Events(&'a mut [UnitsEvent; MAX_EVENTS]),
+    Command(&'a [i32]),
 }
 
 impl BindingEntry<'_> {
     pub(super) fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
         let key = self.player.ensure_units(w);
         let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
-        state.used |= self.used;
-        let n = state.events.len();
-        if let Some(out) = self.events {
-            out[..n].copy_from_slice(&state.events);
-        }
+        let n = match self.input {
+            BindingInput::Open => return (key, 0),
+            BindingInput::Call => 0,
+            BindingInput::Events(out) => {
+                let n = state.events.len();
+                out[..n].copy_from_slice(&state.events);
+                n
+            }
+            BindingInput::Command(ids) => {
+                state.ids.clear();
+                state.ids.extend_from_slice(ids);
+                ids.len()
+            }
+        };
+        state.used = true;
         (key, n)
     }
 }
@@ -1355,16 +1371,32 @@ mod tests {
     }
 
     #[test]
+    fn binding_inputs_mark_usage_before_a_budget_error_without_admitting_an_order() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, n) = BindingEntry { player, input: BindingInput::Call }.begin_in(&mut world);
+        assert_eq!(n, 0);
+        let (same, n) = BindingEntry { player, input: BindingInput::Command(&[2, 2, 1]) }.begin_in(&mut world);
+        assert_eq!((same, n), (key, 3));
+        let st = player.units_in(&world).unwrap();
+        assert!(st.used);
+        assert_eq!(st.ids, [2, 2, 1]);
+        assert_eq!(st.orders_this_step, 0);
+        assert!(st.ids2.is_empty());
+    }
+
+    #[test]
     fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, used: false, events: None }.begin_in(&mut world);
+        let (key, n) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
         assert_eq!(n, 0);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
         let mut events = [UnitsEvent::default(); MAX_EVENTS];
-        let (same, n) = BindingEntry { player, used: true, events: Some(&mut events) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.begin_in(&mut world);
         assert_eq!((same, n), (key, 1));
         let state = player.units_in(&world).unwrap();
         assert!(state.used);
