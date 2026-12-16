@@ -152,7 +152,7 @@ mod live {
         group_orders::{plan_group, GroupOrders},
         host::EeScenarioHost,
         unit_effects::UnitEffects,
-        world_views::{ScenarioContext, ScenarioUnit::PlayerBucket},
+        world_views::ScenarioUnit::PlayerBucket,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
     use crate::units::{goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction};
@@ -167,21 +167,6 @@ mod live {
                 ..Default::default()
             },
         )
-    }
-
-    fn prepare_transport(scene: ScenarioContext<'_>, target: u32, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
-        scene.saved_unit(target as i32, |world, handle| {
-            if let Some(group) = world.groups().get_raw(group) {
-                load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
-            }
-            let Some(unit) = world.units().get_by_handle(handle) else { return (0, 0) };
-            let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-                crate::units::kinds::EE_UNIT_CLASS_KINDS
-                    .get(c.fields.mCategory as usize)
-                    .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
-            });
-            (class.map_or(0, crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
-        })
     }
 
     impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
@@ -255,8 +240,9 @@ mod live {
         fn filter_loadable(&mut self, target: u32) {
             self.clear_load();
             let state = self.ctx.run_state_mut().expect("effect run");
-            let (class, transport) =
-                prepare_transport(self.scene, target, state.mGroup as u64, &mut state.lists().load);
+            let (class, transport) = self.scene.records(|records| {
+                records.saved(target).prepare_transport(state.mGroup as u64, &mut state.lists().load)
+            });
             // Already rejected units from earlier groups stay in this run.
             let lists = state.lists();
             let mut load = std::mem::take(&mut lists.load);
@@ -316,7 +302,9 @@ mod live {
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
             self.clear_goals(unit, 0);
             self.apply_unit_goal(unit);
-            if !skip_carried || self.scene.effect_unit(unit).unwrap_or_default().container.is_none() {
+            if !skip_carried
+                || self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default().container.is_none()
+            {
                 self.unit_action(unit, kActionTakeoff as i32);
             }
         }
@@ -325,7 +313,7 @@ mod live {
             let transport = self.scene.complex_unit(unit);
             let goal = goal_calls::unload_in(owner, true, transport, point.map(|v| v as i32));
             self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
-            let target = self.scene.effect_unit(unit).unwrap_or_default();
+            let target = self.scene.records(|records| records.saved(unit).effect()).unwrap_or_default();
             let destination = unload_destination(
                 &target,
                 goal,

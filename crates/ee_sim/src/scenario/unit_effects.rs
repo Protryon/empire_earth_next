@@ -213,10 +213,7 @@ mod live {
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc};
 
-    use crate::scenario::{
-        group_orders::{assemble_group, clear_group_goal, plan_group, GroupOrders, Members},
-        world_views,
-    };
+    use crate::scenario::group_orders::{assemble_group, clear_group_goal, plan_group, GroupOrders, Members};
     use crate::units::rec;
     use ee_base::math::types::Ge3DPoint;
 
@@ -262,9 +259,7 @@ mod live {
                 action.into(),
             );
             // Starting an action may change the unit or class. Re-resolve both before notification.
-            self.scene
-                .saved_unit(id as i32, crate::units::uck_kinds::ActionChange::for_part)
-                .deliver(self.scene.owner());
+            self.scene.records(|records| records.saved(id).action_change()).deliver(self.scene.owner());
         }
         fn set_deletable(&mut self, id: u32, value: bool) {
             self.scene.edit_unit(PlayerBucket(id), ComplexEdit::Deletable(value));
@@ -287,10 +282,7 @@ mod live {
             );
         }
         fn kill_living_unit(&mut self, id: u32, kill: bool) {
-            let Some(handle) = self.scene.saved_unit(id as i32, |world, handle| {
-                let unit = world.units().get_by_handle(handle)?;
-                (unit.unit.mHitPoints > 0).then_some(handle)
-            }) else {
+            let Some(handle) = self.scene.records(|records| records.saved(id).living_handle()) else {
                 return;
             };
             super::kill_and_remove(self.scene, handle, |unit| {
@@ -301,27 +293,26 @@ mod live {
             if self.ctx.run_mut().is_some() {
                 crate::units::uu_body::game::convert(
                     self.scene.owner(),
-                    self.scene.saved_unit(id as i32, |_, unit| unit),
+                    self.scene.records(|records| records.saved(id).handle),
                     player.into(),
                     false,
                 );
             }
         }
         fn needs_turn(&mut self, id: u32, yaw: f32) -> bool {
-            super::needs_turn(self.scene.saved_unit(id as i32, world_views::unit_transform), yaw)
+            super::needs_turn(self.scene.records(|records| records.saved(id).transform()), yaw)
         }
         fn turn_now(&mut self, id: u32, yaw: f32) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            if let Some(transform) = self.scene.saved_unit(id as i32, world_views::unit_transform) {
+            let (transform, complex) = self.scene.records(|records| {
+                let unit = records.saved(id);
+                (unit.transform(), unit.complex_handle())
+            });
+            if let Some(transform) = transform {
                 state.mFace = transform;
             }
             state.mFace.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0., 0.);
-            crate::units::u12a_small::game::set_transformation_of(
-                self.scene.owner(),
-                self.scene.complex_unit(id),
-                &state.mFace.m,
-                true,
-            );
+            crate::units::u12a_small::game::set_transformation_of(self.scene.owner(), complex, &state.mFace.m, true);
             let m = &state.mFace.m;
             let point = Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
             crate::units::cu_more::place_on_ground(
@@ -394,18 +385,7 @@ mod live {
             }
             // Scenario actions use the saved unit's complex part, even if its
             // RTS id is shadowed in the command registry during a reload.
-            let Some((patrol, target)) = self.scene.saved_unit(id as i32, |world, handle| {
-                let patrol = world.towns().get(town)?.town.mPatrolGroup?;
-                let tile = world
-                    .units()
-                    .get_by_handle(handle)
-                    .and_then(|unit| unit.unit.mComplexUnit)
-                    .and_then(|cid| world.units().get(cid))
-                    .map(|u| [u.rts.mTileX, u.rts.mTileY])
-                    .unwrap_or_default();
-                let route = world.patrol_groups().get(patrol)?;
-                Some((patrol, route.closest(world.units(), tile)))
-            }) else {
+            let Some((patrol, target)) = self.scene.records(|records| records.saved(id).town_patrol(town)) else {
                 return;
             };
             if target == 0 {
@@ -424,7 +404,7 @@ mod live {
             use crate::scenario::unit_change::UnitIdentity;
             crate::scenario::entry::ee_scenario_en_change_unit::<G>(
                 self.scene,
-                id.map_or(UnitIdentity::MISSING, |id| self.scene.saved_unit(id as i32, UnitIdentity::read)),
+                id.map_or(UnitIdentity::MISSING, |id| self.scene.records(|records| records.saved(id).identity())),
                 change,
                 0,
                 false,

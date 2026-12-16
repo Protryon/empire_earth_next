@@ -369,7 +369,7 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
 
 /// The class used for gather-point capture belongs to the same source
 /// that passed the gather test. No other query intervenes.
-pub(super) fn gather_class_in(
+pub(crate) fn gather_class_in(
     world: &crate::World,
     units: (u64, u64),
     tile: (i64, i64),

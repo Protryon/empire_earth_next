@@ -22,7 +22,7 @@ impl GroupSlot {
 #[cfg(not(test))]
 use crate::{
     scenario::{unit_effects::UnitEffects, world_views as views},
-    units::{ag_host as ag, goal_calls as goals, group_host as go, rec},
+    units::{ag_host as ag, goal_calls as goals, group_host as go},
 };
 
 /// Task groups are pending before the first member joins. Stances instead
@@ -237,14 +237,11 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let (player, complex) = self.scene.saved_unit(id as i32, |w, handle| {
-            let Some(unit) = rec::unit_in(w, handle) else { return (0, 0) };
-            (rec::player_handle_in(w, unit.rts.mPlayer), w.units().handle_of_opt(unit.unit.mComplexUnit))
-        });
+        let (player, complex) = self.scene.records(|records| records.saved(id).detach_pair());
         crate::units::player_kind::detach_unit(self.scene.owner(), player, complex);
         self.set_disabled(id, false);
         self.set_commandable(id, true);
-        let deletable = self.scene.effect_unit(id).unwrap_or_default().deletable;
+        let deletable = self.scene.records(|records| records.saved(id).effect()).unwrap_or_default().deletable;
         self.set_deletable(id, deletable);
     }
 
@@ -259,15 +256,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             |kind| {
                 group_obj::find_unit_with_flags(&mut go::GameGroups::for_owner(self.scene.owner()), group, kind as u32)
             },
-            |worker| {
-                let Some((unit, [x, y])) = target_tile(self.scene, target) else { return false };
-                crate::units::eu_body::game::run_can_gather_in(
-                    self.scene.owner(),
-                    (worker, unit),
-                    (i64::from(x), i64::from(y)),
-                    (true, false),
-                )
-            },
+            |worker| self.scene.records(|records| records.saved(target).can_gather(worker)),
         )
     }
     fn group_gather(&mut self, target: u32) {
@@ -276,7 +265,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(self.scene.owner(), state);
         state.mGroupGoal =
-            goals::gather_in(self.scene.owner(), true, self.scene.saved_unit(target as i32, |_, unit| unit), 0);
+            goals::gather_in(self.scene.owner(), true, self.scene.records(|records| records.saved(target).handle), 0);
         plan_group(self.scene.owner(), state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
@@ -284,8 +273,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let (unit, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
         ag::ee_units_ag_spread_around_unit(self.scene.owner(), state.mGroup as u64, unit, x, y);
         clear_group_goal(self.scene.owner(), state);
-        let (first, target) =
-            self.scene.saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
+        let (first, target) = self.scene.records(|records| records.saved(target).attack_pair(state.mGroup));
         state.mGroupGoal = goals::attack_in(self.scene.owner(), true, first, target, false);
         plan_group(self.scene.owner(), state, Action::kActionAttackEnemyUnit as i32);
     }
@@ -294,8 +282,9 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_spread_around_tile(self.scene.owner(), state.mGroup as u64, x, y, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
-        let (repairer, target) = self.scene.saved_unit(target as i32, |world, target| {
-            let repairer = views::ScenarioUnit::PlayerBucket(id).complex_in(world).map_or(0, |(h, _)| h);
+        let (repairer, target) = self.scene.records(|records| {
+            let target = records.saved(target).handle;
+            let repairer = records.complex_handle(id);
             (repairer, target)
         });
         crate::units::cu_cargo::order_repair(
@@ -363,10 +352,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
 
 #[cfg(not(test))]
 fn target_tile(scene: views::ScenarioContext<'_>, target: u32) -> Option<(u64, [i32; 2])> {
-    scene.saved_unit(target as i32, |world, handle| {
-        let u = world.units().get_by_handle(handle)?;
-        Some((handle, [u.rts.mTileX, u.rts.mTileY]))
-    })
+    scene.records(|records| records.saved(target).target_tile())
 }
 
 // The lookup yielding the complex unit and the link used by its stats

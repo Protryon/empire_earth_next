@@ -476,7 +476,11 @@ pub mod game {
         }
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { scene.saved_unit(id, UnitIdentity::read) } else { UnitIdentity::MISSING };
+            let after = if id >= 0 {
+                scene.records(|records| records.saved(id as u32).identity())
+            } else {
+                UnitIdentity::MISSING
+            };
             cap::ee_scenario_cap_unit_change::<G>(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
