@@ -2768,6 +2768,7 @@ mod tests {
         class.fields.mUnitType = 55;
         world.unit_classes_mut().insert(class_id, class);
         let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = id;
         unit.rts.mPlayer = Some(slot);
         unit.unit.mHitPoints = 1;
@@ -2779,8 +2780,8 @@ mod tests {
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[1] = source as *mut _;
-        header.rts.mPlayers[2] = buyer as *mut _;
+        header.rts.mPlayers[1] = std::ptr::with_exposed_provenance_mut(source as usize);
+        header.rts.mPlayers[2] = std::ptr::with_exposed_provenance_mut(buyer as usize);
         header.fields.mCurrentPlayer = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
