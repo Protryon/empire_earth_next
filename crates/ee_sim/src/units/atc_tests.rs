@@ -182,14 +182,15 @@ fn world() -> (World, AtcRef) {
 
 #[test]
 fn restore_replaces_the_saved_control_without_touching_another_players_airports() {
-    let (_, p) = world();
-    let (_, other) = world();
+    let mut arena = crate::World::new();
+    let control = EeUnitsAtc { used_cargo: 0, max_cargo: 24, slots: (1..=3).map(|i| Slot::new(u(i))).collect() };
+    let p = arena.atcs_mut().insert(control.clone());
+    let other = arena.atcs_mut().insert(control.clone());
     let mut loaded = EeUnitsAtc { used_cargo: -2, max_cargo: 12, slots: vec![Slot::new(u(7))] };
     loaded.slots[0].takeoff.push_back(Item::new(u(31), 2));
-    RestoreControl(p.id(), loaded.clone()).apply();
-    assert_eq!(with_atc(p.id(), Clone::clone), Some(loaded));
-    assert_eq!(other.slot_count(), 3);
-    assert_eq!(other.airport(&Fixture, 0), u(1));
+    RestoreControl(p, loaded.clone()).apply_in(&mut arena);
+    assert_eq!(arena.atcs().get(p), Some(&loaded));
+    assert_eq!(arena.atcs().get(other), Some(&control));
 }
 
 #[test]

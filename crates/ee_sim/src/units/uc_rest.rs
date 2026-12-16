@@ -176,14 +176,6 @@ pub trait UcRestRust {
     }
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
-    /// Replace one media slot, releasing or loading the object as needed.
-    fn set_upgrade_media(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-        slot: crate::units::upgrade_media::MediaSlot,
-        value: u64,
-    );
-
     /// `ee_units_uu_units_near(center, radius, units)`: the units
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
@@ -666,17 +658,18 @@ impl PlayerMutation for FinishUpgrade {
 
 /// Capture the old statistics before swapping media. The swaps can reenter the
 /// simulation, so resolve both links again before applying the new statistics.
-pub(crate) fn refresh_upgrade<H: UcHost + UcRestRust + ?Sized>(
-    h: &mut H,
+pub(crate) fn refresh_upgrade(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
     cursor: &mut UpgradeCursor,
+    mut set_media: impl FnMut(crate::ids::StatsHandle, super::upgrade_media::MediaSlot, u64),
 ) -> Option<(UpgradeValues, UpgradeValues)> {
-    let PreparedUpgrade { before, handle, media } = PrepareUpgrade { player, cursor }.apply()?;
+    let PreparedUpgrade { before, handle, media } = owner.update(|w| PrepareUpgrade { player, cursor }.apply_in(w))?;
     let Some(media) = media else { return Some((before, before)) };
     for (slot, value) in media {
-        h.set_upgrade_media(handle, slot, value as u64);
+        set_media(handle, slot, value as u64);
     }
-    Some((before, FinishUpgrade(handle).apply()))
+    Some((before, owner.update(|w| FinishUpgrade(handle).apply_in(w))))
 }
 
 #[cfg(not(test))]
@@ -888,15 +881,6 @@ pub mod game {
                     .tile(i64::from(x as u32), i64::from(y as u32))
                     .map(|t| t.height())
             })
-        }
-
-        fn set_upgrade_media(
-            &mut self,
-            upgrade: crate::ids::StatsHandle,
-            slot: crate::units::upgrade_media::MediaSlot,
-            value: u64,
-        ) {
-            crate::units::upgrade_media::game::set_slot(upgrade, slot, value);
         }
 
         fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {

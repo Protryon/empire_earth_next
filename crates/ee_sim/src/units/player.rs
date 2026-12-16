@@ -1302,14 +1302,9 @@ pub(super) fn scenario_for_player(owner: &dyn crate::world::game_hooks::GameWorl
 pub(crate) trait PlayerQuery: Sized {
     type Output;
     fn read(self, w: &crate::World, player: u64) -> Self::Output;
-    #[allow(dead_code)]
     fn query_in(self, w: &crate::World, player: impl Into<super::player_units::Roster>) -> Self::Output {
         let source = player.into();
         self.read(w, source.resolve(w))
-    }
-    fn query(self, player: impl Into<super::player_units::Roster>) -> Self::Output {
-        let source = player.into();
-        crate::world::game_hooks::with_world(|w| self.read(w, source.resolve(w)))
     }
 }
 
@@ -1337,9 +1332,6 @@ pub fn current_upgrade_name(
 pub(crate) trait PlayerMutation: Sized {
     type Output;
     fn apply_in(self, world: &mut crate::World) -> Self::Output;
-    fn apply(self) -> Self::Output {
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
-    }
 }
 
 struct ChangeLevel {

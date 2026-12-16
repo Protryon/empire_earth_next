@@ -1071,10 +1071,10 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub fn recompute_area_effects(player: u64) {
+pub fn recompute_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     use super::player::PlayerQuery;
     if player != 0 {
-        GeneratedEffects.query(player);
+        owner.inspect(|w| GeneratedEffects.read(w, player));
     }
 }
 
@@ -1583,7 +1583,7 @@ pub mod game {
         }
 
         fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest) {
-            crate::units::host_fwd::player_class_media(player, unit_type, request);
+            crate::units::host_fwd::player_class_media(self.owner, player, unit_type, request);
         }
 
         fn swap_queues(&mut self, unit: u64, new: u64) -> (u64, bool) {

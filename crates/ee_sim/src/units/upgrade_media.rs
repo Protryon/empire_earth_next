@@ -515,10 +515,10 @@ impl super::player::PlayerMutation for LocalCue {
 }
 
 impl GroupCue {
-    pub fn play(self, player: impl Into<super::player_units::Roster>) {
+    pub fn play(self, owner: &dyn crate::world::game_hooks::GameWorld, player: impl Into<super::player_units::Roster>) {
         use super::player::PlayerMutation;
         let request = LocalCue { source: self, player: player.into() };
-        if let Some((shared, sound)) = request.apply() {
+        if let Some((shared, sound)) = owner.update(|w| request.apply_in(w)) {
             shared.sounds.play(sound, super::audio::Playback::DefaultVolume);
         }
     }
@@ -614,7 +614,8 @@ pub mod game {
         }
     }
 
-    pub(super) struct Game {
+    struct Game<'a> {
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
         assets: std::sync::Arc<SharedWorld>,
         upgrade: StatsHandle,
         player: u64,
@@ -639,31 +640,33 @@ pub mod game {
         }
     }
 
-    impl PlayerQuery for MediaSource {
-        type Output = Option<Game>;
-        fn read(self, world: &crate::World, player: u64) -> Self::Output {
-            let (player, upgrade) = self.resolve(world, player)?;
-            let opening = RefreshMedia(upgrade).read(world, player)?;
-            Some(Game {
-                assets: world.shared.clone(),
-                upgrade,
-                player,
-                locks: world.upgrade_locks.clone(),
-                guard: None,
-                opening: Some(opening),
+    impl MediaSource {
+        fn open(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Game<'_>> {
+            owner.inspect(|world| {
+                let (player, upgrade) = self.resolve(world, player)?;
+                let opening = RefreshMedia(upgrade).read(world, player)?;
+                Some(Game {
+                    owner,
+                    assets: world.shared.clone(),
+                    upgrade,
+                    player,
+                    locks: world.upgrade_locks.clone(),
+                    guard: None,
+                    opening: Some(opening),
+                })
             })
         }
     }
 
-    impl Game {
+    impl Game<'_> {
         // The first wait or destruction check can use the state observed when
         // resolving the handle. A lock acquisition always discards it.
         fn snapshot(&mut self) -> Option<MediaSnapshot> {
-            self.opening.take().or_else(|| RefreshMedia(self.upgrade).query(self.player))
+            self.opening.take().or_else(|| self.owner.inspect(|w| RefreshMedia(self.upgrade).read(w, self.player)))
         }
     }
 
-    impl MediaHost for Game {
+    impl MediaHost for Game<'_> {
         fn next_member(&mut self, members: &mut Members) -> Option<(MediaSlot, u64)> {
             let frame = self.snapshot();
             members.advance(|slot| frame.as_ref().map_or(0, |s| s.links.media_slot(slot)))
@@ -673,11 +676,11 @@ pub mod game {
         }
         fn set_slot(&mut self, slot: MediaSlot, value: u64) -> bool {
             self.opening = None;
-            SetSlot { upgrade: self.upgrade, slot, value }.apply()
+            self.owner.update(|w| SetSlot { upgrade: self.upgrade, slot, value }.apply_in(w))
         }
         fn change_ref(&mut self, kind: LoadKind, change: LoadChange) -> bool {
             self.opening = None;
-            ChangeRef { upgrade: self.upgrade, kind, change }.apply()
+            self.owner.update(|w| ChangeRef { upgrade: self.upgrade, kind, change }.apply_in(w))
         }
         fn loading_media(&mut self) -> bool {
             self.snapshot().is_some_and(|s| s.loading_media)
@@ -705,10 +708,11 @@ pub mod game {
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {
-            let assets =
-                crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.query(self.player);
+            let assets = self.owner.inspect(|w| {
+                crate::units::uc_media::ClassAssets::Upgrade { handle: self.upgrade, buttons }.read(w, self.player)
+            });
             if let Some(assets) = assets {
-                assets.apply(&self.assets, self.player, load);
+                assets.apply(self.owner, &self.assets, self.player, load);
             }
         }
         fn enter(&mut self, lock: Lock) {
@@ -733,51 +737,56 @@ pub mod game {
         }
     }
 
-    fn release_upgrade(request: ReleaseUpgrade) {
-        match request.apply() {
+    fn release_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, request: ReleaseUpgrade) {
+        match owner.update(|w| request.apply_in(w)) {
             ReleaseStep::Removed(owner) => drop(owner),
             ReleaseStep::Unload(handle) => {
-                if let Some(mut h) = MediaSource::Handle(handle).query(0) {
+                if let Some(mut h) = MediaSource::Handle(handle).open(owner, 0) {
                     unload_members(&mut h, false);
                 }
                 // Drop the owner only after the registry borrow has ended.
-                drop(ReleaseUpgrade::AfterUnload(handle).apply());
+                drop(owner.update(|w| ReleaseUpgrade::AfterUnload(handle).apply_in(w)));
             }
         }
     }
 
-    pub(crate) fn destroy_player_upgrade(player: u64, index: usize) {
-        release_upgrade(ReleaseUpgrade::PlayerSlot { player, index });
+    pub(crate) fn destroy_player_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: usize) {
+        release_upgrade(owner, ReleaseUpgrade::PlayerSlot { player, index });
     }
 
-    pub fn destroy_upgrade(upgrade: u64) {
+    pub fn destroy_upgrade(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            release_upgrade(ReleaseUpgrade::Handle(handle));
+            release_upgrade(owner, ReleaseUpgrade::Handle(handle));
         }
     }
 
-    pub(crate) fn set_slot(upgrade: StatsHandle, slot: MediaSlot, value: u64) {
-        if let Some(mut h) = MediaSource::Handle(upgrade).query(0) {
+    pub(crate) fn set_slot(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        upgrade: StatsHandle,
+        slot: MediaSlot,
+        value: u64,
+    ) {
+        if let Some(mut h) = MediaSource::Handle(upgrade).open(owner, 0) {
             set(&mut h, slot, value);
         }
     }
 
-    pub fn player_media(upgrade: u64, player: u64, request: Request) {
+    pub fn player_media(owner: &dyn crate::world::game_hooks::GameWorld, upgrade: u64, player: u64, request: Request) {
         if let Some(handle) = StatsHandle::from_u64(upgrade) {
-            run(MediaSource::Handle(handle), player, request);
+            run(owner, MediaSource::Handle(handle), player, request);
         }
     }
 
-    pub fn player_slot(player: u64, index: usize, request: Request) {
-        run(MediaSource::Slot(index), player, request);
+    pub fn player_slot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: usize, request: Request) {
+        run(owner, MediaSource::Slot(index), player, request);
     }
 
-    pub(crate) fn unit_class_media(unit: u64, request: Request) {
-        run(MediaSource::Unit(unit), 0, request);
+    pub(crate) fn unit_class_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, request: Request) {
+        run(owner, MediaSource::Unit(unit), 0, request);
     }
 
-    fn run(source: MediaSource, player: u64, request: Request) {
-        let Some(mut h) = source.query(player) else { return };
+    fn run(owner: &dyn crate::world::game_hooks::GameWorld, source: MediaSource, player: u64, request: Request) {
+        let Some(mut h) = source.open(owner, player) else { return };
         match request {
             Request::Load(flags) => load_media(&mut h, flags),
             Request::Unload => unload_media(&mut h),

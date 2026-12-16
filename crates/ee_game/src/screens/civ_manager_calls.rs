@@ -43,13 +43,13 @@ impl<'a, C: Cpp + ?Sized> Host<'a, C> {
 }
 impl<C: Cpp + ?Sized> CivHost for Host<'_, C> {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
-        EeTechCivStats::for_player(Roster::Slot(player as usize), unit)
+        self.owner.inspect(|w| EeTechCivStats::for_player(w, Roster::Slot(player as usize), unit))
     }
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
-        stat.write(Roster::Slot(player as usize), unit);
+        self.owner.update(|w| stat.write(w, Roster::Slot(player as usize), unit));
     }
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
-        EeTechCivStats::hit_point_factor(Roster::Slot(player as usize), unit)
+        self.owner.inspect(|w| EeTechCivStats::hit_point_factor(w, Roster::Slot(player as usize), unit))
     }
     fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
         self.c.civh_hit_points(player, unit, value)
@@ -90,7 +90,8 @@ impl<C: Cpp + ?Sized> CivHost for Host<'_, C> {
         self.c.civh_population_limit(player) as i32
     }
     fn area_effects(&mut self, player: i32) {
-        self.c.civh_recompute_area_effects(player);
+        let handle = self.c.civc_player(i64::from(player)) as u64;
+        ee_sim::units::uu_body::recompute_area_effects(self.owner, handle);
         self.c.civh_show_selection_areas(player);
     }
     fn research(&mut self, player: i32, tech: i64) {

@@ -1016,6 +1016,7 @@ pub mod game {
         }
         fn unload_player_class(&mut self, player: u64, class: i32) {
             crate::units::host_fwd::player_class_media(
+                self.0,
                 player,
                 class,
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
@@ -1195,7 +1196,7 @@ pub mod game {
             crate::astar::cm_passes::register_player_area_in(self.0, area);
         }
         fn unload_media(&mut self, index: usize) {
-            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Slot(index), false);
+            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Slot(index), false);
         }
         fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
             use crate::units::player::PlayerQuery;
@@ -1295,7 +1296,7 @@ pub mod game {
         }
         fn load_media(&mut self, player: u64, media: LoadedClass) {
             use crate::units::player_native::PlayerMutation;
-            crate::units::uc_media::class_media(crate::units::uc_media::ClassSource::Handle(media.class), true);
+            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Handle(media.class), true);
             self.0.update(|w| crate::units::player_upgrades::RecordLoadedClass { player, media }.apply_in(w));
         }
         fn finish_goal(&mut self, player: u64, unit: u64) -> GoalFinish {

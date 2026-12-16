@@ -1826,7 +1826,6 @@ shims! {
     fn civh_sight_on(unit: usize) = civ_direct2::civh_sight_on;
     fn civh_sight_off(unit: usize) = civ_direct2::civh_sight_off;
     fn civh_population_limit(player: i32) -> i64 = civ_direct2::civh_population_limit;
-    fn civh_recompute_area_effects(player: i32) = civ_direct::civh_recompute_area_effects;
     fn civh_show_selection_areas(player: i32) = civ_direct2::civh_show_selection_areas;
     fn civh_research(player: i32, kind: i64) = civ_direct::civh_research;
     fn civh_node(player: i32, kind: i64) -> usize = civ_direct::civh_node;

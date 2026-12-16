@@ -964,7 +964,7 @@ fn restore_players(owner: &crate::sim_world::WorldCell, st: P, helper: P) -> i64
                     crate::gamecpp::records::opt_player_mut(super::global_objects::opt_slot(options, i as u32 - 1))
                         .mType = 4;
                 } else {
-                    super::state::player_set(i, pl);
+                    super::state::player_set(owner, i, pl);
                 }
             }
         }

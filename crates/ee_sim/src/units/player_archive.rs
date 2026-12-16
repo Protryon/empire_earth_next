@@ -189,7 +189,7 @@ impl PlayerArchive for PlayerFile<'_> {
     }
     fn end_upgrades(&mut self) {
         if self.dummy != 0 {
-            upgrade_media::game::destroy_upgrade(self.dummy);
+            upgrade_media::game::destroy_upgrade(self.owner, self.dummy);
         }
         self.dummy = 0;
     }

@@ -15,6 +15,7 @@ use ee_sim::units::player_body::TreeBinding;
 /// Operations that need the caller's world to run computer player callbacks.
 #[cfg(not(test))]
 pub trait PlayerLifecycle {
+    fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld;
     fn player_delete(&mut self, player: usize);
     fn player_clear(&mut self, player: usize);
 }
@@ -108,7 +109,7 @@ fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
     f(c, world).mPlayers[i] as usize
 }
-fn set_player_slot<C: WorldCpp>(
+fn set_player_slot<C: WorldCpp + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     i: usize,
@@ -119,7 +120,7 @@ fn set_player_slot<C: WorldCpp>(
     #[cfg(not(test))]
     {
         let slot = ee_sim::ids::PlayerId::from_index(i)?;
-        ee_sim::units::player_body::game::install_player(Some(slot), p as u64, binding)
+        ee_sim::units::player_body::game::install_player(c.owner(), Some(slot), p as u64, binding)
     }
     #[cfg(test)]
     {
@@ -259,7 +260,7 @@ pub fn set_player<C: WorldCpp + PlayerLifecycle>(
     if p == old {
         #[cfg(not(test))]
         if matches!(binding, TreeBinding::Bind) {
-            return ee_sim::units::player_body::game::install_player(None, p as u64, binding);
+            return ee_sim::units::player_body::game::install_player(c.owner(), None, p as u64, binding);
         }
         return None;
     }
@@ -313,6 +314,9 @@ pub(crate) mod ffi {
     struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
 
     impl PlayerLifecycle for WorldHost<'_> {
+        fn owner(&self) -> &dyn ee_sim::world::game_hooks::GameWorld {
+            self.0
+        }
         fn player_delete(&mut self, player: usize) {
             crate::gamecpp::player_alloc::delete(self.0, player);
         }

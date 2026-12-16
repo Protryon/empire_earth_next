@@ -181,18 +181,6 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn set_upgrade_media(
-        &mut self,
-        upgrade: crate::ids::StatsHandle,
-        slot: crate::units::upgrade_media::MediaSlot,
-        value: u64,
-    ) {
-        let upgrade = upgrade.raw_u64();
-        // A media callback can reenter the World while resetting the upgrade.
-        assert!(crate::world::game_hooks::with_world(|w| w.is_live_upgrade(upgrade)));
-        self.log.push((-6, upgrade, slot as i64, value as i64));
-    }
-
     fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
         self.log.push((-5, 0, radius as i64, 0));
         vec![11, 12, 13]
@@ -489,8 +477,10 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     base.links.mDeathSound = SoundObjectHandle::from_raw(24);
     base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
     base.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(19);
-    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![None, Some(base)]);
-    let (player, upgrade, initial) = crate::world::game_hooks::with_world_mut(|w| {
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let owner: &dyn crate::world::game_hooks::GameWorld = &session;
+    let (player, upgrade, initial) = owner.update(|w| {
+        w.unit_classes_mut().insert(ClassId::new(1), base);
         assert_eq!(create_upgrade(w, ClassId::new(0)), 0);
         let handle = create_upgrade(w, ClassId::new(1));
         let u = w.upgrade(handle).unwrap();
@@ -507,23 +497,28 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         p.objects.upgrades = vec![0, handle];
         (w.register_unplaced_player(p), handle, fields)
     });
-    let mut h = Mock::default();
-    crate::world::game_hooks::with_world_mut(|world| {
+    let mut media = Vec::new();
+    owner.update(|world| {
         let u = world.upgrade_mut(upgrade).unwrap();
         u.total_cost = 79;
         u.fields.mMaxHitPoints = 42;
     });
     let mut cursor = UpgradeCursor::default();
-    let (before, after) = refresh_upgrade(&mut h, player, &mut cursor).unwrap();
+    let (before, after) = refresh_upgrade(owner, player, &mut cursor, |handle, slot, value| {
+        // A media callback can reenter the world while resetting the upgrade.
+        assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
+        media.push((handle.raw_u64(), slot as i64, value));
+    })
+    .unwrap();
     assert_eq!(before.hit_points, 42);
     assert_eq!(after.hit_points, initial.mMaxHitPoints);
-    assert!(refresh_upgrade(&mut h, player, &mut cursor).is_none());
-    crate::world::game_hooks::with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+    assert!(refresh_upgrade(owner, player, &mut cursor, |_, _, _| panic!("no upgrades left")).is_none());
+    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
     assert_eq!(
-        h.args(-6),
+        media,
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
     );
-    let u = crate::world::game_hooks::with_world_mut(|w| w.remove_upgrade(upgrade)).unwrap();
+    let u = owner.update(|w| w.remove_upgrade(upgrade)).unwrap();
     assert_eq!(u.total_cost, 0);
     assert_eq!(u.fields, initial);
     assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));

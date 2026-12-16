@@ -1009,31 +1009,23 @@ pub mod game {
             self.install(w)
         }
     }
-    impl PlayerMutation for StagePlayer {
-        type Output = ();
-        fn apply_in(self, world: &mut crate::World) {
-            self.stage(world);
-        }
-    }
-
-    pub fn stage_player(index: usize, handle: u64, initial: Option<StartingResources>) {
-        StagePlayer { index, handle, initial }.apply();
-    }
-
-    impl PlayerMutation for InstallPlayer {
-        type Output = (Option<Box<crate::world::Player>>, Option<crate::ids::TechTreeId>);
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            self.install(world)
-        }
+    pub fn stage_player(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        handle: u64,
+        initial: Option<StartingResources>,
+    ) {
+        owner.update(|w| StagePlayer { index, handle, initial }.stage(w));
     }
 
     pub fn install_player(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         slot: Option<crate::ids::PlayerId>,
         handle: u64,
         binding: TreeBinding,
     ) -> Option<crate::ids::TechTreeId> {
         // Drop the previous allocation after releasing the World borrow.
-        let (_old, tree) = InstallPlayer { slot, handle, binding }.apply();
+        let (_old, tree) = owner.update(|world| InstallPlayer { slot, handle, binding }.install(world));
         tree
     }
 
@@ -1230,8 +1222,8 @@ pub mod game {
         }
     }
     /// The fast client path already has its network group active.
-    pub fn mark_local_selection(local: bool) {
-        native::PlayerEdit::LocalSelection(local).apply();
+    pub fn mark_local_selection(owner: &dyn crate::world::game_hooks::GameWorld, local: bool) {
+        owner.update(|w| native::PlayerEdit::LocalSelection(local).apply_in(w));
     }
 
     struct BeginSelection(u64);
@@ -1332,7 +1324,7 @@ pub mod game {
                     self.world_owner().update(|w| CreateUpgrade { player, index }.apply_in(w));
                 }
                 fn destroy_upgrade(&mut self, player: u64, index: usize) {
-                    upgrade_media::game::destroy_player_upgrade(player, index);
+                    upgrade_media::game::destroy_player_upgrade(self.world_owner(),player, index);
                 }
                 fn upgrades_clear(&mut self, player: u64) {
                     player_upgrades::clear(self.world_owner(),player);

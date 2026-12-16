@@ -200,6 +200,7 @@ fn delete_node(access: LifecycleAccess<'_>, id: TechNodeId) {
     });
     if let Some((player, class)) = loaded_media {
         crate::units::host_fwd::player_class_media(
+            access.0,
             player,
             class as i32,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,

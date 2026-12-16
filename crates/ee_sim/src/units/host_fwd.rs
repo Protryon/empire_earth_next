@@ -90,8 +90,13 @@ pub(crate) fn epoch_sound(epoch: i32, thunder: bool) -> u32 {
 
 /// `EEPlayer::SetUnitClassMedia` / `UnloadUnitClassMedia` / `LoadUnitClassButtons` / `UnloadUnitClassButtons`:
 /// looks up `player->mUnitClassUpgrades[unit_type]` (if in bounds) and calls `EEUnitClassUpgrade::Media`.
-pub fn player_class_media(player: u64, unit_type: i32, media_op: crate::units::upgrade_media::Request) {
-    crate::units::upgrade_media::game::player_slot(player, unit_type as u32 as usize, media_op);
+pub fn player_class_media(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    unit_type: i32,
+    media_op: crate::units::upgrade_media::Request,
+) {
+    crate::units::upgrade_media::game::player_slot(owner, player, unit_type as u32 as usize, media_op);
 }
 
 use crate::units::upgrade_media::game::unit_class_media;
@@ -452,7 +457,7 @@ pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
         UnitMedia::Class { load }.post(owner, unit);
     } else {
         use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
-        unit_class_media(unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
+        unit_class_media(owner, unit, if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD });
     }
 }
 
@@ -843,13 +848,25 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         super::step::UnitStep::live(unit, |worker| worker.acquire_resource(resource));
     }
     fn unload_buttons(&mut self, unit: u64) {
-        unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS);
+        unit_class_media(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+        );
     }
     fn load_buttons(&mut self, unit: u64) {
-        unit_class_media(unit, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
+        unit_class_media(
+            crate::units::cu_body::CuHost::world_owner(self),
+            unit,
+            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+        );
     }
     fn part_load_buttons(&mut self, part: u64) {
-        unit_class_media(part, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS);
+        unit_class_media(
+            crate::units::cu_body::CuHost::world_owner(self),
+            part,
+            crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+        );
     }
     fn set_animation_model(&mut self, unit: u64, frame: u32) {
         ModelSource::Animation.place(unit, ModelChange::Frame(frame));

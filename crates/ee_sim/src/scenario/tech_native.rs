@@ -16,11 +16,6 @@ pub(super) fn technology_available_in(
 }
 
 #[cfg(test)]
-pub(super) fn technology_available(player: i32, technology: i32) -> bool {
-    (0..17).contains(&player) && ScenarioPrerequisite(technology).query(Roster::Slot(player as usize))
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -57,6 +52,7 @@ mod tests {
 
     #[test]
     fn missing_player_has_no_tree() {
-        assert!(!technology_available(-1, 4));
+        let world = crate::World::new();
+        assert!(!ScenarioPrerequisite(4).query_in(&world, Roster::Slot(1)));
     }
 }

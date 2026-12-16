@@ -182,6 +182,7 @@ mod live {
             let media = self.pending_media();
             if let Some(class) = media {
                 crate::units::host_fwd::player_class_media(
+                    self.scene.owner(),
                     self.scene.player(self.player as usize).unwrap_or_default(),
                     class,
                     crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,

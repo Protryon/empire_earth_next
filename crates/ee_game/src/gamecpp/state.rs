@@ -55,16 +55,16 @@ pub fn players_resize(n: usize) {
 }
 
 /// `mPlayers[i] = pl`.
-pub fn player_set(i: usize, pl: P) {
-    store_player(i, pl, None);
+pub fn player_set(owner: &crate::sim_world::WorldCell, i: usize, pl: P) {
+    store_player(owner, i, pl, None);
 }
 
-fn store_player(i: usize, pl: P, initial: Option<StartingResources>) {
+fn store_player(owner: &crate::sim_world::WorldCell, i: usize, pl: P, initial: Option<StartingResources>) {
     lists(|l| l.players[i] = pl);
     #[cfg(not(test))]
-    ee_sim::units::player_body::game::stage_player(i, pl as u64, initial);
+    ee_sim::units::player_body::game::stage_player(owner, i, pl as u64, initial);
     #[cfg(test)]
-    let _ = initial;
+    let _ = (owner, initial);
 }
 
 /// `mLoadedPlayers.push_back(pl)`.
@@ -473,6 +473,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
     players_resize(1);
     tail(st).mNumPlayersMade = 1;
     player_set(
+        owner,
         0,
         super::player_alloc::new(owner, super::player_alloc::NewKind::Human, wstr::WStr::from_text(b"World").0, 0),
     );
@@ -545,7 +546,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
         };
         players_resize(player_id as usize + 1);
         tail(st).mNumPlayersMade = (player_id + 1) as i32;
-        store_player(player_id as usize, pl, Some(initial));
+        store_player(owner, player_id as usize, pl, Some(initial));
         player_id += 1;
     }
     let mut player_id: u32 = 1;
