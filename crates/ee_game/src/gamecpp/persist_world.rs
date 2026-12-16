@@ -927,6 +927,7 @@ mod tests {
             (ActiveGroups, 279),
             (TechAllowed, 282),
             (TileTypes, 283),
+            (GhostScale, 285),
         ] {
             let mut ctx = PwCtx { minor: minor - 1, ..Default::default() };
             assert!(!ctx.has(feature), "{feature:?}");

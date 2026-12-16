@@ -285,18 +285,6 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
     true
 }
 
-/// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
-pub fn graphic_load_media(object: P) -> i32 {
-    let session = crate::sim_world::shared();
-    session.graphics.lookup(object).map_or(0, |row| graphic_request(&session.graphics, row, true))
-}
-
-/// Last use releases the models, textures, sounds and parts.
-pub fn graphic_unload_media(object: P) -> i32 {
-    let session = crate::sim_world::shared();
-    session.graphics.lookup(object).map_or(0, |row| graphic_request(&session.graphics, row, false))
-}
-
 #[cfg(not(test))]
 fn conductor() -> usize {
     let mixer = crate::gamecpp::globals::get!(gConductor) as usize;
@@ -616,6 +604,7 @@ impl Sound {
     }
 }
 
+#[cfg(not(test))]
 pub(crate) fn play_default(sound: usize) {
     if let Some(row) = sound_obj(sound) {
         let (fields, sample) = row.record.snapshot();
@@ -1114,7 +1103,8 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
         return 0;
     }
     if media().contains(handle as u64) {
-        return if load { graphic_load_media(handle) } else { graphic_unload_media(handle) };
+        let session = crate::sim_world::shared();
+        return session.graphics.lookup(handle).map_or(0, |row| graphic_request(&session.graphics, row, load));
     }
     if let Some(row) = sound_obj(handle) {
         if load {

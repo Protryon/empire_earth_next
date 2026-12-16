@@ -48,12 +48,16 @@ enum Needs {
     Both,
 }
 
+/// Database kind, including unknown values that some entry points ignore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectKind(pub i32);
+
 /// The kinds an entry point creates and the units each needs (None: the entry's default).
-fn needs(entry: EffectEntry, kind: i32) -> Option<Needs> {
+fn needs(entry: EffectEntry, kind: EffectKind) -> Option<Needs> {
     use EffectEntry::*;
     use Needs::*;
     match entry {
-        Unit => match kind {
+        Unit => match kind.0 {
             4 | 5 | 6 | 7 | 3 | 14 | 13 | 8 | 2 | 0x28 | 0x2e | 0x41 | 0x3f | 0x3e | 0x3b | 0x3a | 0x44 => {
                 Some(Nothing)
             }
@@ -62,38 +66,38 @@ fn needs(entry: EffectEntry, kind: i32) -> Option<Needs> {
             _ => None,
         },
         // muzzle blast, tracers, 2D projectile, tracer beam: both; winter breath: the first; shells: none
-        BetweenUnits => match kind {
+        BetweenUnits => match kind.0 {
             0x14 | 0x21 | 0x30 | 0x40 => Some(Both),
             0x16 => Some(From),
             0x26 => Some(Nothing),
             _ => None,
         },
         // muzzle blast, 2D projectile, citizen beam, tracer beam, pulse cannon ball: the unit; confirmation: none
-        UnitToPoint => match kind {
+        UnitToPoint => match kind.0 {
             0x14 | 0x30 | 0x33 | 0x40 | 0x43 => Some(From),
             0x41 => Some(Nothing),
             _ => None,
         },
-        Placed => match kind {
+        Placed => match kind.0 {
             2 | 6 | 8 | 0xb | 0x12 | 0x18 | 0x1b | 0x20 | 0x22 | 0x2b | 0x2e | 0x31 | 0x32 | 0x39 | 0x3a | 0x3b
             | 0x3c => Some(Nothing),
             _ => None,
         },
-        Transformation => match kind {
+        Transformation => match kind.0 {
             0x22 | 0x32 => Some(Nothing),
             _ => None,
         },
-        Line => match kind {
+        Line => match kind.0 {
             0xc | 0x2e | 0x39 | 0x3a | 0x3b => Some(Nothing),
             _ => None,
         },
         // earthquake, 3D projectile, marching line
-        Between => match kind {
+        Between => match kind.0 {
             0x1a | 0x25 | 0x2d => Some(Nothing),
             _ => None,
         },
         // rain, snow
-        Weather => match kind {
+        Weather => match kind.0 {
             0x2a | 0x3d => Some(Nothing),
             _ => None,
         },
@@ -103,7 +107,7 @@ fn needs(entry: EffectEntry, kind: i32) -> Option<Needs> {
 /// The entry point's choice for a graphic effect of `kind`: nothing above the detail setting (0); a kind the entry
 /// does not create (10, but 0 for the point pair and the weather); a kind without the living units it needs (10);
 /// else create it (the multi-effect unsaved).
-pub fn plan(entry: EffectEntry, kind: i32, detail_ok: bool, from_alive: bool, to_alive: bool) -> EffectPlan {
+pub fn plan(entry: EffectEntry, kind: EffectKind, detail_ok: bool, from_alive: bool, to_alive: bool) -> EffectPlan {
     let none = |result| EffectPlan { create: false, saved: true, result };
     if !detail_ok {
         return none(0);
@@ -123,7 +127,7 @@ pub fn plan(entry: EffectEntry, kind: i32, detail_ok: bool, from_alive: bool, to
     if !units_ok {
         return none(EFFECT_NOT_MADE);
     }
-    EffectPlan { create: true, saved: kind != MULTI_EFFECT, result: 0 }
+    EffectPlan { create: true, saved: kind.0 != MULTI_EFFECT, result: 0 }
 }
 
 /// An opaque record key. Zero means no record.
@@ -264,35 +268,35 @@ mod tests {
         let c = |saved| EffectPlan { create: true, saved, result: 0 };
         let n = |result| EffectPlan { create: false, saved: true, result };
         // above the detail setting: nothing, 0, whatever the kind
-        assert_eq!(plan(Unit, 4, false, true, true), n(0));
-        assert_eq!(plan(Unit, 99, false, true, true), n(0));
+        assert_eq!(plan(Unit, EffectKind(4), false, true, true), n(0));
+        assert_eq!(plan(Unit, EffectKind(99), false, true, true), n(0));
         // unknown kinds: 10, but 0 for the point pair and the weather
         for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
-            assert_eq!(plan(entry, 0x11, true, true, true), n(10), "{entry:?}");
-            assert_eq!(plan(entry, -1, true, true, true), n(10), "{entry:?}");
+            assert_eq!(plan(entry, EffectKind(0x11), true, true, true), n(10), "{entry:?}");
+            assert_eq!(plan(entry, EffectKind(-1), true, true, true), n(10), "{entry:?}");
         }
-        assert_eq!(plan(Between, 0x11, true, true, true), n(0));
-        assert_eq!(plan(Weather, 4, true, true, true), n(0));
+        assert_eq!(plan(Between, EffectKind(0x11), true, true, true), n(0));
+        assert_eq!(plan(Weather, EffectKind(4), true, true, true), n(0));
         // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, 4, true, false, false), c(true));
-        assert_eq!(plan(Unit, 9, true, false, false), n(10));
-        assert_eq!(plan(Unit, 9, true, true, false), c(true));
-        assert_eq!(plan(Unit, 0x3b, true, false, false), c(false));
+        assert_eq!(plan(Unit, EffectKind(4), true, false, false), c(true));
+        assert_eq!(plan(Unit, EffectKind(9), true, false, false), n(10));
+        assert_eq!(plan(Unit, EffectKind(9), true, true, false), c(true));
+        assert_eq!(plan(Unit, EffectKind(0x3b), true, false, false), c(false));
         // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, 0x16, true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, 0x26, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x41, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x43, true, false, false), n(10));
-        assert_eq!(plan(Placed, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Placed, 0x3c, true, false, false), c(true));
-        assert_eq!(plan(Line, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Transformation, 0x32, true, false, false), c(true));
-        assert_eq!(plan(Between, 0x2d, true, false, false), c(true));
-        assert_eq!(plan(Weather, 0x3d, true, false, false), c(true));
+        assert_eq!(plan(BetweenUnits, EffectKind(0x40), true, true, false), n(10));
+        assert_eq!(plan(BetweenUnits, EffectKind(0x40), true, true, true), c(true));
+        assert_eq!(plan(BetweenUnits, EffectKind(0x16), true, true, false), c(true));
+        assert_eq!(plan(BetweenUnits, EffectKind(0x26), true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, EffectKind(0x41), true, false, false), c(true));
+        assert_eq!(plan(UnitToPoint, EffectKind(0x43), true, false, false), n(10));
+        assert_eq!(plan(Placed, EffectKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Placed, EffectKind(0x3c), true, false, false), c(true));
+        assert_eq!(plan(Line, EffectKind(0x3b), true, false, false), c(false));
+        assert_eq!(plan(Transformation, EffectKind(0x32), true, false, false), c(true));
+        assert_eq!(plan(Between, EffectKind(0x2d), true, false, false), c(true));
+        assert_eq!(plan(Weather, EffectKind(0x3d), true, false, false), c(true));
         // every kind each entry creates (the C++ switches' cases)
-        let count = |entry| (-1..0x60).filter(|&k| needs(entry, k).is_some()).count();
+        let count = |entry| (-1..0x60).filter(|&k| needs(entry, EffectKind(k)).is_some()).count();
         assert_eq!(
             [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line, Between, Weather].map(count),
             [37, 6, 6, 17, 2, 5, 3, 2]
