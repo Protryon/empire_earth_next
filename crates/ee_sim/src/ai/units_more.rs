@@ -1971,8 +1971,10 @@ fn route_request(s: StateRef, enemy: i64, citizen: u64, from: [i32; 2], to: [i32
     use crate::astar::modifier_obj::{handle, new_wall_planner};
     use crate::astar::request;
     s.change(RouteChange::Clear(s.key));
-    let flags =
-        request::EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(citizen, 0) };
+    let flags = request::EePathAsgFlags {
+        player: 0,
+        flags: crate::units::gather_spot::class_terrain_flags(s.owner, citizen, 0),
+    };
     let planner = new_wall_planner(enemy as u32, 0);
     let r = request::request_path(
         s.owner,

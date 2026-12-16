@@ -260,7 +260,7 @@ pub fn path_reachable(owner: &dyn GameWorld, unit: u64, from: (i32, i32), to: (i
         let u = crate::world::UnitView::from_world_handle(world, unit).expect("a live unit");
         (u.class_in(world).map_or(0, |c| c.handle()), u.player_in(world).map_or(0, |p| i64::from(p.id())))
     });
-    let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(class, unit) };
+    let flags = EePathAsgFlags { player: 0, flags: crate::units::gather_spot::class_terrain_flags(owner, class, unit) };
     let to64 = (i64::from(to.0), i64::from(to.1));
     let path = request_path(owner, player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
     let mut reachable = false;
