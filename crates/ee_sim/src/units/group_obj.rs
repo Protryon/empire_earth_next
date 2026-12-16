@@ -378,6 +378,8 @@ pub enum Append {
 pub enum MemberSource {
     Unit(u64),
     Fill(u64),
+    Selected { source: G, index: usize },
+    Restore(u32),
     Copy { source: G, index: usize },
 }
 
@@ -387,6 +389,7 @@ pub enum AddedMember {
     Saved(std::sync::Arc<SharedWorld>, i32),
     Selected { unit: u64, owner: Option<std::sync::Arc<SharedWorld>> },
     Admit { unit: u64, departure: Departure },
+    RemoveForFill { unit: u64, old: u64 },
     FillAfterRelease { unit: u64, old: u64 },
 }
 
@@ -398,11 +401,16 @@ impl AddedMember {
             Self::Selected { unit, owner } => {
                 if let Some(owner) = owner {
                     h.post_selection(&owner);
-                    refresh_selection_areas(h, g, unit);
+                    h.refresh_outlines(g, SelectionRefresh::Added(unit));
+                } else {
+                    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
                 }
-                apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
             }
             Self::Admit { unit, departure } => finish_admission(h, raw_of(g), unit, Some(departure)),
+            Self::RemoveForFill { unit, old } => {
+                remove_unit(h, old as G, unit);
+                h.add_from(g, MemberSource::Fill(unit)).finish(h, g);
+            }
             Self::FillAfterRelease { unit, old } => {
                 if old != 0 {
                     dereference(h, old as G);
@@ -427,14 +435,28 @@ impl MemberSource {
         use AddedMember::Done;
         let unit = match self {
             Self::Unit(u) | Self::Fill(u) => u,
-            Self::Copy { source, index } => unit_at(world, source, index),
+            Self::Copy { source, index } | Self::Selected { source, index } => unit_at(world, source, index),
+            Self::Restore(id) => {
+                let unit = records.member_by_id(id);
+                if unit == 0 {
+                    return Err(Done);
+                }
+                let complex = records.snapshot(unit).complex;
+                if complex == 0 {
+                    return Err(Done);
+                }
+                complex
+            }
         };
         let member = records.snapshot(unit);
+        if matches!(self, Self::Selected { .. }) && member.active_group != 0 {
+            return Err(AddedMember::RemoveForFill { unit, old: member.active_group });
+        }
         let group = group_in(world, g);
         let mut add = Addition { unit, member, mode: Append::Plain, join: false, after: Done };
         // Fill assigns the active link even if Add will reject the unit.
         // A prior release may change eligibility, so check again after it returns.
-        if matches!(self, Self::Fill(_))
+        if matches!(self, Self::Fill(_) | Self::Selected { .. })
             && member.active_group != raw_of(g)
             && (member.active_group != 0 || !admissible(&member))
         {
@@ -509,6 +531,15 @@ pub trait GroupHost {
     type Records: GroupRecords;
     fn inspect<R>(&self, read: impl FnOnce(&World, &Self::Records) -> R) -> R;
     fn update_world<R>(&self, f: impl FnOnce(&mut World) -> R) -> R;
+    fn plan_removal(&mut self, group: G, source: RemovalSource) -> Option<(usize, Removal)> {
+        self.update_world(|world| {
+            let plan = source.prepare(world, world, group)?;
+            if let Some(unit) = plan.1.hold() {
+                super::step::UnitStep::for_tick(world, unit).retain();
+            }
+            Some(plan)
+        })
+    }
     /// The released unit may have run callbacks. Count the remaining
     /// members and resolve the current active link in the same edit.
     fn finish_removal(&self, removal: RemoveMember) -> u64 {
@@ -607,7 +638,21 @@ pub trait GroupHost {
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(world: &World, goal: u64) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
-    fn refresh_outlines(&mut self, group: G, changed: Option<u64>);
+    fn refresh_outlines(&mut self, group: G, update: SelectionRefresh) -> Option<std::sync::Arc<SharedWorld>> {
+        self.update_world(|world| {
+            if let SelectionRefresh::Restore = update {
+                let saved = saved_selection(world, world, group)?;
+                live_group(world, group).saved_group = saved;
+            }
+            super::group_host::refresh_outlines_in(world, group, update.changed());
+            update.stamp(world, group);
+            if let SelectionRefresh::Removed { player, .. } = update {
+                return (player == GroupRecords::current_selection(world).map_or(0, |(player, _)| player))
+                    .then(|| world.shared.clone());
+            }
+            None
+        })
+    }
 }
 
 const UNIT_GONE: i64 = -10000;
@@ -1042,8 +1087,7 @@ impl ClearGroup {
             next = apply_group_mutation(h, ClearMembers { group, selection, released: true });
         }
         if selection {
-            show_selection_areas(h, group);
-            apply_group_mutation(h, SelectionChange { group: raw_of(group), stamp: true, ..Default::default() });
+            h.refresh_outlines(group, SelectionRefresh::Cleared);
         }
     }
 }
@@ -1149,9 +1193,65 @@ impl RemoveMember {
     }
 }
 
-/// Saved-button callbacks can change membership. Resolve the slot after the notification.
-fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, active: bool) {
-    h.inspect(|world, records| RemoveMember::prepare(world, records, g, unit, active)).finish(h)
+pub enum RemovalSource {
+    Unit(u64),
+    Filter { test: u32, start: usize },
+}
+
+pub enum Removal {
+    Notify { owner: std::sync::Arc<SharedWorld>, index: i32, unit: u64 },
+    Member { removal: RemoveMember, selection: Option<u64> },
+}
+
+impl RemovalSource {
+    pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, group: G) -> Option<(usize, Removal)> {
+        let (index, unit) = match self {
+            Self::Unit(unit) => (0, unit),
+            Self::Filter { test, start } => {
+                let members = &world.groups().get_raw(raw_of(group))?.units;
+                members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))?
+            }
+        };
+        let gr = group_in(world, group);
+        let plan = if gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0) {
+            Removal::Notify { owner: world.shared.clone(), index: gr.index, unit }
+        } else {
+            Removal::Member {
+                removal: RemoveMember::prepare(world, records, group, unit, gr.kind == GroupKind::Active),
+                selection: (gr.kind == GroupKind::Selected).then_some(gr.player),
+            }
+        };
+        Some((index, plan))
+    }
+}
+
+impl Removal {
+    pub(super) fn hold(&self) -> Option<u64> {
+        match self {
+            Self::Member { removal, .. } if removal.active => Some(removal.unit),
+            _ => None,
+        }
+    }
+
+    fn finish(self, h: &mut impl GroupHost, g: G) {
+        match self {
+            Self::Notify { owner, index, unit } => {
+                h.post_saved_group(&owner, index);
+                // The button callback may have changed the slot.
+                h.inspect(|world, records| RemoveMember::prepare(world, records, g, unit, false)).finish(h);
+            }
+            Self::Member { removal, selection } => {
+                let unit = removal.unit;
+                removal.finish(h);
+                if let Some(player) = selection {
+                    if let Some(owner) = h.refresh_outlines(g, SelectionRefresh::Removed { unit, player }) {
+                        h.post_selection(&owner);
+                    }
+                    apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
+                }
+            }
+        }
+    }
 }
 
 /// `RemoveUnit(unit)` (virtual): a hot-key group refreshes its button first when the unit was its first; a selection
@@ -1159,31 +1259,8 @@ fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, active: bool) {
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
 /// left empty). The unit is held across (the original's use after free of a dead unit's last reference).
 pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    let (kind, player, notice) = h.inspect(|world, _| {
-        let gr = group_in(world, g);
-        let refresh = gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0);
-        (gr.kind, gr.player, refresh.then(|| (world.shared.clone(), gr.index)))
-    });
-    match kind {
-        GroupKind::Saved => {
-            if let Some((owner, index)) = notice {
-                h.post_saved_group(&owner, index);
-            }
-            base_remove_unit(h, g, unit, false);
-        }
-        GroupKind::Selected => {
-            base_remove_unit(h, g, unit, false);
-            refresh_selection_areas(h, g, unit);
-            if let Some(owner) = h.selection_owner(player) {
-                h.post_selection(&owner);
-            }
-            apply_group_mutation(h, SelectionChange { group: raw_of(g), saved: Some(0), stamp: true });
-        }
-        GroupKind::Active => {
-            h.reference_unit(unit);
-            base_remove_unit(h, g, unit, true);
-        }
-    }
+    let (_, removal) = h.plan_removal(g, RemovalSource::Unit(unit)).expect("explicit member");
+    removal.finish(h, g);
 }
 
 pub(super) fn remove_path_member(world: &mut World, group: G, member_id: u32) -> Option<u64> {
@@ -1847,31 +1924,9 @@ pub(super) fn save<F: SaveIo + ?Sized>(world: &World, records: &impl GroupRecord
 /// dropped); a selection then its saved group from its index (-1: none) and its outlines. 0.
 pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
     for id in apply_group_mutation(h, TakeMemberIds(g)) {
-        // Each Add may change membership, so resolve only this id before it.
-        let complex = h.inspect(|_, records| {
-            let unit = records.member_by_id(id as u32);
-            if unit == 0 {
-                0
-            } else {
-                records.snapshot(unit).complex
-            }
-        });
-        if complex != 0 {
-            add(h, g, complex);
-        }
+        h.add_from(g, MemberSource::Restore(id as u32)).finish(h, g);
     }
-    let saved = h.inspect(|world, records| {
-        let gr = group_in(world, g);
-        if gr.kind != GroupKind::Selected {
-            return None;
-        }
-        let saved = gr.saved_group as usize;
-        Some(if saved == usize::MAX { 0 } else { records.saved_group_at(gr.player, saved as u32 as i32 as i64) })
-    });
-    if let Some(resolved) = saved {
-        set_saved_group_in(h, raw_of(g), resolved);
-        show_selection_areas(h, g);
-    }
+    h.refresh_outlines(g, SelectionRefresh::Restore);
     OK
 }
 
@@ -2184,11 +2239,43 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    h.refresh_outlines(g, None);
+    h.refresh_outlines(g, SelectionRefresh::Show);
 }
 
-pub fn refresh_selection_areas<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    h.refresh_outlines(g, Some(unit));
+#[derive(Clone, Copy)]
+pub enum SelectionRefresh {
+    Show,
+    Restore,
+    Added(u64),
+    Removed { unit: u64, player: u64 },
+    Cleared,
+}
+
+pub(super) fn saved_selection(world: &World, records: &impl GroupRecords, group: G) -> Option<u64> {
+    let gr = group_in(world, group);
+    if gr.kind != GroupKind::Selected {
+        return None;
+    }
+    let saved = gr.saved_group as usize;
+    Some(if saved == usize::MAX { 0 } else { records.saved_group_at(gr.player, saved as u32 as i32 as i64) })
+}
+
+impl SelectionRefresh {
+    pub(super) fn changed(self) -> Option<u64> {
+        match self {
+            Self::Added(unit) | Self::Removed { unit, .. } => Some(unit),
+            _ => None,
+        }
+    }
+    // Removals still have to post to the interface before stamping.
+    pub(super) fn stamp(self, world: &mut World, group: G) {
+        let saved = match self {
+            Self::Added(_) => Some(0),
+            Self::Cleared => None,
+            _ => return,
+        };
+        SelectionChange { group: raw_of(group), saved, stamp: true }.apply_in(world);
+    }
 }
 
 pub(super) enum Outlines {
@@ -2501,14 +2588,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
     clear.finish(h);
     let taken = h.fill_candidates(Fill { group: g, selection, count, sort: sort == 0, slot });
     for k in taken.finish() {
-        let (unit, old) = h.inspect(|world, records| {
-            let unit = unit_at(world, selection, k as usize);
-            (unit, records.snapshot(unit).active_group)
-        });
-        if old != 0 {
-            remove_unit(h, old as G, unit);
-        }
-        h.add_from(g, MemberSource::Fill(unit)).finish(h, g);
+        h.add_from(g, MemberSource::Selected { source: selection, index: k as usize }).finish(h, g);
     }
     h.order_members(g, MemberOrder::Active { by_speed: sort == 1 });
 }
@@ -2563,11 +2643,8 @@ pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     // Scan each retained run together. Removing a unit can post events and
     // release references, so resume at that index in the resulting group.
     let mut start = 0;
-    while let Some((index, unit)) = h.inspect(|world, records| {
-        let members = &world.groups().get_raw(raw_of(g))?.units;
-        members.iter().copied().enumerate().skip(start).find(|&(_, unit)| !records.keeps(test, unit))
-    }) {
-        remove_unit(h, g, unit);
+    while let Some((index, removal)) = h.plan_removal(g, RemovalSource::Filter { test, start }) {
+        removal.finish(h, g);
         start = index;
     }
 }
