@@ -458,7 +458,8 @@ impl Loader for Context<'_> {
     fn pair(&mut self) -> i32 {
         let p = self.read(|u| u.complex.mU0DC).unwrap_or_default();
         let mut pair = [p.x, p.y];
-        let r = ee_base::math::u2d::point_io_float(&mut unsafe { CppFile::from_raw(self.file.as_ptr()) }, &mut pair, false);
+        let r =
+            ee_base::math::u2d::point_io_float(&mut unsafe { CppFile::from_raw(self.file.as_ptr()) }, &mut pair, false);
         self.edit(UnitEdit::Pair(pair));
         r
     }

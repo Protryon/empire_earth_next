@@ -7,10 +7,10 @@
 use crate::ge::model_store::{CemModel, SharedFrames};
 use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
-use std::sync::Mutex;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 use ee_base::png::{png_to_texture, PngTexture};
 use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId};
+use std::sync::Mutex;
 
 const K_ERROR_OK: i32 = 0;
 const K_ERROR_NOT_FOUND: i32 = 3;

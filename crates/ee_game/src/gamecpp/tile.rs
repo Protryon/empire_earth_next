@@ -117,7 +117,8 @@ pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, play
             if result != 0 {
                 break;
             }
-            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) }) as i32;
+            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) })
+                as i32;
         }
     }
     result

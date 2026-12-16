@@ -366,7 +366,8 @@ impl Stream for EeScenarioStream<'_> {
     fn element_load(&mut self, kind: ScenarioElementKind) -> i32 {
         use super::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
         let id = self.update(|w| w.scenario_mut().new_element(kind));
-        let result = record_io_for(self.owner, kind, id, unsafe { self.file.duplicate() }, (self.major, self.minor), false);
+        let result =
+            record_io_for(self.owner, kind, id, unsafe { self.file.duplicate() }, (self.major, self.minor), false);
         // The original drops conditions on object zero, and restores pending
         // effects only for saved games. Failed reads still free the new record.
         let mid = self.manager_id();
@@ -402,9 +403,13 @@ impl Stream for EeScenarioStream<'_> {
         self.inspect(|w| w.scenario().manager(mid).map_or(0, |mgr| mgr.lists.list(kind).len() as u32))
     }
     fn media(&mut self, save: bool) -> i32 {
-        with_target_stream(self.owner, unsafe { self.file.duplicate() }, StreamTarget::ManagerMedia(self.manager_id()), (0, 0), |stream| {
-            save::strings(stream, 7, save)
-        })
+        with_target_stream(
+            self.owner,
+            unsafe { self.file.duplicate() },
+            StreamTarget::ManagerMedia(self.manager_id()),
+            (0, 0),
+            |stream| save::strings(stream, 7, save),
+        )
     }
     fn messages(&mut self, save: bool) -> i32 {
         let mid = self.manager_id();
@@ -425,7 +430,14 @@ impl Stream for EeScenarioStream<'_> {
             if result != 0 {
                 break;
             }
-            result = manager_message_io(self.owner, mid, index as usize, unsafe { self.file.duplicate() }, (self.major, self.minor), save);
+            result = manager_message_io(
+                self.owner,
+                mid,
+                index as usize,
+                unsafe { self.file.duplicate() },
+                (self.major, self.minor),
+                save,
+            );
         }
         result
     }

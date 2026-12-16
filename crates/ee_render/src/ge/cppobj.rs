@@ -85,7 +85,11 @@ pub struct CppSurface {
 pub unsafe fn surface_logical_size(cpp: usize, height: bool) -> u32 {
     let s = &*(cpp as *const CppSurface);
     let set = if height { s.logical_height } else { s.logical_width };
-    (&*s.counted.rust.get().cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(set, s.logical_shift.get(), height)
+    (&*s.counted.rust.get().cast::<crate::dx7::surfobj::EeDx7Surface>()).logical_size(
+        set,
+        s.logical_shift.get(),
+        height,
+    )
 }
 
 /// The Rust object of a reference-counted C++ object (`GEModel*`, `GEFont*`, `GETexture*`,
@@ -468,7 +472,8 @@ pub mod made {
     /// `surface` and `manager` are live C++ objects.
     pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
         let b = std::ptr::with_exposed_provenance_mut::<CppCounted>(into_handle(CppCounted::new(CountedKind::Texture)));
-        (*b).rust.set(crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast());
+        (*b).rust
+            .set(crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast());
         b.cast()
     }
 

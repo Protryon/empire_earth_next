@@ -49,13 +49,7 @@ impl CaptureWorld for Table {
         self.freed += 1;
     }
 
-    fn save_file(
-        &mut self,
-        _kind: CaptureSave,
-        object: u64,
-        file: &mut MemoryFile,
-        _: EeScenarioCapVersion,
-    ) -> i64 {
+    fn save_file(&mut self, _kind: CaptureSave, object: u64, file: &mut MemoryFile, _: EeScenarioCapVersion) -> i64 {
         file.state_mut().write(&object.to_le_bytes());
         0
     }

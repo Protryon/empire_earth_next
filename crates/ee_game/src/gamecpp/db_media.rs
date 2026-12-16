@@ -464,7 +464,9 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if let Some(name) = m.mTextureName.as_record_mut() {
-                ee_base::ustring::ustring_load(name, &mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) });
+                ee_base::ustring::ustring_load(name, &mut unsafe {
+                    ee_base::fs::CppFile::from_raw(file as *mut c_void)
+                });
             }
         },
         &mut |i, record| {

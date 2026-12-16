@@ -209,7 +209,7 @@ impl CppFile {
     }
 
     /// The file a spec is.
-    pub fn new(file: &mut EeFsSpec) -> CppFileRef<'_> {
+    pub fn of_spec(file: &mut EeFsSpec) -> CppFileRef<'_> {
         CppFileRef { file: CppFile(Target::File(NonNull::from(file))), _borrow: std::marker::PhantomData }
     }
 
@@ -440,7 +440,7 @@ impl CppFile {
     }
 }
 
-/// A [`CppFile`] borrowed from a spec ([`CppFile::new`]).
+/// A [`CppFile`] borrowed from a spec ([`CppFile::of_spec`]).
 #[derive(Debug)]
 pub struct CppFileRef<'a> {
     file: CppFile,

@@ -424,9 +424,15 @@ fn persistent_io(
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
         PS_TAG_CAMERA if save => {
-            ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file)
+            ee_ge_3d_point_save(&super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+                ee_base::fs::CppFile::from_raw(file)
+            })
         }
-        PS_TAG_CAMERA => ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, file),
+        PS_TAG_CAMERA => {
+            ee_ge_3d_point_load(&mut super::records::at_head_mut::<CameraChunk>(p as P, 0).value, unsafe {
+                ee_base::fs::CppFile::from_raw(file)
+            })
+        }
         PS_TAG_MAP if save => {
             let chunk = super::records::ref_of(p.cast::<ObjectChunk>());
             ee_gamecpp_mx_save(chunk.world_owner.expect("map save source"), chunk.object, file, major, minor)
@@ -437,12 +443,15 @@ fn persistent_io(
             ee_scenario_en_manager_save(
                 chunk.world_owner.expect("scenario save source"),
                 chunk.object,
-                file,
+                // SAFETY: `file` is the open save file this chunk is written to.
+                unsafe { ee_base::fs::CppFile::from_raw(file) },
                 major,
                 minor,
             )
         }
         PS_TAG_SCENARIO => {
+            // SAFETY: `file` is the open save file this chunk is read from.
+            let file = unsafe { ee_base::fs::CppFile::from_raw(file) };
             ee_scenario_en_manager_load(destination.expect("load destination").owner, object(p), file, major, minor)
         }
         PS_TAG_EFFECTS if save => ee_gamecpp_fw_save(effects_rust(object(p)), file, major, minor),

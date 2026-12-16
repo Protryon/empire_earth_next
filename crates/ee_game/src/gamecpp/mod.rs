@@ -426,12 +426,16 @@ pub(crate) fn cpp_file_rewind(p: P) {
 
 /// Reads bytes from an `FSFile` handle.
 pub(crate) fn cpp_file_read_bytes(p: P, buf: &mut [u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().read_bytes(buf).0 as i32
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().read_bytes(buf).0
+        as i32
 }
 
 /// Writes bytes to an `FSFile` handle.
 pub(crate) fn cpp_file_write_bytes(p: P, buf: &[u8]) -> i32 {
-    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }.as_file_mut().write_bytes(buf).0 as i32
+    unsafe { ee_base::fs::CppFile::from_raw(core::ptr::with_exposed_provenance_mut(p)) }
+        .as_file_mut()
+        .write_bytes(buf)
+        .0 as i32
 }
 
 /// Allocates a new `GEBitmap` handle.

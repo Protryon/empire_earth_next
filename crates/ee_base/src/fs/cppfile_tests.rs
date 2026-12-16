@@ -189,7 +189,7 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
     use crate::fs::memfile::EeFsMemFile;
     use crate::fs::spec::MemoryFile;
     let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1)).into_spec();
-    let mut f = CppFile::new(&mut o.0);
+    let mut f = CppFile::of_spec(&mut o.0);
     assert!(f.is_open());
     assert_eq!(f.write_u32(0x0403_0201), 0);
     assert_eq!(f.write_bool(true), 0);

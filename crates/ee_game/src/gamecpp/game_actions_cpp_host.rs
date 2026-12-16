@@ -590,7 +590,9 @@ pub(crate) fn ga(
             {
                 let mut source = unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) };
                 if let ee_base::fs::spec::FsFileMut::Mem(memory) = source.as_file_mut() {
-                    memory.state_mut().save_prefixed(&mut unsafe { ee_base::fs::CppFile::from_raw(i[1] as usize as *mut c_void) });
+                    memory
+                        .state_mut()
+                        .save_prefixed(&mut unsafe { ee_base::fs::CppFile::from_raw(i[1] as usize as *mut c_void) });
                 }
             }
             0

@@ -211,11 +211,12 @@ pub(crate) mod game {
             image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
         }
         pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
-            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
-                Err(status) => return status,
-                Ok(None) => return 0,
-                Ok(Some(fields)) => fields,
-            };
+            let (fields, graphics) =
+                match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
+                    Err(status) => return status,
+                    Ok(None) => return 0,
+                    Ok(Some(fields)) => fields,
+                };
             ee_data::value_codecs::transform_save(&fields.mTransformation, unsafe { file.duplicate() });
             let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
             i64::from(write_tail(&mut file, &fields, media))

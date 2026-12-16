@@ -278,7 +278,8 @@ mod tests {
         assert_eq!(c_string(0), None);
         let mut empty = EeUWideStringObj::null();
         let address = std::ptr::from_mut(&mut empty) as P;
-        let mut file = unsafe { ee_base::fs::CppFile::from_raw(std::ptr::null_mut()) };
+        let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(16, true, 1)).into_spec();
+        let mut file = ee_base::fs::CppFile::of_spec(&mut spec.0);
         assert_eq!(load(address, &mut file), ee_base::fs::status::FAILED);
         assert_eq!(save(address, &mut file), ee_base::fs::status::FAILED);
     }

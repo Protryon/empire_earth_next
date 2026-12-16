@@ -600,7 +600,11 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
                 *media.string(k) = if src.rec.is_null() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
             }
         });
-        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0 as *mut c_void, save);
+        let r = ee_sim::scenario::entry::ee_scenario_en_media_io(
+            &mut media,
+            unsafe { ee_base::fs::CppFile::from_raw(file.0 as *mut c_void) },
+            save,
+        );
         if !save {
             hdr_media(header, |strings| {
                 for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {

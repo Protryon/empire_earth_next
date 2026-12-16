@@ -44,7 +44,8 @@ impl TileCpp for ee_base::shim::ShimFfi {
     }
     fn read_visibility(&mut self, tile: usize, file: usize, bytes: &u32) -> i32 {
         let mut buf = vec![0u8; *bytes as usize];
-        let (status, _) = unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_text(&mut buf);
+        let (status, _) =
+            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.read_text(&mut buf);
         let words = tile_mut(tile).visibility_words_mut();
         let (chunks, _) = buf.as_chunks::<4>();
         for (dst, chunk) in words.iter_mut().zip(chunks) {
@@ -59,7 +60,8 @@ impl TileCpp for ee_base::shim::ShimFfi {
             buf.extend_from_slice(&w.to_le_bytes());
         }
         buf.truncate(*bytes as usize);
-        let (status, _) = unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_text(&buf);
+        let (status, _) =
+            unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut core::ffi::c_void) }.write_text(&buf);
         status as i32
     }
     fn write_line(&mut self, file: usize, line: &str) {

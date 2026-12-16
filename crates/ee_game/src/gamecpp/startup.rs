@@ -511,6 +511,7 @@ pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath
 }
 
 /// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
+#[cfg_attr(test, allow(dead_code))] // the game's archive additions (app_direct_ops) are not built in tests
 pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
     let path = data_path()?;
     let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -527,9 +528,10 @@ fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
     Some(sound_resolver(data_path()?))
 }
 
-fn sound_resolver(
-    path: ee_base::fs::path_obj::SharedPath,
-) -> std::sync::Arc<dyn Fn(&str) -> Option<ee_audio::sound::manager::FileSpec> + Send + Sync> {
+/// A sound name looked up on the data path.
+type SoundResolver = std::sync::Arc<dyn Fn(&str) -> Option<ee_audio::sound::manager::FileSpec> + Send + Sync>;
+
+fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
     std::sync::Arc::new(move |name: &str| {
         let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // a name with a NUL is never found (the C string stopped there before)

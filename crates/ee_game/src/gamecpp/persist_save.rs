@@ -691,11 +691,13 @@ fn check_header(header: P, message: P, file: P) -> bool {
                 let mut i = 0;
                 while i < tags.len() && err == PF_OK {
                     let mut chunk = Chunk::new();
-                    err = chunk.0.load_header(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
+                    err =
+                        chunk.0.load_header(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
                     if err == PF_OK {
                         if let Some(size) = chunk.0.size() {
                             if size as u64 <= 0x8000_0000 {
-                                err = chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) }) as i64;
+                                err = chunk.0.skip(&mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) })
+                                    as i64;
                             } else {
                                 err = 0xe;
                             }

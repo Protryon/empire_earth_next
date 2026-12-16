@@ -170,7 +170,7 @@ mod tests {
         use ee_base::fs::{spec::FsFileRef, spec::MemoryFile, CppFile, EeFsMemFile};
         let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
         let mut spec = MemoryFile::new(data).into_spec();
-        let mut file = CppFile::new(&mut spec.0);
+        let mut file = CppFile::of_spec(&mut spec.0);
         let result = hud_layout(&mut file, 11);
         let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().is_open());
         assert!(closed);

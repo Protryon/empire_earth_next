@@ -77,7 +77,9 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             0
         }
         O::SpecRemove => unsafe { CppFile::from_raw(p as *mut _) }.delete() as i64,
-        O::ArchiveNew => file_archive::create(Some(unsafe { CppFile::from_raw(p as *mut _) }.as_file().as_spec())) as i64,
+        O::ArchiveNew => {
+            file_archive::create(Some(unsafe { CppFile::from_raw(p as *mut _) }.as_file().as_spec())) as i64
+        }
         O::ArchiveOpen => fs_direct::cem_archive_open(p),
         O::ArchiveClose => {
             fs_direct::cem_archive_close(p);
@@ -159,7 +161,11 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             0
         }
         O::SpecSetDirectory(value) => {
-            unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().as_spec_mut().directory.assign_bytes(value.to_bytes());
+            unsafe { CppFile::from_raw(p as *mut _) }
+                .as_file_mut()
+                .as_spec_mut()
+                .directory
+                .assign_bytes(value.to_bytes());
             0
         }
         O::SpecSetFile(value) => {

@@ -444,8 +444,11 @@ impl EeCampaignProgress {
                 i += 1;
             }
             if complete {
-                result =
-                    create_archive(archive, unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }.as_file().as_spec(), &temporary);
+                result = create_archive(
+                    archive,
+                    unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }.as_file().as_spec(),
+                    &temporary,
+                );
             }
             for name in &temporary {
                 let name_c = c_string(name);
@@ -1052,8 +1055,10 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
             if result != ERROR_OK {
                 break;
             }
-            result =
-                write_scenario_line(&mut unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }, &cat(&[&scenario, &extension]));
+            result = write_scenario_line(
+                &mut unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) },
+                &cat(&[&scenario, &extension]),
+            );
         }
         if result != ERROR_OK {
             h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);

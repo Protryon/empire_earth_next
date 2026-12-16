@@ -91,7 +91,8 @@ impl Manager {
                     }
                     // the manager holds its reference to the path through this call
                     let path = ee_base::fs::path_obj::from_handle(path.expose_provenance());
-                    let found = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
+                    let found =
+                        path.lock().unwrap_or_else(std::sync::PoisonError::into_inner).find_owned(name.to_bytes());
                     match found {
                         Ok(found) => {
                             *spec = found.into_raw();
