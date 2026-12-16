@@ -272,6 +272,7 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let landed = l.z <= 0.0;
     let y = floor(l.y);
     let x = floor(l.x);
+    let mut splash = false;
     let mut tile = c.h.tile(x, y);
     let class = c.h.class(u.obj);
     if landed {
@@ -329,18 +330,13 @@ pub(crate) fn heli_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         }
         if new.z <= 0.0 {
             c.h.set_animation(u.obj, 5, -1, false);
-            if c.h.tile_info(tile).height < 0.0 && class.has_splash_effect != 0 {
-                c.h.splash(u.obj, Ge3DPoint { x: new.x, y: new.y, z: 0.0 });
-            }
+            splash = class.has_splash_effect != 0;
         }
     }
-    let height = c.h.tile_info(tile).height;
-    if new.z < height {
-        set_velocity(c, u, 0.0);
-        if height >= 0.0 && class.has_death_effect != 0 {
-            c.h.death_effect(u.obj);
-        }
-    }
+    c.h.aircraft_contact(
+        u.obj,
+        AircraftContact { tile, at: new, plane: false, splash, death: class.has_death_effect != 0, decal: false },
+    );
     c.h.set_transformation(u.obj, &t);
 }
 
@@ -661,6 +657,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
     let landing = c.h.command_type(u.obj) == ACTION_FADING_OUT_IN_SPACE;
     let class = c.h.class(u.obj);
     c.h.carrier_scale(u.obj, l.z, false);
+    let mut splash = false;
     let mut tile = c.h.tile_of(u.obj);
     let r = forward(&t);
     let heading = um_arctan2(-r.x, r.y);
@@ -715,9 +712,7 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         let above = new.z > 0.0;
         if airborne && !above && !landing {
             c.h.set_animation(u.obj, 5, -1, false);
-            if c.h.tile_info(tile).height < 0.0 && class.has_splash_effect != 0 {
-                c.h.splash(u.obj, Ge3DPoint { x: new.x, y: new.y, z: 0.0 });
-            }
+            splash = class.has_splash_effect != 0;
         }
     } else {
         ypr(&mut t, 0.0, -HALF_PI, 0.0);
@@ -726,18 +721,17 @@ pub(crate) fn airplane_step2(c: &mut Ctx, _k: Kind, u: EeUnitsPmUnit) {
         new.z = l.z - step * 0.5;
         set_position(&mut t, new);
     }
-    let info = c.h.tile_info(tile);
-    if new.z < info.height && info.terrain_type != TERRAIN_SPACE {
-        set_velocity(c, u, 0.0);
-        if info.height >= 0.0 {
-            if class.has_death_effect != 0 {
-                c.h.death_effect(u.obj);
-            }
-            if class.has_shell_hole_effect != 0 {
-                c.h.impact_decal(u.obj, new);
-            }
-        }
-    }
+    c.h.aircraft_contact(
+        u.obj,
+        AircraftContact {
+            tile,
+            at: new,
+            plane: true,
+            splash,
+            death: class.has_death_effect != 0,
+            decal: class.has_shell_hole_effect != 0,
+        },
+    );
     c.h.update_tile(u.obj, &t);
 }
 
