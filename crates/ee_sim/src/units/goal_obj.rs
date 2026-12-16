@@ -277,7 +277,7 @@ pub fn goal_new(kind: u8, arg: bool) -> u64 {
     goal_new_for(None, kind, arg)
 }
 
-pub(super) fn goal_new_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, kind: u8, arg: bool) -> u64 {
+pub(crate) fn goal_new_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, kind: u8, arg: bool) -> u64 {
     GoalSeed::Bare(kind).allocate_for(owner, arg).expect("a resolved goal needs no targets")
 }
 

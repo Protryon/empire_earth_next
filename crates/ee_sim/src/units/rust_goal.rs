@@ -1007,7 +1007,7 @@ impl<'a> std::ops::Deref for OpHost<'a> {
 }
 
 impl<'a> OpHost<'a> {
-    pub(super) const fn with_owner(
+    pub(crate) const fn with_owner(
         table: &'a EeUnitsGoalHost,
         owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
     ) -> Self {
@@ -2715,7 +2715,7 @@ fn run_kind_in(
             | GOAL_BUILD_REPAIR
             | GOAL_GATHER
     ) {
-        return crate::combat::goal_dispatch::run_combat_goal((op, kind), goal, (a, b), io, table);
+        return crate::combat::goal_dispatch::run_combat_goal(owner, (op, kind), goal, (a, b), io, table);
     }
     // the base goal's answers for the classes that keep them
     if kind != GOAL_UNLOAD_TRANSPORT
