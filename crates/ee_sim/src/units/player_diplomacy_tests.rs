@@ -135,11 +135,28 @@ fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
     let mut p = Box::new(crate::world::Player::new());
     p.lists = Some(Box::default());
     let me = w.register_unplaced_player(p);
-    let mut r = PlayerRelations { world: &mut w, me };
-    r.set_sharer(7, true);
-    r.set_sharer(8, true);
-    r.set_sharer(7, true);
-    r.set_sharer(7, false);
+    struct Session(std::sync::Mutex<crate::World>, std::sync::atomic::AtomicUsize);
+    use std::{panic::Location, sync::atomic::Ordering};
+    impl GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            panic!("scan outside sight edit");
+        }
+        fn write(&self, _: &'static Location<'static>, apply: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            apply(&mut self.0.try_lock().unwrap());
+        }
+    }
+    let owner = Session(std::sync::Mutex::new(w), Default::default());
+    let refs = crate::units::player::refs_of(&owner, me).unwrap();
+    with_ref(&refs, |p| {
+        p.sight_sharer(&owner, 7, true);
+        p.sight_sharer(&owner, 8, true);
+        p.sight_sharer(&owner, 7, true);
+        p.sight_sharer(&owner, 7, false);
+    });
+    // No buildings means neither scan has to yield for a callback.
+    assert_eq!(owner.1.into_inner(), 4);
+    let w = owner.0.into_inner().unwrap();
     let lists = w.player_by_handle(me).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists[PlayerList::SightSharers], [8, 7]);
 }

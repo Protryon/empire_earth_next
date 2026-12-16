@@ -10,6 +10,15 @@ pub(super) struct Order {
 }
 
 impl Order {
+    pub(super) fn enqueue(self, queue: &mut EeUnitsQueued, front: bool) {
+        let list = &mut queue.entry(self.unit_type).1;
+        if front {
+            list.insert(0, self.index as u32);
+        } else {
+            list.push(self.index as u32);
+        }
+    }
+
     fn queue(self, fields: &EeUnitsPlayerFields) -> &[u32] {
         fields.mQueued.map.get(&self.unit_type).map_or(&[], |entry| entry.1.as_slice())
     }
@@ -32,6 +41,7 @@ impl PlayerQuery for Progress {
 }
 
 pub(super) struct Offer {
+    pub class: u64,
     pub tech: i32,
     pub improvement: Improvement,
     pub level: i32,
@@ -49,17 +59,17 @@ impl Offer {
         i.cost.wrapping_add(self.points) > i.points_max || self.level > i.max_level
     }
 
-    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<bool, Rejection> {
+    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<u64>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
-            return Ok(false);
+            return Ok(None);
         }
         // CanBuy alone compares the improvement points as unsigned words.
         if i.cost.wrapping_add(self.points) as u32 > i.points_max as u32 || self.level > i.max_level {
             return Err(Rejection::Improvements);
         }
         if affordable(self.tech, self.level as f32 * i.factor) {
-            Ok(true)
+            Ok(Some(self.class))
         } else {
             Err(Rejection::Construction)
         }
@@ -82,7 +92,7 @@ impl PlayerQuery for Order {
         let points = queue
             .iter()
             .fold(improvement.total, |total, &item| total.wrapping_add(crate::units::improve::cost(item as i32)));
-        Some(Offer { tech: class.tech, improvement, level, points })
+        Some(Offer { class: class.handle, tech: class.tech, improvement, level, points })
     }
 }
 
@@ -116,9 +126,9 @@ impl PlayerQuery for Charge {
 
 pub(super) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
-    type Output = Result<bool, Rejection>;
+    type Output = Result<Option<u64>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let Some(offer) = self.0.read(world, player) else { return Ok(false) };
+        let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
             let price = Price { node: id.to_raw(), unit_class: 0 };
@@ -143,20 +153,7 @@ pub(super) enum Advance {
     Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
 }
 
-/// Queue edits and their costs belong to one player. A paid purchase still
-/// dispatches the player's virtual payment before it publishes the new entry.
-pub(super) struct EconomyEdit<'w> {
-    pub(super) world: &'w mut crate::World,
-    player: u64,
-}
-impl EconomyEdit<'_> {
-    pub(super) fn run<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        edit: impl FnOnce(&mut EconomyEdit<'_>) -> R,
-    ) -> R {
-        owner.update(|world| edit(&mut EconomyEdit { world, player }))
-    }
+impl PlayerEdit<'_> {
     pub(super) fn settle(&mut self, price: Price, payment: Payment) {
         payment.apply(&mut Account::new(&mut *self.world, self.player, price));
     }
@@ -176,6 +173,12 @@ impl EconomyEdit<'_> {
         &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
     }
 
+    pub(super) fn enqueue_if_available(&mut self, order: Order, front: bool) {
+        if matches!(CheckBuy(order).read(self.world, self.player), Ok(Some(_))) {
+            order.enqueue(self.queue(), front);
+        }
+    }
+
     /// Price from the reduced queue, but reset the timer only after the refund.
     pub(super) fn cancel(&mut self, order: Order, not_running: bool) {
         let Some(at) = order.remove(self.queue(), not_running) else { return };
@@ -193,9 +196,7 @@ impl EconomyEdit<'_> {
             let list = std::mem::take(&mut self.queue().entry(unit_type).1);
             for item in list {
                 let order = Order { unit_type, index: item as i32 };
-                if matches!(CheckBuy(order).read(self.world, self.player), Ok(true)) {
-                    self.queue().entry(unit_type).1.push(item);
-                }
+                self.enqueue_if_available(order, false);
             }
             if self.queue().entry(unit_type).1.is_empty() {
                 self.queue().map.remove(&unit_type);
