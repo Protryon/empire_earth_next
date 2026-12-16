@@ -176,7 +176,7 @@ mod live {
                     .and_then(|m| m.tile(x.into(), y.into()))
                     .map_or(0, |t| t.as_handle())
             });
-            crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(p.player, p.class.kind as i32, tile) != 0
+            crate::units::uu_ffi::is_tile_unblocked_in(self.owner, (p.player, tile), p.class.kind as i32)
         }
         fn edge(&self, x: i32, y: i32) -> bool {
             host_fwd::is_edge_tile(x, y)

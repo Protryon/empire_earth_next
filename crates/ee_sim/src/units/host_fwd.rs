@@ -550,7 +550,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
             // Resolve both IDs through the reload-aware registry, including
             // its sentinel handling for an absent caster or target.
             let [caster, target] = [unit, target].map(|id| world.unit_ids.resolve(id, UnitLookup::Live) as u64);
-            crate::tech::calamity_cast_world::Cast::prepare(world, [class, caster, target])
+            crate::tech::calamity_cast_world::Cast::prepare(self.0, world, [class, caster, target])
         });
         cast.map_or(1, |cast| cast.check(&[0.; 3], point.map(|v| v as u32), true))
     }

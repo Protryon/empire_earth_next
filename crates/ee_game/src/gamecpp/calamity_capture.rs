@@ -710,7 +710,7 @@ pub fn ee_gamecpp_capture_calamity_sweep(db: &ee_sim::tech::calamity_record::Cal
                         let (unit, request) = read_unit_in(owner, UnitKey::Handle(caster), |world, source| {
                             let unit =
                                 unit.unwrap_or_else(|| world.units().handle_of_opt(source.unit.mComplexUnit) as P);
-                            Some((unit, Cast::prepare(world, [kl as u64, unit as u64, target as u64])))
+                            Some((unit, Cast::prepare(owner, world, [kl as u64, unit as u64, target as u64])))
                         })
                         .unwrap_or_default();
                         let result = request.map_or(1, |cast| cast.check(&[at.x, at.y, at.z], [x, y], check));

@@ -255,16 +255,17 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint
 
 /// The height of the last living, finished wall piece or gate side part of the wall's owner on a tile (0xee00c).
 pub fn ee_gamecpp_fx_wall_piece(ask: &EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool {
-    let cx = unit_complex(head(ask.effect).unit as P);
+    let world = effect_owner();
+    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
     let owner = player_id(crate::gamecpp::gameops_direct::un_player(cx, &[], &[]) as usize);
     let mut found = false;
-    let (_, units) = ee_sim::units::uu_ffi::units_on_tile(x, y);
+    let (_, units) = ee_sim::units::uu_ffi::units_on_tile_in(world, [x, y]);
     for &u in &units {
         let other = super::complex_cast(u as P);
         if other == 0
             || player_id(crate::gamecpp::gameops_direct::un_player(other, &[], &[]) as usize) != owner
-            || with_unit_in(effect_owner(), other, |unit| unit.unit.mHitPoints) <= 0
-            || with_unit_in(effect_owner(), other, |u| u.complex.mIsFoundation)
+            || with_unit_in(world, other, |unit| unit.unit.mHitPoints) <= 0
+            || with_unit_in(world, other, |u| u.complex.mIsFoundation)
         {
             continue;
         }
@@ -390,13 +391,14 @@ pub fn ee_gamecpp_fx_farm_terrain(_: *mut c_void) -> EeGfxFarmTerrain {
 
 /// The farm's drop site: the first drop site's tile.
 pub fn ee_gamecpp_fx_farm_drop_site(ask: &EeGfxEffectAsk, x: *mut i32, y: *mut i32) -> bool {
-    let cx = unit_complex(head(ask.effect).unit as P);
-    let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites(cx as u64);
+    let world = effect_owner();
+    let cx = super::records::complex_of_in(world, head(ask.effect).unit as P);
+    let (found, units) = ee_sim::units::uu_ffi::farm_drop_sites_in(world, cx as u64);
     if !found {
         return false;
     }
-    let first = unit_complex(units[0] as P);
-    let (tx, ty) = with_unit_in(effect_owner(), first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
+    let first = super::records::complex_of_in(world, units[0] as P);
+    let (tx, ty) = with_unit_in(world, first, |u| (u.rts.mTileX as i64, u.rts.mTileY as i64));
     *super::records::at_head_mut::<i32>(x as P, 0) = tx as i32;
     *super::records::at_head_mut::<i32>(y as P, 0) = ty as i32;
     true

@@ -91,11 +91,6 @@ pub fn tiles_near_point_in(owner: &dyn GameWorld, p: [f32; 3], distance: f32, ti
     n.t(tiles);
 }
 
-/// `EEGetTilesNearPoint` (34): appended to `tiles`.
-pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
-    tiles_near_point_in(&crate::astar::world_view::RegisteredWorld, p, distance, tiles);
-}
-
 /// `EEGetNextTile` (30).
 pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
     let n = Note::begin(30);
@@ -267,11 +262,6 @@ pub fn units_on_tile_in(owner: &dyn GameWorld, [x, y]: Tile) -> (i32, Vec<u64>) 
     let n = Note::for_session(41, Some(recording));
     n.i(x.into()).i(y.into()).i(count.into()).us(&units);
     (count, units)
-}
-
-/// `EEGetUnitsOnTile` (41): the units on tile (x, y), and the count it answers.
-pub fn units_on_tile(x: i32, y: i32) -> (i32, Vec<u64>) {
-    units_on_tile_in(&crate::astar::world_view::RegisteredWorld, [x, y])
 }
 
 /// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
@@ -534,11 +524,6 @@ pub fn is_tile_unblocked_in(owner: &dyn GameWorld, (player, tile): (u64, u64), u
     let r = uu::is_tile_unblocked(&mut Game, player, unit_class, occupancy);
     n.b(r);
     r
-}
-
-/// `EEIsTileUnblocked` (50).
-pub fn ee_units_uu_is_tile_unblocked(player: u64, unit_class: i32, tile: u64) -> u8 {
-    u8::from(is_tile_unblocked_in(&crate::astar::world_view::RegisteredWorld, (player, tile), unit_class))
 }
 
 /// `EECanStandOn` (8).

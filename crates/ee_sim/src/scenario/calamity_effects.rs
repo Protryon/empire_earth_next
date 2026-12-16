@@ -110,7 +110,7 @@ mod live {
             let p = state.mPoint;
             let cast = self.scene.owner().inspect(|world| {
                 let target = target.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id));
-                calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, target])
+                calamity_cast_world::Cast::prepare(self.scene.owner(), world, [state.mCalamity, 0, target])
             });
             cast.is_some_and(|cast| cast.check(&[p.x, p.y, p.z], [x as u32, y as u32], true) == 0)
         }
@@ -128,7 +128,7 @@ mod live {
             let Some((cast, tile, id)) = self.scene.owner().inspect(|world| {
                 let unit = rec::unit_in(world, handle)?;
                 let tile = [unit.rts.mTileX as u32, unit.rts.mTileY as u32];
-                let cast = calamity_cast_world::Cast::prepare(world, [state.mCalamity, 0, handle])?;
+                let cast = calamity_cast_world::Cast::prepare(self.scene.owner(), world, [state.mCalamity, 0, handle])?;
                 Some((cast, tile, unit.rts.mUnitID))
             }) else {
                 return false;
@@ -173,7 +173,7 @@ mod live {
                     TaskTarget::Unit(id) => crate::units::uu_cases::world_unit_in(world, id),
                     TaskTarget::Tile(..) => 0,
                 };
-                Some(calamity_cast_world::Cast::read(world, class, caster, unit, false))
+                Some(calamity_cast_world::Cast::read(self.scene.owner(), world, class, caster, unit, false))
             }) else {
                 return false;
             };
