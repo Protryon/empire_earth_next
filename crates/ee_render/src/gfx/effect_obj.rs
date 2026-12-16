@@ -1739,23 +1739,31 @@ fn attached_unit(token: EffectScope<'_>, e: EffectPtr) -> EffectUnit<'_> {
 
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the C++ answers that need it).
 pub fn ee_gfx_effect_call_arg(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void) -> i32 {
-    call_at(token, e, op, arg, (world().tick)())
+    let tick = (world().tick)();
+    let mut ask = request_at(e, op, tick);
+    ask.arg = arg;
+    call_at(token, ask, tick)
 }
 
 pub(super) fn step_at(token: EffectScope<'_>, e: EffectPtr, tick: EeGfxEffectTick) -> i32 {
-    call_at(token, e, EeGfxEffect3DOp::Step, std::ptr::null_mut(), tick)
+    call_at(token, request_at(e, EeGfxEffect3DOp::Step, tick), tick)
 }
 
-fn call_at(token: EffectScope<'_>, e: EffectPtr, op: EeGfxEffect3DOp, arg: *mut c_void, tick: EeGfxEffectTick) -> i32 {
-    let w = world();
-    let ask = EeGfxEffectAsk {
+fn request_at(e: EffectPtr, op: EeGfxEffect3DOp, tick: EeGfxEffectTick) -> EeGfxEffectAsk {
+    EeGfxEffectAsk {
         tick: Some(tick),
         owner: effect_units(e),
         effect: e,
         op,
-        arg,
+        arg: std::ptr::null_mut(),
         pending_queues: (op == EeGfxEffect3DOp::Queue).then(|| std::cell::RefCell::new(Vec::new())),
-    };
+    }
+}
+
+fn call_at(token: EffectScope<'_>, ask: EeGfxEffectAsk, tick: EeGfxEffectTick) -> i32 {
+    let w = world();
+    let e = ask.effect;
+    let op = ask.op;
     let unit = attached_unit(token, e);
     let g = facts_at(token, e, op, tick);
     let res = if head(e).is_2d {

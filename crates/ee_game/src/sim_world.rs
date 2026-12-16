@@ -572,10 +572,8 @@ impl WorldCell {
         result
     }
 
+    /// Only the thread-local fixture needs a separate dispatch path.
     #[cfg(test)]
-    /// Capture the target of each replant while the producing update is
-    /// current. Dispatch after unlock so callbacks can enter the same world,
-    /// before advancing to the next operation (e.g. another building part).
     pub(crate) fn update<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut World) -> R) -> R {
         if self.world.is_some() {
             return (self as &dyn ee_sim::world::game_hooks::GameWorld).update_at(caller, f);
