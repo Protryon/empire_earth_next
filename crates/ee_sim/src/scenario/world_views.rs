@@ -75,6 +75,18 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    #[cfg(not(test))]
+    pub(super) fn activate_computer(self, computer: u64, active: bool) {
+        crate::cp::player_ops::set_active_in(self.world, computer, active);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn schedule_attack(self, index: usize) {
+        let player = self.view.and_then(|view| view.player(index)).map_or(0, |p| p.handle());
+        let time = self.view.map_or(0, |view| view.game_time() as u32);
+        crate::cp::player_game::set_next_attack_time_in(self.world, player, time);
+    }
+
     pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
         &'save mut self,
         files: &'save mut F,

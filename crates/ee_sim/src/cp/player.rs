@@ -143,13 +143,13 @@ impl EeCpFields {
         time: u32,
         epochs: i32,
         deathmatch: bool,
-        random: &mut dyn FnMut(i32, i32) -> i32,
+        random: &ee_base::random::RandomStream,
     ) {
         let (lo, hi) = self.attack_interval();
-        self.apply_attack_time(time, epochs, deathmatch, random(lo, hi));
+        self.apply_attack_time(time, epochs, deathmatch, random.generate_int(lo, hi));
     }
 
-    pub(super) fn attack_interval(&self) -> (i32, i32) {
+    fn attack_interval(&self) -> (i32, i32) {
         if self.mIsStarted {
             (self.mAttackFrequencyMin, self.mAttackFrequencyMax)
         } else {
@@ -157,7 +157,7 @@ impl EeCpFields {
         }
     }
 
-    pub(super) fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
+    fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
         let (low, high);
         if !self.mIsStarted {
             minutes = minutes.wrapping_add((self.mInitialAttackDelayPerEpoch as i32).wrapping_mul(epochs as i32));

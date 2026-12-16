@@ -272,14 +272,13 @@ fn clock(w: &crate::World) -> u32 {
     WorldView::from_world(w).map_or(0, |v| v.game_time() as u32)
 }
 
-pub fn set_next_attack_time_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, time: u32) {
-    let (cp, (lo, hi)) =
-        Cp::with_inputs(owner, player, |_, p| p.computer().expect("computer player").fields.attack_interval());
-    let options = cp.ctx.game_options();
+pub(crate) fn set_next_attack_time_in(world: &mut crate::World, player: u64, time: u32) {
+    let options = WorldView::from_world(world).map(|w| *w.game_options().get()).unwrap_or_default();
     let epochs = (options.mEpochEnd - options.mEpochStart + 1) as i32;
-    let deathmatch = is_deathmatch(&options);
-    let draw = cp.ctx.session.shared.random.generate_int(lo, hi);
-    cp.edit_fields(|f| f.apply_attack_time(time, epochs, deathmatch, draw));
+    let p = world.player_by_handle_mut(player).expect("registered player");
+    let random = p.ai_session().shared.random.clone();
+    let fields = &mut p.computer_mut().expect("computer player").fields;
+    fields.set_next_attack_time(time, epochs, is_deathmatch(&options), &random);
 }
 
 /// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
@@ -841,13 +840,6 @@ impl DamageTaken {
             ),
         }
     }
-}
-
-pub fn set_active_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, active: bool) {
-    let cp = Cp::in_world(owner, player);
-    let s = cp.scope(cpev::SET_ACTIVE);
-    s.i(active as i64);
-    cp.notify(ops::Activation { player, active, recording: &cp.session().shared.recording });
 }
 
 /// `PayImprovement`: EEPlayer's (the classic's ledger is gone since stage 6).
