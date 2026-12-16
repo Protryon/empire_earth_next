@@ -252,9 +252,12 @@ fn a_built_farm_grows_and_sways_its_crops() {
     let root = h.farm.as_mut().unwrap().volumes(store).collision_model;
     let child = store.with_model(root, |model| model.sub_models[0]).unwrap();
     store.with_model(child, |model| assert_eq!(model.vertex_arrays[0], moved)).unwrap();
-    let volumes = x.list(false).bounding_volumes(r.farm.ground);
-    assert!(volumes.is_some());
-    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", volumes.map(|v| v.radius)));
+    // LogRaster records Bounds without executing it. Check the submitted
+    // vertices directly and the radius of this flat unit square.
+    let ground = &x.model(r.farm.ground).points;
+    store.with_model(root, |model| assert_eq!(&model.vertex_arrays[0], ground)).unwrap();
+    let radius = ee_base::math::um::sqrt(0.5);
+    assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", Some(radius)));
 }
 
 #[test]
