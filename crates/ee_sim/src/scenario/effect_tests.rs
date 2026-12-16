@@ -187,6 +187,24 @@ fn of(w: &World, op: Trace) -> Vec<String> {
 }
 
 #[test]
+fn flare_follows_the_first_present_units_container_and_stops_at_a_missing_tile() {
+    let mut w = World::new(2)
+        .object(0, &[9, 1, 2])
+        .unit(1, Unit { container: 3, ..living(1, 1, 1) })
+        .unit(2, living(1, 2, 2))
+        .unit(3, living(1, 5, 6));
+    let mut e = effect(2);
+    e.mPlayerAction = 11;
+    e.mUsesLocationArea = false;
+    execute(&mut w, &e, false);
+    assert_eq!(of(&w, Trace::Flare), [format!("{} 1 5 6", Trace::Flare)]);
+    w.log.clear();
+    w.units.get_mut(&3).unwrap().x = -10000;
+    execute(&mut w, &e, false);
+    assert!(of(&w, Trace::Flare).is_empty());
+}
+
+#[test]
 fn victory_ends_the_chosen_players_game_and_stops_their_ai() {
     let mut w = World::new(4);
     w.answers.insert(Trace::PlayerObserver, 0);

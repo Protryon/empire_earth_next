@@ -348,8 +348,8 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
             }
             11 => {
                 if exists(h) {
-                    if let Some(tile) = flare_tile(h, e) {
-                        h.flare(p, tile);
+                    if let Some(target) = flare_target(h, e) {
+                        h.flare(p, target);
                     }
                 }
             }
@@ -358,28 +358,20 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
     }
 }
 
-/// The mini map flare's tile: the location area's centre (a map tile) or the location object's first existing unit's
-/// (or its container's); `None` for no flare. (The original read through a missing area; none is skipped.)
-fn flare_tile<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i32, i32)> {
+/// Area and object evaluation can re-enter. Resolve the surviving target
+/// together with the first event update after those calls return.
+fn flare_target<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) -> Option<super::media_effects::FlareTarget> {
+    use super::media_effects::FlareTarget;
     if e.mUsesLocationArea {
         let (unset, off) = area_state(h, e.mLocationArea)?;
         if off || unset {
             return None;
         }
         let (x, y) = h.area_center(e.mLocationArea);
-        return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some((x, y));
+        return (h.read(ScenarioRead::MapTileExists(x, y)) != 0).then_some(FlareTarget::Tile(x, y));
     }
     evaluate(h, e.mLocationObject);
-    let mut found = None;
-    let mut i = 0;
-    while found.is_none() && i < count(h, e.mLocationObject) {
-        let id = unit_at(h, e.mLocationObject, i);
-        if exists(h, id) {
-            found = Some(id);
-        }
-        i += 1;
-    }
-    h.flare_unit_tile(found? as u32)
+    Some(FlareTarget::Object(e.mLocationObject))
 }
 
 fn media_effect<H: EffectHost>(h: &mut H, action: &super::media_effects::MediaAction, cinematic: bool) {
