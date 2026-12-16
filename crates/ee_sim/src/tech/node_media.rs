@@ -83,12 +83,67 @@ impl NodeMedia {
         false
     }
 
-    pub fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+        MediaWalk::Ready(self).apply(owner, player, load);
+    }
+}
+
+/// Preserve the original epoch order but resolve each subsequent node's
+/// kind and media only after the preceding node's player callback.
+pub(crate) struct EpochMedia {
+    first: NodeMedia,
+    rest: std::vec::IntoIter<TechNodeId>,
+}
+
+impl EpochMedia {
+    pub(crate) fn read(store: &TechStore, nodes: Vec<TechNodeId>) -> Option<Self> {
+        let mut rest = nodes.into_iter();
+        let first = Self::next(store, &mut rest)?;
+        Some(Self { first, rest })
+    }
+
+    fn next(store: &TechStore, rest: &mut std::vec::IntoIter<TechNodeId>) -> Option<NodeMedia> {
+        rest.find_map(|node| NodeMedia::for_kind(store, node, 7))
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
+        self.first.apply(owner, player, load);
+        while !self.rest.as_slice().is_empty() {
+            MediaWalk::Next(&mut self.rest).apply(owner, player, load);
+        }
+    }
+}
+
+/// Re-enter after class unloads or a preceding node's player notification.
+/// Resolve the current records and publish the first group in the same edit.
+pub(super) enum MediaWalk<'a> {
+    Ready(NodeMedia),
+    AfterClasses(TechNodeId),
+    Next(&'a mut std::vec::IntoIter<TechNodeId>),
+}
+
+impl MediaWalk<'_> {
+    pub(super) fn publish_next(&mut self, world: &mut crate::World, player: usize, load: bool) -> bool {
+        let media = match self {
+            Self::Ready(media) => return media.publish_next(world, player, load),
+            Self::AfterClasses(node) => super::tree_objects::MediaUnload::finish_epoch(world.tech_mut(), *node),
+            Self::Next(nodes) => EpochMedia::next(world.tech(), nodes),
+        };
+        let Some(mut media) = media else { return false };
+        let emitted = media.publish_next(world, player, load);
+        *self = Self::Ready(media);
+        emitted
+    }
+
+    pub(super) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize, load: bool) {
         while super::store::edit_in(owner, |edit| edit.publish_media(&mut self, player, load)) {}
-        #[cfg(not(test))]
-        crate::units::player_kind::epoch_media(owner, player as u64, self.id, load);
-        #[cfg(test)]
-        let _ = self.id;
+        if let Self::Ready(media) = self {
+            #[cfg(not(test))]
+            crate::units::player_kind::epoch_media(owner, player as u64, media.id, load);
+            #[cfg(test)]
+            let _ = media.id;
+        }
     }
 }
 
@@ -133,6 +188,59 @@ mod tests {
         assert_eq!(cost_string(&mut wood, 1.0, true), "Carbon: 5 ");
         assert_eq!(cost_string(&mut wood, 1.0, false), "Wood: 5 ");
         assert_eq!(cost_string(&mut |_, _| 0, 1.0, false), "");
+    }
+
+    #[test]
+    fn epoch_media_checks_remaining_kinds_only_after_a_matching_callback() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let mut node = |kind| {
+            let n = store.new_node(false);
+            let data = store.new_data();
+            store.fields_mut(n).mData = Some(data);
+            store.data_mut(data).unwrap().fields.mKind = kind;
+            n
+        };
+        let nodes = [node(1), node(7), node(7), node(2)];
+        let mut epoch = EpochMedia::read(store, nodes.to_vec()).unwrap();
+        assert_eq!(epoch.first.node, nodes[1]);
+        assert_eq!(epoch.rest.as_slice(), &nodes[2..]);
+        store.node_data_mut(nodes[2]).unwrap().fields.mKind = 1;
+        let changed = &mut store.node_data_mut(nodes[3]).unwrap().fields;
+        changed.mKind = 7;
+        changed.mMakesUnit = true;
+        changed.mUnitClass = 15;
+        let mut walk = MediaWalk::Next(&mut epoch.rest);
+        assert!(walk.publish_next(&mut world, 9, true));
+        assert!(matches!(walk, MediaWalk::Ready(ref media) if media.node == nodes[3]));
+        assert!(epoch.rest.as_slice().is_empty());
+        assert!(!MediaWalk::Next(&mut epoch.rest).publish_next(&mut world, 9, true));
+        assert!(matches!(
+            world.take_outputs().unwrap().first(),
+            Some(crate::world::outputs::Output::TechMedia { player: 9, kind: Media::Class, id: 15, load: true })
+        ));
+    }
+
+    #[test]
+    fn epoch_unload_publishes_the_class_selected_by_the_last_callback() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let tree = store.new_tree();
+        let node = store.new_node(true);
+        let data = store.new_data();
+        store.fields_mut(node).mTree = Some(tree);
+        store.fields_mut(node).mData = Some(data);
+        store.lists_mut(node).unwrap().loaded.push(7);
+        let mut walk = MediaWalk::AfterClasses(node);
+        store.data_mut(data).unwrap().fields =
+            EeTechNodeDataFields { mID: 101, mMakesUnit: true, mUnitClass: 42, ..Default::default() };
+        assert!(walk.publish_next(&mut world, 1, false));
+        assert!(world.tech().lists(node).unwrap().loaded.is_empty());
+        assert!(matches!(walk, MediaWalk::Ready(ref media) if media.id == 101));
+        assert!(matches!(
+            world.take_outputs().unwrap().first(),
+            Some(crate::world::outputs::Output::TechMedia { player: 1, kind: Media::Class, id: 42, load: false })
+        ));
     }
 
     #[test]

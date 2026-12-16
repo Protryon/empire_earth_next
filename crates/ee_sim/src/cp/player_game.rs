@@ -1296,7 +1296,7 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
 
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
-    type Output = Option<(ops::EpochMedia, crate::tech::node_media::NodeMedia, usize)>;
+    type Output = Option<(crate::tech::node_media::EpochMedia, usize)>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if !(0..world.tech().epoch_count()).contains(&self.0) {
             return None;
@@ -1305,9 +1305,8 @@ impl crate::units::player::PlayerQuery for MediaEpoch {
         let node = world.tech().tree_get(id, self.0).expect("the epoch's node");
         let owner = crate::tech::tree_objects::tree_owner_in(world, id);
         world.tech().tree(world.tech().fields(node).mTree?)?;
-        let mut nodes = ops::EpochMedia::new(world.tech().epoch_nodes(node));
-        let first = nodes.next_in(world.tech())?;
-        Some((nodes, first, owner as usize))
+        let media = crate::tech::node_media::EpochMedia::read(world.tech(), world.tech().epoch_nodes(node))?;
+        Some((media, owner as usize))
     }
 }
 
@@ -1315,12 +1314,8 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     use crate::units::player::PlayerQuery;
     let target = recipient(owner, pk::Recipient::Player(player), |world, _| MediaEpoch(epoch).read(world, player))
         .expect("pinned recipient");
-    if let Some((_cp, Some((mut nodes, first, tree_owner)))) = target.computer {
-        first.apply(owner, tree_owner, loaded);
-        while nodes.has_remaining() {
-            let Some(media) = crate::tech::store::with_in(owner, |store, _| nodes.next_in(store)) else { break };
-            media.apply(owner, tree_owner, loaded);
-        }
+    if let Some((_cp, Some((media, tree_owner)))) = target.computer {
+        media.apply(owner, tree_owner, loaded);
     }
 }
 
