@@ -722,13 +722,15 @@ pub trait UcHost {
         panic!("unexpected shot {class} {unit}")
     }
     fn weapon_tag(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
     }
     fn turret_yaw(&mut self, unit: u64, index: usize) -> f32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mTurretAngles[index])
+            .unwrap_or_default()
     }
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit)?.stats().map(|stats| stats.scale()))
+        self.action_owner()
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit)?.stats().map(|stats| stats.scale()))
             .unwrap_or_default()
     }
 
@@ -779,14 +781,14 @@ pub trait UcHost {
     }
 
     fn unit_is_wall(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
+        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsWall).unwrap_or_default()
     }
     fn unit_can_fly(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mCanFly).unwrap_or_default()
+        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mCanFly).unwrap_or_default()
     }
     fn computer_controlled(&mut self, unit: u64) -> bool {
-        crate::world::RecordRead::scope(|t| {
-            crate::units::rec::unit_view(t, unit)
+        self.action_owner().inspect(|world| {
+            crate::world::UnitView::from_world_handle(world, unit)
                 .and_then(|u| u.player())
                 .is_some_and(|p| p.computer_player_handle() != 0)
         })
@@ -798,12 +800,14 @@ pub trait UcHost {
         panic!("unexpected launch {class} {unit} {location:?}");
     }
     fn flight_height(&mut self, unit: u64) -> f32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map(|v| v.height()))
+        self.action_owner()
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map(|v| v.height()))
             .unwrap_or_default()
     }
     fn restore_health(&mut self, unit: u64) {
-        if let Some(max) =
-            crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.max_hit_points()))
+        if let Some(max) = self
+            .action_owner()
+            .inspect(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.stats()?.max_hit_points()))
         {
             self.set_unit_hit_points(unit, max as i32);
         }
@@ -833,7 +837,7 @@ pub trait UcHost {
     fn can_attack_target(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(target))
+            crate::units::host_fwd::can_attack_class(unit, self.class_of_unit(target))
         }
         #[cfg(test)]
         {
@@ -874,12 +878,12 @@ pub trait UcHost {
         panic!("unexpected trail tick for {unit}")
     }
     fn wake_timer(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mWakeTimer).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
     }
     fn physical_scale(&mut self, unit: u64) -> f32 {
         #[cfg(not(test))]
         {
-            crate::units::host_fwd::unit_scale(unit)
+            crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.physical_model.scale).unwrap_or(1.0)
         }
         #[cfg(test)]
         panic!("unexpected model scale for {unit}")
@@ -928,7 +932,7 @@ pub trait UcHost {
         panic!("unexpected ripple for {class} at {:?}", at.m);
     }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
     fn ground_attack(&mut self, location: [f32; 3]) -> u64 {
         crate::units::goal_calls::attack_ground_in(self.action_owner(), false, location)
@@ -959,7 +963,7 @@ pub trait UcHost {
             .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
-        crate::units::rec::with_unit_and_class(unit, |world, _, class| {
+        crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, _, class| {
             let flash = class?.links.mMuzzleFlashEffect.raw() as u64;
             (flash != 0).then_some((world.shared.effects, flash))
         })
@@ -986,12 +990,14 @@ pub trait UcHost {
         sound.play(crate::units::audio::Playback::Spatial(parameters));
     }
     fn building_disabled(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.complex.mIsDisabled).unwrap_or(false)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mIsDisabled).unwrap_or(false)
     }
     fn continue_production(&mut self, unit: u64) {
         #[cfg(not(test))]
-        if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-            .unwrap_or(false)
+        if crate::units::rec::with_unit_in(self.action_owner(), unit, |u| {
+            u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty()
+        })
+        .unwrap_or(false)
         {
             crate::units::cu_body::start_production(
                 &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
@@ -1056,11 +1062,7 @@ pub trait UcHost {
         self.map_records(|w| super::rec::TileSource::Unit(unit).in_world(w).map_or(0, |t| t.as_handle()))
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
-        #[cfg(not(test))]
-        if let Some(owner) = self.session_owner() {
-            return crate::units::rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-        }
-        crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
     /// Resolve the table row and its construction inputs in one read, before any creation callback.
     #[cfg(not(test))]
@@ -1073,10 +1075,11 @@ pub trait UcHost {
         (profile.handle, profile)
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
-        crate::units::rec::unit_class_handle(unit)
+        self.action_owner().inspect(|w| crate::units::rec::unit_class_handle_in(w, unit))
     }
     fn passenger_count(&self, unit: u64) -> u32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargo.len() as u32)
+            .unwrap_or_default()
     }
     fn ground_height(&mut self, tile: u64) -> f32 {
         self.map_records(|w| super::rec::TileSource::Handle(tile).in_world(w).map_or(0.0, |t| t.height()))
@@ -1121,7 +1124,9 @@ pub trait UcHost {
         panic!("unexpected transformation of unit {unit}: {m:?}");
     }
     fn read_transform(&mut self, unit: u64, out: &mut [[f32; 4]; 4]) {
-        if let Some(matrix) = crate::units::rec::with_unit(unit, |u| u.physical_model.location.m) {
+        if let Some(matrix) =
+            crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.physical_model.location.m)
+        {
             *out = matrix;
         }
     }
@@ -1162,19 +1167,22 @@ pub trait UcHost {
         self.new_location([x, y, 0.0])
     }
     fn next_part(&mut self, unit: u64) -> u64 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.next_part_handle()))
+        self.action_owner()
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.next_part_handle()))
     }
     fn previous_part(&mut self, unit: u64) -> u64 {
-        crate::world::RecordRead::scope(|t| {
-            crate::units::rec::unit_view(t, unit).map_or(0, |u| u.previous_part_handle())
+        self.action_owner().inspect(|world| {
+            crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.previous_part_handle())
         })
     }
     fn unit_command(&mut self, unit: u64) -> u32 {
-        crate::world::RecordRead::scope(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()))
+        self.action_owner()
+            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()))
     }
     /// Resolve the staged player too. Its gameplay ID can differ from the table slot.
     fn spawn_owner(&mut self, unit: u64) -> Option<u32> {
-        crate::world::RecordRead::scope(|t| Some(crate::units::rec::unit_view(t, unit)?.player()?.id()))
+        self.action_owner()
+            .inspect(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.player()?.id()))
     }
     fn unit_player_id(&mut self, unit: u64) -> u32 {
         self.spawn_owner(unit).unwrap_or_default()
@@ -1207,10 +1215,7 @@ pub trait UcHost {
         panic!("unexpected action change for class {class} unit {unit}");
     }
     fn unit_action_changed(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        let class = self.action_owner().inspect(|w| crate::units::rec::unit_class_handle_in(w, unit));
-        #[cfg(test)]
-        let class = crate::units::rec::unit_class_handle(unit);
+        let class = self.class_of_unit(unit);
         if class != 0 {
             self.class_action_changed(class, unit);
         }
@@ -1221,13 +1226,14 @@ pub trait UcHost {
         })
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
+        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mUnitType).unwrap_or_default()
     }
     fn paratrooper_bomber(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsParatrooperBomber)
+            .unwrap_or_default()
     }
     fn cargo_room(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mCargoRoom).unwrap_or_default()
     }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke_in(
@@ -1261,15 +1267,13 @@ pub trait UcHost {
         panic!("unexpected goal clear for unit {unit}");
     }
     fn complex_handle(&mut self, unit: u64) -> u64 {
-        #[cfg(not(test))]
-        if let Some(owner) = self.session_owner() {
-            return owner.inspect(|world| crate::units::rec::complex_handle_in(world, unit));
-        }
-        crate::units::rec::complex_handle(unit)
+        self.action_owner().inspect(|world| crate::units::rec::complex_handle_in(world, unit))
     }
     fn current_goal(&mut self, unit: u64) -> u64 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw))
-            .unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| {
+            u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)
+        })
+        .unwrap_or_default()
     }
     #[cfg(not(test))]
     fn goal_type(&mut self, goal: u64) -> u8;
@@ -1283,10 +1287,10 @@ pub trait UcHost {
         crate::scenario::world_views::in_cinematic()
     }
     fn has_tile_node(&self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
     }
     fn living(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit(unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
 
     fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
@@ -1308,7 +1312,7 @@ pub trait UcHost {
 
     #[cfg(test)]
     fn production_time(&self, unit: u64) -> i32 {
-        crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mProductionTime).unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -1403,7 +1407,7 @@ pub trait UcHost {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
         use crate::geom::visibility::{frame_visible, volumes_visible};
         let (location, scale, model, frame, built, shared) =
-            crate::units::rec::with_unit_and_class(unit, |world, u, _| {
+            crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, u, _| {
                 let m = &u.physical_model;
                 (m.location, m.scale, m.model, m.frame, m.built_volumes, world.shared.clone())
             })
@@ -1423,13 +1427,14 @@ pub trait UcHost {
         panic!("unexpected path drop on unit {unit}");
     }
     fn heal_target(&self, goal: u64) -> u64 {
-        crate::combat::goal_heal::ee_combat_heal_target(goal)
+        crate::combat::goal_heal::heal_target_for(self.session_owner(), goal)
     }
     fn healing_graphic(&self, unit: u64) -> Option<(Provider, u64, u32)> {
-        let (graphic, effects, provider) = crate::units::rec::with_unit_and_class(unit, |world, _, class| {
-            let graphic = class?.links.mHealEffect.raw() as u64;
-            (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone(), world.shared.effects))
-        })??;
+        let (graphic, effects, provider) =
+            crate::units::rec::with_unit_and_class_in(self.action_owner(), unit, |world, _, class| {
+                let graphic = class?.links.mHealEffect.raw() as u64;
+                (graphic != 0).then(|| (graphic, world.shared.graphic_effects.clone(), world.shared.effects))
+            })??;
         let fields = effects.active_fields(graphic).unwrap_or_default();
         Some((provider, graphic, fields.mKind as u32))
     }
@@ -1437,7 +1442,8 @@ pub trait UcHost {
         provider.create(&request)
     }
     fn active_heal_effect(&self, unit: u64) -> EffectHandle {
-        crate::units::rec::with_unit(unit, |u| EffectHandle(u.complex.mHealEffect.mValue)).unwrap_or_default()
+        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| EffectHandle(u.complex.mHealEffect.mValue))
+            .unwrap_or_default()
     }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
