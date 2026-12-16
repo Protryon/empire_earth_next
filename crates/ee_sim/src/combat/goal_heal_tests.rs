@@ -28,13 +28,11 @@ struct World {
     condition: Option<(CombatGoal, u64, u32, u64, u64)>,
     next_goal: u64,
     allocated: Option<(u8, bool)>,
-    records: Option<Box<crate::World>>,
     units: BTreeMap<u64, Unit>,
     found: BTreeMap<u32, u64>,
     file: File<7>,
     log: Vec<Event>,
     can_heal: bool,
-    env: (bool, i32),
 }
 
 #[derive(Clone, Default)]
@@ -77,9 +75,6 @@ impl GoalHost for World {
         1
     }
 
-    fn records_world(&self) -> Option<&crate::World> {
-        self.records.as_deref()
-    }
     fn allocate_goal(&mut self, kind: u8, arg: bool) -> u64 {
         self.allocated = Some((kind, arg));
         0x5_0000 + u64::from(kind)
@@ -123,10 +118,6 @@ impl GoalHost for World {
         self.log.push(Event::CanHeal);
         self.can_heal
     }
-    fn heal_environment(&mut self) -> (bool, i32) {
-        self.log.push(Event::Read);
-        self.env
-    }
     fn text_health(&mut self, u: u64) -> i32 {
         self.log.push(Event::Read);
         self.unit(u).hp
@@ -135,15 +126,12 @@ impl GoalHost for World {
         self.log.push(Event::Read);
         (12, 34)
     }
-    fn max_hit_points(&mut self, _: u64) -> i32 {
-        self.log.push(Event::Read);
-        200
-    }
     fn tell_group(&mut self, u: u64, point: [u32; 3]) {
         self.log.push(Event::Tell(u, point));
     }
-    fn class_name(&mut self, _unit: u64) -> String {
-        "Medic".to_owned()
+    fn description(&mut self, _unit: u64) -> (String, i32) {
+        self.log.push(Event::Read);
+        ("Medic".to_owned(), 200)
     }
 }
 
@@ -283,7 +271,12 @@ fn repair_finds_the_complex_unit_or_answers_three() {
 #[test]
 fn the_work_heals_each_full_second_over_the_stores_reads() {
     use crate::combat::store::{EeCombatStoredStats, EeCombatStoredUnit};
-    let mut records = Box::<crate::World>::default();
+    let mut records = crate::World::new();
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    let published = crate::world::WorldView::fixture(&header).fixture_records();
+    published.clock.update(|state| state.mTickTimeMs = 400);
+    published.clock.publish();
+    crate::world::game_hooks::GameSession::publish(&mut records, published);
     let (healer, target) = (0x7_1100u64, 0x7_1200u64);
     records.combat_records.put_unit(EeCombatStoredUnit {
         object: healer,
@@ -301,7 +294,8 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     });
     records.combat_records.put_stats(0x7_1300, EeCombatStoredStats { healing_points: 30, ..Default::default() });
     records.combat_records.put_stats(0x7_1400, EeCombatStoredStats { max_hit_points: 170, ..Default::default() });
-    let mut w = World { env: (false, 400), records: Some(records), ..Default::default() };
+    let mut w =
+        World { session: crate::world::game_hooks::TestOwner(std::sync::Mutex::new(records)), ..Default::default() };
     let goal = w.new_goal();
     put(&w.session, goal, EeCombatHealGoal { target, elapsed: 700, ..Default::default() });
     work(&mut w, goal, healer);
@@ -314,7 +308,11 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     work(&mut w, goal, healer);
     assert_eq!((heal_of_for(&w.session, goal).elapsed, w.unit(target).hp), (500, 0));
     // in a cinematic: nothing, the capture still made
-    w.env = (true, 400);
+    header.fields.mInCinematic = true;
+    let published = crate::world::WorldView::fixture(&header).fixture_records();
+    published.clock.update(|state| state.mTickTimeMs = 400);
+    published.clock.publish();
+    w.session().update(|w| crate::world::game_hooks::GameSession::publish(w, published));
     work(&mut w, goal, healer);
     assert_eq!(heal_of_for(&w.session, goal).elapsed, 500);
     assert_eq!(w.capture, Some((w.log.len(), healer, target, GoalCapture::HealWork { elapsed: 500 })));

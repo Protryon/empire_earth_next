@@ -20,7 +20,6 @@ pub(crate) enum Link {
     Complex,
     Owner,
     GoalTarget,
-    ActiveGoalTarget,
 }
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,7 +97,6 @@ pub trait QueryHost: QueryReads {
     fn previous_on_tile(&mut self, object: u64) -> u64;
     fn next_on_tile(&mut self, object: u64) -> u64;
     fn attack_target(&mut self) -> u64;
-    fn active_goal_target(&mut self, object: u64) -> u64;
     fn mark_firing_high(&mut self, object: u64);
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     fn ignore_target(&mut self, object: u64);
@@ -624,9 +622,6 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
     }
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.host.active_goal_target(object)
-    }
     fn mark_firing_high(&mut self, object: u64) {
         self.host.mark_firing_high(object)
     }
@@ -779,15 +774,6 @@ impl QueryHost for EeCombatQueryHost<'_> {
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().attack_target()
-    }
-    #[cfg(not(test))]
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        let goal = self.owner.inspect(|w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()));
-        goal.map_or(0, |goal| crate::combat::goal_attack::attack_of_for(self.owner, goal).target)
-    }
-    #[cfg(test)]
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().active_goal_target(object)
     }
     #[cfg(not(test))]
     fn mark_firing_high(&mut self, object: u64) {

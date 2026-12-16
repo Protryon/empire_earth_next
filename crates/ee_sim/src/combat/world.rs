@@ -67,17 +67,6 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
-    fn shot_class(&mut self) -> ShotClass {
-        #[cfg(not(test))]
-        {
-            let class = self.combat_class();
-            self.action_session().inspect(|w| crate::combat::cg_view::shot_class(w, class))
-        }
-        #[cfg(test)]
-        {
-            panic!("unexpected shot_class")
-        }
-    }
     fn other_continent(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
@@ -106,40 +95,6 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected can_attack_class")
         }
     }
-    fn launch_stored(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::units::ucs_shots::launch_stored(
-                &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
-                self.combat_class(),
-                unit,
-            );
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected launch_stored")
-        }
-    }
-    fn reload(&mut self, unit: u64, source: ReloadSource) {
-        #[cfg(not(test))]
-        crate::units::cu_world::refresh_reload_timer(self.action_session(), unit, source);
-        #[cfg(test)]
-        panic!("unexpected reload of {unit} from {source:?}");
-    }
-    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
-        #[cfg(not(test))]
-        {
-            let mut point = [0.; 3];
-            let target = crate::combat::cg_query::find_drop_location_for(self.action_session(), unit, 0, &mut point);
-            (target, point)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected drop_location")
-        }
-    }
     fn obstruction(&mut self, unit: u64, target: u64) -> Option<Obstruction> {
         #[cfg(not(test))]
         {
@@ -149,115 +104,6 @@ pub trait WorldHost: QueryHost {
         {
             let _ = (unit, target);
             panic!("unexpected obstruction")
-        }
-    }
-    fn impact_sparks(&mut self, obstacle: Obstruction) {
-        #[cfg(not(test))]
-        self.action_session().update(|w| crate::combat::world_views::impact_sparks(w, obstacle));
-        #[cfg(test)]
-        panic!("unexpected impact_sparks: {obstacle:?}")
-    }
-    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
-        #[cfg(not(test))]
-        {
-            let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
-            if turret {
-                crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
-            } else {
-                crate::units::uc_create::launch_shot(game, self.combat_class(), unit, target, point, 0);
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, point, turret);
-            panic!("unexpected launch")
-        }
-    }
-    fn idle(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            const ACTION_IDLE: i64 = 5000;
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
-                unit,
-                ACTION_IDLE,
-            );
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected idle")
-        }
-    }
-    fn special_effect(&mut self, unit: u64, target: u64) {
-        #[cfg(not(test))]
-        {
-            let class = self.combat_class();
-            self.action_session().update(|w| crate::combat::world_views::special_effect(w, class, unit, target));
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target);
-            panic!("unexpected special_effect")
-        }
-    }
-    fn flash(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            let class = self.combat_class();
-            self.action_session().update(|w| crate::combat::world_views::flash(w, class, unit));
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected flash")
-        }
-    }
-    fn shot_effect(&mut self, unit: u64, target: u64, point: [f32; 3]) {
-        #[cfg(not(test))]
-        {
-            let class = self.combat_class();
-            self.action_session().update(|w| crate::combat::world_views::shot_effect(w, class, unit, target, point));
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, target, point);
-            panic!("unexpected shot_effect")
-        }
-    }
-    fn set_ammunition(&mut self, unit: u64, count: u32) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| u.complex.mAmmunition = count);
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit, count);
-            panic!("unexpected set_ammunition")
-        }
-    }
-    fn end_flight(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| u.complex.mFlightTime = 0);
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected end_flight")
-        }
-    }
-    fn end_special_attack(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            crate::combat::world_views::write_unit_for(self.action_session(), unit, |u| {
-                u.complex.mIsSpecialAttack = false
-            });
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected end_special_attack")
         }
     }
     fn wall_spot(&mut self, unit: u64, target: u64, point: &mut Ge3DPoint) -> bool {
@@ -305,85 +151,17 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected firing_ring")
         }
     }
-    /// None selects the current published player, including staged slots.
-    /// Visibility storage remains attached to installed players only.
-    fn tracked_viewer(&mut self, requested: Option<u64>) -> Option<u64> {
+    fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         #[cfg(not(test))]
         {
-            self.action_session().inspect(|w| {
-                w.map()?;
-                let viewer = match requested {
-                    Some(player) => player,
-                    None => crate::world::WorldView::from_world(w)?.current_player()?.handle(),
-                };
-                w.player(w.player_id_of_addr(viewer as usize)?)?.rts.mSaveVisMap.then_some(viewer)
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected viewer query {requested:?}")
-    }
-    fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
-        #[cfg(not(test))]
-        {
-            crate::units::uu_direct::footprint_tiles(self.action_session(), unit)
+            crate::combat::cg_context::goal_location(self.action_session(), goal)
         }
         #[cfg(test)]
         {
-            let _ = (unit,);
-            panic!("unexpected footprint")
-        }
-    }
-    fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::units::tile_sight::sees_tile_in(w, player, at, explored))
-        }
-        #[cfg(test)]
-        {
-            let _ = (player, at, explored);
-            panic!("unexpected sees_tile")
-        }
-    }
-    fn goal_location(&mut self, unit: u64) -> Ge3DPoint {
-        #[cfg(not(test))]
-        {
-            crate::combat::cg_context::goal_location(self.action_session(), unit)
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
+            let _ = goal;
             panic!("unexpected goal_location")
         }
     }
-    fn drop_input(&mut self, target: u64, complex: u64) -> super::decide::EeCombatDropIn {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| {
-                let offset = (complex != 0)
-                    .then(|| {
-                        let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(target));
-                        let part = model.assets.graphics.part(model.handle, 0, crate::geom::graphic::Tags::Count);
-                        part.main.map(|_| part.default_point)
-                    })
-                    .flatten();
-                super::leaves::drop_input_in(w, target, complex, offset)
-            })
-        }
-        #[cfg(test)]
-        panic!("unexpected drop_input: {target} {complex}")
-    }
-    fn hit_position(&mut self, unit: u64) -> Ge3DPoint {
-        #[cfg(not(test))]
-        {
-            self.action_session().inspect(|w| crate::combat::cg_world::hit_position(w, unit))
-        }
-        #[cfg(test)]
-        {
-            let _ = (unit,);
-            panic!("unexpected hit_position")
-        }
-    }
-
     fn last_attacker(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
@@ -1036,12 +814,173 @@ fn capital(unit_type: u32) -> bool {
     unit_type == W_TYPE_SP15_CAPITAL_SHIP || unit_type == W_TYPE_CAPITAL_SHIP_YAMATO
 }
 
+/// Facts resolved after the drop-location callback. The firing class can
+/// differ from the unit's own class, particularly for a mounted weapon.
+pub(crate) struct ShotPlan {
+    class: ShotClass,
+    check_line: bool,
+    turret: bool,
+    unit_type: u32,
+    special: bool,
+}
+
+/// Each graphic is delivered before the next step can observe the unit.
+pub(crate) enum ShotVisual {
+    Impact(Obstruction),
+    Special { target: u64 },
+    Muzzle,
+    Trail { target: u64, point: [f32; 3] },
+}
+
+/// The initial number of tags survives every launch and effect callback.
+/// Ammunition, current tag and special status are read only at the end.
+#[derive(Clone, Copy)]
+pub(crate) struct ShotEnd {
+    tags: u32,
+    uses_ammunition: bool,
+}
+
+#[derive(Default, Debug, PartialEq)]
+struct ShotChanges {
+    ammunition: Option<u32>,
+    end_special: bool,
+    tag: Option<u32>,
+}
+
+impl ShotEnd {
+    fn changes(self, capital: bool, special: bool, ammunition: u32, tag: u32) -> ShotChanges {
+        let next = if self.tags == 0 {
+            0
+        } else {
+            let next = tag.wrapping_add(1) % self.tags;
+            if capital && next == self.tags - 1 {
+                0
+            } else {
+                next
+            }
+        };
+        ShotChanges {
+            ammunition: self.uses_ammunition.then_some(ammunition.saturating_sub(1)),
+            end_special: special && capital,
+            tag: (next != tag).then_some(next),
+        }
+    }
+
+    fn commit(self, world: &mut crate::World, unit: u64) {
+        let (capital, special, ammunition, tag) = super::query_views::class_value(world, unit, true, |u, c| {
+            let fields = u.complex_fields();
+            (
+                capital(c.unit_class().fields.mUnitType),
+                fields.mIsSpecialAttack,
+                fields.mAmmunition,
+                fields.mWeaponTagPoint,
+            )
+        })
+        .unwrap_or_default();
+        let change = self.changes(capital, special, ammunition, tag);
+        let Some(row) = world.units_mut().get_by_handle_mut(unit) else { return };
+        if let Some(left) = change.ammunition {
+            row.complex.mAmmunition = left;
+            if left == 0 {
+                row.complex.mFlightTime = 0;
+            }
+        }
+        if change.end_special {
+            row.complex.mIsSpecialAttack = false;
+        }
+        if let Some(next) = change.tag {
+            row.complex.mWeaponTagPoint = next;
+        }
+    }
+}
+
+pub(crate) trait ShotHost: WorldHost {
+    fn launch_stored(&mut self, unit: u64);
+    fn reload(&mut self, unit: u64, source: ReloadSource);
+    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
+    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool);
+    fn idle(&mut self, unit: u64);
+    fn shot_plan(&mut self, unit: u64) -> ShotPlan;
+    fn show(&mut self, unit: u64, effect: ShotVisual);
+    fn finish_shot(&mut self, unit: u64, end: ShotEnd);
+}
+
+#[cfg(not(test))]
+impl<H: WorldHost> ShotHost for Stored<'_, H> {
+    fn launch_stored(&mut self, unit: u64) {
+        crate::units::ucs_shots::launch_stored(
+            &mut crate::units::uc_body::game::Game::for_owner(self.action_session()),
+            self.combat_class(),
+            unit,
+        );
+    }
+    fn reload(&mut self, unit: u64, source: ReloadSource) {
+        crate::units::cu_world::refresh_reload_timer(self.action_session(), unit, source);
+    }
+    fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
+        let mut point = [0.; 3];
+        let target = crate::combat::cg_query::find_drop_location_for(self.action_session(), unit, 0, &mut point);
+        (target, point)
+    }
+    fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool) {
+        let game = &mut crate::units::uc_body::game::Game::for_owner(self.action_session());
+        if turret {
+            crate::units::uc_create::launch_from_turret(game, self.combat_class(), unit, target, point);
+        } else {
+            crate::units::uc_create::launch_shot(game, self.combat_class(), unit, target, point, 0);
+        }
+    }
+    fn idle(&mut self, unit: u64) {
+        const ACTION_IDLE: i64 = 5000;
+        crate::units::cu_body::start_action(
+            &mut crate::units::cu_body::game::Game::for_owner(self.action_session()),
+            unit,
+            ACTION_IDLE,
+        );
+    }
+
+    fn shot_plan(&mut self, unit: u64) -> ShotPlan {
+        let class = self.combat_class();
+        self.read_records(|w| {
+            let class = super::cg_view::shot_class(w, class);
+            let record = super::store::unit_of_in(w, unit).unwrap_or_default();
+            let check_line = !class.projectile
+                && super::store::stats_of_in(w, record.stats)
+                    .is_some_and(|stats| f32::from_bits(stats.range) > 1. && stats.can_fire_over_walls == 0);
+            let special = class.projectile
+                && super::query_views::class_value(w, unit, true, |u, _| u.complex_fields().mIsSpecialAttack)
+                    .unwrap_or_default();
+            let unit_type = record.unit_type.unwrap_or(u32::MAX);
+            let turret = class.projectile && unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) && {
+                let model = crate::units::host_fwd::UnitModel::linked(w, w.units().get_by_handle(unit));
+                model.assets.graphics.turret_count(model.handle) != 0
+            };
+            ShotPlan { class, check_line, unit_type, special, turret }
+        })
+    }
+
+    fn show(&mut self, unit: u64, effect: ShotVisual) {
+        use super::world_views;
+        let class = self.combat_class();
+        self.action_session().update(|world| match effect {
+            ShotVisual::Impact(obstacle) => world_views::impact_sparks(world, obstacle),
+            ShotVisual::Special { target } => world_views::special_effect(world, class, unit, target),
+            ShotVisual::Muzzle => world_views::flash(world, class, unit),
+            ShotVisual::Trail { target, point } => world_views::shot_effect(world, class, unit, target, point),
+        })
+    }
+
+    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
+        self.action_session().update(|w| end.commit(w, unit));
+    }
+}
+
 /// `EEUnitClass::FireShot(unit)` (the class: the host's): one shot of the unit's attack: the reload timer drawn (half
 /// again when firing high over walls), the target and drop point found; a direct shot hits the target or what blocks
 /// the line to it (a friendly blocker only sparks, open ground sparks), a projectile is launched (from the turrets
 /// when the model has them), a capital ship's special attack hits from its last tag point; then the muzzle flash and
 /// shot effects, the ammunition and the next weapon tag point.
-pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
+pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
     let count = h.weapon_tag_count(unit);
     let mut done = false;
     if h.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
@@ -1053,13 +992,9 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
         h.reload(unit, ReloadSource::HighShot);
     }
     let (mut target, point) = h.drop_location(unit);
-    let class = h.shot_class();
+    let ShotPlan { class, check_line, unit_type, special, turret } = h.shot_plan(unit);
     if !class.projectile {
-        let obstacle = if h.range(unit) > 1. && target != 0 && !h.fire_over_walls(unit) {
-            h.obstruction(unit, target)
-        } else {
-            None
-        };
+        let obstacle = if check_line && target != 0 { h.obstruction(unit, target) } else { None };
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
@@ -1070,75 +1005,47 @@ pub fn fire_shot<H: WorldHost>(h: &mut H, unit: EeCombatHandle) {
                     !h.is_enemy(player, id)
                 };
                 if friendly {
-                    h.impact_sparks(Obstruction::Unit(blocker));
+                    h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
                 } else {
                     apply_hit(h, unit, target);
                 }
             }
-            Some(terrain @ Obstruction::Terrain(_)) => h.impact_sparks(terrain),
+            Some(terrain @ Obstruction::Terrain(_)) => h.show(unit, ShotVisual::Impact(terrain)),
             None => apply_hit(h, unit, target),
         }
-    } else {
-        let unit_type = h.unit_type(unit);
-        if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
-            if h.turret_parts(unit) == 0 {
-                h.launch(unit, target, point, false);
-            } else {
-                h.launch(unit, target, point, true);
+    } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
+        h.launch(unit, target, point, turret);
+    } else if special {
+        if capital(unit_type) {
+            // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
+            let last = h.weapon_tag_count(unit).wrapping_sub(1);
+            if h.weapon_tag(unit) != last {
+                h.set_weapon_tag(unit, last);
             }
-        } else if h.special_attack(unit) {
-            if capital(unit_type) {
-                // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
-                let last = h.weapon_tag_count(unit).wrapping_sub(1);
-                if h.weapon_tag(unit) != last {
-                    h.set_weapon_tag(unit, last);
-                }
-                h.special_effect(unit, target);
-                apply_hit(h, unit, target);
-                if !h.can_attack_class(unit, target) {
-                    h.idle(unit);
-                }
-            } else {
-                h.launch(unit, target, point, false);
-            }
-            done = true;
-        } else {
+            h.show(unit, ShotVisual::Special { target });
             apply_hit(h, unit, target);
+            if !h.can_attack_class(unit, target) {
+                h.idle(unit);
+            }
+        } else {
+            h.launch(unit, target, point, false);
         }
+        done = true;
+    } else {
+        apply_hit(h, unit, target);
     }
     if count != 0 {
         if class.muzzle_flash {
-            h.flash(unit);
+            h.show(unit, ShotVisual::Muzzle);
         }
         if h.category(unit) == W_CATEGORY_LAND_CITIZEN && !h.high_tech_tools(unit) {
             done = true;
         }
         if class.shot_effect && !done {
-            h.shot_effect(unit, target, point);
+            h.show(unit, ShotVisual::Trail { target, point });
         }
     }
-    if class.ammunition {
-        let ammunition = h.ammunition(unit);
-        if ammunition > 1 {
-            h.set_ammunition(unit, ammunition - 1);
-        } else {
-            h.set_ammunition(unit, 0);
-            h.end_flight(unit);
-        }
-    }
-    if h.special_attack(unit) && capital(h.unit_type(unit)) {
-        h.end_special_attack(unit);
-    }
-    let mut next = 0;
-    if count != 0 {
-        next = h.weapon_tag(unit).wrapping_add(1) % count;
-        if capital(h.unit_type(unit)) && next == count - 1 {
-            next = 0;
-        }
-    }
-    if h.weapon_tag(unit) != next {
-        h.set_weapon_tag(unit, next);
-    }
+    h.finish_shot(unit, ShotEnd { tags: count, uses_ammunition: class.ammunition });
 }
 
 // ---- Query host
@@ -1184,9 +1091,6 @@ impl QueryHost for EeCombatWorldHost<'_> {
     }
     fn attack_target(&mut self) -> u64 {
         self.query.attack_target()
-    }
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.query.active_goal_target(object)
     }
     fn mark_firing_high(&mut self, object: u64) {
         self.query.mark_firing_high(object)

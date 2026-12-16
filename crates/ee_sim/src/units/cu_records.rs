@@ -80,7 +80,7 @@ pub enum ClassField {
     Pitches,
     Rolls,
     Weight,
-    Handle,
+    #[cfg(test)]
     Technology,
     #[cfg(test)]
     AiKind,
@@ -111,7 +111,7 @@ impl ClassField {
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
             Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
             Self::Weight => i64::from(cls.fields.mWeight),
-            Self::Handle => cls.as_handle() as i64,
+            #[cfg(test)]
             Self::Technology => i64::from(cls.fields.mTechnology),
             #[cfg(test)]
             Self::AiKind => i64::from(cls.fields.mAIKind),
@@ -190,6 +190,7 @@ pub enum Query {
     Sound,
     PatrolGroup,
     Foundation,
+    #[cfg(test)]
     HasCommand,
     Animation,
     QueueSize,
@@ -225,7 +226,6 @@ pub enum Query {
     Height,
     #[cfg(test)]
     Valid,
-    CollisionFlag,
     Planet,
     Technology(usize),
     Cargo(usize),
@@ -305,17 +305,54 @@ impl RecordQuery for crate::tech::area_effect::UnitEffectList {
     }
 }
 
-#[cfg(not(test))]
+/// The first two checksum sections only use plain unit and class records.
 #[derive(Clone, Copy)]
-pub(super) struct AreaChecksum(pub crate::tech::area_effect::UnitEffectList, pub usize);
+pub(super) struct RecordChecksums(pub u32);
 
-#[cfg(not(test))]
+impl RecordQuery for RecordChecksums {
+    type Value = [u32; 2];
+
+    fn resolve(self, world: &World, unit: u64) -> Self::Value {
+        super::cu_life::record_checksums(self.0, |q| q.get(world, unit))
+    }
+
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
+        super::cu_life::record_checksums(self.0, |q| q.recorded(peer, &mut read))
+    }
+}
+
+/// Goals may call back into the simulation. Read the two effect lists only
+/// afterwards, resolving each effect and its owning unit against this World.
+#[derive(Clone, Copy)]
+pub(super) struct AreaChecksum;
+
 impl RecordQuery for AreaChecksum {
     type Value = i32;
+
     fn resolve(self, world: &World, unit: u64) -> i32 {
-        let u = rec::unit_in(world, unit).expect("live effect owner");
-        let handle = self.0.get(&u.complex).items()[self.1];
-        crate::tech::area_records::AreaRecords::checksum_in(world, handle)
+        let Some(u) = rec::unit_in(world, unit) else { return 0 };
+        u.complex
+            .mAffectingAreaEffects
+            .items()
+            .iter()
+            .chain(u.complex.mAreaEffects.items())
+            .fold(0i32, |sum, &handle| {
+                sum.wrapping_add(crate::tech::area_records::AreaRecords::checksum_in(world, handle))
+            })
+    }
+
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> i32 {
+        let mut sum = 0i32;
+        for (count, checksum) in
+            [(Trace::AffectingCount, Trace::AffectingChecksum), (Trace::GeneratedCount, Trace::AreaEffectChecksum)]
+        {
+            for index in 0..read(count, 0, 0) {
+                sum = sum.wrapping_add(read(checksum, 0, index) as i32);
+            }
+        }
+        sum
     }
 }
 
@@ -595,6 +632,7 @@ impl Query {
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
             Self::Foundation => i64::from(cx.mIsFoundation),
+            #[cfg(test)]
             Self::HasCommand => i64::from(cx.mCommand.is_some()),
             Self::Animation => i64::from(cx.mAnimation),
             Self::QueueSize => cx.mBuildQueue.len() as i64,
@@ -641,7 +679,6 @@ impl Query {
             Self::Height => complex().map_or(0, |u| i64::from(u.complex.mHeight.to_bits())),
             #[cfg(test)]
             Self::Valid => i64::from(x.rts.mIsValid),
-            Self::CollisionFlag => i64::from(cx.mIsCollidable),
             Self::Planet => complex().map_or(0, |u| i64::from(u.complex.mPlanetID)),
             Self::Technology(index) => i64::from(cx.mBuildQueue[index].mTechnology),
             Self::Cargo(index) => linked(cx.mCargo[index]),
@@ -1125,7 +1162,6 @@ mod recording {
         PlayerUpdateSelection,
         PlayerClearSelectedViewed,
         SetOffMapReason,
-        FliesOver,
         ClassIsAircraft,
         TransportDomains,
         TransportUnloadRange,
@@ -1182,14 +1218,13 @@ mod recording {
         RefundTotal,
         Resource,
         SetRefundTotal,
-        AddContact,
+        FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
         PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
-        MapTile,
         CanStandOn,
         MoveToTile,
         MoveToUpdate,
@@ -1268,7 +1303,6 @@ mod recording {
         IsAirBase,
         TileTerrain,
         TileLevel,
-        ComplexUnit,
         GameTime,
         UnitGoalQueueCount,
         QueuedGoal,
@@ -1298,7 +1332,6 @@ mod recording {
         SightOnHere,
         PartSightOff,
         PartSightOn,
-        OtherIsFoundation,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1494,10 +1527,8 @@ mod recording {
                 | Self::RefundTotal
                 | Self::Resource
                 | Self::SetRefundTotal
-                | Self::AddContact
                 | Self::UnitStartAction
                 | Self::PartAtcAddAirport
-                | Self::MapTile
                 | Self::TileDestination => 0,
                 _ => caller,
             }

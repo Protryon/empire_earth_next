@@ -7,18 +7,18 @@
 
 use crate::units::ffi::UnitLookup;
 use crate::units::uck_kinds::game::action_changed_in;
-use crate::units::uh_body::{Order, UnitProperties};
+use crate::units::uh_body::Order;
 
 impl Order<'_> {
     fn complex(&self) -> u64 {
         self.world.units().handle_of_opt(self.unit().and_then(|unit| unit.unit.mComplexUnit))
     }
 
-    fn target(&self, id: u32) -> u64 {
+    pub(super) fn target(&self, id: u32) -> u64 {
         self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
     }
 
-    fn class(&self, handle: u64) -> u64 {
+    pub(super) fn class(&self, handle: u64) -> u64 {
         self.world
             .units()
             .get_by_handle(handle)
@@ -96,7 +96,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         }
     }
     fn start_unit_action(&mut self, id: u32, action: i64) {
-        let unit = self.resolve_unit(id);
+        let unit = self.inspect_order(id, |order| order.handle);
         if unit != 0 {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
@@ -140,7 +140,7 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         }
     }
     fn set_goal(&mut self, id: u32, goal: u64) {
-        let unit = self.resolve_unit(id);
+        let unit = self.inspect_order(id, |order| order.handle);
         if unit != 0 {
             crate::units::goals::unit_set_goal_in(
                 self.0,
@@ -178,8 +178,5 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     }
     fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
         crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
-    }
-    fn goal_patrol_group(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::invoke_in(self.0, goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
     }
 }

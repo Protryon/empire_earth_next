@@ -30,6 +30,28 @@ pub struct ResearchNode {
     pub epoch: bool,
 }
 
+/// The dry sweep logs the complex id even for rejected buildings.
+pub struct Candidate {
+    pub complex: u32,
+    pub eligible: bool,
+}
+
+impl Candidate {
+    pub(super) fn check(
+        complex: u32,
+        selected: Option<super::store::EeUnitRecord>,
+        building_type: i64,
+        shares: impl FnOnce() -> bool,
+        built: impl FnOnce() -> bool,
+    ) -> Self {
+        let eligible = selected
+            .is_some_and(|unit| unit.hit_points > 0 && (unit.unit_type == building_type || shares()))
+            && complex != EE_UNIT_ID_NONE
+            && built();
+        Self { complex, eligible }
+    }
+}
+
 /// The Bundeswehr power's interruption: a living building that is not disabled and researches a technology of the
 /// player's tree that makes a unit goes idle (`StartAction(kActionIdle)`, `ActionChanged`).
 fn interrupt(host: &mut impl Host, player: HostRef, other: u32, complex: u32) {
@@ -74,13 +96,8 @@ pub fn research_technology(
     let mut best: Option<(u32, u32)> = None;
     let mut best_queue = NO_QUEUE;
     for &other in &ids {
-        let complex = host.unit_complex_id(other);
-        let Some(unit) = selected(host, other) else { continue };
-        if unit.hit_points <= 0
-            || !(unit.unit_type == building.unit_type || host.unit_shares_research(other, building.unit_type))
-            || complex == EE_UNIT_ID_NONE
-            || !selected(host, complex).is_some_and(|c| c.built != 0)
-        {
+        let Candidate { complex, eligible } = host.research_candidate(other, building.unit_type);
+        if !eligible {
             continue;
         }
         for _ in 0..count {
@@ -160,6 +177,21 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn candidate_checks_the_selected_object_and_the_linked_building_separately() {
+        let mut h = host(1);
+        h.objects.insert(C, h.units.remove(&C).unwrap());
+        h.complex_of.insert(C, B);
+        h.shares_research.push(C);
+        let candidate = h.research_candidate(C, BARRACKS);
+        assert_eq!(candidate.complex, B);
+        assert!(candidate.eligible);
+        h.units.get_mut(&B).unwrap().built = 0;
+        assert!(!h.research_candidate(C, BARRACKS).eligible);
+        h.complex_of.insert(C, EE_UNIT_ID_NONE);
+        assert!(!h.research_candidate(C, BARRACKS).eligible);
     }
 
     #[test]

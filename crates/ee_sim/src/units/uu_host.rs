@@ -11,10 +11,10 @@ use ee_base::math::types::GeTransformation;
 
 use super::unit_queries::UnitQueries;
 use crate::units::rec;
-use crate::units::uu::{class_record, EeUnitsUuClass, PlacementReader, PublishedMap, UuHost};
+use crate::units::uu::{PlacementReader, PublishedMap, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::{SearchWindow, UuWorld};
-use crate::world::{ClassView, PlayerView, TileView, UnitView};
+use crate::world::{ClassView, TileView};
 
 /// `map->mTerrainMesh->GetZ(x, y)` (the map's mesh point's height; was EEFOFindNewTargetNearOldTarget.cpp's)
 pub(crate) fn ee_units_uu_host_mesh_z(
@@ -134,9 +134,6 @@ impl UuHost for Session<'_> {
         self.read_map(rec::MapSource::terrain(0), |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
     }
 
-    fn class(&mut self, class_obj: u64) -> EeUnitsUuClass {
-        self.0.inspect(|w| ClassView::from_world_handle(w, class_obj).as_ref().map(class_record).unwrap_or_default())
-    }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
         use super::uu::PlacementRead;
         self.read_placement(|view| view.passable(obj, by))
@@ -213,26 +210,11 @@ impl UuHost for Session<'_> {
         let (result, recording) = self.manager(|world, _| sample_tilt(world, rec::MapSource::Active(0), m, axis));
         record_tilt(recording, result, m, axis)
     }
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
-        self.0.inspect(|w| PlayerView::from_world_handle(w, player).is_some_and(|p| p.enemy(other_id as usize) != 0))
-    }
-    fn is_human(&mut self, player: u64) -> bool {
-        self.manager(|w, _| crate::units::player_kind::kind_of(w, player))
-            == crate::units::player_kind::EeUnitsPlayerKindTag::Human
-    }
     fn player_units(&mut self, index: i32) -> Vec<u64> {
         self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
         crate::units::ucn_noted::facing_quarter(self.0, x, y)
-    }
-    fn location(&mut self, complex: u64) -> GeTransformation {
-        GeTransformation {
-            m: self
-                .0
-                .inspect(|w| UnitView::from_world_handle(w, complex).map(|u| u.transform_in(w)))
-                .unwrap_or_default(),
-        }
     }
     fn set_animation(&mut self, complex: u64, animation: i32) {
         crate::units::cu_body::set_animation(
@@ -294,13 +276,6 @@ impl UuHost for Session<'_> {
             (occupied, crate::units::uu_line::CombatCapture::new(&w.shared.recording))
         })
         .expect("naval path requires a published region table")
-    }
-    fn goal_kind(&mut self, unit: u64) -> i32 {
-        self.0
-            .inspect(|w| UnitView::from_world_handle(w, unit).and_then(|u| u.goal_in(w)).map_or(-1, |g| i32::from(g.0)))
-    }
-    fn stats_range(&mut self, unit: u64) -> f32 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.0, |t| t.stats().map_or(0.0, |s| s.mRange))
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(self.0, complex, x, y)
@@ -375,31 +350,55 @@ impl super::uu_world::StepAsideHost for Session<'_> {
         uu_world_ops::step_aside(&mut super::uu_cases::OwnedOps(self.0), complex, player, class, x, y, force);
     }
 }
-impl UuWorld for Session<'_> {
+impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     fn group_len(&mut self, group: u64) -> i32 {
-        self.0.inspect(|w| w.groups().get_raw(group).map_or(0, |g| g.units.len() as i32))
+        self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32)
     }
-    fn group_unit(&mut self, group: u64, i: i32) -> u64 {
-        self.0.inspect(|w| w.groups().get_raw(group).and_then(|g| g.units.get(i as usize)).copied().unwrap_or(0))
+    fn group_unit(&mut self, group: u64, index: i32) -> u64 {
+        self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)
     }
+    fn line_of_sight(&mut self, complex: u64) -> f32 {
+        let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");
+        let base = self
+            .0
+            .upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
+            .map_or(0.0, |s| s.fields.mLineOfSight);
+        base + u.sight()
+    }
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
+        let mut out = Vec::new();
+        super::uu_ffi::collect_matching(
+            self.0,
+            super::uu_reads::near_rect(center, radius),
+            super::uu_ffi::RegionFilter::Near(center, radius),
+            &mut out,
+        );
+        out
+    }
+    fn placement_position(&mut self, unit: u64) -> [f32; 3] {
+        super::unit_geom::position_of_in(self.0, unit)
+    }
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
+        let map = rec::MapSource::Published.select(self.0).expect("editor spacing requires a published region table");
+        let regions = map.unit_regions_ref().expect("published unit regions");
+        super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
+            if let Some(region) = regions.region(rx as u32, ry as u32) {
+                units.extend_from_slice(region);
+            }
+        })
+    }
+}
+
+impl UuWorld for Session<'_> {
+    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn super::uu_world::WorldSearch) -> R) -> R {
+        super::uu_cases::read_records_in(self.0, |reader| read(reader))
+    }
+
     fn add_build_target(&mut self, unit: u64, piece: u64) {
         uu_world_ops::add_build_target(&mut super::uu_cases::OwnedOps(self.0), unit, piece);
     }
     fn restart_idle(&mut self, unit: u64) {
         uu_world_ops::restart_idle(&mut super::uu_cases::OwnedOps(self.0), unit);
-    }
-    fn line_of_sight(&mut self, complex: u64) -> f32 {
-        // `GetLineOfSight()`: the stats' sight and the unit's own
-        self.0.inspect(|w| {
-            let u = crate::world::UnitView::from_world_handle(w, complex).expect("a live unit");
-            let base = w
-                .upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
-                .map_or(0.0, |s| s.fields.mLineOfSight);
-            base + u.sight()
-        })
-    }
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {
-        crate::units::uu_ffi::units_near_in(self.0, center, radius)
     }
     fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
         uu_world_ops::tile_unit(&mut super::uu_cases::OwnedOps(self.0), tile, unit, add);
@@ -452,21 +451,6 @@ impl UuWorld for Session<'_> {
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
         uu_world_ops::editor_transport_takes(&mut super::uu_cases::OwnedOps(self.0), player, unit_type)
     }
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.0
-            .inspect(|world| {
-                super::rec::MapSource::Published.select(world).map(|map| {
-                    let regions = map.unit_regions_ref().expect("published unit regions");
-                    super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
-                        if let Some(region) = regions.region(rx as u32, ry as u32) {
-                            units.extend_from_slice(region);
-                        }
-                    })
-                })
-            })
-            .expect("editor spacing requires a published region table")
-    }
-
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
         let tech = (super::unit_queries::UnitQueries { unit: 0, class })
             .inspect_target_for(self.0, |t| crate::units::uu_body::ClassSummary::in_world(t.world, class).technology);
@@ -484,34 +468,21 @@ impl UuWorld for Session<'_> {
         uu_world_ops::make_wall_piece(&mut super::uu_cases::OwnedOps(self.0), class, player, x, y, corner, placement)
     }
 
-    fn can_take(&mut self, _container: u64, _unit: u64, _kind: u32) {
-        // The original CanTake query is pure and its result is discarded.
-    }
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit) {
-        self.0.inspect(|world| {
-            let factor = crate::world::view::game_variant(world).unwrap_or_default().mDepositFactor;
-            (factor, super::uu::inspect_unit(world, container, None).0)
-        })
-    }
-    type DepositTarget = crate::units::uu_cases::Attachment;
-    fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget) {
-        crate::units::uu_cases::last_resource_in(self.0, unit)
-    }
-    fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
-        crate::units::unit_geom::distance_squared_to_unit_of_for(self.0, complex, other)
-    }
+    type DepositTarget = super::uu_cases::Attachment;
     fn deposit_effect(&mut self, target: Self::DepositTarget) {
         target.emit(self.0, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
     }
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
         crate::units::host_fwd::deposit_resource(self.0, container, unit, amount, carried, near, bonus);
     }
-    fn statistic(&mut self, container: u64, series: i32, amount: i32) {
-        let stats = crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(container), series);
-        self.0.update(|world| stats.raise_in(world, amount));
-    }
-    fn clear_resource_amount(&mut self, unit: u64) {
-        self.0.update(|w| crate::units::cu_view::UnitEdit::ResourceAmount(0).apply_in(w, unit));
+    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32) {
+        self.0.update(|world| {
+            if series != 0 {
+                let stats = super::player_stats::series(super::player_units::Roster::OwnerOf(container), series);
+                stats.raise_in(world, amount);
+            }
+            super::cu_view::UnitEdit::ResourceAmount(0).apply_in(world, unit);
+        });
     }
 }
 

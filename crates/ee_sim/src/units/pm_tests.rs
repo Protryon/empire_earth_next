@@ -402,16 +402,22 @@ impl PmHost for World {
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
         let (x, y) = key_tile(tile);
-        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), ai_value: 0, height: 0.0 }
+        EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        self.tiles[&key_tile(tile)].1.clone()
+    fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
+        let tile = self.tile(x, y);
+        if tile == 0 {
+            StepTile::Missing
+        } else if tile == self.tile_of(obj) {
+            StepTile::Current
+        } else if self.tile_info(tile).terrain_type == 0 {
+            StepTile::Open(0)
+        } else {
+            StepTile::Blocked
+        }
     }
-    fn is_edge_tile(&mut self, _x: i32, _y: i32) -> bool {
-        false
-    }
-    fn can_move_on_terrain(&mut self, _obj: u64, terrain: i32) -> bool {
-        terrain == 0
+    fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
+        self.tiles.get(&(x, y)).map(|t| t.1.clone()).unwrap_or_default()
     }
     fn passable_by(&mut self, unit: u64, _obj: u64) -> bool {
         !self.blocked.contains(&unit)
@@ -452,11 +458,9 @@ impl PmHost for World {
         let unit = self.u(carrier);
         HomeBase { carrier, location: unit.location, velocity: unit.cx.mVelocity }
     }
-    fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
-        self.u(carrier).tags.as_ref().map_or(-1, |t| t.len() as i32)
-    }
-    fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
-        self.u(carrier).tags.as_ref().unwrap()[index as usize]
+    fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
+        let tags = self.u(carrier).tags.as_ref()?;
+        Some(CarrierDeck { deck: tags.get(2).copied().unwrap_or_default(), start: tags.first().copied() })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         self.set_orientation(obj, orientation);
@@ -1119,4 +1123,31 @@ fn carrier_scaling_keeps_animal_and_plane_altitude_rules_and_steers_without_rese
     UnitStep::new(&mut w, obj, false).steer(facing, None);
     let cx = &w.units().get(id).unwrap().complex;
     assert_eq!((cx.mOrientation.roll, cx.mAngularVelocity.pitch), (3., 2.));
+}
+
+#[test]
+fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 2;
+    map.reserve_tiles(2);
+    map.reset_grid(4);
+    map.set_grid_slot(0, 0, Some(0));
+    map.set_grid_slot(1, 0, Some(1));
+    world.install_map(map);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let map = world.map().unwrap();
+    assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
+    assert_eq!(StepTile::read(&world, map, handle, [-1, 0]), StepTile::Missing);
+    assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
+    let terrain = map.tile(1, 0).unwrap().terrain_type();
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mTerrainTypes[terrain as usize] = true;
+    let cid = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(cid, class);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
+    let map = world.map().unwrap();
+    assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
 }

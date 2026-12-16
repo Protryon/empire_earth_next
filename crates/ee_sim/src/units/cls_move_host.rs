@@ -281,7 +281,7 @@ impl MoveHost for ClsGame<'_> {
         waypoints::add(self.owner, unit, [p.x, p.y, p.z], snap);
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
-        crate::units::cls_transport::TrHost::waypoints(self, unit)
+        crate::units::cls_air::FlightHost::waypoints(self, unit)
     }
     fn waypoint(&mut self, unit: u64, index: i32) -> Ge3DPoint {
         point(

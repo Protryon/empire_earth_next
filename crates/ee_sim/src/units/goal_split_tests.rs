@@ -55,10 +55,6 @@ impl GoalSplitHost for Mock {
             GoalOp::CalamityClassOf => {
                 io.i[1..6].copy_from_slice(&[2, 75, 12, 1, 25]);
             }
-            GoalOp::AreaRandomPoint => {
-                io.i[0] = 7;
-                io.i[1] = 8;
-            }
             _ => {}
         }
         *self.answers.get(&(op, a)).unwrap_or(&0)
@@ -66,8 +62,8 @@ impl GoalSplitHost for Mock {
     fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
         *self.reads.get(&(unit, what as u8)).unwrap_or(&0)
     }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        *self.positions.get(&unit).unwrap_or(&[0.0; 3])
+    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
+        [self.positions[&target], self.positions[&unit]]
     }
     fn deposit_load(&mut self, unit: u64, container: u64) {
         self.deposits.push((unit, container));
@@ -104,14 +100,6 @@ fn start_action_changes_the_action_unless_asked_not_to() {
     let mut h = Mock::default();
     split(&mut h, GoalOp::StartAction, 5, 0, &mut io_ints(&[6000, 1]));
     assert_eq!(h.ops(), [GoalOp::BeginAction]);
-}
-
-#[test]
-fn find_unit_picks_the_requested_kind() {
-    let mut h = Mock::default().answer(GoalOp::FindComplex, 9, 99);
-    assert_eq!(split(&mut h, GoalOp::FindUnit, 9, 1, &mut EeUnitsGoalIo::default()), Some(99));
-    split(&mut h, GoalOp::FindUnit, 9, 0, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.ops(), [GoalOp::FindComplex, GoalOp::FindPlain]);
 }
 
 #[test]
@@ -153,21 +141,6 @@ fn the_calamity_class_of_a_technology() {
 }
 
 #[test]
-fn create_calamity_by_target_kind() {
-    let mut h = Mock::default().with_read(4, UnitRead::Id, 0x104).with_read(6, UnitRead::Id, 0x206).answer(
-        GoalOp::UnitPlayerId,
-        8,
-        3,
-    );
-    split(&mut h, GoalOp::CreateCalamity, 4, 6, &mut io_ints(&[3, 17, 0, 0, 8]));
-    split(&mut h, GoalOp::CreateCalamity, 4, 6, &mut io_ints(&[2, 17, 30, 31, 8]));
-    split(&mut h, GoalOp::CreateCalamity, 4, 6, &mut io_ints(&[1, 17, 0, 0, 8]));
-    assert_eq!(h.log[1], (GoalOp::CreateUnitCalamity, 0, 0, [17, 0x104, 0x206, 3]));
-    assert_eq!(h.log[3], (GoalOp::CreateLocationCalamity, 0, 0, [17, 0x104, 30, 31]));
-    assert_eq!(h.log[5], (GoalOp::CreateGlobalCalamity, 0, 0, [17, 0x104, 0, 3]));
-}
-
-#[test]
 fn contact_range_hands_the_squared_distance() {
     let mut h = Mock::default();
     h.positions.insert(1, [1.0, 2.0, 3.0]);
@@ -181,8 +154,9 @@ fn contact_range_hands_the_squared_distance() {
         fn read(&mut self, unit: u64, what: UnitRead) -> i64 {
             self.0.read(unit, what)
         }
-        fn position(&mut self, unit: u64) -> [f32; 3] {
-            self.0.position(unit)
+        fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
+            assert_eq!((target, unit), (2, 1));
+            self.0.contact_positions(target, unit)
         }
         fn deposit_load(&mut self, unit: u64, container: u64) {
             self.0.deposit_load(unit, container)
@@ -198,32 +172,6 @@ fn contact_range_hands_the_squared_distance() {
     split(&mut s, GoalOp::ContactRange, 1, 2, &mut EeUnitsGoalIo::default());
     assert_eq!(s.1, 25.0);
     assert_eq!(s.0.ops(), [GoalOp::InContactRange]);
-}
-
-#[test]
-fn the_explore_goals_reads() {
-    let mut h = Mock::default().answer(GoalOp::PathAreaAt, 2, 50).answer(GoalOp::AreaLeft, 50, 9);
-    let mut io = EeUnitsGoalIo::default();
-    assert_eq!(split(&mut h, GoalOp::PathAreaBounds, 2, 0, &mut io), Some(1));
-    assert_eq!(io.i[2], 9);
-    // Off-map and edge tiles never reach the visibility query.
-    let mut edge = Mock::default();
-    assert_eq!(split(&mut edge, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
-    assert_eq!(edge.ops(), [GoalOp::InteriorTile]);
-    // a visible tile is screened; a hidden one only for a flier off a space map
-    let mut h = Mock::default().answer(GoalOp::InteriorTile, 0, 70).answer(GoalOp::TileVisible, 2, 1);
-    assert_eq!(split(&mut h, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
-    let mut h = Mock::default().answer(GoalOp::InteriorTile, 0, 70).answer(GoalOp::ClassDomains, 2, 1);
-    assert_eq!(split(&mut h, GoalOp::TileScreen, 2, 0, &mut io_ints(&[3, 4])), Some(1));
-    assert_eq!(h.ops().last(), Some(&GoalOp::SpaceMap));
-    // a ground unit's point on its continent, a flier's on a random one (the draw)
-    let mut h = Mock::default().answer(GoalOp::ContinentAt, 2, 80);
-    let mut io = EeUnitsGoalIo::default();
-    assert_eq!(split(&mut h, GoalOp::ContinentPoint, 2, 0, &mut io), Some(1));
-    assert_eq!((io.i[0], io.i[1]), (7, 8));
-    let mut h = Mock::default().answer(GoalOp::ClassDomains, 2, 1);
-    assert_eq!(split(&mut h, GoalOp::ContinentPoint, 2, 0, &mut io), Some(0));
-    assert!(h.ops().contains(&GoalOp::RandomContinent));
 }
 
 #[test]
@@ -345,29 +293,6 @@ fn cancelling_a_foundation_refunds_five_resources() {
 }
 
 #[test]
-fn the_storage_search_clears_a_computers_selection() {
-    let mut h = Mock::default()
-        .with_read(2, UnitRead::CommandType, i64::from(ACTION_FIND_NEW_STORAGE))
-        .answer(GoalOp::ComputerPlayer, 2, 50)
-        .answer(GoalOp::CpActiveGroup, 50, 51)
-        .answer(GoalOp::GroupNumUnits, 51, 2);
-    split(&mut h, GoalOp::StorageSearch, 2, 0, &mut EeUnitsGoalIo::default());
-    assert_eq!(
-        h.ops(),
-        [
-            GoalOp::ReleaseFire,
-            GoalOp::IsHuman,
-            GoalOp::ComputerPlayer,
-            GoalOp::CpActiveGroup,
-            GoalOp::GroupNumUnits,
-            GoalOp::GroupClear,
-            GoalOp::CitizenFindStorage
-        ]
-    );
-    assert_eq!(h.log[6].3[0], 1);
-}
-
-#[test]
 fn the_hunt_and_the_gathering() {
     let mut h = Mock::default().with_read(9, UnitRead::HitPoints, 10);
     assert_eq!(split(&mut h, GoalOp::Hunt, 2, 9, &mut io_ints(&[1])), Some(0));
@@ -432,12 +357,4 @@ fn a_resource_without_a_rate_still_controls_variant_scaling() {
     let unknown = GatherTime::read(&world, 0, handle);
     assert!(unknown.work_factor.is_some());
     assert_eq!(unknown.ticks, 0);
-}
-
-#[test]
-fn unrestricted_flight_skips_the_kind_lookup_and_space_fighters_always_sample() {
-    assert!(!local_continent(MOVEMENT_AIR, false, || panic!("unexpected lookup")));
-    assert!(local_continent(MOVEMENT_AIR, true, || 0));
-    assert!(!local_continent(MOVEMENT_AIR, true, || UNIT_TYPE_SP15_SPACE_FIGHTER));
-    assert!(!local_continent(0, false, || UNIT_TYPE_SP15_SPACE_FIGHTER));
 }

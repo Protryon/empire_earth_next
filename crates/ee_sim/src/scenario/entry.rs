@@ -98,8 +98,8 @@ pub mod game {
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::EeScenarioCapVersion;
     use crate::scenario::sm_capture_game as cap;
-    use crate::scenario::stream::EeScenarioStream;
-    use crate::scenario::{cinematic, objeval, placement, text, trigger_members};
+    use crate::scenario::stream::manager_io_in;
+    use crate::scenario::{cinematic, objeval, placement, trigger_members};
     use crate::world::unit_arrays::VecMember;
 
     /// Engine-owned state and presentation for one scenario execution.
@@ -224,7 +224,7 @@ pub mod game {
     use crate::scenario::{
         cinematic::{Cinematic, Media},
         manager_compose::{self as mc, ManagerOps},
-        round::{self, Due, Tick, TriggerRound},
+        round::{self, Due, Update, Work},
         store, world_views as v,
     };
     impl<G> EeScenarioRoundHost<'_, G> {
@@ -271,47 +271,29 @@ pub mod game {
         let view = host.world();
         let speed = view.game_speed();
         let tick = G::tick_seconds() * 1000.;
-        if owner.inspect(|world| {
-            world.scenario().manager(mid).is_some_and(|m| !m.messages.items.is_empty() && !m.fields.mIsShowingDialog)
-        }) {
-            present_dialog(host);
-        }
-        // Posting the dialog can change both the human roster and cinematic mode.
-        let step = owner.update(|world| {
-            let human = cinematic::human_playing(world, view);
-            let cinematic = view.in_cinematic();
-            let manager = world.scenario_mut().manager_mut(mid).expect("live manager");
-            round::advance(manager, tick, speed, cinematic, human)
-        });
-        let ready = match step {
-            Tick::Idle => None,
-            Tick::Ready(round) => Some(round),
-            Tick::MoveCamera => {
-                mc::move_camera_to_start(host);
-                owner.inspect(|world| TriggerRound::start(world.scenario().manager(mid).expect("live manager")))
-            }
-        };
-        if let Some(mut cursor) = ready {
-            // The cursor owns only indices. Every call outside the borrow can
-            // change the queue, trigger IDs, the time or cinematic state.
-            while let Some(due) = owner.update(|world| {
-                let manager = world.scenario_mut().manager_mut(mid).expect("live manager");
-                cursor.next(manager, view.in_cinematic())
-            }) {
-                match due {
-                    Due::Trigger(id, time) => {
-                        ee_scenario_en_trigger_evaluate::<G>(elem_ptr(id), time, host.difficulty(), scene)
-                    }
-                    Due::Effect(id, cinematic) => ee_scenario_en_effect_execute::<G>(scene, elem_ptr(id), cinematic),
+        let mut update = Update::Start;
+        loop {
+            match owner.update(|world| update.resume(world, view, mid, tick, speed)) {
+                Work::Dialog => present_dialog(host),
+                Work::Camera => mc::move_camera_to_start(host),
+                Work::Run(Due::Trigger(id, time)) => {
+                    ee_scenario_en_trigger_evaluate::<G>(elem_ptr(id), time, host.difficulty(), scene)
                 }
-            }
-            if scene.capturing() {
-                cap::ee_scenario_cap_update::<G>(
-                    scene,
-                    core::ptr::without_provenance_mut(mid.to_raw() as usize),
-                    true,
-                    save_version(),
-                );
+                Work::Run(Due::Effect(id, cinematic)) => {
+                    ee_scenario_en_effect_execute::<G>(scene, elem_ptr(id), cinematic)
+                }
+                Work::Idle => break,
+                Work::CompletedRound => {
+                    if scene.capturing() {
+                        cap::ee_scenario_cap_update::<G>(
+                            scene,
+                            core::ptr::without_provenance_mut(mid.to_raw() as usize),
+                            true,
+                            save_version(),
+                        );
+                    }
+                    break;
+                }
             }
         }
         if host.edit_manager(|m| m.fields.mIsEndingCinematic) && G::letterbox() == 1. {
@@ -797,7 +779,7 @@ pub mod game {
         let id = unit_id(scene, unit);
         {
             let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
-            crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
+            crate::scenario::unit_change::change_unit(&mut h, change, maximum, random);
         }
         if scene.capturing() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
@@ -921,10 +903,10 @@ pub mod game {
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
     pub fn ee_scenario_en_media_io(
         m: &mut crate::scenario::elements::EESMMediaStrings,
-        file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::CppFile,
         save: bool,
     ) -> i32 {
-        super::super::stream::media_io(m, file, save)
+        super::super::stream::media_io(m, &mut file, save)
     }
 
     // ----------------------------------------------------------------------------------------- the manager
@@ -942,12 +924,17 @@ pub mod game {
     pub fn manager_load_for(
         owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
-        file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::CppFile,
         (major, minor): (u32, u32),
     ) -> i32 {
-        // `Reset()`
-        let recording = reset_manager(owner, mid);
-        let r = manager_io_for(owner, mid, file, (major, minor), false);
+        let (recording, r) = owner.update(|world| {
+            let current = current_manager_in(world);
+            let store = world.scenario_mut();
+            lists::reset(store, mid, current);
+            let result = manager_io_in(store, mid, &mut file, (major, minor), false);
+            (world.shared.recording.clone(), result)
+        });
+        // Capturing may serialize the manager again. Release the store first.
         if recording.active() {
             let ptr = core::ptr::with_exposed_provenance_mut(mid.to_raw() as usize);
             cap::ee_scenario_cap_saved(owner, &recording, ptr, 0, r, version(major, minor));
@@ -969,46 +956,10 @@ pub mod game {
     pub(crate) fn manager_save_for(
         owner: &dyn crate::world::game_hooks::GameWorld,
         mid: crate::ids::ScenarioManagerId,
-        file: ee_base::fs::CppFile,
+        mut file: ee_base::fs::CppFile,
         version: (u32, u32),
     ) -> i32 {
-        manager_io_for(owner, mid, file, version, true)
-    }
-
-    fn manager_io_for(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        mid: crate::ids::ScenarioManagerId,
-        file: ee_base::fs::CppFile,
-        (major, minor): (u32, u32),
-        save: bool,
-    ) -> i32 {
-        let read_mgr = |w: &crate::World| {
-            let mgr = w.scenario().manager(mid)?;
-            Some((mgr.fields, if save { mgr.timed.entries.clone() } else { Vec::new() }))
-        };
-        let (mut f, entries) = owner.inspect(read_mgr).expect("live manager");
-        let mut stream = EeScenarioStream::for_manager_with_owner(owner, file, mid, (major, minor));
-        let r = if save {
-            crate::scenario::manager::save(&mut stream, &f, &entries, minor)
-        } else {
-            crate::scenario::manager::load(&mut stream, &mut f, minor, &mut |e| {
-                let push = |w: &mut crate::World| {
-                    if let Some(mgr) = w.scenario_mut().manager_mut(mid) {
-                        mgr.timed.entries.push(e);
-                    }
-                };
-                owner.update(push)
-            })
-        };
-        if !save {
-            let put = |w: &mut crate::World| {
-                if let Some(mgr) = w.scenario_mut().manager_mut(mid) {
-                    mgr.fields = f;
-                }
-            };
-            owner.update(put)
-        }
-        r
+        owner.update(|world| manager_io_in(world.scenario_mut(), mid, &mut file, version, true))
     }
 
     pub(crate) fn capture_class_change<G: ScenarioGame>(
@@ -1096,19 +1047,7 @@ pub mod game {
         let file = stream.as_spec_mut();
         let scene = v::ScenarioContext { view, owner: Some(owner), ..Default::default() };
         let manager = manager.or_else(|| scene.manager()).expect("live text manager");
-        let mut doc = crate::scenario::text_file::Document::<F> {
-            scene,
-            manager,
-            file,
-            eof: false,
-            format: std::marker::PhantomData,
-        };
-        let mut lists = LiveLists::for_owner(owner, manager);
-        if export {
-            text::export(&mut lists, &mut doc)
-        } else {
-            text::import(&mut lists, &mut doc, kind, validate)
-        }
+        crate::scenario::text_file::transfer::<F>(scene, manager, file, export, kind, validate)
     }
 
     // -------------------------------------------------------------------------------------------- the area

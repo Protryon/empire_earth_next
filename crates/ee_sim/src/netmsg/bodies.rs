@@ -498,6 +498,12 @@ struct Body<'h, 'r, H: MsgHost + ?Sized> {
 }
 
 impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
+    fn sender(&mut self) -> u64 {
+        self.h.sender(self.message)
+    }
+    fn group(&mut self, player: u64) -> u64 {
+        self.h.group(player)
+    }
     fn player(&mut self, index: i64) -> u64 {
         self.h.player(index)
     }
@@ -1071,28 +1077,59 @@ fn units_bodies<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) 
     true
 }
 
+/// These two orders only change fields. Neither can change selection
+/// membership or call back into the game on the direct AI path.
+#[derive(Clone, Copy)]
+pub(super) enum SelectionEdit {
+    Gate { locked: bool },
+    Behavior { index: i64 },
+}
+
+impl SelectionEdit {
+    pub(super) fn apply_in(self, world: &mut crate::World, group: u64) {
+        let count = View(world).group_count(group);
+        if matches!(self, Self::Gate { .. }) && View(world).group_unit(group, 0) == 0 {
+            return;
+        }
+        for i in 0..count {
+            let unit = View(world).group_unit(group, i);
+            match self {
+                Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),
+                Self::Behavior { index } => {
+                    if View(world).can_change_behavior(unit) {
+                        let behavior = crate::world::unit_fields::behavior_id_from_index(world, index as usize);
+                        world.units_mut().get_by_handle_mut(unit).expect("selected unit").complex.mBehavior = behavior;
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(super) enum OrderFeedback {
+    MayNotUnpack,
+    UpdateJit,
+}
+
 /// Unit orders shared by network records and direct simulation commands.
 /// Reads finish before an action can change the group or replace a unit.
 pub(super) trait UnitOrders: Sized {
     fn record(&self) -> &Record<'_>;
-    fn sender(&mut self) -> u64;
+    fn selection(&mut self) -> (u64, u64);
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R;
-    fn group(&mut self, player: u64) -> u64;
-    fn as_complex(&mut self, unit: u64) -> u64;
+    fn first_complex(&mut self, group: u64) -> u64;
     fn can_delete(&mut self, unit: u64) -> bool;
     fn delete_refund(&mut self, unit: u64);
     fn kill(&mut self, unit: u64);
     fn can_place(&mut self, player: u64, unit_type: u32, at: [i64; 2], tile: [i64; 2]) -> bool;
     fn replace(&mut self, request: Replacement, unpack_for: Option<u64>);
-    fn lock_gate(&mut self, unit: u64, locked: bool);
+    fn edit_selection(&mut self, group: u64, edit: SelectionEdit);
     fn toggle_jit(&mut self, unit: u64);
     fn remove_research(&mut self, unit: u64, technology: i64);
-    fn behavior(&mut self, unit: u64, index: i64);
     fn replant(&mut self, unit: u64, player: u64);
     fn flush(&mut self);
     // Only the local interface consumes these notifications.
-    fn no_room(&mut self, player: u64);
-    fn update_jit(&mut self, player: u64);
+    fn feedback(&mut self, player: u64, feedback: OrderFeedback);
 
     fn count(&mut self, group: u64) -> u32 {
         self.inspect(|v| v.group_count(group))
@@ -1135,17 +1172,20 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
     fn record(&self) -> &Record<'_> {
         &self.m
     }
-    fn sender(&mut self) -> u64 {
-        self.h.sender(self.message)
+    fn selection(&mut self) -> (u64, u64) {
+        let player = self.sender();
+        (player, self.group(player))
     }
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
         self.h.inspect(read)
     }
-    fn group(&mut self, player: u64) -> u64 {
-        self.h.group(player)
-    }
-    fn as_complex(&mut self, unit: u64) -> u64 {
-        self.h.as_complex(unit)
+    fn first_complex(&mut self, group: u64) -> u64 {
+        let unit = self.first(group);
+        if unit != 0 {
+            self.h.as_complex(unit)
+        } else {
+            0
+        }
     }
     fn can_delete(&mut self, unit: u64) -> bool {
         self.h.can_delete(unit)
@@ -1167,8 +1207,25 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
         };
         self.h.unit_command(unit, command);
     }
-    fn lock_gate(&mut self, unit: u64, locked: bool) {
-        self.h.unit_command(unit, UnitCommand::LockGate { locked });
+    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
+        // Network commands can reenter, so retain the original group walks.
+        match edit {
+            SelectionEdit::Gate { locked } => {
+                if self.first(group) != 0 {
+                    self.each_unit(group, false, |b, u| b.h.unit_command(u, UnitCommand::LockGate { locked }));
+                }
+            }
+            SelectionEdit::Behavior { index } => self.each_selected(
+                group,
+                true,
+                |v, u| v.can_change_behavior(u),
+                |b, u, can_change| {
+                    if can_change {
+                        b.h.unit_command(u, UnitCommand::Behavior { index });
+                    }
+                },
+            ),
+        }
     }
     fn toggle_jit(&mut self, unit: u64) {
         self.h.unit_command(unit, UnitCommand::JitToggle);
@@ -1176,22 +1233,21 @@ impl<H: MsgHost + ?Sized> UnitOrders for Body<'_, '_, H> {
     fn remove_research(&mut self, unit: u64, technology: i64) {
         self.h.unit_command(unit, UnitCommand::RemoveResearch { technology });
     }
-    fn behavior(&mut self, unit: u64, index: i64) {
-        self.h.unit_command(unit, UnitCommand::Behavior { index });
-    }
     fn replant(&mut self, unit: u64, player: u64) {
         self.h.unit_command(unit, UnitCommand::Replant { player });
     }
     fn flush(&mut self) {
         self.h.world_command(self.message, WorldCommand::Flush);
     }
-    fn no_room(&mut self, player: u64) {
-        if player == self.current() {
-            self.chat_text(ChatText::MayNotUnpack, true);
+    fn feedback(&mut self, player: u64, feedback: OrderFeedback) {
+        match feedback {
+            OrderFeedback::MayNotUnpack => {
+                if player == self.current() {
+                    self.chat_text(ChatText::MayNotUnpack, true);
+                }
+            }
+            OrderFeedback::UpdateJit => self.h.player_command(player, PlayerCommand::UpdateJit),
         }
-    }
-    fn update_jit(&mut self, player: u64) {
-        self.h.player_command(player, PlayerCommand::UpdateJit);
     }
 }
 
@@ -1199,12 +1255,10 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
     match message_type {
         // EEMKillUnit (0x4c051c): the first unit (or every unit) that may be deleted, unfinished buildings refunded
         t::KILL_UNIT => {
-            let p = b.sender();
-            let g = b.group(p);
+            let (_, g) = b.selection();
             if g != 0 {
                 if b.record().u8(1) == 0 {
-                    let f = b.first(g);
-                    let u = if f != 0 { b.as_complex(f) } else { 0 };
+                    let u = b.first_complex(g);
                     delete_unit(b, u);
                 } else {
                     b.each_unit(g, false, |b, u| delete_unit(b, u));
@@ -1213,18 +1267,13 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
         }
         // EEMLockUnlock (0x4c1fb6): every selected gate (with its second and fourth parts) locked or unlocked
         t::LOCK_UNLOCK => {
-            let p = b.sender();
-            let g = b.group(p);
-            let lock = b.record().bool(1);
-            if b.first(g) != 0 {
-                b.each_unit(g, false, |b, u| b.lock_gate(u, lock));
-            }
+            let (_, g) = b.selection();
+            b.edit_selection(g, SelectionEdit::Gate { locked: b.record().bool(1) });
         }
         // EEMPackUnpack (0x4c2683): the living units replaced by their packed or unpacked class; a unit with no
         // room to unpack stays packed, and the local player is told
         t::PACK_UNPACK => {
-            let p = b.sender();
-            let g = b.group(p);
+            let (p, g) = b.selection();
             let pack = b.record().bool(1);
             let mut no_room = false;
             if b.first(g) != 0 {
@@ -1260,14 +1309,13 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
                 );
             }
             if no_room {
-                b.no_room(p);
+                b.feedback(p, OrderFeedback::MayNotUnpack);
             }
         }
         // EEMRemoveTechnology (0x4c4766): the research cancelled (five times if asked) or JIT toggled at each
         // living selected building of the clicked building's type; the JIT button refreshed for the local player
         t::REMOVE_TECHNOLOGY => {
-            let p = b.sender();
-            let g = b.group(p);
+            let (p, g) = b.selection();
             let id = b.record().i32(1) as u32;
             let (technology, jit, five) = (b.record().i32(2) as i64, b.record().bool(3), b.record().bool(4));
             if let Some(kind) = b.inspect(|v| v.living_type(id)) {
@@ -1289,7 +1337,7 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
                             } else {
                                 b.remove_research(c, technology);
                             }
-                            b.update_jit(p);
+                            b.feedback(p, OrderFeedback::UpdateJit);
                         }
                     },
                 );
@@ -1299,8 +1347,7 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
         t::REPLANT_FARMS => {
             let id = b.record().i32(1);
             if id == -1 {
-                let p = b.sender();
-                let g = b.group(p);
+                let (p, g) = b.selection();
                 if b.inspect(|v| {
                     let f = v.group_unit(g, 0);
                     f != 0 && is_granary(v.unit_type(f))
@@ -1333,19 +1380,8 @@ pub(super) fn unit_orders(b: &mut impl UnitOrders, message_type: u8) -> bool {
         }
         // EEMSetUnitBehavior (0x4c8df1): the stance of the units that can change it
         t::SET_UNIT_BEHAVIOR => {
-            let p = b.sender();
-            let g = b.group(p);
-            let behavior = b.record().i32(1) as i64;
-            b.each_selected(
-                g,
-                true,
-                |v, u| v.can_change_behavior(u),
-                |b, u, can_change| {
-                    if can_change {
-                        b.behavior(u, behavior);
-                    }
-                },
-            );
+            let (_, g) = b.selection();
+            b.edit_selection(g, SelectionEdit::Behavior { index: i64::from(b.record().i32(1)) });
         }
         _ => return false,
     }
@@ -2806,6 +2842,24 @@ mod tests {
                 assert_eq!(visited, [(10, 15), (30, 5)]);
             }
         }
+    }
+
+    #[test]
+    fn direct_gate_edit_tracks_the_live_selection_and_ignores_a_retired_group() {
+        let mut world = crate::World::new();
+        let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let id = world.groups_mut().alloc(crate::world::Group { units: vec![first, second], ..Default::default() });
+        SelectionEdit::Gate { locked: true }.apply_in(&mut world, id.to_raw());
+        assert!(world.units().get(a).unwrap().complex.mIsLocked);
+        assert!(world.units().get(b).unwrap().complex.mIsLocked);
+        world.groups_mut().get_mut(id).unwrap().units.remove(0);
+        SelectionEdit::Gate { locked: false }.apply_in(&mut world, id.to_raw());
+        assert!(world.units().get(a).unwrap().complex.mIsLocked);
+        assert!(!world.units().get(b).unwrap().complex.mIsLocked);
+        world.groups_mut().remove(id);
+        SelectionEdit::Gate { locked: true }.apply_in(&mut world, id.to_raw());
+        assert!(!world.units().get(b).unwrap().complex.mIsLocked);
     }
 
     #[test]

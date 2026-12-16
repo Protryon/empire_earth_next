@@ -100,9 +100,68 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
     }
 }
 
-fn makes_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    let index = long(h.node_unit_class(unit, node));
-    index > 0 && h.read_record(unit, HeroClass(index))
+/// The affordability check runs first. Read the live node, class and
+/// scenario limit together, then count heroes only if required.
+#[derive(Clone, Copy)]
+struct ResearchAdmission(u64);
+
+enum Eligibility {
+    Disallowed,
+    Allowed,
+    CheckHeroes(i32),
+}
+
+impl crate::units::cu_records::RecordQuery for ResearchAdmission {
+    type Value = Eligibility;
+
+    fn resolve(self, world: &crate::World, unit: u64) -> Eligibility {
+        let node = super::tech_cases::nd(self.0).expect("live node");
+        if !world.tech().fields(node).mIsAllowed {
+            return Eligibility::Disallowed;
+        }
+        let kind = world.tech().node_data(node).map_or(0, |d| d.fields.mUnitClass);
+        if kind > 0 && HeroClass(kind).resolve(world, unit) {
+            return HeroLimit.resolve(world, unit).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
+        }
+        Eligibility::Allowed
+    }
+
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Eligibility {
+        use super::cu_records::Trace;
+        if read(Trace::NodeAllowed, self.0, 0) == 0 {
+            return Eligibility::Disallowed;
+        }
+        let kind = long(read(Trace::NodeUnitClass, self.0, 0));
+        if kind > 0 && HeroClass(kind).recorded(peer, &mut read) {
+            return HeroLimit.recorded(peer, read).map_or(Eligibility::Allowed, Eligibility::CheckHeroes);
+        }
+        Eligibility::Allowed
+    }
+}
+
+/// Re-read the node after payment. Only a technology with no class and
+/// a non-upgrade kind needs to be disabled and announced to the UI.
+#[cfg(not(test))]
+struct PaidResearch(u64);
+
+#[cfg(not(test))]
+impl super::dop_records::RecordUpdate for PaidResearch {
+    type Output = bool;
+    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+        let node = super::tech_cases::nd(self.0).expect("live node");
+        let data = world.tech().node_data(node).map(|d| &d.fields);
+        let index = data.map_or(0, |d| d.mUnitClass);
+        if (index >= 0 && Query::LookupClass(index).get(world, unit) != 0) || data.is_some_and(|d| d.mKind == 3) {
+            return false;
+        }
+        world.tech_mut().fields_mut(node).mIsAllowed = false;
+        true
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,14 +178,19 @@ impl HeroSlot {
         }
     }
     fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) {
-        let index = long(h.node_unit_class(unit, node));
-        if index <= 0 {
-            return;
-        }
         #[cfg(not(test))]
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| self.apply_in(step, HeroClass(index)));
+        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+            let index = super::tech_cases::node_class(step.world, node);
+            if index > 0 {
+                self.apply_in(step, HeroClass(index));
+            }
+        });
         #[cfg(test)]
         {
+            let index = long(h.node_unit_class(unit, node));
+            if index <= 0 {
+                return;
+            }
             if !h.read_record(unit, HeroClass(index)) {
                 return;
             }
@@ -155,15 +219,44 @@ impl HeroSlot {
     }
 }
 
-/// A node's release: a technology made allowed again (`true`: the JIT list changed), or a hero's production slot
-/// given back.
-fn release_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64) -> bool {
-    if long(h.node_unit_class(unit, node)) <= 0 {
-        h.set_node_allowed(unit, node, true);
-        return true;
+/// Cancelling restores every node. JIT restores technologies only and
+/// reports a change for the notification after the last refund.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refund {
+    Cancel,
+    Jit,
+}
+
+impl Refund {
+    fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+                let index = super::tech_cases::node_class(step.world, node);
+                if self == Self::Cancel || index <= 0 {
+                    step.world.tech_mut().fields_mut(super::tech_cases::nd(node).expect("live node")).mIsAllowed = true;
+                }
+                if index > 0 {
+                    HeroSlot::Release.apply_in(step, HeroClass(index));
+                }
+                index <= 0
+            })
+        }
+        #[cfg(test)]
+        {
+            if self == Self::Cancel {
+                h.set_node_allowed(unit, node, true);
+                release_queued_hero(h, unit, node);
+                return false;
+            }
+            if long(h.node_unit_class(unit, node)) <= 0 {
+                h.set_node_allowed(unit, node, true);
+                return true;
+            }
+            HeroSlot::Release.apply(h, unit, node);
+            false
+        }
     }
-    HeroSlot::Release.apply(h, unit, node);
-    false
 }
 
 /// The last entry must be read again after each refund. When the queue
@@ -210,7 +303,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
 pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut changed = false;
     let node = h.current_node(unit);
-    if node != 0 && release_node(h, unit, node) {
+    if node != 0 && Refund::Jit.release(h, unit, node) {
         changed = true;
     }
     let notice = loop {
@@ -219,7 +312,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             Tail::Empty(notice) => break notice,
         };
         let node = h.research_node(unit, technology);
-        if node != 0 && release_node(h, unit, node) {
+        if node != 0 && Refund::Jit.release(h, unit, node) {
             changed = true;
         }
         h.refund_technology(unit, node, 1.0);
@@ -340,8 +433,7 @@ pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
     while let Some(technology) = cancel_front(h, unit) {
         let node = h.research_node(unit, technology);
-        h.set_node_allowed(unit, node, true);
-        release_queued_hero(h, unit, node);
+        Refund::Cancel.release(h, unit, node);
         let node = h.research_node(unit, technology);
         h.refund_technology(unit, node, 1.0);
     }
@@ -354,8 +446,7 @@ pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         return;
     }
     let node = h.current_node(unit);
-    h.set_node_allowed(unit, node, true);
-    release_queued_hero(h, unit, node);
+    Refund::Cancel.release(h, unit, node);
     h.refund_technology(unit, node, 1.0);
     h.play_effect(unit, 100000);
     h.write_record(unit, Change::Field(Field::ProductionTime(0)));
@@ -375,9 +466,8 @@ pub fn remove_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64
     if had_queue {
         while let Some(order) = refund_match(h, unit, technology as i32, !retained || remove_all, &mut kept) {
             let node = h.research_node(unit, order);
-            h.set_node_allowed(unit, node, true);
+            Refund::Cancel.release(h, unit, node);
             retained = true;
-            release_queued_hero(h, unit, node);
             let node = h.research_node(unit, order);
             h.refund_technology(unit, node, 1.0);
         }
@@ -450,12 +540,10 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     if !h.can_afford(unit, node) {
         return;
     }
-    let mut allowed = h.node_allowed(unit, node);
-    if allowed && makes_hero(h, unit, node) {
-        allowed = h.read_record(unit, HeroLimit).is_none_or(|limit| h.hero_count(unit) < limit);
-    }
-    if !allowed {
-        return;
+    match h.read_record(unit, ResearchAdmission(node)) {
+        Eligibility::Disallowed => return,
+        Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
+        _ => {}
     }
     let flag = h.read_record(unit, Query::JitManufacturing) != 0;
     let entry = crate::units::cu_records::production_entry(technology, i64::from(flag));
@@ -463,11 +551,76 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
         h.production_edit(unit, if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) });
     HeroSlot::Reserve.apply(h, unit, node);
     h.pay(unit, node);
-    let index = long(h.node_unit_class(unit, node));
-    let no_class = index < 0 || h.read_record(unit, Query::LookupClass(i64::from(index) as i32)) == 0;
-    if no_class && h.node_kind(unit, node) != 3 {
-        h.set_node_allowed(unit, node, false);
+    #[cfg(not(test))]
+    let changed = {
+        use super::dop_records::RecordUpdate;
+        PaidResearch(node).commit_in(h.world_owner(), unit)
+    };
+    #[cfg(test)]
+    let changed = {
+        let index = long(h.node_unit_class(unit, node));
+        let no_class = index < 0 || h.read_record(unit, Query::LookupClass(index)) == 0;
+        if no_class && h.record(super::cu_records::Trace::NodeKind, unit, node, 0, 0, &mut [0.0; 4]) != 3 {
+            h.set_node_allowed(unit, node, false);
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
         h.post_jit(notice);
+    }
+}
+
+/// Map removal can run selection and effect callbacks. Resolve the current
+/// carrier class and the passenger's latest off-map entry only afterwards.
+#[derive(Clone, Copy)]
+enum Stow {
+    Load,
+    Garrison,
+}
+
+impl Stow {
+    fn reason(self, carrier: impl FnOnce() -> (bool, i64)) -> Option<i32> {
+        match self {
+            Self::Garrison => Some(7),
+            Self::Load => match carrier() {
+                (true, UNIT_TYPE_FORTRESS) => Some(6),
+                (true, _) => Some(1),
+                (false, UNIT_TYPE_AIRPORT) => Some(5),
+                _ => None,
+            },
+        }
+    }
+    fn apply(self, world: &mut crate::World, unit: u64, cargo: u64) {
+        let reason = self.reason(|| {
+            let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
+            (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
+        });
+        if let Some(reason) = reason {
+            super::player_lists::set_reason_in(world, cargo, reason);
+        }
+    }
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
+        #[cfg(not(test))]
+        h.world_owner().update(|world| self.apply(world, unit, cargo));
+        #[cfg(test)]
+        {
+            use super::cu_records::Trace;
+            let info = h.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.; 4]) as u64;
+            if info == 0 {
+                return;
+            }
+            let reason = self.reason(|| {
+                (
+                    h.record(Trace::IsTransport, unit, 0, 0, 0, &mut [0.; 4]) != 0,
+                    h.read_record(unit, Query::Class(ClassField::UnitType)),
+                )
+            });
+            if let Some(reason) = reason {
+                h.record(Trace::SetOffMapReason, 0, info, i64::from(reason), 0, &mut [0.; 4]);
+            }
+        }
     }
 }
 
@@ -483,16 +636,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
         h.reference_unit(unit);
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo);
-    if info != 0 {
-        if h.is_transport(unit) {
-            let reason =
-                if h.read_record(unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_FORTRESS { 1 } else { 6 };
-            h.set_off_map_reason(info, reason);
-        } else if h.read_record(unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_AIRPORT {
-            h.set_off_map_reason(info, 5);
-        }
-    }
+    Stow::Load.finish(h, unit, cargo);
     h.cargo_added(unit, cargo, arg3);
     h.notice_if_selected(unit, cargo);
     0
@@ -505,10 +649,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bo
         return false;
     }
     h.take_off_map(unit, cargo);
-    let info = h.off_map_info(unit, cargo);
-    if info != 0 {
-        h.set_off_map_reason(info, 7);
-    }
+    Stow::Garrison.finish(h, unit, cargo);
     h.kill_unit(cargo);
     let series = h.unit_dead_statistic(unit, cargo);
     if series != 0 {
@@ -863,22 +1004,93 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
     }
 }
 
-/// `theTransportClass`: the transport kind of the class, for a transport (`IsTransport()` first)
-fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    h.is_transport(unit) && h.transport_class(unit) != 0
+/// Transport eligibility stays fixed over a search. Room checks and placement
+/// can change both units before the next passenger is considered.
+#[derive(Clone, Copy)]
+struct UnloadStart;
+impl super::cu_records::RecordQuery for UnloadStart {
+    type Value = bool;
+    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+        super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| c.fields.is_transport() && transport_handle(c) != 0)
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> bool {
+        use super::cu_records::Trace;
+        read(Trace::IsTransport, 0, 0) != 0 && read(Trace::TransportClass, 0, 0) != 0
+    }
 }
 
-/// The rings of an unload search: the transport class's unload range, else the stats' range (`UMFloatToLong`).
-fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i32 {
-    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, FloatField::Range) };
-    ee_base::math::um::lrintf(range)
+/// Recheck life after the room callback. A live passenger's search parameters
+/// all come from the same carrier generation before the placement callback.
+#[derive(Clone, Copy)]
+struct UnloadSearch {
+    cargo: u64,
+    transport: bool,
+    at: Option<(i64, i64, bool)>,
+}
+
+impl UnloadSearch {
+    fn placement(self, range: f32, linked: bool, mut read: impl FnMut(Query) -> i64) -> Placement {
+        let (x, y, size, corners) = match self.at {
+            Some((x, y, corners)) => (x, y, 1, corners),
+            None => (
+                read(Query::TileX),
+                read(Query::TileY),
+                read(Query::Class(ClassField::TileSize)) as i32,
+                read(Query::InUnitSet(99)) != 0,
+            ),
+        };
+        Placement {
+            unit: self.cargo,
+            x: x as u32,
+            y: y as u32,
+            size,
+            rings: ee_base::math::um::lrintf(range),
+            corners,
+            include_center: true,
+            face_point: false,
+            linked,
+        }
+    }
+}
+impl super::cu_records::RecordQuery for UnloadSearch {
+    type Value = Option<Placement>;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if long(Query::HitPoints.get(world, self.cargo)) <= 0 {
+            return None;
+        }
+        let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
+        let range = if self.transport {
+            class.map_or(0., |c| c.fields.mUnloadRange)
+        } else {
+            FloatField::Range.resolve(world, unit)
+        };
+        let linked = self.at.is_none() && self.transport && class.is_some_and(|c| c.fields.mDomains & 4 != 0);
+        Some(self.placement(range, linked, |q| q.get(world, unit)))
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        use super::cu_records::Trace;
+        if long(Query::HitPoints.recorded(Some(self.cargo), &mut read)) <= 0 {
+            return None;
+        }
+        let range = if self.transport {
+            f32::from_bits(read(Trace::TransportUnloadRange, 0, 0) as u32)
+        } else {
+            FloatField::Range.recorded(None, &mut read)
+        };
+        let linked = self.at.is_none() && self.transport && read(Trace::TransportDomains, 0, 0) & 4 != 0;
+        Some(self.placement(range, linked, |q| q.recorded(None, &mut read)))
+    }
 }
 
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
     let mut m = identity();
-    let transport = transport_class(h, unit);
+    let transport = h.read_record(unit, UnloadStart);
     let mut i = h.read_record(unit, Query::CargoCount) - 1;
     while i >= 0 {
         let Some(passenger) = h.read_record(unit, UnloadSlot::At(i as usize)) else { break };
@@ -887,19 +1099,8 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
             i -= 1;
             continue;
         }
-        if long(h.read_peer(unit, cargo, Query::HitPoints)) >= 1 {
-            let rings = unload_rings(h, unit, transport);
-            let p = Placement {
-                unit: cargo,
-                x: x as u32,
-                y: y as u32,
-                size: 1,
-                rings,
-                corners,
-                include_center: true,
-                face_point: false,
-                linked: false,
-            };
+        let search = UnloadSearch { cargo, transport, at: Some((x, y, corners)) };
+        if let Some(p) = h.read_record(unit, search) {
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
                 h.show_teleport_arrival(unit, cargo);
@@ -918,28 +1119,15 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
 /// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.
 pub fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) -> bool {
     let mut m = identity();
-    let transport = transport_class(h, unit);
+    let transport = h.read_record(unit, UnloadStart);
     let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo)) else { return false };
     let index = passenger.index;
     if !passenger.can_unload(h, unit, transport) {
         return false;
     }
-    if long(h.read_peer(unit, cargo, Query::HitPoints)) <= 0 {
+    let Some(p) = h.read_record(unit, UnloadSearch { cargo, transport, at: None }) else {
         h.release_cargo(unit, cargo);
         return true;
-    }
-    let rings = unload_rings(h, unit, transport);
-    let linked = transport && (h.transport_domains(unit) >> 2) & 1 != 0;
-    let p = Placement {
-        unit: cargo,
-        x: h.read_record(unit, Query::TileX) as u32,
-        y: h.read_record(unit, Query::TileY) as u32,
-        size: h.read_record(unit, Query::Class(ClassField::TileSize)) as i32,
-        rings,
-        corners: h.read_record(unit, Query::InUnitSet(99)) != 0,
-        include_center: true,
-        face_point: false,
-        linked,
     };
     if h.find_placement(&p, &mut m) {
         h.unload_cargo_at(unit, index, &m);
@@ -1004,7 +1192,17 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
+pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
+    if Query::ContactMissing(other).get(world, unit) != 0 {
+        super::step::UnitStep::for_tick(world, other).retain();
+        Change::Field(Field::AddContact(other)).apply(world, unit);
+    }
+}
+
 pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
+    #[cfg(not(test))]
+    h.world_owner().update(|world| add_contact_in(world, unit, other));
+    #[cfg(test)]
     if h.read_record(unit, Query::ContactMissing(other)) != 0 {
         h.reference_other(unit, other);
         h.write_record(unit, Change::Field(Field::AddContact(other)));

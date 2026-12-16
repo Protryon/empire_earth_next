@@ -646,12 +646,13 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[FREE_FARMS, unit]);
         Self::log_ids(&mut self.log, out);
     }
-    fn sort_farms(&mut self, farms: &mut [u32], x: i64, y: i64, greater: bool) {
+    fn sort_farms(&mut self, farms: &mut [u32], worker: u32, greater: bool) -> (i64, i64) {
         let before = farms.to_vec();
-        self.game.sort_farms(farms, x, y, greater);
+        let (x, y) = self.game.sort_farms(farms, worker, greater);
         self.log(&[SORT_FARMS, x as u32, y as u32, u32::from(greater)]);
         Self::log_ids(&mut self.log, &before);
         self.log(farms);
+        (x, y)
     }
     fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
         self.log(&[ADD_FARM, unit, target]);
@@ -914,8 +915,10 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn scenario_game(&mut self, player: HostRef) -> bool {
         self.game.scenario_game(player)
     }
-    fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
-        self.game.unit_shares_research(unit, unit_type)
+    fn research_candidate(&mut self, unit: u32, building_type: i64) -> super::research::Candidate {
+        let candidate = self.game.research_candidate(unit, building_type);
+        self.log(&[COMPLEX_OF, unit, candidate.complex]);
+        candidate
     }
     fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
         self.game.unit_research_state(unit)

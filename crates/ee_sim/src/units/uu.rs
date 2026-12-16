@@ -374,6 +374,11 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
 /// Only immutable data needed during a placement walk. The virtual movement,
 /// pathing and graphics calls stay on UuHost, outside the walk.
 pub trait PlacementReader {
+    fn hostile(&mut self, player: u64, other_id: i32) -> bool;
+    fn human(&mut self, player: u64) -> bool;
+    fn height(&mut self, tile: u64) -> f32;
+    fn goal(&mut self, unit: u64) -> i32;
+    fn range(&mut self, unit: u64) -> f32;
     fn placement_visible(&mut self, tile: u64, player: u64) -> bool;
     fn linked_part(&mut self, complex: u64, next: bool) -> u64;
     fn excluded_part(&mut self, piece: u64) -> bool;
@@ -399,6 +404,23 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn hostile(&mut self, player: u64, other_id: i32) -> bool {
+        crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.enemy(other_id as usize) != 0)
+    }
+    fn human(&mut self, player: u64) -> bool {
+        super::player_kind::kind_of(self.0, player) == super::player_kind::EeUnitsPlayerKindTag::Human
+    }
+    fn height(&mut self, tile: u64) -> f32 {
+        super::rec::TileSource::Handle(tile)
+            .in_world(self.0)
+            .map_or(0., |t| crate::world::TileView::from_tile(t).height())
+    }
+    fn goal(&mut self, unit: u64) -> i32 {
+        UnitView::from_world_handle(self.0, unit).and_then(|u| u.goal_in(self.0)).map_or(-1, |g| i32::from(g.0))
+    }
+    fn range(&mut self, unit: u64) -> f32 {
+        super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self.0).stats().map_or(0.0, |s| s.mRange)
+    }
     fn placement_visible(&mut self, tile: u64, player: u64) -> bool {
         use crate::units::player::PlayerQuery;
         !crate::world::PlayerView::from_world_handle(self.0, player).is_some_and(|p| p.save_vis_map())
@@ -482,6 +504,21 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn hostile(&mut self, player: u64, other_id: i32) -> bool {
+        self.enemy(player, other_id)
+    }
+    fn human(&mut self, player: u64) -> bool {
+        self.is_human(player)
+    }
+    fn height(&mut self, tile: u64) -> f32 {
+        self.tile_height(tile)
+    }
+    fn goal(&mut self, unit: u64) -> i32 {
+        self.goal_kind(unit)
+    }
+    fn range(&mut self, unit: u64) -> f32 {
+        self.stats_range(unit)
+    }
     fn placement_visible(&mut self, tile: u64, player: u64) -> bool {
         !self.saves_visibility(player) || self.tile_visible_to(tile, player)
     }
@@ -590,6 +627,7 @@ pub trait UuHost {
         self.read_placement(|reader| reader.class_at(unit_type as usize).unwrap_or_default())
     }
     /// a class object's record
+    #[cfg(test)]
     fn class(&mut self, class: u64) -> EeUnitsUuClass;
     /// `obj->IsPassableBy(by)` (virtual; `by` an `EEComplexUnit*` or 0)
     fn passable_by(&mut self, obj: u64, by: u64) -> bool;
@@ -623,8 +661,12 @@ pub trait UuHost {
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
     fn terrain_tilt(&mut self, m: &GeTransformation, roll: bool) -> f32;
     /// the player's `mEnemies[id] != 0`, `IsHuman()`
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool;
-    fn is_human(&mut self, player: u64) -> bool;
+    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
+        self.read_placement(|reader| reader.hostile(player, other_id))
+    }
+    fn is_human(&mut self, player: u64) -> bool {
+        self.read_placement(|reader| reader.human(player))
+    }
     /// `gWorld.mPlayers[index]`'s unit list (`mFirstUnit`, `mNext`)
     fn player_units(&mut self, index: i32) -> Vec<u64>;
     /// a complex unit's `mPreviousPart` (`next` false) or `mNextPart`
@@ -634,7 +676,9 @@ pub trait UuHost {
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32;
     /// a complex unit's `mPhysicalModel.GetLocation()`; `SetAnimation(animation, -1, 0)`; `SetTransformation(m,
     /// true)`
-    fn location(&mut self, complex: u64) -> GeTransformation;
+    fn location(&mut self, complex: u64) -> GeTransformation {
+        self.read_placement(|reader| reader.transform(complex))
+    }
     fn set_animation(&mut self, complex: u64, animation: i32);
     fn set_transformation(&mut self, complex: u64, m: &GeTransformation);
     /// `gWorld.mMap->IsTileFlat(x, y)`; `tile->IsVisibleTo(player)`
@@ -651,7 +695,10 @@ pub trait UuHost {
     /// The center and four corners of the ship's clearance square.
     fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture);
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
-    fn goal_kind(&mut self, unit: u64) -> i32;
+    fn goal_kind(&mut self, unit: u64) -> i32 {
+        self.read_placement(|reader| reader.goal(unit))
+    }
+    #[cfg(test)]
     fn stats_range(&mut self, unit: u64) -> f32;
     /// `complex->AddCenterOffset(x, y)`
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32);
@@ -1512,7 +1559,7 @@ pub fn make_wall_junctions<H: UuHost + ?Sized>(h: &mut H, units: &[u64], placed:
             continue;
         }
         h.set_animation(u, 0xb);
-        let mut m = h.location(u);
+        let mut m = h.read_placement(|reader| reader.transform(u));
         m.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.0);
         h.set_transformation(u, &m);
     }
@@ -1529,12 +1576,26 @@ pub fn tile_unit_standing<H: UuHost + ?Sized>(
     unit_type: i32,
     ignore_owner: bool,
 ) -> i32 {
-    let (record, overlap) = h.inspect_unit(obj, Some(Overlap::Class(unit_type)));
-    standing_of(h, UuView(record), overlap, player, ignore_owner)
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    h.read_placement(|reader| check.standing_in(reader, obj))
 }
 
-pub(super) fn standing_of<H: UuHost + ?Sized>(
-    h: &mut H,
+/// The same player and placement policy apply to every occupant of the tile.
+pub(super) struct StandingCheck {
+    pub player: u64,
+    pub unit_type: i32,
+    pub ignore_owner: bool,
+}
+
+impl StandingCheck {
+    fn standing_in(&self, reader: &mut dyn PlacementReader, obj: u64) -> i32 {
+        let (record, overlap) = reader.placed(obj, Some(Overlap::Class(self.unit_type)));
+        standing_of(reader, UuView(record), overlap, self.player, self.ignore_owner)
+    }
+}
+
+pub(super) fn standing_of(
+    h: &mut dyn PlacementReader,
     unit: UuView,
     overlap: bool,
     player: u64,
@@ -1550,10 +1611,10 @@ pub(super) fn standing_of<H: UuHost + ?Sized>(
         return 0;
     }
     let complex = unit.0.complex != 0;
-    if cls.can_fly() && complex && unit.0.location[2] > h.tile_height(unit.0.tile) {
+    if cls.can_fly() && complex && unit.0.location[2] > h.height(unit.0.tile) {
         return 0;
     }
-    if unit.land_building() && complex && unit.0.foundation && player != 0 && h.is_human(player) && owner != player {
+    if unit.land_building() && complex && unit.0.foundation && player != 0 && h.human(player) && owner != player {
         return 0;
     }
     if overlap {
@@ -1563,10 +1624,10 @@ pub(super) fn standing_of<H: UuHost + ?Sized>(
         return 2;
     }
     let owner_id = unit.0.player_id;
-    if (ignore_owner || (owner != player && h.enemy(player, owner_id))) && complex && unit.physics_action() == 0 {
+    if (ignore_owner || (owner != player && h.hostile(player, owner_id))) && complex && unit.physics_action() == 0 {
         return 1;
     }
-    if (ignore_owner || owner == player || !h.enemy(player, owner_id)) && complex && unit.0.stats_max_velocity > 0.0 {
+    if (ignore_owner || owner == player || !h.hostile(player, owner_id)) && complex && unit.0.stats_max_velocity > 0.0 {
         return 1;
     }
     if cls.family() == UU_FAMILY_ANIMAL && complex && unit.0.stats_attack == 0.0 {
@@ -1587,23 +1648,21 @@ pub fn tile_units_standing<H: UuHost + ?Sized>(
     out: &mut Vec<u64>,
 ) -> bool {
     let occupants = if tile == 0 { Vec::new() } else { units_of(h, tile) };
-    collect_standing(h, player, unit_type, occupants, ignore_owner, standing, out)
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    h.read_placement(|reader| collect_standing(reader, &check, &occupants, standing, out))
 }
 
-/// Keep the original traversal order, but inspect each unit only when its
-/// standing is needed. Foundation and diplomacy checks can call the host.
-pub(super) fn collect_standing<H: UuHost + ?Sized>(
-    h: &mut H,
-    player: u64,
-    unit_type: i32,
-    occupants: Vec<u64>,
-    ignore_owner: bool,
+/// Preserve node order and skip null entries while checking one tile.
+pub(super) fn collect_standing(
+    h: &mut dyn PlacementReader,
+    check: &StandingCheck,
+    occupants: &[u64],
     standing: i32,
     out: &mut Vec<u64>,
 ) -> bool {
     out.clear();
-    for u in occupants {
-        if u != 0 && tile_unit_standing(h, u, player, unit_type, ignore_owner) == standing {
+    for &u in occupants {
+        if u != 0 && check.standing_in(h, u) == standing {
             out.push(u);
         }
     }
@@ -1618,8 +1677,8 @@ pub(super) struct TileOccupancy {
 }
 
 /// `EEIsTileUnblocked` (0x24f86d): not space, and no unit but trees blocks the class there.
-pub(super) fn is_tile_unblocked<H: UuHost + ?Sized>(
-    h: &mut H,
+pub(super) fn is_tile_unblocked(
+    h: &mut dyn PlacementReader,
     player: u64,
     unit_class: i32,
     tile: TileOccupancy,
@@ -1627,9 +1686,10 @@ pub(super) fn is_tile_unblocked<H: UuHost + ?Sized>(
     if tile.terrain == UU_TERRAIN_SPACE {
         return false;
     }
+    let check = StandingCheck { player, unit_type: unit_class, ignore_owner: true };
     let mut count = 0;
     for u in tile.units {
-        if u != 0 && !UuView(h.unit(u)).class().is_tree() && tile_unit_standing(h, u, player, unit_class, true) == 2 {
+        if u != 0 && !h.record(u).class().is_tree() && check.standing_in(h, u) == 2 {
             count += 1;
         }
     }

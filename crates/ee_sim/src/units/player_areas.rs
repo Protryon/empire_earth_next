@@ -2,7 +2,6 @@
 //! from the back, applying changes in the original order, and draw from the
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
-use super::player_units::EeUnitsPlayerUnit;
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +47,7 @@ pub(super) fn reserve(world: &mut crate::World, kind: AreaKind, player: u64, uni
     }
 }
 
-const OFF_MAP: i32 = -10000;
+pub(super) const OFF_MAP: i32 = -10000;
 pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::math::types::Ge3DPoint) -> (i32, i32) {
     if building_x != OFF_MAP {
         return tile;
@@ -59,13 +58,13 @@ pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::
 
 /// Candidates are collected back to front. Search in roster order for the
 /// holder's herd, drawing only if no herd contains the holder.
-pub(super) fn select_herd(
-    candidates: &[u64],
-    holder: u64,
-    mut contains: impl FnMut(u64, u64) -> bool,
-    draw: impl FnOnce(i32) -> i32,
-) -> u64 {
-    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder)).unwrap_or_else(|| {
+pub(super) fn holders_herd(candidates: &[u64], holder: u64, mut contains: impl FnMut(u64, u64) -> bool) -> Option<u64> {
+    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder))
+}
+
+/// Drawing may invoke a trace observer. Leave the membership scan first.
+pub(super) fn choose_herd(candidates: &[u64], preferred: Option<u64>, draw: impl FnOnce(i32) -> i32) -> u64 {
+    preferred.unwrap_or_else(|| {
         let i = draw(candidates.len() as i32 - 1);
         candidates.get(i as usize).copied().unwrap_or(0)
     })
@@ -74,10 +73,10 @@ pub(super) fn select_herd(
 /// Actions that can mutate the set of towns, herds or units must finish before
 /// a new list link is resolved. The host keeps only handles between calls.
 pub trait Areas {
-    fn next_unit_info(&self, previous: u64) -> Option<(u64, EeUnitsPlayerUnit)>;
-    fn complex_of(&self, unit: u64) -> EeUnitsPlayerUnit;
-    fn count(&self, kind: AreaKind) -> usize;
-    fn at(&self, kind: AreaKind, index: usize) -> u64;
+    /// Finish the read-only assignment pass before adding any units.
+    fn unassigned(&self, kind: AreaKind) -> Vec<u64>;
+    /// Search the current roster again after each operation that can change it.
+    fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)>;
     fn town_unit(&self, unit: u64) -> bool;
     fn animal(&self, unit: u64) -> bool;
     fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool;
@@ -86,14 +85,13 @@ pub trait Areas {
     fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
     fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64;
     fn tiles(&self, area: u64) -> i32;
-    fn town_contains(&self, town: u64, tile: (i32, i32)) -> bool;
     fn area_tile(&mut self, unit: u64) -> (i32, i32);
-    fn assignment_tile(&self, unit: u64) -> (i32, i32);
     fn create(&mut self, kind: AreaKind, unit: u64) -> u64;
     fn publish(&mut self, area: u64);
     fn append(&mut self, kind: AreaKind, area: u64);
     fn unregister(&mut self, area: u64);
-    fn erase(&mut self, kind: AreaKind, index: usize);
+    /// Removal uses the original slot. A merge looks up the old town by handle.
+    fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool;
     fn delete(&mut self, kind: AreaKind, area: u64);
     fn merge_members(&mut self, town: u64, old: u64);
     fn group(&self, town: u64) -> u64;
@@ -124,16 +122,20 @@ pub trait Areas {
         added
     }
     fn remove_area(&mut self, kind: AreaKind, index: usize) {
-        let area = self.at(kind, index);
+        let Some((slot, area)) = self.previous_area(kind, index + 1, None) else { return };
+        if slot != index {
+            return;
+        }
         self.unregister(area);
-        self.erase(kind, index);
+        self.erase(kind, area, Some(index));
         self.delete(kind, area);
     }
     fn merge(&mut self, town: u64, old: u64) -> u64 {
         self.merge_members(town, old);
         self.unregister(old);
-        let Some(index) = (0..self.count(Town)).find(|&i| self.at(Town, i) == old) else { return 0 };
-        self.erase(Town, index);
+        if !self.erase(Town, old, None) {
+            return 0;
+        }
         let group = self.group(old);
         if group != 0 {
             loop {
@@ -181,8 +183,9 @@ pub trait Areas {
         }
         self.area_tile(unit);
         let mut towns = Vec::new();
-        for i in (0..self.count(Town)).rev() {
-            let town = self.at(Town, i);
+        let mut before = usize::MAX;
+        while let Some((i, town)) = self.previous_area(Town, before, None) {
+            before = i;
             if self.can_take(Town, town, unit) {
                 towns.push(town);
             }
@@ -226,8 +229,9 @@ pub trait Areas {
             return false;
         }
         let mut herds = Vec::new();
-        for i in (0..self.count(Herd)).rev() {
-            let herd = self.at(Herd, i);
+        let mut before = usize::MAX;
+        while let Some((i, herd)) = self.previous_area(Herd, before, None) {
+            before = i;
             if self.can_take(Herd, herd, unit) {
                 herds.push(herd);
             }
@@ -250,8 +254,9 @@ pub trait Areas {
         if !self.animal(unit) {
             return;
         }
-        for i in (0..self.count(Herd)).rev() {
-            let herd = self.at(Herd, i);
+        let mut before = usize::MAX;
+        while let Some((i, herd)) = self.previous_area(Herd, before, None) {
+            before = i;
             if self.herd_has(herd, unit) {
                 self.remove(Herd, herd, unit);
                 if self.tiles(herd) == 0 {
@@ -268,76 +273,32 @@ pub trait Areas {
             return;
         }
         let tile = self.area_tile(unit);
-        for i in (0..self.count(Town)).rev() {
-            let town = self.at(Town, i);
-            if self.town_contains(town, tile) {
-                self.remove(Town, town, unit);
-                if self.tiles(town) == 0 {
-                    self.remove_area(Town, i);
-                }
+        let mut before = usize::MAX;
+        while let Some((index, town)) = self.previous_area(Town, before, Some(tile)) {
+            before = index;
+            self.remove(Town, town, unit);
+            if self.tiles(town) == 0 {
+                self.remove_area(Town, index);
             }
         }
     }
 
     /// `EEPlayer::AssignHerds`: every herd animal on the map that no herd holds, from the last, into a herd.
     fn assign_herds(&mut self) {
-        let mut units = Vec::new();
-        let mut previous = 0;
-        while let Some((x, unit)) = self.next_unit_info(previous) {
-            previous = x;
-            let c = unit.complex;
-            if c != 0 && self.animal(c) {
-                let mut found = false;
-                for i in (0..self.count(Herd)).rev() {
-                    let herd = self.at(Herd, i);
-                    found = self.herd_has(herd, c);
-                    if found {
-                        break;
-                    }
-                }
-                if !found {
-                    units.push(c);
-                }
-            }
-        }
-        for &c in units.iter().rev() {
-            self.add_unit_to_herd(c);
+        for unit in self.unassigned(Herd).into_iter().rev() {
+            self.add_unit_to_herd(unit);
         }
     }
 
     /// `EEPlayer::AssignTowns`: every land building outside a container whose tile no town contains, from the last,
     /// into a town; then every town without a patrol group gets one.
     fn assign_towns(&mut self) {
-        let mut units = Vec::new();
-        let mut previous = 0;
-        while let Some((x, u)) = self.next_unit_info(previous) {
-            previous = x;
-            let c = u.complex;
-            if c != 0 {
-                let cu = self.complex_of(c);
-                if cu.land_building && cu.container == 0 {
-                    let tile = self.assignment_tile(x);
-                    if tile.0 != OFF_MAP {
-                        let mut found = false;
-                        for i in (0..self.count(Town)).rev() {
-                            let town = self.at(Town, i);
-                            found = self.town_contains(town, tile);
-                            if found {
-                                break;
-                            }
-                        }
-                        if !found {
-                            units.push(c);
-                        }
-                    }
-                }
-            }
+        for unit in self.unassigned(Town).into_iter().rev() {
+            self.add_unit_to_town(unit);
         }
-        for &c in units.iter().rev() {
-            self.add_unit_to_town(c);
-        }
-        for k in (0..self.count(Town)).rev() {
-            let town = self.at(Town, k);
+        let mut before = usize::MAX;
+        while let Some((i, town)) = self.previous_area(Town, before, None) {
+            before = i;
             if town != 0 {
                 self.ensure_patrol(town);
             }

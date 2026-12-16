@@ -220,6 +220,11 @@ pub(super) fn is_passable_by(
     !unit.complex.mIsLocked
 }
 
+pub enum PlanetDestination {
+    Tile([i64; 2]),
+    Planet(i64),
+}
+
 /// `IsOnOtherContinent(x, y)`: out of reach: unreachable for air, else on another planet of a space map.
 pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
     let s = &mut S { h, unit };
@@ -229,7 +234,7 @@ pub fn is_on_other_continent<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y
     s.h.is_space_map(s.unit)
         && s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_SPACE == 0
         && s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SPACE_TURRET
-        && s.h.continent_non_space(s.unit) != s.h.tile_continent_non_space(x, y)
+        && s.h.other_planet(s.unit, PlanetDestination::Tile([x, y]))
 }
 
 /// `IsOnOtherContinentThan(other)`: whether another unit is on another continent (space docks and turrets by their
@@ -244,46 +249,86 @@ pub fn is_on_other_continent_than<H: CuHost + ?Sized>(h: &mut H, unit: u64, othe
     let kind = s.h.read_peer(s.unit, other, Query::Class(ClassField::UnitType));
     if kind == UNIT_TYPE_SPACE_DOCK || kind == UNIT_TYPE_SPACE_TURRET || kind == UNIT_TYPE_ORBITAL_SPACE_STATION {
         let planet = s.h.read_peer(s.unit, other, Query::Planet);
-        return i64::from(s.h.continent_non_space(s.unit)) != planet;
+        return s.h.other_planet(s.unit, PlanetDestination::Planet(planet));
     }
     true
 }
 
-/// `CanReachTile(x, y)`: whether the unit can attack a tile from where it stands (melee: next to it; ballistic: a
-/// clear arc; else in range and on the same continent).
-pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
-    if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
-        return is_next_to_tile(h, unit, x, y);
+/// Classify the reach test before any continent, attachment or ray query.
+#[derive(Debug, PartialEq)]
+enum TileReach {
+    Melee,
+    Ballistic([f32; 3]),
+    Ranged { range: f32, distance_squared: f32 },
+}
+
+fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
+    let projectile = read(Query::ProjectileClass) as u64;
+    projectile != 0
+        && matches!(read(Query::SelectedClass(projectile, ClassField::Category)), CATEGORY_PROJECTILE | CATEGORY_BOMB)
+}
+
+impl TileReach {
+    fn read(world: &crate::World, unit: u64, [x, y]: super::uu_tiles::Tile) -> Self {
+        use super::cu_records::RecordQuery;
+        if Query::Class(ClassField::IsMelee).get(world, unit) != 0 {
+            return Self::Melee;
+        }
+        if ballistic(|q| q.get(world, unit)) {
+            let point = world
+                .map()
+                .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
+                .map_or([0.; 3], |tile| [x as f32, y as f32, tile.height()]);
+            return Self::Ballistic(point);
+        }
+        let range = FloatField::Range.resolve(world, unit);
+        let from = super::rec::unit_in(world, unit).map_or([0.; 2], |u| {
+            let m = &u.physical_model.location.m;
+            [m[0][3], m[1][3]]
+        });
+        Self::Ranged { range, distance_squared: super::u12a_small::distance_squared_to_tile(from, x, y) }
     }
-    let projectile = h.read_record(unit, Query::ProjectileClass) as u64;
-    if projectile != 0 {
-        let category = h.read_record(unit, Query::SelectedClass(projectile, ClassField::Category));
-        if category == CATEGORY_PROJECTILE || category == CATEGORY_BOMB {
-            // the destination and the position (the C++ statics until units round 14; the pitch is f[0])
-            let mut to = [0.0f32; 4];
-            h.tile_destination(x, y, &mut to);
+    #[cfg(test)]
+    fn recorded(h: &mut (impl CuHost + ?Sized), unit: u64, [x, y]: [i64; 2]) -> Self {
+        use super::cu_records::Trace;
+        if h.read_record(unit, Query::Class(ClassField::IsMelee)) != 0 {
+            return Self::Melee;
+        }
+        if ballistic(|q| h.read_record(unit, q)) {
+            let mut to = [0.; 4];
+            h.record(Trace::TileDestination, 0, 0, x, y, &mut to);
+            return Self::Ballistic([to[0], to[1], to[2]]);
+        }
+        let range = h.read_record(unit, FloatField::Range);
+        let distance_squared =
+            f32::from_bits(h.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.; 4]) as u32);
+        Self::Ranged { range, distance_squared }
+    }
+}
+
+/// Keep the source position live until the attachment callback has finished.
+pub fn can_reach_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64) -> bool {
+    #[cfg(not(test))]
+    let reach = h.world_owner().inspect(|world| TileReach::read(world, unit, [x as i32, y as i32]));
+    #[cfg(test)]
+    let reach = TileReach::recorded(h, unit, [x, y]);
+    match reach {
+        TileReach::Melee => is_next_to_tile(h, unit, x, y),
+        TileReach::Ballistic(to) => {
             if is_on_other_continent(h, unit, x, y) {
                 return false;
             }
-            let s = &mut S { h, unit };
-            s.h.approach_attach(s.unit);
-            let mut from = [0.0f32; 4];
-            s.h.get_position(unit, &mut from);
-            if !s.h.ballistic_pitch(unit, [from[0], from[1], from[2]], [to[0], to[1], to[2]]) {
+            h.approach_attach(unit);
+            h.ballistic_pitch(unit, to)
+                && (h.read_record(unit, Query::FiresOverWalls) != 0 || !h.line_blocked(unit, x, y))
+        }
+        TileReach::Ranged { range, distance_squared } => {
+            if distance_squared > range * range {
                 return false;
             }
-            if s.h.read_record(s.unit, Query::FiresOverWalls) != 0 {
-                return true;
-            }
-            return !s.h.line_blocked(unit, x, y);
+            !is_on_other_continent(h, unit, x, y)
         }
     }
-    let range = h.read_record(unit, FloatField::Range);
-    let distance = h.distance_squared_to_tile(unit, (x, y));
-    if distance > range * range {
-        return false;
-    }
-    !is_on_other_continent(h, unit, x, y)
 }
 
 /// `FindAreaTile(land, range)`: the unit's (or its container's) tile, or for a large unit not on a continent of the
@@ -404,6 +449,11 @@ impl super::cu_records::RecordQuery for NearestTown {
     }
 }
 
+/// A changed tile only affects waypoint height for fliers and the SP15.
+pub(super) fn follows_height(mut field: impl FnMut(ClassField) -> i64) -> bool {
+    field(ClassField::Domains) & MOVEMENT_AIR != 0 || field(ClassField::UnitType) == UNIT_TYPE_SP15_SPACE_FIGHTER
+}
+
 /// `MoveToLocation(x, y, update_tiles)`: the unit to the tile under a point, its contacts, flight height and swim
 /// animation refreshed.
 pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update: bool) {
@@ -419,16 +469,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32
         clear_contacts(s.h, unit);
         crate::units::cu_body::find_contacts(s.h, unit);
     }
-    if old_tile != s.h.unit_tile(s.unit)
-        && s.h.waypoint_count(s.unit) != 0
-        && (s.h.read_record(s.unit, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0
-            || s.h.read_record(s.unit, Query::Class(ClassField::UnitType)) == UNIT_TYPE_SP15_SPACE_FIGHTER)
-    {
-        // the original's local point (units round 14: the body's floats, was a C++ scratch static)
-        let mut point = [0.0f32; 4];
-        s.h.next_waypoint_point(s.unit, &mut point);
-        s.h.set_height_at_point(unit, [point[0], point[1], point[2]]);
-    }
+    s.h.follow_waypoint(unit, old_tile);
     match s.h.swim_animation(s.unit) {
         Some((false, ANIMATION_WALK)) => s.h.set_animation_state(s.unit, ANIMATION_SWIM),
         Some((true, ANIMATION_SWIM)) => s.h.set_animation_state(s.unit, ANIMATION_WALK),
@@ -910,13 +951,8 @@ pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64)
 
 /// `RemoveAffectingAreaEffects()`: the unit taken out of every area effect acting on it, the list emptied.
 pub fn remove_affecting_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let s = &mut S { h, unit };
-    let mut k = 0;
-    while k < s.h.affecting_count(s.unit) {
-        s.h.affecting_removed_from(s.unit, k);
-        k += 1;
-    }
-    s.h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
+    h.detach_affecting_effects(unit);
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 }
 
 /// Each graphic uses its own sentinel. Emit the destruction request

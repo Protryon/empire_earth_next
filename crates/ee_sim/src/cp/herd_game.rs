@@ -6,6 +6,7 @@
 use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::Game;
+use super::{LiveUnit, Selection};
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
 use crate::units::player_save::SaveCtx;
 use crate::world::game_hooks::GameWorld;
@@ -38,17 +39,11 @@ const AREA_KIND_HERD: i32 = 9;
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub(crate) fn new_default(owner: &dyn GameWorld) -> u64 {
-    let snapshot = owner.update(|w| {
-        let (_, handle) = w.areas_mut().alloc_herd(AREA_KIND_HERD);
-        HerdSnapshot::archive(w, handle)
-    });
-    snapshot.run(owner, |herd, fields, runtime, assets| {
-        let mut game = Game { tick: owner, herd, runtime, assets };
-        let mut h = Herd::new(&mut game, fields);
+    edit_herd_in(owner, AreaEdit::Create(AREA_KIND_HERD), |h| {
         h.reset_handles();
         h.clear();
-        herd
     })
+    .0
 }
 
 /// `new EEHerd(player, animal, id)` in `owner`: its handle.
@@ -66,7 +61,7 @@ pub fn delete_herd_in(owner: &dyn GameWorld, h: u64) {
 
 /// The unit's herd's `AttackBack(unit, true)` or `HandleUnitHit(unit)` in `owner`.
 pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool) {
-    let h = owner.inspect(|w| crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.herd_handle()));
+    let h = LiveUnit(unit.into()).read_for(owner, |_, u| u.herd_handle()).unwrap_or(0);
     if attack_back {
         with_herd_in(owner, h, |x| x.attack_back(unit, true));
     } else {

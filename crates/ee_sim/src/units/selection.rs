@@ -119,7 +119,7 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
             && try_select_unit(h, player, unit, flag)
         {
             let owner = u.player;
-            if owner == player || h.player_id(owner) == 0 {
+            if owner == player || h.inspect(|_, records| records.player_id(owner) == 0) {
                 if owner == player {
                     h.play_sound(player, unit, Sound::Selection);
                 }
@@ -135,19 +135,22 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
 /// `AddUnitToSelectedGroup(id, flag)`: selected, a new selection when adding (flag) a unit of another player than
 /// the player's or the selection's.
 pub fn add_unit_to_selected<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool) {
-    let Some(owner) = h.inspect(|_, records| {
+    let Some(new_group) = h.inspect(|world, records| {
         let unit = records.member_by_id(id as u32);
-        (unit != 0).then(|| records.snapshot(unit).player)
+        if unit == 0 {
+            return None;
+        }
+        let owner_id = records.player_id(records.snapshot(unit).player);
+        Some(
+            flag && {
+                let first = go::first_unit(world, records.selection_pair(player).active as G);
+                owner_id != records.player_id(player)
+                    || first == 0
+                    || records.player_id(records.snapshot(first).player) != owner_id
+            },
+        )
     }) else {
         return;
-    };
-    let owner_id = h.player_id(owner);
-    let new_group = flag && {
-        let first = first_selected(h, player);
-        owner_id != h.player_id(player) || first == 0 || {
-            let first_owner = h.unit(first).player;
-            h.player_id(first_owner) != owner_id
-        }
     };
     select_unit(h, player, id, flag, new_group);
 }

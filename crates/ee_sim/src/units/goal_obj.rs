@@ -651,7 +651,7 @@ pub(crate) fn debug_line(owner: &dyn crate::world::game_hooks::GameWorld, goal: 
 
 /// Use the caller's diagnostic buffer with the arena that supplied the kind.
 pub fn dump_goal(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, host: &EeUnitsGoalHost) {
-    let order = owner.inspect(|world| GoalOrder::read_in(world.goals(), goal));
+    let order = GoalOrder::read_for(owner, goal);
     let kind = order.base.map_or(0, |base| base.kind);
     crate::units::rust_goal::run_goal_in(
         owner,
@@ -775,8 +775,10 @@ pub fn goal_delete_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64
     if goal == 0 {
         return;
     }
-    if let Some(pending) = owner.update(|world| PendingDelete::prepare(world, goal)) {
-        pending.finish_for_owner(owner);
+    let effect = GoalUpdate::Delete.apply_for(owner, goal);
+    if let Some(pending) = PendingDelete::from_effect(goal, effect) {
+        let released = pending.release(owner);
+        GoalUpdate::FreeSlot.apply_for(owner, released);
     }
 }
 
@@ -789,20 +791,26 @@ pub(super) struct PendingDelete {
 
 impl PendingDelete {
     pub(super) fn prepare(world: &mut World, goal: u64) -> Option<Self> {
-        let effect = (goal, GoalUpdate::Delete).prepare_in(world);
+        Self::from_effect(goal, (goal, GoalUpdate::Delete).prepare_in(world))
+    }
+
+    fn from_effect(goal: u64, effect: GoalEffect) -> Option<Self> {
         match effect {
             GoalEffect::Done => None,
             _ => Some(Self { goal, effect }),
         }
     }
 
-    pub(super) fn finish_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+    /// Return the exact generation to retire in the next borrowed phase.
+    /// The destructor may already have freed it and reused the slot.
+    #[must_use]
+    pub(super) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
         use crate::units::rust_goal::{run_goal_in, OpHost};
         use crate::world::GoalKind;
         let Self { goal, effect } = self;
         let host = EeUnitsGoalHost::default();
         match effect {
-            GoalEffect::Done => return,
+            GoalEffect::Done => unreachable!("completed deletions have no callback"),
             GoalEffect::Detached(state) => {
                 let mut h = OpHost::with_owner(&host, owner);
                 match state {
@@ -820,7 +828,7 @@ impl PendingDelete {
             }
             _ => unreachable!("goal retirement cannot edit a manifest or restore the base"),
         }
-        owner.update(|w| dealloc_in(w, goal));
+        goal
     }
 }
 

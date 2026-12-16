@@ -24,34 +24,16 @@ use crate::ids::GoalId;
 pub(super) use crate::units::eu_more::record::UnitEdit;
 
 impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame<'_> {
-    fn object_id(&mut self, unit: u64) -> u32 {
-        self.0.inspect(|w| w.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID))
+    type Records<'a> = &'a crate::World;
+
+    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
+        self.0.inspect(read)
     }
     fn set_shift_queued(&mut self, unit: u32) {
         self.0.update(|w| {
             let actor = w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64;
             UnitEdit::QueueShiftBuild.apply_in(w, actor);
         });
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.0.inspect(|w| w.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID))
-    }
-    fn resolve_unit(&mut self, unit: u32) -> u64 {
-        self.0.inspect(|w| w.unit_ids.resolve(unit, crate::units::ffi::UnitLookup::Live) as u64)
-    }
-    fn max_velocity(&mut self, unit: u32) -> f32 {
-        self.inspect_order(unit, |order| {
-            order
-                .unit()
-                .and_then(|u| order.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-                .map_or(0., |stats| stats.fields.mMaxVelocity)
-        })
-    }
-    fn placed_building(&mut self, unit: u64) -> Option<u64> {
-        self.0.inspect(|world| {
-            world.units().get_by_handle(unit)?.rts.mTileNode?;
-            Some(rec::UnitKey::ComplexOf(unit).resolve(world).map_or(0, |(_, u)| u.as_handle()))
-        })
     }
 }
 
@@ -376,39 +358,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn graphic_last_frame(&mut self, graphic: &super::cu_body::AnimationModel, part: i64) -> u32 {
         graphic.fields().map(|g| g.mLastFrames[part as usize]).unwrap_or(0)
     }
-    fn refund_total(&mut self, player: u64, index: i64) -> i32 {
-        self.world_owner()
-            .inspect(|w| {
-                crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                    p.saved.mInsuranceRefunds.get(index as usize).copied()
-                })
-            })
-            .flatten()
-            .unwrap_or(0)
-    }
-    fn resource(&mut self, player: u64, index: i64) -> i32 {
-        self.world_owner()
-            .inspect(|w| {
-                crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                    p.saved.mResourceCaps.get(index as usize).copied()
-                })
-            })
-            .flatten()
-            .unwrap_or(0)
-    }
-    fn set_refund_total(&mut self, player: u64, refund: (i64, i64)) {
-        let (index, total) = refund;
-        self.world_owner().update(|w| {
-            crate::units::player::with_player_mut_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
-                if let Some(slot) = p.saved.mInsuranceRefunds.get_mut(index as usize) {
-                    *slot = total as i32;
-                }
-            })
-        });
-    }
-    fn add_contact(&mut self, owner: u64, other: u64) {
-        crate::units::cu_cargo::add_contact(self, owner, other);
-    }
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64)) {
         let (container, other) = replacement;
         crate::units::cu_cargo::replace_cargo(self, container, other, unit);
@@ -433,14 +382,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64) {
         crate::units::uck_dispatch::game::cargo_population(self.world_owner(), unit, cargo, true);
     }
-    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-        self.world_owner().inspect(|world| {
-            world
-                .map()
-                .and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32)))
-                .map_or(0, |tile| tile.as_handle())
-        })
-    }
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
         crate::units::uu_ffi::can_stand_on_in(self.world_owner(), [x as i32, y as i32], unit)
@@ -453,23 +394,10 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         let (x, y) = tile;
         crate::units::eu_body::game::move_to_in(self.world_owner(), unit, (i64::from(x), i64::from(y)), update);
     }
-    fn tile_destination(&mut self, x: i64, y: i64, dest: &mut [f32; 4]) {
-        if let Some(height) =
-            self.world_owner().inspect(|w| w.map()?.tile(i64::from(x as u32), i64::from(y as u32)).map(|t| t.height()))
-        {
-            dest[0] = x as i32 as f32;
-            dest[1] = y as i32 as f32;
-            dest[2] = height;
-        }
-    }
     fn move_to_location(&mut self, unit: u64, update: bool, point: [f32; 2]) {
         crate::units::cu_world::move_to_location(self, unit, point[0], point[1], update);
     }
 
-    fn command_type(&mut self, unit: u64) -> u32 {
-        self.world_owner()
-            .inspect(|w| crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()))
-    }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         rec::TileSource::Unit(unit).handle(self.world_owner())
     }
@@ -641,9 +569,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn drop_finished_goals(&mut self, unit: u64) {
         goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);
     }
-    fn is_transport(&mut self, unit: u64) -> bool {
-        rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_transport()).unwrap_or(false)
-    }
     fn is_air_base(&mut self, unit: u64) -> bool {
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base()).unwrap_or(false)
     }
@@ -653,9 +578,6 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
                 crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
             })
             .flatten()
-    }
-    fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {
-        self.world_owner().inspect(|w| rec::complex_handle_in(w, other))
     }
     fn queued_goal(&mut self, unit: u64, index: i64) -> u64 {
         goals::queued_goal_in(self.world_owner(), unit, index as u32 as usize)

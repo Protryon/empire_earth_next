@@ -108,13 +108,14 @@ impl<'w> LiveChange<'w> {
     }
 }
 impl ChangeHost for LiveChange<'_> {
-    fn state(&self) -> Option<ChangeState> {
-        self.scene.owner().inspect(|world| crate::scenario::world_views::change_state(world, self.unit))
+    fn apply(&mut self, change: super::effect_types::AttributeChange) -> Option<FollowUp> {
+        self.scene.owner().update(|world| apply_in(world, self.unit, change))
     }
     fn random(&mut self, low: i32, high: i32) -> i32 {
         self.scene.draw(low, high)
     }
-    fn edit(&mut self, edit: crate::scenario::world_views::UnitEdit) {
+    fn set_resource_type(&mut self, kind: u32) {
+        let edit = super::world_views::UnitEdit::ResourceType(kind);
         self.scene.owner().update(|world| edit.apply(world, self.unit));
     }
     fn hit_points(&mut self, hp: i32) {
@@ -123,18 +124,8 @@ impl ChangeHost for LiveChange<'_> {
     fn kill(&mut self) {
         crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false);
     }
-    fn resource_taken(&mut self) {
-        unit_taken(
-            self.scene.owner(),
-            self.scene.owner().inspect(|world| {
-                world
-                    .units()
-                    .get_by_handle(self.unit)
-                    .map_or(0, |unit| crate::units::rec::player_handle_in(world, unit.rts.mPlayer))
-            }),
-            self.unit,
-            false,
-        );
+    fn resource_taken(&mut self, owner: u64) {
+        unit_taken(self.scene.owner(), owner, self.unit, false);
     }
     fn kill_resource(&mut self) {
         crate::units::player_units::kill_unit(
@@ -144,18 +135,18 @@ impl ChangeHost for LiveChange<'_> {
             false,
         );
     }
-    fn add_garrison(&mut self, delta: i32) {
-        let (c, population) =
-            self.scene.complex(self.unit, |_, c, u| (c, u.complex.mGarrisonPopulation as i64)).unwrap_or_default();
+    fn add_garrison(&mut self, change: GarrisonChange) {
         crate::units::cu_cargo::add_garrison(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-            c,
-            i64::from(delta),
-            population,
+            change.complex,
+            i64::from(change.delta),
+            change.population,
         );
     }
-    fn queue_load(&mut self) {
-        let cx = self.scene.owner().inspect(|world| complex_in(world, self.unit));
+    fn full_garrison(&self, capacity: i32) -> Option<u64> {
+        self.scene.complex(self.unit, |_, handle, u| (u.complex.mGarrisonCount as i32 == capacity).then_some(handle))?
+    }
+    fn queue_load(&mut self, cx: u64) {
         let goal = gc::new_load_in(
             self.scene.owner(),
             crate::unit_ids::EEUnitGoalKind::kGoalLoadGarrison as u8,
@@ -199,16 +190,7 @@ impl ChangeHost for LiveChange<'_> {
             paused,
         );
     }
-    fn scale(&mut self, scale: f32) {
-        self.scene.edit_complex(self.unit, |unit| unit.physical_model.scale = scale)
-    }
-    fn built(&mut self, built: bool) {
-        crate::units::cu_body::game::set_built(
-            self.scene.owner(),
-            self.scene.owner().inspect(|world| complex_in(world, self.unit)),
-            built,
-            true,
-            true,
-        );
+    fn built(&mut self, complex: u64, built: bool) {
+        crate::units::cu_body::game::set_built(self.scene.owner(), complex, built, true, true);
     }
 }

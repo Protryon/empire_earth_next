@@ -207,16 +207,31 @@ pub fn find_resource_spot<H: SearchHost + ?Sized>(
 
 /// `EEFindNextFreeTile` (0x24899b): a free tile around the target (the nearest piece of a linked target, its own ring
 /// through the vtable for the first piece).
-pub fn find_next_free_tile<H: SearchHost + ?Sized>(h: &mut H, unit: u64, target: u64, out: &mut [f32; 3]) -> bool {
-    let (piece, outer, p) = h.read_placement(|reader| {
+pub(super) struct FreeTileTarget {
+    piece: u64,
+    outer: bool,
+    record: UuView,
+}
+
+impl FreeTileTarget {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit: u64, target: u64) -> Self {
         let (piece, outer) = if reader.linked_part(target, true) != 0 {
             let piece = attack_piece(reader, unit, target);
             (piece, reader.linked_part(piece, false) == 0)
         } else {
             (target, true)
         };
-        (piece, outer, reader.record(piece))
-    });
+        Self { piece, outer, record: reader.record(piece) }
+    }
+}
+
+pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: FreeTileTarget,
+    out: &mut [f32; 3],
+) -> bool {
+    let FreeTileTarget { piece, outer, record: p } = target;
     let tiles = tiles_around(h, unit, piece, p.tile_x(), p.tile_y(), p.class().tile_size(), 1, 0, outer);
     pick_tile_near(h, &tiles, unit, piece, false, out)
 }

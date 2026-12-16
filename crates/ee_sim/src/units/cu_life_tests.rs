@@ -879,3 +879,14 @@ fn random_heading_is_drawn_once_even_without_a_class() {
     assert_eq!(draw.unwrap().generate().to_bits(), expected.generate().to_bits());
     assert_eq!(world.shared.random.seed(), expected.seed);
 }
+
+#[test]
+fn effect_checksum_wraps_across_both_lists() {
+    let mut h = Mock::default()
+        .answer(Trace::AffectingCount, 0, 0, 1)
+        .answer(Trace::AffectingChecksum, 0, 0, i64::from(i32::MAX))
+        .answer(Trace::GeneratedCount, 0, 0, 1)
+        .answer(Trace::AreaEffectChecksum, 0, 0, 1);
+    assert_eq!(get_checksum(&mut h, 1, 8), i64::from(i32::MIN));
+    assert_eq!(h.count(Trace::GoalQueueCount), 0);
+}

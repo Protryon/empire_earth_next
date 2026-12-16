@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
-use super::place_host::{distance_squared, PlaceHost, Tile, CP_NO_TILE};
+use super::place_host::{distance_squared, CitizenTarget, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESOURCE_IRON, CP_TYPE_CAPITOL};
 
 /// cbindgen:ignore
@@ -106,7 +106,6 @@ pub trait PlayerHost: PlaceHost {
     fn player_population(&mut self, player: u64) -> i32;
     /// The most frequent nonzero path area among all tiles.
     fn path_region(&mut self, tiles: &[Tile]) -> u16;
-    fn unit_continent_at(&mut self, unit: u64) -> u64;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
     fn center_create(&mut self, unit: u64) -> u64;
     fn center_list(&mut self, center: u64, front: bool);
@@ -223,12 +222,7 @@ fn resources_near_town<H: PlayerHost + ?Sized>(h: &mut H, town: Tile, any: bool)
                 continue;
             }
             let id = h.path_region(&[town]);
-            let near = id == object_region(h, u) || {
-                let from = h.continent_at(town);
-                let to = h.unit_continent_at(u);
-                let flags = h.passability();
-                h.are_connected(from, to, flags)
-            };
+            let near = id == object_region(h, u) || h.citizen_connected(town, CitizenTarget::Unit(u));
             if near {
                 out.push(u);
             }
@@ -295,12 +289,7 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H) {
     for c in h.centers() {
         h.center_get_center(c, &mut center);
         let active = distance_squared(town, center) < squared.wrapping_mul(36)
-            && (!water || {
-                let a = h.continent_at(center);
-                let b = h.continent_at(town);
-                let flags = h.passability();
-                h.are_connected(a, b, flags)
-            });
+            && (!water || h.citizen_connected(center, CitizenTarget::Tile(town)));
         h.center_set_active(c, active);
     }
     let fishing = count >= 10 && flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS;

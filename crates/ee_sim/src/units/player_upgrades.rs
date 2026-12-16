@@ -15,11 +15,6 @@ pub fn at(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, i: usize
         .unwrap_or(0)
 }
 
-/// `mUnitClassUpgrades.resize(n)`: the first entries kept, the new ones null (`Reset`).
-pub fn resize(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, n: usize) {
-    owner.update(|w| crate::units::player::with_player_mut_in(w, player, |p| p.objects.upgrades.resize(n, 0)));
-}
-
 /// `mUnitClassUpgrades.clear()` (the upgrades themselves deleted before).
 pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
     owner.update(|w| crate::units::player::with_player_mut_in(w, player, |p| p.objects.upgrades.clear()));

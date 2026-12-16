@@ -82,7 +82,10 @@ pub trait PathHost:
     + crate::astar::path_search::Bounded
     + crate::astar::pm_host::PathUnits
 {
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
+    fn request_endpoints(&self, map: u64, tiles: [(i32, i32); 2], graph_unit: Option<u64>) -> (Endpoints, i64);
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+        self.request_endpoints(map, tiles, None).0
+    }
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
     fn unit_stranded(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
@@ -632,16 +635,14 @@ impl PathManager {
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let Endpoints { map, tiles: [mut from, mut to] } = host.endpoints(0, [from, to]);
+        let (Endpoints { map, tiles: [mut from, mut to] }, player) =
+            host.request_endpoints(0, [from, to], use_graph.then_some(unit));
         let graph = if !use_graph {
             GraphAttempt::Skipped
+        } else if self.start_graph_path(host, unit, raw_from, to, player, 0, 1, -1, modifier, unlimited) {
+            GraphAttempt::Started
         } else {
-            let player = host.unit_player(unit);
-            if self.start_graph_path(host, unit, raw_from, to, player, 0, 1, -1, modifier, unlimited) {
-                GraphAttempt::Started
-            } else {
-                GraphAttempt::Failed
-            }
+            GraphAttempt::Failed
         };
         // Graph callbacks can replace both the unit's goal and its path.
         let Some(request) = host.prepare_tile_request(unit, to, graph) else { return };
@@ -653,7 +654,7 @@ impl PathManager {
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
         }
         self.cancel_paths(host, unit, false);
-        if !unlimited && (!arg8 || unit == 0 || host.path_position(unit).count < 7) {
+        if !unlimited && (!arg8 || unit == 0 || host.path_position(unit, None).count < 7) {
             let queued = self.paths.len() as i32;
             let mut short = to;
             let done = self.during_callback(|| {
@@ -1736,31 +1737,34 @@ fn endpoints_with(
     owner: &dyn crate::world::game_hooks::GameWorld,
     map: u64,
     tiles: [(i32, i32); 2],
+    graph_unit: Option<u64>,
     closest_tile: impl Fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
-) -> Endpoints {
+) -> (Endpoints, i64) {
     // Both current-map lookups are pure. The alternate-map callback may
     // re-enter the simulation, so call it after releasing the borrow.
-    owner
-        .inspect(|world| {
-            let current = world.map();
-            let handle = current.map_or(0, |m| m.as_handle());
-            if map != 0 && map != handle {
-                return None;
-            }
-            Some(Endpoints {
-                map: handle,
-                tiles: current.map_or(tiles, |m| tiles.map(|tile| crate::astar::pm_apply::clamp(m, tile))),
-            })
-        })
-        .unwrap_or_else(|| Endpoints {
-            map,
-            tiles: tiles.map(|tile| closest_tile(map, crate::astar::pm_apply::tile_center(tile))),
-        })
+    let (current, player) = owner.inspect(|world| {
+        let player = graph_unit
+            .and_then(|unit| crate::world::UnitView::from_world_handle(world, unit))
+            .and_then(|u| u.player_in(world))
+            .map_or(0, |p| p.id().into());
+        let current = world.map();
+        let handle = current.map_or(0, |m| m.as_handle());
+        let endpoints = (map == 0 || map == handle).then(|| Endpoints {
+            map: handle,
+            tiles: current.map_or(tiles, |m| tiles.map(|tile| crate::astar::pm_apply::clamp(m, tile))),
+        });
+        (endpoints, player)
+    });
+    let endpoints = current.unwrap_or_else(|| Endpoints {
+        map,
+        tiles: tiles.map(|tile| closest_tile(map, crate::astar::pm_apply::tile_center(tile))),
+    });
+    (endpoints, player)
 }
 
 impl PathHost for PathServices<'_> {
-    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
-        endpoints_with(self.owner, map, tiles, self.closest_tile)
+    fn request_endpoints(&self, map: u64, tiles: [(i32, i32); 2], graph_unit: Option<u64>) -> (Endpoints, i64) {
+        endpoints_with(self.owner, map, tiles, graph_unit, self.closest_tile)
     }
 
     fn clock(&self) -> PathClock {

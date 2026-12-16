@@ -63,7 +63,15 @@ impl Record {
 
 /// `TrimPath`: the path cut from its last point on the unit's tile on (the part walked), the unit's path dropped.
 pub fn trim_path(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>) -> bool {
-    let position = host.path_position(unit);
+    let position = host.path_position(unit, None);
+    trim_at(host, unit, path, position)
+}
+fn trim_at(
+    host: &mut dyn PathHost,
+    unit: u64,
+    path: &mut Vec<EePathPoint>,
+    position: crate::astar::pm_host::PathPosition,
+) -> bool {
     let waypoints = position.count;
     let (x, y) = position.location;
     let mut rec = Record::new(host, true);
@@ -94,20 +102,20 @@ pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<
         return;
     }
     let mut rec = Record::new(host, true);
+    let mut waypoints = Vec::new();
+    let position = host.path_position(unit, Some(&mut waypoints));
     if rec.on {
         rec.u32(KIND_APPEND);
         rec.points(path);
-        let w = host.waypoints(unit);
-        rec.points(&w);
+        rec.points(&waypoints);
     }
-    if trim_path(host, unit, path) {
+    if trim_at(host, unit, path, position) {
         if rec.on {
             rec.u32(1);
         }
         rec.commit(host);
         return;
     }
-    let waypoints = host.waypoints(unit);
     append_waypoints(path, &waypoints);
     if rec.on {
         rec.u32(0);
@@ -177,7 +185,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
     }
     let mut joined: Vec<EePathPoint> = Vec::new();
     host.path_done(unit);
-    let mut position = host.path_position(unit);
+    let mut position = host.path_position(unit, None);
     let waypoints = position.count;
     if path.len() > waypoints && waypoints > 0 {
         let from = position.tile;
@@ -186,7 +194,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         let (dx, dy) = (from.0.wrapping_sub(to.0), from.1.wrapping_sub(to.1));
         if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 2 {
             trim_path(host, unit, &mut path);
-            position = host.path_position(unit);
+            position = host.path_position(unit, None);
         }
     }
     let detour_wanted = position.first.is_some_and(|(x, y)| {
@@ -208,7 +216,7 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
         let count = path.len().min(10);
         let p = path[path.len() - count];
         let to = (um_floor(p.x), um_floor(p.y));
-        let from = host.path_position(unit).tile;
+        let from = host.path_position(unit, None).tile;
         let size = host.map_extent(map);
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);

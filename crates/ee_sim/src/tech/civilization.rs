@@ -3,7 +3,7 @@
 //! its members (the purchased and deferred upgrade vectors, the points, the name) and its save format; the upgrades
 //! apply through `EECivilizationManager::ApplyUpgrade` (the callback), which is Rust's `civ_apply` behind the C++'s
 //! capture hooks.
-use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, UpgradeInfo, LEVEL_BITS, LEVEL_MASK};
+use super::civ::{CivTables, EeTechCivLevel, EeTechCivUpgrade, LEVEL_BITS, LEVEL_MASK};
 
 /// The attribute index of the upgrades a loaded civilization applies last (`ApplyDeferred`) and the world takes from
 /// player 0 (`ApplyLevel21ToWorld`): the population limit's.
@@ -21,8 +21,8 @@ pub fn upgrade_cost(base: i32, step: i32, list: &[EeTechCivUpgrade], upgrade: Ee
     base.wrapping_add(step.wrapping_mul(count)) as u32
 }
 
-fn cost_now(info: Option<UpgradeInfo>, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
-    let Some(info) = info else { return 0 };
+pub(super) fn cost_now(tables: &CivTables, list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
+    let Some(info) = tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK) else { return 0 };
     upgrade_cost(base_cost(Some(info.level)), info.step, list, upgrade)
 }
 
@@ -76,15 +76,6 @@ pub struct UpgradeBudget {
     purchased: Vec<u32>,
 }
 
-struct BudgetQuery;
-
-impl crate::units::player::PlayerQuery for BudgetQuery {
-    type Output = Option<UpgradeBudget>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        UpgradeBudget::snapshot_in(world, player)
-    }
-}
-
 impl UpgradeBudget {
     pub fn snapshot_in(world: &crate::World, player: u64) -> Option<Self> {
         if player == 0 {
@@ -99,11 +90,10 @@ impl UpgradeBudget {
     }
 
     pub fn snapshot(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Option<Self> {
-        use crate::units::player::PlayerQuery;
         if player == 0 {
             return None;
         }
-        owner.inspect(|w| BudgetQuery.query_in(w, player))
+        owner.inspect(|w| Self::snapshot_in(w, player))
     }
 
     pub fn affords_all(&self, upgrades: &[EeTechCivUpgrade], allow_custom: bool) -> bool {
@@ -137,7 +127,7 @@ pub(super) fn ee_tech_civ_can_afford(
     allow_custom: bool,
     out_cost: Option<&mut u32>,
 ) -> bool {
-    let cost = cost_now(tables.upgrade_info(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK), list, upgrade);
+    let cost = cost_now(tables, list, upgrade);
     if let Some(out) = out_cost {
         *out = cost;
     }
@@ -160,9 +150,7 @@ pub(super) fn ee_tech_civ_can_afford_all(
     if upgrades.is_empty() {
         return true;
     }
-    can_afford_all(purchased, upgrades, available, allow_custom, |list, u| {
-        cost_now(tables.upgrade_info(u >> LEVEL_BITS, u & LEVEL_MASK), list, u)
-    })
+    can_afford_all(purchased, upgrades, available, allow_custom, |list, u| cost_now(tables, list, u))
 }
 
 #[cfg(test)]

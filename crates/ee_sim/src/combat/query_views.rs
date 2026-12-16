@@ -112,7 +112,6 @@ query_reads! {
     stored {
         GameTime game_time() -> u32 |w| game_time(w);
         MapSize map_size() -> i32 |w| w.map().map(|map|map.size() as i32);
-        ActiveGoalKind active_goal_kind(object:u64) -> u32 |w| class_value(w, object, true, |u, _| u.active_goal_in(w).map_or(u32::MAX, |g| u32::from(g.0)));
         Id unit_id(object:u64) -> u32 |w| store::unit_of_in(w,object).map(|r|r.id);
         TileX tile_x(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_x);
         TileY tile_y(object:u64) -> i32 |w| store::unit_of_in(w,object).map(|r|r.tile_y);
@@ -181,8 +180,6 @@ query_reads! {
         TargetsEnemies targets_enemies(object:u64) -> bool;
         MovesFreely moves_freely(object:u64) -> bool;
         GoalB1C goal_b1c(object:u64) -> bool;
-        Ammunition ammunition(object:u64) -> u32;
-        TurretParts turret_parts(object:u64) -> u32;
         HighTechTools high_tech_tools(object:u64) -> bool;
         ResourceType resource_type(object:u64) -> u32;
         InnerSphere inner_sphere(object:u64) -> f32;
@@ -193,7 +190,7 @@ query_reads! {
 
 /// Unit-class fields are available only for a live EEUnit with a class.
 /// Check the complex kind before reading a complex member.
-fn class_value<T>(
+pub(super) fn class_value<T>(
     w: &crate::World,
     object: u64,
     complex: bool,
@@ -457,15 +454,6 @@ mod live {
             UnitView::from_world_handle(w, object)
                 .is_some_and(|u| crate::units::goal_obj::goal_b1c_in(w, u.goal_handle()))
         })
-    }
-
-    pub(super) fn ammunition(h: &Host<'_>, object: u64) -> u32 {
-        inspect(h, |w| super::class_value(w, object, true, |u, _| u.complex_fields().mAmmunition)).unwrap_or_default()
-    }
-
-    pub(super) fn turret_parts(h: &Host<'_>, object: u64) -> u32 {
-        let model = crate::units::host_fwd::unit_model_state(h.owner, object);
-        model.assets.graphics.turret_count(model.handle) as u32
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {

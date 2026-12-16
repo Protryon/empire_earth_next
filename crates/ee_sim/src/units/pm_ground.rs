@@ -242,27 +242,25 @@ fn tile_clip_step(
     let mut tried_x = false;
     let mut tried_y = false;
     let mut slowed = true;
-    let mut tile = c.h.tile(x, y);
-    let mut result = tile != 0;
-    if tile != 0 {
+    let mut tile = c.h.step_tile(u.obj, [x, y]);
+    let mut result = tile != StepTile::Missing;
+    if tile != StepTile::Missing {
         loop {
             if !result {
                 break;
             }
-            if tile == c.h.tile_of(u.obj) {
+            if tile == StepTile::Current {
                 break;
             }
-            let info = c.h.tile_info(tile);
-            if !c.h.can_move_on_terrain(u.obj, info.terrain_type) || c.h.is_edge_tile(x, y) {
-                result = false;
-            } else {
+            result = false;
+            if let StepTile::Open(ai_value) = tile {
                 result = true;
-                if shore == Shore::Water && info.ai_value != 0 {
+                if shore == Shore::Water && ai_value != 0 {
                     let water = rd!(c, u, mWaterState);
-                    result = if info.ai_value < 0 { water == 0 } else { water != 3 };
+                    result = if ai_value < 0 { water == 0 } else { water != 3 };
                 }
                 if result {
-                    for unit in c.h.tile_units(tile) {
+                    for unit in c.h.occupants(x, y) {
                         blocker = unit;
                         result = c.h.passable_by(blocker, u.obj)
                             || (shore == Shore::Land && c.h.unbuilt_land_building(blocker));
@@ -292,7 +290,7 @@ fn tile_clip_step(
                     io.x = io.x - mv.x;
                     io.y = io.y - mv.y;
                     io.z = io.z - mv.z;
-                    tile = 0;
+                    tile = StepTile::Missing;
                     slowed = false;
                 }
             }
@@ -300,23 +298,23 @@ fn tile_clip_step(
                 if !tried_x {
                     io.x = io.x - mv.x;
                     x = floor(io.x);
-                    tile = c.h.tile(x, y);
-                    result = tile != 0;
+                    tile = c.h.step_tile(u.obj, [x, y]);
+                    result = tile != StepTile::Missing;
                     tried_x = true;
                 } else if !tried_y {
                     io.x = io.x + mv.x;
                     io.y = io.y - mv.y;
                     x = floor(io.x);
                     y = floor(io.y);
-                    tile = c.h.tile(x, y);
-                    result = tile != 0;
+                    tile = c.h.step_tile(u.obj, [x, y]);
+                    result = tile != StepTile::Missing;
                     tried_y = true;
                 } else {
                     io.x = io.x - mv.x;
-                    tile = 0;
+                    tile = StepTile::Missing;
                 }
             }
-            if tile == 0 {
+            if tile == StepTile::Missing {
                 break;
             }
         }
@@ -376,18 +374,17 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
     let mut y = floor(io.y);
     let mut tried_x = false;
     let mut tried_y = false;
-    let mut tile = c.h.tile(x, y);
-    let mut result = tile != 0;
-    if tile != 0 {
+    let mut tile = c.h.step_tile(u.obj, [x, y]);
+    let mut result = tile != StepTile::Missing;
+    if tile != StepTile::Missing {
         loop {
             if !result {
                 break;
             }
-            if tile == c.h.tile_of(u.obj) {
+            if tile == StepTile::Current {
                 break;
             }
-            let info = c.h.tile_info(tile);
-            if c.h.can_move_on_terrain(u.obj, info.terrain_type) && !c.h.is_edge_tile(x, y) {
+            if matches!(tile, StepTile::Open(_)) {
                 if tile_x(c, u) == x || tile_y(c, u) == y {
                     break;
                 }
@@ -400,22 +397,22 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
             if !tried_x {
                 io.x = io.x - mv.x;
                 x = floor(io.x);
-                tile = c.h.tile(x, y);
-                result = tile != 0;
+                tile = c.h.step_tile(u.obj, [x, y]);
+                result = tile != StepTile::Missing;
                 tried_x = true;
             } else if !tried_y {
                 io.x = io.x + mv.x;
                 io.y = io.y - mv.y;
                 x = floor(io.x);
                 y = floor(io.y);
-                tile = c.h.tile(x, y);
-                result = tile != 0;
+                tile = c.h.step_tile(u.obj, [x, y]);
+                result = tile != StepTile::Missing;
                 tried_y = true;
             } else {
                 io.x = io.x - mv.x;
-                tile = 0;
+                tile = StepTile::Missing;
             }
-            if tile == 0 {
+            if tile == StepTile::Missing {
                 break;
             }
         }
@@ -909,11 +906,7 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let (min_x, max_x, min_y, max_y, radius) = sphere_tiles(c, u);
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
-            let tile = c.h.tile(i, j);
-            if tile == 0 {
-                continue;
-            }
-            for unit in c.h.tile_units(tile) {
+            for unit in c.h.occupants(i, j) {
                 let other = c.h.unit_complex(unit);
                 let skip = unit == u.obj
                     || other == 0

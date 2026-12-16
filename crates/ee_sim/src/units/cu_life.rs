@@ -862,7 +862,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
     force: bool,
 ) -> bool {
     let s = &mut S { h, unit };
-    let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { i64::from(s.h.command_type(s.unit)) } else { 0 };
+    let command = i64::from(s.h.read_record(s.unit, super::cu_body::CurrentCommand::ForMovement));
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
         && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
@@ -1029,7 +1029,8 @@ pub(super) fn record_checksums(flags: u32, mut read: impl FnMut(Query) -> i64) -
 /// they were.
 pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64 {
     let s = &mut S { h, unit };
-    let [tile, physics] = record_checksums(flags, |q| s.h.read_record(s.unit, q));
+    let [tile, physics] =
+        if flags & 3 != 0 { s.h.read_record(s.unit, super::cu_records::RecordChecksums(flags)) } else { [0, 0] };
     let mut sum = tile.wrapping_add(physics) as i32;
 
     if flags & 0x20 != 0 {
@@ -1043,16 +1044,7 @@ pub fn get_checksum<H: CuHost + ?Sized>(h: &mut H, unit: u64, flags: u32) -> i64
         }
     }
     if flags & 8 != 0 {
-        let mut k = 0;
-        while k < s.h.affecting_count(s.unit) {
-            sum = sum.wrapping_add(s.h.affecting_checksum(s.unit, k));
-            k += 1;
-        }
-        let mut k = 0;
-        while k < s.h.generated_count(s.unit) {
-            sum = sum.wrapping_add(s.h.area_effect_checksum(s.unit, k));
-            k += 1;
-        }
+        sum = sum.wrapping_add(s.h.read_record(s.unit, super::cu_records::AreaChecksum));
     }
     s.h.unit_checksum(i64::from(flags)).wrapping_add(sum) as i64
 }

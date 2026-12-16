@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use crate::units::msvc_sort;
 use crate::units::uu::{
     extend_wall_line, footprint_tiles, make_wall_junctions, pick_wall_pieces, tile_unit_of_type, wall_line, Overlap,
-    PlacementRead, SearchHost, UuClassView, UuHost, UuView,
+    PlacementRead, PlacementReader, SearchHost, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_place::{can_place_unit_on_tile, PlacementSite};
 use crate::units::uu_tiles::{
@@ -97,19 +97,23 @@ pub trait StepAsideHost: UuHost {
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool);
 }
 
+/// A borrowed view for wall assignments, escape routes and editor spacing.
+pub trait WorldSearch: PlacementReader {
+    fn group_len(&mut self, group: u64) -> i32;
+    fn group_unit(&mut self, group: u64, index: i32) -> u64;
+    fn line_of_sight(&mut self, complex: u64) -> f32;
+    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
+    fn placement_position(&mut self, unit: u64) -> [f32; 3];
+    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
+}
+
 /// The world's questions and writes of the round-2 bodies (the C++ in the game: `ee_units_uu_host_world`).
 pub trait UuWorld: SearchHost {
-    /// the active group's `GetNumUnits()` and `GetUnit(i)` (as its `EEUnit*`)
-    fn group_len(&mut self, group: u64) -> i32;
-    fn group_unit(&mut self, group: u64, i: i32) -> u64;
+    fn read_search<R>(&mut self, read: impl FnOnce(&mut dyn WorldSearch) -> R) -> R;
     /// `unit->AddBuildTarget(piece)`; a builder starting over (`ClearGoals(0)`, `StartAction(kActionIdle)`,
     /// `mUnitClass->ActionChanged(unit)`)
     fn add_build_target(&mut self, unit: u64, piece: u64);
     fn restart_idle(&mut self, unit: u64);
-    /// `complex->GetLineOfSight()` (EEComplexUnit's out-of-line reader)
-    fn line_of_sight(&mut self, complex: u64) -> f32;
-    /// `EEGetUnitsNear(center, radius, out)`
-    fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `tile->mUnits = tile->AddUnit(unit, tile->mUnits)` (`add`) or `tile->RemoveUnit(unit)`
     fn tile_unit(&mut self, tile: u64, unit: u64, add: bool);
     /// `EEClearUnderBuilding`'s step for one unit: a deletable ambient unit other than a path point loses its
@@ -134,9 +138,6 @@ pub trait UuWorld: SearchHost {
     /// the scenario editor's unit under the mouse, when it is the player's transport with room for a unit of the
     /// type that may enter it (`EEEditorCanPlace`'s first test)
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool;
-    /// Nine regions around tile (x, y), retaining region and insertion order.
-    fn spacing_candidates(&mut self, x: i32, y: i32) -> Vec<u64>;
-
     /// `player->CanProduce(class->GetTechnology(), 0x20, 1, true, 3, NULL)`
     fn can_produce(&mut self, player: u64, class: u64) -> bool;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
@@ -151,21 +152,13 @@ pub trait UuWorld: SearchHost {
         placement: &mut WallPlacement<'_>,
     ) -> u64;
 
-    /// `inContainer->CanTake(unit, kind)` (its answer unused); `gWorld.GetGameVariant()->mDepositFactor`;
-    /// `unit->mLastResource` (as its `EEUnit*`); `complex->DistanceSquaredToUnit(other)`
-    fn can_take(&mut self, container: u64, unit: u64, kind: u32);
-    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit);
     type DepositTarget;
-    fn last_resource(&mut self, unit: u64) -> (u64, Self::DepositTarget);
-    fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
     /// the deposit's bonus effect on the unit (`kGraphicEffectDisbandUnitEmitter`); the container's player's
     /// `AddResource(kind, amount)` (the trace of a computer player's deposit with it); its statistics'
     /// `Reset(series, amount)`
     fn deposit_effect(&mut self, target: Self::DepositTarget);
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32);
-    fn statistic(&mut self, container: u64, series: i32, amount: i32);
-    /// clears `mResourceAmount` on `unit` when non-zero
-    fn clear_resource_amount(&mut self, _unit: u64) {}
+    fn finish_deposit(&mut self, container: u64, unit: u64, series: i32, amount: i32);
 }
 
 fn view<H: UuHost + ?Sized>(h: &mut H, obj: u64) -> UuView {
@@ -280,7 +273,8 @@ pub(super) fn unit_tiles_from<H: SearchHost + ?Sized>(
     if class.tile_size() > 1 {
         crate::units::uu::footprint_from(h, u, out);
     } else if u.0.complex != 0 && class.domains() & UU_MOVEMENT_SEA != 0 {
-        let mut direction = h.location(u.0.complex).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
+        let mut direction =
+            h.read_placement(|reader| reader.transform(u.0.complex)).apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
         direction.normalize();
         let scale = margin + class.inner();
         let direction = GeVector { x: scale * direction.x, y: scale * direction.y, z: scale * direction.z };
@@ -455,14 +449,14 @@ pub fn footprint_visible<H: UuHost + ?Sized>(h: &mut H, unit: UuView, map: u64, 
 
 /// `EEGetEnemiesAround` (0x247125): the living units of the unit's enemies within its line of sight (`EEGetUnitsNear`
 /// from its location).
-pub fn enemies_around<H: UuWorld + ?Sized>(h: &mut H, unit: u64) -> Vec<u64> {
-    let u = h.unit(unit);
+pub fn enemies_around<H: WorldSearch + ?Sized>(h: &mut H, unit: u64) -> Vec<u64> {
+    let u = h.record(unit).0;
     let sight = h.line_of_sight(u.complex);
     let near = h.units_near(u.location, sight);
     let mut out = Vec::new();
     for other in near {
-        let o = h.unit(other);
-        if UuView(o).hit_points() > 0 && o.player != u.player && h.enemy(u.player, o.player_id) {
+        let o = h.record(other).0;
+        if UuView(o).hit_points() > 0 && o.player != u.player && h.hostile(u.player, o.player_id) {
             out.push(other);
         }
     }
@@ -470,9 +464,9 @@ pub fn enemies_around<H: UuWorld + ?Sized>(h: &mut H, unit: u64) -> Vec<u64> {
 }
 
 /// `EEGetUnitAngle` (0x242489): the heading from one unit's tile to the other's, kept in [-pi, pi] by a half turn.
-pub fn unit_angle<H: UuHost + ?Sized>(h: &mut H, from: u64, to: u64) -> f32 {
-    let f = view(h, from);
-    let t = view(h, to);
+pub fn unit_angle<H: WorldSearch + ?Sized>(h: &mut H, from: u64, to: u64) -> f32 {
+    let f = h.record(from);
+    let t = h.record(to);
     let dy = t.tile_y() as f32 - f.tile_y() as f32;
     let dx = t.tile_x() as f32 - f.tile_x() as f32;
     let mut angle = um_arctan2(-dx, dy);
@@ -488,7 +482,7 @@ pub fn unit_angle<H: UuHost + ?Sized>(h: &mut H, from: u64, to: u64) -> f32 {
 /// `EEGetEscapePoint` (0x246254): where a computer player's unit flees its attackers: the middle of the widest gap
 /// between them (sorted by angle, MSVC's sort), pushed out to its reach; else (one attacker, or the gap's point off
 /// the map) a step of half its sight away from the first attacker. `out` is left alone without attackers.
-pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, complex: u64, out: &mut [f32; 2]) -> bool {
+pub fn escape_point<H: WorldSearch + ?Sized>(h: &mut H, unit: u64, complex: u64, out: &mut [f32; 2]) -> bool {
     let reach = lrintf(h.line_of_sight(complex));
     let mut attackers: Vec<(u64, f32)> = enemies_around(h, unit).into_iter().map(|a| (a, 0.0)).collect();
     if attackers.is_empty() {
@@ -523,8 +517,8 @@ pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, complex: u64, out
     let second = attackers[(best + 1) % n].0;
     if first != second {
         // (the attackers' complex units' locations)
-        let fl = h.unit(first).location;
-        let sl = h.unit(second).location;
+        let fl = h.record(first).0.location;
+        let sl = h.record(second).0.location;
         let direction = GeVector { x: sl[0] - fl[0], y: sl[1] - fl[1], z: 0.0 };
         if direction.x != 0.0 || direction.y != 0.0 {
             let point = [direction.x * 0.5 + fl[0], direction.y * 0.5 + fl[1]];
@@ -537,19 +531,19 @@ pub fn escape_point<H: UuWorld + ?Sized>(h: &mut H, unit: u64, complex: u64, out
             } else {
                 *out = point;
             }
-            let map = h.map();
-            if h.map_tile(map, floor(out[0]), floor(out[1])) != 0 {
+            let map = h.map_handle();
+            if h.tile_handle(map, [floor(out[0]), floor(out[1])]) != 0 {
                 return true;
             }
         }
     }
-    let u = view(h, unit);
-    let a = view(h, attackers[0].0);
+    let u = h.record(unit);
+    let a = h.record(attackers[0].0);
     let direction = turn_direction(tile_direction(u.tile_x(), u.tile_y(), a.tile_x(), a.tile_y()), 4, true);
     let distance = if h.line_of_sight(complex) > 0.0 { h.line_of_sight(complex) * 0.5 } else { 1.0 };
     *out = move_in_direction(u.tile_x() as f32, u.tile_y() as f32, direction, lrintf(distance));
-    let map = h.map();
-    h.map_tile(map, floor(out[0]), floor(out[1])) != 0
+    let map = h.map_handle();
+    h.tile_handle(map, [floor(out[0]), floor(out[1])]) != 0
 }
 
 // ---- the buildings' footprint and regions ----
@@ -644,7 +638,7 @@ pub fn step_aside_from_site<H: StepAsideHost + ?Sized>(
     if unit != 0 {
         footprint_tiles(h, unit, &mut tiles);
     } else {
-        let size = UuClassView(h.class(class).fields, class).tile_size();
+        let size = UuClassView(h.read_placement(|reader| reader.class_record_for(class)).fields, class).tile_size();
         let half = size as f32 * 0.5;
         let left = at[0].wrapping_sub(floor_unsigned(half) as i32);
         let top = at[1].wrapping_sub(floor_unsigned(half) as i32);
@@ -664,30 +658,33 @@ pub fn step_aside_from_site<H: StepAsideHost + ?Sized>(
             if other == 0 {
                 continue;
             }
-            let o = h.unit(other);
-            if o.complex == 0 || o.foundation {
-                continue;
-            }
-            let c = h.unit(o.complex);
-            let valid = UuView(o).is_valid();
-            if !valid || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
-                continue;
-            }
-            let cc = UuView(c).class();
-            if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !force {
-                if o.player != player && (o.player == 0 || player == 0 || h.enemy(player, o.player_id)) {
-                    continue;
+            let mover = h.read_placement(|reader| {
+                let o = reader.record(other).0;
+                if o.complex == 0 || o.foundation {
+                    return None;
                 }
-                let command = c.command;
-                if command != UU_ACTION_IDLE
-                    && command != UU_ACTION_WAIT_FOR_OPEN_POSITION
-                    && command != UU_ACTION_GATHER_RESOURCE
-                {
-                    continue;
+                let c = reader.record(o.complex).0;
+                let valid = UuView(o).is_valid();
+                if !valid || o.tile == 0 || c.has_stats == 0 || c.class_fields.is_none() {
+                    return None;
                 }
-            }
-            if !cc.can_fly() || c.location[2] <= h.tile_height(c.tile) {
-                h.step_aside(o.complex, player, class, t[0], t[1], force);
+                let cc = UuView(c).class();
+                if (cc.family() != UU_FAMILY_ANIMAL || c.stats_attack != 0.0) && !force {
+                    if o.player != player && (o.player == 0 || player == 0 || reader.hostile(player, o.player_id)) {
+                        return None;
+                    }
+                    let command = c.command;
+                    if command != UU_ACTION_IDLE
+                        && command != UU_ACTION_WAIT_FOR_OPEN_POSITION
+                        && command != UU_ACTION_GATHER_RESOURCE
+                    {
+                        return None;
+                    }
+                }
+                (!cc.can_fly() || c.location[2] <= reader.height(c.tile)).then_some(o.complex)
+            });
+            if let Some(complex) = mover {
+                h.step_aside(complex, player, class, t[0], t[1], force);
             }
         }
     }
@@ -701,7 +698,7 @@ pub fn step_aside_from_site<H: StepAsideHost + ?Sized>(
 /// start over (by unit id). An empty group or wall does nothing (the C++ loops forever or reads past the list).
 pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
     let n = pieces.len() as i32;
-    let units = h.group_len(group);
+    let units = h.read_search(|reader| reader.group_len(group));
     if units <= 0 || n == 0 {
         return;
     }
@@ -714,12 +711,15 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64]) {
         // a target off the list (only an impossible spread) wraps instead of reading past it
         let piece = piece.rem_euclid(n);
         targets[i as usize] = piece;
-        let u = h.group_unit(group, i);
-        let kind = h.goal_kind(u);
-        if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
-            let id = view(h, u).id();
-            restart.insert(id, u);
-        }
+        // The preceding assignment can have changed goals or membership.
+        let u = h.read_search(|reader| {
+            let u = reader.group_unit(group, i);
+            let kind = reader.goal(u);
+            if kind != -1 && kind != UU_GOAL_BUILD_REPAIR {
+                restart.insert(reader.id(u), u);
+            }
+            u
+        });
         h.add_build_target(u, pieces[piece as usize]);
         steps[i as usize] += 1;
         counts[piece as usize] += 1;
@@ -832,10 +832,12 @@ pub(super) fn plan_wall<H: UuWorld + ?Sized>(
             // (the C++ reads the tile's raised corners here for EEShapeWall, which does not use them)
             let piece = tile_unit_of_type(h, [x, y], unit_type, Some(player));
             if piece != 0 {
-                let p = view(h, piece);
+                let (p, transform) = h.read_placement(|reader| {
+                    let p = reader.record(piece);
+                    (p, (p.0.complex != 0).then(|| reader.transform(p.0.complex)))
+                });
                 let complex = p.0.complex;
-                if complex != 0 {
-                    let transform = h.location(complex);
+                if let Some(transform) = transform {
                     shape_wall(h, complex, corners[i], transform);
                 }
                 let pc = p.class();
@@ -920,19 +922,21 @@ pub(super) fn spacing_candidates(
 /// the point than half the two inner radii (units of a set the class may overlap excepted); the last unit asked
 /// decides, as in the C++.
 pub fn editor_spacing_clear<H: UuWorld + ?Sized>(h: &mut H, class: UuClassView, at: [f32; 3], x: i32, y: i32) -> bool {
-    for u in h.spacing_candidates(x, y) {
-        if u == 0 {
-            continue;
+    h.read_search(|reader| {
+        for u in reader.spacing_candidates(x, y) {
+            if u == 0 {
+                continue;
+            }
+            let p = reader.placement_position(u);
+            let (record, overlap) = reader.placed(u, Some(Overlap::Set(class.overlap_unit_set())));
+            let other = UuView(record).class();
+            let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
+            if near && !overlap {
+                return false;
+            }
         }
-        let p = h.position(u);
-        let (record, overlap) = h.inspect_unit(u, Some(Overlap::Set(class.overlap_unit_set())));
-        let other = UuView(record).class();
-        let near = vec3(at).distance_to(vec3(p)) <= (class.inner() + other.inner()) * 0.5;
-        if near && !overlap {
-            return false;
-        }
-    }
-    true
+        true
+    })
 }
 
 // ---- the walls on a line ----
@@ -1216,12 +1220,34 @@ pub fn doppler_pitch(volume: f32, velocity: f32, location: &GeTransformation, ca
 
 // ---- the deposit ----
 
+pub trait DepositReader: PlacementReader {
+    type Target;
+    fn deposit_site(&mut self, container: u64) -> (f32, super::uu::EeUnitsUuUnit);
+    fn last_resource(&mut self, unit: u64) -> (u64, Self::Target);
+    fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32;
+}
+
+/// No actor or world borrow survives into effect emission or the resource update.
+pub struct Deposit<T> {
+    amount: i32,
+    carried: i32,
+    near: bool,
+    bonus: f32,
+    effect: Option<T>,
+    series: i32,
+}
+
 /// `EEDepositLoad` (0x245284): the unit's load into the container's player's stock (the variant's factor; stone,
 /// gold and iron from a site near a town building, or food from a farm near a granary, gain its garrison's bonus,
 /// with the effect), its statistic series, and the unit's load emptied.
-pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, load: UuView) {
+pub fn deposit_load<H: DepositReader + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    container: u64,
+    load: UuView,
+) -> Deposit<H::Target> {
     let kind = load.resource_type();
-    h.can_take(container, unit, kind);
+    // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
     let (factor, c) = h.deposit_site(container);
     let mut amount = lrintf(factor * carried as f32);
@@ -1229,7 +1255,7 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, l
     let mut bonus = 0.0f32;
     let level = UuView(c).garrison_count();
     let class = |h: &mut H, unit_type: i32| {
-        let c = h.class_of_type(unit_type);
+        let c = h.class_at(unit_type as usize).unwrap_or_default();
         UuClassView(c.fields, c.obj)
     };
     // the garrison's first and second levels: max(0, min(level, first)), min(level - first, second - first) unsigned
@@ -1265,7 +1291,7 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, l
         near = true;
     } else if kind == UU_RESOURCE_FOOD
         && last != 0
-        && view(h, last).class().unit_type() == UU_TYPE_FARM
+        && h.record(last).class().unit_type() == UU_TYPE_FARM
         && {
             let t = UuView(c).class().unit_type() as i32;
             t == UU_TYPE_GRANARY_IMPROVED || t == UU_TYPE_GRANARY
@@ -1278,11 +1304,12 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, l
         bonus = improved.garrison_bonus() * (second as i32) as f32 + granary.garrison_bonus() * first as f32;
         near = true;
     }
-    if near && bonus > 0.0 {
+    let effect = if near && bonus > 0.0 {
         amount = lrintf((bonus + 1.0) * amount as f32);
-        h.deposit_effect(target.expect("bonus requires a resource site"));
-    }
-    h.add_resource(container, unit, amount, carried, near, bonus);
+        Some(target.expect("bonus requires a resource site"))
+    } else {
+        None
+    };
     let series = match kind {
         UU_RESOURCE_FOOD => 7,
         UU_RESOURCE_WOOD => 8,
@@ -1291,8 +1318,14 @@ pub fn deposit_load<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, l
         UU_RESOURCE_IRON => 0xb,
         _ => 0,
     };
-    if series != 0 {
-        h.statistic(container, series, amount);
+    Deposit { amount, carried, near, bonus, effect, series }
+}
+
+pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
+    let Deposit { amount, carried, near, bonus, effect, series } = deposit;
+    if let Some(target) = effect {
+        h.deposit_effect(target);
     }
-    h.clear_resource_amount(unit);
+    h.add_resource(container, unit, amount, carried, near, bonus);
+    h.finish_deposit(container, unit, series, amount);
 }

@@ -1,4 +1,3 @@
-const PLAYER: u64 = 0x100;
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::Link;
@@ -15,13 +14,9 @@ enum Event {
     Wall,
     Retarget(u64),
     Ring(i32),
-    Map,
-    Footprint,
-    Seen(u64, [i32; 2], bool),
     Model,
     Height,
     Goal,
-    Position,
 }
 use Event::*;
 fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
@@ -35,13 +30,9 @@ struct World {
     blocked: bool,
     wall: bool,
     ring: bool,
-    track: bool,
-    seen: bool,
-    footprint: usize,
     model: Option<[f32; 3]>,
     height: Option<f32>,
     goal: [f32; 3],
-    hit: [f32; 3],
     locations: HashMap<u64, [f32; 3]>,
     log: Vec<Event>,
     captures: Vec<(u32, Vec<u8>)>,
@@ -87,9 +78,6 @@ impl QueryHost for World {
     fn attack_target(&mut self) -> u64 {
         0
     }
-    fn active_goal_target(&mut self, object: u64) -> u64 {
-        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
-    }
     fn mark_firing_high(&mut self, _object: u64) {}
     fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
     fn ignore_target(&mut self, _object: u64) {}
@@ -121,54 +109,9 @@ impl WorldHost for World {
         self.log.push(Ring(range));
         self.ring
     }
-    fn tracked_viewer(&mut self, viewer: Option<u64>) -> Option<u64> {
-        self.log.push(Map);
-        self.track.then_some(viewer.unwrap_or(PLAYER))
-    }
-    fn footprint(&mut self, _: u64) -> Vec<[i32; 2]> {
-        self.log.push(Footprint);
-        vec![[0, 0]; self.footprint]
-    }
-    fn sees_tile(&mut self, player: u64, at: [i32; 2], explored: bool) -> bool {
-        self.log.push(Seen(player, at, explored));
-        self.seen
-    }
     fn goal_location(&mut self, _: u64) -> Ge3DPoint {
         self.log.push(Goal);
         point(self.goal)
-    }
-    fn drop_input(&mut self, target: u64, complex: u64) -> EeCombatDropIn {
-        use crate::combat::query_views::QueryReads;
-        if complex != 0 {
-            self.log.push(Model);
-            if let Some(offset) = self.model {
-                return EeCombatDropIn {
-                    kind: DROP_KIND_MODEL,
-                    offset,
-                    scale: self.model_scale(complex),
-                    built: i32::from(self.built(complex)),
-                    hit_points: self.hit_points(target),
-                    max_hit_points: self.max_hit_points(target),
-                    transformation: self.location(complex).m,
-                    ..Default::default()
-                };
-            }
-        }
-        self.log.push(Height);
-        if let Some(tile_height) = self.height {
-            return EeCombatDropIn {
-                kind: DROP_KIND_TILE,
-                tile_x: self.tile_x(target),
-                tile_y: self.tile_y(target),
-                tile_height,
-                ..Default::default()
-            };
-        }
-        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
-    }
-    fn hit_position(&mut self, _: u64) -> Ge3DPoint {
-        self.log.push(Position);
-        point(self.hit)
     }
     fn other_continent(&mut self, _: u64, _: u64) -> bool {
         self.log.push(OtherContinent);
@@ -452,51 +395,56 @@ fn firing_position_ring_at_half_the_range_then_the_target() {
 }
 
 #[test]
-
-fn seen_by_skips_without_a_map_and_hides_cloaked_enemies() {
-    const COMPLEX: u64 = 0x30;
-    const OWNER: u64 = 0x200;
-    // no map (or a player without visibility): seen, nothing else asked
-    let mut w = World::default();
-    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
-    assert_eq!(w.log, [Map]);
-    // no complex unit (a simple unit): its tile
-    w.track = true;
-    w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
-    // a cloaked enemy: never; a cloaked ally: its tile
-    w.handles.insert((Link::Complex, TARGET), COMPLEX);
-    w.handles.insert((Link::Player, TARGET), OWNER);
-    w.set(Field::Cloakable, COMPLEX, 1).set(Field::Cloaked, COMPLEX, 1);
-    w.set(Field::PlayerId, OWNER, 3).set(Field::Enemy, PLAYER, 1);
-    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
-    assert!(!is_seen_by(&mut w, TARGET, None, true));
-    w.set(Field::Enemy, PLAYER, 0);
-    w.set(Field::TileX, TARGET, 7).set(Field::TileY, TARGET, 9);
-    w.log.clear();
-    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), false));
-    assert!(w.log.contains(&Seen(PLAYER, [7, 9], false)));
-    w.seen = false;
-    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), false));
-}
-
-#[test]
-fn seen_by_walks_a_large_units_footprint_until_a_tile_is_seen() {
-    const COMPLEX: u64 = 0x30;
-    let mut w = World { track: true, ..Default::default() };
-    w.handles.insert((Link::Complex, TARGET), COMPLEX);
-    w.set(Field::TileSize, TARGET, 2);
-    w.footprint = 4;
-    w.seen = true;
-    assert!(is_seen_by(&mut w, TARGET, Some(PLAYER), true));
-    // the first tile seen ends the walk
-    assert_eq!(w.log, [Map, Footprint, Seen(PLAYER, [0, 0], true)]);
-    // none seen: every tile asked; a gate's footprint too
-    w.log.clear();
-    w.seen = false;
-    w.set(Field::TileSize, TARGET, 1).set(Field::Category, TARGET, 0x19);
-    assert!(!is_seen_by(&mut w, TARGET, Some(PLAYER), true));
-    assert_eq!(w.log.iter().filter(|c| matches!(c, Seen(..))).count(), 4);
+fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    let mut w = crate::World::new();
+    let viewer = PlayerId::new(1).unwrap();
+    let owner = PlayerId::new(3).unwrap();
+    for slot in [viewer, owner] {
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = slot.index() as u32;
+        player.rts.mSaveVisMap = true;
+        w.set_player(slot, player);
+    }
+    let player = w.player_handle(viewer);
+    header.fields.mCurrentPlayer = 1;
+    header.rts.mPlayers[1] = std::ptr::from_ref(w.player(viewer).unwrap()).cast_mut().cast();
+    let records = crate::world::WorldView::fixture(&header).fixture_records();
+    crate::world::game_hooks::GameSession::publish(&mut w, records);
+    let class = ClassId::new(1);
+    w.unit_classes_mut().insert(class, UnitClass::new());
+    let mut target = Box::new(Unit::new(true));
+    target.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    target.rts.mTileX = 10;
+    target.rts.mTileY = 5;
+    target.rts.mPlayer = Some(owner);
+    target.unit.mUnitClass = Some(class);
+    let (id, unit) = w.units_mut().insert(target, false);
+    assert_eq!(sight_in(&w, unit, Some(player), true), Sight::Visible(true));
+    install_lead_tile(&mut w, 5);
+    assert_eq!(sight_in(&w, unit, None, false), Sight::Visible(false));
+    let tile = w.map_mut().unwrap().tile_mut(10, 5).unwrap();
+    tile.resize_visibility(1);
+    tile.set_visibility_word(0, 2 << 16);
+    assert_eq!(sight_in(&w, unit, None, false), Sight::Visible(true));
+    let u = w.units_mut().get_mut(id).unwrap();
+    u.unit.mComplexUnit = Some(id);
+    u.complex.mIsCloakable = true;
+    u.complex.mIsCloaked = true;
+    w.player_mut(viewer).unwrap().saved.mEnemies[3] = 1;
+    assert_eq!(sight_in(&w, unit, None, true), Sight::Visible(false));
+    w.player_mut(viewer).unwrap().saved.mEnemies[3] = 0;
+    assert_eq!(sight_in(&w, unit, Some(player), false), Sight::Visible(true));
+    w.unit_classes_mut().get_mut(class).unwrap().fields.mTileSize = 2;
+    assert_eq!(sight_in(&w, unit, None, true), Sight::Footprint(player));
+    let fields = &mut w.unit_classes_mut().get_mut(class).unwrap().fields;
+    fields.mTileSize = 1;
+    fields.mCategory = CATEGORY_GATE;
+    assert_eq!(sight_in(&w, unit, None, true), Sight::Footprint(player));
+    assert!(footprint_seen(&w, player, [[0, 0], [10, 5]], true));
+    assert!(!footprint_seen(&w, player, [[0, 0], [10, 4]], false));
 }
 
 #[test]
@@ -522,6 +470,40 @@ fn drop_inputs_read_health_and_model_from_the_issuing_world() {
 
 const DROP_COMPLEX: u64 = 0x40;
 
+fn fixture_plan(w: &mut World, target: u64) -> DropPlan {
+    use crate::combat::query_views::QueryReads;
+    let complex = w.complex_unit(target);
+    let input = if let Some(offset) = w.model.filter(|_| complex != 0) {
+        w.log.push(Model);
+        EeCombatDropIn {
+            kind: DROP_KIND_MODEL,
+            offset,
+            scale: w.model_scale(complex),
+            built: i32::from(w.built(complex)),
+            hit_points: w.hit_points(target),
+            max_hit_points: w.max_hit_points(target),
+            transformation: w.location(complex).m,
+            ..Default::default()
+        }
+    } else if let Some(tile_height) = w.height {
+        w.log.push(Height);
+        EeCombatDropIn {
+            kind: DROP_KIND_TILE,
+            tile_x: w.tile_x(target),
+            tile_y: w.tile_y(target),
+            tile_height,
+            ..Default::default()
+        }
+    } else {
+        EeCombatDropIn { kind: DROP_KIND_NONE, ..Default::default() }
+    };
+    DropPlan::Target { target, id: w.unit_id(target) as i32, input }
+}
+
+fn find_drop_location(w: &mut World, target: u64) -> (u64, Ge3DPoint) {
+    fixture_plan(w, target).resolve(w)
+}
+
 fn dropping() -> World {
     let mut w = World::default();
     w.handles.insert((Link::Complex, TARGET), DROP_COMPLEX);
@@ -546,7 +528,7 @@ fn drop_record(w: &World) -> (EeCombatDropIn, [f32; 3], i32) {
 #[test]
 fn the_drop_location_is_the_models_drop_point_through_its_location() {
     let mut w = dropping();
-    let (target, p) = find_drop_location(&mut w, UNIT, TARGET);
+    let (target, p) = find_drop_location(&mut w, TARGET);
     let expected = drop_point(&EeCombatDropIn {
         kind: DROP_KIND_MODEL,
         offset: [1.0, 2.0, 4.0],
@@ -565,7 +547,7 @@ fn the_drop_location_is_the_models_drop_point_through_its_location() {
     // an unbuilt unit's point is lowered by its health
     let mut w = dropping();
     w.set(Field::Built, DROP_COMPLEX, 0);
-    let (_, q) = find_drop_location(&mut w, UNIT, TARGET);
+    let (_, q) = find_drop_location(&mut w, TARGET);
     assert_eq!(drop_record(&w).0.built, 0);
     assert!(q.z != p.z);
 }
@@ -577,19 +559,19 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
     w.model = None;
     w.height = Some(3.5);
     w.set(Field::TileX, TARGET, 4).set(Field::TileY, TARGET, 6);
-    let (target, p) = find_drop_location(&mut w, UNIT, TARGET);
+    let (target, p) = find_drop_location(&mut w, TARGET);
     assert_eq!((target, p.x, p.y, p.z), (TARGET, 4.5, 6.5, 3.5));
     assert_eq!(drop_record(&w).0.kind, DROP_KIND_TILE);
     // no complex unit: the model is never asked
     let mut w = dropping();
     w.handles.clear();
     w.height = Some(0.);
-    find_drop_location(&mut w, UNIT, TARGET);
+    find_drop_location(&mut w, TARGET);
     assert!(!w.log.contains(&Model));
     // neither: no target, the point 0, the record's id -1
     let mut w = dropping();
     w.model = None;
-    let (target, p) = find_drop_location(&mut w, UNIT, TARGET);
+    let (target, p) = find_drop_location(&mut w, TARGET);
     assert_eq!((target, p.x, p.y, p.z), (0, 0.0, 0.0, 0.0));
     let (input, out, id) = drop_record(&w);
     assert_eq!((input.kind, out, id), (DROP_KIND_NONE, [0.0; 3], -1));
@@ -597,26 +579,37 @@ fn the_drop_location_falls_back_to_the_tile_then_to_none() {
 
 #[test]
 fn the_drop_location_without_a_target_asks_the_active_goal() {
-    // an attack goal: its target
+    let mut arena = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    arena.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let goal = arena.goals_mut().alloc(2, false, 0);
+    let mut source = Box::new(crate::world::Unit::new(true));
+    source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    source.unit.mUnitClass = Some(class);
+    source.complex.mActiveGoal = Some(goal);
+    let (_, unit) = arena.units_mut().insert(source, false);
+    let mut victim = Box::new(crate::world::Unit::new(false));
+    victim.rts.mUnitID = 83;
+    let (_, target) = arena.units_mut().insert(victim, false);
+    arena.goals_mut().set_kind_state(
+        goal.to_raw(),
+        crate::world::goal::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target,
+            ..Default::default()
+        }),
+    );
+    assert!(matches!(DropPlan::read(&arena,unit,0),DropPlan::Target {target:t,id:83,..} if t==target));
+    arena.goals_mut().get_mut(goal).unwrap().kind = 1;
+    let plan = DropPlan::read(&arena, unit, 0);
+    assert!(matches!(plan,DropPlan::Goal(g) if g==goal.to_raw()));
     let mut w = dropping();
-    w.set(Field::ActiveGoalKind, UNIT, 2);
-    w.handles.insert((Link::ActiveGoalTarget, UNIT), TARGET);
-    let (target, _) = find_drop_location(&mut w, UNIT, 0);
-    assert_eq!(target, TARGET);
-    assert!(!w.log.contains(&Goal));
-    // another goal: its location, no target, a record of kind 0 and id -1
-    let mut w = dropping();
-    w.set(Field::ActiveGoalKind, UNIT, 1);
     w.goal = [5., 6., 7.];
-    let (target, p) = find_drop_location(&mut w, UNIT, 0);
-    assert_eq!((target, p.x, p.y, p.z), (0, 5.0, 6.0, 7.0));
+    let (none, p) = plan.resolve(&mut w);
+    assert_eq!((none, p.x, p.y, p.z), (0, 5.0, 6.0, 7.0));
     assert_eq!(w.log, [Goal, Capture]);
     let (input, out, id) = drop_record(&w);
     assert_eq!((input, out, id), (EeCombatDropIn::default(), [5.0, 6.0, 7.0], -1));
-    // a given target: the goal is not read
-    let mut w = dropping();
-    w.set(Field::ActiveGoalKind, UNIT, 1);
-    assert_eq!(find_drop_location(&mut w, UNIT, TARGET).0, TARGET);
+    assert!(matches!(DropPlan::read(&arena,unit,target),DropPlan::Target {target:t,id:83,..} if t==target));
 }
 
 #[test]
@@ -624,19 +617,30 @@ fn the_hit_distance_measures_to_the_drop_point_or_a_melee_targets_position() {
     // ranged: from the unit's position to the drop point, on the ground; CBDP then CBHD
     let mut w = dropping();
     w.locations.insert(UNIT, [0.0, 0.0, 9.0]);
-    let (_, p) = find_drop_location(&mut w, UNIT, TARGET);
+    let (_, p) = find_drop_location(&mut w, TARGET);
     w.captures.clear();
-    let d = hit_distance_squared(&mut w, UNIT, TARGET, -10000.0, -10000.0);
     let unit = translation(&w.location(UNIT));
+    let aim = HitAim::Ranged(fixture_plan(&mut w, TARGET));
+    let d = hit_distance_squared(&mut w, -10000., -10000., (unit, aim));
     let input = EeCombatHitDistanceIn { from: [unit.x, unit.y, unit.z], to: [p.x, p.y, p.z], x: -10000.0, y: -10000.0 };
     assert_eq!(d, screen_hit_distance(&input));
     let tags: Vec<u32> = w.captures.iter().map(|c| c.0).collect();
     assert_eq!(tags, [u32::from_le_bytes(*b"CBDP"), u32::from_le_bytes(*b"CBHD")]);
     // melee: the target's position (the virtual), no drop record; a given point replaces the unit's
     let mut w = dropping();
-    w.set(Field::ClassFlags, UNIT, EE_COMBAT_CLASS_MELEE);
-    w.hit = [3., 4., 100.];
-    assert_eq!(hit_distance_squared(&mut w, UNIT, TARGET, -10000.0, -10000.0), 25.0);
-    assert_eq!(hit_distance_squared(&mut w, UNIT, TARGET, 3.0, 0.0), 16.0);
+    let (mut arena, attacker, target) = moving(1., [10., 5., 0.], true);
+    assert!(matches!(hit_positions(&arena, attacker, target).1, HitAim::Ranged(_)));
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsMelee = true;
+    arena.unit_classes_mut().insert(id, class);
+    arena.units_mut().get_by_handle_mut(attacker).unwrap().unit.mUnitClass = Some(id);
+    let m = &mut arena.units_mut().get_by_handle_mut(target).unwrap().physical_model.location.m;
+    m[0][3] = 3.;
+    m[1][3] = 4.;
+    m[2][3] = 100.;
+    let positions = hit_positions(&arena, attacker, target);
+    assert_eq!(hit_distance_squared(&mut w, -10000.0, -10000.0, positions), 25.0);
+    assert_eq!(hit_distance_squared(&mut w, 3.0, 0.0, positions), 16.0);
     assert!(w.captures.iter().all(|c| c.0 == u32::from_le_bytes(*b"CBHD")));
 }

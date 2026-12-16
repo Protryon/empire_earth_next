@@ -13,7 +13,9 @@ use crate::app::capture_record;
 use crate::combat::{flight::EeCombatFlightIn, EeCombatArcIn};
 
 use crate::units::eu_hit::game::run_take_hit;
-use crate::units::pm::{EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost};
+use crate::units::pm::{
+    CarrierDeck, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit, PmHost, StepTile,
+};
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec;
 use crate::world::effects::{EffectPlace, EffectRequest};
@@ -70,7 +72,7 @@ fn current_call(
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).
 pub(crate) fn model_parts(owner: &dyn GameWorld, obj: u64) -> i32 {
-    let model = owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, obj)));
+    let model = crate::units::host_fwd::unit_model_state(owner, obj);
     model.assets.graphics.turret_count(model.handle) as i32
 }
 
@@ -116,12 +118,14 @@ const CLASS_EFFECT_SHELL_HOLE: usize = 26;
 
 /// `f` over the view of the live unit `obj` (the physics model's caller holds the world).
 fn with_unit<R: Default>(owner: &dyn GameWorld, obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
-    owner.inspect(|w| UnitView::from_world_handle(w, obj).map(|u| f(&u))).unwrap_or_default()
+    UnitQueries { unit: obj, class: 0 }
+        .inspect_target_for(owner, |target| target.view().as_ref().map(f))
+        .unwrap_or_default()
 }
 
 /// The unit's `mUnitClass` (0: none).
 fn class_of(owner: &dyn GameWorld, obj: u64) -> u64 {
-    owner.inspect(|w| rec::unit_class_handle_in(w, obj))
+    with_unit_class(owner, obj, |_, class| class.as_handle()).unwrap_or(0)
 }
 
 fn flat(t: &GeTransformation) -> [f32; 16] {
@@ -362,7 +366,7 @@ impl PmHost for Game<'_> {
     }
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32 {
         // `GetModel()->mFrameTimes[animation]`
-        let model = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, obj)));
+        let model = crate::units::host_fwd::unit_model_state(self.owner, obj);
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[animation as usize] as u32)
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
@@ -427,7 +431,8 @@ impl PmHost for Game<'_> {
         with_unit(self.owner, unit, |u| u.resource_type() as u32)
     }
     fn unit_complex(&mut self, unit: u64) -> u64 {
-        self.owner.inspect(|w| rec::complex_handle_in(w, unit))
+        rec::with_unit_in(self.owner, crate::world::unit::UnitKey::ComplexOf(unit), crate::world::Unit::as_handle)
+            .unwrap_or(0)
     }
     fn unit_tile(&mut self, unit: u64) -> (i32, i32) {
         with_unit(self.owner, unit, |u| {
@@ -448,7 +453,7 @@ impl PmHost for Game<'_> {
         crate::units::ucn_noted::ee_units_ucn_has_arrived(self.owner, obj, distance)
     }
     fn is_swimming(&mut self, obj: u64) -> bool {
-        self.owner.inspect(|w| is_swimming_in(w, obj))
+        crate::units::unit_queries::ActionQueries { owner: self.owner, unit: obj, class: 0 }.swimming()
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         crate::units::cu_more::place_on_ground(
@@ -593,43 +598,26 @@ impl PmHost for Game<'_> {
         1
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
-        self.owner
-            .inspect(|world| {
-                crate::units::rec::MapSource::Active(0)
-                    .select(world)?
-                    .tile(x as u32 as i64, y as u32 as i64)
-                    .map(|t| t.as_handle())
-            })
+        rec::MapSource::Active(0)
+            .read(self.owner, |_, map| map.tile(i64::from(x), i64::from(y)).map_or(0, crate::world::Tile::as_handle))
             .unwrap_or_default()
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        self.owner
-            .inspect(|world| {
-                let map = crate::units::rec::MapSource::ContainingTile(tile).select(world)?;
-                let v = map.tile_by_array_index(map.array_index_of_handle(tile)? as usize)?;
-                Some(EeUnitsPmTile { terrain_type: v.terrain_type(), ai_value: v.ai_value(), height: v.height() })
+        rec::TileSource::Handle(tile)
+            .read(self.owner, |v| EeUnitsPmTile { terrain_type: v.terrain_type(), height: v.height() })
+            .unwrap_or_default()
+    }
+    fn occupants(&mut self, x: i32, y: i32) -> Vec<u64> {
+        rec::MapSource::Active(0)
+            .read(self.owner, |_, map| {
+                map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
             })
             .unwrap_or_default()
     }
-    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        self.owner
-            .inspect(|world| crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot))
+    fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile {
+        rec::MapSource::Active(0)
+            .read(self.owner, |world, map| StepTile::read(world, map, obj, tile))
             .unwrap_or_default()
-    }
-    fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        self.owner.inspect(|world| {
-            crate::units::rec::MapSource::terrain(0)
-                .select(world)
-                .is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
-        })
-    }
-    fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
-        with_unit_and_class(self.owner, obj, |w, u, cls| {
-            let Some(c) = cls else { return false };
-            let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-            crate::units::cls_answers::can_move_on_terrain(&c.fields, stats.map(|s| &s.fields), terrain)
-        })
-        .unwrap_or(false)
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {
         // SAFETY: the live units
@@ -704,25 +692,21 @@ impl PmHost for Game<'_> {
             self.owner.emit_effect(EffectRequest { graphic_effect, place: EffectPlace::Placed { at } });
         }
     }
-    fn carrier_tag_count(&mut self, carrier: u64) -> i32 {
-        // the carrier's tag points of its animation (pm_air.rs's deck walk): their count, -1 without a list
-        let m = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, carrier)));
-        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Count);
-        part.tag_count.map_or(-1, |n| n as i32)
-    }
-    fn carrier_tag(&mut self, carrier: u64, index: i32) -> Ge3DPoint {
-        let m = self.owner.inspect(|w| crate::units::host_fwd::UnitModel::linked(w, rec::unit_in(w, carrier)));
-        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
-        let Some(&tag) = part.points.get(index as usize) else { return Ge3DPoint::default() };
-        let Some((mut location, scale, frame)) = with_unit_and_class(self.owner, carrier, |world, u, _| {
-            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+    fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
+        // Read the linked animation and pose from one carrier generation.
+        let (m, mut location, scale) = rec::with_world_unit_in(self.owner, carrier, |world, _, unit| {
+            let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
             let scale = world.upgrade(stats).map_or(0.0, |s| s.fields.mScale);
-            (u.physical_model.location, scale, u.physical_model.frame)
-        }) else {
-            return Ge3DPoint::default();
-        };
+            (crate::units::host_fwd::UnitModel::linked(world, Some(unit)), unit.physical_model.location, scale)
+        })?;
+        let part = m.assets.graphics.part(m.handle, m.animation, crate::geom::graphic::Tags::Weapon);
+        let count = part.tag_count?;
         crate::geom::graphic::scale(&mut location, scale);
-        location.apply_point(m.assets.models.tag_chain(tag, frame).offset())
+        let point = |index: usize| {
+            let Some(&tag) = part.points.get(index) else { return Ge3DPoint::default() };
+            location.apply_point(m.assets.models.tag_chain(tag, m.frame).offset())
+        };
+        Some(CarrierDeck { deck: point(2), start: (count > 0).then(|| point(0)) })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
         let class = crate::units::step::UnitStep::for_owner(self.owner, obj, |step| step.orient_on_deck(orientation));
