@@ -30,8 +30,7 @@ pub(super) fn power_in(
 /// type, else 0.
 pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
     let view = crate::world::WorldView::from_world(world).expect("active game world");
-    let v =
-        ee_data::tables::game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
+    let v = world.data.game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
     crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.mSets, &v.mFactors)
 }
 
