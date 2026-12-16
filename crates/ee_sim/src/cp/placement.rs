@@ -688,13 +688,7 @@ pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> b
     if result {
         return true;
     }
-    let mut wonders = Vec::new();
-    for u in h.own_units() {
-        let tech = h.unit(u).technology;
-        if h.tech_kind(tech) == Some(CP_NODE_WONDER) {
-            wonders.push(u);
-        }
-    }
+    let wonders = h.wonders();
     for &u in &wonders {
         if result {
             break;
@@ -1229,13 +1223,8 @@ pub fn find_wonder_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: u32,
 /// `FindSite`: a building site by the class's kind (wonder, granary, dock, centre, airport, tower, production,
 /// anti-air, space) or, for farms, an unbuilt farm foundation.
 pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32, tile: &mut Tile) -> bool {
-    let exists = h.class_exists(class);
-    let tech = if exists { h.class_technology(class) } else { 100000 };
-    let kind = h.tech_kind(tech);
+    let Some((class_size, kind)) = h.site_class(class) else { return false };
     let mut result = false;
-    if !exists {
-        return false;
-    }
     if kind == Some(CP_NODE_WONDER) {
         let mut size: u32 = 10;
         while size != 0 && !result {
@@ -1244,7 +1233,6 @@ pub fn find_site<H: PlaceHost + ?Sized>(h: &mut H, s: &EeCpPlacement, class: i32
         }
         return result;
     }
-    let class_size = h.class_tile_size(class);
     match class {
         CP_TYPE_GRANARY => find_granary_site(h, tile),
         CP_TYPE_DOCK | CP_TYPE_NAVY_YARD => find_shore_site(h, s, class, class_size, tile),
@@ -1568,17 +1556,7 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
         PlacementMode::Ring => next_ring_site(h, class, at, first, last, &mut tile),
         PlacementMode::Tower => next_tower_ring_site(h, class, at, first, last, &mut tile),
         PlacementMode::Adjacent => {
-            let mut list: Vec<(Tile, i32)> = Vec::new();
-            for &id in units {
-                let u = h.world_unit(id as u32);
-                if u == 0 {
-                    continue;
-                }
-                let i = h.unit(u);
-                if i.valid != 0 && i.has_tile != 0 {
-                    list.push((i.tile, i.tile_size));
-                }
-            }
+            let list = h.adjacent_footprints(units);
             next_adjacent_site(h, class, at, last, &list, &mut tile, &mut r.gap)
         }
         PlacementMode::Centre => {
