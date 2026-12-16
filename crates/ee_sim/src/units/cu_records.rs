@@ -257,10 +257,6 @@ pub trait RecordQuery: Copy {
     fn live_in(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Self::Value {
         owner.inspect(|world| self.resolve(world, unit))
     }
-    #[cfg(not(test))]
-    fn live(self, unit: u64) -> Self::Value {
-        self.live_in(&crate::astar::world_view::RegisteredWorld, unit)
-    }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value;
 }

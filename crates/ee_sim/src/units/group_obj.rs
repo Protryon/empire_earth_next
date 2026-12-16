@@ -2184,18 +2184,12 @@ impl PlayerMutation for Reservation {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn reserve_destination(self, group: Option<G>, location: [f32; 3]) {
-        let group = match group {
-            Some(group) => group,
-            None => {
-                let Some(group) =
-                    self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mActiveGroup)
-                else {
-                    return;
-                };
-                group.to_raw() as G
-            }
+    pub(super) fn reserve_destination(self, location: [f32; 3]) {
+        let Some(group) = self.key.and_then(|key| self.world.units().get(key)).and_then(|u| u.complex.mActiveGroup)
+        else {
+            return;
         };
+        let group = group.to_raw() as G;
         Reservation { group, id: self.id, location }.apply_in(self.world);
     }
 }
@@ -2956,7 +2950,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     let raw = key.to_raw();
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Join(raw)), 420);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(key));
-    UnitStep::new(&mut world, handle, false).reserve_destination(None, [1.; 3]);
+    UnitStep::new(&mut world, handle, false).reserve_destination([1.; 3]);
     let group = world.groups_mut().get_raw_mut(raw).unwrap();
     assert_eq!(group.references, 2);
     assert_eq!(group.destinations.get(&420), Some(&[1.; 3]));
@@ -2965,7 +2959,7 @@ fn membership_moves_retain_the_group_and_clear_only_the_unit_destination() {
     group.references -= 1;
     assert_eq!(UnitStep::new(&mut world, handle, false).change_membership(Membership::Remove(raw)), 420);
     assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, None);
-    UnitStep::new(&mut world, handle, false).reserve_destination(None, [3.; 3]);
+    UnitStep::new(&mut world, handle, false).reserve_destination([3.; 3]);
     let group = world.groups().get_raw(raw).unwrap();
     assert_eq!(group.references, 1);
     assert!(!group.destinations.contains_key(&420));

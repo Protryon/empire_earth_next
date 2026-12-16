@@ -39,7 +39,7 @@ impl UpdateTarget {
         class: u64,
         sequence: crate::units::actions::ActionSequence,
     ) {
-        let host = crate::units::unit_queries::ActionQueries { unit, class, owner: Some(owner) };
+        let host = crate::units::unit_queries::ActionQueries { unit, class, owner };
         let snapshot = |t: crate::units::unit_queries::Target<'_>| {
             (
                 Self::from_unit(t.unit().expect("a live unit")),

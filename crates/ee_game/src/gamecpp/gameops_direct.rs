@@ -114,32 +114,12 @@ mod stubs {
         unreachable!("CxSetOpenFraction: no C++ in the tests")
     }
 
-    pub(crate) fn cx_waypoint_count(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxWaypointCount: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_next_waypoint(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxNextWaypoint: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_get_path_start(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxGetPathStart: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_drop_path(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxDropPath: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set2_d_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSet2DPosition: no C++ in the tests")
     }
 
     pub(crate) fn cx_u0_dc(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxU0DC: no C++ in the tests")
-    }
-
-    pub(crate) fn group_tell(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("GroupTell: no C++ in the tests")
     }
 
     pub(crate) fn cx_set_launcher_class(_: P, _: P) {
@@ -452,12 +432,8 @@ mod imp {
     use ee_base::fs::{CppFile, FsFile};
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
 
-    use ee_sim::units::group_host::ee_units_group_tell;
-
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
     use ee_sim::units::uu_ffi::compute_sound_in;
-    use ee_sim::units::waypoints::advance_waypoint;
-    use ee_sim::units::waypoints::ee_units_waypoints_drop;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
 
@@ -833,60 +809,6 @@ mod imp {
         }
     }
 
-    /// `CxWaypointCount`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_waypoint_count(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let list = rec::at_head_mut::<ee_sim::world::unit::Unit>(p, 0).waypoints.as_deref();
-        list.map_or(0, |l| l.len() as i64)
-    }
-
-    // The game operation ABI still returns status 7 for a missing path.
-    const NO_WAYPOINT: i64 = 7;
-
-    /// `CxNextWaypoint`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_next_waypoint(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        if advance_waypoint(p as u64) {
-            0
-        } else {
-            NO_WAYPOINT
-        }
-    }
-
-    /// `CxGetPathStart`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_get_path_start(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        let start =
-            rec::at_head_mut::<ee_sim::world::unit::Unit>(p, 0).waypoints.as_deref().and_then(|l| l.path_start());
-        match start {
-            Some((point, length)) => {
-                let out = at::<Ge3DPoint>(a[0]);
-                (out.x, out.y, out.z) = (point[0], point[1], point[2]);
-                if a[1] != 0 {
-                    *at::<f32>(a[1]) = length;
-                }
-                0
-            }
-            None => NO_WAYPOINT,
-        }
-    }
-
-    /// `CxDropPath`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_drop_path(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_waypoints_drop(p as u64);
-                0
-            }
-        }
-    }
-
     /// `CxSet2DPosition`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set2_d_position(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -906,18 +828,6 @@ mod imp {
         let (a, f) = pad(a, f);
         let cx = || rec::cx(p);
         std::ptr::addr_of_mut!(cx().mU0DC) as i64
-    }
-
-    /// `GroupTell`.
-    #[allow(unused_variables)]
-    pub(crate) fn group_tell(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        ee_units_group_tell(
-            v(p).cast(),
-            core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            *at::<[f32; 3]>(a[1]),
-        );
-        0
     }
 
     pub(crate) fn cx_set_launcher_class(unit: P, class: P) {

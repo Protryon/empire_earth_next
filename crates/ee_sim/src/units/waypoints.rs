@@ -720,13 +720,17 @@ mod game {
     }
 
     /// External callers only inspect the deque. The mutable path lives in the unit.
-    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&EeUnitsWaypoints) -> R) -> Option<R> {
-        rec::with_unit(unit, |u| u.waypoints.as_deref().map(f)).flatten()
+    pub fn with_list_in<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        f: impl FnOnce(&EeUnitsWaypoints) -> R,
+    ) -> Option<R> {
+        rec::with_unit_in(owner, unit, |u| u.waypoints.as_deref().map(f)).flatten()
     }
 
     /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
-    pub fn add(unit: u64, at: [f32; 3], snap: bool) {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
+    pub fn add(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, at: [f32; 3], snap: bool) {
+        UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
     }
 
     /// Remove the front waypoint if present. An empty path still resets collision recovery.
@@ -734,17 +738,8 @@ mod game {
         UnitStep::for_owner(owner, unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
     }
 
-    pub fn advance_waypoint(unit: u64) -> bool {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
-    }
-
-    pub(crate) fn drop_path_safe(unit: u64) {
-        UnitStep::live(unit, |mut step| step.drop_path());
-    }
-
-    /// `DropPath()`
-    pub fn drop_path(unit: u64) {
-        drop_path_safe(unit);
+    pub fn drop_path(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
     }
 
     #[derive(Clone, Copy)]
@@ -826,12 +821,6 @@ mod game {
 }
 
 // ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
-
-/// `DropPath()` of the complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_drop(unit: u64) {
-    drop_path_safe(unit)
-}
 
 /// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
 #[cfg(not(test))]

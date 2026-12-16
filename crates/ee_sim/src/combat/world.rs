@@ -124,7 +124,7 @@ pub trait WorldHost: QueryHost {
     }
     fn reload(&mut self, unit: u64, source: ReloadSource) {
         #[cfg(not(test))]
-        crate::units::cu_world::refresh_reload_timer(Some(self.action_session()), unit, source);
+        crate::units::cu_world::refresh_reload_timer(self.action_session(), unit, source);
         #[cfg(test)]
         panic!("unexpected reload of {unit} from {source:?}");
     }

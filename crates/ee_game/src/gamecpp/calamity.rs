@@ -558,21 +558,18 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
             continue;
         }
         let mut moved = false;
-        if crate::gamecpp::gameops_direct::cx_waypoint_count(cx, &[], &[]) > 0 {
-            while crate::gamecpp::gameops_direct::cx_next_waypoint(cx, &[], &[]) == 0 {
-                let mut waypoint = Ge3DPoint::default();
-                let mut length = 0f32;
-                if crate::gamecpp::gameops_direct::cx_get_path_start(cx, &[ptr(&mut waypoint), ptr(&mut length)], &[])
-                    != 0
-                {
+        use ee_sim::units::waypoints::{advance_waypoint_in, with_list_in};
+        if with_list_in(run.owner, cx as u64, |path| !path.is_empty()).unwrap_or(false) {
+            while advance_waypoint_in(run.owner, cx as u64) {
+                let Some(([wx, wy, wz], _)) = with_list_in(run.owner, cx as u64, |path| path.path_start()).flatten()
+                else {
                     continue;
-                }
-                let (wx, wy) = (waypoint.x, waypoint.y);
+                };
                 if wx >= area.left && wx <= area.right && wy >= area.top && wy <= area.bottom {
                     continue;
                 }
                 let mut t = location(cx);
-                set_position(&mut t, waypoint.x, waypoint.y, waypoint.z);
+                set_position(&mut t, wx, wy, wz);
                 set_transformation(cx, &t);
                 moved = true;
                 break;
@@ -621,7 +618,7 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
             }
             set_position(&mut tr, at.x, at.y, at.z);
             set_transformation(cx, &tr);
-            crate::gamecpp::gameops_direct::cx_drop_path(cx, &[], &[]);
+            ee_sim::units::waypoints::drop_path(run.owner, cx as u64);
             start_action(cx, k::CAL_C_ACTION_IDLE);
             break;
         }
@@ -767,11 +764,8 @@ fn teleport_to(owner: &crate::sim_world::WorldCell, kl: P, caster_unit: P, x: i3
     let cx = complex(caster_unit);
     let Some(t) = find_placement(owner, kl, cx, x as u32, y as u32) else { return false };
     set_transformation(cx, &t);
-    let group = crate::gamecpp::records::cx(cx).mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw) as P;
-    if group != 0 {
-        let at = position(&t);
-        crate::gamecpp::gameops_direct::group_tell(group, &[pa(cx), cptr(&at)], &[]);
-    }
+    let at = position(&t);
+    ee_sim::units::group_host::notify_group(owner, cx as u64, [at.x, at.y, at.z]);
     eff_unit(caster_unit, effect(kl, 2), None);
     let hit_points = lrintf(uf(cx).mHitPoints as f32 * klass(kl).mDamageShare);
     ee_sim::units::eu_body::game::set_hit_points_in(owner, cx as u64, i64::from(hit_points.max(1)));

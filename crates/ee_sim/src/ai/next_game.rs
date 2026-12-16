@@ -645,7 +645,7 @@ pub(super) fn assigned(g: &Game<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 pub(super) fn has_room(g: &Game<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let (users, kind) = crate::units::gather_world::workers_and_type(resource.handle());
+    let (users, kind) = crate::units::gather_world::workers_and_type(g.world_owner(), resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }

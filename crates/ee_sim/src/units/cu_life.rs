@@ -1119,9 +1119,9 @@ impl PulseSample {
 }
 
 #[cfg(not(test))]
-pub(crate) fn pulse_live_colors(unit: u64) {
+pub(crate) fn pulse_live_colors(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::step::UnitStep;
-    let pending = UnitStep::live(unit, |step| {
+    let pending = UnitStep::for_owner(owner, unit, |step| {
         let now = crate::world::WorldView::from_world(step.world).map_or(0, |w| w.game_time() as u32);
         PulseSample::begin(step, now)
     });
@@ -1131,7 +1131,7 @@ pub(crate) fn pulse_live_colors(unit: u64) {
             .fields(crate::game_ids::EEGraphicEffectID::kGraphicEffectFanaticismEffect as u32)
             .unwrap_or_default();
         let params = [effect.mParam1, effect.mParam2, effect.mParam3, effect.mParam4, effect.mParam5, effect.mParam6];
-        UnitStep::live(unit, |step| sample.finish(step, effect.mIntParam1, params));
+        UnitStep::for_owner(owner, unit, |step| sample.finish(step, effect.mIntParam1, params));
     }
 }
 

@@ -28,10 +28,6 @@ use crate::units::rec::with_unit;
 struct U(u64);
 
 impl U {
-    /// `mPlayer` (an `EEPlayer*`)
-    fn player(self) -> u64 {
-        LocalOwnership.live(self.0).owner
-    }
     /// `mPhysicalModel.frame`
     fn frame(self) -> u32 {
         with_unit(self.0, |u| u.physical_model.frame).unwrap_or(0)
@@ -654,7 +650,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(unit).frame()
     }
     fn unit_player(&mut self, unit: u64) -> u64 {
-        U(unit).player()
+        LocalOwnership.live_in(self.world_owner(), unit).owner
     }
     fn location_x(&mut self, unit: u64) -> f32 {
         U(unit).location(0)
@@ -674,7 +670,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         viewer.is_some_and(|player| player != owner)
     }
     fn drop_path(&mut self, unit: u64) {
-        crate::units::waypoints::ee_units_waypoints_drop(unit);
+        crate::units::waypoints::drop_path(self.world_owner(), unit);
     }
     fn drop_finished_goals(&mut self, unit: u64) {
         goals::unit_drop_finished_goals_in(self.world_owner(), unit, false);

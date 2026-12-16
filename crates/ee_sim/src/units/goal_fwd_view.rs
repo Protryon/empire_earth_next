@@ -122,9 +122,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::NotifyGroup => {
-                crate::units::step::UnitStep::for_owner(world_owner, a, |step| {
-                    step.reserve_destination(None, [io.f[0], io.f[1], io.f[2]])
-                });
+                crate::units::group_host::notify_group(world_owner, a, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             GoalOp::Dereference => {
