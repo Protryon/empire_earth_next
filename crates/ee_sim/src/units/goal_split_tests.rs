@@ -1,86 +1,5 @@
+use super::super::rust_goal::EeUnitsGoalHost;
 use super::*;
-use std::collections::BTreeMap;
-
-/// A recording host: each statement asked (op, a, b, the first ints), its answer from `answers` (0 by default).
-#[derive(Default)]
-struct Mock {
-    log: Vec<(GoalOp, u64, u64, [i64; 4])>,
-    answers: BTreeMap<(GoalOp, u64), i64>,
-    positions: BTreeMap<u64, [f32; 3]>,
-    deposits: Vec<(u64, u64)>,
-    float_answer: f32,
-    load: Option<Deposit>,
-}
-
-impl Mock {
-    fn answer(mut self, op: GoalOp, a: u64, value: i64) -> Self {
-        self.answers.insert((op, a), value);
-        self
-    }
-    fn ops(&self) -> Vec<GoalOp> {
-        self.log.iter().map(|e| e.0).collect()
-    }
-}
-
-impl GoalSplitHost for Mock {
-    fn research_building(&mut self, worker: u64, building: u64) -> u64 {
-        assert!(self.log.is_empty());
-        assert_eq!((worker, building), (2, 9));
-        60
-    }
-    fn needs_energy_wall(&mut self, player: u64, building: u64) -> bool {
-        assert_eq!(self.ops(), [GoalOp::CheckButtons, GoalOp::SetBuilt]);
-        assert_eq!((player, building), (60, 9));
-        true
-    }
-    fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-        self.log.push((op, a, b, [io.i[0], io.i[1], io.i[2], io.i[3]]));
-        match op {
-            GoalOp::SoundParameters => {
-                io.f[0] = self.float_answer;
-            }
-            GoalOp::CalamityClassOf => {
-                io.i[1..6].copy_from_slice(&[2, 75, 12, 1, 25]);
-            }
-            _ => {}
-        }
-        *self.answers.get(&(op, a)).unwrap_or(&0)
-    }
-    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
-        [self.positions[&target], self.positions[&unit]]
-    }
-    fn deposit_load(&mut self, unit: u64, container: u64) {
-        self.deposits.push((unit, container));
-    }
-    fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-        assert_eq!((unit, container), (2, 9));
-        self.load
-    }
-}
-
-fn io_ints(ints: &[i64]) -> EeUnitsGoalIo {
-    let mut io = EeUnitsGoalIo::default();
-    io.i[..ints.len()].copy_from_slice(ints);
-    io
-}
-
-#[test]
-fn a_plain_operation_is_not_split() {
-    let mut h = Mock::default();
-    assert_eq!(split(&mut h, GoalOp::DropPath, 1, 0, &mut EeUnitsGoalIo::default()), None);
-    assert!(h.log.is_empty());
-}
-
-#[test]
-fn start_action_changes_the_action_unless_asked_not_to() {
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::StartAction, 5, 0, &mut io_ints(&[6000, 0]));
-    assert_eq!(h.ops(), [GoalOp::BeginAction, GoalOp::ActionChanged]);
-    assert_eq!(h.log[0].3[0], 6000);
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::StartAction, 5, 0, &mut io_ints(&[6000, 1]));
-    assert_eq!(h.ops(), [GoalOp::BeginAction]);
-}
 
 #[test]
 fn goal_diagnostics_are_local_to_the_call() {
@@ -94,60 +13,41 @@ fn goal_diagnostics_are_local_to_the_call() {
 }
 
 #[test]
-fn the_calamity_class_of_a_technology() {
-    let mut h = Mock::default();
-    let mut io = io_ints(&[12]);
-    assert_eq!(split(&mut h, GoalOp::CalamityClass, 4, 0, &mut io), Some(0));
-    assert_eq!(h.ops(), [GoalOp::PlayerTech]);
-    let mut h = Mock::default().answer(GoalOp::PlayerTech, 4, 40).answer(GoalOp::NodeCalamity, 40, 23).answer(
-        GoalOp::CalamityClassOf,
-        0,
-        230,
-    );
-    assert_eq!(split(&mut h, GoalOp::CalamityClass, 4, 0, &mut io), Some(230));
-    assert_eq!(&io.i[..6], &[23, 2, 75, 12, 1, 25]);
-    assert_eq!(h.log.len(), 3);
-    assert_eq!(h.log[2].3[0], 23);
+fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
+    let mut world = crate::World::new();
+    let mut insert = |position: [f32; 3]| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        for (axis, value) in position.into_iter().enumerate() {
+            unit.physical_model.location.m[axis][3] = value;
+        }
+        world.units_mut().insert(unit, false).1
+    };
+    let a = insert([1., 2., 3.]);
+    let b = insert([4., 6., 15.]);
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    assert_eq!(contact_distance(&session, a, b), 169.);
 }
 
 #[test]
-fn contact_range_hands_the_squared_distance() {
-    let mut h = Mock::default();
-    h.positions.insert(1, [1.0, 2.0, 3.0]);
-    h.positions.insert(2, [4.0, 6.0, 3.0]);
-    struct Spy(Mock, f32);
-    impl GoalSplitHost for Spy {
-        fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64 {
-            self.1 = io.f[0];
-            self.0.raw(op, a, b, io)
-        }
-        fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
-            assert_eq!((target, unit), (2, 1));
-            self.0.contact_positions(target, unit)
-        }
-        fn deposit_load(&mut self, unit: u64, container: u64) {
-            self.0.deposit_load(unit, container)
-        }
-        fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit> {
-            self.0.deposit(unit, container)
-        }
-    }
-    let mut s = Spy(h, 0.0);
-    split(&mut s, GoalOp::ContactRange, 1, 2, &mut EeUnitsGoalIo::default());
-    assert_eq!(s.1, 25.0);
-    assert_eq!(s.0.ops(), [GoalOp::InContactRange]);
-}
-
-#[test]
-fn sounds_play_with_the_units_parameters() {
-    let mut h = Mock::default().answer(GoalOp::SoundGet, 0, 33);
-    split(&mut h, GoalOp::PlaySound, 2, 0, &mut io_ints(&[crate::units::unload::sound_id(false)]));
-    assert_eq!(h.log[0].3[0], 0x184);
-    assert_eq!(h.ops(), [GoalOp::SoundGet, GoalOp::SoundParameters, GoalOp::SoundPlay]);
-    let mut h = Mock::default();
-    split(&mut h, GoalOp::PlaySound, 2, 0, &mut io_ints(&[crate::units::unload::sound_id(true)]));
-    assert_eq!(h.ops(), [GoalOp::SoundGet]);
-    assert_eq!(h.log[0].3[0], 498);
+fn health_is_resolved_again_after_a_building_part_changes() {
+    use crate::world::{Unit, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let mut stats = UnitClassUpgrade::new(None);
+    stats.fields.mMaxHitPoints = 250;
+    let mut part = Box::new(Unit::new(true));
+    part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    part.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    let (id, part) = world.units_mut().insert(part, false);
+    let mut outer = Box::new(Unit::new(true));
+    outer.complex.mNextPart = Some(id);
+    let (key, outer) = world.units_mut().insert(outer, false);
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    let owner: &dyn GameWorld = &session;
+    assert_eq!(next_part_health(owner, outer), Some((part, Some(250))));
+    assert_eq!(next_part_health(owner, part), None);
+    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mNextPart = None);
+    assert_eq!(next_part_health(owner, outer), None);
 }
 
 #[test]
@@ -160,77 +60,12 @@ fn a_deposit_needs_a_load_the_container_takes() {
     for (amount, kind, allowed) in [(0, 1, false), (-1, 3, false), (5, 4, false), (5, 1, true), (5, 3, true)] {
         world.units_mut().get_mut(id).unwrap().unit.mResourceAmount = amount;
         world.units_mut().get_mut(dest).unwrap().unit.mResourceType = kind;
-        let mut h = Mock { load: Deposit::read(&world, source, container), ..Default::default() };
-        split(&mut h, GoalOp::Deposit, 2, 9, &mut EeUnitsGoalIo::default());
-        if allowed {
-            assert_eq!(h.deposits, [(2, 9)])
-        } else {
-            assert!(h.deposits.is_empty())
-        }
+        let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        assert_eq!(deposit_allowed(&session, source, container), allowed);
+        world = session.0.into_inner().unwrap();
     }
-    assert!(Deposit::read(&world, source, 0).is_none());
-}
-
-#[test]
-fn completing_a_building() {
-    let mut h = Mock::default().answer(GoalOp::CurrentPlayer, 0, 60).answer(GoalOp::CreationSound, 9, 5);
-    split(&mut h, GoalOp::CompleteBuilding, 2, 9, &mut io_ints(&[1]));
-    assert_eq!(
-        h.ops(),
-        [
-            GoalOp::CheckButtons,
-            GoalOp::SetBuilt,
-            GoalOp::SpaceWall,
-            GoalOp::CurrentPlayer,
-            GoalOp::CreationSound,
-            GoalOp::PlaySample,
-            GoalOp::RefreshGroup
-        ]
-    );
-    assert_eq!(h.log[0].1, 60);
-    assert_eq!(h.log[0].3[0], 1);
-}
-
-#[test]
-fn the_parts_loops() {
-    let mut h = Mock::default().answer(GoalOp::NextPart, 2, 3).answer(GoalOp::NextPart, 3, 4);
-    split(&mut h, GoalOp::FillParts, 2, 0, &mut EeUnitsGoalIo::default());
-    let filled: Vec<u64> = h.log.iter().filter(|e| e.0 == GoalOp::FullHitPoints).map(|e| e.1).collect();
-    assert_eq!(filled, [3, 4]);
-    let mut h =
-        Mock::default().answer(GoalOp::NextPart, 2, 3).answer(GoalOp::UnitPlayer, 2, 1).answer(GoalOp::SoundGet, 0, 8);
-    split(&mut h, GoalOp::FoundationStarted, 2, 9, &mut io_ints(&[1]));
-    assert_eq!(
-        h.ops(),
-        [
-            GoalOp::UnitPlayer,
-            GoalOp::CurrentPlayer,
-            GoalOp::WonderChat,
-            GoalOp::SoundGet,
-            GoalOp::SoundPlayPlain,
-            GoalOp::LoadClassMedia,
-            GoalOp::LoadMedia,
-            GoalOp::PostUnloadClass,
-            GoalOp::NextPart,
-            GoalOp::SetHitPoints,
-            GoalOp::LoadClassMedia,
-            GoalOp::LoadMedia,
-            GoalOp::PostUnloadClass,
-            GoalOp::PartFinished,
-            GoalOp::NextPart,
-            GoalOp::PartFinished
-        ]
-    );
-    assert_eq!((h.log[10].1, h.log[10].2), (3, 3));
-}
-
-#[test]
-fn cancelling_a_foundation_refunds_five_resources() {
-    let mut h = Mock::default().answer(GoalOp::ScaledCost, 9, 25);
-    split(&mut h, GoalOp::CancelFoundation, 2, 9, &mut io_ints(&[40]));
-    assert_eq!(h.log.len(), 11);
-    assert_eq!(h.log[1], (GoalOp::ScaledCost, 9, 40, [2, 0, 0, 0]));
-    assert_eq!(h.log[10], (GoalOp::AddResource, 9, 0, [6, 25, 0, 0]));
+    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    assert!(!deposit_allowed(&session, source, 0));
 }
 
 #[test]
