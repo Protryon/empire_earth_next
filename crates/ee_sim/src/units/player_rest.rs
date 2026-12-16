@@ -1088,8 +1088,7 @@ pub mod game {
 
     impl UnitRemoval for RemoveUnit<'_> {
         fn remove_from_tile(&mut self, unit: u64) {
-            let class = crate::units::cu_fwd_view::class_for(self.0, unit);
-            crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
+            crate::units::uck_dispatch::game::remove_from_tiles(self.0, unit);
         }
         fn remove_from_region_if_placed(&mut self, unit: u64) {
             let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
