@@ -54,6 +54,7 @@ pub struct EeUnitsCzUnit {
 
 /// Map and goal data available while a search holds the arena.
 pub trait CitizenRecords {
+    fn can_gather(&mut self, u: u64, target: u64, tile: CzTile) -> bool;
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32, std::sync::Arc<ee_base::random::RandomStream>);
     fn tile(&mut self, x: i32, y: i32) -> u64;
@@ -96,8 +97,7 @@ pub trait CzHost {
     fn unit_continent(&mut self, u: u64) -> u16;
     #[cfg(test)]
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool;
-    fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool;
-    fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool;
+    fn can_reach(&mut self, u: u64, target: CzTile) -> bool;
     fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64>;
 }
 
@@ -189,17 +189,30 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
                     if other == 0 || other == center {
                         continue;
                     }
-                    let o = h.read(|r| r.unit(other));
-                    let distance = if class_category == CATEGORY_LAND_CITIZEN {
-                        if !is_resource_of_kind(&o, w.as_ref(), kind, farms)
-                            || !h.can_gather(u, other, tx, ty)
-                            || taken.contains(&other)
-                            || (tx as u32) >= map_w
-                            || (ty as u32) >= map_h
-                            || !h.can_get_to_unit(u, other)
-                        {
-                            continue;
-                        }
+                    let land = class_category == CATEGORY_LAND_CITIZEN;
+                    let candidate = h.read(|r| {
+                        let o = r.unit(other);
+                        let eligible = if land {
+                            is_resource_of_kind(&o, w.as_ref(), kind, farms)
+                                && r.can_gather(u, other, [tx, ty])
+                                && !taken.contains(&other)
+                                && (tx as u32) < map_w
+                                && (ty as u32) < map_h
+                        } else {
+                            (kind == 1 || o.resource_type == kind)
+                                && o.category == CATEGORY_NAVAL
+                                && (farms || o.family != FAMILY_ANIMAL)
+                                && r.can_gather(u, other, [tx, ty])
+                        };
+                        eligible.then_some(o)
+                    });
+                    let Some(o) = candidate else { continue };
+                    // Gather checks use the tile being scanned. Pathfinding
+                    // uses the resource's origin, even for a multi-tile site.
+                    if !h.can_reach(u, [o.tile_x, o.tile_y]) {
+                        continue;
+                    }
+                    let distance = if land {
                         let location =
                             find_gather_point(h, u, o.tile_x as u32, o.tile_y as u32, o.tile_size, o.tile_size);
                         if ee_base::math::um::floor(location[0]) == o.tile_x
@@ -228,13 +241,7 @@ pub fn find_resource_of_kind<H: CzHost + ?Sized>(
                             d
                         })
                     } else {
-                        if kind != 1 && o.resource_type != kind
-                            || o.category != CATEGORY_NAVAL
-                            || !farms && o.family == FAMILY_ANIMAL
-                            || !h.can_gather(u, other, tx, ty)
-                            || !h.can_get_to_unit(u, other)
-                            || !has_gather_point(h, u, other)
-                        {
+                        if !has_gather_point(h, u, other) {
                             continue;
                         }
                         h.read(|h| {
