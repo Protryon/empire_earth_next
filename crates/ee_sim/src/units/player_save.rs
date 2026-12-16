@@ -6,7 +6,8 @@
 //! operation. The original's four load bodies (one per save era: minor < 0xd7, < 0xe1, < 0xe8, later) were the
 //! same reads, each later era appending its own; [`load`] is that one sequence with the era's returns.
 //!
-//! Primitive reads operate on copies, so no player borrow survives a callback.
+//! Each contiguous run of file primitives and player-owned records shares a
+//! World borrow. Re-read the saved fields after each reentrant member transfer.
 //! Diplomacy and chat flags are committed together with the combat table,
 //! including the successfully read prefix when a file ends early.
 //! Kept quirks: the results the original ignored (the upgrades' count, a real upgrade's load, `RTSPlayer`'s
@@ -22,8 +23,9 @@
 
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
+use crate::units::player::EeUnitsQueued;
 #[cfg(not(test))]
-use crate::units::player::{load_list, save_list, EeUnitsQueued};
+use crate::units::player::{load_list, save_list};
 
 /// One operation's values: a number (`long`/`unsigned long`/an id/a count), a float, a bool (0 or 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -113,48 +115,73 @@ impl ArchiveTree {
     }
 }
 
-/// The member records owned by the player. Keep their file order in load and save.
-pub trait PlayerArchive: PlayerSaveHost {
-    fn load_saved_groups(&mut self) -> i32;
-    fn save_saved_groups(&mut self) -> i32;
+/// Resolve the staged or installed player anew after each callback. Only the
+/// queue is detached for the entire archive. A short read commits its prefix.
+fn record_section<R>(
+    world: &mut crate::World,
+    player: u64,
+    queued: &mut Option<EeUnitsQueued>,
+    phase: impl FnOnce(&mut crate::World, &mut EeUnitsPlayerSaved, &mut EeUnitsQueued) -> R,
+) -> R {
+    let pl = world.player_by_handle(player);
+    let mut saved = pl.map(|p| p.saved).unwrap_or_default();
+    let queue = queued.get_or_insert_with(|| pl.map(|p| p.fields.mQueued.clone()).unwrap_or_default());
+    let result = phase(world, &mut saved, queue);
+    if let Some(pl) = world.player_by_handle_mut(player) {
+        pl.saved = saved;
+    }
+    result
+}
+
+/// Operations that may enter other simulation subsystems run between sections.
+trait PlayerArchive: PlayerSaveHost {
+    type Technology;
+    type Records<'w>: PlayerRecords;
+    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R;
     fn load_rts(&mut self) -> i32;
     fn save_rts(&mut self) -> i32;
-    fn load_air(&mut self, index: u32) -> i32;
-    fn save_air(&mut self, index: u32) -> i32;
     fn load_active(&mut self) -> i32;
     fn save_active(&mut self) -> i32;
-    fn load_civ(&mut self) -> i32;
-    fn save_civ(&mut self) -> i32;
     fn load_group(&mut self, index: u32) -> i32;
     fn save_group(&mut self, index: u32) -> i32;
-    fn load_civfile(&mut self) -> i32;
-    fn save_civfile(&mut self) -> i32;
-    fn load_events(&mut self) -> i32;
-    fn save_events(&mut self) -> i32;
     fn load_herd(&mut self, index: u32) -> i32;
     fn save_herd(&mut self, index: u32) -> i32;
-    fn load_offmap(&mut self, index: u32, record: &mut EeUnitsOffMapInfo) -> i32;
-    fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32;
-    fn begin_upgrades(&mut self, line: u32);
+    fn missing_upgrade(&mut self, line: u32);
     fn end_upgrades(&mut self);
-    fn load_upgrade(&mut self, index: u32) -> i32;
-    fn upgrade_indices(&mut self) -> Vec<u32>;
-    fn save_upgrade(&mut self, index: u32) -> i32;
-    type Technology;
     fn tech_header(&mut self) -> (u32, Option<Self::Technology>);
     fn reset_tech(&mut self, goal_counter: Option<u32>);
     fn load_tech(&mut self) -> i32;
     fn save_tech(&mut self, tree: Self::Technology) -> i32;
-    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]);
     fn clear_patrols(&mut self);
     fn load_patrol(&mut self) -> i32;
-    fn patrols(&mut self) -> Vec<PatrolSave>;
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32;
+    fn clear_wonders(&mut self);
+}
+/// Only file primitives and borrowed arena operations belong here. Lifecycle
+/// callbacks (RTS units, groups, herds, trees and media) require PlayerArchive.
+trait PlayerRecords: PlayerSaveHost {
+    fn load_saved_groups(&mut self) -> i32;
+    fn save_saved_groups(&mut self) -> i32;
+    fn load_air(&mut self, index: u32) -> i32;
+    fn save_air(&mut self, index: u32) -> i32;
+    fn load_civ(&mut self) -> i32;
+    fn save_civ(&mut self) -> i32;
+    fn load_civfile(&mut self) -> i32;
+    fn save_civfile(&mut self) -> i32;
+    fn load_events(&mut self) -> i32;
+    fn save_events(&mut self) -> i32;
+    fn load_offmap(&mut self, index: u32, record: &mut EeUnitsOffMapInfo) -> i32;
+    fn save_offmap(&mut self, record: EeUnitsOffMapInfo, id: u32) -> i32;
+    fn begin_upgrades(&mut self, line: u32) -> bool;
+    fn load_upgrade(&mut self, index: u32) -> i32;
+    fn upgrade_indices(&mut self) -> Vec<u32>;
+    fn save_upgrade(&mut self, index: u32) -> i32;
+    fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]);
+    fn patrols(&mut self) -> Vec<PatrolSave>;
     fn sites_and_herds(&mut self) -> (Vec<u32>, u32);
     fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>);
     fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>);
     fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>);
-    fn clear_wonders(&mut self);
     fn load_queue(&mut self, id: u32) -> i32;
     fn queue_len(&mut self) -> u32;
     fn queue_entry(&mut self, index: u32) -> (u32, f32);
@@ -227,55 +254,13 @@ pub trait PlayerSaveHost {
     fn write_bool(&mut self, v: bool) -> i32;
 }
 
-/// Access to a player's `EeUnitsPlayerSaved` record: either via `World` by player handle (game path, releasing the
-/// `World` borrow around every host call) or directly via `&mut` (unit tests).
-pub enum Rec<'a> {
-    Player(&'a dyn crate::world::game_hooks::GameWorld, u64),
-    Direct(&'a mut EeUnitsPlayerSaved),
-}
-
-impl<'a> Rec<'a> {
-    pub fn new(p: &'a mut EeUnitsPlayerSaved) -> Self {
-        Rec::Direct(p)
-    }
-    fn get(&self) -> EeUnitsPlayerSaved {
-        match self {
-            Rec::Player(owner, p) => owner.inspect(|w| w.player_by_handle(*p).map(|pl| pl.saved).unwrap_or_default()),
-            Rec::Direct(r) => **r,
-        }
-    }
-    fn put(&mut self, v: &EeUnitsPlayerSaved) {
-        match self {
-            Rec::Player(owner, p) => {
-                owner.update(|w| {
-                    if let Some(pl) = w.player_by_handle_mut(*p) {
-                        pl.saved = *v
-                    }
-                });
-            }
-            Rec::Direct(r) => **r = *v,
-        }
-    }
-    /// One primitive read into a field of the record (the host call reads the file only).
-    fn read<H: PlayerSaveHost + ?Sized>(
-        &mut self,
-        h: &mut H,
-        f: impl FnOnce(&mut H, &mut EeUnitsPlayerSaved) -> i32,
-    ) -> i32 {
-        let mut copy = self.get();
-        let r = f(h, &mut copy);
-        self.put(&copy);
-        r
-    }
-}
-
 /// `EESaveHasLiveState` (ee/EESaveGameFiles.h): from 0.254 a save keeps every patrol group in order.
 fn has_live_state(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 254
 }
 
 /// `EEPlayer::Load`: the player's saved state; the read status (some reads' errors ignored, as in the original).
-pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, minor: u32) -> i32 {
+fn load<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
     // the original's four bodies: era 1 < 0xd7, 2 < 0xe1, 3 < 0xe8, 4 the rest (any later major)
     let era = match (major, minor) {
         (0, m) if m < 0xd7 => 1,
@@ -295,22 +280,28 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
     let mut result = OK;
 
     let mut i: u32 = 0;
-    while i < 10 && result == OK {
-        result = rec.read(h, |h, s| h.read_ulong(&mut s.mScenarioVariables[i as usize]));
-        i += 1;
-    }
-    // the class upgrades: a real one's result is ignored, the stand-in's ends the loop
-    h.read_ulong(&mut count);
-    let mut upgrade_result = h.read_ulong(&mut format_version);
-    h.begin_upgrades(verify_line);
-    i = 0;
-    while upgrade_result == OK && i < count {
-        upgrade_result = h.read_ulong(&mut id);
-        if upgrade_result == OK {
-            upgrade_result = h.load_upgrade(id);
+    let (mut upgrade_result, has_dummy) = h.records(|h, s| {
+        while i < 10 && result == OK {
+            result = h.read_ulong(&mut s.mScenarioVariables[i as usize]);
+            i += 1;
         }
-        i += 1;
+        h.read_ulong(&mut count);
+        (h.read_ulong(&mut format_version), h.begin_upgrades(verify_line))
+    });
+    if !has_dummy {
+        h.missing_upgrade(verify_line);
     }
+    // A real upgrade's result is ignored, the stand-in's ends the loop.
+    i = 0;
+    h.records(|h, _| {
+        while upgrade_result == OK && i < count {
+            upgrade_result = h.read_ulong(&mut id);
+            if upgrade_result == OK {
+                upgrade_result = h.load_upgrade(id);
+            }
+            i += 1;
+        }
+    });
     h.end_upgrades();
     h.load_rts();
     result = h.read_ulong(&mut goal_counter);
@@ -322,21 +313,23 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
             result = h.load_tech();
         }
         if result == OK {
-            result = rec.read(h, |h, s| h.read_long(&mut s.mPopLimit));
-        }
-        if result == OK {
-            result = h.read_ulong(&mut count);
-        }
-        if result == OK {
-            i = 0;
-            while i < count && result == OK {
-                result = if i < 7 {
-                    rec.read(h, |h, s| h.read_long(&mut s.mResourceCaps[i as usize]))
-                } else {
-                    h.read_long(&mut scratch_long)
-                };
-                i += 1;
-            }
+            h.records(|h, s| {
+                result = h.read_long(&mut s.mPopLimit);
+                if result == OK {
+                    result = h.read_ulong(&mut count);
+                }
+                if result == OK {
+                    i = 0;
+                    while i < count && result == OK {
+                        result = if i < 7 {
+                            h.read_long(&mut s.mResourceCaps[i as usize])
+                        } else {
+                            h.read_long(&mut scratch_long)
+                        };
+                        i += 1;
+                    }
+                }
+            });
             if result == OK {
                 let mut patrol_result = h.read_ulong(&mut count);
                 if patrol_result == OK && count > 0 {
@@ -351,50 +344,52 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
         }
     }
     // the original discards these results, even after a failed record
-    h.load_saved_groups();
-    rec.read(h, |h, s| h.read_long(&mut s.mPopulationCount));
-    result = rec.read(h, |h, s| h.read_long(&mut s.mEndOfGameCount));
-    let saved = rec.get();
-    let mut enemies = saved.mEnemies;
-    let mut send_chat = saved.mSendChatMessage;
-    for (stance, chat) in enemies.iter_mut().zip(&mut send_chat) {
-        if result != OK {
-            break;
+    h.records(|h, s| {
+        h.load_saved_groups();
+        h.read_long(&mut s.mPopulationCount);
+        result = h.read_long(&mut s.mEndOfGameCount);
+
+        for (stance, chat) in s.mEnemies.iter_mut().zip(&mut s.mSendChatMessage) {
+            if result != OK {
+                break;
+            }
+            result = h.read_ulong(stance);
+            if result == OK {
+                result = h.read_bool(chat);
+            }
         }
-        result = h.read_ulong(stance);
+        h.store_player_table(s.mEnemies, s.mSendChatMessage);
         if result == OK {
-            result = h.read_bool(chat);
+            result = h.read_ulong(&mut count);
         }
-    }
-    h.store_player_table(&mut rec, enemies, send_chat);
+        if result == OK {
+            i = 0;
+            while i < count && result == OK {
+                result = h.load_air(i as u32);
+                i += 1;
+            }
+        }
+    });
     if result == OK {
-        result = h.read_ulong(&mut count);
+        result = h.load_active();
     }
     if result == OK {
-        i = 0;
-        while i < count && result == OK {
-            result = h.load_air(i as u32);
-            i += 1;
-        }
-        if result == OK {
-            result = h.load_active();
-        }
-        if result == OK {
-            result = rec.read(h, |h, s| h.read_ulong(&mut s.mCombatState));
-        }
-        if result == OK {
-            // the saved mNumCapitols word, read and dropped
-            result = h.read_ulong(&mut format_version);
-        }
-        if result == OK {
-            result = rec.read(h, |h, s| h.read_bool(&mut s.mSharedLOS));
-        }
-        if result == OK {
-            result = rec.read(h, |h, s| h.read_ulong(&mut s.mChatType));
-        }
-        if result == OK {
-            result = h.load_civ();
-        }
+        h.records(|h, s| {
+            result = h.read_ulong(&mut s.mCombatState);
+            if result == OK {
+                // the saved mNumCapitols word, read and dropped
+                result = h.read_ulong(&mut format_version);
+            }
+            if result == OK {
+                result = h.read_bool(&mut s.mSharedLOS);
+            }
+            if result == OK {
+                result = h.read_ulong(&mut s.mChatType);
+            }
+            if result == OK {
+                result = h.load_civ();
+            }
+        });
     }
     for g in 0..20 {
         if result == OK {
@@ -402,35 +397,37 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
         }
     }
     if result == OK {
-        result = h.load_civfile();
-    }
-    if result == OK {
-        result = h.read_ulong(&mut count);
-    }
-    if result == OK {
-        // no result test in the loop's condition: a failed read goes on to the next entry
-        i = 0;
-        while i < count {
-            result = h.read_ulong(&mut id);
+        h.records(|h, _| {
+            result = h.load_civfile();
             if result == OK {
-                result = h.load_queue(id);
+                result = h.read_ulong(&mut count);
             }
-            i += 1;
-        }
-    }
-    if result == OK {
-        result = h.read_ulong(&mut count);
-    }
-    if result == OK {
-        // Site IDs and the herd count are consecutive primitives. Commit the
-        // prefix before calling any herd loader, even if a read failed.
-        let (sites, status) = read_ids(h, count);
-        result = status;
-        if result == OK {
-            count = 0;
-            result = h.read_ulong(&mut count);
-        }
-        h.install_sites(sites, (result == OK).then_some(count));
+            if result == OK {
+                // no result test in the loop's condition: a failed read goes on to the next entry
+                i = 0;
+                while i < count {
+                    result = h.read_ulong(&mut id);
+                    if result == OK {
+                        result = h.load_queue(id);
+                    }
+                    i += 1;
+                }
+            }
+            if result == OK {
+                result = h.read_ulong(&mut count);
+            }
+            if result == OK {
+                // Site IDs and the herd count are consecutive primitives. Commit the
+                // prefix before calling any herd loader, even if a read failed.
+                let (sites, status) = read_ids(h, count);
+                result = status;
+                if result == OK {
+                    count = 0;
+                    result = h.read_ulong(&mut count);
+                }
+                h.install_sites(sites, (result == OK).then_some(count));
+            }
+        });
         if result == OK {
             for index in 0..count {
                 result = h.load_herd(index);
@@ -440,149 +437,150 @@ pub fn load<H: PlayerArchive + ?Sized>(h: &mut H, mut rec: Rec<'_>, major: u32, 
             }
         }
     }
-    if result == OK {
-        result = h.read_long(&mut rows);
+    let status = h.records(|h, s| {
         if result == OK {
-            result = h.read_long(&mut columns);
-            // `unsigned long r < long theRows`: the bounds compare unsigned
-            let mut r: u32 = 0;
-            while r < rows as u32 {
-                let mut c: u32 = 0;
-                while c < columns as u32 && result == OK {
-                    let at = r.wrapping_mul(5).wrapping_add(c);
-                    result = if at < 10 {
-                        rec.read(h, |h, s| h.read_ulong(&mut s.mTributes[at as usize]))
+            result = h.read_long(&mut rows);
+            if result == OK {
+                result = h.read_long(&mut columns);
+                // `unsigned long r < long theRows`: the bounds compare unsigned
+                let mut r: u32 = 0;
+                while r < rows as u32 {
+                    let mut c: u32 = 0;
+                    while c < columns as u32 && result == OK {
+                        let at = r.wrapping_mul(5).wrapping_add(c);
+                        result = if at < 10 {
+                            h.read_ulong(&mut s.mTributes[at as usize])
+                        } else {
+                            h.read_ulong(&mut scratch_ulong)
+                        };
+                        c += 1;
+                    }
+                    r = r.wrapping_add(1);
+                }
+            }
+        }
+        if result == OK {
+            result = h.read_ulong(&mut s.mGameResult);
+        }
+        if result == OK {
+            result = h.load_events();
+        }
+        if result == OK {
+            result = h.read_float(&mut s.mHighGroundBonus);
+        }
+        if result == OK {
+            result = h.read_float(&mut s.mHealTimer);
+        }
+        if result == OK {
+            result = h.read_bool(&mut s.mDisconnected);
+        }
+        if result == OK {
+            result = h.read_bool(&mut s.mCivilizationLocked);
+        }
+        if result == OK {
+            result = h.read_bool(&mut s.mCivilizationChosen);
+        }
+        if result == OK {
+            result = h.read_bool(&mut s.mCivUpgradesPurchased);
+        }
+        if era == 1 {
+            return result;
+        }
+        if result == OK {
+            count = 0;
+            result = h.read_ulong(&mut count);
+            if result == OK {
+                // The old loader resized first. Preserve both the partially
+                // read record and the untouched default suffix on failure.
+                let mut records = vec![EeUnitsOffMapInfo::default(); count as usize];
+                for (index, record) in records.iter_mut().enumerate() {
+                    result = h.load_offmap(index as u32, record);
+                    if result != OK {
+                        break;
+                    }
+                }
+                let mut wonders = Vec::new();
+                if era > 2 && result == OK {
+                    count = 0;
+                    result = h.read_ulong(&mut count);
+                    if result == OK {
+                        (wonders, result) = read_ids(h, count);
+                    }
+                }
+                h.install_offmap(records, wonders);
+            }
+        }
+        if era <= 3 {
+            return result;
+        }
+        if major == 0 && minor < 0xe9 {
+            s.mFreeUnitCounter = 0;
+        } else {
+            result = h.read_ulong(&mut s.mFreeUnitCounter);
+        }
+        if result == OK {
+            if major != 0 || minor > 0xf0 {
+                i = 0;
+                while i < columns as u32 && result == OK {
+                    result = if i < 5 {
+                        h.read_long(&mut s.mResourceTrade[i as usize])
                     } else {
-                        h.read_ulong(&mut scratch_ulong)
+                        h.read_long(&mut scratch_long)
                     };
-                    c += 1;
+                    i += 1;
                 }
-                r = r.wrapping_add(1);
+            }
+            if major != 0 || minor > 0xf1 {
+                i = 0;
+                while i < columns as u32 && result == OK {
+                    result = if i < 5 {
+                        h.read_long(&mut s.mInsuranceRefunds[i as usize])
+                    } else {
+                        h.read_long(&mut scratch_long)
+                    };
+                    i += 1;
+                }
+            }
+            if result == OK && (major != 0 || minor >= 0xf5) {
+                result = h.read_long(&mut s.mNumVitalBuildings);
+            }
+            if result == OK && (major != 0 || minor > 0xf5) {
+                result = h.read_ulong(&mut s.mFreeUnitInterval);
             }
         }
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_ulong(&mut s.mGameResult));
-    }
-    if result == OK {
-        result = h.load_events();
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_float(&mut s.mHighGroundBonus));
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_float(&mut s.mHealTimer));
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_bool(&mut s.mDisconnected));
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_bool(&mut s.mCivilizationLocked));
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_bool(&mut s.mCivilizationChosen));
-    }
-    if result == OK {
-        result = rec.read(h, |h, s| h.read_bool(&mut s.mCivUpgradesPurchased));
-    }
-    if era == 1 {
-        return result;
-    }
-    if result == OK {
-        count = 0;
-        result = h.read_ulong(&mut count);
-        if result == OK {
-            // The old loader resized first. Preserve both the partially
-            // read record and the untouched default suffix on failure.
-            let mut records = vec![EeUnitsOffMapInfo::default(); count as usize];
-            for (index, record) in records.iter_mut().enumerate() {
-                result = h.load_offmap(index as u32, record);
-                if result != OK {
-                    break;
-                }
-            }
-            let mut wonders = Vec::new();
-            if era > 2 && result == OK {
-                count = 0;
-                result = h.read_ulong(&mut count);
-                if result == OK {
-                    (wonders, result) = read_ids(h, count);
-                }
-            }
-            h.install_offmap(records, wonders);
-        }
-    }
-    if era == 2 {
-        return result;
-    }
-    if major == 0 && minor < 0xe2 {
+        result
+    });
+    // Only the first era-3 format clears live wonders, even on failure.
+    if major == 0 && minor == 0xe1 {
         h.clear_wonders();
     }
-    if era == 3 {
-        return result;
-    }
-    if major == 0 && minor < 0xe9 {
-        let mut s = rec.get();
-        s.mFreeUnitCounter = 0;
-        rec.put(&s);
-    } else {
-        result = rec.read(h, |h, s| h.read_ulong(&mut s.mFreeUnitCounter));
-    }
-    if result == OK {
-        if major != 0 || minor > 0xf0 {
-            i = 0;
-            while i < columns as u32 && result == OK {
-                result = if i < 5 {
-                    rec.read(h, |h, s| h.read_long(&mut s.mResourceTrade[i as usize]))
-                } else {
-                    h.read_long(&mut scratch_long)
-                };
-                i += 1;
-            }
-        }
-        if major != 0 || minor > 0xf1 {
-            i = 0;
-            while i < columns as u32 && result == OK {
-                result = if i < 5 {
-                    rec.read(h, |h, s| h.read_long(&mut s.mInsuranceRefunds[i as usize]))
-                } else {
-                    h.read_long(&mut scratch_long)
-                };
-                i += 1;
-            }
-        }
-        if result == OK && (major != 0 || minor >= 0xf5) {
-            result = rec.read(h, |h, s| h.read_long(&mut s.mNumVitalBuildings));
-        }
-        if result == OK && (major != 0 || minor > 0xf5) {
-            result = rec.read(h, |h, s| h.read_ulong(&mut s.mFreeUnitInterval));
-        }
-    }
-    result
+    status
 }
 
 /// `EEPlayer::Save`: the player's state; the write status (some writes' errors ignored, as in the original).
-pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, minor: u32) -> i32 {
-    for value in rec.get().mScenarioVariables {
-        if h.write_ulong(value) != OK {
-            break;
+fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32) -> i32 {
+    h.records(|h, saved| {
+        for value in saved.mScenarioVariables {
+            if h.write_ulong(value) != OK {
+                break;
+            }
         }
-    }
-    let upgrades = h.upgrade_indices();
-    h.write_ulong(upgrades.len() as u32);
-    let mut result = h.write_ulong(0x10);
-    for index in upgrades {
-        if result != OK {
-            break;
+        let upgrades = h.upgrade_indices();
+        h.write_ulong(upgrades.len() as u32);
+        let mut result = h.write_ulong(0x10);
+        for index in upgrades {
+            if result != OK {
+                break;
+            }
+            result = h.write_ulong(index);
+            if result == OK {
+                result = h.save_upgrade(index);
+            }
         }
-        result = h.write_ulong(index);
-        if result == OK {
-            result = h.save_upgrade(index);
-        }
-    }
+    });
     h.save_rts();
     let (goal_counter, tree) = h.tech_header();
-    result = h.write_ulong(goal_counter);
+    let mut result = h.write_ulong(goal_counter);
     if result == OK {
         result = h.write_bool(tree.is_some());
     }
@@ -591,19 +589,25 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
             result = h.save_tech(tree);
         }
         if result == OK {
-            let saved = rec.get();
-            result = h.write_long(saved.mPopLimit);
-            if result == OK {
-                result = h.write_ulong(7);
-            }
-            for cap in saved.mResourceCaps {
-                if result != OK {
-                    break;
+            let patrols = h.records(|h, saved| {
+                result = h.write_long(saved.mPopLimit);
+                if result == OK {
+                    result = h.write_ulong(7);
                 }
-                result = h.write_long(cap);
-            }
+                for cap in saved.mResourceCaps {
+                    if result != OK {
+                        break;
+                    }
+                    result = h.write_long(cap);
+                }
+                if result == OK {
+                    h.patrols()
+                } else {
+                    Vec::new()
+                }
+            });
             if result == OK {
-                let mut patrols = h.patrols();
+                let mut patrols = patrols;
                 if !has_live_state(major, minor) {
                     // Before 0.254, omit town routes and emit ordinary routes backwards.
                     patrols.retain(|route| !route.fields.is_town_patrol);
@@ -619,43 +623,44 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
             }
         }
     }
-    h.save_saved_groups();
-    let saved = rec.get();
-    h.write_long(saved.mPopulationCount);
-    h.write_long(saved.mEndOfGameCount);
-    for e in 0..17 {
-        h.write_ulong(saved.mEnemies[e]);
-        h.write_bool(saved.mSendChatMessage[e]);
-    }
-    result = h.write_ulong(4);
-    if result != OK {
-        return result;
-    }
-    let mut i = 0;
-    while i < 4 && result == OK {
-        result = h.save_air(i);
-        i += 1;
-    }
+    h.records(|h, saved| {
+        h.save_saved_groups();
+
+        h.write_long(saved.mPopulationCount);
+        h.write_long(saved.mEndOfGameCount);
+        for e in 0..17 {
+            h.write_ulong(saved.mEnemies[e]);
+            h.write_bool(saved.mSendChatMessage[e]);
+        }
+        result = h.write_ulong(4);
+        let mut i = 0;
+        while i < 4 && result == OK {
+            result = h.save_air(i);
+            i += 1;
+        }
+    });
     if result == OK {
         result = h.save_active();
     }
     if result != OK {
         return result;
     }
-    let saved = rec.get();
-    result = h.write_ulong(saved.mCombatState);
-    if result == OK {
-        result = h.write_long(saved.mNumCapitols);
-    }
-    if result == OK {
-        result = h.write_bool(saved.mSharedLOS);
-    }
-    if result == OK {
-        result = h.write_ulong(saved.mChatType);
-    }
-    if result == OK {
-        result = h.save_civ();
-    }
+
+    h.records(|h, saved| {
+        result = h.write_ulong(saved.mCombatState);
+        if result == OK {
+            result = h.write_long(saved.mNumCapitols);
+        }
+        if result == OK {
+            result = h.write_bool(saved.mSharedLOS);
+        }
+        if result == OK {
+            result = h.write_ulong(saved.mChatType);
+        }
+        if result == OK {
+            result = h.save_civ();
+        }
+    });
     if result == OK {
         for g in 0..20 {
             if result == OK {
@@ -664,37 +669,42 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
         }
     }
     if result == OK {
-        result = h.save_civfile();
-    }
-    if result == OK {
-        let size = h.queue_len();
-        result = h.write_ulong(size as u32);
-        if result == OK {
-            for k in 0..size as u32 {
-                let (id, value) = h.queue_entry(k);
-                result = h.write_ulong(id);
-                if result != OK {
-                    continue;
-                }
-                result = h.write_float(value);
+        let herds = h.records(|h, _| {
+            result = h.save_civfile();
+            if result == OK {
+                let size = h.queue_len();
+                result = h.write_ulong(size as u32);
                 if result == OK {
-                    result = h.save_queue_list(k);
+                    for k in 0..size as u32 {
+                        let (id, value) = h.queue_entry(k);
+                        result = h.write_ulong(id);
+                        if result != OK {
+                            continue;
+                        }
+                        result = h.write_float(value);
+                        if result == OK {
+                            result = h.save_queue_list(k);
+                        }
+                    }
                 }
             }
-        }
-    }
-    if result == OK {
-        let (sites, herds) = h.sites_and_herds();
-        result = h.write_ulong(sites.len() as u32);
-        if result == OK {
-            // Every site ID is written. Only the last result survives.
-            for id in sites {
-                result = h.write_ulong(id);
+            if result == OK {
+                let (sites, herds) = h.sites_and_herds();
+                result = h.write_ulong(sites.len() as u32);
+                if result == OK {
+                    // Every site ID is written. Only the last result survives.
+                    for id in sites {
+                        result = h.write_ulong(id);
+                    }
+                }
+                if result == OK {
+                    result = h.write_ulong(herds);
+                }
+                herds
+            } else {
+                0
             }
-        }
-        if result == OK {
-            result = h.write_ulong(herds);
-        }
+        });
         for index in 0..herds {
             if result != OK {
                 break;
@@ -702,88 +712,89 @@ pub fn save<H: PlayerArchive + ?Sized>(h: &mut H, rec: Rec<'_>, major: u32, mino
             result = h.save_herd(index);
         }
     }
-    if result == OK {
-        result = h.write_ulong(2);
-    }
-    if result == OK {
-        result = h.write_ulong(5);
+    h.records(|h, saved| {
         if result == OK {
-            let saved = rec.get();
-            for tribute in saved.mTributes {
-                result = h.write_ulong(tribute);
-                if result != OK {
-                    return result;
+            result = h.write_ulong(2);
+        }
+        if result == OK {
+            result = h.write_ulong(5);
+            if result == OK {
+                for tribute in saved.mTributes {
+                    result = h.write_ulong(tribute);
+                    if result != OK {
+                        return result;
+                    }
                 }
+                result = h.write_ulong(saved.mGameResult);
             }
-            result = h.write_ulong(saved.mGameResult);
-        }
-    }
-    if result == OK {
-        result = h.save_events();
-    }
-    if result != OK {
-        return result;
-    }
-    let saved = rec.get();
-    result = h.write_float(saved.mHighGroundBonus);
-    if result == OK {
-        result = h.write_float(saved.mHealTimer);
-    }
-    if result == OK {
-        result = h.write_bool(saved.mDisconnected);
-    }
-    if result == OK {
-        result = h.write_bool(saved.mCivilizationLocked);
-    }
-    if result == OK {
-        result = h.write_bool(saved.mCivilizationChosen);
-    }
-    if result == OK {
-        result = h.write_bool(saved.mCivUpgradesPurchased);
-    }
-    if result == OK {
-        let (records, wonders) = h.offmap_and_wonders();
-        result = h.write_ulong(records.len() as u32);
-        for (record, id) in records {
-            if result != OK {
-                break;
-            }
-            result = h.save_offmap(record, id);
         }
         if result == OK {
-            result = h.write_ulong(wonders.len() as u32);
+            result = h.save_events();
         }
-        for id in wonders {
-            if result != OK {
-                break;
+        if result != OK {
+            return result;
+        }
+
+        result = h.write_float(saved.mHighGroundBonus);
+        if result == OK {
+            result = h.write_float(saved.mHealTimer);
+        }
+        if result == OK {
+            result = h.write_bool(saved.mDisconnected);
+        }
+        if result == OK {
+            result = h.write_bool(saved.mCivilizationLocked);
+        }
+        if result == OK {
+            result = h.write_bool(saved.mCivilizationChosen);
+        }
+        if result == OK {
+            result = h.write_bool(saved.mCivUpgradesPurchased);
+        }
+        if result == OK {
+            let (records, wonders) = h.offmap_and_wonders();
+            result = h.write_ulong(records.len() as u32);
+            for (record, id) in records {
+                if result != OK {
+                    break;
+                }
+                result = h.save_offmap(record, id);
             }
-            result = h.write_ulong(id);
+            if result == OK {
+                result = h.write_ulong(wonders.len() as u32);
+            }
+            for id in wonders {
+                if result != OK {
+                    break;
+                }
+                result = h.write_ulong(id);
+            }
         }
-    }
-    if result == OK {
-        result = h.write_ulong(saved.mFreeUnitCounter);
-    }
-    if result == OK {
-        let mut k = 0;
-        while k < 5 && result == OK {
-            result = h.write_long(saved.mResourceTrade[k]);
-            k += 1;
+        if result == OK {
+            result = h.write_ulong(saved.mFreeUnitCounter);
         }
-    }
-    if result == OK {
-        let mut k = 0;
-        while k < 5 && result == OK {
-            result = h.write_long(saved.mInsuranceRefunds[k]);
-            k += 1;
+        if result == OK {
+            let mut k = 0;
+            while k < 5 && result == OK {
+                result = h.write_long(saved.mResourceTrade[k]);
+                k += 1;
+            }
         }
-    }
-    if result == OK {
-        result = h.write_long(saved.mNumVitalBuildings);
-    }
-    if result == OK {
-        result = h.write_ulong(saved.mFreeUnitInterval);
-    }
-    result
+        if result == OK {
+            let mut k = 0;
+            while k < 5 && result == OK {
+                result = h.write_long(saved.mInsuranceRefunds[k]);
+                k += 1;
+            }
+        }
+        if result == OK {
+            result = h.write_long(saved.mNumVitalBuildings);
+        }
+        if result == OK {
+            result = h.write_ulong(saved.mFreeUnitInterval);
+        }
+        result
+    })
 }
 
 /// `EEPlayer::LoadUnit`: the unit's type, from 0.223 whether it was saved (none: done), whether it is complex, then the
@@ -840,18 +851,17 @@ pub struct SaveFile {
 }
 
 #[cfg(not(test))]
-struct PlayerFile<'a> {
-    owner: &'a dyn crate::world::game_hooks::GameWorld,
-    queued: Option<&'a mut EeUnitsQueued>,
+struct PlayerFile<W, Q = Option<EeUnitsQueued>> {
+    owner: W,
+    queued: Q,
     player: u64,
     file: SaveFile,
     dummy: u64,
-    upgrades: Vec<u32>,
     unit: u64,
 }
 
 #[cfg(not(test))]
-impl PlayerSaveHost for PlayerFile<'_> {
+impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
     fn read_ulong(&mut self, v: &mut u32) -> i32 {
         crate::units::save_prim::SaveIo::read_ulong(&mut SaveCtx(self.file.file), v)
     }
@@ -886,17 +896,12 @@ fn verify(value: u32) {
 }
 
 /// Load into a detached queue, then publish it even on a partial load. No
-/// world borrow survives entry to a member's own file transfer.
+/// world borrow survives a callback that may re-enter the simulation.
 #[cfg(not(test))]
 pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    let mut queued =
-        owner.inspect(|w| w.player_by_handle(player).map(|pl| pl.fields.mQueued.clone()).unwrap_or_default());
-    let r = load(
-        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, upgrades: Vec::new(), unit: 0 },
-        Rec::Player(owner, player),
-        file.major,
-        file.minor,
-    );
+    let mut archive = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: 0 };
+    let r = load(&mut archive, file.major, file.minor);
+    let queued = archive.queued.expect("player queue initialized");
     owner.update(|w| {
         if let Some(pl) = w.player_by_handle_mut(player) {
             pl.fields.mQueued = queued
@@ -907,20 +912,7 @@ pub fn player_load(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
 
 #[cfg(not(test))]
 pub fn player_save(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, file: SaveFile) -> i32 {
-    // Before the first upgrade only scenario words are written. Collect
-    // the occupied slots once, then resolve each object at transfer time.
-    let (mut queued, upgrades) = owner.inspect(|w| {
-        let Some(pl) = w.player_by_handle(player) else { return Default::default() };
-        let slots =
-            pl.objects.upgrades.iter().enumerate().filter_map(|(i, &slot)| (slot != 0).then_some(i as u32)).collect();
-        (pl.fields.mQueued.clone(), slots)
-    });
-    save(
-        &mut PlayerFile { owner, queued: Some(&mut queued), player, file, dummy: 0, upgrades, unit: 0 },
-        Rec::Player(owner, player),
-        file.major,
-        file.minor,
-    )
+    save(&mut PlayerFile { owner, queued: None, player, file, dummy: 0, unit: 0 }, file.major, file.minor)
 }
 
 /// Save a selected unit or load a new unit into the player's pending list.
@@ -931,8 +923,7 @@ pub(super) fn player_unit(
     file: SaveFile,
     unit: Option<u64>,
 ) -> i32 {
-    let mut h =
-        PlayerFile { owner, queued: None, player, file, dummy: 0, upgrades: Vec::new(), unit: unit.unwrap_or(0) };
+    let mut h = PlayerFile { owner, queued: None, player, file, dummy: 0, unit: unit.unwrap_or(0) };
     if unit.is_some() {
         save_unit(&mut h, file.major, file.minor)
     } else {

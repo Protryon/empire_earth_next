@@ -32,23 +32,55 @@ pub fn ee_units_statistics_file(
 
 pub(super) enum Section {
     Air(u32),
-    Rts,
-    Active,
-    Group(u32),
     Statistics,
     Civilization,
     CivilizationFile,
     Events,
 }
 
-/// Groups and air traffic may resolve other units. Release the player borrow before dispatch.
-pub(super) fn transfer(
+pub(super) enum External {
+    Rts,
+    Active,
+    Group(u32),
+}
+
+/// Unit and group transfers may re-enter the simulation.
+pub(super) fn transfer_external(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: u64,
     file: SaveFile,
-    section: Section,
+    section: External,
     save: bool,
 ) -> i32 {
+    let f = file.file as *mut c_void;
+    if p == 0 || f.is_null() {
+        return 0;
+    }
+    match section {
+        External::Rts => {
+            if save {
+                ee_units_rts_player_save(owner, p, file);
+            } else {
+                ee_units_rts_player_load(owner, p, file);
+            }
+            0
+        }
+        External::Active | External::Group(_) => {
+            let g = owner.inspect(|w| {
+                let pl = w.player_by_handle(p).expect("group owner");
+                if let External::Group(i) = section {
+                    pl.objects.mGroups[i as usize].cast()
+                } else {
+                    pl.objects.mActiveGroup.cast()
+                }
+            });
+            crate::units::group_host::ee_units_group_file(owner, g, save, f)
+        }
+    }
+}
+
+/// These records use only file primitives and the borrowed World.
+pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Section, save: bool) -> i32 {
     let (f, major, minor) = (file.file as *mut c_void, file.major, file.minor);
     if p == 0 || f.is_null() {
         return 0;
@@ -57,8 +89,8 @@ pub(super) fn transfer(
         Section::Air(index) => {
             if save {
                 use super::player::PlayerQuery;
-                owner
-                    .inspect(|w| super::atc_save::AirTraffic(index as usize).read(w, p))
+                super::atc_save::AirTraffic(index as usize)
+                    .read(w, p)
                     .save(&mut crate::units::player_save::SaveCtx(file.file))
             } else {
                 let mut loaded = crate::units::atc::EeUnitsAtc::default();
@@ -66,36 +98,15 @@ pub(super) fn transfer(
                 use super::player::PlayerMutation;
                 // Only primitive reads precede this commit. Publish the
                 // successfully loaded prefix even on a truncated file.
-                owner.update(|w| {
-                    let id = w
-                        .player_by_handle(p)
-                        .and_then(|pl| pl.objects.mAirTraffic[index as usize])
-                        .expect("player air traffic");
-                    super::atc::RestoreControl(id, loaded).apply_in(w);
-                });
+                let id = w
+                    .player_by_handle(p)
+                    .and_then(|pl| pl.objects.mAirTraffic[index as usize])
+                    .expect("player air traffic");
+                super::atc::RestoreControl(id, loaded).apply_in(w);
                 rc
             }
         }
-        Section::Rts => {
-            if save {
-                ee_units_rts_player_save(owner, p, file);
-            } else {
-                ee_units_rts_player_load(owner, p, file);
-            }
-            0
-        }
-        Section::Active | Section::Group(_) => {
-            let g = owner.inspect(|w| {
-                let pl = w.player_by_handle(p).expect("group owner");
-                if let Section::Group(i) = section {
-                    pl.objects.mGroups[i as usize].cast()
-                } else {
-                    pl.objects.mActiveGroup.cast()
-                }
-            });
-            crate::units::group_host::ee_units_group_file(owner, g, save, f)
-        }
-        _ => owner.update(|w| {
+        _ => {
             let Some(pl) = w.player_by_handle_mut(p) else { return 0 };
             match section {
                 Section::Statistics => {
@@ -126,6 +137,6 @@ pub(super) fn transfer(
                 ),
                 _ => unreachable!(),
             }
-        }),
+        }
     }
 }
