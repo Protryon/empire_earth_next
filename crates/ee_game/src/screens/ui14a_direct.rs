@@ -979,10 +979,12 @@ pub(crate) fn ib_send(message: usize) {
 
 use ee_sim::tech_consts::EECivPowerID;
 
-pub(crate) fn mg_player_fanaticism(owner: Option<&crate::sim_world::WorldCell>, player: usize) -> bool {
+pub(crate) fn mg_player_fanaticism(player: usize) -> bool {
+    let owner = super::ui_objects::ui().map(|ui| ui.owner);
     owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, EECivPowerID::kCivPowerFanaticism as i32))
 }
-pub(crate) fn mg_player_jit(owner: Option<&crate::sim_world::WorldCell>, player: usize) -> bool {
+pub(crate) fn mg_player_jit(player: usize) -> bool {
+    let owner = super::ui_objects::ui().map(|ui| ui.owner);
     let power = EECivPowerID::kCivPowerJustInTimeManufacturing as i32;
     owner.is_some_and(|o| ee_sim::units::player_civ::has_power(o, player, power))
 }

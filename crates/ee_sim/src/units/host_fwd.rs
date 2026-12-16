@@ -16,8 +16,6 @@ use crate::units::goal_obj::invoke;
 use crate::units::rec::with_unit;
 use crate::units::uc_body::UnitEdit;
 
-pub(crate) use crate::units::rec::with_unit_and_class;
-
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
