@@ -594,8 +594,8 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 }
 
 /// An unload goal's `GetUnloadTransport()`.
-fn unload_transport(goal: P) -> P {
-    ee_sim::units::goal_calls::unload_transport(goal as u64) as P
+fn unload_transport(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
+    ee_sim::units::goal_calls::unload_transport_in(owner, goal as u64) as P
 }
 
 /// Borrow the requested file name and the fixed saved-game directory for the duration of the request.
@@ -1226,23 +1226,22 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
         }
         UnitCommand::Scramble { x, y } => {
             // `EEUGRust::NewLocation(GE2DPoint(i1, i2), false, false, false, 0.0f, false, false)`
-            let goal = ee_sim::units::goal_calls::ee_units_goal_new_location(
+            let goal = ee_sim::units::goal_calls::goal_new_location_in(
+                owner,
                 false,
-                x as i32 as f32,
-                y as i32 as f32,
-                0.0,
-                false,
-                false,
-                0.0,
-                false,
-                0,
+                ee_sim::units::location::EeUnitsLocationGoal {
+                    location: [x as i32 as f32, y as i32 as f32, 0.0],
+                    ..Default::default()
+                },
             );
             ee_sim::units::cu_small::clear_all_goal_queues(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 u as u64,
             );
-            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal, 0);
-            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, ee_sim::units::goal_obj::clone_goal(goal), 1);
+            use ee_sim::units::goals::{unit_queue_goal_in, QueueEntry};
+            unit_queue_goal_in(owner, u as u64, QueueEntry { goal, index: 0 });
+            let copy = ee_sim::units::goal_obj::clone_goal_in(owner, goal);
+            unit_queue_goal_in(owner, u as u64, QueueEntry { goal: copy, index: 1 });
             queue_add_time(u, 1, 1000);
         }
         UnitCommand::Pack { class, player_id } => {
@@ -1547,9 +1546,13 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
             {
                 let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
-                    let transport = unload_transport(unload);
+                    let transport = unload_transport(arena, unload);
                     if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
-                        crate::gamecpp::gameops_direct::un_position(unload_transport(unload), &[ptr(&mut ground)], &[]);
+                        crate::gamecpp::gameops_direct::un_position(
+                            unload_transport(arena, unload),
+                            &[ptr(&mut ground)],
+                            &[],
+                        );
                     }
                 }
             }

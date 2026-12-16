@@ -62,11 +62,11 @@ mod stubs {
         unreachable!("SetLocation: no C++ in the tests")
     }
 
-    pub(crate) fn pw_gather_goal(_: P) -> P {
+    pub(crate) fn pw_gather_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> P {
         unreachable!("EEGatherGoalCast: no C++ in the tests")
     }
 
-    pub(crate) fn pw_gather_units(_: P) -> (P, P) {
+    pub(crate) fn pw_gather_units(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P) -> (P, P) {
         unreachable!("the gather goal's units: no C++ in the tests")
     }
 
@@ -158,7 +158,7 @@ mod stubs {
         unreachable!("CxSetOwner: no C++ in the tests")
     }
 
-    pub(crate) fn cx_set_goal(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn cx_set_goal(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetGoal: no C++ in the tests")
     }
 
@@ -224,19 +224,19 @@ mod stubs {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
-    pub(crate) fn new_attack_ground(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_attack_ground(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackGround: no C++ in the tests")
     }
 
-    pub(crate) fn new_attack_unit(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_attack_unit(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewAttackUnit: no C++ in the tests")
     }
 
-    pub(crate) fn new_cast_calamity(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_cast_calamity(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewCastCalamity: no C++ in the tests")
     }
 
-    pub(crate) fn new_location(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn new_location(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("NewLocation: no C++ in the tests")
     }
 
@@ -469,9 +469,6 @@ mod imp {
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
     use ee_sim::units::eu_hit::game::ee_units_eu_take_hit;
 
-    use ee_sim::units::goal_calls::ee_units_goal_new_location;
-
-    use ee_sim::units::goals::ee_units_unit_set_goal;
     use ee_sim::units::group_host::ee_units_group_tell;
 
     use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
@@ -681,8 +678,8 @@ mod imp {
     }
 
     /// `EEGatherGoalCast(goal)`: the goal when it is a gather goal (`kGoalGather`), else 0.
-    pub(crate) fn pw_gather_goal(goal: P) -> P {
-        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(crate::sim_world::cell(), goal) == 6 {
+    pub(crate) fn pw_gather_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> P {
+        if goal != 0 && ee_sim::units::goal_obj::goal_kind_at(owner, goal) == 6 {
             goal
         } else {
             0
@@ -690,8 +687,8 @@ mod imp {
     }
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
-    pub(crate) fn pw_gather_units(goal: P) -> (P, P) {
-        let (resource, storage) = ee_sim::units::goal_obj::gather_units(goal as u64);
+    pub(crate) fn pw_gather_units(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> (P, P) {
+        let (resource, storage) = owner.inspect(|w| ee_sim::units::goal_obj::gather_units_in(w, goal as u64));
         (resource as P, storage as P)
     }
 
@@ -987,11 +984,18 @@ mod imp {
 
     /// `CxSetGoal`.
     #[allow(unused_variables)]
-    pub(crate) fn cx_set_goal(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn cx_set_goal(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
-                ee_units_unit_set_goal(p as u64, a[0] as u64, b(a[1]), l(a[2]) as i32);
+                if let Ok(index) = usize::try_from(l(a[2]) as i32) {
+                    ee_sim::units::goals::unit_set_goal_in(
+                        owner,
+                        p as u64,
+                        ee_sim::units::goals::QueueEntry { index, goal: a[0] as u64 },
+                        b(a[1]),
+                    );
+                }
                 0
             }
         }
@@ -1157,44 +1161,67 @@ mod imp {
 
     /// `NewAttackGround`.
     #[allow(unused_variables)]
-    pub(crate) fn new_attack_ground(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn new_attack_ground(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        p: P,
+        a: &[i64],
+        f: &[f32],
+    ) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
-                ee_sim::units::goal_calls::attack_ground(b(a[1]), [t.x, t.y, t.z]) as i64
+                ee_sim::units::goal_calls::attack_ground_in(owner, b(a[1]), [t.x, t.y, t.z]) as i64
             }
         }
     }
 
     /// `NewAttackUnit`.
     #[allow(unused_variables)]
-    pub(crate) fn new_attack_unit(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn new_attack_unit(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_sim::units::goal_calls::attack(b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
+            ee_sim::units::goal_calls::attack_in(owner, b(a[1]), p as u64, a[0] as u64, b(a[2])) as i64
         }
     }
 
     /// `NewCastCalamity`.
     #[allow(unused_variables)]
-    pub(crate) fn new_cast_calamity(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn new_cast_calamity(
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        p: P,
+        a: &[i64],
+        f: &[f32],
+    ) -> i64 {
         let (a, f) = pad(a, f);
         // SAFETY: the C++ case's call, over the live objects the caller passed
         {
-            ee_sim::units::goal_calls::calamity(b(a[4]), p as u64, a[0] as u64, [l(a[1]), l(a[2])], l(a[3])) as i64
+            ee_sim::units::goal_calls::calamity_in(owner, b(a[4]), p as u64, a[0] as u64, [l(a[1]), l(a[2])], l(a[3]))
+                as i64
         }
     }
 
     /// `NewLocation`.
     #[allow(unused_variables)]
-    pub(crate) fn new_location(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn new_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
             {
                 let t = *at::<Ge3DPoint>(a[0]);
-                ee_units_goal_new_location(b(a[1]), t.x, t.y, t.z, b(a[2]), b(a[3]), f[0], b(a[4]), a[5] as u8) as i64
+                ee_sim::units::goal_calls::goal_new_location_in(
+                    owner,
+                    b(a[1]),
+                    ee_sim::units::location::EeUnitsLocationGoal {
+                        location: [t.x, t.y, t.z],
+                        forced_move: b(a[2]),
+                        should_face: b(a[3]),
+                        yaw: f[0],
+                        auto_waypoint: b(a[4]),
+                        group_path_state: a[5] as u8,
+                        group_movement: false,
+                    },
+                ) as i64
             }
         }
     }

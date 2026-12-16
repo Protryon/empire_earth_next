@@ -224,11 +224,14 @@ mod live {
             self.scene.edit_complex(PlayerBucket(id), |unit| unit.complex.mIsCommandable = value);
         }
         fn apply_unit_goal(&mut self, id: u32) {
-            crate::units::goals::ee_units_unit_set_goal(
+            crate::units::goals::unit_set_goal_in(
+                self.scene.owner(),
                 self.scene.complex_unit(id),
-                self.ctx.run_state_mut().expect("effect run").mUnitGoal,
+                crate::units::goals::QueueEntry {
+                    goal: self.ctx.run_state_mut().expect("effect run").mUnitGoal,
+                    index: 0,
+                },
                 false,
-                0,
             );
         }
         fn kill_unit(&mut self, id: u32, kill: bool) {
@@ -273,16 +276,16 @@ mod live {
             self.clear_goals(id, 0);
             if let Some(loc) = self.scene.complex(PlayerBucket(id), |_, _, u| u.physical_model.location) {
                 self.ctx.run_state_mut().expect("effect run").mUnitGoal =
-                    crate::units::goal_calls::ee_units_goal_new_location(
+                    crate::units::goal_calls::goal_new_location_in(
+                        self.scene.owner(),
                         true,
-                        loc.m[0][3],
-                        loc.m[1][3],
-                        loc.m[2][3],
-                        true,
-                        true,
-                        yaw,
-                        false,
-                        0,
+                        crate::units::location::EeUnitsLocationGoal {
+                            location: [loc.m[0][3], loc.m[1][3], loc.m[2][3]],
+                            forced_move: true,
+                            should_face: true,
+                            yaw,
+                            ..Default::default()
+                        },
                     );
             }
             self.apply_unit_goal(id);
@@ -312,7 +315,7 @@ mod live {
             stance_group(self, id);
             let state = self.ctx.run_state_mut().expect("effect run");
             clear_group_goal(self.scene.owner(), state);
-            state.mGroupGoal = crate::units::goal_calls::explore(true);
+            state.mGroupGoal = crate::units::goal_calls::explore_in(self.scene.owner(), true);
             plan_group::<G>(self.scene.owner(), state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
         fn set_lock(&mut self, id: u32, locked: bool) {
@@ -351,7 +354,7 @@ mod live {
             }
             stance_group(self, id);
             let state = self.ctx.run_state_mut().expect("effect run");
-            state.mGroupGoal = crate::units::goal_calls::patrol(true, patrol.to_raw(), target);
+            state.mGroupGoal = crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target);
             clear_group_goal(self.scene.owner(), state);
             plan_group::<G>(self.scene.owner(), state, crate::units::group::EE_ACTION_MOVE_TO_NEXT_PATROL_POINT);
         }

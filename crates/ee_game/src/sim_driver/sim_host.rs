@@ -642,10 +642,10 @@ fn missile_sweep(
                 let mut at = [0f32; 3];
                 h(O::ComplexPosition, target, &[at.as_mut_ptr() as i64]);
                 let goal = if ((i + k) & 1) == 0 {
-                    crate::gamecpp::gameops_direct::new_attack_unit(m, &[target as i64], &[])
+                    crate::gamecpp::gameops_direct::new_attack_unit(arena, m, &[target as i64], &[])
                 } else {
                     // the point goes by pointer (the old sim op's form), not in the float arguments
-                    crate::gamecpp::gameops_direct::new_attack_ground(0, &[at.as_ptr() as i64, 0], &[])
+                    crate::gamecpp::gameops_direct::new_attack_ground(arena, 0, &[at.as_ptr() as i64, 0], &[])
                 };
                 h(O::ComplexSetGoal, m, &[goal]);
                 crate::gamecpp::gameops_direct::cx_set_velocity(m, &[], &[crate::gamecpp::records::cx(a).mVelocity]);

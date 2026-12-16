@@ -192,7 +192,8 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(self.scene.owner(), state);
-        state.mGroupGoal = goals::gather(true, self.scene.saved_unit(target as i32, |_, unit| unit), 0);
+        state.mGroupGoal =
+            goals::gather_in(self.scene.owner(), true, self.scene.saved_unit(target as i32, |_, unit| unit), 0);
         plan_group::<G>(self.scene.owner(), state, Action::kActionGatherResource as i32);
     }
     fn group_attack(&mut self, target: u32) {
@@ -202,7 +203,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         clear_group_goal(self.scene.owner(), state);
         let (first, target) =
             self.scene.saved_unit(target as i32, |world, unit| (group_obj::unit_at(world, state.mGroup, 0), unit));
-        state.mGroupGoal = goals::attack(true, first, target, false);
+        state.mGroupGoal = goals::attack_in(self.scene.owner(), true, first, target, false);
         plan_group::<G>(self.scene.owner(), state, Action::kActionAttackEnemyUnit as i32);
     }
     fn group_spread(&mut self, x: i32, y: i32) {
@@ -226,7 +227,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         self.group_spread(x, y);
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(self.scene.owner(), state);
-        state.mGroupGoal = goals::gather(true, 0, self.scene.complex_unit(target));
+        state.mGroupGoal = goals::gather_in(self.scene.owner(), true, 0, self.scene.complex_unit(target));
         plan_group::<G>(self.scene.owner(), state, Action::kActionDropoffResource as i32);
     }
     fn acknowledge_group(&mut self, player: u32) {
@@ -243,7 +244,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
                 (c, u.complex.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
             })
             .unwrap_or_default();
-        state.mGroupGoal = goals::patrol(true, patrol, unit);
+        state.mGroupGoal = goals::patrol_in(self.scene.owner(), true, patrol, unit);
         clear_group_goal(self.scene.owner(), state);
         plan_group::<G>(self.scene.owner(), state, Action::kActionMoveToNextPatrolPoint as i32);
     }
@@ -253,7 +254,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             player_lists::{player_op_in, ListOp, PlayerList},
         };
         let state = self.ctx.run_state_mut().expect("effect run");
-        state.mGroupGoal = goals::empty_patrol(true);
+        state.mGroupGoal = goals::empty_patrol_in(self.scene.owner(), true);
         let start = self.scene.owner().inspect(|world| {
             let first = group_obj::unit_at(world, state.mGroup, 0);
             world.units().get_by_handle(first).map(|u| [u.rts.mTileX, u.rts.mTileY])
@@ -261,7 +262,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         if let Some([tx, ty]) = patrol_start(start, require_on_map) {
             // A point can dispatch unit logic. Resolve the goal's group again
             // before adding each point and before registering the patrol.
-            let patrol = || crate::units::patrol::group(state.mGroupGoal);
+            let patrol = || crate::units::patrol::group(self.scene.owner(), state.mGroupGoal);
             game_add_point(self.scene.owner(), patrol(), tx as f32, ty as f32, player);
             game_add_point(self.scene.owner(), patrol(), x, y, player);
             let group = patrol();
@@ -280,7 +281,15 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn group_move(&mut self, x: f32, y: f32, normal: bool) {
         let state = self.ctx.run_state_mut().expect("effect run");
         clear_group_goal(self.scene.owner(), state);
-        state.mGroupGoal = goals::ee_units_goal_new_location(true, x, y, 0.0, normal, false, 0.0, false, 0);
+        state.mGroupGoal = goals::goal_new_location_in(
+            self.scene.owner(),
+            true,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [x, y, 0.0],
+                forced_move: normal,
+                ..Default::default()
+            },
+        );
         plan_group::<G>(self.scene.owner(), state, Action::kActionPrepareToMove as i32);
     }
     fn update_active_units(&mut self) {

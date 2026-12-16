@@ -911,8 +911,8 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
     crate::gamecpp::gameops_direct::uc_play_creation_effect(class, &[pa(meteor)], &[]);
     crate::gamecpp::gameops_direct::cx_set_launcher_class(meteor, class);
     crate::gamecpp::gameops_direct::cx_set_owner(meteor, &[pa(meteor)], &[]);
-    let goal = crate::gamecpp::gameops_direct::new_attack_ground(0, &[cptr(&goal_at), 0], &[]) as usize;
-    crate::gamecpp::gameops_direct::cx_set_goal(meteor, &[pa(goal), 0, 0], &[]);
+    let goal = crate::gamecpp::gameops_direct::new_attack_ground(owner, 0, &[cptr(&goal_at), 0], &[]) as usize;
+    crate::gamecpp::gameops_direct::cx_set_goal(owner, meteor, &[pa(goal), 0, 0], &[]);
     crate::gamecpp::gameops_direct::cx_set_velocity(
         meteor,
         &[],
@@ -939,7 +939,7 @@ fn launch_meteor(owner: &crate::sim_world::WorldCell, random: &ee_base::random::
 
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
 /// topped up to the cost first.
-fn cloak_unit(c: P, cx: P) {
+fn cloak_unit(owner: &crate::sim_world::WorldCell, c: P, cx: P) {
     let goal = crate::gamecpp::records::cx(cx).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize;
     if !(uf(cx).mHitPoints > 0)
         || (goal != 0
@@ -953,8 +953,9 @@ fn cloak_unit(c: P, cx: P) {
         cf(cx).mPower = cost;
     }
     let (x, y) = (rts(cx).mTileX, rts(cx).mTileY);
-    let goal = crate::gamecpp::gameops_direct::new_cast_calamity(cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
-    crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
+    let goal =
+        crate::gamecpp::gameops_direct::new_cast_calamity(owner, cx, &[0, x as i64, y as i64, 0x43d, 1], &[]) as usize;
+    crate::gamecpp::gameops_direct::cx_set_goal(owner, cx, &[pa(goal), 0, 0], &[]);
     start_action(cx, k::CAL_C_ACTION_CALAMITY_PRE_CAST);
 }
 
@@ -992,7 +993,7 @@ fn cloak_group(run: &Run<'_>, cx: P, area_effect: P) {
     for &m in &group {
         let m = crate::gamecpp::gameops_direct::un_cast_complex(m, &[], &[]) as usize;
         if m != cx {
-            cloak_unit(c, m);
+            cloak_unit(run.owner, c, m);
         }
     }
 }
@@ -1158,11 +1159,12 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         crate::gamecpp::gameops_direct::cx_set_launcher_class(complex(u), class);
         crate::gamecpp::gameops_direct::cx_set_owner(complex(u), &[pa(complex(u))], &[]);
         let goal = crate::gamecpp::gameops_direct::new_attack_unit(
+            r.owner,
             crate::gamecpp::gameops_direct::un_get_complex(u, &[], &[]) as usize,
             &[pa(drop_target), 0, 0],
             &[],
         ) as usize;
-        crate::gamecpp::gameops_direct::cx_set_goal(complex(u), &[pa(goal), 0, 0], &[]);
+        crate::gamecpp::gameops_direct::cx_set_goal(r.owner, complex(u), &[pa(goal), 0, 0], &[]);
         crate::gamecpp::gameops_direct::cx_set_velocity(complex(u), &[], &[0.0]);
         crate::gamecpp::gameops_direct::cx_set_projectile_start(complex(u), &[cptr(&at)], &[]);
         crate::gamecpp::gameops_direct::cx_set_height(complex(u), &[], &[at.z]);
@@ -1579,16 +1581,17 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                 let t = target(c);
                 capture(cap::CAL_W_SPECIAL_ATTACK, rts(t).mUnitID as i64, 0, 0.0, 0.0);
                 crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
-                let goal = crate::gamecpp::gameops_direct::new_attack_unit(cx, &[pa(t), 1, 0], &[]) as usize;
-                crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
+                let goal = crate::gamecpp::gameops_direct::new_attack_unit(r.owner, cx, &[pa(t), 1, 0], &[]) as usize;
+                crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
                 cf(cx).mIsSpecialAttack = true;
                 start_action(cx, k::CAL_C_ACTION_ATTACK_ENEMY_UNIT);
             } else {
                 let at = target_location(c);
                 capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0.0, 0.0);
                 crate::gamecpp::gameops_direct::cx_clear_goals(cx, &[0], &[]);
-                let goal = crate::gamecpp::gameops_direct::new_location(0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
-                crate::gamecpp::gameops_direct::cx_set_goal(cx, &[pa(goal), 0, 0], &[]);
+                let goal =
+                    crate::gamecpp::gameops_direct::new_location(r.owner, 0, &[cptr(&at), 1, 1, 0, 0, 0], &[0.0]) as P;
+                crate::gamecpp::gameops_direct::cx_set_goal(r.owner, cx, &[pa(goal), 0, 0], &[]);
                 start_action(cx, k::CAL_C_ACTION_SPECIAL_LOCATION);
             }
         }

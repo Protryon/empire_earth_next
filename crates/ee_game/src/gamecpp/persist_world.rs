@@ -733,9 +733,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld) -> (Vec<P>, V
                             &mut simple,
                         );
                     } else {
-                        let gather = crate::gamecpp::gameops_direct::pw_gather_goal(goal);
+                        let gather = crate::gamecpp::gameops_direct::pw_gather_goal(owner, goal);
                         if gather != 0 {
-                            let (resource, storage) = crate::gamecpp::gameops_direct::pw_gather_units(gather);
+                            let (resource, storage) = crate::gamecpp::gameops_direct::pw_gather_units(owner, gather);
                             add_held_ghost(resource, &mut dead, &mut simple);
                             add_held_ghost(storage, &mut dead, &mut simple);
                         }

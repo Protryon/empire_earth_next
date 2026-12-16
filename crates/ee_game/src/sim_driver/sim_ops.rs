@@ -112,11 +112,20 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::ComplexIsPriest => i64::from(ee_sim::units::uc_is::is_priest(rec::unit_class(p) as u64)),
         O::ComplexPosition => crate::gamecpp::gameops_direct::un_position(p, &[a[0]], &[]),
         O::ComplexSetGoal => {
-            ee_sim::units::goals::ee_units_unit_set_goal(p as u64, a[0] as u64, false, 0);
+            ee_sim::units::goals::unit_set_goal_in(
+                crate::sim_world::cell(),
+                p as u64,
+                ee_sim::units::goals::QueueEntry { goal: a[0] as u64, index: 0 },
+                false,
+            );
             0
         }
-        O::NewAttackUnit => crate::gamecpp::gameops_direct::new_attack_unit(p, &[a[0], 0, 0], &[]),
-        O::NewAttackGround => crate::gamecpp::gameops_direct::new_attack_ground(0, &[f.as_ptr() as i64, 0], &[]),
+        O::NewAttackUnit => {
+            crate::gamecpp::gameops_direct::new_attack_unit(crate::sim_world::cell(), p, &[a[0], 0, 0], &[])
+        }
+        O::NewAttackGround => {
+            crate::gamecpp::gameops_direct::new_attack_ground(crate::sim_world::cell(), 0, &[f.as_ptr() as i64, 0], &[])
+        }
         O::ClassCreateUnit => ee_sim::units::uck_dispatch::game::create_unit(
             crate::sim_world::cell(),
             p as u64,

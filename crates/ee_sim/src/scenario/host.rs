@@ -513,7 +513,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn goal_load_tile(&mut self) -> [i32; 2] {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
-        crate::units::load::load_unit_tile(goal)
+        crate::units::load::load_unit_tile(self.scene.owner(), goal)
     }
     fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
         self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);

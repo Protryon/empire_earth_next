@@ -205,7 +205,7 @@ mod live {
             };
             let unit = self.scene.complex_unit(caster);
             let (target, tile) = cast_destination(target, |id| self.scene.saved_unit(id as i32, |_, unit| unit));
-            state.mUnitGoal = goal_calls::calamity(true, unit, target, tile, technology);
+            state.mUnitGoal = goal_calls::calamity_in(self.scene.owner(), true, unit, target, tile, technology);
             activate_cast(self, caster);
         }
     }

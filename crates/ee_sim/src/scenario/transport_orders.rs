@@ -240,7 +240,7 @@ mod live {
             true
         }
         fn load_goal_valid(&mut self) -> bool {
-            crate::units::load::is_valid(self.ctx.run_state_mut().expect("effect run").mGoal)
+            crate::units::load::is_valid(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGoal)
         }
         fn assign_load_goal(&mut self, target: u32) {
             self.clear_goals(target, 0);

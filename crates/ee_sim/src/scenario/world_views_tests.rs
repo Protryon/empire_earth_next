@@ -337,9 +337,9 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
 #[test]
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let _f = fixture();
-    let goal = crate::units::goal_obj::goal_new(0x2a, false);
+    let goal = write_world(|w| crate::units::goal_obj::goal_new_in(w, 0x2a, false, 0));
     let kind = read_world(|world| capture_goal_kind(world, goal));
-    crate::units::goal_obj::dealloc(goal);
+    write_world(|w| crate::units::goal_obj::dealloc_in(w, goal));
     assert_eq!(kind, 0x2a);
     assert_eq!(read_world(|world| capture_goal_kind(world, 0)), -1);
     assert_eq!(read_world(|world| capture_goal_kind(world, goal)), 0);
