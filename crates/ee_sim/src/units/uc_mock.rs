@@ -430,15 +430,16 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
     fn ripple_sample(
         &mut self,
+        class: u64,
         _: u64,
         model: &ee_base::math::types::GeTransformation,
         (_, index): crate::geom::graphic::Tag,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
         use ee_base::math::um::floor;
         let [x, y, z] = self.ripple_points[index as usize];
         let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
         let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
-        (location, ground)
+        Some((location, ground, class))
     }
 
     fn set_land_planet(&mut self, unit: u64) {
@@ -660,17 +661,14 @@ impl UcHost for Mock {
         self.trail_emissions.push((class, unit, self.edits.len()));
         Some(self.trail_duration)
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        self.wake_reads.push(unit);
-        self.wake
-    }
     fn ripple_step(&mut self, _: u64, unit: u64) -> Option<crate::units::uc_anim::RippleStep> {
         use crate::units::uc_anim::RippleStep;
         if self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
+        self.wake_reads.push(unit);
         Some(RippleStep {
-            timer: self.wake_timer(unit),
+            timer: self.wake,
             rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit),
             interval: self.ripple_interval,
             tick: self.clock.ms,

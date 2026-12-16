@@ -405,7 +405,8 @@ impl UnitEdit {
                 u.unit.mResourceAmount = 0;
                 u.unit.mResourceType = resource;
             }
-            Self::WakeTimer(v) => c.mWakeTimer = v,
+            Self::WakeTimer(v) if c.mWakeTimer != v => c.mWakeTimer = v,
+            Self::WakeTimer(_) => {}
             Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
                 let launcher = world.unit_classes().id_of_handle(class);
@@ -964,9 +965,6 @@ pub trait UcHost {
     fn advance_trail(&mut self, unit: u64) -> bool {
         panic!("unexpected trail tick for {unit}")
     }
-    fn wake_timer(&mut self, unit: u64) -> i32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
-    }
     #[cfg(test)]
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         panic!("unexpected trail for {class}, {unit}")
@@ -979,19 +977,15 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit}")
     }
-    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+    fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
-        {
-            if let Some(ripple) = crate::units::uc_view::ClassEffect::ripple(self.action_owner(), class) {
-                crate::world::outputs::MediaRequest::effect(EffectRequest {
-                    graphic_effect: ripple.handle,
-                    place: EffectPlace::Transformation(*at),
-                })
-                .submit(self.action_owner());
-            }
-        }
+        crate::world::outputs::MediaRequest::effect(EffectRequest {
+            graphic_effect,
+            place: EffectPlace::Transformation(*at),
+        })
+        .submit(self.action_owner());
         #[cfg(test)]
-        panic!("unexpected ripple for {class} at {:?}", at.m);
+        panic!("unexpected ripple for {graphic_effect} at {:?}", at.m);
     }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mVelocity).unwrap_or_default()
@@ -1525,44 +1519,25 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    #[cfg(test)]
     fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
-        #[cfg(not(test))]
-        {
-            let (model, mut pose, scale) = self.map_records(|world| {
-                let u = world.units().get_by_handle(unit)?;
-                Some((
-                    super::host_fwd::UnitModel::linked(world, Some(u)),
-                    u.physical_model.location,
-                    u.physical_model.scale,
-                ))
-            })?;
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            if part.points.is_empty() || !self.seen_by_current(unit) {
-                return None;
-            }
-            crate::geom::graphic::scale(&mut pose, scale);
-            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
-        }
-        #[cfg(test)]
         panic!("unexpected ripple points for {unit}")
     }
     fn ripple_sample(
         &mut self,
+        class: u64,
         unit: u64,
         model: &ee_base::math::types::GeTransformation,
         tag: crate::geom::graphic::Tag,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> Option<(ee_base::math::types::Ge3DPoint, f32, u64)> {
         use ee_base::math::um::floor;
         self.map_records(|world| {
             let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
             let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
             let xy = [floor(location.x) as i32, floor(location.y) as i32];
             let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
-            (location, ground)
+            let graphic = world.unit_classes().by_handle(class)?.links.mRippleEffect.raw() as u64;
+            Some((location, ground, graphic))
         })
     }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
