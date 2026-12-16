@@ -521,22 +521,12 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn set_scaled_model(&mut self, unit: u64, model: u64) {
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
-    fn dereference_sound(&mut self, unit: u64) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.release_sound_ref());
-    }
-    fn reference_sound(&mut self, unit: u64) {
-        UnitStep::for_owner(self.world_owner(), unit, |step| step.retain_sound());
-    }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
         UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        audio::VoiceStart::Frame.play(
-            self.world_owner(),
-            unit,
-            sound as usize,
-            [parameters[0], parameters[1], parameters[2]],
-        );
+        audio::VoiceChange::Frame { handle: sound as usize, params: [parameters[0], parameters[1], parameters[2]] }
+            .apply(self.world_owner(), unit);
     }
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
