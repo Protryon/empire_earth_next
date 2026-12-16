@@ -9,7 +9,7 @@
 //! A child of `units_bind` (its helpers, its host, its rules: the same Lua calls in the same order, no destructor
 //! across a Lua call, scratch in the state). The tech tree is read through `ee_sim::world`'s tech views; the node
 //! methods with bodies (`GetIsAvailable`, `GetIsObsolete`, `GetCost`: the walks and the capture), the classic's
-//! data (the personality, the cheats, the behaviour table) and the continent manager's objects are host ops.
+//! data (the personality, the cheats, the behaviour table) are host ops. Area queries run on the borrowed world.
 #![allow(clippy::missing_safety_doc)]
 
 use std::ffi::{c_int, CStr};
@@ -1405,41 +1405,8 @@ pub(super) fn lua_used(l: LuaCtx<'_>) -> i32 {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The continent manager's areas and the walls (the classic's continents, forests, hills, choke points; the wall
-// planner's utilities and the path manager's requests). The continent manager's objects are reached only through
-// these host ops: lane C re-points them when the continents move.
-
-// (90..93 were the wall path and the wall routes' request, state and take: Rust since the paths lane's round 2,
-// wall_path_tiles and the route functions below over ee_sim::astar pm_entry.rs and request.rs)
-
-/// An area's facts.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeAiUnitsArea {
-    pub id: i32,
-    pub category: i32,
-    pub tiles: i32,
-    pub x: i32,
-    pub y: i32,
-}
-
-/// Area choice: `kind` 0 the land's forests, 1 its hills (those whose hull holds (x, y) or comes
-/// within r tiles), 2 its choke points (the `r` nearest when r is above 0); the (pick mod count)-th one's random
-/// point
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeAiUnitsAreaPick {
-    pub kind: i32,
-    pub land: u64,
-    pub x: i32,
-    pub y: i32,
-    pub r: i32,
-    pub pick: i64,
-    pub seed: i64,
-    /// out: the land's ids looked at, the ones picked from, whether the picked one has tiles, its point
-    pub total: i32,
-    pub found: i32,
-    pub ok: bool,
-    pub px: i32,
-    pub py: i32,
-}
+// planner's utilities and the path manager's requests).
+use crate::ai::units_area::Feature;
 
 /// A tile list the host fills or reads; `from`, `to` the ends.
 #[derive(Clone, Debug, Default)]
@@ -1447,20 +1414,6 @@ pub struct EeAiUnitsTiles {
     pub xy: Vec<(i32, i32)>,
     pub from: [i32; 2],
     pub to: [i32; 2],
-}
-
-use super::host_ops::area_at;
-
-fn area_info(owner: &dyn crate::world::game_hooks::GameWorld, a: u64) -> EeAiUnitsArea {
-    owner.inspect(|w| {
-        let mut r = EeAiUnitsArea::default();
-        if let Some((id, category)) = crate::astar::objects::inspect_continent_in(w, a, |c| (c.id, c.category)) {
-            r.id = id as i32;
-            r.category = category as i32;
-        }
-        r.tiles = crate::astar::objects::inspect_area_in(w, a, |_, tiles| tiles.set.size()).unwrap_or(0);
-        r
-    })
 }
 
 /// Fills `s.tiles` via `fill` with the list's ends -> the count it has (-1: none).
@@ -1491,11 +1444,6 @@ fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
     }
 }
 
-fn in_map(input: BindingWorld<'_>, x: i32, y: i32) -> bool {
-    let (w, h) = host_ops::map_size(input.owner, input.map().is_some());
-    x >= 0 && y >= 0 && x < w && y < h
-}
-
 /// `ai.water_sites(x, y, {max = 64})` -> {{x, y}, ...}: the water tiles by the shore for docks, nearest first: the
 /// largest water body's shore next to the land mass at (x, y) and the tiles round it, explored ones only
 pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
@@ -1510,14 +1458,18 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(1, 512);
     charge(l, s, COST_CALL);
-    let ends = [[x, y], [0, 0]];
-    let shore = fill_tiles(s, ends, |t| host_ops::water_shore(input.owner, t));
-    if shore < 0 {
-        return 1;
-    }
-    charge(l, s, shore * 9 * COST_SCAN);
+    let shore = s.scan(|world, st| {
+        st.tiles.clear();
+        Areas::in_world(world)?.water_shore(x, y, &mut st.tiles)
+    });
+    let Some(shore) = shore else { return 1 };
+    charge(l, s, shore as i64 * 9 * COST_SCAN);
+    let Some(g) = input.game() else { return 1 };
+    let Some(map) = g.world.map() else { return 1 };
+    let published = map.handle();
+    let (player, sees_all) = (g.me.id() as usize, g.me.sees_all());
     // the shore tiles and the tiles round them, once each (their order goes: the sites are sorted below)
-    s.with_mut(|st| {
+    s.scan(|world, st| {
         let n = st.tiles.len();
         for k in 0..n {
             let (sx, sy) = st.tiles[k];
@@ -1531,27 +1483,22 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         st.tiles.sort();
         st.tiles.dedup();
         st.sites.clear();
-    });
-    let (w, h) = host_ops::map_size(input.owner, true);
-    {
-        let Some(g) = input.game() else { return 1 };
-        let Some(map) = g.world.map() else { return 1 };
-        let tiles = s.with(|st| st.tiles.clone());
-        let mut sites = Vec::new();
-        for &(tx, ty) in &tiles {
+        let Some(map) = crate::world::MapView::from_world_handle(world, published) else { return };
+        let Some(cm) = crate::astar::world_view::RegisteredManager::in_world(world).record() else { return };
+        let (w, h) = (cm.width as i32, cm.height as i32);
+        for &(tx, ty) in &st.tiles {
             if tx < 0 || ty < 0 || tx >= w || ty >= h {
                 continue;
             }
             let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
             // explored, deep or shallow water
-            if !g.tile_explored(&tile) || !matches!(tile.terrain_type(), 1 | 10) {
+            if !(tile.visibility(player) > 0 || sees_all) || !matches!(tile.terrain_type(), 1 | 10) {
                 continue;
             }
-            sites.push((d2(tx, ty, x, y), ty, tx));
+            st.sites.push((d2(tx, ty, x, y), ty, tx));
         }
-        sites.sort(); // the distance, then the tile: the same order on every machine
-        s.with_mut(|st| st.sites = sites);
-    }
+        st.sites.sort(); // the distance, then the tile: the same order on every machine
+    });
     let mut pushed: i32 = 0;
     let count = s.with(|st| st.sites.len());
     for k in 0..count {
@@ -1576,22 +1523,19 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
-    let mut area = 0u64;
-    if is_int(l, 1) && is_int(l, 2) {
+    let info = if is_int(l, 1) && is_int(l, 2) {
         let (x, y) = (int_at(l, 1), int_at(l, 2));
-        if in_map(input, x, y) {
-            area = area_at(s.owner, x, y);
+        if input.map().is_none() {
+            return 0;
         }
+        s.read(|world, _| Areas::in_world(world)?.info_at(x, y))
     } else if is_int(l, 1) {
         let id = l.to_integer(1);
-        if id > 0 {
-            area = host_ops::area_by_id(s.owner, id);
-        }
-    }
-    if area == 0 {
-        return 0;
-    }
-    let a = area_info(s.owner, area);
+        s.read(|world, _| Areas::in_world(world)?.info(id))
+    } else {
+        None
+    };
+    let Some(a) = info else { return 0 };
     l.create_table(0, 3);
     set_int(l, c"id", a.id);
     set_int(l, c"category", a.category);
@@ -1600,47 +1544,40 @@ pub(super) fn lua_area(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// The forest, hill and choke point bindings: (x, y, r or nearest, pick, seed) -> x, y, n
-fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: i32) -> i32 {
+fn area_pick(l: LuaCtx<'_>, input: BindingWorld<'_>, kind: Feature) -> i32 {
     let me_ptr = input.player;
     let s = StateRef::charged(l, me_ptr, COST_CALL);
     if !(1..=5).all(|i| is_int(l, i)) {
         return 0;
     }
     let (x, y, r) = (int_at(l, 1), int_at(l, 2), int_at(l, 3));
-    if !in_map(input, x, y) {
+    if input.map().is_none() {
         return 0;
     }
-    let land = area_at(s.owner, x, y);
-    if land == 0 {
-        return 0;
-    }
-    let mut p =
-        EeAiUnitsAreaPick { kind, land, x, y, r, pick: l.to_integer(4), seed: l.to_integer(5), ..Default::default() };
-    host_ops::area_pick(s.owner, &mut p);
+    let (index, seed) = (l.to_integer(4), l.to_integer(5));
+    let Some(p) = s.read(|world, _| Areas::in_world(world)?.pick(kind, [x, y], r, index, seed)) else { return 0 };
     charge(l, s, p.total as i64 * COST_SCAN * 4);
-    if p.found == 0 || !p.ok {
-        return 0;
-    }
-    l.push_integer(p.px as i64);
-    l.push_integer(p.py as i64);
-    l.push_integer(if kind == 2 { p.total } else { p.found } as i64);
+    let Some((px, py)) = p.point else { return 0 };
+    l.push_integer(i64::from(px));
+    l.push_integer(i64::from(py));
+    l.push_integer(i64::from(if matches!(kind, Feature::Choke) { p.total } else { p.found }));
     3
 }
 
 /// `ai.forest_point(x, y, r, pick, seed)` -> x, y, n: a random point of one of the land's forests near the tile
 pub(super) fn lua_forest_point(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    area_pick(l, input, 0)
+    area_pick(l, input, Feature::Forest)
 }
 
 /// `ai.hill_point(x, y, r, pick, seed)` -> x, y, n: as ai.forest_point over the land's hills
 pub(super) fn lua_hill_point(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    area_pick(l, input, 1)
+    area_pick(l, input, Feature::Hill)
 }
 
 /// `ai.choke_point(x, y, nearest, pick, seed)` -> x, y, n: a random point of one of the land's choke points (of the
 /// `nearest` nearest when above 0); n all of them
 pub(super) fn lua_choke_point(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    area_pick(l, input, 2)
+    area_pick(l, input, Feature::Choke)
 }
 
 /// `ai.area_point(id, seed)` -> x, y: a random tile of the area; nil for none or an empty one
@@ -1654,17 +1591,10 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     if id <= 0 {
         return 0;
     }
-    let area = host_ops::area_by_id(s.owner, id);
-    if area == 0 {
-        return 0;
-    }
-    let mut a = EeAiUnitsArea::default();
     let seed = l.to_integer(2);
-    if host_ops::area_point(s.owner, area, seed, &mut a) == 0 {
-        return 0;
-    }
-    l.push_integer(a.x as i64);
-    l.push_integer(a.y as i64);
+    let Some((x, y)) = s.read(|world, _| Areas::in_world(world)?.point(id, seed)) else { return 0 };
+    l.push_integer(i64::from(x));
+    l.push_integer(i64::from(y));
     2
 }
 
@@ -1721,32 +1651,38 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.pop(1);
     }
     if land == 0 {
-        land = area_near(s.owner, x, y, sea) as i32;
+        land = s.read(|world, _| Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea))));
     }
     let (w, h) = host_ops::map_size(input.owner, true);
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.game() else { return 0 };
     let Some(map) = g.world.map() else { return 0 };
     let me_id = g.me.id() as usize;
-    let mut best: Option<(i32, i32, i32)> = None;
-    let mut gy = grid / 2;
-    while gy < h {
-        let mut gx = grid / 2;
-        while gx < w {
-            let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
-            let skip = !fresh
-                || continent(s.owner, gx, gy, sea) as i32 != land
-                || s.with(|st| st.ids2.as_chunks::<2>().0.iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid));
-            if !skip {
-                let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
-                if best.is_none_or(|b| score < b.0) {
-                    best = Some((score, gx, gy));
+    let published = map.handle();
+    let best = s.read(|world, st| {
+        let map = crate::world::MapView::from_world_handle(world, published)?;
+        let areas = Areas::in_world(world)?;
+        let mut best: Option<(i32, i32, i32)> = None;
+        let mut gy = grid / 2;
+        while gy < h {
+            let mut gx = grid / 2;
+            while gx < w {
+                let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
+                let skip = !fresh
+                    || i32::from(areas.region(gx, gy, sea)) != land
+                    || st.ids2.as_chunks::<2>().0.iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
+                if !skip {
+                    let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
+                    if best.is_none_or(|b| score < b.0) {
+                        best = Some((score, gx, gy));
+                    }
                 }
+                gx += grid;
             }
-            gx += grid;
+            gy += grid;
         }
-        gy += grid;
-    }
+        best
+    });
     let Some((_, bx, by)) = best else { return 0 };
     l.push_integer(bx as i64);
     l.push_integer(by as i64);
@@ -1789,36 +1725,27 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         return 2;
     }
     // the stretches between the blocks: (first, last) indexes into the line, in `sites`
-    s.with_mut(|st| st.sites.clear());
-    let (mut in_run, mut seen_block, mut run_start) = (false, false, 0usize);
-    {
-        let map = input.map();
-        let tiles_len = s.with(|st| st.tiles.len());
-        for j in 0..tiles_len {
-            let (tx, ty) = s.with(|st| st.tiles[j]);
-            // off the map, a forest, or not on land (water, a cliff, space)
-            let block = if !map.as_ref().is_some_and(|m| m.tile(tx as i64, ty as i64).is_some())
-                || host_ops::forest_at(s.owner, tx, ty)
-            {
-                true
-            } else {
-                let a = area_at(s.owner, tx, ty);
-                let kind = if a != 0 { area_info(s.owner, a).category } else { 2 };
-                matches!(kind, 2..=4) // water, cliff, space
-            };
-            if block {
-                if in_run {
-                    in_run = false;
-                    s.with_mut(|st| st.sites.push((run_start as i32, j as i32 - 1, 0)));
+    let published = input.map().map_or(0, |m| m.handle());
+    let sites_len = s.scan(|world, st| {
+        st.sites.clear();
+        let map = crate::world::MapView::from_world_handle(world, published);
+        let areas = Areas::in_world(world);
+        let mut seen_block = false;
+        let mut run_start = None;
+        for (j, &(x, y)) in st.tiles.iter().enumerate() {
+            let blocked = map.as_ref().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none()
+                || areas.as_ref().is_none_or(|a| a.blocks_wall(x, y));
+            if blocked {
+                if let Some(start) = run_start.take() {
+                    st.sites.push((start, j as i32 - 1, 0));
                 }
                 seen_block = true;
-            } else if seen_block && !in_run {
-                in_run = true;
-                run_start = j;
+            } else if seen_block && run_start.is_none() {
+                run_start = Some(j as i32);
             }
         }
-    }
-    let sites_len = s.with(|st| st.sites.len());
+        st.sites.len()
+    });
     for k in 0..sites_len {
         let (a, b, _) = s.with(|st| st.sites[k]);
         let (a, b) = (a as usize, b as usize);
