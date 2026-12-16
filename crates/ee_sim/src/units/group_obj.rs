@@ -431,6 +431,27 @@ pub trait GroupHost {
     fn admit_member(&mut self, group: u64, unit: u64, phase: Admission) -> Option<Departure> {
         self.update_world(|world| phase.apply(world, group, unit))
     }
+    /// Read the keys, sort and publish before another operation can change
+    /// membership. Active groups refresh their speeds in the same edit.
+    fn order_members(&self, g: G, order: MemberOrder) {
+        self.update_world(|world| {
+            let sorted = order.prepare(world, world, g);
+            order.publish(world, g, sorted);
+        })
+    }
+
+    fn fill_candidates(&self, fill: Fill) -> crate::units::ffi::SelectedMembers {
+        self.update_world(|world| {
+            fill.begin(world);
+            if fill.sort {
+                let order = MemberOrder::Selection;
+                let sorted = order.prepare(world, world, fill.selection);
+                order.publish(world, fill.selection, sorted);
+            }
+            fill.candidates(world, world)
+        })
+    }
+
     /// Retaining is callback-free. Install the whole selection, including
     /// its arena references, in the same edit that reads the source.
     fn install_selection(&mut self, target: G, source: G) {
@@ -569,11 +590,11 @@ impl PlayerMutation for HoldGroup {
 struct ReleaseGroup(G);
 
 impl PlayerMutation for ReleaseGroup {
-    type Output = Option<GroupKind>;
+    type Output = Option<ClearGroup>;
     fn apply_in(self, world: &mut World) -> Self::Output {
         let gr = live_group(world, self.0);
         gr.references = gr.references.wrapping_sub(1);
-        (gr.references == 0).then_some(gr.kind)
+        (gr.references == 0).then(|| ClearGroup::begin(world, self.0))
     }
 }
 
@@ -585,8 +606,8 @@ pub fn reference_in<H: GroupHost>(h: &H, g: G) {
 
 /// `Dereference()`: the last one destroys the group.
 pub fn dereference<H: GroupHost>(h: &mut H, g: G) {
-    if let Some(kind) = apply_group_mutation(h, ReleaseGroup(g)) {
-        destroy(h, g, kind);
+    if let Some(clear) = apply_group_mutation(h, ReleaseGroup(g)) {
+        destroy(h, clear);
     }
 }
 
@@ -598,8 +619,10 @@ pub fn references(world: &World, g: G) -> u32 {
 
 /// The kind's destructor, then `~EEGroup` (its path requests cancelled and deleted, its formation released), then
 /// the arena slot freed.
-fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
-    clear_kind(h, g, kind);
+fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup) {
+    let kind = clear.kind;
+    let g = clear.group;
+    clear.finish(h);
     if kind == GroupKind::Active {
         clear_goal(h, g);
     }
@@ -898,40 +921,35 @@ impl PlayerMutation for ClearMembers {
     }
 }
 
-/// `EEGroup::Clear`: every unit released (from the first), the type counts and kind flags reset.
-fn base_clear<H: GroupHost>(h: &mut H, group: G, selection: bool) {
-    let mut next = apply_group_mutation(h, ClearMembers { group, selection, released: false });
-    while let Some(unit) = next {
-        h.dereference_unit(unit);
-        next = apply_group_mutation(h, ClearMembers { group, selection, released: true });
+/// The initial group count belongs to the command. Only the active group
+/// uses that count. Releasing each unit can change the remaining list.
+struct ClearGroup {
+    group: G,
+    kind: GroupKind,
+    unlink: usize,
+    next: Option<u64>,
+}
+
+impl ClearGroup {
+    fn begin(world: &mut World, group: G) -> Self {
+        let gr = group_in(world, group);
+        let kind = gr.kind;
+        let unlink = if kind == GroupKind::Active { gr.units.len() } else { 0 };
+        let next = if unlink == 0 {
+            ClearMembers { group, selection: kind == GroupKind::Selected, released: false }.apply_in(world)
+        } else {
+            None
+        };
+        Self { group, kind, unlink, next }
     }
-}
 
-/// `Clear()` (virtual): a selection also drops its sort flag, refreshes the area outlines and stamps the time; an
-/// active group first unlinks its units (their `mActiveGroup` released) and recomputes its speeds after.
-pub fn clear<H: GroupHost>(h: &mut H, g: G) {
-    let kind = h.inspect(|world, _| group_in(world, g).kind);
-    clear_kind(h, g, kind);
-}
-
-pub(super) fn clear_saved_button<H: GroupHost>(h: &mut H, g: G, button: i32) {
-    let (kind, owner) = h.inspect(|world, _| (group_in(world, g).kind, world.shared.clone()));
-    clear_kind(h, g, kind);
-    h.post_saved_group(&owner, button);
-}
-
-fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
-    match kind {
-        GroupKind::Selected => {
-            base_clear(h, g, true);
-            show_selection_areas(h, g);
-            apply_group_mutation(h, SelectionChange { group: raw_of(g), stamp: true, ..Default::default() });
-        }
-        GroupKind::Active => {
-            let count = h.inspect(|world, _| len(world, g));
-            for i in 0..count {
+    fn finish(self, h: &mut impl GroupHost) {
+        let Self { group, kind, unlink, mut next } = self;
+        let selection = kind == GroupKind::Selected;
+        if unlink > 0 {
+            for i in 0..unlink {
                 let (unit, old) = h.inspect(|world, records| {
-                    let unit = unit_at(world, g, i);
+                    let unit = unit_at(world, group, i);
                     (unit, records.snapshot(unit).active_group)
                 });
                 if old != 0 {
@@ -939,10 +957,38 @@ fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
                 }
                 h.change_membership(unit, Membership::Clear);
             }
-            base_clear(h, g, false);
+            next = apply_group_mutation(h, ClearMembers { group, selection, released: false });
         }
-        GroupKind::Saved => base_clear(h, g, false),
+        while let Some(unit) = next {
+            h.dereference_unit(unit);
+            next = apply_group_mutation(h, ClearMembers { group, selection, released: true });
+        }
+        if selection {
+            show_selection_areas(h, group);
+            apply_group_mutation(h, SelectionChange { group: raw_of(group), stamp: true, ..Default::default() });
+        }
     }
+}
+
+/// Unlink active members before releasing their references. A saved button
+/// is posted after the group has finished clearing.
+fn clear_with_notice(h: &mut impl GroupHost, g: G, button: Option<i32>) {
+    let (clear, notice) = h.update_world(|world| {
+        let notice = button.map(|button| (world.shared.clone(), button));
+        (ClearGroup::begin(world, g), notice)
+    });
+    clear.finish(h);
+    if let Some((owner, index)) = notice {
+        h.post_saved_group(&owner, index);
+    }
+}
+
+pub fn clear<H: GroupHost>(h: &mut H, g: G) {
+    clear_with_notice(h, g, None);
+}
+
+pub(super) fn clear_saved_button<H: GroupHost>(h: &mut H, g: G, button: i32) {
+    clear_with_notice(h, g, Some(button));
 }
 
 struct GroupFlags(G, i32);
@@ -1362,8 +1408,8 @@ impl SelectionCopy {
 /// `CopyUnits(other)`: emptied (its kind's Clear), the other's formation, then each of the other's valid units on
 /// the map added (its kind's Add).
 pub fn copy_units<H: GroupHost>(h: &mut H, g: G, other: G) {
-    let count = h.inspect(|w, _| len(w, other));
-    clear(h, g);
+    let (count, clear) = h.update_world(|world| (len(world, other), ClearGroup::begin(world, g)));
+    clear.finish(h);
     apply_group_mutation(h, GroupSetup::Copy { group: raw_of(g), other: raw_of(other), count });
     for i in 0..count {
         let (unit, u) = h.inspect(|world, records| {
@@ -1878,19 +1924,38 @@ impl PlayerMutation for SelectionChange {
     }
 }
 
-struct SortedMembers {
-    group: G,
-    order: Vec<(u64, GroupUnit)>,
-    selection: bool,
+#[derive(Clone, Copy)]
+pub enum MemberOrder {
+    Selection,
+    Active { by_speed: bool },
 }
 
-impl PlayerMutation for SortedMembers {
-    type Output = ();
-    fn apply_in(self, world: &mut World) {
-        let gr = live_group(world, self.group);
-        gr.units = self.order.into_iter().map(|(u, _)| u).collect();
-        if self.selection {
-            gr.needs_sort = false;
+impl MemberOrder {
+    pub(super) fn prepare(self, world: &World, records: &impl GroupRecords, g: G) -> Option<Vec<u64>> {
+        let group = group_in(world, g);
+        match self {
+            Self::Selection if !group.needs_sort => return None,
+            Self::Active { by_speed: false } => return None,
+            _ => {}
+        }
+        let mut keyed = group.units.iter().map(|&u| (u, records.snapshot(u))).collect::<Vec<_>>();
+        match self {
+            Self::Selection => msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1)),
+            Self::Active { .. } => msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1)),
+        }
+        Some(keyed.into_iter().map(|(unit, _)| unit).collect())
+    }
+
+    pub(super) fn publish(self, world: &mut World, g: G, sorted: Option<Vec<u64>>) {
+        if let Self::Active { .. } = self {
+            update_group_speeds(world, raw_of(g));
+        }
+        if let Some(units) = sorted {
+            let gr = live_group(world, g);
+            gr.units = units;
+            if let Self::Selection = self {
+                gr.needs_sort = false;
+            }
         }
     }
 }
@@ -1945,15 +2010,7 @@ pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: boo
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
 pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
-    let Some(mut keyed) = h.inspect(|world, records| {
-        let groups = world.groups();
-        let group = groups.get_raw(raw_of(g)).expect("live group handle");
-        group.needs_sort.then(|| group.units.iter().map(|&u| (u, records.snapshot(u))).collect::<Vec<_>>())
-    }) else {
-        return;
-    };
-    msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1));
-    apply_group_mutation(h, SortedMembers { group: g, order: keyed, selection: true });
+    h.order_members(g, MemberOrder::Selection);
 }
 
 /// `EESGUnitSorter::Compare`: same class healthy before wounded (10% or less of the hit points), then by id; else
@@ -2233,20 +2290,20 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
 
 /// `ClearGoal()`.
 pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
-    drop_goal(h, g, false);
+    delete_current_goal(h, g, None);
+    apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), ..Default::default() })
+        .expect("live group handle");
 }
 
-fn delete_current_goal<H: GroupHost>(h: &mut H, g: G) {
-    let goal = h.inspect(|world, _| group_in(world, g).goal);
+/// A fill freezes the selection count before the goal destructor. The
+/// destructor may mutate selection order, so only retain the bound.
+fn delete_current_goal(h: &mut impl GroupHost, g: G, selection: Option<G>) -> usize {
+    let (count, goal) =
+        h.inspect(|world, _| (selection.map_or(0, |source| len(world, source)), group_in(world, g).goal));
     if goal != 0 {
         h.delete_goal(goal);
     }
-}
-
-fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) {
-    delete_current_goal(h, g);
-    apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets, ..Default::default() })
-        .expect("live group handle");
+    count
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
@@ -2274,7 +2331,7 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    delete_current_goal(h, g);
+    delete_current_goal(h, g, None);
     h.publish_finished(g);
 }
 
@@ -2288,23 +2345,40 @@ pub(super) fn finish_in(world: &mut World, group: G) -> u64 {
     player
 }
 
+/// Freeze the bound before the old goal is deleted, but resolve members
+/// only after the group has been cleared and the formation transferred.
+pub struct Fill {
+    group: G,
+    pub(super) selection: G,
+    count: usize,
+    pub(super) sort: bool,
+    slot: i64,
+}
+
+impl Fill {
+    pub(super) fn begin(&self, world: &mut World) {
+        GroupSetup::Fill { group: raw_of(self.group), selection: raw_of(self.selection) }.apply_in(world);
+    }
+    pub(super) fn candidates(&self, world: &World, records: &impl GroupRecords) -> crate::units::ffi::SelectedMembers {
+        let group = group_in(world, self.selection);
+        let ids = group.units.iter().take(self.count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
+        records.fill_members(group.player, &ids, self.slot)
+    }
+}
+
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the
 /// formation slot taken in its order (sorted first for sort 0), each out of its old active group; the speeds; for
 /// sort 1 sorted slowest first.
 pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
-    let count = h.inspect(|world, _| len(world, selection));
-    drop_goal(h, g, true);
-    clear(h, g);
-    apply_group_mutation(h, GroupSetup::Fill { group: raw_of(g), selection: raw_of(selection) });
-    if sort == 0 {
-        sort_units(h, selection);
-    }
-    let taken = h.inspect(|world, records| {
-        let groups = world.groups();
-        let group = groups.get_raw(raw_of(selection)).expect("live group handle");
-        let ids = group.units.iter().take(count).map(|&u| records.snapshot(u).id).collect::<Vec<_>>();
-        records.fill_members(group.player, &ids, slot)
+    let count = delete_current_goal(h, g, Some(selection));
+    let clear = h.update_world(|world| {
+        GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets: true, ..Default::default() }
+            .apply_in(world)
+            .expect("live group handle");
+        ClearGroup::begin(world, g)
     });
+    clear.finish(h);
+    let taken = h.fill_candidates(Fill { group: g, selection, count, sort: sort == 0, slot });
     for k in taken.finish() {
         let (unit, old) = h.inspect(|world, records| {
             let unit = unit_at(world, selection, k as usize);
@@ -2316,28 +2390,7 @@ pub fn fill<H: GroupHost>(h: &mut H, g: G, selection: G, sort: i64, slot: i64) {
         unit_set_active_group(h, unit, g);
         add(h, g, unit);
     }
-    let order = if sort == 1 {
-        let mut keyed: Vec<(u64, GroupUnit)> = h.inspect(|world, records| {
-            let groups = world.groups();
-            groups
-                .get_raw(raw_of(g))
-                .expect("live group handle")
-                .units
-                .iter()
-                .map(|&u| (u, records.snapshot(u)))
-                .collect()
-        });
-        msvc_sort::sort_by(&mut keyed, |a, b| velocity_less(&a.1, &b.1));
-        Some(keyed)
-    } else {
-        None
-    };
-    h.update_world(|world| {
-        update_group_speeds(world, raw_of(g));
-        if let Some(order) = order {
-            SortedMembers { group: g, order, selection: false }.apply_in(world);
-        }
-    });
+    h.order_members(g, MemberOrder::Active { by_speed: sort == 1 });
 }
 
 /// Prepare the goal and, for RequestAllPaths, the original group order
@@ -2459,8 +2512,8 @@ pub fn path_resolved<H: GroupHost>(h: &mut H, g: G, key: i64, request: u64) {
         request::release_in(world, release);
         ReleaseGroup(g).apply_in(world)
     });
-    if let Some(kind) = retired {
-        destroy(h, g, kind);
+    if let Some(clear) = retired {
+        destroy(h, clear);
     }
 }
 
