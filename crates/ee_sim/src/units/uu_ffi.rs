@@ -1040,9 +1040,9 @@ pub fn escape_point_in(owner: &dyn GameWorld, unit: u64, io: &mut [f32; 2]) -> b
     r
 }
 
-fn note_footprint(note: &Note, record: &uu::UuView) {
+fn note_footprint(owner: &dyn GameWorld, note: &Note, record: &uu::UuView) {
     if let Some(class) = record.0.class_fields.as_ref() {
-        note.foot(record.tile_x().into(), record.tile_y().into(), class.mTileSize.into());
+        note.foot(owner, record.tile_x().into(), record.tile_y().into(), class.mTileSize.into());
     }
 }
 
@@ -1051,7 +1051,7 @@ pub fn footprint_link_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     let n = Note::for_session(if add { 66 } else { 67 }, Some(session));
     n.i(recorded_id(&record));
     uu_world::footprint_link(&mut Scoped(owner), unit, record, add);
-    note_footprint(&n, &record);
+    note_footprint(owner, &n, &record);
 }
 
 pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
@@ -1060,7 +1060,7 @@ pub fn building_region_in(owner: &dyn GameWorld, unit: u64, add: bool) {
     n.i(recorded_id(&record));
     uu_world::building_region(&mut Scoped(owner), unit, record, add);
     if add {
-        note_footprint(&n, &record);
+        note_footprint(owner, &n, &record);
     }
 }
 
