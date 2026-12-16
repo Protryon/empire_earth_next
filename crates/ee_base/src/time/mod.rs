@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, Ordering::R
 use std::sync::{Arc, Mutex};
 
 use crate::plat_core::time as plat;
+use crate::ts::Event;
 
 /// The platform clocks the Time Manager reads (`platform/PlatTime.h`).
 pub trait Clock {
@@ -268,7 +269,8 @@ pub trait TimerHost {
     fn milliseconds(&self) -> u32;
     /// `PlatTimerStartCallback` with the timer's procedure ([`ee_time_timer_proc`]) and `user`.
     fn start_callback(&self, interval: u32, periodic: bool, user: *mut c_void) -> u32;
-    fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32;
+    /// `PlatTimerStartEvent`: a timer that sets `event` (0, refused, without one).
+    fn start_event(&self, interval: u32, periodic: bool, event: Option<&Arc<Event>>) -> u32;
     fn stop(&self, id: u32) -> bool;
 }
 
@@ -282,8 +284,8 @@ impl TimerHost for PlatTimers {
     fn start_callback(&self, interval: u32, periodic: bool, user: *mut c_void) -> u32 {
         plat::start_callback(interval, periodic, Some(ee_time_timer_proc), user)
     }
-    fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32 {
-        plat::start_event(interval, periodic, event)
+    fn start_event(&self, interval: u32, periodic: bool, event: Option<&Arc<Event>>) -> u32 {
+        event.map_or(0, |event| plat::start_event(interval, periodic, Arc::clone(event)))
     }
     fn stop(&self, id: u32) -> bool {
         plat::PlatTimerStop(id) != 0
@@ -298,8 +300,8 @@ pub type EeTimeCallback = Option<fn(*mut c_void)>;
 pub struct EeTimeTimer {
     callback: Mutex<EeTimeCallback>,
     parameter: AtomicPtr<c_void>,
-    /// The event's platform handle (the original kept the `TSEvent*` and read its handle at Start).
-    event: AtomicPtr<c_void>,
+    /// The event an event timer sets.
+    event: Mutex<Option<Arc<Event>>>,
     timer_type: AtomicU32,
     unknown10: AtomicU32,
     /// Milliseconds.
@@ -316,7 +318,7 @@ impl EeTimeTimer {
         EeTimeTimer {
             callback: Mutex::new(None),
             parameter: AtomicPtr::new(std::ptr::null_mut()),
-            event: AtomicPtr::new(std::ptr::null_mut()),
+            event: Mutex::new(None),
             timer_type: AtomicU32::new(0),
             unknown10: AtomicU32::new(0),
             interval: AtomicU32::new(interval / if unit != 0 { 1000 } else { 1 }),
@@ -346,8 +348,8 @@ impl EeTimeTimer {
             self.parameter.store(parameter, Relaxed);
         })
     }
-    pub fn set_event(&self, event: *mut c_void) -> c_int {
-        self.when_stopped(|| self.event.store(event, Relaxed))
+    pub fn set_event(&self, event: Option<Arc<Event>>) -> c_int {
+        self.when_stopped(|| *self.event.lock().unwrap_or_else(|e| e.into_inner()) = event)
     }
     pub fn set_interval(&self, interval: u32, unit: u32) -> c_int {
         self.when_stopped(|| {
@@ -373,7 +375,7 @@ impl EeTimeTimer {
         let id = if self.timer_type.load(Relaxed) == 0 {
             host.start_callback(interval, repeating, self as *const Self as *mut c_void)
         } else {
-            host.start_event(interval, repeating, self.event.load(Relaxed))
+            host.start_event(interval, repeating, self.event.lock().unwrap_or_else(|e| e.into_inner()).as_ref())
         };
         self.timer_id.store(id, Relaxed);
         if id != 0 {
@@ -427,7 +429,7 @@ impl EeTimeTimer {
         (
             self.callback.lock().unwrap_or_else(|e| e.into_inner()).map_or(0, |f| f as usize),
             self.parameter.load(Relaxed) as usize,
-            self.event.load(Relaxed) as usize,
+            self.event.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |e| Arc::as_ptr(e) as usize),
             self.timer_type.load(Relaxed),
             self.unknown10.load(Relaxed),
             self.interval.load(Relaxed),
@@ -550,8 +552,8 @@ pub fn timer_free(timer: usize) {
     }
 }
 
-/// `SetEvent`: `event` is the event's platform handle (`TSEvent::mHandle`; NULL for none).
-pub fn timer_set_event(timer: TimerId, event: *mut c_void) -> c_int {
+/// `SetEvent`: the event an event timer sets (none for none).
+pub fn timer_set_event(timer: TimerId, event: Option<Arc<Event>>) -> c_int {
     get_timer(timer).map_or(EE_TIME_NOT_FOUND, |t| t.set_event(event))
 }
 
@@ -677,8 +679,8 @@ mod tests {
             self.log.borrow_mut().push(format!("c {interval} {periodic}"));
             self.id.get()
         }
-        fn start_event(&self, interval: u32, periodic: bool, event: *mut c_void) -> u32 {
-            self.log.borrow_mut().push(format!("e {interval} {periodic} {}", event as usize));
+        fn start_event(&self, interval: u32, periodic: bool, event: Option<&Arc<Event>>) -> u32 {
+            self.log.borrow_mut().push(format!("e {interval} {periodic} {}", event.is_some()));
             self.id.get()
         }
         fn stop(&self, id: u32) -> bool {
