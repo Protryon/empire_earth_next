@@ -289,9 +289,13 @@ impl crate::World {
         self.outputs.push(Output::ImprovementRejected(bytes));
     }
 
+    pub(crate) fn has_outputs(&self) -> bool {
+        !self.outputs.is_empty()
+    }
+
     /// Return owned events in production order so no borrow spans host I/O.
     pub fn take_outputs(&mut self) -> Option<Vec<Output>> {
-        (!self.outputs.is_empty()).then(|| std::mem::take(&mut self.outputs))
+        self.has_outputs().then(|| std::mem::take(&mut self.outputs))
     }
 }
 

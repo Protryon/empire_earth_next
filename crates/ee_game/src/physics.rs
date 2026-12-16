@@ -27,8 +27,7 @@ use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::time::{current_time, TimeOfDay};
-use ee_sim::units::group_host::GameGroups;
-use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
+use ee_sim::units::group_obj::PlayerGroups;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 
 use crate::gamecpp as gc;
@@ -769,7 +768,7 @@ fn dump_out_of_synch(p: P, flags: u32, frame: PhysicsFrame<'_>) {
         let (player, id) = (pl.handle() as P, pl.id());
         put(file, "\n");
         put(file, &format!("OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n", id as i32));
-        let (dump, traffic) = GameGroups::for_owner(frame.owner).inspect(|world, _| {
+        let (dump, traffic) = frame.owner.inspect(std::panic::Location::caller(), |world| {
             let groups =
                 PlayerGroups::in_world(world, player as u64).expect("live player in synchronization dump").dump();
             (groups, ee_sim::units::atc::dump_player(world, player as u64))
@@ -884,7 +883,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     };
     let include_groups = flags & (0x200 | 0x40) != 0;
     let (mut sum, mut unit) = if flags & (3 | 8 | 0x20) != 0 || include_groups {
-        GameGroups::for_owner(frame.owner).inspect(|world, _| {
+        frame.owner.inspect(std::panic::Location::caller(), |world| {
             let (mut sum, first) = world.checksum_inputs(flags);
             if first == 0 && include_groups {
                 sum = sum.wrapping_add(groups(world));
@@ -903,7 +902,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
         }
         // A unit or goal callback may change the player lists or group members.
         if include_groups {
-            sum = sum.wrapping_add(GameGroups::for_owner(frame.owner).inspect(|world, _| groups(world)));
+            sum = sum.wrapping_add(frame.owner.inspect(std::panic::Location::caller(), groups));
         }
     }
     let r = p;
@@ -1106,7 +1105,19 @@ fn advance_tick(p: P, frame: PhysicsFrame<'_>, step: PhysicsTick<'_>) {
     update_weather(p, &step);
     if let Some(mut paths) = ee_sim::astar::pm::PathUpdate::begin(frame.owner) {
         while let Some(phase) = paths.run() {
-            frame.owner.inspect(std::panic::Location::caller(), |world| phase.prepare(world));
+            use ee_sim::astar::pm::PathPhase;
+            match phase {
+                PathPhase::Read(schedule) => {
+                    frame.owner.inspect(std::panic::Location::caller(), |world| schedule.prepare(world))
+                }
+                PathPhase::Repair(mut repair) => {
+                    while let Some(next) =
+                        frame.owner.update(std::panic::Location::caller(), |world| repair.advance(world)).commit()
+                    {
+                        repair = next;
+                    }
+                }
+            }
         }
     }
     if step.area_check_due() {

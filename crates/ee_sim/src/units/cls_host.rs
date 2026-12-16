@@ -32,10 +32,6 @@ pub(super) fn movement_goal(owner: &dyn crate::world::game_hooks::GameWorld, uni
         Some((goal.handle, point(goal.movement()?.location)))
     })
 }
-pub(super) fn air_control(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<crate::ids::AtcId> {
-    rec::with_unit_and_class_in(owner, unit, air_control_in).flatten()
-}
-
 pub(super) fn air_control_in(
     world: &crate::World,
     u: &crate::world::Unit,
@@ -368,7 +364,12 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        super::uu_ffi::tiles_near_point_recorded(self.0, [point.x, point.y, point.z], distance, &mut tiles);
+        super::uu_ffi::tiles_near_point_recorded(
+            &self.0.shared.recording,
+            [point.x, point.y, point.z],
+            distance,
+            &mut tiles,
+        );
         tiles
     }
 }

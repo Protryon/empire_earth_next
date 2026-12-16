@@ -19,8 +19,6 @@ use FlightRead::*;
 pub struct RestFixture {
     flight: Vec<FlightRead>,
     height_at: Option<usize>,
-    audio: Option<([f32; 3], f32)>,
-    doppler: Option<(u64, usize)>,
 
     pub terrain: i32,
     pub edges: Vec<[i32; 2]>,
@@ -102,24 +100,6 @@ impl HealingSearch for Mock {
     }
 }
 impl UcRestRust for Mock {
-    fn sound_height(&mut self, _: u64) -> f32 {
-        0.5
-    }
-    fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>) {
-        (self.complex_handle(unit), Default::default())
-    }
-    fn sample_volume(&mut self, _: &crate::units::audio::Sounds, _: u64) -> f32 {
-        0.25
-    }
-    fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
-        self.rest.audio = Some((p, v));
-        [0.1, 0.2, 0.3]
-    }
-    fn doppler_pitch(&mut self, u: u64, _: f32, pitch: &mut f32) {
-        self.rest.doppler = Some((u, self.seen_reads.len()));
-        *pitch = 0.625;
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -239,22 +219,6 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     let read = || ResourceOrigin::read(&world, actor, class);
     assert_eq!(read().search(unit, true, |center, _| center), 30);
     assert_eq!(read().search(unit, false, |center, _| center), unit);
-}
-
-#[test]
-fn a_simple_unit_sounds_at_its_tile_corner() {
-    let mut h = Mock::default().with_coords(4, 5);
-    let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
-    let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    base_sound(&mut h, 1, 2, 0, &mut outs);
-    assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
-    assert_eq!(h.rest.audio, Some(([4., 5., 0.5], 1.)));
-    let mut h = Mock::default().with_complex(8).placed();
-    helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
-    assert_eq!(h.rest.doppler, Some((2, 0)));
-    assert_eq!(h.seen_reads.last().unwrap().1, 8);
-    assert_eq!(q, 0.625);
-    assert_eq!(v, 0.0);
 }
 
 #[test]

@@ -2,6 +2,7 @@ use super::*;
 use crate::combat::query_views::{Field, FixtureReads, QueryReads};
 use crate::combat::reads::Link;
 use crate::combat::reads::QueryHost;
+use crate::combat::walks::EeCombatHandle;
 use crate::combat::EeCombatDamageOut;
 use ee_base::math::types::GeTransformation;
 use std::collections::BTreeMap;
@@ -123,10 +124,6 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<u64> {
-        self.tiles.get(&(x, y)).cloned().unwrap_or_default()
-    }
-
     fn capture_damage(
         &mut self,
         unit: EeCombatHandle,
@@ -151,7 +148,40 @@ impl WorldHost for World {
     }
 }
 
+struct TestArea<'a> {
+    world: &'a World,
+    source: u64,
+}
+impl AreaRead for TestArea<'_> {
+    fn occupants(&self, x: i32, y: i32) -> Vec<u64> {
+        self.world.tiles.get(&(x, y)).cloned().unwrap_or_default()
+    }
+    fn parent(&self, unit: u64) -> u64 {
+        unit
+    }
+    fn distance(&self, unit: u64) -> f32 {
+        f32::from_bits(self.world.reads.get(&(Field::DistanceSquared, unit)).copied().unwrap_or(0))
+    }
+    fn targetable(&self, _: u64) -> bool {
+        true
+    }
+    fn same_player(&self, other: u64) -> bool {
+        let player = |u| self.world.handles.get(&(Link::Player, u)).copied().unwrap_or(0);
+        player(self.source) == player(other)
+    }
+}
+impl World {
+    fn immune(&mut self, unit: u64, victim: u64) -> bool {
+        if self.unit_type(unit) != TYPE_VOLCANO_PROJECTILE || victim == 0 {
+            return false;
+        }
+        self.log.push((Event::Immunity, victim, 0, 0));
+        self.effect
+    }
+}
+
 impl DamageHost for World {
+    fn record_factors(&self, _: &DamageSample) {}
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
         let factors = call.form != DAMAGE_DIRECT || call.attack > 0.;
         self.log.push((Event::Factors, unit, target, i32::from(factors)));
@@ -188,15 +218,45 @@ impl DamageHost for World {
         }
         DamageSample { input, before: self.hit_points(target), ..Default::default() }
     }
-    fn hit_class(&mut self, unit: u64) -> HitClass {
+    fn begin_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> Result<HitPlan, Skip> {
+        if kind == HitKind::Obstacle && self.unit_player(unit) == self.unit_player(target) {
+            return Err(Skip::Friendly);
+        }
+        let complex = if target == 0 { 0 } else { self.complex_unit(target) };
+        if self.immune(unit, complex) {
+            return Err(Skip::Immune);
+        }
         self.log.push((Event::Weapon, unit, 0, 0));
-        self.class
+        let mut plan =
+            HitPlan { target, class: self.class, complex, tile: [self.tile_x(unit), self.tile_y(unit)], direct: None };
+        if plan.class.radius == 0. {
+            plan.prepare_direct(|call| self.sample_damage(unit, target, call));
+        }
+        Ok(plan)
     }
-    fn volcano_effect(&mut self, victim: u64) -> bool {
-        self.log.push((Event::Immunity, victim, 0, 0));
-        self.effect
+    fn next_splash(
+        &mut self,
+        unit: u64,
+        plan: &mut HitPlan,
+        scan: &mut AreaScan,
+        call: &EeCombatDamageCall,
+    ) -> Option<(u64, Option<DamageSample>)> {
+        let Some(victim) = scan.next(&TestArea { world: self, source: unit }) else {
+            let target = plan.target;
+            self.capture_area(
+                unit,
+                target,
+                &scan.victims,
+                plan.tile,
+                plan.class.radius,
+                plan.class.friendly_factor > 0.,
+            );
+            plan.prepare_direct(|call| self.sample_damage(unit, target, call));
+            return None;
+        };
+        let sample = (!self.immune(unit, victim)).then(|| self.sample_damage(unit, victim, call));
+        Some((victim, sample))
     }
-
     fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let Hit { source, target, amount, .. } = hit;
         self.log.push((Event::Hit, target, source, amount));
@@ -222,11 +282,9 @@ impl DamageHost for World {
             }
         }
     }
-    fn occupant_complex(&mut self, unit: u64) -> u64 {
-        unit
-    }
-    fn capture_hit(&mut self, unit: u64, target: u64) {
+    fn finish_hit(&mut self, unit: u64, target: u64, _: HitKind) -> HitResult {
         self.log.push((Event::EndHit, unit, target, 0));
+        HitResult::Complete
     }
 }
 fn direct(attack: f32) -> EeCombatDamageCall {
@@ -289,7 +347,7 @@ fn the_trample_reads_no_elevation() {
 #[test]
 fn a_hit_damages_the_target_and_its_class_reacts() {
     let mut w = World::new();
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     let ops = w.ops();
     assert_eq!(
         ops,
@@ -300,11 +358,11 @@ fn a_hit_damages_the_target_and_its_class_reacts() {
     // a class with a shot effect: no reaction
     let mut w = World::new();
     w.class.shot_effect = true;
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     assert!(!w.ops().contains(&Event::React));
     // no target: only the capture
     let mut w = World::new();
-    apply_hit(&mut w, UNIT, 0);
+    apply_hit(&mut w, UNIT, 0, HitKind::Direct);
     assert_eq!(w.ops(), vec![Event::Weapon, Event::EndHit]);
 }
 
@@ -313,12 +371,12 @@ fn the_volcano_projectile_only_plays_the_targets_effect() {
     let mut w = World::new();
     w.set(Field::UnitType, UNIT, TYPE_VOLCANO_PROJECTILE);
     w.effect = true;
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     assert_eq!(w.ops(), vec![Event::Immunity, Event::EndHit]);
     // without the effect it hits as any shot
     w.effect = false;
     w.log.clear();
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     assert!(w.ops().contains(&Event::Hit));
 }
 
@@ -329,7 +387,7 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
     w.set(Field::Category, TARGET, CATEGORY_LAND);
     w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
     w.set(Field::ResourceAmount, TARGET, 150);
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     let ops = w.ops();
     assert_eq!(&ops[ops.len() - 3..], &[Event::Experience, Event::Food, Event::EndHit]);
     // lrintf(150 x 0.25 = 37.5) = 38 (to even)
@@ -342,9 +400,37 @@ fn a_kill_counts_and_a_hunted_animal_keeps_a_share_of_its_food() {
         w.set(Field::Category, TARGET, CATEGORY_LAND);
         w.set(Field::ResourceType, TARGET, RESOURCE_FOOD);
         w.set(Field::ResourceAmount, TARGET, 150);
-        apply_hit(&mut w, UNIT, TARGET);
+        apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
         assert!(!w.ops().contains(&Event::Food));
     }
+}
+
+#[test]
+fn a_friendly_obstacle_skips_both_damage_and_hit_capture() {
+    let mut w = World::new();
+    w.handles.insert((Link::Player, TARGET), PLAYER);
+    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Obstacle), HitResult::Friendly);
+    assert!(w.log.is_empty());
+    assert_eq!(apply_hit(&mut w, UNIT, TARGET, HitKind::Direct), HitResult::Complete);
+    assert_eq!(w.ops().last(), Some(&Event::EndHit));
+}
+
+#[test]
+fn direct_damage_samples_at_entry_or_after_the_last_splash() {
+    let mut w = World::new();
+    w.set(Field::HitPoints, TARGET, 45);
+    let direct = w.begin_hit(UNIT, TARGET, HitKind::Direct).unwrap();
+    assert_eq!(direct.direct.unwrap().before, 45);
+    w.set_class(10., 1.);
+    let mut splash = w.begin_hit(UNIT, TARGET, HitKind::Direct).unwrap();
+    assert!(splash.direct.is_none());
+    w.set(Field::HitPoints, TARGET, 12);
+    area_damage(&mut w, UNIT, &mut splash);
+    assert_eq!(splash.direct.unwrap().before, 12);
+    assert!(w.ops().contains(&Event::Area));
+    let mut empty = w.begin_hit(UNIT, 0, HitKind::Direct).unwrap();
+    area_damage(&mut w, UNIT, &mut empty);
+    assert!(empty.direct.is_none());
 }
 
 // ---- ApplyAreaDamage
@@ -365,7 +451,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.set(Field::Category, OTHER, CATEGORY_LAND);
     w.set(Field::ResourceType, OTHER, RESOURCE_FOOD);
     w.set(Field::ResourceAmount, OTHER, 150);
-    apply_hit(&mut w, UNIT, TARGET);
+    apply_hit(&mut w, UNIT, TARGET, HitKind::Direct);
     assert_eq!(w.victims, vec![OTHER]);
     let takes: Vec<_> = w.log.iter().filter(|l| l.0 == Event::Hit).map(|l| (l.1, l.3)).collect();
     // splash: (10 - 2) x 1.5 = 12 on the other unit, then the direct hit on the target
@@ -386,7 +472,7 @@ fn a_splash_with_a_friendly_factor_hits_the_own_units() {
     const OWN: u64 = 0x400;
     w.handles.insert((Link::Player, OWN), PLAYER);
     w.tiles.insert((0, 0), vec![OWN]);
-    apply_hit(&mut w, UNIT, 0);
+    apply_hit(&mut w, UNIT, 0, HitKind::Direct);
     assert_eq!(w.victims, vec![OWN]);
     assert_eq!(w.records[0].friendly_factor, 0.5);
     assert_eq!(w.records[0].same_player, 1);
@@ -505,4 +591,26 @@ fn settlement_reads_post_reaction_health_and_rounds_food_by_hit_kind() {
     world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 149;
     hit.settle_in(&mut world, None, Some(hunt));
     assert_eq!(world.units().get(key).unwrap().unit.mResourceAmount, 37);
+}
+
+#[test]
+fn splash_reads_a_parts_current_parent_and_ground_distance() {
+    use crate::world::Unit;
+    let mut world = crate::World::new();
+    let mut add = |x: f32, y: f32| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.location.m[1][3] = y;
+        world.units_mut().insert(u, false)
+    };
+    let (_, unit) = add(3., 4.);
+    let (key, other) = add(6., 8.);
+    let (part, handle) = add(0., 0.);
+    world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
+    let area = AreaMap { world: &world, unit };
+    assert_eq!(area.parent(handle), other);
+    assert_eq!(area.distance(other), 25.);
+    world.units_mut().remove(key);
+    assert_eq!(AreaMap { world: &world, unit }.parent(handle), 0);
 }

@@ -68,7 +68,7 @@ impl<'a> ImpactTarget<'a> {
 }
 
 pub(crate) trait ImpactReads: ShotHost {
-    fn ground_z(&mut self, p: [f32; 3]) -> f32;
+    fn ground(&mut self, unit: u64, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample;
     fn tile_height(&mut self, unit: u64) -> f32;
     #[cfg(test)]
     fn attack_target(&mut self, unit: u64) -> u64;
@@ -92,12 +92,11 @@ pub(crate) trait ImpactReads: ShotHost {
         on_target_tiles(self, unit, target)
     }
     fn goal_location(&mut self, unit: u64) -> [f32; 3];
-    fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool;
     fn can_move(&mut self, class: u64, unit: u64) -> bool;
     fn bomb(&mut self, class: u64) -> bool;
     fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace);
     fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace);
-    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace);
+    fn projectile_site(&mut self, unit: u64) -> (EeCombatImpactIn, FormulaTrace);
     fn shell_hole(&mut self, unit: u64) -> bool;
     fn attack_ground(&mut self, unit: u64, point: [f32; 3]);
     fn decal(&mut self, unit: u64, point: [f32; 3]);
@@ -107,8 +106,8 @@ pub(crate) trait ImpactReads: ShotHost {
 struct Lazy<'s, 'h, H: ImpactReads + ?Sized>(&'s mut UnitContext<'h, H>);
 
 impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
-    fn ground_z(&mut self, p: [f32; 3]) -> f32 {
-        self.0.h.ground_z(p)
+    fn ground(&mut self, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
+        self.0.h.ground(self.0.unit, p, goal)
     }
     fn tile_height(&mut self) -> f32 {
         self.0.h.tile_height(self.0.unit)
@@ -121,9 +120,6 @@ impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
     }
     fn on_target_tiles(&mut self) -> bool {
         self.0.h.on_target(self.0.unit)
-    }
-    fn same_tile(&mut self, x: f32, y: f32) -> bool {
-        self.0.h.same_tile(self.0.unit, x, y)
     }
     fn can_move(&mut self) -> bool {
         self.0.h.can_move(self.0.class, self.0.unit)
@@ -157,12 +153,10 @@ pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, 
     let mut s = UnitContext { h, class, unit };
     let goal = s.h.current_goal(unit);
     let bomb = i32::from(s.h.bomb(class));
-    let (flight_time, start_z) = s.h.flight(unit);
-    let mut input =
-        EeCombatImpactIn { kind: EE_COMBAT_IMPACT_PROJECTILE_GROUND, bomb, flight_time, start_z, ..Default::default() };
-    let (position, present, trace) = s.h.projectile_site(unit);
-    input.position = position;
-    input.tile_present = i32::from(present);
+    let (mut input, trace) = s.h.projectile_site(unit);
+    let position = input.position;
+    input.kind = EE_COMBAT_IMPACT_PROJECTILE_GROUND;
+    input.bomb = bomb;
     input.has_goal = i32::from(goal != 0);
     input.goal_kind = goal_kind(&mut s, goal);
     input.shell_hole = i32::from(s.h.shell_hole(unit));
@@ -269,6 +263,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
 /// installation. The unit's own position still uses its active tile.
 struct ImpactSite<'a> {
     unit: crate::world::UnitView<'a>,
+    motion: &'a crate::world::unit_fields::EeUnitsComplexUnitFields,
     map: Option<crate::world::MapView<'a>>,
 }
 
@@ -281,18 +276,27 @@ impl<'a> ImpactSite<'a> {
     }
 
     fn new(world: &'a crate::World, unit: u64, published: u64) -> Option<Self> {
-        let unit = crate::world::UnitView::from_world_handle(world, unit)?;
+        let id = world.units().id_of_handle(unit)?;
+        let unit = crate::world::UnitView::from_world_id(world, id)?;
+        let motion = &world.units().get(id)?.complex;
         let map = crate::world::MapView::from_world_handle(world, published);
-        Some(Self { unit, map })
+        Some(Self { unit, motion, map })
     }
 
-    fn projectile(&self) -> ([f32; 3], bool) {
+    fn projectile(&self) -> EeCombatImpactIn {
         let at = crate::units::unit_geom::position(&self.unit);
         let present = self
             .map
             .as_ref()
             .is_some_and(|map| map.tile(floor(at[0]) as i32 as i64, floor(at[1]) as i32 as i64).is_some());
-        (at, present)
+        let cx = self.motion;
+        EeCombatImpactIn {
+            position: at,
+            tile_present: i32::from(present),
+            flight_time: cx.mFlightTime,
+            start_z: cx.mProjectileStart.z,
+            ..Default::default()
+        }
     }
 
     fn same_tile(&self, x: i32, y: i32) -> bool {
@@ -310,8 +314,14 @@ mod game {
         uc_body::{game::SessionGame, UcHost},
     };
     impl ImpactReads for SessionGame<'_> {
-        fn ground_z(&mut self, p: [f32; 3]) -> f32 {
-            self.map_records(|world| crate::terrain::ground::project_in(world, 0, p)[2])
+        fn ground(&mut self, unit: u64, p: [f32; 3], goal: Option<[f32; 2]>) -> GroundSample {
+            self.map_records(|world| {
+                let same_tile = goal.is_some_and(|[x, y]| {
+                    let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
+                    ImpactSite::published(world, unit).is_some_and(|site| site.same_tile(tx, ty))
+                });
+                GroundSample { height: crate::terrain::ground::project_in(world, 0, p)[2], same_tile }
+            })
         }
         fn tile_height(&mut self, unit: u64) -> f32 {
             crate::world::RecordRead::scope_for(self.records.owner, |t| Some(rec::unit_view(t, unit)?.tile()?.height()))
@@ -328,14 +338,6 @@ mod game {
             let mut io = rust_goal::EeUnitsGoalIo::default();
             goal_obj::invoke_io_in(self.records.owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
             [io.f[0], io.f[1], io.f[2]]
-        }
-        fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
-            let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read_for(self.records.owner, |world, handle| {
-                    ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty))
-                })
-                .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
             crate::world::RecordRead::scope_for(self.records.owner, |t| {
@@ -373,13 +375,11 @@ mod game {
                 },
             )
         }
-        fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read_for(self.records.owner, |world, handle| {
-                    let (position, present) = ImpactSite::published(world, handle).expect("a live unit").projectile();
-                    (position, present, FormulaTrace::for_session(&world.shared))
-                })
-                .expect("installed world")
+        fn projectile_site(&mut self, unit: u64) -> (EeCombatImpactIn, FormulaTrace) {
+            self.map_records(|world| {
+                let input = ImpactSite::published(world, unit).expect("a live unit").projectile();
+                (input, FormulaTrace::for_session(&world.shared))
+            })
         }
         fn shell_hole(&mut self, unit: u64) -> bool {
             rec::with_unit_class_in(self.records.owner, unit, |_, c| !c.links.mShellHoleEffect.is_null())

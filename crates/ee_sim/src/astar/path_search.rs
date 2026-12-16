@@ -100,8 +100,8 @@ pub trait TileWorld: SearchSession {
     }
     fn new_view(&mut self, map: u64) -> EeAStarWorldView;
     fn release_view(&mut self, _view: EeAStarWorldView) {}
-    fn reference(&mut self, unit: u64, add: bool);
-    fn goal_unit(&self, unit: u64) -> (u16, bool);
+    fn release_goal_unit(&mut self, unit: u64);
+    fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool);
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint>;
     fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint>;
 }
@@ -299,15 +299,14 @@ impl PathSearch {
             return;
         }
         if old != 0 {
-            world.reference(old, false);
+            world.release_goal_unit(old);
         }
         self.goal_mut().unit = unit;
         if unit == 0 {
             return;
         }
-        world.reference(unit, true);
+        let (continent, avoid_units) = world.retain_goal_unit(unit);
         self.goal_mut().offset = [0.5, 0.5];
-        let (continent, avoid_units) = world.goal_unit(unit);
         let mut g = self.goal_mut();
         g.continent = continent;
         g.avoid_units = avoid_units;
@@ -726,16 +725,28 @@ fn run_search<T: TileWorld>(
     host: &mut T,
     handle: Option<u64>,
     prepare: impl FnOnce(&mut PathSearch, &mut T),
-) -> (bool, bool) {
+) -> TileRun {
     let (h, mut machine) = take_search(host.session(), handle).expect("live path search handle");
     prepare(&mut machine, host);
+    run_detached(host, h, machine)
+}
+
+struct TileRun {
+    running: bool,
+    accepted: bool,
+    steps: i64,
+}
+
+/// A fresh start already owns its machine. Publish only after expansion
+/// and the optional ASRN writer, just like a resumed search.
+fn run_detached<T: TileWorld>(host: &mut T, h: u64, mut machine: PathSearch) -> TileRun {
     let setup = machine.begin_run(host);
     PathSearch::run_phase(
         host.session(),
         |_| Some((h, machine)),
         |world, s| {
             let cap = s.expand(world, setup);
-            ((s.m.found, !s.goal().flags[FAILED]), cap)
+            (TileRun { running: s.m.found, accepted: !s.goal().flags[FAILED], steps: s.m.steps.into() }, cap)
         },
     )
     .expect("detached path search")
@@ -749,50 +760,64 @@ pub struct TileStart {
     pub max_revs: Option<i32>,
 }
 
+#[derive(Clone, Copy)]
+pub struct TileSpec {
+    pub map: u64,
+    pub kind: i64,
+}
+
+impl TileSpec {
+    fn apply(self, world: &crate::World, s: &mut PathSearch) {
+        s.type_modifier(world, self.kind);
+        s.machine_type = self.kind as i32;
+    }
+}
+
 pub trait TileMachines {
-    fn new_tile(&mut self, map: u64) -> u64;
+    fn new_tile(&mut self, spec: TileSpec) -> u64;
     fn delete_tile(&mut self, h: u64);
-    fn tile_map(&mut self, h: u64) -> u64;
-    fn set_tile_kind(&mut self, h: u64, kind: i64);
-    fn run_tile(&mut self, h: u64) -> bool;
-    fn tile_progress(&mut self, h: u64) -> (i64, bool);
-    fn tile_limit(&mut self, h: u64) -> i32;
-    fn set_tile_limit(&mut self, h: u64, limit: i32);
+    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool;
+    fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64);
+    fn grow_tile_limit(&mut self, h: u64);
     fn reset_tile(&mut self, h: u64);
     fn release_tile(&mut self, h: u64, keep: bool);
-    fn start_tile(&mut self, h: u64, args: TileStart);
+    fn start_tile(&mut self, h: u64, args: TileStart) -> bool;
     fn save_tile(&mut self, h: u64, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists) -> bool;
     fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool;
 }
 impl<T: TileWorld> TileMachines for T {
-    fn new_tile(&mut self, map: u64) -> u64 {
-        PathSearch::new(false, 1, map).publish(self.session(), None, |_, _| ()).0
+    fn new_tile(&mut self, spec: TileSpec) -> u64 {
+        PathSearch::new(false, 1, spec.map).publish(self.session(), None, |w, s| spec.apply(w, s)).0
     }
     fn delete_tile(&mut self, h: u64) {
         if let Some((_, s)) = take_search(self.session(), Some(h)) {
             s.destroy(self);
         }
     }
-    fn tile_map(&mut self, h: u64) -> u64 {
-        configure(self.session(), Some(h), |_, s| s.goal_map)
-    }
-    fn set_tile_kind(&mut self, h: u64, kind: i64) {
+    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool {
         configure(self.session(), Some(h), |world, s| {
-            s.type_modifier(world, kind);
-            s.machine_type = kind as i32;
+            if s.goal_map != spec.map {
+                return false;
+            }
+            spec.apply(world, s);
+            true
+        })
+    }
+    fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64) {
+        let run = run_search(self, Some(h), |s, _| {
+            if complete {
+                s.goal_mut().rev_limit = -1;
+            }
         });
+        (run.running, run.steps)
     }
-    fn run_tile(&mut self, h: u64) -> bool {
-        run_search(self, Some(h), |_, _| ()).0
-    }
-    fn tile_progress(&mut self, h: u64) -> (i64, bool) {
-        configure(self.session(), Some(h), |_, s| (s.m.steps.into(), s.m.found))
-    }
-    fn tile_limit(&mut self, h: u64) -> i32 {
-        configure(self.session(), Some(h), |_, s| s.goal().rev_limit)
-    }
-    fn set_tile_limit(&mut self, h: u64, limit: i32) {
-        configure(self.session(), Some(h), |_, s| s.goal_mut().rev_limit = limit);
+    fn grow_tile_limit(&mut self, h: u64) {
+        configure(self.session(), Some(h), |_, s| {
+            let mut goal = s.goal_mut();
+            if (goal.rev_limit as u32) < STEP_BUDGET as u32 {
+                goal.rev_limit += 1;
+            }
+        });
     }
     fn reset_tile(&mut self, h: u64) {
         try_with_search(self, Some(h), |s, host| s.reset(host));
@@ -807,7 +832,7 @@ impl<T: TileWorld> TileMachines for T {
             }
         });
     }
-    fn start_tile(&mut self, h: u64, args: TileStart) {
+    fn start_tile(&mut self, h: u64, args: TileStart) -> bool {
         let mut search = PathSearch::phase(
             self.session(),
             |world| world.tile_searches.take(Some(h)),
@@ -832,7 +857,7 @@ impl<T: TileWorld> TileMachines for T {
         .expect("live path search handle");
         search.set_unit(self, args.unit);
         search.m.check_corners = true;
-        search.publish(self.session(), Some(h), |_, _| ());
+        run_detached(self, h, search).running
     }
     fn save_tile(&mut self, h: u64, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists) -> bool {
         configure(self.session(), Some(h), |_, s| s.save(out, lists))
@@ -1008,7 +1033,7 @@ impl<T: TileWorld> Bounded for T {
             g.start = point(from);
             g.goal = point(to);
         })
-        .1
+        .accepted
     }
     fn detour_points(&mut self) -> Vec<EePathPoint> {
         configure(self.session(), None, |_, s| s.points())
@@ -1119,10 +1144,11 @@ mod tests {
         fn release_view(&mut self, _: EeAStarWorldView) {
             self.views -= 1;
         }
-        fn reference(&mut self, unit: u64, add: bool) {
-            self.refs.push((add, unit));
+        fn release_goal_unit(&mut self, unit: u64) {
+            self.refs.push((false, unit));
         }
-        fn goal_unit(&self, _: u64) -> (u16, bool) {
+        fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool) {
+            self.refs.push((true, unit));
             (3, true)
         }
         fn unit_tiles(&self, _: u64) -> Vec<TilePoint> {
@@ -1210,21 +1236,41 @@ mod tests {
             }
         }
         let mut fake = Fake { map_size: 8, ..Default::default() };
-        let h = fake.new_tile(0x5000);
+        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 });
         let tags = Arc::new(Mutex::new(Vec::new()));
         let recording = fake.session().inspect(|world| world.shared.recording.clone());
         recording.attach(Probe { owner: Arc::downgrade(&fake.owner), h, tags: tags.clone() }, &[]).unwrap();
         fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
-        fake.run_tile(h);
         assert_eq!(*tags.lock().unwrap(), [TAG_TILE_RUN]);
         assert!(configure(fake.session(), Some(h), |_, s| !s.path().is_empty()));
         fake.delete_tile(h);
     }
 
     #[test]
+    fn tile_reuse_checks_the_attached_map_before_changing_kind_and_grows_only_bounded_limits() {
+        let mut fake = Fake { map_size: 8, ..Default::default() };
+        let spec = TileSpec { map: 0x5000, kind: 1 };
+        let h = fake.new_tile(spec);
+        fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
+        fake.grow_tile_limit(h);
+        assert!(!fake.reuse_tile(h, TileSpec { map: 0x6000, kind: 9 }));
+        configure(fake.session(), Some(h), |_, s| {
+            assert_eq!((s.machine_type, s.goal().rev_limit), (1, -1));
+            s.goal_mut().rev_limit = STEP_BUDGET as i32 - 1;
+        });
+        assert!(fake.reuse_tile(h, TileSpec { kind: 9, ..spec }));
+        fake.grow_tile_limit(h);
+        fake.grow_tile_limit(h);
+        configure(fake.session(), Some(h), |_, s| {
+            assert_eq!((s.machine_type, s.goal().rev_limit), (9, STEP_BUDGET as i32));
+        });
+        fake.delete_tile(h);
+    }
+
+    #[test]
     fn tile_and_bounded_starts_install_their_own_budgets() {
         let mut fake = Fake { map_size: 32, ..Default::default() };
-        let h = fake.new_tile(0x5000);
+        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 });
         let tiles = [(20, 0), (0, 13)];
         fake.start_tile(h, TileStart { unit: 0, tiles, limit: 15, max_revs: None });
         assert_eq!(configure(fake.session(), Some(h), |_, s| s.goal().max_revs), 800);
@@ -1244,9 +1290,8 @@ mod tests {
     #[test]
     fn a_path_search_goes_around_a_wall() {
         let mut fake = Fake { map_size: 8, walls: (1..=5).map(|y| (3, y)).collect(), ..Default::default() };
-        let h = fake.new_tile(0x5000);
-        fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
-        assert!(!fake.run_tile(h));
+        let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 });
+        assert!(!fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) }));
         configure(fake.session(), Some(h), |_, s| {
             assert_eq!(s.goal().continent, 3);
             assert!(s.goal().avoid_units);
@@ -1269,7 +1314,7 @@ mod tests {
         s.goal_mut().start = TilePoint { x: 0, y: 2 };
         s.goal_mut().goal = TilePoint { x: 4, y: 2 };
         let h = s.publish(fake.session(), None, |_, _| ()).0;
-        fake.run_tile(h);
+        fake.run_tile(h, false);
         let (_, mut s) = take_search(fake.session(), Some(h)).unwrap();
         let notes = s.search_view.as_ref().unwrap().notes.take();
         assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
@@ -1288,7 +1333,7 @@ mod tests {
         s.goal_mut().goal = TilePoint { x: 7, y: 7 };
         s.goal_mut().max_revs = 3;
         let h = s.publish(fake.session(), None, |_, _| ()).0;
-        fake.run_tile(h);
+        fake.run_tile(h, false);
         let (_, s) = take_search(fake.session(), Some(h)).unwrap();
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();

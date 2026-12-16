@@ -11,16 +11,9 @@ pub(crate) enum UnitEdit {
     Height(f32),
     ResourceAmount(i32),
     TakeResource(i32),
-    CopyResourceType(u64),
-    CopyResourceAmount(u64),
-    ClearResourceType,
     Class(u64),
     ComplexSelf,
-    ClearComplex,
-    ClearHidden,
-    ClearStats,
     LastAttacker(u64),
-    Invalidate,
     SurvivedHit(i32),
     FinishCollisionPass,
     QueueShiftBuild,
@@ -44,13 +37,6 @@ impl UnitEdit {
             None
         };
         let Some(id) = rec::unit_id_in(w, unit) else { return };
-        // Resolve sources before borrowing the destination, including a self-copy.
-        let source = match self {
-            Self::CopyResourceType(a) | Self::CopyResourceAmount(a) => {
-                rec::unit_in(w, a).map(|x| (x.unit.mResourceType, x.unit.mResourceAmount)).unwrap_or_default()
-            }
-            _ => (0, 0),
-        };
         let attacker = if let Self::LastAttacker(a) = self { rec::unit_id_in(w, a) } else { None };
         let class = if let Self::Class(a) = self { w.unit_classes().id_of_handle(a) } else { None };
         let pos = if let Self::Tile(x, y) = self {
@@ -78,16 +64,9 @@ impl UnitEdit {
             }
             Self::ResourceAmount(n) => u.unit.mResourceAmount = n,
             Self::TakeResource(n) => u.unit.mResourceAmount = u.unit.mResourceAmount.wrapping_sub(n),
-            Self::CopyResourceType(_) => u.unit.mResourceType = source.0,
-            Self::CopyResourceAmount(_) => u.unit.mResourceAmount = source.1,
-            Self::ClearResourceType => u.unit.mResourceType = CU_VIEW_RESOURCE_NONE,
             Self::Class(_) => u.unit.mUnitClass = class,
             Self::ComplexSelf => u.unit.mComplexUnit = Some(id),
-            Self::ClearComplex => u.unit.mComplexUnit = None,
-            Self::ClearHidden => u.hidden_flags.store(0, std::sync::atomic::Ordering::Relaxed),
-            Self::ClearStats => u.unit.mStats = None,
             Self::LastAttacker(_) => u.complex.mLastAttacker = attacker,
-            Self::Invalidate => u.rts.mIsValid = false,
             Self::Command(handle) => u.complex.mCommand = crate::ids::ActionHandle::from_u64(handle),
             Self::ExitingUnit(id) => u.complex.mExitingUnitID = id,
             Self::Height(height) => {
@@ -152,7 +131,7 @@ mod eu_world_tests {
         let cx = &w.units().get(id).unwrap().complex;
         assert_eq!((cx.mF24C, cx.mCollisionResolutionCount), (3.0, 0.0));
         assert_eq!(cx.mTargetSearchTimer, 23);
-        ClearComplex.apply_in(&mut w, unit);
+        crate::units::eu_more::clear(rec::unit_mut_in(&mut w, unit).unwrap());
         SurvivedHit(1).apply_in(&mut w, unit);
         assert_eq!(w.units().get(id).unwrap().unit.mComplexUnit, None);
         assert_eq!(w.units().get(id).unwrap().complex.mTargetSearchTimer, 23);
@@ -195,13 +174,16 @@ mod eu_world_tests {
         let (_, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
         ResourceAmount(i32::MIN).apply_in(&mut w, src);
         TakeResource(1).apply_in(&mut w, src);
-        CopyResourceAmount(src).apply_in(&mut w, dst);
-        CopyResourceAmount(dst).apply_in(&mut w, dst);
+        for handle in [src, dst] {
+            rec::unit_mut_in(&mut w, handle).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        }
+        crate::units::eu_more::copy_from(&mut w, dst, src);
+        crate::units::eu_more::copy_from(&mut w, dst, dst);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, i32::MAX);
         let mut other = crate::World::new();
         ResourceAmount(7).apply_in(&mut other, dst);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, i32::MAX);
-        CopyResourceAmount(0).apply_in(&mut w, dst);
+        crate::units::eu_more::copy_from(&mut w, dst, 0);
         assert_eq!(rec::unit_in(&w, dst).unwrap().unit.mResourceAmount, 0);
     }
 

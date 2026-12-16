@@ -203,6 +203,112 @@ fn sound_kind(k: u64) -> SoundKind {
     }
 }
 
+/// Copy the source and listener together. Project camera coordinates after
+/// releasing the world, then run priest visibility after the Doppler note.
+pub(crate) struct SpatialSound {
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    point: [f32; 3],
+    camera: Option<[f32; 3]>,
+    motion: Option<Motion>,
+    visibility: Option<u64>,
+}
+
+struct Motion {
+    camera: [f32; 3],
+    velocity: f32,
+    location: [[f32; 4]; 4],
+    noted_id: Option<i64>,
+}
+
+impl SpatialSound {
+    pub(crate) fn read(world: &crate::World, unit: u64, class: Option<u64>) -> Self {
+        let class = class.unwrap_or_else(|| super::rec::unit_class_handle_in(world, unit));
+        Self::for_kind(world, unit, sound_kind(class_kinds(world, class)))
+    }
+
+    fn for_kind(world: &crate::World, unit: u64, kind: SoundKind) -> Self {
+        let source = world.units().get_by_handle(unit);
+        let linked = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));
+        let point = if let Some(complex) = linked {
+            let m = &complex.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        } else {
+            let height = crate::world::UnitView::from_world_handle(world, unit)
+                .and_then(|view| view.tile_in(world))
+                .map_or(0., |t| t.height());
+            source.map_or([0., 0., height], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32, height])
+        };
+        let camera = super::audio::sound_camera(world, Some(point));
+        let motion = match kind {
+            SoundKind::Base | SoundKind::LandPriest => None,
+            _ => {
+                // Air uses the zero camera fallback and emits no UUTL entry.
+                let noted = kind != SoundKind::Air;
+                let listener = super::audio::sound_camera(world, None);
+                (!noted || listener.is_some()).then(|| {
+                    let movement = linked.map(|c| (c.complex.mVelocity, c.physical_model.location.m));
+                    let (velocity, location) =
+                        if noted { movement.expect("a unit's complex unit") } else { movement.unwrap_or_default() };
+                    Motion {
+                        camera: listener.unwrap_or_default(),
+                        velocity,
+                        location,
+                        noted_id: noted.then(|| source.map_or(-2, |u| i64::from(u.rts.mUnitID))),
+                    }
+                })
+            }
+        };
+        let visibility = match kind {
+            SoundKind::LandPriest => linked.map(|u| u.as_handle()),
+            SoundKind::HelicopterPriest if source.is_some_and(|u| u.rts.mTileNode.is_some()) => {
+                Some(linked.map_or(0, |u| u.as_handle()))
+            }
+            _ => None,
+        };
+        Self { assets: world.shared.clone(), point, camera, motion, visibility }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
+        let mut params = self.render(sound);
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
+            params[0] = 0.;
+        }
+        params
+    }
+
+    fn render(&self, sound: u64) -> [f32; 3] {
+        use super::uu_note::{Note, Session};
+        let volume = if sound == 0 { 1. } else { self.assets.sounds.volume(sound) };
+        let [volume, pan, mut pitch] = super::audio::project_audio(&self.assets, self.camera, volume, self.point);
+        if let Some(motion) = &self.motion {
+            let n = Note::for_session(83, motion.noted_id.map(|_| Session::borrowed(&self.assets.recording)));
+            n.i(motion.noted_id.unwrap_or(-2)).f(volume).f(pitch);
+            if let Some(p) = super::uu_world::doppler_pitch(
+                volume,
+                motion.velocity,
+                &ee_base::math::types::GeTransformation { m: motion.location },
+                motion.camera,
+            ) {
+                pitch = p;
+            }
+            n.f(pitch);
+        }
+        [volume, pan, pitch]
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct SoundClass(pub Option<u64>, pub u64);
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for SoundClass {
+    type Value = [f32; 3];
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
+    }
+}
+
 pub(super) fn class_kinds(world: &crate::World, class: u64) -> u64 {
     world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
 }
@@ -392,8 +498,7 @@ impl CreationPlayer {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::uc_rest::{self, SoundOuts};
-    use std::os::raw::c_void;
+    use crate::units::uc_rest;
 
     use crate::units::uc_body::UcHost;
 
@@ -782,35 +887,6 @@ pub mod game {
         } else {
             false
         }
-    }
-
-    pub(crate) fn sound_params(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        [class, unit, sound]: [u64; 3],
-        outs: &mut SoundOuts<'_>,
-    ) {
-        let h = &mut crate::units::uc_body::game::Game::for_owner(owner);
-        match h.map_records(|world| sound_kind(class_kinds(world, class))) {
-            SoundKind::Air => crate::units::uc_host_fwd::air_sound(owner, class, unit, sound, outs),
-            SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
-            SoundKind::Moving => uc_rest::moving_sound(h, class, unit, sound, outs),
-            SoundKind::LandPriest => uc_rest::land_priest_sound(h, class, unit, sound, outs),
-            SoundKind::Base => uc_rest::base_sound(h, class, unit, sound, outs),
-        }
-    }
-
-    /// `GetSoundParameters(unit, sound, outs)` of `class`.
-    pub fn ee_units_uck_sound(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: *mut c_void,
-        unit: *mut c_void,
-        sound: *mut c_void,
-        volume: &mut f32,
-        pan: &mut f32,
-        pitch: &mut f32,
-    ) {
-        let mut outs = SoundOuts { volume, pan, pitch };
-        sound_params(owner, [class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
     }
 }
 

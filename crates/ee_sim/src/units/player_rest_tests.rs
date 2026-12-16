@@ -25,7 +25,7 @@ enum Call {
 }
 use Call::*;
 
-use crate::units::player_lists::{apply_vec, PlayerList};
+use crate::units::player_lists::PlayerList;
 
 /// Model game state separately from the trace. Queries read typed values, including
 /// full-width handles, regardless of the representation used to log their arguments.
@@ -33,10 +33,6 @@ use crate::units::player_lists::{apply_vec, PlayerList};
 struct World {
     towns: Vec<u64>,
     closest: Vec<(u64, (i32, i32))>,
-    herds: Vec<u64>,
-    allies: Vec<u64>,
-    patrols: Vec<u64>,
-    wonders: Vec<u64>,
     warnings: Vec<std::ffi::CString>,
 
     continent: u16,
@@ -52,7 +48,6 @@ struct World {
     loaded_tree: Option<crate::ids::TechTreeId>,
 
     calls: Vec<(Call, u64, i64, i64)>,
-    list: Vec<u64>,
     refs: Vec<(char, u64)>,
     complex: bool,
     on_tile: bool,
@@ -151,22 +146,6 @@ impl FootprintRecords for World {
     }
 }
 
-impl ListHost for World {
-    fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
-        let l = match list {
-            PlayerList::Towns => &mut self.towns,
-            PlayerList::Herds => &mut self.herds,
-            PlayerList::Allies => &mut self.allies,
-            PlayerList::Patrols => &mut self.patrols,
-            PlayerList::Wonders => &mut self.wonders,
-            _ => &mut self.list,
-        };
-        apply_vec(l, list, op)
-    }
-    fn pg_dereference(&mut self, g: u64) {
-        self.refs.push(('-', g));
-    }
-}
 impl MediaCheck for World {
     fn missing_media(&mut self, _p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
         self.observe(ClassStats, 0, class as i64, 0);
@@ -280,19 +259,24 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
 }
 
 #[test]
-fn lists_and_groups() {
-    let mut w = World { allies: vec![4, 5, 5], ..Default::default() };
-    remove_ally(&mut w, 1, 5);
-    assert_eq!(w.allies, vec![4, 5]);
-    let mut w = World { patrols: vec![76, 77, 78], ..Default::default() };
-    remove_patrol_group(&mut w, 1, 77);
-    assert_eq!(w.patrols, vec![76, 78]);
-    assert_eq!(w.refs, vec![('-', 77)]);
-    w.patrols = vec![77, 78, 77];
-    remove_patrol_group(&mut w, 1, 77);
-    remove_patrol_group(&mut w, 1, 79);
-    assert_eq!(w.patrols, vec![78, 77]);
-    assert_eq!(w.refs, vec![('-', 77), ('-', 77), ('-', 79)]);
+fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
+    let mut world = crate::World::new();
+    let players = [1, 2, 3].map(|id| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.lists.get_or_insert_with(Default::default)[PlayerList::Allies].extend([4, 5, 5]);
+        let handle = player.as_handle();
+        world.set_player(crate::ids::PlayerId::new(id).unwrap(), player);
+        handle
+    });
+    remove_ally(&mut world, &players[..2], 5);
+    let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap()[PlayerList::Allies];
+    assert_eq!(allies(players[0]), &[4, 5]);
+    assert_eq!(allies(players[1]), &[4, 5]);
+    assert_eq!(allies(players[2]), &[4, 5, 5]);
+}
+
+#[test]
+fn removed_unit_clears_its_goal_queues() {
     let mut w = World { complex: true, goal_queues: 2, ..Default::default() };
     unit_removed(&mut w, 9);
     assert_eq!(w.calls.iter().filter(|c| c.0 == ClearGoalQueue).count(), 2);

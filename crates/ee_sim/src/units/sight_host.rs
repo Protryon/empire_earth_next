@@ -9,7 +9,7 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::view::PlayerView;
 use ts::OwnedGame;
 
-pub(super) struct PreparedSight {
+pub(crate) struct PreparedSight {
     source: EeUnitsSightUnit,
     publication: crate::world::view::WorldPublication,
 }
@@ -18,6 +18,16 @@ impl PreparedSight {
     pub(super) fn read(world: &crate::World, u: u64) -> Self {
         let view = crate::world::UnitView::from_world_handle(world, u).expect("ee_units::sight: a unit");
         Self::from_view(world, view)
+    }
+
+    pub(crate) fn complex(world: &crate::World, unit: u64, at: Option<(u32, u32)>) -> Option<(Self, [u32; 2])> {
+        let view = crate::world::UnitView::from_world_handle(world, unit)?;
+        let fields = view.rts_fields();
+        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
+        Some((Self::from_view(world, view), [x, y]))
     }
 
     fn from_view(world: &crate::World, view: crate::world::UnitView<'_>) -> Self {
@@ -68,7 +78,7 @@ impl PreparedSight {
             publication,
         }
     }
-    pub(super) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
+    pub(crate) fn run(self, owner: &dyn GameWorld, [x, y]: [u32; 2], on: bool) {
         let token = self.publication.read_for(owner);
         sight(self.source, &mut OwnedGame { owner, token: &token }, x, y, on);
     }
@@ -150,15 +160,9 @@ impl SightHost for OwnedGame<'_> {
 /// Resolve its identity, coordinates and entire sight input in one read.
 pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
     let source = super::unit_queries::UnitQueries { unit, class: 0 };
-    let Some((prepared, point)) = source.inspect_target_for(owner, |target| {
-        let view = target.view()?;
-        let fields = view.rts_fields();
-        if fields.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
-            return None;
-        }
-        let (x, y) = at.unwrap_or((fields.mTileX as u32, fields.mTileY as u32));
-        Some((PreparedSight::from_view(target.world, view), [x, y]))
-    }) else {
+    let Some((prepared, point)) =
+        source.inspect_target_for(owner, |target| PreparedSight::complex(target.world, unit, at))
+    else {
         return;
     };
     prepared.run(owner, point, on);

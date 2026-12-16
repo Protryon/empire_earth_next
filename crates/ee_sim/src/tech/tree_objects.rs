@@ -173,42 +173,50 @@ impl ClassButtons {
     }
 }
 
-/// Release the epoch's recorded classes before the node's own media. Keep the
-/// list populated until callbacks have finished, as in the original epoch walk.
-#[cfg(not(test))]
-pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: TechNodeId, player: usize) {
-    enum Unload {
-        Epoch(Vec<i32>),
-        Node(Option<crate::tech::node_media::NodeMedia>),
-    }
-    let prepare = |store: &store::TechStore| {
-        let tree = store.fields(node).mTree?;
-        store.tree(tree)?;
+/// A node can snapshot its own media immediately. An epoch must release
+/// its classes first, keeping the live list visible to every callback.
+pub enum MediaUnload {
+    Epoch { node: TechNodeId, classes: Vec<i32> },
+    Node(crate::tech::node_media::NodeMedia),
+}
+
+impl MediaUnload {
+    fn node(store: &store::TechStore, node: TechNodeId) -> Option<crate::tech::node_media::NodeMedia> {
+        store.tree(store.fields(node).mTree?)?;
         Some(crate::tech::node_media::NodeMedia::read(store, node))
-    };
-    let initial = store::with_in(owner, |store, _| match store.lists(node) {
-        Some(lists) => Unload::Epoch(lists.loaded.clone()),
-        None => Unload::Node(prepare(store)),
-    });
-    let media = match initial {
-        Unload::Node(media) => media,
-        Unload::Epoch(classes) => {
-            for class in classes {
-                crate::units::host_fwd::player_class_media(
-                    owner,
-                    player as u64,
-                    class,
-                    crate::units::upgrade_media::Request::Unload,
-                );
-            }
-            store::with_mut_in(owner, |store| {
-                store.lists_mut(node).expect("an epoch's lists").loaded.clear();
-                prepare(store)
-            })
+    }
+
+    pub fn read(store: &store::TechStore, node: TechNodeId) -> Option<Self> {
+        match store.lists(node) {
+            Some(lists) => Some(Self::Epoch { node, classes: lists.loaded.clone() }),
+            None => Self::node(store, node).map(Self::Node),
         }
-    };
-    if let Some(media) = media {
-        media.apply(owner, player, false);
+    }
+
+    fn finish_epoch(store: &mut store::TechStore, node: TechNodeId) -> Option<crate::tech::node_media::NodeMedia> {
+        store.lists_mut(node).expect("an epoch's lists").loaded.clear();
+        Self::node(store, node)
+    }
+
+    #[cfg(not(test))]
+    pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: usize) {
+        let media = match self {
+            Self::Node(media) => Some(media),
+            Self::Epoch { node, classes } => {
+                for class in classes {
+                    crate::units::host_fwd::player_class_media(
+                        owner,
+                        player as u64,
+                        class,
+                        crate::units::upgrade_media::Request::Unload,
+                    );
+                }
+                store::with_mut_in(owner, |store| Self::finish_epoch(store, node))
+            }
+        };
+        if let Some(media) = media {
+            media.apply(owner, player, false);
+        }
     }
 }
 
@@ -259,6 +267,27 @@ mod tests {
         fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
             self.0.lock().unwrap().write(caller, f);
         }
+    }
+
+    #[test]
+    fn unload_keeps_epoch_classes_until_callbacks_finish_and_rechecks_the_tree() {
+        let mut store = store::TechStore::default();
+        let tree = store.new_tree();
+        let epoch = store.new_node(true);
+        store.fields_mut(epoch).mTree = Some(tree);
+        store.lists_mut(epoch).unwrap().loaded = vec![7, 3, 7];
+        let Some(MediaUnload::Epoch { node, classes }) = MediaUnload::read(&store, epoch) else {
+            panic!("epoch unload")
+        };
+        store.lists_mut(epoch).unwrap().loaded.push(11);
+        assert_eq!(classes, [7, 3, 7]);
+        assert_eq!(store.lists(epoch).unwrap().loaded, [7, 3, 7, 11]);
+        store.remove_tree(tree);
+        assert!(MediaUnload::finish_epoch(&mut store, node).is_none());
+        assert!(store.lists(epoch).unwrap().loaded.is_empty());
+        let stale = store.new_node(false);
+        store.fields_mut(stale).mTree = Some(tree);
+        assert!(MediaUnload::read(&store, stale).is_none());
     }
 
     #[test]

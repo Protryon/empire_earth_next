@@ -19,7 +19,7 @@
 //! (`EEPMBuilding::Step2`'s two) in order; the USST notes of the arithmetic leaves (physics.rs, motion.rs) with the
 //! same words, so the capture's digests stay equal.
 //!
-//! The projectile's and the missile's steps are host calls the game answers in Rust (pm_flight.rs: ee_combat's
+//! Projectile and missile steps start in the borrowed unit dispatch (pm_flight.rs: ee_combat's
 //! flight arithmetic and the combat lane's captures CBPJ, CBPS, CBMA, CBMH); the carrier planes' deck walk reads the
 //! carrier model's tag points through the host.
 
@@ -99,26 +99,44 @@ pub struct EeUnitsPmTick {
     pub height_epsilon: f32,
 }
 
-/// The carrier and its physical state at one boarding or speed decision.
+/// One aircraft and the home base linked at the time of a docking or speed decision.
 #[derive(Default)]
-pub struct HomeBase {
+pub struct AirRoute {
     pub carrier: u64,
+    pub carrier_pose: GeTransformation,
+    pub carrier_speed: f32,
     pub location: GeTransformation,
-    pub velocity: f32,
+    pub traffic: i32,
+    pub command: u32,
+    pub clearance: bool,
+    pub waypoints: i32,
+    pub next: Ge3DPoint,
+    pub max_velocity: f32,
 }
 
-impl HomeBase {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
-        let carrier = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.complex.mHomeBase)
-            .and_then(|home| world.units().get(home));
-        carrier.map_or_else(Self::default, |u| Self {
-            carrier: u.as_handle(),
+impl AirRoute {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let Some(u) = target.unit() else { return Self::default() };
+        let world = target.world;
+        let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+        let carrier = u.complex.mHomeBase.and_then(|home| world.units().get(home));
+        let view = target.view();
+        let path = u.waypoints.as_deref();
+        Self {
+            carrier: carrier.map_or(0, |c| c.as_handle()),
+            carrier_pose: carrier.map_or_else(GeTransformation::default, |c| c.physical_model.location),
+            carrier_speed: carrier.map_or(0., |c| c.complex.mVelocity),
             location: u.physical_model.location,
-            velocity: u.complex.mVelocity,
-        })
+            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
+            command: view.as_ref().map_or(0, |u| u.command_type()),
+            clearance: u.complex.mIsClearanceGranted,
+            waypoints: path.map_or(0, |p| p.len() as i32),
+            next: path.and_then(|p| p.front()).map_or_else(Ge3DPoint::default, |wp| {
+                let [x, y, z] = wp.location;
+                Ge3DPoint { x, y, z }
+            }),
+            max_velocity: view.and_then(|u| u.stats()).map_or(0., |s| s.upgrade().fields.mMaxVelocity),
+        }
     }
 }
 
@@ -127,7 +145,6 @@ impl HomeBase {
 pub struct EeUnitsPmClass {
     pub category: u32,
     pub unit_type: u32,
-    pub air_traffic_type: i32,
     pub tile_size: i32,
     pub pitches_with_terrain: u8,
     pub rolls_with_terrain: u8,
@@ -229,6 +246,61 @@ pub struct CollisionMotion {
     pub max_velocity: f32,
     pub melee: bool,
     pub goal_kind: u8,
+}
+
+/// Turning follows the complex unit's position or the plain target's tile centre.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AttackTarget {
+    pub unit: u64,
+    pub point: Ge3DPoint,
+    pub complex: bool,
+    pub planet: bool,
+}
+
+impl AttackTarget {
+    pub(super) fn read(world: &crate::World, unit: u64) -> Self {
+        if let Some((_, body)) = crate::world::unit::UnitKey::ComplexOf(unit).resolve(world) {
+            let t = &body.physical_model.location;
+            let planet = body
+                .unit
+                .mUnitClass
+                .and_then(|id| world.class(id))
+                .is_some_and(|c| c.fields.mCategory == CATEGORY_PLANET_SPACESHIP);
+            return Self { unit, point: Ge3DPoint::new(t.x(), t.y(), 0.), complex: true, planet };
+        }
+        let (x, y) = super::rec::unit_in(world, unit).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
+        Self { unit, point: Ge3DPoint::new(x as f32 + 0.5, y as f32 + 0.5, 0.), ..Default::default() }
+    }
+}
+
+/// Only living, collidable bodies participate in air and underwater pushes.
+/// Domain and category come from the tile occupant, radius from its body.
+#[derive(Clone, Copy, Debug)]
+pub struct CollisionCandidate {
+    pub body: u64,
+    pub category: u32,
+    pub flies: bool,
+    pub radius: f32,
+}
+
+impl CollisionCandidate {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: Option<&crate::world::UnitClass>,
+    ) -> Option<Self> {
+        let body = world.units().get(unit.unit.mComplexUnit?)?;
+        if body.complex.mIsCollidable == 0 || body.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let class = class?;
+        Some(Self {
+            body: body.as_handle(),
+            category: class.fields.mCategory,
+            flies: super::cls_dispatch::flies_over(class.fields.mCategory as usize, class.fields.mDomains),
+            radius: body.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0., |c| c.fields.mInnerCollisionSphere),
+        })
+    }
 }
 
 /// A push can stop the mover at its final waypoint. Resolve the contact
@@ -367,25 +439,8 @@ pub trait PmHost {
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit;
     fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields));
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
-    fn step_inputs(&mut self, obj: u64) -> StepInputs {
-        let mut action = 0;
-        let mut speed = 0.;
-        self.with_cx(obj, &mut |cx| {
-            action = cx.mCurrentPhysicsAction;
-            speed = cx.mVelocity;
-        });
-        StepInputs {
-            action,
-            stationary: action == 3 && speed == 0. && self.angular_velocity(obj).yaw == 0.,
-            alive: action <= 5 || self.hit_points(obj) > 0,
-            // Hosts without a combined read check contacts in after_step.
-            after_step_pending: true,
-        }
-    }
     /// `(mUnitID, mTileX, mTileY)` from `RTSUnit`.
     fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32);
-    /// `mHitPoints` from `EEUnit`.
-    fn hit_points(&mut self, obj: u64) -> i64;
     fn class(&mut self, obj: u64) -> EeUnitsPmClass;
     fn stats(&mut self, obj: u64) -> EeUnitsPmStats;
     /// `mPhysicalModel.GetLocation()`
@@ -469,8 +524,6 @@ pub trait PmHost {
     fn first_waypoint_z(&mut self, obj: u64) -> f32;
     /// `GetPathLength(io)`
     fn path_length(&mut self, obj: u64, io: &mut f32);
-    /// `GetPathStart(out, length)`'s point
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint;
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// `GetModel()->GetNumParts()`, `GetModel()->mFrameTimes[animation]`
@@ -482,7 +535,7 @@ pub trait PmHost {
     fn goal_kind(&mut self, obj: u64) -> u8;
     /// `EEAttackUnitCast(goal) ? GetAttackTarget() : 0` (an `EEUnit*`), `EEHealGoalCast(goal) ? GetHealTarget() : 0`,
     /// `EECastCalamityGoalCast(goal) != 0`
-    fn attack_target(&mut self, obj: u64) -> u64;
+    fn attack_target(&mut self, obj: u64) -> AttackTarget;
     fn heal_target(&mut self, obj: u64) -> u64;
     fn is_cast_goal(&mut self, obj: u64) -> bool;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
@@ -495,10 +548,7 @@ pub trait PmHost {
     fn build_target(&mut self, obj: u64) -> u64;
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
-    fn unit_complex(&mut self, unit: u64) -> u64;
-    fn unit_tile(&mut self, unit: u64) -> (i32, i32);
-    fn unit_category(&mut self, unit: u64) -> u32;
-    fn flies_over(&mut self, unit: u64) -> bool;
+    fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
     /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
     /// `GetHeightAt(unit, p)`
     fn is_swimming(&mut self, obj: u64) -> bool;
@@ -591,16 +641,12 @@ pub trait PmHost {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint);
     /// Record the arrival flag before emitting any ripple at a surface crossing.
     fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>);
-    fn home_base(&mut self, obj: u64) -> HomeBase;
+    fn air_route(&mut self, obj: u64) -> AirRoute;
     /// Point two is the deck. A nonempty list also has a taxi start at point zero.
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck>;
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation);
     /// Publish a collapse transform and select any gate parts to step next.
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, gate: bool) -> Option<[u64; 2]>;
-    /// `EEPMProjectile::Step0`, `Step2`, `EEPMMissile::Step0` (C++: ee_combat's flight arithmetic and captures)
-    fn projectile_step0(&mut self, obj: u64);
-    fn projectile_step2(&mut self, obj: u64);
-    fn missile_step0(&mut self, obj: u64);
 }
 
 // ---- the records, read and written via PmHost
@@ -637,10 +683,6 @@ macro_rules! rb {
     };
 }
 pub(crate) use {rb, rd, wr};
-
-pub(crate) fn hit_points(c: &mut Ctx, u: EeUnitsPmUnit) -> i64 {
-    c.h.hit_points(u.obj)
-}
 
 pub(crate) fn tile_x(c: &mut Ctx, u: EeUnitsPmUnit) -> i32 {
     c.h.rts_summary(u.obj).1
@@ -862,12 +904,7 @@ impl super::step::UnitStep<'_> {
 
 /// `EEPhysicsModel::Step`: the step of the unit's physics action, then the after-step work (not after action 2,
 /// nor for a dead unit in another action).
-pub fn step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let input = c.h.step_inputs(u.obj);
-    step_action(c, k, u, input);
-}
-
-fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
+pub(super) fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
     match input.action {
         0 => step0(c, k, u),
         1 => step1(c, k, u),
@@ -896,7 +933,7 @@ fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
     after_step(c, k, u);
 }
 
-pub fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+pub(super) fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
         Kind::Land | Kind::Hovercraft => crate::units::pm_ground::land_step0(c, k, u),
         Kind::Naval => crate::units::pm_ground::naval_step0(c, k, u),
@@ -906,8 +943,7 @@ pub fn step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         Kind::Airplane => crate::units::pm_air::airplane_step0(c, k, u),
         Kind::AirAnimal => crate::units::pm_air::air_animal_step0(c, k, u),
         Kind::Helicopter => crate::units::pm_air::heli_step0(c, k, u),
-        Kind::Projectile => c.h.projectile_step0(u.obj),
-        Kind::Missile => c.h.missile_step0(u.obj),
+        Kind::Projectile | Kind::Missile => unreachable!("flight launches are prepared by StepStart"),
         Kind::Building => {}
     }
 }
@@ -924,7 +960,7 @@ pub(crate) fn step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     }
 }
 
-pub(crate) fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
+fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     match k {
         Kind::Land | Kind::Hovercraft => {
             set_velocity(c, u, 0.0);
@@ -935,7 +971,7 @@ pub(crate) fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         Kind::Building => crate::units::pm_ground::building_step2(c, u),
         Kind::Airplane | Kind::AirAnimal => crate::units::pm_air::airplane_step2(c, k, u),
         Kind::Helicopter => crate::units::pm_air::heli_step2(c, k, u),
-        Kind::Projectile => c.h.projectile_step2(u.obj),
+        Kind::Projectile => unreachable!("projectile motion is prepared by StepStart"),
         Kind::Missile | Kind::Spaceship => {}
     }
 }
@@ -1823,7 +1859,7 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
         let mut other_move_x = move_x;
         let mut other_move_y = move_y;
-        if c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT && o.obj == c.h.attack_target(u.obj) {
+        if c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT && o.obj == c.h.attack_target(u.obj).unit {
             other_move_x = move_x * 0.25;
             other_move_y = move_y * 0.25;
         }
@@ -1940,6 +1976,7 @@ impl EeUnitsPmTick {
 /// The other models use the simulation clock from this same unit step.
 pub(super) enum StepStart {
     Projectile(crate::combat::EeCombatArcIn),
+    ProjectileMotion(crate::combat::flight::EeCombatFlightIn),
     Missile(i32),
     Movement(EeUnitsPmTick),
 }
@@ -1949,6 +1986,7 @@ impl StepStart {
         match (kind, action) {
             (Kind::Projectile, 0) => Self::Projectile(step.launch_arc()),
             (Kind::Missile, 0) => Self::Missile(step.begin_flight()),
+            (Kind::Projectile, 2) => Self::ProjectileMotion(step.projectile_motion()),
             _ => Self::Movement(EeUnitsPmTick::from_world(step.world)),
         }
     }
@@ -1966,6 +2004,7 @@ impl StepStart {
         match self {
             // Neither flight model has an AfterStep operation.
             Self::Projectile(arc) => super::pm_flight::launch_projectile(&mut host, obj, arc),
+            Self::ProjectileMotion(input) => super::pm_flight::projectile_step2(&mut host, obj, input),
             Self::Missile(time) => super::pm_flight::launch_missile(&mut host, obj, time),
             Self::Movement(t) => {
                 let unit = host.view(obj);

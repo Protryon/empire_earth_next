@@ -2,12 +2,12 @@
 //! cross the callback boundary, including the results of placement checks.
 
 use super::bodies::{
-    decode_order, delete_quote, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, Research,
-    SelectedAction, SelectedOrders, Simulation, View,
+    decode_order, DeleteRefund, Footprint, GateOrder, Improvement, Order, Record, Research, SelectedAction,
+    SelectedOrders, Simulation, View,
 };
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
-use crate::units::{cu_cargo, cu_world, player, rec, uc_create, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
+use crate::units::{cu_cargo, player, rec, uc_create, unit_calls, uu_adapt, uu_body::Replacement, uu_ffi};
 use crate::world::{game_hooks::GameWorld, outputs::Output, PlayerView, WorldView};
 
 #[derive(Default)]
@@ -22,7 +22,6 @@ pub(crate) struct Orders {
 enum Resume {
     #[default]
     Next,
-    Authorized(u64),
     Rejected(Vec<u8>),
     UpdateJit,
     Probe(Replacement, Footprint),
@@ -45,7 +44,6 @@ pub(crate) enum Action {
     },
     Gate(GateOrder),
     Improve(Improvement),
-    Permission(u64),
     Delete(u64, Option<DeleteRefund>),
     Place {
         free_camera: bool,
@@ -111,7 +109,6 @@ impl Orders {
         loop {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
-                Resume::Authorized(u) => return Some(Action::Delete(u, delete_quote(&mut View(world), u))),
                 Resume::Rejected(reason) => {
                     world.improvement_rejected(reason);
                     return Some(Action::Publish);
@@ -149,7 +146,7 @@ impl Orders {
             let orders = self.selection.as_mut()?;
             let action = first.take().or_else(|| orders.next(&mut View(world)));
             match action {
-                Some(SelectedAction::CheckDelete(u)) => return Some(Action::Permission(u)),
+                Some(SelectedAction::Delete(u, quote)) => return Some(Action::Delete(u, quote)),
                 Some(SelectedAction::Research(unit, change)) => return Some(Action::Research(unit, change)),
                 Some(SelectedAction::Replant { farm, player }) => {
                     self.flush = true;
@@ -182,11 +179,6 @@ impl Orders {
             Action::Improve(order) => {
                 if let Some(reason) = crate::ai::command_improve::improve_unit(owner, order) {
                     self.resume = Resume::Rejected(reason);
-                }
-            }
-            Action::Permission(u) => {
-                if cu_world::can_delete(&mut Game::for_owner(owner), u) {
-                    self.resume = Resume::Authorized(u);
                 }
             }
             Action::Delete(u, quote) => {

@@ -133,7 +133,7 @@ impl ActiveLists {
 
 /// Rebuild the stepping order after the old queues have released their references.
 /// Walking the placement chain and retaining units never dispatches callbacks.
-pub fn start_placed(world: &mut crate::World) {
+fn start_placed(world: &mut crate::World) {
     fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
         let key = unit.unit.mComplexUnit?;
         let cx = world.units().get(key)?;
@@ -191,21 +191,7 @@ pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
 /// while swap notification uses the roster as it stands after births.
 #[cfg(not(test))]
 pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld) {
-    use crate::units::{player_kind, player_roster::RosterWalk};
-
-    let players = flush_placements(owner, true);
-    drain_roster(owner, RosterWalk::additions(players));
-    let mut notifications = Default::default();
-    Phase::Births(Transfers::default(), &mut notifications).run(owner);
-    let (after_births, swaps) = notifications;
-    if !swaps.is_empty() {
-        let pairs: Vec<_> = swaps.into_iter().map(|[old, new]| (old as u64, new as u64)).collect();
-        for slot in 1..after_births {
-            player_kind::notify_swaps(owner, slot, &pairs);
-        }
-        Phase::Swaps(SwapCursor::default()).run(owner);
-    }
-    drain_roster(owner, RosterWalk::removals(players));
+    Phase::placement(true).run(owner);
 }
 
 /// Keep all swaps visible to swap-kind queries until the last release.
@@ -283,9 +269,17 @@ fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
 }
 
 #[derive(Debug, PartialEq)]
-struct LastHolder {
+pub struct LastHolder {
     handle: u64,
     generation: crate::ids::UnitId,
+}
+
+#[cfg(not(test))]
+impl LastHolder {
+    /// Run destruction only after leaving the edit that found the last reference.
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        owner.release_generation(self.handle, self.generation);
+    }
 }
 
 /// A final reference stays live until the driver dispatches destruction.
@@ -408,10 +402,8 @@ fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item 
 }
 
 #[cfg(not(test))]
-pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld, physics: bool) -> usize {
-    let mut players = 0;
-    Phase::Placement { physics, players: &mut players, batch: None, releasing: None }.run(owner);
-    players
+pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld) {
+    Phase::placement(false).run(owner);
 }
 
 #[cfg(not(test))]
@@ -426,6 +418,8 @@ enum DrainStep {
     #[cfg(not(test))]
     NotifyRoster,
     #[cfg(not(test))]
+    NotifySwaps,
+    #[cfg(not(test))]
     Place(crate::units::placement::PlacedUnit),
     Deliver,
     Destroy(LastHolder),
@@ -439,65 +433,102 @@ impl From<Option<LastHolder>> for DrainStep {
 }
 
 #[cfg(not(test))]
-enum Phase<'a> {
+enum Phase {
     Placement {
         physics: bool,
-        players: &'a mut usize,
         batch: Option<crate::units::placement::PlacementBatch>,
         releasing: Option<std::vec::IntoIter<(u64, u64)>>,
     },
     Roster(crate::units::player_roster::RosterWalk),
-    Births(Transfers, &'a mut (usize, Vec<[usize; 2]>)),
-    Swaps(SwapCursor),
+    Additions(crate::units::player_roster::RosterWalk, usize),
+    Births(Transfers, usize),
+    Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
+    Swaps(SwapCursor, usize),
     Tick(Transfers),
-    Clear(ClearLists),
 }
 
 #[cfg(not(test))]
-impl Phase<'_> {
+impl Phase {
+    fn placement(physics: bool) -> Self {
+        Self::Placement { physics, batch: None, releasing: None }
+    }
+
+    /// Keep the initial roster limit through removal. Only swap recipients
+    /// use the later limit sampled after births. Cross a phase boundary in
+    /// the same borrow unless it has left output for the driver.
     fn advance(&mut self, world: &mut crate::World) -> DrainStep {
         use crate::units::placement::{take_queued, PlacementBatch};
-        match self {
-            Self::Placement { physics, players, batch, releasing } => {
-                if let Some(queue) = releasing {
-                    return release_placements(world, queue);
+        use crate::units::player_roster::RosterWalk;
+        loop {
+            *self = match self {
+                Self::Placement { physics, batch, releasing } => {
+                    let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, *physics));
+                    if releasing.is_none() {
+                        if let Some(entry) = batch.place_next(world) {
+                            return DrainStep::Place(entry);
+                        }
+                    }
+                    let queue = releasing.get_or_insert_with(|| take_queued(world).into_iter());
+                    if let DrainStep::Destroy(last) = release_placements(world, queue) {
+                        return DrainStep::Destroy(last);
+                    }
+                    if !*physics {
+                        return DrainStep::Done;
+                    }
+                    Self::Additions(RosterWalk::additions(batch.players), batch.players)
                 }
-                let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, *physics));
-                if let Some(entry) = batch.place_next(world) {
-                    return DrainStep::Place(entry);
+                Self::Roster(walk) => {
+                    return if walk.advance(world) { DrainStep::NotifyRoster } else { DrainStep::Done }
                 }
-                **players = batch.players;
-                let queue = releasing.insert(take_queued(world).into_iter());
-                release_placements(world, queue)
+                Self::Additions(walk, players) => {
+                    if walk.advance(world) {
+                        return DrainStep::NotifyRoster;
+                    }
+                    Self::Births(Transfers::default(), *players)
+                }
+                Self::Births(pending, players) => {
+                    if let Some(last) = pending.births(world, true) {
+                        return DrainStep::Destroy(last);
+                    }
+                    let (limit, swaps) = swap_notifications(world);
+                    if swaps.is_empty() {
+                        Self::Roster(RosterWalk::removals(*players))
+                    } else {
+                        let notices = crate::cp::player_game::SwapNotifications::new(limit, swaps);
+                        Self::Notifications(Box::new(notices), *players)
+                    }
+                }
+                Self::Notifications(notices, players) => {
+                    if notices.advance(world) {
+                        return DrainStep::NotifySwaps;
+                    }
+                    Self::Swaps(SwapCursor::default(), *players)
+                }
+                Self::Swaps(cursor, players) => match cursor.resume(world) {
+                    DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
+                    action => return action,
+                },
+                Self::Tick(pending) => return pending.tick(world).into(),
+            };
+            if world.has_outputs() {
+                return DrainStep::Deliver;
             }
-            Self::Roster(walk) => {
-                if walk.advance(world) {
-                    DrainStep::NotifyRoster
-                } else {
-                    DrainStep::Done
-                }
-            }
-            Self::Births(pending, notifications) => {
-                if let Some(last) = pending.births(world, true) {
-                    return DrainStep::Destroy(last);
-                }
-                **notifications = swap_notifications(world);
-                DrainStep::Done
-            }
-            Self::Swaps(cursor) => cursor.resume(world),
-            Self::Tick(pending) => pending.tick(world).into(),
-            Self::Clear(clear) => clear.resume(world).into(),
         }
     }
+
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
         loop {
             match owner.update(|world| self.advance(world)) {
                 DrainStep::NotifyRoster => {
-                    let Self::Roster(walk) = &mut self else { unreachable!() };
+                    let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
                     walk.deliver(owner);
                 }
+                DrainStep::NotifySwaps => {
+                    let Self::Notifications(notices, _) = &mut self else { unreachable!() };
+                    notices.deliver(owner);
+                }
                 DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry),
-                DrainStep::Destroy(last) => owner.release_generation(last.handle, last.generation),
+                DrainStep::Destroy(last) => last.finish(owner),
                 DrainStep::Deliver => continue,
                 DrainStep::Done => return,
             }
@@ -510,9 +541,28 @@ pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
     Phase::Tick(Transfers::default()).run(owner);
 }
 
-#[cfg(not(test))]
-pub fn clear_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
-    Phase::Clear(ClearLists::default()).run(owner);
+/// Drain the old references before optionally rebuilding the active set.
+/// Resolve the placement chain only after the last destructor returns.
+#[derive(Default)]
+pub struct ActiveReset {
+    clear: ClearLists,
+    rebuild: bool,
+}
+
+impl ActiveReset {
+    pub fn rebuild() -> Self {
+        Self { rebuild: true, ..Self::default() }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<LastHolder> {
+        if let Some(last) = self.clear.resume(world) {
+            return Some(last);
+        }
+        if std::mem::take(&mut self.rebuild) {
+            start_placed(world);
+        }
+        None
+    }
 }
 
 impl<'a> Lists<'a> {
@@ -672,7 +722,14 @@ mod swap_tests {
             next = handle as usize;
             keys.push(key);
         }
-        start_placed(&mut world);
+        let mut reset = ActiveReset::rebuild();
+        let old = install(&mut world, 99, 1);
+        world.active_lists.activate.push(99);
+        assert_eq!(reset.advance(&mut world).unwrap().generation, old);
+        assert!(world.update_order.ids().is_empty());
+        world.units_mut().remove(old).unwrap();
+        assert!(reset.advance(&mut world).is_none());
+        assert!(reset.advance(&mut world).is_none());
         assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
         assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
         let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
@@ -766,9 +823,9 @@ mod swap_tests {
         world.active_lists.unborn.push(world.units().handle_of(keys[2]).unwrap());
         world.update_order.reset(&[20, 10]);
         world.active_lists.active.extend([10, 20]);
-        let mut clear = ClearLists::default();
+        let mut clear = ActiveReset::default();
         let mut log = vec![];
-        while let Some(last) = clear.resume(&mut world) {
+        while let Some(last) = clear.advance(&mut world) {
             log.push(world.units().get(last.generation).unwrap().rts.mUnitID);
             if log.len() == 1 {
                 world.active_lists.deactivate.push(8);

@@ -44,6 +44,7 @@ pub(in crate::tech) struct World {
     pub(in crate::tech) log: Vec<String>,
     file: VecDeque<i32>,
     fail_read: Option<usize>,
+    replace_on_range_read: bool,
     unresearch_after_count: Option<i32>,
     delay_on_trigger: Option<(TechNodeId, i32)>,
     reads: usize,
@@ -66,6 +67,7 @@ impl World {
             log: Vec::new(),
             file: VecDeque::new(),
             fail_read: None,
+            replace_on_range_read: false,
             unresearch_after_count: None,
             delay_on_trigger: None,
             reads: 0,
@@ -191,18 +193,23 @@ impl TechHost for World {
     fn capture_epochs(&mut self, change: EpochChange) {
         self.log.push(format!("epochs {change:?}"))
     }
-    fn with_epoch_steps(&mut self, run: impl FnOnce(&mut Self, i32)) {
+    fn begin_epoch_steps(&mut self, epoch: i32) -> EpochWalk {
         self.log.push("events false".into());
         self.log.push("begin epochs".into());
         let slots = self.epochs();
-        run(self, slots);
-        self.log.push("events true".into());
+        EpochWalk {
+            _suppression: store::with(|s, _| s.events.suppress()),
+            slots,
+            local: self.local && (0..slots).contains(&epoch),
+        }
     }
     fn epoch_step(&mut self, step: i32, epoch: i32) {
         self.log.push(format!("epoch step {step} {epoch}"))
     }
-    fn capture_research(&mut self, epoch: i32, local: bool) {
-        self.log.push(format!("capture research {epoch} {local}"))
+    fn capture_research(&mut self, epoch: i32, walk: EpochWalk) {
+        self.log.push(format!("capture research {epoch} {}", walk.local));
+        drop(walk);
+        self.log.push("events true".into());
     }
     fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
         if let Some((node, delay)) = self.delay_on_trigger.take() {
@@ -247,13 +254,17 @@ impl TechHost for World {
         self.log.push(format!("unload {class}"));
         true
     }
-    fn is_local(&mut self) -> bool {
-        self.local
-    }
 }
 impl TechFile for World {
     fn read_long(&mut self, value: &mut i32) -> i32 {
         self.reads += 1;
+        if self.replace_on_range_read {
+            match self.reads {
+                4 => self.with_tree_mut(|t| t.mStartEpoch = 27),
+                6 => self.rec(1).f.mCurrentSOL = 33,
+                _ => {}
+            }
+        }
         if self.fail_read == Some(self.reads) {
             return 1;
         }
@@ -416,7 +427,7 @@ fn restoring_editor_flags_and_counters_respects_duplicates_and_missing_epochs() 
         }))
     });
     let t = w.t();
-    tree_apply_saved_editor_obsoleted(&mut w, t);
+    w.write_store(|s| s.restore_editor_flags(t.0));
     assert!(!w.rec(1000).f.mScenEditorObsoleted);
     assert!(w.rec(2000).f.mScenEditorObsoleted);
     assert_eq!(w.write_store(|s| s.restore_counters(t.0)), 3);
@@ -529,6 +540,20 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     let bt = b.t();
     assert_eq!(tree_load(&mut b, bt, 0, 0x118), 1);
     assert!(!b.with_tree(|t| t.mIsLoaded));
+}
+
+#[test]
+fn failed_range_read_keeps_the_live_seed_and_still_loads_epoch_counters() {
+    let mut w = game();
+    let t = w.t();
+    w.replace_on_range_read = true;
+    w.file = VecDeque::from([2, 1, 0, 1, 44]);
+    w.fail_read = Some(5);
+    assert_eq!(tree_load(&mut w, t, 0, 0x118), 1);
+    assert_eq!(w.with_tree(|t| (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch)), (1, 27, 2));
+    assert_eq!(w.saved_copy().sols, [(0, 44), (1, 33)]);
+    assert_eq!(w.saved_copy().researched, [0, 1]);
+    assert_eq!(w.reads, 7);
 }
 
 #[test]
@@ -996,7 +1021,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     use crate::ids::{ClassId, PlayerId};
     use crate::tech::civ::{EeTechCivCategory, EeTechCivEntry, EeTechCivLevel, UpgradePlan};
     use crate::tech::tech_ids::DatabaseEntry;
-    use crate::units::tech_cases::{research_building, research_unit_in, technology_available};
+    use crate::units::tech_cases::{technology_available, Completion};
     use crate::world::game_hooks::{GameWorld, WorldAccess};
     use crate::world::unit_class_fields::ButtonHandle;
     use crate::world::{Player, PlayerView, Unit, UnitClass};
@@ -1222,9 +1247,9 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     // Obsoleting 1074 and 2080 in `second` refuses research there while `first` researches 2080.
     bound_second.walk_in(second_owner).make_obsolete(1074);
     bound_second.walk_in(second_owner).make_obsolete(2080);
-    research_unit_in(second_owner, u2, 2080);
+    second_owner.inspect(|w| Completion::Explicit(2080).plan(w, u2).unwrap()).finish(second_owner);
     assert!(!second_owner.inspect(|w| w.tech().fields(n2_2080).mIsResearched));
-    assert_eq!(research_building(first_owner, u1, u1), p1);
+    assert_eq!(first_owner.inspect(|w| Completion::Building(u1).plan(w, u1).unwrap()).finish(first_owner).player, p1);
 
     first_owner.inspect(|w| {
         assert_eq!(w.tech().fields(n1_1074).mObsoleteEpoch, 4);

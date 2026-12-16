@@ -95,8 +95,9 @@ impl Shot<'_> {
     pub(super) fn set_animation(&mut self, animation: i32) {
         self.events.push(Animation(animation));
     }
-    pub(super) fn drop_path(&mut self) {
+    pub(super) fn drop_path(&mut self) -> Flight {
         self.events.push(DropPath);
+        self.state
     }
     pub(super) fn begin_rotting(&mut self) {
         self.events.push(Rot(self.rotting_time));
@@ -191,19 +192,13 @@ impl Shot<'_> {
     pub(super) fn refresh_sound(&mut self) {
         self.events.push(SoundRefresh);
     }
-    pub(super) fn finish_motion(&mut self) -> u32 {
+    pub(super) fn finish_motion(&mut self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
         if self.state.command == A_UNIT_ROTTING {
             self.events.push(RotTick);
         }
-        self.state.command
-    }
-    pub(super) fn position_z(&self) -> f32 {
-        self.position_z
-    }
-    pub(super) fn opacity(&mut self, value: f32) {
-        self.events.push(Opacity(value));
-    }
-    pub(super) fn tick_timers(&mut self, timer: FlightTimer) {
+        if let Some(value) = timer.fade(self.state.command, || self.position_z) {
+            self.events.push(Opacity(value));
+        }
         let (time, cloak) = timer.changes(self.state, self.tick.max(1));
         if let Some(value) = time {
             self.events.push(FlightTime(value));
@@ -211,8 +206,9 @@ impl Shot<'_> {
         if let Some(value) = cloak {
             self.events.push(Cloak(value));
         }
+        (matches!(timer, FlightTimer::Torpedo) && self.state.location[2] > 0.).then_some([[0.; 4]; 4])
     }
-    pub(super) fn water_plane(&mut self) {
+    pub(super) fn water_plane(&mut self, _transform: [[f32; 4]; 4]) {
         self.events.push(WaterPlane);
     }
 }

@@ -6,7 +6,7 @@
 //!
 //! - the costs: `CanAffordScaled`, `CanAffordSingleResource` (one resource, or iron and gold together with the
 //!   metallurgy power, and the required statistic), `CanAfford`, `CanAffordTechnology`, `CanProduce` (the
-//!   population, the teleporter and the hero limits, the cost, a researched producer), `Pay`, `PayImprovement`,
+//!   population, the teleporter and the hero limits, the cost, a listed producer), `Pay`, `PayImprovement`,
 //!   `RefundTechnology`, `RefundImprovement`;
 //! - the improvements: `GetImprovementLevel` (the upgrade's level and the queued ones), `CountQueuedImprovements`,
 //!   `CanImprove`, `CanBuy`, `IsImprovementMaxed`, `QueueImprovement`, `RemoveQueuedImprovement`,
@@ -98,14 +98,13 @@ pub trait PlayerHost {
     #[cfg(not(test))]
     fn changes(&mut self) -> &mut dyn super::player_units::UnitChanges;
 
+    #[cfg(test)]
     fn node(&mut self, tech: i32) -> u64 {
         self.live().read(PlayerNode(tech)).map_or(0, crate::ids::TechNodeId::to_raw)
     }
+    #[cfg(test)]
     fn node_info(&mut self, node: u64) -> Node {
         crate::ids::TechNodeId::from_raw(node).and_then(|id| self.live().read(NodeInfo(id))).unwrap_or_default()
-    }
-    fn node_class(&mut self, node: u64, index: usize) -> i32 {
-        self.live().read(NodeClass(crate::ids::TechNodeId::from_raw(node).expect("live node"), index))
     }
     #[cfg(test)]
     fn available(&mut self, node: u64) -> bool {
@@ -222,20 +221,19 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(self.live().owner, |world, handle| {
-                let u = world.units().get_by_handle(handle)?;
-                Some(world.units().get(u.unit.mComplexUnit?)?.complex.mIsFoundation)
-            })
-            .flatten()
-            .unwrap_or(false)
+        self.live().owner.inspect(|world| {
+            world
+                .units()
+                .get_by_handle(unit)
+                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
+                .is_some_and(|u| u.complex.mIsFoundation)
+        })
     }
     /// A level edit returns the old and new maximum only when hit points
     /// need a second pass through the unit callbacks.
+    #[cfg(test)]
     fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) -> Option<(i32, i32)> {
-        let session = self.live();
-        let order = Order { unit_type: u32::try_from(unit_type).ok()?, index: improvement };
-        PlayerEdit::run(session.owner, session.player as u64, |edit| edit.change_level(order, delta))
+        panic!("unexpected improvement {unit_type} {improvement} {delta}")
     }
     #[cfg(test)]
     fn share_bonus(&mut self, remove: bool) {
@@ -249,9 +247,11 @@ pub trait PlayerHost {
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
         panic!("unexpected upgrade {index} {value}");
     }
+    #[cfg(test)]
     fn class(&mut self, t: i64) -> Option<Class> {
         self.live().read(super::player_upgrades::ClassAt(t as usize))
     }
+    #[cfg(test)]
     fn upgrade_values(&mut self, t: i32) -> Option<[i32; 4]> {
         self.live().read(super::player_upgrades::UpgradeStats(t as usize))
     }
@@ -380,6 +380,7 @@ pub trait PlayerHost {
         Some((unit, stream.generate()))
     }
     /// Snapshot of unit `unit` for player bookkeeping.
+    #[cfg(test)]
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
@@ -390,8 +391,6 @@ pub trait PlayerHost {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit)))
     }
-    #[cfg(not(test))]
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)>;
     #[cfg(test)]
     fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
         let mut units = Vec::new();
@@ -425,8 +424,7 @@ pub struct Node {
     required_statistic: i32,
     required_value: i32,
     pub(crate) kind: i32,
-    unit_classes: i64,
-    researched: bool,
+    has_producer: bool,
 }
 #[cfg(test)]
 impl Node {
@@ -568,12 +566,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             PlayerBacking::_Marker(_) => unreachable!(),
         }
     }
-    fn tech_of(&mut self, unit_type: i64) -> (Option<Class>, i32) {
-        let class = self.h.class(unit_type);
-        let tech = class.map_or(crate::tech::tree::TECH_NONE, |c| c.tech);
-        (class, tech)
-    }
-
     fn check_price(&mut self, price: Price, count: i32, check: Afford) -> bool {
         if price.node == 0 {
             return false;
@@ -613,7 +605,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `EEPlayer::CanProduce`: an available node; a unit within the population limit (the computer player's extra),
     /// one teleporter, the hero limit by `wonder_mode`; the cost when `check_cost` (the virtual `CanAfford`); a
-    /// researched unit class to make it.
+    /// nonempty producer list.
     pub fn can_produce(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -685,18 +677,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
             }
         }
-        if allowed {
-            allowed = n.unit_classes > 0;
-            let mut i = n.unit_classes - 1;
-            while i >= 0 && !allowed {
-                let unit_type = self.h.node_class(node, i as usize);
-                let (_, tech) = self.tech_of(i64::from(unit_type));
-                let producer = self.h.node(tech);
-                allowed = producer != 0 && self.h.node_info(producer).researched;
-                i -= 1;
-            }
-        }
-        allowed
+        // A positive count already satisfied the original loop guard,
+        // and an empty list had no producer to inspect.
+        allowed && n.has_producer
     }
 
     fn settle(&mut self, price: Price, payment: Payment, owner: Option<&dyn crate::world::game_hooks::GameWorld>) {
@@ -1425,17 +1408,8 @@ impl PlayerQuery for NodeInfo {
             required_statistic: d.mRequiredStatistic as i32,
             required_value: d.mRequiredStatisticValue as i32,
             kind: d.mKind as i32,
-            unit_classes: data.unit_classes().len() as i64,
-            researched: store.fields(self.0).mIsResearched,
+            has_producer: !data.unit_classes().is_empty(),
         })
-    }
-}
-
-struct NodeClass(crate::ids::TechNodeId, usize);
-impl PlayerQuery for NodeClass {
-    type Output = i32;
-    fn read(self, w: &crate::World, _: u64) -> i32 {
-        w.tech().node_data(self.0).map_or(0, |d| d.unit_class(self.1))
     }
 }
 
@@ -1523,24 +1497,20 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
 
     #[cfg(test)]
     fn counts_death(&mut self, unit: u64) -> bool {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(self.owner, super::player_units::counts_death)
-            .unwrap_or(false)
-    }
-
-    fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .bookkeeping(self.owner)
-            .map(|(_, info)| info)
-            .unwrap_or_default()
+        self.owner.inspect(|world| super::player_units::counts_death(world, unit))
     }
 
     #[cfg(test)]
-    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
-        crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping(self.owner)
+    fn unit_info(&mut self, unit: u64) -> super::player_units::EeUnitsPlayerUnit {
+        self.owner.inspect(|world| super::player_views::unit_info(world, unit))
     }
-    fn improved_units(&mut self, unit_type: u32) -> Vec<(u64, super::player_units::EeUnitsPlayerUnit)> {
-        self.read(super::player_units::ImprovedUnits(unit_type))
+
+    #[cfg(test)]
+    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        self.owner.inspect(|world| {
+            let next = super::player_units::next_unit_in(world, self.player as u64, previous)?;
+            super::player_units::unit_record(world, next)
+        })
     }
 }
 

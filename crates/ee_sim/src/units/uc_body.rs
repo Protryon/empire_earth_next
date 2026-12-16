@@ -36,18 +36,24 @@ impl super::step::UnitStep<'_> {
     }
 }
 
-/// Inputs resolved before production can run callbacks and replace the unit.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum ProductionTick {
+/// A tick either skips the building, leaves it running, or expires an order.
+/// Expiry must leave the timer visible to research and creation callbacks.
+pub enum ProductionTick<T = Option<u64>> {
     Disabled,
-    Idle,
-    Advance { time: i32, tick: i32, instant: bool },
+    Running,
+    Expired(T),
 }
 
-impl ProductionTick {
-    fn read(world: &crate::World, u: &crate::world::Unit) -> Self {
+fn remaining_production(time: i32, tick: i32, instant: bool) -> Option<i32> {
+    let left = time.wrapping_sub(if tick == 0 { 1 } else { tick });
+    (!instant && left > 0).then_some(left)
+}
+
+impl ProductionTick<super::tech_cases::CompletionPlan> {
+    fn begin(world: &mut crate::World, unit: u64) -> Self {
+        let Some(u) = world.units().get_by_handle(unit) else { return Self::Running };
         if u.unit.mHitPoints <= 0 {
-            return Self::Idle;
+            return Self::Running;
         }
         if u.complex.mIsDisabled {
             return Self::Disabled;
@@ -55,11 +61,16 @@ impl ProductionTick {
         let time = u.complex.mProductionTime;
         let view = crate::world::WorldView::from_world(world);
         if time <= 0 || view.as_ref().is_some_and(|w| w.in_cinematic()) {
-            return Self::Idle;
+            return Self::Running;
         }
         let tick = view.map_or(0, |w| w.tick_ms() as i32);
         let instant = u.rts.mPlayer.and_then(|id| world.player(id)).is_some_and(|p| p.fields.mInstantBuild);
-        Self::Advance { time, tick, instant }
+        if let Some(left) = remaining_production(time, tick, instant) {
+            UnitEdit::ProductionTime(left).apply_in(world, unit);
+            Self::Running
+        } else {
+            Self::Expired(super::tech_cases::Completion::Queued.plan(world, unit).unwrap_or_default())
+        }
     }
 }
 
@@ -179,13 +190,15 @@ pub enum UnitEdit {
     LaunchYaw(f32),
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
-    StartContact([f32; 3]),
+    StartContact,
     ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
-    AngularVelocity(ee_base::math::types::GeOrientation),
-    Roll(f32),
+    DeathSpin {
+        roll: Option<f32>,
+        velocity: ee_base::math::types::GeOrientation,
+    },
     HealEffect(u32),
     Camouflaged(bool),
     SpecialAttack(bool),
@@ -300,8 +313,9 @@ impl UnitEdit {
                     *start = ee_base::math::types::Ge3DPoint { x, y, z };
                 }
             }
-            Self::StartContact([x, y, z]) => {
-                let p = ee_base::math::types::Ge3DPoint { x, y, z };
+            Self::StartContact => {
+                let m = &u.physical_model.location.m;
+                let p = ee_base::math::types::Ge3DPoint::new(m[0][3], m[1][3], m[2][3]);
                 if c.mInitialContactLocation != p {
                     c.mInitialContactLocation = p;
                 }
@@ -318,11 +332,11 @@ impl UnitEdit {
             }
             Self::Opacity(v) => c.mOpacity = v,
             Self::Orientation(v) => c.mOrientation = v,
-            Self::AngularVelocity(v) => c.mAngularVelocity = v,
-            Self::Roll(v) => {
-                if c.mF220 != v {
+            Self::DeathSpin { roll, velocity } => {
+                if let Some(v) = roll.filter(|&v| c.mF220 != v) {
                     c.mF220 = v;
                 }
+                c.mAngularVelocity = velocity;
             }
             Self::HealEffect(v) => c.mHealEffect.mValue = v,
             Self::Camouflaged(v) => c.mCamouflageTimer = (c.mCamouflageTimer & 0x7fff_ffff) | (u32::from(v) << 31),
@@ -635,24 +649,17 @@ pub trait UcHost {
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
     }
+    #[cfg(test)]
     fn animation_input(
         &mut self,
-        class: u64,
-        unit: u64,
+        _class: u64,
+        _unit: u64,
     ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        crate::units::uc_anim::AnimationSnapshot::for_tick(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
+        panic!("unexpected animation input")
     }
-    fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::AnimationSnapshot::sample(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
-        .apply_clock(input);
+    #[cfg(test)]
+    fn animation_clock(&mut self, _class: u64, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected animation clock")
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         self.session_owner().is_some_and(|owner| {
@@ -736,12 +743,6 @@ pub trait UcHost {
     fn projectile_class(&mut self, class: u64) -> u64 {
         self.class_profile(class).projectile
     }
-    #[cfg(not(test))]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot;
-    #[cfg(test)]
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        panic!("unexpected shot {class} {unit}")
-    }
     fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
         #[cfg(not(test))]
         {
@@ -792,10 +793,9 @@ pub trait UcHost {
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::animation_model(
+        crate::units::uc_anim::attack_model(
             self.session_owner().expect("animation requires the tick session"),
             unit,
-            crate::units::uc_anim::FrameSet::Attack,
             &mut frames,
         );
         frames
@@ -891,14 +891,6 @@ pub trait UcHost {
     fn wake_timer(&mut self, unit: u64) -> i32 {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWakeTimer).unwrap_or_default()
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        #[cfg(not(test))]
-        {
-            crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.physical_model.scale).unwrap_or(1.0)
-        }
-        #[cfg(test)]
-        panic!("unexpected model scale for {unit}")
-    }
     /// Emit first, then consult the class again for the reset delay.
     fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
         #[cfg(not(test))]
@@ -917,18 +909,6 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected ripple timing for {class}, {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_points(&mut self, unit: u64) -> usize;
-    #[cfg(test)]
-    fn ripple_points(&mut self, unit: u64) -> usize {
-        panic!("unexpected ripple points for {unit}")
-    }
-    #[cfg(not(test))]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint;
-    #[cfg(test)]
-    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-        panic!("unexpected ripple point {index} for {unit}")
     }
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         #[cfg(not(test))]
@@ -1250,9 +1230,6 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
-    fn has_tile_node(&self, unit: u64) -> bool {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
-    }
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1337,15 +1314,13 @@ pub trait UcHost {
             .submit(self.action_owner());
         }
         #[cfg(not(test))]
-        crate::units::cu_small::release_sound(
-            &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
-        );
+        super::audio::VoiceChange::Clear.apply(self.action_owner(), unit);
         #[cfg(test)]
         panic!("unexpected sound stop on {unit}");
     }
     fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3], catalog: &crate::units::audio::Sounds) {
-        super::audio::VoiceStart::Animation(catalog).play(self.action_owner(), unit, sound as usize, params);
+        super::audio::VoiceChange::Animation { catalog, handle: sound as usize, params }
+            .apply(self.action_owner(), unit);
     }
     fn sound_in_view(&mut self, unit: u64) -> bool {
         // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
@@ -1385,18 +1360,12 @@ pub trait UcHost {
         panic!("unexpected hit point update on {unit}: {hit_points}");
     }
 
-    /// Hit point changes can affect the active group, so resolve it after the setter.
-    fn refresh_active_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit)
-                .selected_panel_owner(self.session_owner().expect("healing requires the tick session"))
-            {
-                owner.ui.reset_panel();
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected panel check on {unit}");
+    #[cfg(not(test))]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool);
+    #[cfg(test)]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        assert!(!healed, "unexpected panel check on {unit}");
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
 
     #[cfg(not(test))]
@@ -1422,14 +1391,9 @@ pub trait UcHost {
         self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
     }
 
-    /// Read one animation state from the current graphic, including both sound cues.
-    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::animation_model(
-            self.session_owner().expect("animation requires the tick session"),
-            unit,
-            crate::units::uc_anim::FrameSet::Current,
-            input,
-        );
+    #[cfg(test)]
+    fn animation_model(&mut self, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected model lookup")
     }
     fn attach_effect(&mut self, unit: u64, effect: u64, keep: bool) {
         #[cfg(not(test))]
@@ -1472,6 +1436,46 @@ pub trait UcHost {
 
 /// Visibility and sound queries run against the same session as the unit action.
 pub trait UnitActionHost: UcHost {
+    fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
+        #[cfg(not(test))]
+        {
+            let (model, mut pose, scale) = self.map_records(|world| {
+                let u = world.units().get_by_handle(unit)?;
+                Some((
+                    super::host_fwd::UnitModel::linked(world, Some(u)),
+                    u.physical_model.location,
+                    u.physical_model.scale,
+                ))
+            })?;
+            let part = model.assets.graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            if part.points.is_empty() || !self.seen_by_current(unit) {
+                return None;
+            }
+            crate::geom::graphic::scale(&mut pose, scale);
+            Some(super::uc_anim::RippleSource { model: pose, tags: part.points })
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple points for {unit}")
+    }
+    fn ripple_sample(
+        &mut self,
+        unit: u64,
+        model: &ee_base::math::types::GeTransformation,
+        tag: crate::geom::graphic::Tag,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        use ee_base::math::um::floor;
+        self.map_records(|world| {
+            let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+            let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+            let xy = [floor(location.x) as i32, floor(location.y) as i32];
+            let ground = placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
+            (location, ground)
+        })
+    }
     fn start_heal_effect(&mut self, unit: u64, goal: u64) -> Option<EffectCreated> {
         super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
             let healer = step.world.units().get(step.key?)?;
@@ -1561,14 +1565,8 @@ pub trait UnitActionHost: UcHost {
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         #[cfg(not(test))]
         {
-            let mut params = [0.; 3];
-            let [volume, pan, pitch] = &mut params;
-            crate::units::uck_dispatch::game::sound_params(
-                self.action_owner(),
-                [class, unit, sound],
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            params
+            use super::cu_records::RecordQuery;
+            super::uck_dispatch::SoundClass(Some(class), sound).live_in(self.action_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
@@ -1701,6 +1699,7 @@ pub trait BuildingHost: TickHost {
         self.continue_production(unit);
     }
 
+    #[cfg(test)]
     fn complete_research(&mut self, unit: u64) -> Option<u64>;
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
@@ -1711,10 +1710,13 @@ pub trait BuildingHost: TickHost {
         }
         let time = self.production_time(unit);
         if time > 0 && self.living(unit) && !self.cinematic() {
-            ProductionTick::Advance { time, tick: self.tick_ms(), instant: self.instant_build(unit) }
-        } else {
-            ProductionTick::Idle
+            if let Some(left) = remaining_production(time, self.tick_ms(), self.instant_build(unit)) {
+                self.edit_unit(unit, UnitEdit::ProductionTime(left));
+            } else {
+                return ProductionTick::Expired(self.complete_research(unit));
+            }
         }
+        ProductionTick::Running
     }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool;
 }
@@ -1723,27 +1725,22 @@ pub trait BuildingHost: TickHost {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = h.production_tick(unit);
-    if production == ProductionTick::Disabled {
-        return;
-    }
-    if let ProductionTick::Advance { time, tick, instant } = production {
-        let step = if tick == 0 { 1 } else { tick };
-        let mut left = time.wrapping_sub(step);
-        if instant && left >= 0 {
-            left = -1;
+    match h.production_tick(unit) {
+        ProductionTick::Disabled => return,
+        ProductionTick::Running => {}
+        ProductionTick::Expired(Some(made)) => {
+            let retry = !h.is_land_building(made) && !h.finish_production(class, unit, made);
+            h.edit_unit(unit, UnitEdit::ProductionTime(if retry { 5000 } else { 0 }));
         }
-        if left <= 0 {
-            left = 0;
-            if let Some(made) = h.complete_research(unit) {
-                if !h.is_land_building(made) && !h.finish_production(class, unit, made) {
-                    left = 5000;
-                }
-            } else {
+        ProductionTick::Expired(None) => {
+            #[cfg(not(test))]
+            super::tech_cases::ResearchChange::FinishProduction { technology: None }.run(h.action_owner(), unit);
+            #[cfg(test)]
+            {
                 h.stop_unit_effect(unit);
+                h.edit_unit(unit, UnitEdit::ProductionTime(0));
             }
         }
-        h.edit_unit(unit, UnitEdit::ProductionTime(left));
     }
     h.advance_orbitals(unit);
     h.advance_camouflage(class, unit);
@@ -1831,7 +1828,6 @@ pub(crate) mod game {
     pub(crate) struct SessionGame<'a> {
         pub(crate) records: crate::units::eu_more::OwnedGame<'a>,
         pub(crate) capture: crate::combat::cg_query::CaptureScope,
-        pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     pub(crate) use SessionGame as Game;
@@ -1850,11 +1846,7 @@ pub(crate) mod game {
         }
 
         pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld) -> Self {
-            Self {
-                records: crate::units::eu_more::Game::for_owner(owner),
-                capture: Default::default(),
-                tags: Vec::new(),
-            }
+            Self { records: crate::units::eu_more::Game::for_owner(owner), capture: Default::default() }
         }
     }
 
@@ -1898,7 +1890,7 @@ pub(crate) mod game {
             use crate::units::uc_create::Placement;
             match placement {
                 Placement::Tile(tile) => {
-                    crate::units::eu_more::game::create_unit(self.placement_owner(), class, tile, player)
+                    self.records.records(|world| crate::units::eu_more::create_simple(world, class, tile, player))
                 }
                 Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
                     self.placement_owner(),
@@ -1997,14 +1989,12 @@ pub(crate) mod game {
             }
         }
 
-        fn complete_research(&mut self, unit: u64) -> Option<u64> {
-            crate::units::tech_cases::complete_research_in(self.records.owner, unit)
-        }
         fn production_tick(&mut self, unit: u64) -> ProductionTick {
-            crate::units::rec::with_world_unit_in(self.records.owner, unit, |world, _, u| {
-                ProductionTick::read(world, u)
-            })
-            .unwrap_or(ProductionTick::Idle)
+            match self.records.records(|world| ProductionTick::begin(world, unit)) {
+                ProductionTick::Disabled => ProductionTick::Disabled,
+                ProductionTick::Running => ProductionTick::Running,
+                ProductionTick::Expired(plan) => ProductionTick::Expired(plan.finish(self.records.owner).product),
+            }
         }
         fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
             crate::units::uc_produce::produce_unit(self, class, unit, made, true)
@@ -2042,12 +2032,22 @@ pub(crate) mod game {
         fn advance_combat_timers(&mut self, unit: u64) {
             self.records.records(|world| crate::units::ucp_people::game::combat_timers(world, unit))
         }
-        fn shot(&mut self, class: u64, unit: u64) -> crate::units::uc_create::Shot {
-            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).shot(class))
-        }
         fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
         }
+        fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+            self.records.records(|world| {
+                // Recheck selection after the hit point setter. Reset only
+                // sets an atomic flag and never invokes a UI callback.
+                if healed {
+                    if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
+                        panel.ui.reset_panel();
+                    }
+                }
+                UnitEdit::RegenerationTimer(timer).apply_in(world, unit);
+            });
+        }
+
         fn regeneration_input(
             &mut self,
             unit: u64,
@@ -2114,22 +2114,6 @@ pub(crate) mod game {
             EditTarget::Direct(unit).edit(&mut self.records, edit);
         }
 
-        fn ripple_points(&mut self, unit: u64) -> usize {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
-            let part = model.assets.graphics.part(
-                model.handle,
-                model.animation as u8 as usize,
-                crate::geom::graphic::Tags::Kind(0x22),
-            );
-            self.tags = part.points;
-            part.tag_count.map_or(0, |_| self.tags.len())
-        }
-        fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-            self.tag_chain_at(unit, index).map(|point| point.offset()).unwrap_or_default()
-        }
         fn armed_tick(&mut self, class: u64, unit: u64) -> Option<(UnitTick, bool)> {
             self.records.records(|world| {
                 let t = UnitTick::read(world.units().get_by_handle(unit)?);

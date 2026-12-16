@@ -26,7 +26,6 @@ pub struct Mock {
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i32)>,
     pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
-    pub on_map: bool,
     pub visible_to_current: bool,
     pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
@@ -173,10 +172,6 @@ pub struct Mock {
 impl Mock {
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
-        self
-    }
-    pub fn placed(mut self) -> Self {
-        self.on_map = true;
         self
     }
     pub fn during_cinematic(mut self) -> Self {
@@ -407,6 +402,30 @@ impl crate::units::uc_body::TileSpawn for Mock {
     }
 }
 impl crate::units::uc_body::UnitActionHost for Mock {
+    fn ripple_source(&mut self, unit: u64) -> Option<super::uc_anim::RippleSource> {
+        self.ripple_sources.push(unit);
+        if self.ripple_points.is_empty() || !self.seen_by_current(unit) {
+            return None;
+        }
+        let mut model = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut model.m);
+        let handle = crate::geom::model_handle::ModelHandle::new(0, std::num::NonZeroU32::MIN);
+        let tags = (0..self.ripple_points.len()).map(|idx| (handle, idx as u32)).collect();
+        Some(super::uc_anim::RippleSource { model, tags })
+    }
+    fn ripple_sample(
+        &mut self,
+        _: u64,
+        model: &ee_base::math::types::GeTransformation,
+        (_, index): crate::geom::graphic::Tag,
+    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+        use ee_base::math::um::floor;
+        let [x, y, z] = self.ripple_points[index as usize];
+        let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
+        let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
+        (location, ground)
+    }
+
     fn set_land_planet(&mut self, unit: u64) {
         self.planet_units.push(unit);
     }
@@ -473,10 +492,6 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
-    fn has_tile_node(&self, _: u64) -> bool {
-        self.on_map
-    }
-
     fn animation_input(
         &mut self,
         _: u64,
@@ -572,27 +587,6 @@ impl UcHost for Mock {
     fn stray_distance(&mut self) -> f32 {
         0.25
     }
-    fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
-        let projectile = self.projectile_class(class);
-        let unit_type = self.unit_type_id(unit);
-        let has_special = self.class_profile(class).special_attack;
-        let tag = 0;
-        let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
-        let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
-        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut location.m);
-        super::uc_create::Shot {
-            projectile,
-            unit_type,
-            special: false,
-            has_special,
-            tag,
-            building,
-            bomb,
-            location,
-            scale: 0.,
-        }
-    }
     fn special_shot(&mut self, _: u64, _: bool) -> super::uc_create::SpecialShot {
         super::uc_create::SpecialShot::Ordinary
     }
@@ -655,17 +649,6 @@ impl UcHost for Mock {
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })
-    }
-    fn ripple_points(&mut self, unit: u64) -> usize {
-        self.ripple_sources.push(unit);
-        self.ripple_points.len()
-    }
-    fn physical_scale(&mut self, _: u64) -> f32 {
-        1.
-    }
-    fn ripple_offset(&mut self, _: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
-        let [x, y, z] = self.ripple_points[index];
-        ee_base::math::types::Ge3DPoint::new(x, y, z)
     }
     fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
         self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
@@ -835,10 +818,11 @@ impl UcHost for Mock {
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         self.health_changes.push((unit, hit_points));
     }
-    fn refresh_active_group(&mut self, unit: u64) {
-        if self.selected_unit == Some(unit) {
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        if healed && self.selected_unit == Some(unit) {
             self.panel_resets += 1;
         }
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
     fn regeneration_input(
         &mut self,
@@ -933,9 +917,28 @@ impl crate::units::uc_create::FarmHost for Mock {
     }
 }
 impl UcCreateRust for Mock {
-    fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace) {
+    fn prepare_launch(&mut self, class: u64, unit: u64) -> super::uc_create::LaunchSource {
         self.tag_reads.push(unit);
-        (self.weapon_count, Default::default())
+        let projectile = self.projectile_class(class);
+        let unit_type = self.unit_type_id(unit);
+        let has_special = self.class_profile(class).special_attack;
+        let tag = 0;
+        let building = self.class_profile(class).category == super::uc_create::CATEGORY_BUILDING;
+        let bomb = projectile != 0 && self.class_profile(projectile).category == super::uc_create::CATEGORY_BOMB;
+        let mut location = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut location.m);
+        super::uc_create::Shot {
+            projectile,
+            unit_type,
+            special: false,
+            has_special,
+            tag,
+            building,
+            bomb,
+            location,
+            scale: 0.,
+        }
+        .prepare(self.weapon_count.unwrap_or_default(), Default::default(), |_| self.launch_tag.take())
     }
     fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
         (self.projectile_class(class), self.unit_player_id(unit) as i32)
@@ -955,14 +958,11 @@ impl UcCreateRust for Mock {
         self.read_transform(unit, &mut location.m);
         self.turret_reads.push(index);
         Some(super::uc_create::TurretLaunch {
-            tag: 0,
+            chain: self.launch_tag.take(),
             location,
             scale: 0.,
             yaw: self.turret_angles.get(index).copied().unwrap_or_default(),
             trace: Default::default(),
         })
-    }
-    fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
-        self.launch_tag.take()
     }
 }

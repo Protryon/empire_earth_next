@@ -28,12 +28,24 @@ BOUNDARIES = (
     (HOOKS, "impl WorldAccess {", "access", ("inspect", "update")),
     ("units/step.rs", None, "step", ("for_owner",)),
     ("units/rec.rs", None, "rec", ("with_world_unit_in", "with_unit_in", "with_unit_and_class_in",
-                                   "with_unit_class_in", "read", "edit", "edit_surface")),
+                                   "with_unit_class_in", "read")),
     ("world/outputs.rs", None, "media", ("submit",)),
     ("scenario/world_views.rs", None, "scenario", ("records", "edit")),
     ("tech/store.rs", None, "tech", ("with_in", "edit_in")),
     ("cp/player_game.rs", None, "cp", ("select", "notify")),
     ("units/player.rs", None, "player", ("read",)),
+    ("units/player_units.rs", None, "unit", ("read_for",)),
+    ("units/unit_queries.rs", None, "target", ("inspect_target_for",)),
+    ("units/uu_cases.rs", None, "utility", ("read_records_in",)),
+    ("units/goal_obj.rs", None, "goal", ("read_goal",)),
+    ("units/uc_body.rs", "trait UcHost {", "class", ("map_records",)),
+    ("combat/reads.rs", None, "stored", ("read_records",)),
+    ("units/goal_obj.rs", "trait GoalMutation: Sized {", "goal", ("commit_for",)),
+    ("units/cu_records.rs", "trait RecordQuery: Copy {", "query", ("live_in",)),
+    ("units/dop_records.rs", "trait RecordUpdate<Target = u64>: Sized {", "record", ("commit_in",)),
+    ("units/eu_more.rs", "trait UnitRecords {", "unit", ("records",)),
+    ("units/group_obj.rs", "trait GroupHost {", "group", ("inspect", "update_world")),
+    ("cp/mod.rs", "trait Selection: Sized {", "selection", ("read_for",)),
 )
 
 
@@ -52,11 +64,17 @@ def instrument(root, probes):
         for method in methods:
             label = f"{group}.{method}" if group else method
             # Keep positions on the same lines as the original source.
-            pattern = rf"(?m)^([ \t]*)(pub(?:\([^)]*\))? fn {method}\b)"
+            # Trait methods inherit visibility from their trait. Annotate
+            # only the declaration, since impl annotations do not mark calls.
+            visibility = "" if header and header.startswith("trait ") else r"pub(?:\([^)]*\))? "
+            pattern = rf"(?m)^([ \t]*)({visibility}fn {method}\b)"
             marker = rf'\g<1>#[deprecated(note="ee-owner-{label}!")] \g<2>'
             body, count = re.subn(pattern, marker, body)
-            if count != 1:
-                raise ValueError(f"expected one {label} in {path}, found {count}")
+            # UcHost supplies separate production and test declarations.
+            # Cargo checks only the production library in this probe.
+            expected = 2 if label == "class.map_records" else 1
+            if count != expected:
+                raise ValueError(f"expected {expected} declarations of {label} in {path}, found {count}")
             labels.append(label)
         path.write_text(prefix + body + suffix, encoding="utf-8")
     return labels

@@ -439,7 +439,7 @@ pub(crate) fn place_entry(owner: &dyn crate::world::game_hooks::GameWorld, place
 
 #[cfg(not(test))]
 pub fn flush_in(owner: &dyn crate::world::game_hooks::GameWorld) {
-    crate::app::active::flush_placements(owner, false);
+    crate::app::active::flush_placements(owner);
 }
 
 /// Detach all held references, including placements queued during callbacks.

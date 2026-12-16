@@ -202,6 +202,7 @@ pub enum Query {
     Blocking,
     LastResource,
     WeaponTag,
+    #[cfg(test)]
     HasSound,
     #[cfg(test)]
     NoHealEffect,
@@ -740,6 +741,7 @@ impl Query {
             Self::Blocking => linked(cx.mBlockingUnit),
             Self::LastResource => linked(cx.mLastResource),
             Self::WeaponTag => i64::from(cx.mWeaponTagPoint),
+            #[cfg(test)]
             Self::HasSound => i64::from(cx.mSound.is_some()),
             #[cfg(test)]
             Self::NoHealEffect => i64::from(cx.mHealEffect.mValue == u32::MAX),
@@ -883,12 +885,12 @@ pub enum Field {
     ClearHeal,
     ClearConversion,
     ClearFire,
+    #[cfg(test)]
     Invalidate,
     ClearGoal,
     ClearActiveGoal,
     ClearAnimationTime,
     ClearShiftQueued,
-    ClearTurrets,
     ClearCloakedTime,
     ClearCloakable,
     ClearCloaked,
@@ -921,9 +923,6 @@ pub enum Field {
     Tinted(bool),
     Built(bool),
     Paid,
-    NewTurrets(usize),
-    #[cfg(test)]
-    ResetTurret(usize),
     RemoveHeld(usize),
     RemoveTarget(usize),
     RemoveProduction(usize),
@@ -1134,12 +1133,12 @@ impl Field {
             Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
             Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
             Self::ClearFire => cx.mFireEffect.mValue = 0,
+            #[cfg(test)]
             Self::Invalidate => record.rts.mIsValid = false,
             Self::ClearGoal => cx.mGoalState = None,
             Self::ClearActiveGoal => cx.mActiveGoal = None,
             Self::ClearAnimationTime => cx.mAnimationTime = 0,
             Self::ClearShiftQueued => cx.mHasShiftQueuedBuild = false,
-            Self::ClearTurrets => cx.mTurretAngles.clear(),
             Self::ClearCloakedTime => cx.mCloaked = 0,
             Self::ClearCloakable => cx.mIsCloakable = false,
             Self::ClearCloaked => cx.mIsCloaked = false,
@@ -1174,9 +1173,6 @@ impl Field {
             Self::Tinted(value) => cx.mIsTinted = value,
             Self::Built(value) => cx.mIsBuilt = value,
             Self::Paid => cx.mIsPaidFor = true,
-            Self::NewTurrets(value) => cx.mTurretAngles = vec![0.0; value],
-            #[cfg(test)]
-            Self::ResetTurret(value) => cx.mTurretAngles[value] = 0.0,
             Self::RemoveHeld(value) => {
                 cx.mHeldUnits.remove(value);
             }
@@ -1242,7 +1238,6 @@ mod recording {
         SetGathering,
         UnloadButtons,
         LoadButtons,
-        PartLoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,
@@ -1282,7 +1277,6 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
-        PartUnitCompleted,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1347,7 +1341,6 @@ mod recording {
         FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
-        PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
@@ -1440,12 +1433,10 @@ mod recording {
         Pay,
         CanAfford,
         HeroCount,
-        PartOwner,
         OffMapInfo,
         ActiveGroupHas,
         Deselect,
         IsLandBuilding,
-        PartIsLandBuilding,
         AffectingCount,
         ScenarioGame,
         Random,
@@ -1456,8 +1447,6 @@ mod recording {
         ReferenceUnit,
         UnloadCargo,
         SightOnHere,
-        PartSightOff,
-        PartSightOn,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1531,7 +1520,6 @@ mod recording {
         ClassTechNode,
         CurrentNode,
         UnloadResearchMedia,
-        CitizenTechHasType,
         NodeAvailable,
         NodeMakesUnit,
         NodeUnitClass,
@@ -1566,7 +1554,6 @@ mod recording {
         SetClearActiveGoal,
         SetClearAnimationTime,
         SetClearShiftQueued,
-        SetClearTurrets,
         SetClearCloakedTime,
         SetClearCloakable,
         SetClearCloaked,
@@ -1599,8 +1586,6 @@ mod recording {
         SetTinted,
         SetBuilt,
         SetPaid,
-        SetNewTurrets,
-        SetResetTurret,
         SetRemoveHeld,
         SetRemoveTarget,
         SetRemoveProduction,
@@ -1619,7 +1604,6 @@ mod recording {
                 | Self::ModelSound1
                 | Self::ModelSound2
                 | Self::NewLocationGoal
-                | Self::PartLoadButtons
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
@@ -1632,7 +1616,6 @@ mod recording {
                 | Self::LandContinent
                 | Self::KeepMapPosition
                 | Self::PartSetAway
-                | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
                 | Self::PlayerUpdateSelection
                 | Self::SetOffMapReason
@@ -1652,7 +1635,6 @@ mod recording {
                 | Self::Resource
                 | Self::SetRefundTotal
                 | Self::UnitStartAction
-                | Self::PartAtcAddAirport
                 | Self::TileDestination => 0,
                 _ => caller,
             }
@@ -1802,7 +1784,6 @@ mod recording {
                     Field::ClearActiveGoal => (Trace::SetClearActiveGoal, 0, 0, 0),
                     Field::ClearAnimationTime => (Trace::SetClearAnimationTime, 0, 0, 0),
                     Field::ClearShiftQueued => (Trace::SetClearShiftQueued, 0, 0, 0),
-                    Field::ClearTurrets => (Trace::SetClearTurrets, 0, 0, 0),
                     Field::ClearCloakedTime => (Trace::SetClearCloakedTime, 0, 0, 0),
                     Field::ClearCloakable => (Trace::SetClearCloakable, 0, 0, 0),
                     Field::ClearCloaked => (Trace::SetClearCloaked, 0, 0, 0),
@@ -1834,8 +1815,6 @@ mod recording {
                     Field::Tinted(x) => (Trace::SetTinted, 0, i64::from(x), 0),
                     Field::Built(x) => (Trace::SetBuilt, 0, i64::from(x), 0),
                     Field::Paid => (Trace::SetPaid, 0, 0, 0),
-                    Field::NewTurrets(x) => (Trace::SetNewTurrets, 0, x as i64, 0),
-                    Field::ResetTurret(x) => (Trace::SetResetTurret, 0, x as i64, 0),
                     Field::RemoveHeld(x) => (Trace::SetRemoveHeld, 0, x as i64, 0),
                     Field::RemoveTarget(x) => (Trace::SetRemoveTarget, 0, x as i64, 0),
                     Field::RemoveProduction(x) => (Trace::SetRemoveProduction, 0, x as i64, 0),

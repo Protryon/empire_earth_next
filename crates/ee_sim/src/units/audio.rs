@@ -80,13 +80,6 @@ impl UnitStep<'_> {
         }
     }
 
-    #[cfg(not(test))]
-    pub(super) fn release_sound_ref(self) {
-        if let Some(id) = self.sound() {
-            release_in(self.world, id);
-        }
-    }
-
     pub(super) fn adjust_sound(self, params: [f32; 3]) {
         if let Some(id) = self.sound() {
             self.world.request_audio(Audio::Voice { id, action: VoiceAction::Parameters(params) });
@@ -114,67 +107,72 @@ fn release_in(world: &mut crate::World, id: SoundInstanceHandle) -> bool {
     true
 }
 
-/// A frame caller releases its temporary reference explicitly after playback.
-/// Animation transfers that reference directly to the unit.
-#[derive(Clone, Copy)]
-pub(super) enum VoiceStart<'a> {
-    Frame,
-    Animation(&'a Sounds),
+/// Playback transfers the initial voice reference to the unit. A copy
+/// instead retains the source voice after the previous one has been freed.
+pub(super) enum VoiceChange<'a> {
+    Frame { handle: usize, params: [f32; 3] },
+    Animation { catalog: &'a Sounds, handle: usize, params: [f32; 3] },
+    Copy(u64),
+    Clear,
 }
 
-enum VoicePhase {
-    Start,
+enum VoicePhase<'a> {
+    Start(VoiceChange<'a>),
     Played(SoundInstanceHandle),
-    Released(Option<SoundInstanceHandle>),
+    Released { next: Option<SoundInstanceHandle>, retain: bool },
 }
 
-impl VoiceStart<'_> {
-    pub(super) fn play(self, owner: &dyn GameWorld, unit: u64, handle: usize, params: [f32; 3]) {
-        let mut phase = Some(VoicePhase::Start);
+impl VoiceChange<'_> {
+    pub(super) fn apply(self, owner: &dyn GameWorld, unit: u64) {
+        let mut phase = Some(VoicePhase::Start(self));
         while let Some(current) = phase {
-            phase = UnitStep::for_owner(owner, unit, |step| self.advance(step, current, handle, params));
+            phase = UnitStep::for_owner(owner, unit, |step| current.advance(step));
         }
     }
+}
 
-    /// Pause for native playback before reading the unit's old voice, then
-    /// again for a final release before overwriting the sound field. If no
-    /// sample was found, clear the old voice in this same borrow.
-    fn advance(self, step: UnitStep<'_>, phase: VoicePhase, handle: usize, params: [f32; 3]) -> Option<VoicePhase> {
-        let next = match phase {
-            VoicePhase::Start => {
-                let local;
-                let sounds = match self {
-                    Self::Frame => {
-                        local = step.world.shared.sounds.clone();
-                        local.as_ref()
-                    }
-                    Self::Animation(catalog) => catalog,
-                };
-                if let Some(id) = sounds.start_in(step.world, handle, params) {
-                    return Some(VoicePhase::Played(id));
+impl VoicePhase<'_> {
+    /// Playback may reenter before the old voice is read. Copy snapshots
+    /// the source before releasing the destination, even for self copies.
+    fn advance(self, step: UnitStep<'_>) -> Option<Self> {
+        let (next, retain) = match self {
+            Self::Start(VoiceChange::Frame { handle, params }) => {
+                let catalog = step.world.shared.sounds.clone();
+                if let Some(id) = catalog.start_in(step.world, handle, params) {
+                    return Some(Self::Played(id));
                 }
-                None
+                (None, false)
             }
-            VoicePhase::Played(id) => Some(id),
-            VoicePhase::Released(next) => {
-                self.attach(step, next);
+            Self::Start(VoiceChange::Animation { catalog, handle, params }) => {
+                if let Some(id) = catalog.start_in(step.world, handle, params) {
+                    return Some(Self::Played(id));
+                }
+                (None, false)
+            }
+            Self::Start(VoiceChange::Copy(source)) => {
+                (step.world.units().get_by_handle(source).and_then(|u| u.complex.mSound), true)
+            }
+            Self::Start(VoiceChange::Clear) => (None, false),
+            Self::Played(id) => (Some(id), false),
+            Self::Released { next, retain } => {
+                Self::attach(step, next, retain);
                 return None;
             }
         };
         if step.sound().is_some_and(|id| release_in(step.world, id)) {
-            return Some(VoicePhase::Released(next));
+            return Some(Self::Released { next, retain });
         }
-        self.attach(step, next);
+        Self::attach(step, next, retain);
         None
     }
 
-    fn attach(self, step: UnitStep<'_>, next: Option<SoundInstanceHandle>) {
+    fn attach(step: UnitStep<'_>, next: Option<SoundInstanceHandle>, retain: bool) {
         if let Some(unit) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
             unit.complex.mSound = next;
-            if matches!(self, Self::Frame) {
+            if retain {
                 step.retain_sound();
             }
-        } else if let (Self::Animation(_), Some(id)) = (self, next) {
+        } else if let (false, Some(id)) = (retain, next) {
             release_in(step.world, id);
         }
     }
@@ -315,7 +313,7 @@ impl Cue {
 
     /// Enqueue a resolved cue without re-entering the owner. Delivery
     /// starts only when the enclosing world edit has finished.
-    pub(super) fn queue(&self, world: &mut crate::World, playback: Playback) {
+    pub(crate) fn queue(&self, world: &mut crate::World, playback: Playback) {
         if let Some(request) = self.catalog.playback(self.handle as usize, playback) {
             world.request_audio(request);
         }
@@ -323,6 +321,13 @@ impl Cue {
 
     pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback) {
         self.catalog.play(owner, self.handle as usize, playback);
+    }
+    #[cfg(not(test))]
+    pub(super) fn queue_once(&self, world: &mut crate::World, params: [f32; 3]) {
+        let handle = self.handle as usize;
+        if self.catalog.record(handle).is_some() {
+            world.request_audio(Audio::OneShot { handle, params });
+        }
     }
     pub(crate) fn one_shot(&self, owner: &dyn GameWorld, params: [f32; 3]) {
         self.catalog.one_shot(owner, self.handle as usize, params);
@@ -368,6 +373,36 @@ pub struct UnitAudio {
     pub catalog: Arc<Sounds>,
     pub current: Option<SoundInstanceHandle>,
     playing: Option<Voice>,
+}
+
+/// Return the camera position for a visible source. A spectator still needs a
+/// valid tile. Project the result only after leaving the arena.
+pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Option<[f32; 3]> {
+    let w = crate::world::WorldView::from_world(world)?;
+    if let Some(at) = source {
+        let tile = w.map()?.tile(i64::from(at[0].floor() as i32 as u32), i64::from(at[1].floor() as i32 as u32))?;
+        let player = w.current_player()?;
+        if !player.sees_all() && tile.visibility(player.id() as usize) <= 1 {
+            return None;
+        }
+    }
+    let m = &w.rts().get().mTransformation.m;
+    Some([m[0][3], m[1][3], m[2][3]])
+}
+
+pub(super) fn project_audio(
+    assets: &crate::world::game_hooks::SharedWorld,
+    camera: Option<[f32; 3]>,
+    volume: f32,
+    at: [f32; 3],
+) -> [f32; 3] {
+    use super::{
+        uu_note::{Note, Session},
+        uu_world,
+    };
+    let view = uu_world::sound_view(camera, || uu_world::project_sound(&assets.camera, at));
+    let _n = Note::for_session(82, Some(Session::borrowed(&assets.recording)));
+    uu_world::sound_parameters(&view, volume, at)
 }
 
 impl UnitAudio {
@@ -525,14 +560,22 @@ mod tests {
         let sounds = host.world.shared().sounds.clone();
         let _row = install(&sounds);
         let params = [0.25, 0., 1.];
-        VoiceStart::Frame.play(&host, unit, 7, params);
-        let old = host.world.update(|world| {
+        VoiceChange::Frame { handle: 7, params }.apply(&host, unit);
+        let copy =
+            host.world.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
+        VoiceChange::Copy(unit).apply(&host, copy);
+        let old = host.world.inspect(|world| {
             let old = UnitAudio::read(world, unit).current.unwrap();
+            assert_eq!(UnitAudio::read(world, copy).current, Some(old));
             assert_eq!(world.voices.active[&old].holders, 2);
-            assert!(!release_in(world, old));
             old
         });
-        VoiceStart::Animation(&sounds).play(&host, unit, 7, params);
+        VoiceChange::Clear.apply(&host, copy);
+        host.world.inspect(|world| {
+            assert!(UnitAudio::read(world, copy).current.is_none());
+            assert_eq!(world.voices.active[&old].holders, 1);
+        });
+        VoiceChange::Animation { catalog: &sounds, handle: 7, params }.apply(&host, unit);
         let new = host.world.inspect(|world| {
             let id = UnitAudio::read(world, unit).current.unwrap();
             assert_eq!(world.voices.active[&id].holders, 1);
@@ -548,7 +591,7 @@ mod tests {
                 (Audio::Voice { id: old, action: VoiceAction::Release }, Some(old)),
             ]
         );
-        VoiceStart::Animation(&sounds).play(&host, unit, 0, params);
+        VoiceChange::Animation { catalog: &sounds, handle: 0, params }.apply(&host, unit);
         assert!(host
             .world
             .inspect(|world| UnitAudio::read(world, unit).current.is_none() && world.voices.active.is_empty()));

@@ -139,24 +139,6 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
-impl ActionReads<'_> {
-    fn sound_parameters(&self, sound: u64) -> [f32; 3] {
-        let mut params = [0.; 3];
-        let [x, y, z] = &mut params;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(
-            self.owner,
-            p(self.host.class),
-            p(self.host.unit),
-            p(sound),
-            x,
-            y,
-            z,
-        );
-        params
-    }
-}
-
 impl ActionReads<'_> {
     fn remember_contact(&mut self, tag: ActionNote) {
         #[cfg(test)]
@@ -246,8 +228,13 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             use crate::units::cu_records::RecordQuery;
-            let cue = self.host.inspect_target(|t| audio::UnitCue::Death.resolve(t.world, self.host.unit));
-            cue.play(self.owner, Playback::Spatial(self.sound_parameters(cue.handle)));
+            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
+                let world = step.world;
+                let cue = audio::UnitCue::Death.resolve(world, self.host.unit);
+                let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), cue.handle)
+                    .resolve(world, self.host.unit);
+                cue.queue(world, Playback::Spatial(params));
+            });
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool) {
@@ -302,11 +289,16 @@ impl ActionReads<'_> {
         self.note(ActionNote::GateSound, 0, 0);
         #[cfg(not(test))]
         {
-            let catalog = self.host.inspect_link(|world, _| world.shared.sounds.clone());
-            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundGate as u32);
-            if sound != 0 {
-                catalog.one_shot(self.owner, sound, self.sound_parameters(sound as u64));
-            }
+            use crate::units::cu_records::RecordQuery;
+            crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, |step| {
+                let world = step.world;
+                let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
+                if sound != 0 {
+                    let params = crate::units::uck_dispatch::SoundClass(Some(self.host.class), sound)
+                        .resolve(world, self.host.unit);
+                    audio::Cue::new(world, sound).queue_once(world, params);
+                }
+            });
         }
     }
     pub(super) fn gate_parts_action(&mut self, action: u32) {

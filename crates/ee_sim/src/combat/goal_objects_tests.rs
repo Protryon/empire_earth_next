@@ -134,17 +134,17 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         (key, parent, part)
     });
     let before = host.session().inspect(|w| w.units().holders(key).unwrap());
-    assert_eq!(host.restore_attacker(91, part, false), 0);
+    assert_eq!(host.session().inspect(|w| crate::units::ffi::UnitLookup::Live.resolve_in(w, 91)), 0);
     assert_eq!(host.restore_heal_target(91), parent);
     assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
-    assert_eq!(host.complex(part), parent);
+    assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), parent);
     assert_eq!(host.unit_id(part), 91);
-    assert_eq!(host.tile(part), [-2, 7]);
+    assert_eq!(host.session().inspect(|w| super::super::goal_attack::tile(w, part)), [-2, 7]);
     host.session().update(|w| {
         w.units_mut().remove(key).unwrap();
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
-    assert_eq!(host.complex(part), 0);
+    assert_eq!(host.session().inspect(|w| rec::complex_handle_in(w, part)), 0);
     assert_eq!(host.restore_heal_target(91), 0);
     assert_eq!(host.unit_id(0), 0);
 }

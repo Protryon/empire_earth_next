@@ -10,40 +10,18 @@ const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
 const TECH_WALL_SPACE: i32 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
-#[derive(Clone, Copy)]
-struct GoalSound(i64);
-
-impl RecordQuery for GoalSound {
-    type Value = (Cue, u64);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let id = self.0;
-        let class = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| u.unit.mUnitClass)
-            .and_then(|id| world.class(id))
-            .map_or(0, |c| c.as_handle());
-        (Cue::new(world, world.shared.sounds.handle(id as u32) as u64), class)
-    }
-}
-
 pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    let (cue, class) = GoalSound(id).live_in(owner, unit);
-    if cue.handle == 0 {
-        return;
-    }
-    let mut params = [0.; 3];
-    let [volume, pan, pitch] = &mut params;
-    super::uck_dispatch::game::sound_params(
-        owner,
-        [class, unit, cue.handle],
-        &mut super::uc_rest::SoundOuts { volume, pan, pitch },
-    );
-    cue.one_shot(owner, params);
+    UnitStep::for_owner(owner, unit, |step| {
+        let world = step.world;
+        let sound = world.shared.sounds.handle(id as u32) as u64;
+        if sound != 0 {
+            let params = super::uck_dispatch::SoundClass(None, sound).resolve(world, unit);
+            Cue::new(world, sound).queue_once(world, params);
+        }
+    });
 }
 
-pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64, u64), target_type: i32) {
-    let player = super::tech_cases::research_building(owner, worker, building);
+pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64, u64), target_type: i32) {
     super::cu_body::game::complete_researched(owner, (player, building), target_type);
     // Wall creation can change the player and class. Audio can run the
     // output sink, so refresh only after playback has returned.
@@ -133,12 +111,12 @@ fn load_media(owner: &dyn GameWorld, unit: u64, target: u64) {
 
 pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
     // Hit-point changes can alter the active technology before this phase.
-    let clock = UnitStep::for_owner(owner, outer, |step| {
+    UnitStep::for_owner(owner, outer, |step| {
         let world = step.world;
         let wonder =
             crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
         if !wonder {
-            return None;
+            return;
         }
 
         let current =
@@ -149,11 +127,11 @@ pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u
         if player != current {
             world.announce_wonder(outer, target);
         }
-        Some(Cue::new(world, world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64))
+        let clock = world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64;
+        if clock != 0 {
+            Cue::new(world, clock).queue_once(world, [1., 0., 1.]);
+        }
     });
-    if let Some(cue) = clock.filter(|cue| cue.handle != 0) {
-        cue.one_shot(owner, [1., 0., 1.]);
-    }
     load_media(owner, outer, target);
     let mut part = outer;
     let mut game = super::cu_body::game::Game::for_owner(owner);

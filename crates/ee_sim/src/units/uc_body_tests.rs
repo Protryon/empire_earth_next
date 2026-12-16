@@ -577,12 +577,15 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
     unit.complex.mInitialContactHeading = 1.25;
     let (id, handle) = world.units_mut().insert(unit, false);
     UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
-    UnitEdit::StartContact([0.0; 3]).apply_in(&mut world, handle).unwrap();
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
     let c = &world.units().get(id).unwrap().complex;
     assert_eq!(c.mNextFrame, 4);
     assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactHeading, 0.0);
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[1][3] = 3.75;
+    UnitEdit::StartContact.apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mInitialContactLocation.y, 3.75);
 }
 
 #[test]
@@ -665,11 +668,18 @@ fn production_samples_the_owners_instant_build_before_callbacks() {
     u.unit.mHitPoints = 5;
     u.complex.mProductionTime = 23;
     u.rts.mPlayer = Some(pid);
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Advance { time: 23, tick: 0, instant: true });
-    u.complex.mIsDisabled = true;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Disabled);
-    u.unit.mHitPoints = 0;
-    assert_eq!(ProductionTick::read(&w, &u), ProductionTick::Idle);
+    let (key, unit) = w.units_mut().insert(Box::new(u), true);
+    let ProductionTick::Expired(plan) = ProductionTick::begin(&mut w, unit) else { panic!("instant order") };
+    assert_eq!(plan.player, w.player_handle(pid));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 23);
+    w.player_mut(pid).unwrap().fields.mInstantBuild = false;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
+    w.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Disabled));
+    w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+    assert!(matches!(ProductionTick::begin(&mut w, unit), ProductionTick::Running));
+    assert_eq!(w.units().get(key).unwrap().complex.mProductionTime, 22);
 }
 
 #[test]

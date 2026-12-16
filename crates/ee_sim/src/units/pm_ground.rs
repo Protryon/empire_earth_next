@@ -27,18 +27,9 @@ pub(crate) fn step1_target(c: &mut Ctx, u: EeUnitsPmUnit, with_tile: bool, calam
     let mut target = Ge3DPoint::default();
     let mut air = false;
     let attack = c.h.attack_target(u.obj);
-    let complex = if attack != 0 { c.h.unit_complex(attack) } else { 0 };
-    if attack != 0 && (complex != 0 || with_tile) {
-        if complex != 0 {
-            air = c.h.class(complex).category == CATEGORY_PLANET_SPACESHIP;
-            let l = c.h.location(complex);
-            target.x = l.x();
-            target.y = l.y();
-        } else {
-            let (x, y) = c.h.unit_tile(attack);
-            target.x = x as f32 + 0.5;
-            target.y = y as f32 + 0.5;
-        }
+    if attack.unit != 0 && (attack.complex || with_tile) {
+        target = attack.point;
+        air = attack.planet;
     } else if calamity && c.h.is_cast_goal(u.obj) {
         target = c.h.calamity_target_location(u.obj);
     } else {
@@ -895,20 +886,13 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     'tiles: for i in min_x..=max_x {
         for j in min_y..=max_y {
             for unit in c.h.occupants(i, j) {
-                let other = c.h.unit_complex(unit);
-                let skip = unit == u.obj
-                    || other == 0
-                    || {
-                        let category = c.h.unit_category(unit);
-                        category != CATEGORY_SUBMERGED_NAVAL && category != CATEGORY_SEA_ANIMAL
-                    }
-                    || {
-                        let o = c.h.view(other);
-                        rd!(c, o, mIsCollidable) == 0 || !(hit_points(c, o) > 0)
-                    };
-                if !skip {
-                    let o = c.h.view(other);
-                    let hit = if c.h.class(other).inner_collision_sphere >= MINIMUM_SPEED && radius >= MINIMUM_SPEED {
+                if unit == u.obj {
+                    continue;
+                }
+                let Some(other) = c.h.collision_candidate(unit) else { continue };
+                if matches!(other.category, CATEGORY_SUBMERGED_NAVAL | CATEGORY_SEA_ANIMAL) {
+                    let o = c.h.view(other.body);
+                    let hit = if other.radius >= MINIMUM_SPEED && radius >= MINIMUM_SPEED {
                         push_moving(c, k, u, o)
                     } else {
                         push(c, u, o)

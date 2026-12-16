@@ -5,7 +5,7 @@
 
 #[cfg(not(test))]
 use crate::combat::reads::{QueryHost, Stored};
-use crate::combat::walks::{area_victims, AreaHost, EeCombatAreaIn, EeCombatHandle};
+use crate::combat::walks::{AreaRead, AreaScan, EeCombatAreaIn};
 #[cfg(not(test))]
 use crate::combat::world::EeCombatWorldHost;
 use crate::combat::world::WorldHost;
@@ -131,41 +131,127 @@ pub(super) struct Hit {
     amount: i32,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum HitKind {
+    Direct,
+    Obstacle,
+    CapitalSpecial,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HitResult {
+    Complete,
+    Friendly,
+    Idle,
+}
+
+#[derive(Debug)]
+pub(super) enum Skip {
+    Friendly,
+    Immune,
+}
+
 pub(super) trait DamageHost: WorldHost {
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample;
-    fn hit_class(&mut self, unit: u64) -> HitClass;
-    fn occupant_complex(&mut self, unit: u64) -> u64;
-    fn volcano_effect(&mut self, victim: u64) -> bool;
+    fn record_factors(&self, sample: &DamageSample);
+    fn begin_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> Result<HitPlan, Skip>;
+    fn next_splash(
+        &mut self,
+        unit: u64,
+        plan: &mut HitPlan,
+        scan: &mut AreaScan,
+        call: &EeCombatDamageCall,
+    ) -> Option<(u64, Option<DamageSample>)>;
     fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>);
-    fn capture_hit(&mut self, unit: u64, target: u64);
+    fn finish_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
 }
 
 #[cfg(not(test))]
 impl<H: WorldHost> DamageHost for Stored<'_, H> {
     fn sample_damage(&mut self, unit: u64, target: u64, call: &EeCombatDamageCall) -> DamageSample {
         let class = self.combat_class();
-        let sample = self.read_records(|w| DamageSample::read(w, class, [unit, target], call));
+        self.read_records(|w| DamageSample::read(w, class, [unit, target], call))
+    }
+    fn record_factors(&self, sample: &DamageSample) {
         if let Some(trace) = &self.trace {
             sample.record(trace);
         }
-        sample
     }
-    fn hit_class(&mut self, unit: u64) -> HitClass {
+    fn begin_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> Result<HitPlan, Skip> {
         let class = self.combat_class();
-        self.read_records(|w| hit_class(w, class, unit))
-    }
-    fn occupant_complex(&mut self, unit: u64) -> u64 {
-        self.read_records(|w| {
-            crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.complex_unit_handle_in(w))
-        })
-    }
-    fn volcano_effect(&mut self, victim: u64) -> bool {
-        let owner = self.action_session();
-        let Some(effect) = crate::units::cu_world::immunity_graphic(owner, victim) else { return false };
-        if effect != 0 {
-            crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
+        let plan = self.read_records(|w| {
+            if kind == HitKind::Obstacle && super::reads::friendly_blocker(w, unit, target) {
+                return Err(None);
+            }
+            let complex = super::reads::stored_complex(w, target).unwrap_or(0);
+            let source = super::store::unit_of_in(w, unit).unwrap_or_default();
+            if let Some(effect) = immunity(w, source.unit_type, complex) {
+                return Err(Some((complex, effect)));
+            }
+            let mut plan = HitPlan {
+                target,
+                complex,
+                class: hit_class(w, class, unit),
+                tile: [source.tile_x, source.tile_y],
+                direct: None,
+            };
+            if plan.class.radius == 0. {
+                plan.prepare_direct(|call| DamageSample::read(w, class, [unit, target], call));
+            }
+            Ok(plan)
+        });
+        match plan {
+            Ok(plan) => Ok(plan),
+            Err(None) => Err(Skip::Friendly),
+            Err(Some((victim, effect))) => {
+                show_immunity(self.action_session(), victim, effect);
+                Err(Skip::Immune)
+            }
         }
-        true
+    }
+    fn next_splash(
+        &mut self,
+        unit: u64,
+        plan: &mut HitPlan,
+        scan: &mut AreaScan,
+        call: &EeCombatDamageCall,
+    ) -> Option<(u64, Option<DamageSample>)> {
+        let class = self.combat_class();
+        let recording = self.trace.as_ref().and_then(|trace| trace.recording());
+        let mut area = None;
+        let result = self.read_records(|world| {
+            let Some(victim) = scan.next(&AreaMap { world, unit }) else {
+                area = recording.map(|owner| {
+                    let snapshot = super::world_views::AreaSnapshot::read(world, unit, plan.target, &scan.victims);
+                    (owner, snapshot)
+                });
+                // A splash can change direct armor, ownership and health.
+                // Read them only when the final victim has been delivered.
+                let target = plan.target;
+                plan.prepare_direct(|call| DamageSample::read(world, class, [unit, target], call));
+                return None;
+            };
+            let source = super::store::unit_of_in(world, unit).and_then(|u| u.unit_type);
+            let result = match immunity(world, source, victim) {
+                Some(graphic) => Err(graphic),
+                None => Ok(DamageSample::read(world, class, [unit, victim], call)),
+            };
+            Some((victim, result))
+        });
+        let Some((victim, result)) = result else {
+            if let Some((owner, snapshot)) = area {
+                snapshot.commit(owner, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
+            }
+            return None;
+        };
+        let sample = match result {
+            Ok(sample) => Some(sample),
+            Err(effect) => {
+                show_immunity(self.action_session(), victim, effect);
+                None
+            }
+        };
+        Some((victim, sample))
     }
     fn deliver(&mut self, hit: Hit, react: bool, hunt: Option<Hunt>) {
         let owner = self.action_session();
@@ -180,13 +266,32 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
             hit.settle_in(step.world, step.key, hunt);
         });
     }
-    fn capture_hit(&mut self, unit: u64, target: u64) {
-        super::world_views::capture_hit(self.action_session(), unit, target)
+    fn finish_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
+        use super::capture_units::game::ActionSample;
+        let (sample, idle) = self.read_records(|w| {
+            let sample = ActionSample::read(w, unit, target);
+            let idle = kind == HitKind::CapitalSpecial && !super::retaliation::can_attack_in(w, unit, target);
+            (sample, idle)
+        });
+        if let Some(sample) = sample {
+            sample.commit(super::world_views::XA_APPLY_HIT, 0);
+        }
+        if idle {
+            HitResult::Idle
+        } else {
+            HitResult::Complete
+        }
     }
 }
 
 fn resolve<H: DamageHost>(h: &mut H, unit: u64, target: u64, call: &EeCombatDamageCall) -> Option<Hit> {
-    let DamageSample { input, before, player, .. } = h.sample_damage(unit, target, call);
+    let sample = h.sample_damage(unit, target, call);
+    resolve_sample(h, unit, target, sample)
+}
+
+fn resolve_sample(h: &mut impl DamageHost, unit: u64, target: u64, sample: DamageSample) -> Option<Hit> {
+    h.record_factors(&sample);
+    let DamageSample { input, before, player, .. } = sample;
     let out = damage(&input);
     h.capture_damage(unit, target, &input, &out);
     (out.hit != 0).then_some(Hit { source: unit, target, player, before, amount: out.amount })
@@ -257,9 +362,44 @@ pub(super) fn hit_class(w: &crate::World, class: u64, unit: u64) -> HitClass {
     result
 }
 
-/// The volcano projectile's hit only plays the victim's effect 3 (when it has one).
-fn volcano_effect<H: DamageHost>(h: &mut H, unit: EeCombatHandle, victim: EeCombatHandle) -> bool {
-    h.unit_type(unit) == TYPE_VOLCANO_PROJECTILE && victim != 0 && h.volcano_effect(victim)
+pub(super) struct HitPlan {
+    target: u64,
+    complex: u64,
+    tile: [i32; 2],
+    class: HitClass,
+    direct: Option<DamageSample>,
+}
+
+impl HitPlan {
+    fn prepare_direct(&mut self, sample: impl FnOnce(&EeCombatDamageCall) -> DamageSample) {
+        if self.target != 0 {
+            self.direct = Some(sample(&EeCombatDamageCall {
+                form: DAMAGE_DIRECT,
+                attack: self.class.attack,
+                ammo: self.class.ammo,
+                weapon: self.class.weapon,
+                friendly_factor: 0.,
+                amount: 0,
+            }));
+        }
+    }
+}
+
+/// Immunity applies even when the matching template has no graphic.
+#[cfg(not(test))]
+fn immunity(world: &crate::World, kind: Option<u32>, victim: u64) -> Option<usize> {
+    if kind != Some(TYPE_VOLCANO_PROJECTILE) {
+        return None;
+    }
+    let unit = crate::units::rec::unit_in(world, victim)?;
+    crate::units::cu_world::immunity_graphic_in(world, unit)
+}
+
+#[cfg(not(test))]
+fn show_immunity(owner: &dyn crate::world::game_hooks::GameWorld, victim: u64, effect: usize) {
+    if effect != 0 {
+        crate::units::host_fwd::emit_unit_effect(owner, victim, effect as u64, false);
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -309,46 +449,57 @@ impl Hit {
     }
 }
 
-/// `ApplyAreaDamage`'s world: the walk's reads and each victim's hit.
-struct AreaWorld<'a, H: DamageHost> {
-    h: &'a mut H,
-    unit: EeCombatHandle,
-    class: HitClass,
-    victims: Vec<u64>,
+pub(super) fn tile_occupants(world: &crate::World, x: i32, y: i32) -> Vec<u64> {
+    world.map().and_then(|map| map.tile(x.into(), y.into())).map(crate::world::Tile::unit_snapshot).unwrap_or_default()
 }
 
-impl<H: DamageHost> AreaHost for AreaWorld<'_, H> {
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        self.h.tile_units(x, y)
+struct AreaMap<'w> {
+    world: &'w crate::World,
+    unit: u64,
+}
+
+impl AreaRead for AreaMap<'_> {
+    fn occupants(&self, x: i32, y: i32) -> Vec<u64> {
+        tile_occupants(self.world, x, y)
     }
-    fn complex_unit(&mut self, unit: EeCombatHandle) -> EeCombatHandle {
-        self.h.occupant_complex(unit)
+    fn parent(&self, handle: u64) -> u64 {
+        crate::world::UnitView::from_world_handle(self.world, handle)
+            .map_or(0, |u| u.complex_unit_handle_in(self.world))
     }
-    fn distance_squared(&mut self, unit: EeCombatHandle) -> f32 {
-        self.h.distance_squared(unit)
+    fn distance(&self, other: u64) -> f32 {
+        super::query_views::distance_squared_in(self.world, self.unit, other)
     }
-    fn targetable(&mut self, unit: EeCombatHandle) -> bool {
-        self.h.class_targetable(unit, true)
+    fn targetable(&self, other: u64) -> bool {
+        super::reads::targetable_in(self.world, self.unit, other)
     }
-    fn same_player(&mut self, unit: EeCombatHandle) -> bool {
-        self.h.unit_player(unit) == self.h.unit_player(self.unit)
+    fn same_player(&self, other: u64) -> bool {
+        let [first, second] = super::reads::owners(self.world, [other, self.unit]);
+        first == second
     }
-    /// One victim: the volcano's effect only, else the splash damage, the kill count and a hunted animal's food.
-    fn hit(&mut self, victim: EeCombatHandle) {
-        self.victims.push(victim);
-        let (h, unit, c) = (&mut *self.h, self.unit, self.class);
-        if volcano_effect(h, unit, victim) {
-            return;
-        }
-        let call = EeCombatDamageCall {
-            form: DAMAGE_SPLASH,
-            attack: c.attack,
-            ammo: c.ammo,
-            weapon: c.weapon,
-            friendly_factor: c.friendly_factor,
-            amount: 0,
-        };
-        let Some(hit) = resolve(h, unit, victim, &call) else { return };
+}
+
+/// A hit can replace links, change ownership or change future tile lists.
+/// Resume the walk against current records after each delivery.
+fn area_damage(h: &mut impl DamageHost, unit: u64, plan: &mut HitPlan) {
+    let c = plan.class;
+    let mut scan = AreaScan::new(EeCombatAreaIn {
+        tile_x: plan.tile[0],
+        tile_y: plan.tile[1],
+        radius: c.radius,
+        friendly_factor: c.friendly_factor,
+        target: plan.complex,
+    });
+    let call = EeCombatDamageCall {
+        form: DAMAGE_SPLASH,
+        attack: c.attack,
+        ammo: c.ammo,
+        weapon: c.weapon,
+        friendly_factor: c.friendly_factor,
+        amount: 0,
+    };
+    while let Some((victim, sample)) = h.next_splash(unit, plan, &mut scan, &call) {
+        let Some(sample) = sample else { continue };
+        let Some(hit) = resolve_sample(h, unit, victim, sample) else { continue };
         h.deliver(
             hit,
             false,
@@ -357,53 +508,25 @@ impl<H: DamageHost> AreaHost for AreaWorld<'_, H> {
     }
 }
 
-/// `EEUnitClass::ApplyAreaDamage(unit, radius, ...)`: every victim of the walk (walks.rs `area_victims`) around the
-/// unit's tile takes its splash hit; `target` (its complex unit) counts as hit already.
-fn area_damage<H: DamageHost>(h: &mut H, unit: EeCombatHandle, class: HitClass, target: EeCombatHandle) {
-    let (x, y) = (h.tile_x(unit), h.tile_y(unit));
-    let complex = if target != 0 { h.complex_unit(target) } else { 0 };
-    let input = EeCombatAreaIn {
-        tile_x: x,
-        tile_y: y,
-        radius: class.radius,
-        friendly_factor: class.friendly_factor,
-        target: complex,
-    };
-    let mut world = AreaWorld { h: &mut *h, unit, class, victims: Vec::new() };
-    area_victims(&input, &mut world);
-    let victims = world.victims;
-    h.capture_area(unit, target, &victims, [x, y], class.radius, class.friendly_factor > 0.0);
-}
-
 /// `EEUnitClass::ApplyHit(unit, target)` (the class: the host's): the volcano projectile only plays the target's
 /// effect; else the splash (an area effect), then the direct damage, the target's reaction (`UnitDamaged`, unless
 /// the class has a shot effect), the kill count and a hunted animal's food.
-pub(super) fn apply_hit<H: DamageHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
-    hit(h, unit, target);
-    h.capture_hit(unit, target);
+pub(super) fn apply_hit(h: &mut impl DamageHost, unit: u64, target: u64, kind: HitKind) -> HitResult {
+    match h.begin_hit(unit, target, kind) {
+        Err(Skip::Friendly) => return HitResult::Friendly,
+        Err(Skip::Immune) => {}
+        Ok(plan) => hit(h, unit, plan),
+    }
+    h.finish_hit(unit, target, kind)
 }
 
-fn hit<H: DamageHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
-    let complex = if target != 0 { h.complex_unit(target) } else { 0 };
-    if volcano_effect(h, unit, complex) {
-        return;
+fn hit(h: &mut impl DamageHost, unit: u64, mut plan: HitPlan) {
+    let target = plan.target;
+    if plan.class.radius != 0. {
+        area_damage(h, unit, &mut plan);
     }
-    let class = h.hit_class(unit);
-    if class.radius != 0.0 {
-        area_damage(h, unit, class, target);
-    }
-    if target == 0 {
-        return;
-    }
-    let call = EeCombatDamageCall {
-        form: DAMAGE_DIRECT,
-        attack: class.attack,
-        ammo: class.ammo,
-        weapon: class.weapon,
-        friendly_factor: 0.0,
-        amount: 0,
-    };
-    let Some(hit) = resolve(h, unit, target, &call) else { return };
+    let HitPlan { class, complex, direct: Some(sample), .. } = plan else { return };
+    let Some(hit) = resolve_sample(h, unit, target, sample) else { return };
     h.deliver(
         hit,
         complex != 0 && !class.shot_effect,

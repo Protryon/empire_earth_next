@@ -166,11 +166,17 @@ pub trait Relations {
     fn viewing(&self, other: u64) -> bool;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SightScope {
+    Land,
+    Units,
+    UnitsAndEvents,
+}
+
 pub trait Diplomacy {
     type Records<'w>: Relations;
     fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
-    fn events(&mut self, session: &dyn GameWorld, player: u64, show: bool);
-    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, land_only: bool);
+    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, scope: SightScope);
     fn clear_view(&mut self);
 }
 
@@ -268,21 +274,27 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
     fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R) -> R {
         PlayerEdit::run(self.owner, self.player as u64, body)
     }
-    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, land_only: bool) {
+    fn sight(&mut self, session: &dyn GameWorld, player: u64, on: bool, scope: SightScope) {
+        use std::ops::ControlFlow::{Break, Continue};
         let player = self.resolve(player);
-        let mut previous = 0;
-        while let Some(unit) = PlayerEdit::run(session, player, |r| r.next_sight(previous, land_only)) {
-            self.complex_sight(session, unit, on);
-            previous = unit;
-        }
-    }
-    fn events(&mut self, session: &dyn GameWorld, player: u64, show: bool) {
-        #[cfg(not(test))]
-        super::player_events::show(session, self.resolve(player), show);
-        #[cfg(test)]
-        {
-            let _ = (session, player, show);
-            unreachable!("test uses a diplomacy host")
+        let mut previous = Some(0);
+        let mut events =
+            (scope == SightScope::UnitsAndEvents).then(|| super::player_events::EventBatch::show(player, on));
+        loop {
+            // Begin events in the final unit scan. Never repeat that scan after
+            // an event callback, even when the player's roster has changed.
+            let step = PlayerEdit::run(session, player, |r| {
+                previous = previous.and_then(|unit| r.next_sight(unit, scope == SightScope::Land));
+                if let Some(unit) = previous {
+                    return Some(Continue(unit));
+                }
+                events.as_mut()?.advance(r.world).map(Break)
+            });
+            match step {
+                Some(Continue(unit)) => self.complex_sight(session, unit, on),
+                Some(Break(boundary)) => boundary.deliver(session),
+                None => break,
+            }
         }
     }
     fn clear_view(&mut self) {
@@ -418,11 +430,9 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                     })
                 }
                 StanceAction::Sight { target } => {
+                    let scope = if joining { SightScope::UnitsAndEvents } else { SightScope::Units };
                     for p in [0, other] {
-                        self.h.sight(owner, p, false, false);
-                        if joining {
-                            self.h.events(owner, p, false)
-                        }
+                        self.h.sight(owner, p, false, scope);
                     }
                     self.h.relations(|r| {
                         r.ally(0, other, joining);
@@ -430,10 +440,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                         r.store_stance(target, stance, StancePhase::BeforeSight);
                     });
                     for p in [0, other] {
-                        self.h.sight(owner, p, true, false);
-                        if joining {
-                            self.h.events(owner, p, true)
-                        }
+                        self.h.sight(owner, p, true, scope);
                     }
                     self.h.relations(|r| {
                         if !joining && r.viewing(other) {
@@ -483,9 +490,9 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
             }
         }
         // A separate sight session cannot edit the player's own lists.
-        self.h.sight(owner, 0, false, true);
+        self.h.sight(owner, 0, false, SightScope::Land);
         self.h.relations(|r| r.set_sharer(other, add));
-        self.h.sight(owner, 0, true, true);
+        self.h.sight(owner, 0, true, SightScope::Land);
     }
 
     /// `SetSharedLOS`: on a change, every unit's sight and the events off, the flag, then on again.
@@ -500,11 +507,9 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         if shared == flag {
             return;
         }
-        self.h.sight(session, 0, false, false);
-        self.h.events(session, 0, false);
+        self.h.sight(session, 0, false, SightScope::UnitsAndEvents);
         self.h.relations(|r| r.share_sight(flag));
-        self.h.sight(session, 0, true, false);
-        self.h.events(session, 0, true);
+        self.h.sight(session, 0, true, SightScope::UnitsAndEvents);
     }
 }
 

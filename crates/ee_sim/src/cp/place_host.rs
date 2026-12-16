@@ -94,6 +94,14 @@ pub enum CitizenTarget {
     Unit(u64),
 }
 
+/// A land site requires a reachable continent before checking threats.
+/// Docks have already checked their perimeter and anti-air ignores continents.
+#[derive(Clone, Copy)]
+pub struct LandAccess {
+    pub from: Tile,
+    pub continent: u16,
+}
+
 /// Without a town continent, retry on the next placement search.
 /// A disconnected shore completes the search without changing stored sites.
 #[derive(Debug, PartialEq, Eq)]
@@ -286,8 +294,6 @@ pub trait PlaceHost {
     fn building(&mut self, class: i32) -> Building;
     /// Own wonders, in player-list order.
     fn wonders(&mut self) -> Vec<u64>;
-    /// `gCivPowersManager.HasPower(player, kCivPowerPathfinding)`
-    fn has_pathfinding(&mut self) -> bool;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
     fn claim_range_on(&mut self) -> bool;
     fn claim_range(&mut self) -> i32;
@@ -366,14 +372,10 @@ pub trait PlaceHost {
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
 
     // ---- the map
-    /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
-    fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
     /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
     fn tile_free(&mut self, t: Tile) -> Option<bool>;
-    fn is_edge(&mut self, t: Tile) -> bool;
 
     // ---- the continent manager
-    fn site_shore(&mut self, center: Tile, kind: i32) -> SiteShore;
     fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
     fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
     fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
@@ -384,9 +386,8 @@ pub trait PlaceHost {
     fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
         tiles.iter().any(|&tile| self.tile_continent(tile) == continent)
     }
-    /// `GetPathAreaAt(tile)`, `GetPathAreaAt(unit)`
-    fn path_area_at(&mut self, t: Tile) -> u64;
-    fn unit_path_area(&mut self, unit: u64) -> u64;
+    /// Check the player's living citizens against a site's path area and shores.
+    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool;
     /// Nearby choke handles in search order. Building checks can re-enter
     /// gameplay, so resolve the matching tiles again on each iteration.
     fn tower_chokes(&mut self, town: Tile) -> Vec<u64>;
@@ -397,10 +398,8 @@ pub trait PlaceHost {
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     /// `EEGetFacingQuarter(x, y)`
     fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
-    /// Threats always block a site. Strict checks also consider terrain.
-    fn site_safety(&mut self, t: Tile, strict: bool) -> SiteSafety;
-    /// `EEGetTileUnitOfType(tile, type) != NULL`
-    fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool;
+    /// A strict class also checks terrain and the farm's forage restriction.
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: Option<LandAccess>) -> SiteSafety;
     /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is
     fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>);
     /// `gPhysics->GetRandom(0, max)`

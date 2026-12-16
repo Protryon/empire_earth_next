@@ -75,6 +75,18 @@ pub(super) struct ScenarioEdit<'a, 'view> {
 }
 
 impl<'a, 'view> ScenarioEdit<'a, 'view> {
+    #[cfg(not(test))]
+    pub(super) fn activate_computer(self, computer: u64, active: bool) {
+        crate::cp::player_ops::set_active_in(self.world, computer, active);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn schedule_attack(self, index: usize) {
+        let player = self.view.and_then(|view| view.player(index)).map_or(0, |p| p.handle());
+        let time = self.view.map_or(0, |view| view.game_time() as u32);
+        crate::cp::player_game::set_next_attack_time_in(self.world, player, time);
+    }
+
     pub(super) fn archive<'save, F: super::sm_capture::CaptureFiles>(
         &'save mut self,
         files: &'save mut F,
@@ -96,6 +108,21 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             state,
         });
         change.advance(self.world)
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn flare(
+        self,
+        slot: usize,
+        target: super::media_effects::FlareTarget,
+        events: &mut Option<crate::units::player_events::EventBatch>,
+    ) -> Option<crate::units::player_events::EventBoundary> {
+        if events.is_none() {
+            let tile = target.resolve(self.world)?;
+            let handle = self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle());
+            *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile));
+        }
+        events.as_mut()?.advance(self.world)
     }
 
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
@@ -122,6 +149,14 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Some(super::area::AreaCache::new(self.world, self.view, id))
     }
 
+    pub(super) fn install_group_task(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        task: super::group_orders::GroupTask,
+    ) -> Option<crate::units::goal_spec::PendingGoal> {
+        task.install(self.world, state)
+    }
+
     pub(super) fn group_member(
         self,
         state: &mut super::run_state::EeScenarioRunState,
@@ -144,13 +179,18 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }
 
-    pub(super) fn object(
+    pub(super) fn object(self, id: crate::ids::ScenarioElementId, edit: super::objeval::ObjectEdit<'_>) {
+        edit.apply(self.world, self.view, id);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn evaluate_object(
         self,
         id: crate::ids::ScenarioElementId,
-        edit: super::objeval::ObjectEdit<'_>,
-        shuffled: Option<Vec<u32>>,
-    ) {
-        edit.apply(self.world, self.view, id, shuffled);
+        scan: &mut super::objeval::Scan,
+        resume: super::objeval::Resume,
+    ) -> super::objeval::Boundary {
+        scan.advance(&mut ObjectMembers { edit: self, id }, resume)
     }
 
     /// Resolve a staged player through the published slot before validating
@@ -187,6 +227,23 @@ pub(super) fn graphic_kind(table: &crate::world::graphic_effects::GraphicEffects
 pub(super) fn placement_point(x: i32, y: i32, height: f32, terrain: i32) -> ee_base::math::types::Ge3DPoint {
     let water = terrain == kTerrainDeepWater as i32 || terrain == kTerrainShallowWater as i32;
     ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if water { 0.0 } else { height } }
+}
+
+impl super::media_effects::FlareTarget {
+    pub(super) fn resolve(self, world: &crate::World) -> Option<(i32, i32)> {
+        match self {
+            Self::Tile(x, y) => Some((x, y)),
+            Self::Object(index) => {
+                let object = super::store::ScenarioLists::current(world).object(index as usize).expect("live object");
+                // Stop at the first existing unit even if its tile is absent.
+                let handle = object.mUnits.items.iter().find_map(|&id| {
+                    let handle = crate::units::uu_cases::world_unit_in(world, id);
+                    UnitView::from_world_handle(world, handle).map(|_| handle)
+                })?;
+                flare_tile(world, handle)
+            }
+        }
+    }
 }
 
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
@@ -403,6 +460,39 @@ pub(super) fn object_unit(world: &crate::World, handle: u64) -> Option<crate::sc
     })
 }
 
+#[cfg(not(test))]
+struct ObjectMembers<'a, 'view> {
+    edit: ScenarioEdit<'a, 'view>,
+    id: crate::ids::ScenarioElementId,
+}
+
+#[cfg(not(test))]
+impl super::objeval::Members for ObjectMembers<'_, '_> {
+    fn selection(&mut self, member: Option<super::objeval::MemberCheck>) -> super::objeval::Selection {
+        ScenarioRecords { world: self.edit.world, view: self.edit.view }.object_selection(self.id, member)
+    }
+    fn edit_object(&mut self, operation: super::objeval::ObjectEdit<'_>) {
+        operation.apply(self.edit.world, self.edit.view, self.id);
+    }
+    fn units(&self) -> Vec<u32> {
+        super::store::ScenarioLists::current(self.edit.world)
+            .object_by_id(self.id)
+            .expect("live object")
+            .mUnits
+            .items
+            .clone()
+    }
+    fn selected(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).selected_by(slot)
+    }
+    fn visible(&self, player: i32, id: i32) -> bool {
+        let slot = self.edit.recipient(player).map_or(0, |p| p.handle());
+        let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
+        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(slot), false)
+    }
+}
+
 pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
 impl super::host::Host for Catalog<'_> {
     fn read(&mut self, op: ScenarioRead) -> i64 {
@@ -430,6 +520,35 @@ pub(super) fn matching_player_units(
         }
     }
     matches
+}
+
+/// The saved bucket determines existence. Class and player follow the
+/// retained publication, even while a different player is installed.
+pub(super) fn matching_parent_units(
+    world: &crate::World,
+    view: Option<WorldView<'_>>,
+    object: &super::elements::EESMObject,
+    owners: &[i32],
+) -> Vec<u32> {
+    let filter = super::object::EeScenarioObjectFilter::from(&object.mFields);
+    let mut catalog = Catalog(world);
+    object
+        .mUnits
+        .items
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let saved = super::unit_views::SavedUnit::resolve(world, id);
+            if UnitView::from_world_handle(world, saved.handle).is_none() {
+                return false;
+            }
+            let handle = crate::units::uu_cases::world_unit_in_view(world, view.expect("live world"), id);
+            let unit = UnitView::from_world_handle(world, handle);
+            let class = unit.as_ref().and_then(|u| u.class_in(world)).map_or(0, |class| class.unit_type() as u32);
+            super::object::accepts_class(&mut catalog, &filter, class)
+                && owners.contains(&unit.and_then(|u| u.player_in(world)).map_or(0, |player| player.id() as i32))
+        })
+        .collect()
 }
 
 pub(super) fn map_size(map: crate::world::MapView<'_>) -> (i32, i32) {
@@ -492,6 +611,34 @@ impl<'a> ScenarioRecords<'a> {
         super::store::ScenarioLists::new(self.world.scenario(), crate::ids::ScenarioManagerId::from_raw(manager))
     }
 
+    pub(super) fn object_selection(
+        &self,
+        object: crate::ids::ScenarioElementId,
+        member: Option<super::objeval::MemberCheck>,
+    ) -> super::objeval::Selection {
+        use super::objeval::{attribute_matches, state_matches, Candidate, Selection};
+        let Some(object) = self.current_lists().object_by_id(object) else { return Selection::default() };
+        let fields = object.mFields;
+        let candidate = member.and_then(|check| {
+            let id = *object.mUnits.items.get(check.index)?;
+            let saved = self.saved(id);
+            let unit = object_unit(self.world, saved.handle).filter(|&u| check.eligible(u))?;
+            let command = if fields.mHasStateCheck != 0 && unit.complex {
+                let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id);
+                UnitView::from_world_handle(self.world, handle)
+                    .and_then(|u| u.complex_unit_in(self.world))
+                    .map_or(0, |c| c.command_type() as u32)
+            } else {
+                0
+            };
+            let passed = state_matches(&fields, unit, command)
+                && (fields.mHasAttributeCheck == 0
+                    || attribute_matches(&fields, saved.attribute(fields.mAttribute, fields.mIsAttributePercent)));
+            Some(Candidate { id: id as i32, passed })
+        });
+        Selection { fields, count: object.mUnits.items.len(), candidate }
+    }
+
     pub(super) fn capture_effect(
         &self,
         manager: u64,
@@ -524,10 +671,14 @@ impl<'a> ScenarioRecords<'a> {
             .is_some_and(|p| kind_of(self.world, p.handle()) == EeUnitsPlayerKindTag::Human)
     }
 
-    #[cfg(not(test))]
-    pub(super) fn technology_available(&self, player: i32, technology: i32) -> bool {
-        let published = self.view.and_then(|view| view.player(player as usize));
-        super::tech_native::technology_available_in(self.world, published, player, technology)
+    pub(super) fn matches_technology(&self, players: &[i32], technology: i32, any: bool) -> bool {
+        let available = players.iter().map(|&player| {
+            let Some(published) = self.view.and_then(|view| view.player(player as usize)) else {
+                return false;
+            };
+            super::tech_native::technology_available_in(self.world, published, technology)
+        });
+        super::condition::technology_matches(available, any)
     }
 
     pub(super) fn attribute(&self, unit: u32, attribute: u32, percent: bool) -> i32 {
@@ -712,41 +863,84 @@ impl ScenarioEdit<'_, '_> {
         phase.advance(self.world, player, manager, ty, change, record)
     }
 
-    /// A selected unit has its own upgrade. With an empty selection, rename
-    /// the class upgrade of the chosen player instead.
-    pub(super) fn rename(self, effect: crate::ids::ScenarioElementId, target: super::unit_effects::RenameTarget) {
-        use super::unit_effects::RenameTarget;
-        let stats = match target {
-            RenameTarget::LivingUnit(id) => {
-                crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world).and_then(|(_, unit)| {
-                    (unit.unit.mHitPoints > 0).then_some(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-                })
+    /// No callbacks can modify the selection during a stance or name edit.
+    /// Copy the ids once to free the arena for mutations of each target.
+    fn member_ids(&self, object: u32) -> Vec<u32> {
+        super::store::ScenarioLists::current(self.world)
+            .object(object as usize)
+            .expect("live object")
+            .mUnits
+            .items
+            .clone()
+    }
+
+    pub(super) fn favorite(&self, slot: super::effect_types::Favorite, class: i32) -> Option<u32> {
+        can_favor(self.world, slot, class).then_some(class as u32)
+    }
+
+    pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {
+        for id in self.member_ids(object) {
+            let handle = ScenarioUnit::PlayerBucket(id).handle(self.world);
+            super::unit_effects::ComplexEdit::Stance(stance).apply(self.world, handle);
+        }
+    }
+
+    /// Only an empty selection requests the class fallback. A selection
+    /// consisting entirely of dead or missing units still suppresses it.
+    pub(super) fn rename(
+        self,
+        effect: crate::ids::ScenarioElementId,
+        target: super::unit_effects::RenameTarget,
+    ) -> super::unit_effects::RenameResult {
+        use super::unit_effects::{
+            RenameResult::{Complete, EmptySelection},
+            RenameTarget,
+        };
+        let name = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone());
+        match target {
+            RenameTarget::Members(object) => {
+                let ids = self.member_ids(object);
+                if ids.is_empty() {
+                    return EmptySelection;
+                }
+                let Some(name) = name else {
+                    return Complete;
+                };
+                for id in ids {
+                    let Some((_, unit)) = crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world) else {
+                        continue;
+                    };
+                    if unit.unit.mHitPoints > 0 {
+                        let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                        if let Some(upgrade) = self.world.upgrade_mut(stats) {
+                            upgrade.name_mut().assign(&name);
+                        }
+                    }
+                }
             }
             RenameTarget::Class { slot, class } => {
+                let Some(name) = name else {
+                    return Complete;
+                };
                 let Some(player) = self.recipient(slot) else {
-                    return;
+                    return Complete;
                 };
                 let Ok(index) = u16::try_from(class) else {
-                    return;
+                    return Complete;
                 };
                 let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
-                    return;
+                    return Complete;
                 };
-                self.world
+                let stats = self
+                    .world
                     .player_by_handle(player.handle())
-                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied())
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied());
+                if let Some(upgrade) = stats.and_then(|stats| self.world.upgrade_mut(stats)) {
+                    upgrade.name_mut().assign(&name);
+                }
             }
-        };
-        let Some(stats) = stats else {
-            return;
-        };
-        let Some(name) = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
-        else {
-            return;
-        };
-        if let Some(upgrade) = self.world.upgrade_mut(stats) {
-            upgrade.name_mut().assign(&name);
         }
+        Complete
     }
 
     pub(super) fn cast(
@@ -770,33 +964,15 @@ impl Catalog<'_> {
     pub(super) fn query(&self, op: ScenarioRead) -> Option<i64> {
         super::unit_views::class_read(self.0, op)
     }
-
-    pub(super) fn can_favor(&self, slot: super::effect_types::Favorite, class: i32) -> bool {
-        can_favor(self.0, slot, class)
-    }
 }
 
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
-pub(super) fn read_from(
-    scene: ScenarioContext<'_>,
-    op: ScenarioRead,
-    context: Option<crate::ids::ScenarioElementId>,
-) -> Option<i64> {
+pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
     use ScenarioRead::*;
     match op {
         ClassTileSize(_) if scene.view.is_none() => Some(0),
-        ObjectExists(_)
-        | ObjectSelectOnMap(_)
-        | ObjectSelectedByCheck(_)
-        | ObjectFirstUnitType(_)
-        | UnitClassType(_)
-        | UnitPlayer(_)
-        | UnitCommand(_)
-            if scene.view.is_none() =>
-        {
-            None
-        }
+        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.view.is_none() => None,
         ClassCount
         | ClassExists(_)
         | ClassSelectable(_)
@@ -810,57 +986,48 @@ pub(super) fn read_from(
         | UnitSetCount
         | UnitSetHas(..)
         | ObjectExists(_)
-        | ObjectSelectOnMap(_)
         | ObjectSelectedByCheck(_)
-        | ObjectFirstUnitType(_)
-        | UnitClassType(_)
-        | UnitPlayer(_)
-        | UnitCommand(_)
-        | UnitSelectedBy(..)
+        | Population(_)
+        | BlockTakes(..)
         | MapTileDry(..)
-        | ContextUnitCount
-        | ContextUnitAt(_)
         | ObjectUnitCount(_)
-        | ObjectUnitAt(..)
-        | UnitAttribute(..) => scene.records(|records| records.scalar(op, context)),
+        | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
         _ => published_field(scene.view, op),
     }
 }
 
 impl ScenarioRecords<'_> {
-    fn scalar(&self, op: ScenarioRead, context: Option<crate::ids::ScenarioElementId>) -> Option<i64> {
+    fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
-            ContextUnitCount | ContextUnitAt(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {
-                let lists = self.current_lists();
-                let object = match op {
-                    ObjectUnitCount(index) | ObjectUnitAt(index, _) => lists.object(index as usize),
-                    _ => lists.object_by_id(context.expect("live scenario element id")),
-                }
-                .expect("live object");
-                let units = &object.mUnits.items;
-                match op {
-                    ObjectUnitAt(_, index) | ContextUnitAt(index) => i64::from(units[index as usize]),
-                    _ => units.len() as i64,
-                }
+            ObjectUnitCount(index) => {
+                self.current_lists().object(index as usize).expect("live object").mUnits.items.len() as i64
             }
-            UnitSelectedBy(slot, unit) => {
-                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
-                i64::from(self.saved(unit as u32).selected_by(player))
+            ObjectUnitAt(index, i) => {
+                i64::from(self.current_lists().object(index as usize).expect("live object").mUnits.items[i as usize])
+            }
+            #[cfg(not(test))]
+            BlockTakes(class, x, y, span) => {
+                i64::from(crate::units::uu_ffi::block_takes_at(self.world, 0, class, [x, y], [span; 2]))
+            }
+            Population(slot) => {
+                let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else {
+                    return Some(0);
+                };
+                let query = crate::units::player_views::TotalPopulation { pending: false, garrisoned: false };
+                #[cfg(not(test))]
+                let count = crate::units::player_econ::game::population_in(self.world, player.handle(), query);
+                #[cfg(test)]
+                let count = crate::units::player::PlayerQuery::read(query, self.world, player.handle());
+                i64::from(count)
             }
             MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
                 self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
             )),
-            UnitAttribute(unit, attribute, percent) => {
-                i64::from(self.saved(unit as u32).attribute(attribute as u32, percent != 0))
+            ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
+            ObjectSelectedByCheck(index) => {
+                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
             }
-            ObjectExists(_)
-            | ObjectSelectOnMap(_)
-            | ObjectSelectedByCheck(_)
-            | ObjectFirstUnitType(_)
-            | UnitClassType(_)
-            | UnitPlayer(_)
-            | UnitCommand(_) => read_records(self, self.view?, op),
             _ => return self.catalog().query(op),
         })
     }
@@ -905,55 +1072,63 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     }
 }
 
-/// Resolve object metadata and the first unit's player bucket from the same
-/// generation. A missing parent unit returns -1, a missing class returns 0.
-fn read_records(records: &ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
-    let world = records.world;
-    let id = match op {
-        ScenarioRead::ObjectExists(a)
-        | ScenarioRead::ObjectSelectOnMap(a)
-        | ScenarioRead::ObjectSelectedByCheck(a)
-        | ScenarioRead::ObjectFirstUnitType(a) => {
-            let lists = records.lists();
-            let object = lists.object(a as u32 as usize);
-            match op {
-                ScenarioRead::ObjectExists(_) => return i64::from(object.is_some()),
-                ScenarioRead::ObjectSelectOnMap(_) => {
-                    return i64::from(object.is_some_and(|o| o.mFields.mIsSelectOnMap))
-                }
-                ScenarioRead::ObjectSelectedByCheck(_) => {
-                    return object.map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
-                }
-                _ => match super::read_compose::first_unit_id(object) {
-                    Some(id) => id,
-                    None => return -1,
-                },
+impl ScenarioRecords<'_> {
+    /// PickUnitType follows filters in the installed manager but tests
+    /// parent presence and resolves map units against the retained view.
+    pub(super) fn class_pick(
+        &self,
+        current: &super::store::ScenarioLists<'_>,
+        mut index: u32,
+    ) -> super::object::ClassPick {
+        use super::object::{ClassPick, EeScenarioObjectFilter};
+        let published = self.lists();
+        for _ in 0..=published.list(super::lists::ScenarioElementKind::Objects).len() {
+            let fields = &current.object(index as usize).expect("live object").mFields;
+            let filter = EeScenarioObjectFilter::from(fields);
+            let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
+                return ClassPick::filtered(&mut self.catalog(), filter);
+            };
+            if parent.mFields.mIsSelectOnMap {
+                return ClassPick::Fixed(self.first_unit_type(parent));
             }
+            index = filter.parent;
         }
-        ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) | ScenarioRead::UnitCommand(a) => a as u32,
-        _ => unreachable!("not an arena read"),
-    };
-    let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
-    let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
-    if parent && handle == 0 {
-        return -1;
+        // A cycle in malformed input cannot resolve to a class.
+        ClassPick::Fixed(-1)
     }
-    let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
-    match op {
-        ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
-        ScenarioRead::UnitCommand(_) => u.complex_unit_in(world).map_or(0, |c| c.command_type() as i64),
-        _ => {
-            u.class_in(world).map_or(
-                0,
-                |class| {
-                    if parent {
-                        class.unit_type() as i32 as i64
-                    } else {
-                        class.unit_type() as i64
-                    }
-                },
-            )
+
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
+        let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
+        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id);
+        if handle == 0 {
+            return -1;
         }
+        UnitView::from_world_handle(self.world, handle)
+            .and_then(|unit| unit.class_in(self.world))
+            .map_or(0, |class| class.unit_type() as i32)
+    }
+}
+
+impl ScenarioRecords<'_> {
+    fn retained_unit(&self, id: u32) -> Option<UnitView<'_>> {
+        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view?, id);
+        UnitView::from_world_handle(self.world, handle)
+    }
+
+    /// Existence and hit points come from the installed bucket. The class
+    /// and owner follow the scenario publication, including its zero defaults.
+    pub(super) fn copy_source(&self, id: u32) -> Option<super::create::Source> {
+        let saved = UnitView::from_world_handle(self.world, self.saved(id).handle)?;
+        let retained = self.retained_unit(id);
+        Some(super::create::Source {
+            player: retained.as_ref().and_then(|unit| unit.player_in(self.world)).map_or(0, |p| p.id() as i32),
+            class: retained.and_then(|unit| unit.class_in(self.world)).map_or(0, |c| c.unit_type() as i32),
+            alive: saved.hit_points() as i32 > 0,
+        })
+    }
+
+    pub(super) fn copy_player(&self, slot: i32) -> bool {
+        slot >= 0 && self.view.and_then(|w| w.player(slot as usize)).is_some()
     }
 }
 

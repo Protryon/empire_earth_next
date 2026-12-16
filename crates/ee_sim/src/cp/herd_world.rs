@@ -101,6 +101,15 @@ impl Selection for NearestPrey<'_> {
     }
 }
 
+/// Resolve the member's live herd in the same borrow as the herd fields
+/// and generation. A missing unit follows the original null herd path.
+pub(super) fn member_edit(
+    world: &crate::World,
+    unit: u64,
+) -> crate::astar::objects::AreaEdit<super::herd::EeHerdFields> {
+    crate::astar::objects::AreaEdit::Update(super::read_unit_in(world, unit, |_, u| u.herd_handle()).unwrap_or(0))
+}
+
 /// Capture tile occupants in traversal order. The caller runs IsPassableBy after
 /// this borrow ends, before considering whether the corresponding owner blocks us.
 fn stand_nodes(
@@ -256,7 +265,7 @@ fn exit_state_in(world: &crate::World, unit: u64) -> super::herd::ExitState {
     if leaving {
         ExitState::HeadingOut
     } else {
-        ExitState::NeedsGoal
+        ExitState::NeedsGoal(())
     }
 }
 
@@ -399,6 +408,7 @@ pub mod game {
     use crate::astar::objects;
     use ee_base::math::types::Ge3DPoint;
 
+    use crate::astar::cm_inline::{AreaSample, TerrainRegion};
     use crate::cp::place_world::Grid;
     use crate::world::game_hooks::GameWorld;
 
@@ -562,6 +572,22 @@ pub mod game {
             UnitKey::Handle(handle).read_for(self.owner, |w, id| Some(read(w, w.units().get(id)?))).flatten()
         }
 
+        /// Sampled from the same terrain as the exit or grazing decision.
+        /// Draw callbacks can replace that terrain before the next phase.
+        fn finish_sample(
+            &self,
+            mut phase: std::ops::ControlFlow<Option<EeHerdPoint>, AreaSample>,
+        ) -> Option<EeHerdPoint> {
+            loop {
+                let next = match phase {
+                    std::ops::ControlFlow::Break(result) => return result,
+                    std::ops::ControlFlow::Continue(read) => read,
+                };
+                let draw = Grid.read_for(self.owner, |world, _| next.read(world)).expect("terrain");
+                phase = draw.draw();
+            }
+        }
+
         fn detach_unit(
             &self,
             handle: u64,
@@ -708,7 +734,7 @@ pub mod game {
             Grid.read_for(self.owner, |w, _| continent_at_unit(w, u)).unwrap_or(0)
         }
         fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)> {
-            self.with_unit(unit, |world, u| {
+            let (area, origin, continent, first) = self.with_unit(unit, |world, u| {
                 let manager = crate::astar::world_view::RegisteredManager::in_world(world).record();
                 let area = manager.map_or(0, |r| r.tables().area(area));
                 if world.units().handle_of_opt(u.complex.mHolder) != 0 {
@@ -716,9 +742,11 @@ pub mod game {
                 }
                 let (x, y) = (u.rts.mTileX, u.rts.mTileY);
                 let continent = manager.map_or(0, |r| r.continent_id_at_in(world, TilePoint { x, y }));
-                Some((area, EeHerdPoint::new(x, y), continent))
-            })
-            .flatten()
+                let first = (area != 0).then(|| AreaSample::at(area).read(world));
+                Some((area, EeHerdPoint::new(x, y), continent, first))
+            })??;
+            let start = first.map_or(origin, |draw| self.finish_sample(draw.draw()).expect("supplied grazing area"));
+            Some((area, start, continent))
         }
         fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)> {
             Grid.read_for(self.owner, |w, _| {
@@ -731,10 +759,6 @@ pub mod game {
                 Some((cat, bounds_in(w, c)))
             })
             .flatten()
-        }
-        fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
-            use crate::astar::cm_inline::{random_terrain_point, TerrainRegion};
-            random_terrain_point(self.owner, TerrainRegion::MapEdge, &self.ctx.assets.random)
         }
         fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
             let points: Vec<_> = tiles.iter().map(|t| TilePoint { x: t.mX, y: t.mY }).collect();
@@ -847,8 +871,21 @@ pub mod game {
                 })
                 .unwrap_or_default()
         }
-        fn exit_state(&mut self, u: u64) -> ExitState {
-            Grid.read_for(self.owner, |world, _| exit_state_in(world, u)).expect("terrain")
+        fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>> {
+            let state = Grid
+                .read_for(self.owner, |world, _| match exit_state_in(world, u) {
+                    ExitState::Outside => ExitState::Outside,
+                    ExitState::HeadingOut => ExitState::HeadingOut,
+                    ExitState::NeedsGoal(()) => ExitState::NeedsGoal(
+                        AreaSample::terrain(TerrainRegion::MapEdge, &self.ctx.assets.random).read(world),
+                    ),
+                })
+                .expect("terrain");
+            match state {
+                ExitState::Outside => ExitState::Outside,
+                ExitState::HeadingOut => ExitState::HeadingOut,
+                ExitState::NeedsGoal(draw) => ExitState::NeedsGoal(self.finish_sample(draw.draw())),
+            }
         }
         fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
             Grid.read_for(self.owner, |_, grid| {
@@ -890,7 +927,7 @@ pub mod game {
 
     impl HerdTickHost for Game<'_> {
         fn area_point(&mut self, area: u64) -> EeHerdPoint {
-            crate::astar::cm_inline::sample_point(self.owner, area)
+            self.finish_sample(std::ops::ControlFlow::Continue(AreaSample::at(area))).expect("supplied grazing area")
         }
         fn finish_growth(&mut self, unit: u64, time: u32) -> u64 {
             self.notify(FinishGrowth { unit, time })
@@ -943,6 +980,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_member_edit_targets_the_herd_selected_before_the_callback() {
+        use crate::astar::objects::AreaEdit;
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let (unit, first, second) = owner.update(|world| {
+            let first = world.areas_mut().alloc_herd(9).1;
+            let second = world.areas_mut().alloc_herd(9).1;
+            let mut animal = Box::new(crate::world::Unit::new(true));
+            animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            animal.complex.mHerd = crate::ids::HerdHandle::from_u64(first);
+            (world.units_mut().insert(animal, false).1, first, second)
+        });
+        AreaEdit::run_phase(
+            owner,
+            |w| member_edit(w, unit),
+            |_, herd, _, _| std::ops::ControlFlow::Continue(herd),
+            |fields, herd| {
+                assert_eq!(herd, first);
+                owner.update(|world| {
+                    world.units_mut().get_by_handle_mut(unit).unwrap().complex.mHerd =
+                        crate::ids::HerdHandle::from_u64(second)
+                });
+                fields.mState = 7;
+            },
+        );
+        owner.inspect(|world| {
+            assert_eq!(world.areas().herd_fields(first).unwrap().mState, 7);
+            assert_ne!(world.areas().herd_fields(second).unwrap().mState, 7);
+            assert!(matches!(member_edit(world,unit),AreaEdit::Update(h) if h==second));
+            assert!(matches!(member_edit(world, 0), AreaEdit::Update(0)));
+        });
+    }
+
+    #[test]
     fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {
         use crate::cp::herd::ExitState;
         use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
@@ -964,7 +1035,7 @@ mod tests {
             ..Default::default()
         }));
         let (id, unit) = w.units_mut().insert(animal, false);
-        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal);
+        assert_eq!(exit_state_in(&w, unit), ExitState::NeedsGoal(()));
         let location = EeUnitsLocationGoal { location: [-0.25, 0.5, 0.], ..Default::default() };
         w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Location(location));
         assert_eq!(exit_state_in(&w, unit), ExitState::HeadingOut);

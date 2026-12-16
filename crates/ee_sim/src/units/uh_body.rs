@@ -66,12 +66,8 @@ impl ResearchProperties {
     }
 }
 
-pub struct FarmSites {
-    handles: Vec<u64>,
-    notes: super::gather_world::FarmNotes,
-}
-
 pub enum OrderAction {
+    Linked(i64),
     Explicit(i64),
     GarrisonLoad,
 }
@@ -79,84 +75,26 @@ pub enum OrderAction {
 impl OrderAction {
     pub(super) fn resolve(self, max_velocity: impl FnOnce() -> f32) -> i64 {
         match self {
-            Self::Explicit(action) => action,
+            Self::Explicit(action) | Self::Linked(action) => action,
             Self::GarrisonLoad if max_velocity() > 0.0 => ACTION_PREPARE_TO_MOVE,
             Self::GarrisonLoad => ACTION_PICKED_UP_LOADABLE_UNITS,
         }
     }
 }
 
-/// One resolution pass over the live order registry. The recorder logs
-/// each lookup, while a running simulation supplies only a shared World.
-pub trait OrderRecords {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64;
-    fn object_id(&mut self, unit: u64) -> u32;
-    fn player_id(&mut self, player: u64) -> u32;
-    fn patrol_group(&mut self, goal: u64) -> u64;
-    fn resolve_unit(&mut self, unit: u32) -> u64;
-    fn transport_class(&mut self, unit: u64) -> u64;
-    fn farm_sites(&mut self, farm: u64) -> FarmSites;
-    fn placed_building(&mut self, unit: u64) -> Option<u64>;
-}
-
-impl OrderRecords for &crate::World {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        super::tech_cases::wall_class_in(self, player, technology)
-    }
-    fn object_id(&mut self, unit: u64) -> u32 {
-        self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
-    }
-    fn player_id(&mut self, player: u64) -> u32 {
-        self.player_by_handle(player).map_or(0, |p| p.rts.mPlayerID)
-    }
-    fn patrol_group(&mut self, goal: u64) -> u64 {
-        super::patrol::group_in(self, goal)
-    }
-    fn resolve_unit(&mut self, unit: u32) -> u64 {
-        Order::new(self, unit).handle
-    }
-    fn transport_class(&mut self, unit: u64) -> u64 {
-        super::rec::unit_and_class_in(self, unit)
-            .and_then(|(_, class)| class)
-            .map_or(0, super::cu_cargo::transport_handle)
-    }
-    fn farm_sites(&mut self, farm: u64) -> FarmSites {
-        let mut notes = super::gather_world::FarmNotes::default();
-        let handles = notes.drop_sites(self, farm);
-        FarmSites { handles, notes }
-    }
-    fn placed_building(&mut self, unit: u64) -> Option<u64> {
-        self.units().get_by_handle(unit)?.rts.mTileNode?;
-        Some(super::rec::UnitKey::ComplexOf(unit).resolve(self).map_or(0, |(_, u)| u.as_handle()))
-    }
-}
-
-pub trait UnitProperties {
-    type Records<'a>: OrderRecords;
-    fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R;
-}
-
-pub struct Transport {
-    pub handle: u64,
-    pub class: u64,
-}
+use super::unit_queries::{Target, UnitQueries};
 
 pub trait ResearchQueries {
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
 
 pub trait UnitOrders {
-    fn start_linked_action(&mut self, id: u32, action: i64);
-    fn linked_action_changed(&mut self, id: u32);
     fn start_unit_action(&mut self, id: u32, action: OrderAction);
-    fn unit_action_changed(&mut self, id: u32);
     fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64;
     fn add_build_target(&mut self, id: u32, target: u32);
     fn order_repair(&mut self, id: u32, target: u32);
     fn set_goal(&mut self, id: u32, goal: u64);
     fn load_valid(&mut self, goal: u64) -> bool;
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32>;
-    fn add_patrol_group(&mut self, player: u64, group: u64);
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
@@ -168,7 +106,7 @@ pub trait PlacementServices {
 }
 
 /// Services used by unit orders, placement, patrol and research.
-pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitProperties {
+pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries {
     /// The node's class and command metadata in one manager lookup.
     fn technology_calamity(
         &mut self,
@@ -177,20 +115,13 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     fn mesh_height(&mut self, point: [f32; 2]) -> f32;
     fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64;
-    /// Allocate the route and append the first point for its owner.
+    /// Register the route after the last point callback.
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64;
-    /// `ee_units_pg_add_point(group, x, y, player)`
-    fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32);
+    fn pg_goal_point(&mut self, player: u64, goal: u64, at: [i32; 2]);
     /// `ee_units_pg_dereference(group)`
     fn pg_dereference(&mut self, group: u64);
-    /// `ee_units_uu_plan_wall(start, end, class, player, 1, 0, pieces)`
-    fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64>;
-    /// `EEUGRust::NewLoad(kind, container, units, arg)` (the units sorted by id, none twice)
-    fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64;
-    /// load goal `goal`'s `AddLoadUnits(units)`
-    fn add_load_units(&mut self, goal: u64, units: &[u64]);
-    /// complex unit `transport`'s transport class's `FilterLoadable(units, transport, rejected)`
-    fn filter_loadable(&mut self, transport: Transport, units: &mut Vec<u64>, rejected: &mut Vec<u64>);
+    fn new_load(&mut self, kind: u8, carrier: u32, passengers: &[u32], arg: bool) -> u64;
+    fn placed_building(&mut self, unit: u64) -> Option<u64>;
 }
 
 /// A farm's sort key: built, paid for, its tile (units round 22: was ee_game msg_objs.rs's `EeGamecppFarmKey`).
@@ -235,12 +166,24 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
     h.mesh_height([x, y])
 }
 
-/// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
-pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
-    if site == 0 {
-        return None;
+impl super::unit_queries::Target<'_> {
+    /// Look up the owning town and its closest patrol point on the same tile snapshot.
+    pub(super) fn town_patrol_point(&self, capture: crate::astar::area_ops::GeometryCapture) -> Option<u32> {
+        use super::cu_records::RecordQuery;
+        let unit = self.unit()?;
+        let town = super::cu_world::NearestTown(capture).resolve(self.world, self.handle);
+        if town == 0 {
+            return None;
+        }
+        let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
+        let units = self.world.units();
+        let point = self
+            .world
+            .patrol_groups()
+            .get(patrol)
+            .map_or(0, |route| route.closest(units, [unit.rts.mTileX, unit.rts.mTileY]));
+        Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
     }
-    h.nearest_town_point(unit, site)
 }
 
 /// `ee_units_host_unit_add_build_target`: the target to the unit's build targets; no smart task after it.
@@ -251,47 +194,26 @@ pub fn unit_add_build_target<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u
 /// `ee_units_host_unit_order_repair`: the repair ordered, the unit idle.
 pub fn unit_order_repair<H: UhHost + ?Sized>(h: &mut H, unit: u32, target: u32) {
     h.order_repair(unit, target);
-    h.start_linked_action(unit, 5000);
-    h.linked_action_changed(unit);
+    h.start_unit_action(unit, OrderAction::Linked(5000));
 }
 
 /// `ee_units_host_unit_start_action`
 pub fn unit_start_action<H: UhHost + ?Sized>(h: &mut H, unit: u32, action: i32) {
     h.start_unit_action(unit, OrderAction::Explicit(i64::from(action)));
-    h.unit_action_changed(unit);
 }
 
 /// `ee_units_host_patrol_new_lone`: a lone patrol group with the point, registered with the player.
 pub fn patrol_new_lone<H: UhHost + ?Sized>(h: &mut H, player: u64, x: f32, y: f32) {
     let group = h.pg_new_with_point(player, [x as i32, y as i32]);
-    h.add_patrol_group(player, group);
     h.pg_dereference(group);
 }
 
 /// `ee_units_host_goal_patrol_add_point`: the point added to a new patrol goal's route, the route registered.
 pub fn goal_patrol_add_point<H: UhHost + ?Sized>(h: &mut H, goal: u64, x: f32, y: f32, player: u64) {
-    let (group, player_id) = h.read_orders(|mut records| (records.patrol_group(goal), records.player_id(player)));
-    h.pg_add_point(group, x, y, player_id);
-    let group = h.read_orders(|mut records| records.patrol_group(goal));
-    h.add_patrol_group(player, group);
+    h.pg_goal_point(player, goal, [x as i32, y as i32]);
 }
 
-/// One command's live actor and the records it can consult before an action.
-pub(super) struct Order<'a> {
-    pub(super) world: &'a crate::World,
-    pub(super) handle: u64,
-}
-
-impl<'a> Order<'a> {
-    pub(super) fn new(world: &'a crate::World, id: u32) -> Self {
-        let handle = world.unit_ids.resolve(id, super::ffi::UnitLookup::Live) as u64;
-        Self { world, handle }
-    }
-
-    pub(super) fn unit(&self) -> Option<&crate::world::Unit> {
-        self.world.units().get_by_handle(self.handle)
-    }
-
+impl Target<'_> {
     #[cfg(not(test))]
     pub(super) fn sender_id(&self, player: u64) -> u32 {
         crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
@@ -375,28 +297,6 @@ impl<'a> Order<'a> {
     }
 }
 
-/// Plan paid wall foundations in build order. The caller owns this list across callbacks.
-pub fn wall_plan<H: UhHost + ?Sized>(
-    h: &mut H,
-    player: u64,
-    technology: i32,
-    start: (f32, f32),
-    end: (f32, f32),
-) -> Vec<u64> {
-    let class = h.read_orders(|mut records| records.tech_class(player, i64::from(technology)));
-    h.plan_wall(start, end, class, player)
-}
-
-/// Resolve the network ID after any local replant input has been submitted.
-#[cfg(not(test))]
-pub(super) fn building_id<H: UhHost + ?Sized>(h: &mut H, building: u64) -> u32 {
-    if building != 0 {
-        h.read_orders(|mut records| records.object_id(building))
-    } else {
-        NONE
-    }
-}
-
 /// `ee_units_host_free_farms`: `EEFindFreeFarm` from ring 1 until it finds none (none for a unit no id resolves).
 pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) {
     out.clear();
@@ -418,7 +318,7 @@ pub(super) fn collect_farm_ids(site: u64, out: &mut Vec<u32>, mut next: impl FnM
 pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64, greater: bool) {
     let mut keyed = Vec::with_capacity(farms.len());
     for &farm in farms.iter() {
-        let actor = Order::new(world, farm);
+        let actor = UnitQueries::order(farm).resolve(world);
         if actor.handle == 0 {
             return;
         }
@@ -444,14 +344,14 @@ pub(super) fn sort_farms(world: &crate::World, farms: &mut [u32], x: i64, y: i64
     }
 }
 
-/// Resolve the entire load request before goal creation or filtering can
-/// run callbacks. Keep missing registrations and repeated IDs in order.
-fn units_in(records: &mut impl OrderRecords, units: &[u32]) -> Vec<u64> {
-    units.iter().map(|&id| records.resolve_unit(id)).collect()
+/// Load orders keep missing registrations and repeated IDs until the
+/// goal constructor sorts the complete list.
+pub(super) fn units_in(world: &crate::World, units: &[u32]) -> Vec<u64> {
+    units.iter().map(|&id| super::ffi::UnitLookup::Live.resolve_in(world, id) as u64).collect()
 }
 
-fn ids_of(records: &mut impl OrderRecords, units: &[u64]) -> Vec<u32> {
-    units.iter().map(|&unit| records.object_id(unit)).collect()
+pub(super) fn ids_of(world: &crate::World, units: &[u64]) -> Vec<u32> {
+    units.iter().map(|&h| world.units().get_by_handle(h).map_or(0, |u| u.rts.mUnitID)).collect()
 }
 
 /// A gather goal points at a resource part. Farm orders need the complex owner's saved unit ID.
@@ -466,19 +366,6 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
         return NONE;
     }
     part.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(NONE, |unit| unit.rts.mUnitID)
-}
-
-/// `ee_units_host_farm_drop_sites`: `EEGetFarmDropSites`' sites (ids) and whether it found one.
-pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u32>) -> bool {
-    out.clear();
-    let notes = h.read_orders(|mut records| {
-        let complex = records.resolve_unit(farm);
-        let sites = records.farm_sites(complex);
-        out.extend(sites.handles.into_iter().map(|site| records.object_id(site)));
-        sites.notes
-    });
-    notes.publish();
-    !out.is_empty()
 }
 
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
@@ -555,42 +442,14 @@ pub(super) fn unit_ghost_seen(w: &crate::World, handle: usize) -> bool {
 /// `ee_units_host_garrison_rally_load` (EEMSetRallyGoal's garrison): a new load goal the garrison takes when it is
 /// valid; its clone (none when not valid).
 pub fn garrison_rally_load<H: UhHost + ?Sized>(h: &mut H, garrison: u32) -> u64 {
-    let container = h.read_orders(|mut records| records.resolve_unit(garrison));
-    let load = h.new_load(GOAL_LOAD_GARRISON, container, &mut Vec::new(), true);
+    let load = h.new_load(GOAL_LOAD_GARRISON, garrison, &[], true);
     if !h.load_valid(load) {
         h.delete_goal(load);
         return 0;
     }
     h.set_goal(garrison, load);
     h.start_unit_action(garrison, OrderAction::GarrisonLoad);
-    h.unit_action_changed(garrison);
     h.goal_clone(load)
-}
-
-/// `ee_units_host_load_goal_add_units`
-pub fn load_goal_add_units<H: UhHost + ?Sized>(h: &mut H, goal: u64, units: &[u32]) {
-    let units = h.read_orders(|mut records| units_in(&mut records, units));
-    h.add_load_units(goal, &units);
-}
-
-/// `ee_units_host_load_goal_new`: `EEUGRust::NewLoad` (the ids sorted, none twice).
-pub fn load_goal_new<H: UhHost + ?Sized>(h: &mut H, kind: u8, carrier: u32, units: &[u32], flag: bool) -> u64 {
-    let (mut units, container) =
-        h.read_orders(|mut records| (units_in(&mut records, units), records.resolve_unit(carrier)));
-    h.new_load(kind, container, &mut units, flag)
-}
-
-/// `ee_units_host_transport_filter`: `FilterLoadable`; (the units kept, the rejected).
-pub fn transport_filter<H: UhHost + ?Sized>(h: &mut H, transport: u32, units: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    let (mut kept, transport) = h.read_orders(|mut records| {
-        let kept = units_in(&mut records, units);
-        let handle = records.resolve_unit(transport);
-        (kept, Transport { handle, class: records.transport_class(handle) })
-    });
-    let mut rejected = Vec::new();
-    h.filter_loadable(transport, &mut kept, &mut rejected);
-    // FilterLoadable can change registrations before the result is published.
-    h.read_orders(|mut records| (ids_of(&mut records, &kept), ids_of(&mut records, &rejected)))
 }
 
 /// `ee_units_host_research_node`: the node's bits (`EE_UNITS_RESEARCH_*`; 0: no node) and kind.
@@ -639,7 +498,7 @@ pub fn hack_create_building<H: UhHost + ?Sized>(
     complete: impl FnOnce(u64),
 ) {
     let unit = h.create_building(unit_type, player_id as i32, [x as i32, y as i32]);
-    if let Some(complex) = h.read_orders(|mut records| records.placed_building(unit)) {
+    if let Some(complex) = h.placed_building(unit) {
         complete(complex);
     }
     h.finish_placement(Creation::Building(unit), player_id);
@@ -674,39 +533,21 @@ pub(crate) mod game {
         fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
             crate::units::patrol_group::game_new_lone(self.0, player, at)
         }
-        fn pg_add_point(&mut self, group: u64, x: f32, y: f32, player: u32) {
-            crate::units::patrol_group::game_add_point(self.0, group, x, y, player)
+        fn pg_goal_point(&mut self, player: u64, goal: u64, at: [i32; 2]) {
+            crate::units::patrol_group::game_goal_point(self.0, player, goal, at)
         }
         fn pg_dereference(&mut self, group: u64) {
             crate::units::patrol_group::game_dereference(self.0, group)
         }
-        fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
-            let mut pieces = Vec::new();
-            crate::units::uu_ffi::plan_wall_in(
-                self.0,
-                ([start.0, start.1], [end.0, end.1]),
-                (class, player),
-                crate::units::uu_world::WallPlacement::Foundation,
-                false,
-                &mut pieces,
-            );
-            pieces
+        fn new_load(&mut self, kind: u8, carrier: u32, passengers: &[u32], arg: bool) -> u64 {
+            crate::units::goal_calls::load_order(self.0, kind, arg, carrier, passengers)
         }
-        fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
-            crate::units::goal_calls::new_load_in(self.0, kind, arg, container, units)
-        }
-        fn add_load_units(&mut self, goal: u64, units: &[u64]) {
-            for &unit in units {
-                crate::units::goal_obj::invoke_in(
-                    self.0,
-                    goal,
-                    crate::units::rust_goal::GoalAction::LoadAddUnit,
-                    (unit, 0),
-                );
-            }
-        }
-        fn filter_loadable(&mut self, transport: Transport, units: &mut Vec<u64>, rejected: &mut Vec<u64>) {
-            crate::units::ucn_noted::filter_loadable_list(self.0, transport.class, units, transport.handle, rejected);
+        fn placed_building(&mut self, unit: u64) -> Option<u64> {
+            UnitQueries { unit, class: 0 }.inspect_target_for(self.0, |target| {
+                let part = target.unit()?;
+                part.rts.mTileNode?;
+                Some(target.world.units().handle_of_opt(part.unit.mComplexUnit))
+            })
         }
     }
 }

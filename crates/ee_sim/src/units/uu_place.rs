@@ -1,13 +1,13 @@
 //! The unit utilities' placement and path leaves (the unit utilities lane, round 1, second part): the site test of a
 //! unit type on a tile and its rectangles, a ship's path smoothing, and the launch place and facing of a unit leaving
-//! a dock or carrier. Their world is [`UuHost`]'s; the tile searches they call are `uu`'s.
+//! a dock or carrier. The dock search uses borrowed terrain for the entire launch.
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
-    can_stand_at, collect_standing, units_on, units_on_tiles, PlacementRead, PlacementReader, SearchHost,
-    SearchTerrain, StandingCheck, UuClassView, UuHost, UuView,
+    can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
+    StandingCheck, UuClassView, UuView,
 };
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
@@ -272,9 +272,23 @@ pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3
 
 // ---- a unit leaving a dock ----
 
+/// All reads in a launch search use the same producer, map, and continent tables.
+pub(super) trait DockTerrain: SearchTerrain {
+    fn dock_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        thin: bool,
+    ) -> Vec<Tile>;
+    fn open_water_tile(&mut self, mesh: [u32; 2], shore: Tile) -> bool;
+    fn footprint_continent(&mut self, complex: u64, kind: i32) -> u16;
+    fn clear_channel(&mut self, tiles: &[Tile], kind: i32) -> bool;
+}
+
 /// `EEGetFanTiles` (0x24b3ed): the tile lines from the centre's tile out to `radius` at `steps + 1` angles from `from`
 /// to `to` (a line only when both ends moved on), sorted (`U2DPoint`'s order: lower y, then higher x) and unique.
-pub fn fan_tiles<H: UuHost + ?Sized>(
+pub(super) fn fan_tiles<H: DockTerrain>(
     h: &mut H,
     capture: &crate::units::uu_line::CombatCapture,
     center: [f32; 2],
@@ -294,7 +308,7 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
         let end_x = floor(um_cos(from) * radius + x as f32);
         let end_y = floor(um_cos(HALF_PI - from) * radius + y as f32);
         if end_x != last_x && end_y != last_y {
-            out.extend(h.tile_line(capture, [x, y], [end_x, end_y], true, false));
+            out.extend(h.dock_line(capture, [x, y], [end_x, end_y], false));
             last_x = end_x;
             last_y = end_y;
         }
@@ -333,7 +347,7 @@ pub(super) struct DockLaunch {
 
 impl DockLaunch {
     /// The launch changes the original unit. The capture instead reads
-    /// the producer linked to it after all placement callbacks have run.
+    /// the producer linked to it after the yaw update.
     pub(super) fn finish(&self, step: super::step::UnitStep<'_>, recording: bool) -> Option<f32> {
         if let Some(yaw) = self.yaw {
             super::uc_body::UnitEdit::LaunchYaw(yaw).apply_in(step.world, step.handle);
@@ -352,7 +366,7 @@ impl DockLaunch {
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
 /// most, each a degree further on). `m` gets the place and yaw; the result carries any pending launch yaw.
-pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
+pub(super) fn dock_ship_placement<H: DockTerrain>(
     h: &mut H,
     point: [f32; 3],
     site: DockSite,
@@ -365,9 +379,10 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     let mut found = false;
     let mut count = 0;
     let kind = if facing_only { 1 } else { 3 };
-    let (mut x, mut y) = h.center_offset(complex, me.tile_x() as f32, me.tile_y() as f32);
+    let offset = me.class().tile_size().max(1) as f32 * 0.5;
+    let (mut x, mut y) = (me.tile_x() as f32 + offset, me.tile_y() as f32 + offset);
     if !facing_only {
-        let location = h.read_placement(|reader| reader.transform(complex));
+        let location = h.transform(complex);
         let facing = um_arctan2(location.m[1][0], location.m[0][0]);
         let mut try_x = x;
         let mut try_y = y;
@@ -428,18 +443,18 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
             let end_x = lrintf(reach * cos + x);
             let end_y = lrintf(reach * sin + y);
             let here = h.continent_of(floor(m.m[0][3]), floor(m.m[1][3]), kind);
-            let mut line = h.tile_line(&capture, [floor(x), floor(y)], [end_x, end_y], true, true);
-            crate::units::uu::footprint_tiles(h, complex, &mut own);
+            let mut line = h.dock_line(&capture, [floor(x), floor(y)], [end_x, end_y], true);
+            crate::units::uu::footprint_from(h, me, &mut own);
             line.retain(|t| !own.contains(t));
-            if here == continent && continent != 0 && h.in_same_area(&line, kind) && !h.has_shore_tile(&line) {
+            if here == continent && continent != 0 && h.clear_channel(&line, kind) {
                 let fan = fan_tiles(h, &capture, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
                 let mut units = Vec::new();
-                units_on_tiles(h, &fan, &mut units);
+                units_on_tiles_in(h, &fan, &mut units);
                 let mut more = Vec::new();
-                units_on(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
+                units_on_in(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
+                    crate::units::uu::sort_unique_by_id_descending(h, &mut units);
                 }
                 m.set_orientation(RotationOrder::Ypr, yaw - HALF_PI, 0.0, 0.0);
                 let mut direction = m.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
@@ -451,25 +466,20 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
                 let width = Ge3DLine { start: Ge3DPoint { x: m.m[0][3], y: m.m[1][3], z: m.m[2][3] }, direction };
                 let front = width.point_at(0.5);
                 let back = width.point_at(-0.5);
-                let across = h.tile_line(
-                    &capture,
-                    [floor(front.x), floor(front.y)],
-                    [floor(back.x), floor(back.y)],
-                    true,
-                    false,
-                );
+                let across =
+                    h.dock_line(&capture, [floor(front.x), floor(front.y)], [floor(back.x), floor(back.y)], false);
                 let mut more = Vec::new();
-                units_on(h, &across, &mut more);
+                units_on_in(h, &across, &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
+                    crate::units::uu::sort_unique_by_id_descending(h, &mut units);
                 }
                 let mut blocked = false;
                 for &u in &units {
                     if blocked {
                         break;
                     }
-                    let other = UuView(h.unit(u));
+                    let other = h.record(u);
                     let oc = other.class();
                     let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
                     blocked = (other.hit_points() > 0
@@ -501,7 +511,7 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
 }
 
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.
-fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
+fn open_water<H: DockTerrain>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
     h.open_water_tile([ux, uy], [floor(x), floor(y)])
 }

@@ -49,6 +49,7 @@ pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = 0x2d5;
 const TYPE_SP15_CAPITAL_SHIP: i32 = 0x2da;
+#[cfg(test)]
 const TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
 const TYPE_PILUM: u32 = 0x2e4;
 const TYPE_ICBM: u32 = 0x2ee;
@@ -56,6 +57,7 @@ const TYPE_METEOR: u32 = 0x325;
 const TYPE_CAPITAL_SHIP_YAMATO: i32 = 0x33c;
 const TYPE_RES_FISH: u32 = 0x13b;
 const CATEGORY_BUILDING: u32 = 2;
+#[cfg(test)]
 const CATEGORY_PROJECTILE: u32 = 9;
 const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_BUILDING19: u32 = 0x13;
@@ -93,7 +95,9 @@ pub trait QueryHost: QueryReads {
     fn unit_owner(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn attack_target(&mut self) -> u64;
     fn set_weapon_tag(&mut self, object: u64, tag: u32);
     fn ignore_target(&mut self, object: u64);
@@ -105,6 +109,7 @@ pub trait QueryHost: QueryReads {
         Ge3DPoint { x: t.x(), y: t.y(), z: t.z() }
     }
     /// the call's unit's `GetNearestFootprintTile(<object>, &x, &y)`.
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32);
 }
 
@@ -388,30 +393,44 @@ fn impact(h: &mut impl ImpactWalk, unit: u64, shot: Projectile) -> u64 {
 
 /// `EEComplexUnit::IsInReach(target)` of `unit`: melee contact, the range test, or a ballistic shot from any weapon
 /// tag point (it leaves the point that hit, or the first); a legionnaire's special attack uses its heal range.
-pub fn in_reach<H: QueryHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let mut range = h.range(unit);
-    let mut special = false;
-    if h.unit_type(unit) == TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
-        special = true;
-        range = h.heal_range(unit);
+pub fn in_reach(
+    #[cfg(not(test))] h: &mut Stored<'_, impl super::world::WorldHost>,
+    #[cfg(test)] h: &mut impl QueryHost,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> bool {
+    use super::leaves::ReachUse;
+    #[cfg(not(test))]
+    {
+        use super::leaves::{ReachResult, ReachSample};
+        let sample = h.read_records(|w| ReachSample::read(w, unit, target, ReachUse::Check));
+        match sample.resolve(h, unit, target, ReachUse::Check) {
+            ReachResult::Contact(result) | ReachResult::Direct(result) => return result,
+            ReachResult::Ballistic(false) => return false,
+            ReachResult::Ballistic(true) => {}
+        }
     }
-    if range == 0.0 || h.hit_points(target) <= 0 {
-        return false;
+    #[cfg(test)]
+    {
+        use super::leaves::ReachKind;
+        match ReachKind::recorded(h, unit, target, ReachUse::Check) {
+            ReachKind::Unavailable => return false,
+            ReachKind::Melee => {
+                let distance = h.hit_distance_squared(target);
+                return h.in_contact_range(target, distance);
+            }
+            ReachKind::Direct => return h.in_range_to_hit(target),
+            ReachKind::Ballistic { radius, reach } => {
+                if !(h.hit_distance_squared(target) <= (radius + reach) * (radius + reach)) {
+                    return false;
+                }
+            }
+        }
     }
-    if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0 && !special {
-        let distance = h.hit_distance_squared(target);
-        return h.in_contact_range(target, distance);
-    }
-    let projectile = h.projectile_category(unit);
-    if projectile == u32::MAX || (projectile != CATEGORY_PROJECTILE && projectile != CATEGORY_BOMB) {
-        return h.in_range_to_hit(target);
-    }
-    let extra = h.collision_radius(unit);
-    if !(h.hit_distance_squared(target) <= (extra + range) * (extra + range)) {
-        return false;
-    }
-    let count = h.weapon_tag_count(unit);
-    let first = h.weapon_tag(unit);
+    #[cfg(not(test))]
+    let (count, first) = h.read_records(|world| super::world::weapon_tags(world, unit));
+    #[cfg(test)]
+    let (count, first) = (h.weapon_tag_count(unit), h.weapon_tag(unit));
     let mut index = first;
     loop {
         if h.weapon_tag(unit) != index {
@@ -430,10 +449,25 @@ pub fn in_reach<H: QueryHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatH
 
 /// `EEUGAttackUnit::IsStillReachable(unit)`: a melee unit must reach the target, any unit find an attack spot, at
 /// most 25 path attempts; if not, the unit starts ignoring the target (unless it already does).
-pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
-    let target = h.attack_target();
+pub fn still_reachable(
+    #[cfg(not(test))] h: &mut Stored<'_, EeCombatQueryHost<'_>>,
+    #[cfg(test)] h: &mut impl QueryHost,
+    unit: EeCombatHandle,
+) -> bool {
+    #[cfg(not(test))]
+    let (target, melee) = {
+        let goal = h.host.ctx.map(|ctx| ctx.borrow().goal);
+        h.read_records(|w| {
+            let target = goal.map_or(0, |goal| super::goal_objects::GoalRecord::in_world(w, goal).attack().target);
+            let melee =
+                store::unit_of_in(w, unit).is_some_and(|r| u32::from(r.class_flags) & EE_COMBAT_CLASS_MELEE != 0);
+            (target, melee)
+        })
+    };
+    #[cfg(test)]
+    let (target, melee) = (h.attack_target(), h.class_flags(unit) & EE_COMBAT_CLASS_MELEE != 0);
     let mut result = false;
-    if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE == 0 || h.can_reach_unit(target) {
+    if !melee || h.can_reach_unit(target) {
         let complex = h.complex_unit(target);
         result = h.attack_reachable(complex);
         if result {
@@ -749,18 +783,39 @@ impl<'a, H: QueryHost> Stored<'a, H> {
     }
 
     pub(super) fn read_records<R>(&mut self, f: impl FnOnce(&crate::World) -> R) -> R {
-        store::read_records(
-            #[cfg(not(test))]
-            self.host.action_session(),
-            #[cfg(test)]
-            self.host.world_owner(),
-            #[cfg(test)]
-            self.world,
-            |w| {
-                self.trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&w.shared));
-                f(w)
-            },
-        )
+        let trace = &mut self.trace;
+        let read = |w: &crate::World| {
+            trace.get_or_insert_with(|| super::captured::FormulaTrace::for_session(&w.shared));
+            f(w)
+        };
+        #[cfg(test)]
+        if let Some(world) = self.world {
+            return read(world);
+        }
+        #[cfg(test)]
+        let owner = self.host.world_owner().expect("record fixture requires an owner or a borrowed world");
+        #[cfg(not(test))]
+        let owner = self.host.action_session();
+        owner.inspect(read)
+    }
+}
+
+/// Read both owners from one arena generation, including dying units that
+/// are absent from player lists. Missing records have no owner.
+pub(super) fn owners(world: &crate::World, units: [u64; 2]) -> [u64; 2] {
+    units.map(|unit| store::unit_of_in(world, unit).map_or(0, |record| record.player))
+}
+
+pub(super) fn friendly_blocker(world: &crate::World, unit: u64, blocker: u64) -> bool {
+    let [other, player] = owners(world, [blocker, unit]);
+    other == player || !world.enemies(player, other)
+}
+
+pub(super) fn stored_complex(world: &crate::World, object: u64) -> Option<u64> {
+    match store::unit_of_in(world, object)?.complex {
+        EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
+        EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
+        _ => None,
     }
 }
 
@@ -774,12 +829,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.host.world_owner()
     }
     fn complex_unit(&mut self, object: u64) -> u64 {
-        self.read_records(|w| match store::unit_of_in(w, object)?.complex {
-            EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
-            EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
-            _ => None,
-        })
-        .unwrap_or_else(|| self.host.complex_unit(object))
+        self.read_records(|w| stored_complex(w, object)).unwrap_or_else(|| self.host.complex_unit(object))
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -789,10 +839,12 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.host.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.read_records(|w| store::unit_of_in(w, object).map(|r| r.player))
             .unwrap_or_else(|| self.host.unit_player(object))
     }
+    #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
         self.host.attack_target()
     }
@@ -818,6 +870,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         }
         self.host.position(object)
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.host.footprint_tile(object)
     }
@@ -864,19 +917,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().goal_target(object)
     }
-    #[cfg(not(test))]
-    fn unit_player(&mut self, _object: u64) -> u64 {
-        0
-    }
     #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_player(object)
-    }
-    #[cfg(not(test))]
-    fn attack_target(&mut self) -> u64 {
-        let Some(ctx) = self.ctx else { return 0 };
-        let goal = ctx.borrow().goal;
-        crate::combat::goal_attack::attack_of_for(self.owner, goal).target
     }
     #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
@@ -917,28 +960,11 @@ impl QueryHost for EeCombatQueryHost<'_> {
             matrix(&(self.location)(self.ctx, object))
         }
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
-        #[cfg(not(test))]
-        {
-            let owner = self.owner;
-            let unit = self.ctx.map_or(0, |c| c.borrow().unit);
-            let (_, x, y) = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_link_for(owner, |world, source| {
-                    crate::units::eu_body::game::nearest_tile_from(world, source, object)
-                });
-            (x as i32, y as i32)
-        }
-        #[cfg(test)]
-        {
-            let out = (self.footprint_tile)(self.ctx, object);
-            (out[0], out[1])
-        }
+        let out = (self.footprint_tile)(self.ctx, object);
+        (out[0], out[1])
     }
-}
-
-/// `IsInReach` of `unit` on `target`.
-pub fn host_in_reach(unit: u64, target: u64, host: &mut EeCombatQueryHost) -> bool {
-    in_reach(&mut Stored::new(host), unit, target)
 }
 
 /// `IsStillReachable` of `unit` (its attack goal is the host's).

@@ -7,7 +7,9 @@
 use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Link, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, Link, Query};
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
@@ -19,9 +21,16 @@ use crate::units::rec;
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.reset_complex(unit);
-    h.reset_unit(unit);
-    h.reset_rts(unit);
-    h.write_record(unit, Change::Field(Field::Invalidate));
+    #[cfg(test)]
+    {
+        h.reset_unit(unit);
+        h.reset_rts(unit);
+        h.write_record(unit, Change::Field(Field::Invalidate));
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
+    });
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.
@@ -203,6 +212,7 @@ fn detach(
 }
 
 /// `ReleaseSound()`: the playing sound released.
+#[cfg(test)]
 pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     if h.read_record(unit, Query::HasSound) != 0 {
         h.dereference_sound(unit);
@@ -211,6 +221,7 @@ pub fn release_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `SetSound(sound)`: the old sound released, the new one kept (referenced).
+#[cfg(test)]
 pub fn set_sound<H: CuHost + ?Sized>(h: &mut H, unit: u64, sound: u64) {
     release_sound(h, unit);
     h.write_record(unit, Change::Field(Field::Sound(crate::ids::SoundInstanceHandle::from_u64(sound))));
@@ -279,10 +290,25 @@ impl HoldTransfer {
 
 /// `ClearAllGoalQueues()`.
 pub fn clear_all_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let mut i = 0;
-    while i < h.goal_queue_count(unit) {
-        h.clear_goal_queue(unit, i);
-        i += 1;
+    #[cfg(not(test))]
+    clear_actor_queues(h, super::goals::QueueActor::Handle(unit));
+    #[cfg(test)]
+    {
+        let mut i = 0;
+        while i < h.goal_queue_count(unit) {
+            h.clear_goal_queue(unit, i);
+            i += 1;
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn clear_actor_queues<H: CuHost + ?Sized>(h: &mut H, mut actor: super::goals::QueueActor) {
+    let mut index = 0;
+    while let Some(unit) = super::goals::QueuePass::clear_existing(h.world_owner(), actor, index) {
+        super::cu_misc::finish_queue_clear(h, unit, index as u32);
+        actor = super::goals::QueueActor::Handle(unit);
+        index += 1;
     }
 }
 

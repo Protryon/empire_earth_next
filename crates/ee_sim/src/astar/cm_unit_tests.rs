@@ -137,6 +137,22 @@ fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatc
 }
 
 #[test]
+fn footprint_queries_leave_the_outer_reach_capture_in_charge() {
+    use crate::app::capture::{record_bytes, tests::recorded_on};
+    use crate::astar::cm_capture::{Kind, Query, CNTQ};
+    let world = reach_world();
+    let bytes = recorded_on("footprint reach", world.shared.recording.clone(), |_| {
+        let query = Query::in_world(&world, Kind::CanGetTo);
+        query.i(41);
+        query.tile(0, 1);
+        let result = footprint_matches(&world, &[[1, 1], [0, 0]], (0, 1), super::super::cm_query::PATH_WATER_BODY);
+        query.i(i64::from(result));
+    });
+    let payload: Vec<_> = [Kind::CanGetTo as i32, 41, 0, 1, 1].into_iter().flat_map(i32::to_le_bytes).collect();
+    assert_eq!(bytes, record_bytes(CNTQ, &payload));
+}
+
+#[test]
 fn the_footprints_first_region() {
     let mut visited = Vec::new();
     let first = first_region([0, 0, 3, 4].into_iter().inspect(|&id| visited.push(id)));

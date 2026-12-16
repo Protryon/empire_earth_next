@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, CitizenTarget, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
+    distance_squared, shuffle, sort_by_key, within, LandAccess, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
     CP_NO_TILE,
 };
 use super::resource_center as rc;
@@ -268,20 +268,21 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, false) == SiteSafety::Blocked
+    h.site_safety(t, None, None) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
 
 /// `CollectSiteTiles`: the dock tiles (kind 2: water) or space dock tiles (4: space) on the largest such area next to
 /// the town centre's continent, nearest the town first; then the tiles are marked collected.
-pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, kind: i32) {
-    let layout = h.layout();
-    let center = layout.town();
-    if layout.map_flags.is_none() || center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return;
-    }
-    let shore = h.site_shore(center, kind);
+pub(super) fn collect_site_tiles(
+    s: &mut EeCpPlacement,
+    center: Tile,
+    kind: i32,
+    shore: SiteShore,
+    mut ring: impl FnMut(Tile) -> Vec<Tile>,
+    terrain_at: impl Fn(Tile) -> Option<i32>,
+) {
     if shore == SiteShore::MissingTown {
         return;
     }
@@ -290,15 +291,14 @@ pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacemen
         tiles.extend(extra);
         let region = tiles.clone();
         for t in &region {
-            let ring = h.square_ring_tiles(*t, 1);
-            tiles.extend(ring);
+            tiles.extend(ring(*t));
         }
         // U2DPoint's operator< (lower y first, then larger x): a total order, so the sort and unique are any sort's
         tiles.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
         tiles.dedup();
         let mut kept = Vec::with_capacity(tiles.len());
         for t in tiles {
-            let ok = match h.tile_terrain(t) {
+            let ok = match terrain_at(t) {
                 Some(terrain) if kind == 2 => terrain == CP_TERRAIN_DEEP_WATER || terrain == CP_TERRAIN_SHALLOW_WATER,
                 Some(terrain) => terrain == CP_TERRAIN_SPACE,
                 None => false,
@@ -307,19 +307,13 @@ pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacemen
                 kept.push(t);
             }
         }
-        sort_by_key(h, &mut kept, |t| distance_squared(center, *t));
+        if kept.len() > 1 {
+            let keys: Vec<_> = kept.iter().map(|&t| distance_squared(center, t)).collect();
+            kept = super::place_world::sort_order(&keys).into_iter().map(|i| kept[i as usize]).collect();
+        }
         *(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites }) = kept;
     }
     s.site_tiles_collected = true;
-}
-
-/// `Restore`: the site tiles collected again after a load.
-pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement) -> i32 {
-    s.water_sites.clear();
-    collect_site_tiles(h, s, 2);
-    s.space_sites.clear();
-    collect_site_tiles(h, s, 4);
-    0
 }
 
 // ---- CanBuildAt
@@ -338,6 +332,16 @@ pub(super) fn strict_site(
         SiteSafety::OpenMap
     } else {
         SiteSafety::Clear
+    }
+}
+
+/// Only strict farm placement checks for forage. Terrain rejection
+/// short-circuits the recorded tile lookup.
+pub(super) fn farm_clearance(safety: SiteSafety, class: i32, forage: impl FnOnce() -> bool) -> SiteSafety {
+    if safety != SiteSafety::Blocked && matches!(class, CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM) && forage() {
+        SiteSafety::Blocked
+    } else {
+        safety
     }
 }
 
@@ -361,13 +365,6 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     } else {
         h.block_takes(class, x, y, size, size)
     };
-    if result && !is_site_class(class) && !is_anti_air(class) {
-        if h.has_pathfinding() && (from[0] != -1 || from[1] != -1) {
-            result = h.citizen_connected(from, CitizenTarget::Site { tile: t, land_mass: continent });
-        } else {
-            result = h.tile_continent(t) == continent;
-        }
-    }
     if result && is_site_class(class) {
         let tiles = h.side_tiles([x, y], size);
         result = h.touches_continent(&tiles, continent);
@@ -379,17 +376,12 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     if !result {
         return false;
     }
-    let safety = h.site_safety(t, strict);
+    let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
+    let safety = h.site_safety(t, strict.then_some(class), access);
     if !strict || safety == SiteSafety::Blocked {
         return safety != SiteSafety::Blocked;
     }
     let open = safety == SiteSafety::OpenMap;
-    if class == CP_TYPE_FARM || class == CP_TYPE_ROBOTIC_FARM {
-        result = !h.tile_unit_of_type(t, CP_TYPE_FORAGE_BUSH);
-    }
-    if !result {
-        return false;
-    }
     if count_own(h, CP_TYPE_AIRPORT) > 0 {
         result = !is_near_airport_end(h, [x, y], size, 2.0);
     }
@@ -501,37 +493,40 @@ pub fn is_near_airport_end<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, size: i32,
     result
 }
 
-/// `HasBuilderFor`: one of the player's living citizens on the map could build the class at the tile (the site's path
-/// area, or for the site classes and towers a shore of its continent touching the footprint).
-pub fn has_builder_for<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32) -> bool {
-    let area = h.path_area_at(t);
-    let layout = h.layout();
-    let edge = layout.map_flags.is_some() && h.is_edge(t);
-    for u in h.own_units() {
-        let i = h.unit(u);
+/// The footprint is relevant only when a live citizen cannot walk to
+/// the site. A shore counts for docks and other site classes, or the
+/// current epoch's tower.
+pub(super) struct BuilderSite {
+    tile: Tile,
+    shore_size: Option<i32>,
+}
+
+impl BuilderSite {
+    pub(super) fn new(tile: Tile, class: i32, layout: &super::place_host::Layout, size: impl FnOnce() -> i32) -> Self {
+        Self { tile, shore_size: (is_site_class(class) || class == tower_class(layout.epoch)).then(size) }
+    }
+
+    pub(super) fn accepts(
+        &self,
+        i: super::place_host::EeCpUnitInfo,
+        connected: impl FnOnce(u64) -> bool,
+        shore_at: impl FnOnce(Tile) -> Vec<Tile>,
+    ) -> bool {
         if i.complex == 0
             || i.category != CP_CATEGORY_LAND_CITIZEN
             || i.hit_points <= 0
             || i.complex_tile[0] == CP_NO_TILE
         {
-            continue;
+            return false;
         }
-        if edge || h.unit_path_area(i.complex) == area {
+        if connected(i.complex) {
             return true;
         }
-        if is_site_class(class) || class == tower_class(layout.epoch) {
-            let size = h.building(class).size.unwrap_or_default();
-            let shore = h.shore_at(i.complex_tile);
-            for x in t[0]..t[0] + size {
-                for y in t[1]..t[1] + size {
-                    if shore.contains(&[x, y]) {
-                        return true;
-                    }
-                }
-            }
-        }
+        let Some(size) = self.shore_size else { return false };
+        let shore = shore_at(i.complex_tile);
+        let [x, y] = self.tile;
+        (x..x + size).any(|a| (y..y + size).any(|b| shore.contains(&[a, b])))
     }
-    false
 }
 
 // ---- the finders
@@ -909,7 +904,7 @@ pub fn find_shore_site<H: PlaceHost + ?Sized>(
             continue;
         }
         result = can_build_at(h, continent, class, site, size, false, true, town);
-        if result && has_builder_for(h, site, class) {
+        if result && h.has_builder_for(site, class) {
             *out = site;
         } else {
             result = false;
@@ -986,7 +981,7 @@ pub fn find_space_site<H: PlaceHost + ?Sized>(
         } else {
             h.space_dock_open(site)
         };
-        if result && !has_builder_for(h, site, class) {
+        if result && !h.has_builder_for(site, class) {
             result = false;
         }
         if !result {

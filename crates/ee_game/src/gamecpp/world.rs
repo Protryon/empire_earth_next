@@ -413,7 +413,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P) {
     crate::rts::minimap::remove(&session.minimap);
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
-    active_clear(owner);
+    reset_active(owner, ee_sim::app::active::ActiveReset::default());
     super::globals::set!(gCollisionDetectionUnit, 2000);
     set_calamity_helper(owner, w, 0);
     super::app_direct_ops::w_delete_influence(w);
@@ -457,11 +457,12 @@ fn repair_loaded_player(
     let computer = ee_sim::cp::player_game::computer_context(owner, player);
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
     use ee_sim::units::{player_areas::Areas, player_body::RepairCallback};
-    let mut repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
+    let mut repair = ee_sim::units::player_body::begin_repair(player, version);
     let mut blink = None;
     let mut result = None;
     loop {
         match owner.update(std::panic::Location::caller(), |world| repair.advance(world)) {
+            RepairCallback::Unit(repair) => repair.finish(owner),
             RepairCallback::Relink { unit, group } => ee_sim::units::cu_world::set_patrol_group(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
                 unit,
@@ -472,7 +473,7 @@ fn repair_loaded_player(
                     ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
                 }
             }
-            RepairCallback::Refresh(town) => ee_sim::cp::town_game::refresh_patrol_group_in(owner, town),
+            RepairCallback::Refresh(route) => route.apply(owner),
             RepairCallback::Diagnostic(text) => {
                 ee_base::error::debug_out(text.as_bytes());
             }
@@ -1219,16 +1220,17 @@ pub fn ee_gamecpp_world_pause(pause: bool) -> i32 {
 }
 
 /// Pending queues, waiting deactivations, and stepped references drain in that order.
-fn active_clear(owner: &crate::sim_world::WorldCell) {
-    ee_sim::app::active::clear_active_units(owner);
+fn reset_active(owner: &crate::sim_world::WorldCell, mut reset: ee_sim::app::active::ActiveReset) {
+    while let Some(last) = owner.update(std::panic::Location::caller(), |world| reset.advance(world)) {
+        last.finish(owner);
+    }
 }
 
 /// EEWorld::RebuildActiveUnits: the active list from the placed units (first parts; units of inactive classes only
 /// when dead), the pending queues dropped.
 pub(crate) fn rebuild_active(owner: &crate::sim_world::WorldCell) {
     // Releasing the old references can destroy units and reenter the world.
-    active_clear(owner);
-    owner.update(std::panic::Location::caller(), ee_sim::app::active::start_placed);
+    reset_active(owner, ee_sim::app::active::ActiveReset::rebuild());
 }
 
 /// EEWorld::Reset: effects and calamities cleared, a fresh calamity helper, every unit removed, the scenario and

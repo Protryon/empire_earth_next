@@ -98,9 +98,6 @@ impl GhostHost for Preview<'_> {
     fn release(&mut self, unit: u64) {
         ee_sim::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
     }
-    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-        ee_sim::units::uu_ffi::slot_tile(self.owner, tile[0], tile[1], direction)
-    }
     fn in_view(&self) -> bool {
         let r = super::rast::game_viewport_ref().view_rectangle;
         let pt = self.screen;

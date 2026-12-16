@@ -247,29 +247,32 @@ impl UnitDump {
         let mut point = [0.; 3];
         let mut cursor = QueueCursor::default();
         let query = UnitQueries { unit, class: 0 };
-        while let Some(line) =
-            query.inspect_target_for(owner, |target| cursor.next(target, self.goal, &mut text, &tail))
-        {
+        while let Some(line) = query.inspect_target_for(owner, |target| {
+            let world = target.world;
+            let line = cursor.next(target, self.goal, &mut text, &tail);
+            // No callbacks follow the final waypoint. Resolve the saved effect
+            // handles against that same post-formatter world, in list order.
+            if line.is_none() {
+                text.push_str(
+                    "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n",
+                );
+                for (items, heading) in [
+                    (&self.affecting, "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n"),
+                    (&self.generated, "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n"),
+                ] {
+                    if !items.is_empty() {
+                        text.push_str(heading);
+                        for &item in items {
+                            text.push_str(&self.areas.dump_in(world, item));
+                        }
+                    }
+                }
+            }
+            line
+        }) {
             match line {
                 GoalLine::Detail(raw) => text.push_str(&format_goal(raw as usize)),
                 GoalLine::Location(call) => write_location(owner, &mut text, call, &mut point),
-            }
-        }
-        text.push_str("OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n");
-        if !self.affecting.is_empty() {
-            text.push_str(
-                "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
-            );
-            for item in self.affecting {
-                text.push_str(&self.areas.dump_in(owner, item));
-            }
-        }
-        if !self.generated.is_empty() {
-            text.push_str(
-                "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
-            );
-            for item in self.generated {
-                text.push_str(&self.areas.dump_in(owner, item));
             }
         }
         text
@@ -386,6 +389,13 @@ mod tests {
             let (id, unit) = w.units_mut().insert(u, false);
             (id, unit, a, b, w.shared.areas.clone())
         });
+        let effect = areas.effects.insert(crate::world::heads::AreaEffectHead {
+            count: crate::tech::area_effect::EeAreaEffectCount { mReferenceCount: 1 },
+            fields: crate::tech::area_effect::EeAreaEffectFields {
+                mUnit: crate::ids::AreaOwnerHandle::from_raw(unit as usize),
+                ..Default::default()
+            },
+        });
         let report = UnitDump {
             id,
             unit,
@@ -394,7 +404,7 @@ mod tests {
             group_action: Some(77),
             goal: None,
             areas,
-            affecting: Vec::new(),
+            affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());
@@ -411,7 +421,9 @@ mod tests {
                         location: [1., 2., 3.],
                         ..Default::default()
                     });
-                    world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(path));
+                    let u = world.units_mut().get_mut(id).unwrap();
+                    u.waypoints = Some(Box::new(path));
+                    u.rts.mUnitID = 0x1234;
                 });
             }
             "detail\n".to_owned()
@@ -430,6 +442,7 @@ mod tests {
         assert_eq!(text.matches("Location Goal Is An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("Location Goal Is Not An AutoWaypoint").count(), 1);
         assert_eq!(text.matches("This unit has an active group with an action of 77").count(), 1);
+        assert!(text.contains("Area Effect Owning Unit ID #00001234"));
         assert!(!text.contains("Unit Area Effects Generated"));
     }
 

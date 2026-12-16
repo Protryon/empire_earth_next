@@ -42,8 +42,14 @@ pub enum MessageTarget {
     Log,
 }
 
+#[derive(Clone, Copy)]
+pub enum FlareTarget {
+    Tile(i32, i32),
+    Object(u32),
+}
+
 pub trait MediaEffects {
-    fn flare(&mut self, player: i32, tile: (i32, i32));
+    fn flare(&mut self, player: i32, target: FlareTarget);
     fn play_sound(&mut self, filename: &[u8]);
     fn change_text(&mut self, section: u32, clear: bool);
     fn expand_message(&mut self, message: &[u8]);
@@ -66,7 +72,23 @@ pub trait MediaEffects {
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> MediaEffects for T {
-    fn flare(&mut self, player: i32, tile: (i32, i32)) {
+    fn flare(&mut self, player: i32, target: FlareTarget) {
+        let tile = match target {
+            FlareTarget::Tile(x, y) => (x, y),
+            FlareTarget::Object(object) => {
+                use super::effect::{count, unit_at};
+                let unit = (0..count(self, object)).find_map(|i| {
+                    let id = unit_at(self, object, i);
+                    self.effect_unit(id as u32)
+                });
+                let Some(unit) = unit.filter(|u| u.complex()) else { return };
+                let Some(target) = unit.container.map_or(Some(unit), |id| self.effect_unit(id)).filter(|u| u.on_tile)
+                else {
+                    return;
+                };
+                target.tile
+            }
+        };
         self.record(Trace::Flare, &[i64::from(player), i64::from(tile.0), i64::from(tile.1)]);
     }
     fn play_sound(&mut self, _: &[u8]) {
@@ -288,9 +310,11 @@ mod live {
         host::EeScenarioHost,
     };
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
-        fn flare(&mut self, player: i32, tile: (i32, i32)) {
-            let handle = self.scene.player(player as usize).unwrap_or(0);
-            crate::units::player_events::player_add(self.scene.owner(), handle, tile, 3, handle, -1, true);
+        fn flare(&mut self, player: i32, target: FlareTarget) {
+            let mut events = None;
+            while let Some(boundary) = self.scene.edit(|edit| edit.flare(player as usize, target, &mut events)) {
+                boundary.deliver(self.scene.owner());
+            }
         }
 
         fn play_sound(&mut self, filename: &[u8]) {

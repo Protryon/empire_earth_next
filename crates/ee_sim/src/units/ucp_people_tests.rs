@@ -119,12 +119,14 @@ impl CitizenHost for Citizen {
     fn fanaticism(&mut self, _: u64) {
         self.fanaticism = true;
     }
-    fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
+    fn take_due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
         assert!(self.fanaticism);
-        (self.research != TECH_NONE)
-            .then(|| (self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit)))
-    }
-    fn due_research(&mut self, _: u64) -> Option<(i64, bool)> {
+        if self.research == TECH_NONE
+            || !research_due(self.base.production_time(unit), self.base.clock.ms, self.instant_build(unit))
+        {
+            return None;
+        }
+        self.edit_unit(unit, UnitEdit::ProductionTime(0));
         self.due_reads += 1;
         self.due
     }
@@ -258,9 +260,6 @@ impl UcHost for Priest {
     fn cinematic(&self) -> bool {
         self.base.cinematic()
     }
-    fn has_tile_node(&self, u: u64) -> bool {
-        self.base.has_tile_node(u)
-    }
 
     fn tick_ms(&mut self) -> i32 {
         self.base.tick_ms()
@@ -301,12 +300,6 @@ impl UcHost for Priest {
         self.base.capture_formula(trace, r);
     }
 }
-impl ConversionTick for Priest {
-    fn warn(&mut self, _: u64, target: u64) {
-        self.events.push(Warn(target))
-    }
-}
-
 impl ConversionHost for Priest {
     fn power(&self, _: u64) -> i32 {
         5
@@ -331,7 +324,10 @@ impl ConversionHost for Priest {
         *handle = effect + 1;
         true
     }
-    fn conversion_step(&mut self, _: u64, _: u64, _: u64) -> Option<ConversionStep> {
+    fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionStep> {
+        if warn {
+            self.events.push(Warn(target));
+        }
         if self.cinematic() || !self.late {
             return None;
         }
@@ -691,4 +687,18 @@ fn spending_faith_keeps_the_low_word_of_signed_subtraction() {
         UnitEdit::SpendFaith(cost).apply_in(&mut world, handle).unwrap();
         assert_eq!(world.units().get(id).unwrap().complex.mPower, (i64::from(power) - i64::from(cost)) as i32);
     }
+}
+
+#[test]
+fn due_citizen_clears_the_timer_even_if_its_node_is_missing() {
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let c = &mut world.units_mut().get_mut(key).unwrap().complex;
+    c.mCurrentResearch = 400;
+    c.mProductionTime = 2;
+    assert_eq!(take_due_research(&mut world, unit), None);
+    assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 2);
+    world.units_mut().get_mut(key).unwrap().complex.mProductionTime = 1;
+    assert_eq!(take_due_research(&mut world, unit), None);
+    assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
 }

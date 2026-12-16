@@ -18,66 +18,108 @@ pub struct LinkedImage {
     pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
 }
 
+/// Snapshot a simple image's model in the same phase that resolves its unit.
+/// Keep the session alive through media delivery, never the arena borrow.
+pub struct ImageMedia {
+    pub unit: u64,
+    pub(super) model: Option<(std::sync::Arc<crate::world::game_hooks::SharedWorld>, usize)>,
+}
+
+impl ImageMedia {
+    pub(super) fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
+        let model = if complex {
+            None
+        } else {
+            super::rec::unit_in(world, unit)
+                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                .map(|stats| (world.shared.clone(), stats.model_handle() as usize))
+        };
+        Self { unit, model }
+    }
+}
+
+pub(super) struct BindSource(pub Links);
+impl super::dop_records::RecordUpdate for BindSource {
+    type Output = (bool, ImageMedia);
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        let linked = self.0.apply(world, target);
+        let complex = linked.complex.is_some();
+        (complex, ImageMedia::read(world, linked.unit, complex))
+    }
+}
+
 pub trait ImageRecord: DmHost {
+    fn bind_source(&mut self, image: u64, links: Links) -> (bool, ImageMedia);
     fn update(&mut self, image: u64, links: Links) -> LinkedImage;
     fn reference(&mut self, unit: u64);
     fn release(&mut self, unit: u64);
-    fn media(&mut self, unit: u64, load: bool);
+    fn media(&mut self, media: ImageMedia, load: bool);
     fn restore_source(&mut self, image: u64, id: u32) -> u64;
-    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, super::dm_body::Image);
+    fn restore_viewer(
+        &mut self,
+        image: u64,
+        index: i32,
+        source_found: bool,
+    ) -> (bool, super::dm_body::Image, ImageMedia);
 }
 
-/// Retain the image's media owner before invoking any release callbacks.
-pub(super) fn release_references<H: ImageRecord + ?Sized, R>(
-    h: &mut H,
-    d: u64,
-    retain: impl FnOnce(&H::View) -> R,
-) -> R {
-    let (image, owner) = h.read(|v| (v.image(d), retain(v)));
-    if image.unit != 0 {
-        if !image.complex {
-            h.media(image.unit, false)
+pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, media: ImageMedia, complex: bool) {
+    let unit = media.unit;
+    if unit != 0 {
+        if !complex {
+            h.media(media, false);
         }
-        h.release(image.unit);
+        h.release(unit);
     }
-    owner
 }
 
 impl Links {
     pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
 }
 
-pub fn clear<H: ImageRecord + ?Sized, R>(
+pub(super) fn clear<H: ImageRecord + ?Sized>(
     h: &mut H,
     d: u64,
-    retain: impl FnOnce(&H::View) -> R,
-) -> (R, Option<crate::world::unit_class_fields::GraphicObjectHandle>) {
-    let owner = release_references(h, d, retain);
-    (owner, h.update(d, Links::CLEAR).complex.map(|c| c.mModel))
+    media: ImageMedia,
+    complex: bool,
+) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+    release_references(h, media, complex);
+    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
 }
 
 /// Link the image and return whether its complex tail needs initialization.
 pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) -> bool {
-    let image = h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
+    let (complex, media) = h.bind_source(d, Links { unit: Some(unit), player: Some(player), tile: None });
+    if !complex {
+        h.media(media, true)
     }
     h.reference(unit);
     h.update(d, Links { tile: Some(tile), ..Default::default() });
-    image.complex.is_some()
+    complex
 }
 
-/// Preserve the target kind across reference callbacks.
-pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) -> bool {
-    let target = h.update(d, Links { player: Some(player), ..Default::default() });
-    let unit = h.read(|v| v.image(other).unit);
-    h.reference(unit);
-    let source = h.read(|v| v.image(other));
-    let image = h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
+/// Bind the viewer before retaining the source. Only the target's original
+/// kind survives that callback; both source links must be resolved again.
+pub(super) struct BeginCopy {
+    pub other: u64,
+    pub player: u64,
+}
+
+impl super::dop_records::RecordUpdate for BeginCopy {
+    type Output = (bool, u64);
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
+        (linked.complex.is_some(), world.image(self.other).unit)
     }
-    target.complex.is_some()
+}
+
+pub(super) struct CopyLinks(pub u64);
+impl super::dop_records::RecordUpdate for CopyLinks {
+    type Output = (bool, ImageMedia);
+    fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
+        let source = world.image(self.0);
+        BindSource(Links { unit: Some(source.unit), tile: Some(source.tile), player: None }).apply(world, target)
+    }
 }
 
 /// The saved unit ID is transferred even on a short read. Only the
@@ -105,18 +147,18 @@ pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved:
     if unit != 0 {
         h.reference(unit)
     }
-    let (linked, image) = h.restore_viewer(d, saved.player, unit != 0);
+    let (linked, image, media) = h.restore_viewer(d, saved.player, unit != 0);
     if !linked {
         if image.complex {
             return 9;
         }
         // A surviving unit's media must balance the unload performed by clear.
         if image.unit != 0 {
-            h.media(image.unit, true)
+            h.media(media, true)
         }
         free(h, d);
     } else if !image.complex {
-        h.media(image.unit, true);
+        h.media(media, true);
     }
     0
 }

@@ -24,20 +24,8 @@ impl PlayerHost for Fake {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         f(&mut self.rec)
     }
-    fn behavior_float(&mut self, _i: i32) -> f32 {
-        1.0
-    }
-    fn population_policy(&mut self) -> PopulationPolicy {
-        self.policy(false)
-    }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cheats & cheat != 0
-    }
-    fn human_players(&mut self) -> Vec<u64> {
-        self.human_seats()
-    }
-    fn player_population(&mut self, player: u64) -> i32 {
-        self.players[(player - 0x500) as usize].1
     }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         dominant_region(tiles.iter().map(|t| if t[0] < 10 { 1 } else { 2 }))
@@ -58,23 +46,28 @@ impl PlayerHost for Fake {
     fn center_get_center(&mut self, _center: u64, _tile: &mut Tile) {}
     fn center_set_active(&mut self, _center: u64, _active: bool) {}
     fn centers_sort(&mut self, _from: Tile) {}
-    fn favorite_candidates(&mut self, _kind: i32, _epoch: i32) -> Vec<(i32, i32)> {
+    fn favorite_candidates(&mut self, _kind: i32) -> Vec<(i32, i32)> {
         let count = self.layout().class_count as usize;
         self.candidates.iter().take(count).flatten().copied().collect()
     }
-    fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        self.history.push((unit_type, epoch));
+    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>) {
+        let favorite = apply_favorite(&mut self.rec, domain, selected);
+        self.history.push((favorite, self.epoch));
     }
-    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)> {
-        let c = self.unit(unit).complex;
-        if c == 0 {
-            return None;
+    fn retirement_targets(&mut self) -> Vec<u64> {
+        if !self.cheat_on(CP_CHEAT_RETIRE) || self.epoch < CP_EPOCH_WW1 {
+            return Vec::new();
         }
-        let ci = self.unit(c);
-        (ci.hit_points > 0).then_some((c, ci.unit_type))
-    }
-    fn seen_by(&mut self, _unit: u64, _player: u64) -> bool {
-        false
+        let humans = self.human_seats();
+        let candidates = self.own_units().into_iter().filter_map(|unit| {
+            let c = self.unit(unit).complex;
+            if c == 0 {
+                return None;
+            }
+            let ci = self.unit(c);
+            (ci.hit_points > 0).then_some((c, ci.unit_type))
+        });
+        unseen_retirements(&humans, candidates, |_, _| false)
     }
     fn kill(&mut self, unit: u64) {
         self.units[unit as usize - 1].hit_points = 0;
@@ -98,11 +91,47 @@ fn population_exemption_differs_from_an_empty_roster() {
     assert_eq!(h.policy(false), PopulationPolicy::OwnLimit(100));
     h.rec.mIgnoreOthers = true;
     assert_eq!(h.policy(false), PopulationPolicy::KeepCap);
-    assert_eq!(h.human_players(), vec![0x501]);
+    assert_eq!(h.human_seats(), vec![0x501]);
+}
+
+fn work_out_population(h: &mut Fake) {
+    let cap = population_cap(
+        h.policy(false),
+        &h.rec,
+        [1.0, 1.0],
+        |player| h.players[(player - 0x500) as usize].1,
+        || h.cheats & CP_CHEAT_POP_BAND != 0,
+    );
+    if let Some(cap) = cap {
+        h.rec.mPopulationCap = cap;
+    }
 }
 
 #[test]
-fn population_cap() {
+fn population_counts_all_humans_before_consulting_band_even_when_disabled() {
+    let fields = EeCpFields { mPopLimitAdjustmentEasy: 100, ..Default::default() };
+    let queries = std::cell::RefCell::new(Vec::new());
+    let policy = PopulationPolicy::Humans { own: 100, players: vec![8, 4, 2] };
+    assert_eq!(
+        population_cap(
+            policy,
+            &fields,
+            [1.0, 1.0],
+            |player| {
+                queries.borrow_mut().push(player);
+                85
+            },
+            || {
+                assert_eq!(*queries.borrow(), [8, 4, 2]);
+                false
+            }
+        ),
+        Some(100)
+    );
+}
+
+#[test]
+fn population_cap_scales_and_respects_exemptions() {
     let mut h = Fake::default();
     h.rec.mPopLimitAdjustmentEasy = 100;
     h.players = vec![(false, 0), (true, 60), (false, 500)];
@@ -241,4 +270,35 @@ fn retire_kills_the_unseen_obsolete() {
     retire_obsolete_units(&mut h);
     assert_eq!(h.units[knight as usize - 1].hit_points, 0);
     assert_eq!(h.units[other as usize - 1].hit_points, 10);
+}
+
+#[test]
+fn retirement_visibility_stops_at_first_viewer_in_roster_order() {
+    let mut queries = Vec::new();
+    let retired = CP_RETIRED_TYPES[0];
+    let units = [(7, retired), (3, 0), (6, retired), (2, retired)];
+    assert_eq!(
+        unseen_retirements(&[9, 4], units.into_iter(), |unit, seat| {
+            queries.push((unit, seat));
+            unit == 6
+        }),
+        vec![7, 2]
+    );
+    assert_eq!(queries, [(7, 9), (7, 4), (6, 9), (2, 9), (2, 4)]);
+    assert!(unseen_retirements(&[], std::iter::from_fn(|| panic!("roster scanned")), |_, _| false).is_empty());
+}
+
+#[test]
+fn favorite_history_records_the_retained_type_when_no_class_passes() {
+    use crate::units::player::PlayerMutation;
+    let mut world = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new_computer());
+    p.computer_mut().unwrap().fields.mLists = Some(Box::default());
+    let player = world.register_unplaced_player(p);
+    for selected in [Some(23), None] {
+        FavoriteChoice { player, domain: EE_CP_FAVORITE_SEA, selected }.apply_in(&mut world);
+    }
+    let fields = &world.player_by_handle(player).unwrap().computer().unwrap().fields;
+    assert_eq!(fields.mFavoriteSeaType, 23);
+    assert_eq!(fields.lists().history, [(23, 0), (23, 0)]);
 }

@@ -105,13 +105,23 @@ fn contact_of(world: &crate::World, u: &UnitView<'_>) -> Contact {
 
 /// `EEGetUnitTiles(unit, tiles, margin)` with an empty list, its UUNT note as the C++ call made it.
 #[cfg(not(test))]
-fn unit_tiles(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, margin: f32) -> Vec<(i64, i64)> {
-    let tiles = crate::units::uu_ffi::unit_tiles_in(owner, unit, margin);
+fn unit_tiles(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    margin: f32,
+    domains: Option<u8>,
+) -> Vec<(i64, i64)> {
+    let tiles = crate::units::uu_ffi::unit_tiles_matching(owner, unit, margin, domains);
     tiles.iter().map(|t| (i64::from(t[0]), i64::from(t[1]))).collect()
 }
 
 #[cfg(test)]
-fn unit_tiles(_owner: &dyn crate::world::game_hooks::GameWorld, _unit: u64, _margin: f32) -> Vec<(i64, i64)> {
+fn unit_tiles(
+    _owner: &dyn crate::world::game_hooks::GameWorld,
+    _unit: u64,
+    _margin: f32,
+    _domains: Option<u8>,
+) -> Vec<(i64, i64)> {
     Vec::new()
 }
 
@@ -131,12 +141,19 @@ impl TileWorld for PathServices<'_> {
             ..Default::default()
         }
     }
-    fn reference(&mut self, unit: u64, add: bool) {
-        reference(self.owner, unit, add)
+    fn release_goal_unit(&mut self, unit: u64) {
+        reference(self.owner, unit, false)
     }
-    fn goal_unit(&self, unit: u64) -> (u16, bool) {
-        rec::with_world_unit_in(self.owner, unit, |w, id, _| {
-            let u = UnitView::from_world_id(w, id)?;
+    fn retain_goal_unit(&mut self, unit: u64) -> (u16, bool) {
+        UnitStep::for_owner(self.owner, unit, |step| {
+            #[cfg(not(test))]
+            let step = {
+                let mut step = step;
+                step.retain();
+                step
+            };
+            let w = &*step.world;
+            let u = UnitView::from_world_id(w, step.key?)?;
             let computer = u.player_in(w).is_some_and(|p| p.has_computer_player());
             let transport = u.class_in(w).is_some_and(|c| TRANSPORT_CATEGORIES.contains(&c.category()));
             let (x, y) = u.tile_xy();
@@ -146,17 +163,10 @@ impl TileWorld for PathServices<'_> {
                 .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x: x as i32, y: y as i32 }));
             Some((continent, !computer || transport))
         })
-        .flatten()
         .unwrap_or_default()
     }
     fn unit_tiles(&self, unit: u64) -> Vec<TilePoint> {
-        let sea = rec::with_unit_class_in(self.owner, unit, |_, class| class.fields.mDomains & MOVEMENT_SEA != 0)
-            .unwrap_or(false);
-        if sea {
-            points(unit_tiles(self.owner, unit, 0.0))
-        } else {
-            Vec::new()
-        }
+        points(unit_tiles(self.owner, unit, 0.0, Some(MOVEMENT_SEA)))
     }
     fn blocked_tiles(&self, unit: u64, goal: TilePoint, wide: bool) -> Vec<TilePoint> {
         points(blocked_tiles(self.owner, unit, (goal.x.into(), goal.y.into()), wide).unwrap_or_default())
@@ -193,7 +203,7 @@ fn blocked_tiles(
     let margin = if wide { 2.0 } else { 1.0 };
     let mut found = Vec::new();
     for h in contacts {
-        new_blocked(&unit_tiles(owner, h, margin), goal, &blocked, &mut found);
+        new_blocked(&unit_tiles(owner, h, margin, None), goal, &blocked, &mut found);
     }
     blocked.extend(found);
     Some(blocked)
@@ -486,7 +496,6 @@ pub trait PathUnits {
     fn held_unit(&mut self, id: u32) -> u64;
     fn saved_path(&mut self, walker: Option<u32>, graph: Option<&EePathSavedGraph>) -> PathBindings;
     fn unit_reference(&mut self, unit: u64, add: bool);
-    fn rebuild_regions(&mut self) -> bool;
     fn current_map(&mut self) -> u64;
     fn map_extent(&mut self, map: u64) -> i32;
     fn recording(&mut self) -> bool;
@@ -514,9 +523,6 @@ impl PathUnits for PathServices<'_> {
     }
     fn unit_reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
-    }
-    fn rebuild_regions(&mut self) -> bool {
-        crate::astar::cm_passes::rebuild(self.owner)
     }
     fn current_map(&mut self) -> u64 {
         self.map_info().0

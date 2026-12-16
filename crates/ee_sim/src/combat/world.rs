@@ -1,11 +1,13 @@
 //! Reachability, retaliation and shot timing over typed combat queries and actions.
 //! World borrows finish before callbacks that may change the current target or class.
 
+use super::damage::{HitKind, HitResult};
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::ceil;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
+    pub map: u64,
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub window: EePathWindow,
@@ -162,8 +164,7 @@ pub trait WorldHost: QueryHost {
     fn linked_reach(&mut self, _unit: u64, _target: u64) -> bool {
         panic!("unexpected linked_reach")
     }
-    #[cfg(not(test))]
-    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool;
+
     #[cfg(test)]
     fn corner_blocked(&mut self, _edge: [i32; 4]) -> bool {
         panic!("unexpected corner_blocked")
@@ -173,11 +174,6 @@ pub trait WorldHost: QueryHost {
     #[cfg(test)]
     fn attack_path(&mut self, _unit: u64, _target: u64, _path: AttackPath) -> Option<(i32, i32)> {
         panic!("unexpected attack_path")
-    }
-
-    /// Ordered snapshot for area damage. Hosts without a map have no occupants.
-    fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<EeCombatHandle> {
-        Vec::new()
     }
 
     /// TEST ONLY: a formula's capture record (`tag`, input bytes, output bytes).
@@ -192,6 +188,7 @@ pub trait WorldHost: QueryHost {
     ) {
     }
     /// TEST ONLY: an area-damage capture record (`CBAD` + `CBXA`).
+    #[cfg(test)]
     fn capture_area(
         &mut self,
         _unit: EeCombatHandle,
@@ -215,17 +212,12 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
         self.host.linked_reach(unit, target)
     }
+    #[cfg(test)]
     fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
         self.host.corner_blocked(edge)
     }
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         self.host.attack_path(unit, target, path)
-    }
-
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
-        // Snapshot only the current tile. A hit can change later tiles in the walk.
-        self.read_records(|w| w.map()?.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot))
-            .unwrap_or_else(|| self.host.tile_units(x, y))
     }
 
     fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
@@ -246,6 +238,7 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         }
         self.host.capture_damage(unit, target, input, output);
     }
+    #[cfg(test)]
     fn capture_area(
         &mut self,
         unit: EeCombatHandle,
@@ -266,7 +259,7 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
     }
 }
 
-/// An operation without arguments.
+#[cfg(test)]
 fn tile<H: WorldHost>(h: &mut H, object: EeCombatHandle) -> (i32, i32) {
     (h.tile_x(object), h.tile_y(object))
 }
@@ -390,13 +383,59 @@ pub fn can_reach_unit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeC
     h.direct_reach(unit, target) || h.linked_reach(unit, target)
 }
 
+struct AttackTiles {
+    from: (i32, i32),
+    to: (i32, i32),
+    size: i32,
+    range: f32,
+}
+
+impl AttackTiles {
+    fn read(
+        world: &crate::World,
+        source: &super::store::EeCombatStoredUnit,
+        target: &super::store::EeCombatStoredUnit,
+    ) -> Self {
+        Self {
+            from: (source.tile_x, source.tile_y),
+            to: (target.tile_x, target.tile_y),
+            size: super::query_views::class_value(world, target.object, false, |_, c| c.tile_size() as i32)
+                .unwrap_or_default(),
+            range: super::store::stats_of_in(world, source.stats).map_or(0., |s| f32::from_bits(s.range)),
+        }
+    }
+    #[cfg(test)]
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
+        Self { from: tile(h, unit), to: tile(h, target), size: h.tile_size(target), range: h.range(unit) }
+    }
+}
+
 /// `EEComplexUnit::IsOnTileBorderingTarget(target)`: a unit of range 1 stands on the target's tile, on a tile along
 /// its sides (`EEGetSideTiles`) or on a corner the walls leave open (`EEGetCornerTiles(0, ...)`).
-pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) -> bool {
-    let (x, y) = tile(h, unit);
-    let (tx, ty) = tile(h, target);
-    let size = h.tile_size(target);
-    if h.range(unit) != 1.0 {
+pub fn on_tile_bordering<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> bool {
+    #[cfg(not(test))]
+    {
+        h.read_records(|world| {
+            let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+            let other = super::store::unit_of_in(world, target).unwrap_or_default();
+            bordering_tiles(AttackTiles::read(world, &source, &other), |[x, y, x2, y2]| {
+                crate::units::uu_ffi::is_corner_blocked_in(world, [x, y], [x2, y2])
+            })
+        })
+    }
+    #[cfg(test)]
+    {
+        bordering_tiles(AttackTiles::recorded(h, unit, target), |edge| h.corner_blocked(edge))
+    }
+}
+fn bordering_tiles(tiles: AttackTiles, mut corner_blocked: impl FnMut([i32; 4]) -> bool) -> bool {
+    let AttackTiles { from: (x, y), to: (tx, ty), size, range } = tiles;
+    if range != 1.0 {
         return false;
     }
     if x == tx && y == ty {
@@ -420,49 +459,105 @@ pub fn on_tile_bordering<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: 
     ];
     let mut open = [false; 4];
     for (i, ((x1, y1, x2, y2), _)) in corners.iter().enumerate() {
-        open[i] = !h.corner_blocked([*x1, *y1, *x2, *y2]);
+        open[i] = !corner_blocked([*x1, *y1, *x2, *y2]);
     }
     corners.iter().zip(open).any(|((_, corner), open)| open && *corner == (x, y))
 }
 
-/// `EEIsAttackReachable(unit, target, &tile)`: the target is in reach from where the unit stands (a unit that does not
-/// move on land or sea always), or a path's first tile (the search bounded by the two tiles grown by twice the
-/// unit's sight or range, at most 35 steps) is. `None`: the tile left as it was (the target off the map or on
-/// another continent); else the tile written (0, 0 without a search's tile).
-pub fn attack_reachable<H: WorldHost>(
-    h: &mut H,
-    unit: EeCombatHandle,
-    target: EeCombatHandle,
-) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
-        return (false, None);
+enum Approach {
+    InRange,
+    Contained,
+    Search(AttackPath, f32),
+}
+
+enum Destination {
+    Unavailable,
+    Flight((i64, i64)),
+    Ready(Approach),
+}
+
+impl Destination {
+    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
+        use crate::units::cu_world::Continent;
+        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == W_OFF_MAP) {
+            return Self::Unavailable;
+        }
+        match Continent::target(world, unit, target) {
+            Continent::Different(true) => Self::Unavailable,
+            Continent::Different(false) => Self::Ready(Approach::read(world, unit, target)),
+            Continent::Flight(tile) => Self::Flight(tile),
+        }
     }
-    let from = tile(h, unit);
-    let mut to = tile(h, target);
-    let range = h.range(unit);
-    let mut range = range * range;
-    if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
-        let heal = h.heal_range(unit);
-        range = heal * heal;
+}
+
+impl Approach {
+    fn read(world: &crate::World, unit: u64, target: u64) -> Self {
+        use super::query_views::{class_value, distance_squared_in, sight_range};
+        let source = super::store::unit_of_in(world, unit).unwrap_or_default();
+        let other = super::store::unit_of_in(world, target).unwrap_or_default();
+        let AttackTiles { from, mut to, size, mut range } = AttackTiles::read(world, &source, &other);
+        if source.unit_type == Some(W_TYPE_ROMAN_LEGIONNAIRE) {
+            if let Some(heal) = class_value(world, unit, true, |u, c| {
+                u.complex_fields().mIsSpecialAttack.then_some(c.unit_class().fields.mHealRange)
+            })
+            .flatten()
+            {
+                range = heal;
+            }
+        }
+        let range = Self::squared_range(range);
+        if size > 1 {
+            let (_, x, y) = crate::units::eu_body::nearest_footprint_tile(from, to, size);
+            to = (x as i32, y as i32);
+        }
+        if class_value(world, unit, false, |_, c| c.unit_class().fields.mMaxVelocity).unwrap_or_default() == 0.
+            || u32::from(source.domains) & W_MOVEMENT_LAND_OR_SEA == 0
+            || distance_squared_in(world, unit, target) <= range
+        {
+            return Self::InRange;
+        }
+        if source.container != 0 || other.container != 0 {
+            return Self::Contained;
+        }
+        let sight = crate::world::UnitView::from_world_handle(world, unit).map_or(0., |u| sight_range(world, &u));
+        let (map, map_size) = world.map().map(|m| (m.as_handle(), m.size() as i32)).unwrap_or_default();
+        Self::search(from, to, range, sight, map, map_size)
     }
-    if h.tile_size(target) > 1 {
-        to = h.footprint_tile(target);
+
+    #[cfg(test)]
+    fn recorded(h: &mut impl WorldHost, unit: u64, target: u64) -> Self {
+        let AttackTiles { from, mut to, size, mut range } = AttackTiles::recorded(h, unit, target);
+        if h.unit_type(unit) == W_TYPE_ROMAN_LEGIONNAIRE && h.special_attack(unit) {
+            range = h.heal_range(unit);
+        }
+        let range = Self::squared_range(range);
+        if size > 1 {
+            to = h.footprint_tile(target);
+        }
+        if h.class_max_velocity(unit) == 0.
+            || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
+            || h.distance_squared(target) <= range
+        {
+            return Self::InRange;
+        }
+        if h.has_container(unit) || h.has_container(target) {
+            return Self::Contained;
+        }
+        Self::search(from, to, range, h.line_of_sight(unit), 0, h.map_size())
     }
-    if range < 2.0 {
-        range = 2.0;
+    fn squared_range(range: f32) -> f32 {
+        let squared = range * range;
+        if squared < 2. {
+            2.
+        } else {
+            squared
+        }
     }
-    let mut out = (0, 0);
-    let mut result = false;
-    if h.class_max_velocity(unit) == 0.0
-        || h.domains(unit) & W_MOVEMENT_LAND_OR_SEA == 0
-        || h.distance_squared(target) <= range
-    {
-        result = true;
-    } else if !h.has_container(unit) && !h.has_container(target) {
+    fn search(from: (i32, i32), to: (i32, i32), range: f32, sight: f32, map: u64, map_size: i32) -> Self {
         // the bounds: Set(from), Extend(to)
         let (mut left, mut right) = (from.0.min(to.0), from.0.max(to.0));
         let (mut top, mut bottom) = (from.1.min(to.1), from.1.max(to.1));
-        let radius = if h.line_of_sight(unit) > range { ceil(h.line_of_sight(unit)) } else { ceil(range) };
+        let radius = if sight > range { ceil(sight) } else { ceil(range) };
         let margin = radius.wrapping_mul(2);
         top = top.wrapping_sub(margin);
         if top <= 0 {
@@ -472,7 +567,7 @@ pub fn attack_reachable<H: WorldHost>(
         if left <= 0 {
             left = 0;
         }
-        let last = h.map_size().wrapping_sub(1);
+        let last = map_size.wrapping_sub(1);
         bottom = bottom.wrapping_add(margin).min(last);
         right = right.wrapping_add(margin).min(last);
         let mut limit = distance_squared(from, to);
@@ -484,12 +579,54 @@ pub fn attack_reachable<H: WorldHost>(
             limit = W_PATH_LIMIT;
         }
         let window = EePathWindow { top, left, bottom, right };
-        if let Some(first) = h.attack_path(unit, target, AttackPath { from, to, window, limit }) {
-            out = first;
-            result = distance_squared(out, to) as f32 <= range;
-        }
+
+        Self::Search(AttackPath { map, from, to, window, limit }, range)
     }
-    (result, Some(out))
+}
+
+/// `EEIsAttackReachable(unit, target, &tile)`: the target is in reach from where the unit stands (a unit that does not
+/// move on land or sea always), or a path's first tile (the search bounded by the two tiles grown by twice the
+/// unit's sight or range, at most 35 steps) is. `None`: the tile left as it was (the target off the map or on
+/// another continent); else the tile written (0, 0 without a search's tile).
+pub fn attack_reachable<H: WorldHost>(
+    #[cfg(not(test))] h: &mut Stored<'_, H>,
+    #[cfg(test)] h: &mut H,
+    unit: EeCombatHandle,
+    target: EeCombatHandle,
+) -> (bool, Option<(i32, i32)>) {
+    #[cfg(not(test))]
+    let approach = match h.read_records(|w| Destination::read(w, unit, target)) {
+        Destination::Unavailable => return (false, None),
+        Destination::Ready(approach) => approach,
+        Destination::Flight(tile) => {
+            use crate::units::cu_body::UnitActions;
+            let reachable = crate::units::cu_body::game::Game::for_owner(h.action_session()).can_get_to(unit, tile);
+            // Reachability can change the class. Recheck planet and prepare
+            // path bounds from the same fresh generation after the callback.
+            let Some(approach) = h.read_records(|w| {
+                (reachable || !crate::units::cu_world::different_planet(w, unit, target))
+                    .then(|| Approach::read(w, unit, target))
+            }) else {
+                return (false, None);
+            };
+            approach
+        }
+    };
+    #[cfg(test)]
+    let approach = {
+        if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target) {
+            return (false, None);
+        }
+        Approach::recorded(h, unit, target)
+    };
+    match approach {
+        Approach::InRange => (true, Some((0, 0))),
+        Approach::Contained => (false, Some((0, 0))),
+        Approach::Search(path, range) => match h.attack_path(unit, target, path) {
+            Some(first) => (distance_squared(first, path.to) as f32 <= range, Some(first)),
+            None => (false, Some((0, 0))),
+        },
+    }
 }
 
 /// `U2DPoint<long>::DistanceToSquared`.
@@ -591,26 +728,58 @@ impl ShotEnd {
     }
 }
 
+#[cfg(not(test))]
+pub(super) fn weapon_tags(world: &crate::World, unit: u64) -> (u32, u32) {
+    let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+    let part = model.assets.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Count);
+    let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
+        .unwrap_or_default();
+    (part.tag_count.unwrap_or(0) as u32, tag)
+}
+
+pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
+    super::store::unit_of_in(world, unit)
+        .and_then(|r| super::store::stats_of_in(world, r.stats))
+        .is_some_and(|stats| stats.can_fire_over_walls != 0)
+        && super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mIsFiringHigh)
+            .unwrap_or_default()
+}
+
 pub(crate) trait ShotHost: WorldHost {
-    fn apply_hit(&mut self, unit: u64, target: u64);
-    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool;
+    fn begin_shot(&mut self, unit: u64) -> Option<u32>;
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult;
     fn launch_stored(&mut self, unit: u64);
-    fn reload(&mut self, unit: u64, source: ReloadSource);
+
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn launch(&mut self, unit: u64, target: u64, point: [f32; 3], turret: bool);
     fn idle(&mut self, unit: u64);
     fn shot_plan(&mut self, unit: u64) -> ShotPlan;
     fn show(&mut self, unit: u64, effect: ShotVisual);
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd);
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>);
 }
 
 #[cfg(not(test))]
 impl<H: WorldHost> ShotHost for Stored<'_, H> {
-    fn apply_hit(&mut self, unit: u64, target: u64) {
-        super::damage::apply_hit(self, unit, target);
+    fn begin_shot(&mut self, unit: u64) -> Option<u32> {
+        use crate::units::cu_world::Reload;
+        let owner = self.action_session();
+        let (count, draw) = crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            let (count, _) = weapon_tags(step.world, unit);
+            if super::store::unit_of_in(step.world, unit).is_some_and(|r| r.unit_type == Some(W_TYPE_CP_MISSILE_BASE)) {
+                return None;
+            }
+            Some((count, Reload::prepare(step, ReloadSource::Expired, Reload::range)))
+        })?;
+        if let Some(draw) = draw {
+            draw.draw(&mut crate::units::cu_body::game::Game::for_owner(owner), unit);
+        }
+        // Re-read both the firing mode and timer after the ordinary reload draw.
+        crate::units::cu_world::refresh_reload_timer(owner, unit, ReloadSource::HighShot);
+        Some(count)
     }
-    fn can_attack_class(&mut self, unit: u64, target: u64) -> bool {
-        self.read_records(|w| super::retaliation::can_attack_in(w, unit, target))
+
+    fn apply_hit(&mut self, unit: u64, target: u64, kind: HitKind) -> HitResult {
+        super::damage::apply_hit(self, unit, target, kind)
     }
     fn launch_stored(&mut self, unit: u64) {
         crate::units::ucs_shots::launch_stored(
@@ -618,9 +787,6 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
             self.combat_class(),
             unit,
         );
-    }
-    fn reload(&mut self, unit: u64, source: ReloadSource) {
-        crate::units::cu_world::refresh_reload_timer(self.action_session(), unit, source);
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         let mut point = [0.; 3];
@@ -669,20 +835,46 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| match effect {
             ShotVisual::Impact(obstacle) => world_views::impact_sparks(step.world, obstacle),
-            ShotVisual::Special { target } => world_views::special_effect(step.world, class, step.handle, target),
+            ShotVisual::Special { target } => {
+                // Capital ships fire from the final tag. Publish that tag
+                // before queuing the effect that will read it.
+                let (count, tag) = weapon_tags(step.world, unit);
+                let last = count.wrapping_sub(1);
+                if tag != last {
+                    if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+                        u.complex.mWeaponTagPoint = last;
+                    }
+                }
+                world_views::special_effect(step.world, class, step.handle, target);
+            }
             ShotVisual::Muzzle => world_views::flash(step.world, class, step.handle),
             ShotVisual::Trail { target, point } => {
+                if super::store::unit_of_in(step.world, step.handle)
+                    .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
+                    && !crate::units::host_fwd::high_tech_tools(step.world, step.handle)
+                {
+                    return;
+                }
                 world_views::shot_effect(step.world, class, step.handle, target, point)
             }
         })
     }
 
-    fn finish_shot(&mut self, unit: u64, end: ShotEnd) {
-        crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
-            if let Some(key) = step.key {
+    fn finish_shot(&mut self, unit: u64, end: Option<ShotEnd>) {
+        use super::capture_units::game::ActionSample;
+        use super::cg_query::{shot_target_in, EE_COMBAT_XA_FIRE_SHOT};
+        let sample = crate::units::step::UnitStep::for_owner(self.action_session(), unit, |step| {
+            if let (Some(key), Some(end)) = (step.key, end) {
                 end.commit(step.world, key);
             }
+            if !step.world.shared.recording.active() {
+                return None;
+            }
+            ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
         });
+        if let Some(sample) = sample {
+            sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
+        }
     }
 }
 
@@ -692,16 +884,12 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
 /// when the model has them), a capital ship's special attack hits from its last tag point; then the muzzle flash and
 /// shot effects, the ammunition and the next weapon tag point.
 pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
-    let count = h.weapon_tag_count(unit);
-    let mut done = false;
-    if h.unit_type(unit) == W_TYPE_CP_MISSILE_BASE {
+    let Some(count) = h.begin_shot(unit) else {
         h.launch_stored(unit);
+        h.finish_shot(unit, None);
         return;
-    }
-    h.reload(unit, ReloadSource::Expired);
-    if h.fire_over_walls(unit) && h.firing_high(unit) {
-        h.reload(unit, ReloadSource::HighShot);
-    }
+    };
+    let mut done = false;
     let (mut target, point) = h.drop_location(unit);
     let ShotPlan { class, check_line, unit_type, special, turret } = h.shot_plan(unit);
     if !class.projectile {
@@ -709,33 +897,21 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         match obstacle {
             Some(Obstruction::Unit(blocker)) => {
                 target = blocker;
-                let other = h.unit_player(blocker);
-                let player = h.unit_player(unit);
-                let friendly = other == player || {
-                    let id = h.player_id(other);
-                    !h.is_enemy(player, id)
-                };
-                if friendly {
+                if h.apply_hit(unit, blocker, HitKind::Obstacle) == HitResult::Friendly {
                     h.show(unit, ShotVisual::Impact(Obstruction::Unit(blocker)));
-                } else {
-                    h.apply_hit(unit, target);
                 }
             }
             Some(terrain @ Obstruction::Terrain(_)) => h.show(unit, ShotVisual::Impact(terrain)),
-            None => h.apply_hit(unit, target),
+            None => {
+                h.apply_hit(unit, target, HitKind::Direct);
+            }
         }
     } else if unit_type != W_TYPE_ROMAN_LEGIONNAIRE && !capital(unit_type) {
         h.launch(unit, target, point, turret);
     } else if special {
         if capital(unit_type) {
-            // `mTagPoints[GetAnimation()]->mPoints.size() - 1`
-            let last = h.weapon_tag_count(unit).wrapping_sub(1);
-            if h.weapon_tag(unit) != last {
-                h.set_weapon_tag(unit, last);
-            }
             h.show(unit, ShotVisual::Special { target });
-            h.apply_hit(unit, target);
-            if !h.can_attack_class(unit, target) {
+            if h.apply_hit(unit, target, HitKind::CapitalSpecial) == HitResult::Idle {
                 h.idle(unit);
             }
         } else {
@@ -743,14 +919,11 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
         }
         done = true;
     } else {
-        h.apply_hit(unit, target);
+        h.apply_hit(unit, target, HitKind::Direct);
     }
     if count != 0 {
         if class.muzzle_flash {
             h.show(unit, ShotVisual::Muzzle);
-        }
-        if h.category(unit) == W_CATEGORY_LAND_CITIZEN && !h.high_tech_tools(unit) {
-            done = true;
         }
         if class.shot_effect && !done {
             // Delivery reads the shooter's current weapon tag for CBEW.
@@ -758,7 +931,7 @@ pub(crate) fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle) {
             h.show(unit, ShotVisual::Trail { target, point });
         }
     }
-    h.finish_shot(unit, ShotEnd { tags: count, uses_ammunition: class.ammunition });
+    h.finish_shot(unit, Some(ShotEnd { tags: count, uses_ammunition: class.ammunition }));
 }
 
 // ---- Query host
@@ -792,9 +965,11 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn goal_target(&mut self, object: u64) -> u64 {
         self.query.goal_target(object)
     }
+    #[cfg(test)]
     fn unit_player(&mut self, object: u64) -> u64 {
         self.query.unit_player(object)
     }
+    #[cfg(test)]
     fn attack_target(&mut self) -> u64 {
         self.query.attack_target()
     }
@@ -807,6 +982,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
     fn location(&mut self, object: EeCombatHandle) -> ee_base::math::types::GeTransformation {
         self.query.location(object)
     }
+    #[cfg(test)]
     fn footprint_tile(&mut self, object: EeCombatHandle) -> (i32, i32) {
         self.query.footprint_tile(object)
     }
@@ -830,14 +1006,9 @@ impl WorldHost for EeCombatWorldHost<'_> {
         .unwrap_or(false)
     }
     #[cfg(not(test))]
-    fn corner_blocked(&mut self, edge: [i32; 4]) -> bool {
-        let [x, y, x2, y2] = edge;
-        crate::units::uu_ffi::is_corner_blocked_in(self.action_session(), [x, y], [x2, y2])
-    }
-    #[cfg(not(test))]
     fn attack_path(&mut self, unit: u64, target: u64, path: AttackPath) -> Option<(i32, i32)> {
         let owner = self.query.owner;
-        let map = crate::units::rec::MapSource::Active(0).read(owner, |_, m| m.as_handle()).unwrap_or_default();
+        let map = path.map;
         crate::astar::modifier_obj::with_attackable(owner, unit, target, |modifier| {
             crate::astar::pm_entry::find_path_visited(
                 owner,

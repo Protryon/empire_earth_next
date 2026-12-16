@@ -37,7 +37,24 @@ pub struct GoalPlan {
     pub group_movement: Option<bool>,
 }
 
+/// An allocated goal with an optional constructor awaiting its callbacks.
+pub(crate) type PendingGoal = (u64, Option<GoalPlan>);
+
 impl GoalPlan {
+    pub(crate) fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> Self {
+        Self::new(GOAL_ATTACK_UNIT, arg, GoalAction::NewAttack { convert }, attacker, target)
+    }
+
+    pub(crate) fn patrol_route(arg: bool, route: u64, target: u64) -> Self {
+        Self::new(GOAL_PATROL, arg, GoalAction::NewPatrol, route, target)
+    }
+
+    /// The caller has resolved both handles. Allocate before leaving their
+    /// generation, but leave callbacks to the owner after releasing the borrow.
+    pub(crate) fn stage(&self, world: &mut crate::World) -> PendingGoal {
+        Order::Plan(self).prepare_in(world).expect("a resolved plan has no missing inputs")
+    }
+
     fn new(kind: u8, arg: bool, op: GoalAction, a: u64, b: u64) -> Self {
         GoalPlan { kind, arg, op, a, b, i: [0; 4], f: [0.0; 4], group_movement: None }
     }
@@ -75,16 +92,14 @@ pub fn plan(
         }
         AttackUnit { attacker, target, b1c, convert } => {
             let target = resolve_required(target)?;
-            GoalPlan::new(GOAL_ATTACK_UNIT, b1c, GoalAction::NewAttack { convert }, unit(attacker), target)
+            GoalPlan::attack(b1c, unit(attacker), target, convert)
         }
         Gather { resource, dropoff, b1c } => {
             GoalPlan::new(GOAL_GATHER, b1c, GoalAction::NewGather, unit(resource), unit(dropoff))
         }
         Heal { target, b1c } => GoalPlan::new(GOAL_HEAL_UNIT, b1c, GoalAction::NewHeal, resolve_required(target)?, 0),
         Patrol { b1c } => GoalPlan::new(GOAL_PATROL, b1c, GoalAction::PatrolNewEmpty, 0, 0),
-        PatrolRoute { route, target, b1c } => {
-            GoalPlan::new(GOAL_PATROL, b1c, GoalAction::NewPatrol, route.0 as usize as u64, unit(target))
-        }
+        PatrolRoute { route, target, b1c } => GoalPlan::patrol_route(b1c, route.0 as usize as u64, unit(target)),
         Location { point, forced, rotating, facing, group_movement } => {
             let mut p = location(true, forced, rotating, point, facing);
             p.group_movement = Some(group_movement);
@@ -161,7 +176,7 @@ pub(super) enum Order<'a> {
     Plan(&'a GoalPlan),
 }
 impl GoalMutation for Order<'_> {
-    type Pending = Option<(u64, Option<GoalPlan>)>;
+    type Pending = Option<PendingGoal>;
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let plan = match self {
             Self::Spec(spec) => plan_in(world, spec)?,
@@ -182,10 +197,7 @@ fn make_from(owner: &dyn crate::world::game_hooks::GameWorld, order: Order<'_>) 
 }
 
 /// Constructors can release references and re-enter the world.
-pub(super) fn finish(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    (goal, deferred): (u64, Option<GoalPlan>),
-) -> u64 {
+pub(crate) fn finish(owner: &dyn crate::world::game_hooks::GameWorld, (goal, deferred): PendingGoal) -> u64 {
     if let Some(body) = deferred {
         initialize(owner, goal, &body);
     }

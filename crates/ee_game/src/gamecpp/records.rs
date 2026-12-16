@@ -657,17 +657,12 @@ pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
 
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
 /// with one before it).
-pub fn gate_is_side_part_in(owner: &dyn ee_sim::world::game_hooks::GameWorld, gate: P) -> bool {
-    read_unit_in(owner, UnitKey::Handle(gate), |world, gate| {
-        let part = &gate.complex;
-        Some(
-            part.mPreviousPart.is_some()
-                && part
-                    .mNextPart
-                    .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none()),
-        )
-    })
-    .expect("live gate")
+pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
+    let part = &gate.complex;
+    part.mPreviousPart.is_some()
+        && part
+            .mNextPart
+            .is_none_or(|next| world.units().get(next).expect("live gate next").complex.mNextPart.is_none())
 }
 
 /// An `EEComplexUnit`'s record ([`cx_fields`]).
