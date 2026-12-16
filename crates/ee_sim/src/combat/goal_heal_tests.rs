@@ -109,9 +109,17 @@ impl GoalHost for World {
         self.log.push(Event::Read);
         self.unit(u).complex
     }
-    fn find_unit(&mut self, id: u32, _: bool) -> u64 {
+    fn restore_heal_target(&mut self, id: u32) -> u64 {
         self.log.push(Event::Read);
-        self.found.get(&id).copied().unwrap_or(0)
+        let unit = self.found.get(&id).copied().unwrap_or(0);
+        if unit == 0 {
+            return 0;
+        }
+        let target = self.complex(unit);
+        if target != 0 {
+            self.reference(target);
+        }
+        target
     }
     fn set_hit_points(&mut self, u: u64, hp: i32) {
         self.log.push(Event::Heal);

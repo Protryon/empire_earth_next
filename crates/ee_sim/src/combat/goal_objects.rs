@@ -271,8 +271,25 @@ pub trait GoalHost {
     fn dereference(&mut self, unit: u64) {
         self.unit_host().dereference(unit);
     }
-    fn find_unit(&mut self, id: u32, complex: bool) -> u64 {
-        self.unit_host().find_unit(id, complex)
+    fn restore_attacker(&mut self, id: u32, target: u64, live: bool) -> u64 {
+        use crate::units::step::{StepUnit, UnitStep};
+        UnitStep::for_owner(self.session(), StepUnit::Live(id), |step| {
+            if let Some(key) = step.key {
+                AttackActivity::Restore { live }.apply(step.world, key, target);
+            }
+            step.handle
+        })
+    }
+    fn restore_heal_target(&mut self, id: u32) -> u64 {
+        use crate::units::step::{StepUnit, UnitStep};
+        UnitStep::for_owner(self.session(), StepUnit::Held(id), |step| {
+            let Some(complex) = step.key.and_then(|key| step.world.units().get(key)?.unit.mComplexUnit) else {
+                return 0;
+            };
+            let mut target = UnitStep::retained(step.world, complex);
+            target.retain();
+            target.handle
+        })
     }
     fn restore_target(&mut self, id: u32) -> u64 {
         crate::units::gather::GatherHost::restore_target(&mut self.unit_host(), id, false)

@@ -186,6 +186,8 @@ pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
 pub(crate) enum StepUnit {
     Handle(u64),
     Live(u32),
+    /// Deferred registry entries remain valid for holders during save restoration.
+    Held(u32),
     /// Saved effects reference the player's hash bucket, not the live registry.
     Saved(u32),
     /// After an effect, resolve only the original generation. A stale key yields no unit.
@@ -239,6 +241,7 @@ impl<'w> UnitStep<'w> {
                 StepUnit::Handle(handle) => handle,
                 StepUnit::Saved(id) => super::uu_cases::world_unit_in(world, id),
                 StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+                StepUnit::Held(id) => super::ffi::UnitLookup::Held.resolve_in(world, id) as u64,
             };
             apply(UnitStep::for_tick(world, handle))
         })

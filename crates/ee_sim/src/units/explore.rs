@@ -602,9 +602,6 @@ mod tests {
         fn start_action(&mut self, u: u64, a: i64) {
             self.log.push(format!("start {u:x} {a}"));
         }
-        fn find_unit(&mut self, id: u32, _c: bool) -> u64 {
-            u64::from(id)
-        }
         fn unit_position(&mut self, _u: u64) -> [f32; 3] {
             [0.0; 3]
         }

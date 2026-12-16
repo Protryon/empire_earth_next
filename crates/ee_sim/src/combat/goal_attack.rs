@@ -291,9 +291,8 @@ pub fn repair<H: GoalHost>(h: &mut H, goal: u64, live: bool) -> i32 {
             }
             let attacker_id = a.attacker as u32;
             if attacker_id != NO_ID {
-                a.attacker = h.find_unit(attacker_id, true);
+                a.attacker = h.restore_attacker(attacker_id, target, live);
                 if a.attacker != 0 {
-                    h.attack_activity(a.attacker, target, AttackActivity::Restore { live });
                     result = 0;
                 }
             } else {
