@@ -19,6 +19,7 @@ use crate::units::host::{EeGoalSpec, GoalHandle, Host, HostRef};
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
 pub(super) struct GoalTrace {
     pub tag: u32,
+    #[cfg(test)]
     pub kind: u8,
     pub units: [u32; 2],
     pub point: [f32; 3],
@@ -28,9 +29,10 @@ pub(super) struct GoalTrace {
 }
 pub(super) fn goal_trace(spec: EeGoalSpec) -> GoalTrace {
     use EeGoalSpec::*;
-    let base = |tag, kind, first| GoalTrace {
+    let base = |tag, _kind: u8, first| GoalTrace {
         tag,
-        kind,
+        #[cfg(test)]
+        kind: _kind,
         first,
         second: false,
         units: [EE_UNIT_ID_NONE; 2],
