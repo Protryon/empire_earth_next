@@ -492,10 +492,13 @@ pub mod game {
             self.0.inspect(|w| w.player_by_handle(player).map_or(0, crate::world::Player::raw_id))
         }
         fn rotate(&mut self, piece: u64, direction: i32, index: i32) {
-            let mut t = self
-                .inspect_world(|w| rec::unit_in(w, piece).map(|u| u.physical_model.location))
-                .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY);
-            let action = ucn_noted::turn_gate_part(self.0, &mut t, direction, index);
+            let (t, action) = self.inspect_world(|world| {
+                let mut t = rec::unit_in(world, piece)
+                    .map(|u| u.physical_model.location)
+                    .unwrap_or(ee_base::math::types::GeTransformation::IDENTITY);
+                let action = ucn_noted::turn_gate_part(world, &mut t, direction, index);
+                (t, action)
+            });
             u12a_small::game::set_transformation_of(self.0, piece, &t.m, true);
             cu_body::set_animation(&mut Game::for_owner(self.0), piece, action.into(), -1, false);
             self.face(piece, WallFacing::Turned(direction as u32));
@@ -527,7 +530,7 @@ pub mod game {
             self.0.inspect(|w| rec::complex_handle_in(w, unit))
         }
         fn part(&mut self, class: u64, gate: u64, index: i32) -> u64 {
-            ucn_noted::ee_units_ucn_gate_part(self.0, class, gate, index)
+            self.inspect_world(|world| ucn_noted::ee_units_ucn_gate_part(world, class, gate, index))
         }
         fn owner(&mut self, unit: u64) -> u32 {
             self.inspect_world(|w| {
@@ -616,7 +619,7 @@ pub mod game {
 
         fn gate_tiles(&mut self, [x, y]: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
             let mut out = Vec::new();
-            crate::units::ucn_noted::wall_gate_tiles_into(self.0, x, y, direction, &mut out);
+            self.inspect_world(|world| crate::units::ucn_noted::wall_gate_tiles_into(world, x, y, direction, &mut out));
             out
         }
         fn ring(&mut self, unit: u64, radius: i32) -> Vec<[i32; 2]> {

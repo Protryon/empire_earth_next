@@ -416,35 +416,32 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, uni
     true
 }
 
-/// `GetLastLinked(unit)`: the last of the unit's linked parts.
-pub fn last_linked<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
-    loop {
-        let next = h.next_part(unit);
-        if next == 0 {
-            return unit;
+/// Gate indices are in display order, not link order. The carrier is
+/// immediately before the tail, then the fourth and second pieces precede it.
+pub fn gate_parts(world: &crate::World, gate: u64) -> [u64; 5] {
+    let units = world.units();
+    let Some(head) = units.get_by_handle(gate) else { return [0, 0, gate, 0, gate] };
+    let tail = crate::units::uu_cases::linked_tail_in(world, head);
+    let previous = |u: &crate::world::Unit| u.complex.mPreviousPart.and_then(|id| units.get(id));
+    let carrier = previous(tail);
+    let fourth = carrier.and_then(previous);
+    let second = fourth.and_then(previous);
+    [
+        carrier.map_or(0, |u| u.as_handle()),
+        second.map_or(0, |u| u.as_handle()),
+        gate,
+        fourth.map_or(0, |u| u.as_handle()),
+        tail.as_handle(),
+    ]
+}
+
+/// Gates placed by scenario effects may consist of a single piece.
+pub fn set_gate_lock(world: &mut crate::World, gate: u64, locked: bool) {
+    let [_, second, _, fourth, _] = gate_parts(world, gate);
+    for part in [gate, second, fourth] {
+        if part != 0 {
+            world.units_mut().get_by_handle_mut(part).expect("live gate part").complex.mIsLocked = locked;
         }
-        unit = next;
-    }
-}
-
-/// `GetFourthPart(gate)`: the part before the last linked one's previous (`GetLastLinkedCarrier`'s).
-pub fn fourth_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
-    let last = last_linked(&mut *h, gate);
-    let carrier = h.previous_part(last);
-    if carrier != 0 {
-        h.previous_part(carrier)
-    } else {
-        0
-    }
-}
-
-/// `GetSecondPart(gate)`: the part before the fourth.
-pub fn second_part<H: UcHost + ?Sized>(h: &mut H, gate: u64) -> u64 {
-    let fourth = fourth_part(&mut *h, gate);
-    if fourth != 0 {
-        h.previous_part(fourth)
-    } else {
-        0
     }
 }
 
@@ -911,15 +908,6 @@ pub mod game {
     }
     pub fn distance_3d(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, point: [f32; 3]) -> f32 {
         super::distance_3d(&mut Game::for_owner(owner), unit, point)
-    }
-    pub fn last_linked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> u64 {
-        super::last_linked(&mut Game::for_owner(owner), unit)
-    }
-    pub fn second_part(owner: &dyn crate::world::game_hooks::GameWorld, gate: u64) -> u64 {
-        super::second_part(&mut Game::for_owner(owner), gate)
-    }
-    pub fn fourth_part(owner: &dyn crate::world::game_hooks::GameWorld, gate: u64) -> u64 {
-        super::fourth_part(&mut Game::for_owner(owner), gate)
     }
     /// Clear pooled unit references and scripts before retiring class media.
     pub fn release_unit_database(world: &mut crate::World) {

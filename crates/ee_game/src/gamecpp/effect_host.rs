@@ -236,8 +236,9 @@ pub fn ee_gamecpp_fx_wall_gate_posts(ask: &EeGfxEffectAsk, first: *mut Ge3DPoint
     if class_fields(class).mCategory != FX_CATEGORY_GATE {
         return false;
     }
-    let a = ee_sim::units::ucn_noted::ee_units_ucn_gate_part(ask.owner, class as u64, cx as u64, 0) as P;
-    let b = ee_sim::units::ucn_noted::ee_units_ucn_gate_part(ask.owner, class as u64, cx as u64, 4) as P;
+    let [a, b] = ask.owner.inspect(|world| {
+        [0, 4].map(|index| ee_sim::units::ucn_noted::ee_units_ucn_gate_part(world, class as u64, cx as u64, index) as P)
+    });
     let from = unit_position(a);
     let to = unit_position(b);
     *super::records::at_head_mut(first as P, 0) = from;
