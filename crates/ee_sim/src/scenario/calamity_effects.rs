@@ -117,9 +117,7 @@ mod live {
 
         fn cast_calamity(&mut self, kind: CalamityIndex, target: CastTarget) {
             let order = immediate_order(kind.0, target);
-            if let Some(pending) = self.scene.owner().inspect(|world| order.prepare(world)) {
-                pending.execute();
-            }
+            self.scene.owner().update(|world| order.issue(world));
         }
 
         fn try_unit_calamity(&mut self, kind: CalamityIndex, handle: u64) -> bool {

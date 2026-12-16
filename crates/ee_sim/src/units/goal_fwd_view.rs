@@ -82,8 +82,7 @@ pub(crate) fn goal_fwd(
                     _ => (CastTarget::Global, io.i[3]),
                 };
                 let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                let pending = world_owner.inspect(|world| order.prepare(world));
-                i64::from(pending.is_some_and(|cast| cast.execute()))
+                i64::from(world_owner.update(|world| order.issue(world)))
             }
             GoalOp::ResetSavedGroup => {
                 crate::units::player_stats::series(crate::units::player_units::Roster::OwnerOf(a), 6)

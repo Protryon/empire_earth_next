@@ -391,7 +391,7 @@ pub fn contagion_create(owner: &dyn ee_sim::world::game_hooks::GameWorld, functo
 
 // ---- EECalamityManager
 
-use ee_sim::tech::calamity_record::{Calamities, CalamityClass, LoadedClass, ResolvedCast};
+use ee_sim::tech::calamity_record::{Calamities, CalamityStart, Destination};
 use std::sync::Arc;
 
 fn active_push(index: &Calamities, c: P) {
@@ -403,19 +403,14 @@ fn active_push(index: &Calamities, c: P) {
 #[derive(Debug)]
 struct GameClass {
     handle: P,
-    owner: &'static crate::sim_world::WorldCell,
     table: Arc<ee_sim::world::graphic_effects::GraphicEffects>,
 }
 
 impl GameClass {
-    fn load(
-        owner: &'static crate::sim_world::WorldCell,
-        data: &EeCalamityData,
-        table: Arc<ee_sim::world::graphic_effects::GraphicEffects>,
-    ) -> Self {
+    fn load(data: &EeCalamityData, table: Arc<ee_sim::world::graphic_effects::GraphicEffects>) -> Self {
         let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
         calamity_class_initialize(&table, handle, data);
-        Self { handle, owner, table }
+        Self { handle, table }
     }
 }
 
@@ -483,12 +478,13 @@ pub fn calamity_destroy_all(owner: &crate::sim_world::WorldCell, env: &ee_sim::w
 /// `LoadCalamityClasses`: the class records read, each record's class (when its kind has one) created and
 /// initialized; the record count's read result.
 pub fn calamity_load_classes(
-    owner: &'static crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
     file: P,
 ) -> i32 {
+    assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !env.calamities.loaded() {
-        env.calamities.replace_classes(Vec::new());
+        owner.calamity_classes.install(&env.calamities, Vec::new());
     }
     let mut count: u32 = 0;
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
@@ -502,31 +498,75 @@ pub fn calamity_load_classes(
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
-            rows.push(
-                supported.then(|| LoadedClass::new(GameClass::load(owner, &data, Arc::clone(env.graphic_effects())))),
-            );
+            rows.push(supported.then(|| GameClass::load(&data, Arc::clone(env.graphic_effects()))));
         }
-        env.calamities.replace_classes(rows);
+        owner.calamity_classes.install(&env.calamities, rows);
     }
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
 
-impl CalamityClass for GameClass {
-    fn snapshot(&self) -> cc::ClassSnapshot {
-        cc::ClassSnapshot::read(self.handle as u64, klass(self.handle))
-    }
-    fn start(&self, env: &ee_sim::world::environment::Environment, request: ResolvedCast) {
-        use ee_sim::tech::calamity_record::Destination;
-        let (at, target) = match request.target {
-            Destination::Global => (None, 0),
-            Destination::Location(point) => (Some(point), 0),
-            Destination::Unit(unit) => (None, unit as P),
+/// The session owns the native allocations. Publish numeric descriptors under
+/// the same lock used to retrieve their handles, then release retired classes
+/// in database order without holding a lock across media callbacks.
+#[derive(Default)]
+pub(crate) struct ClassResources(std::sync::Mutex<Vec<Option<GameClass>>>);
+
+impl ClassResources {
+    fn install(&self, db: &Calamities, rows: Vec<Option<GameClass>>) {
+        let snapshots = rows
+            .iter()
+            .map(|row| row.as_ref().map(|class| cc::ClassSnapshot::read(class.handle as u64, klass(class.handle))))
+            .collect();
+        let old = {
+            let mut resources = self.0.lock().unwrap();
+            db.replace_classes(snapshots);
+            std::mem::replace(&mut *resources, rows)
         };
-        let c = new_calamity(self.owner, self.handle, request.caster as P, at, target);
-        cal(c).mPlayerNumber = request.player;
-        calamity_add(self.owner, env, c);
+        for class in old {
+            drop(class);
+        }
     }
+
+    fn unload(&self, db: &Calamities) -> u32 {
+        let old = {
+            let mut resources = self.0.lock().unwrap();
+            let n = db.unload();
+            assert_eq!(n as usize, resources.len());
+            std::mem::take(&mut *resources)
+        };
+        let count = old.len() as u32;
+        for class in old {
+            drop(class);
+        }
+        count
+    }
+}
+
+/// The output pins its class table through Start, including nested effects.
+/// No arena or resource lock spans the game calls.
+pub(crate) fn start_cast(owner: &crate::sim_world::WorldCell, start: CalamityStart) {
+    let shared = owner.shared();
+    let env = &shared.environment;
+    if let Some((row, handle, request)) = start.request(&env.calamities) {
+        let class =
+            owner.calamity_classes.0.lock().unwrap()[row as usize].as_ref().expect("leased calamity class").handle;
+        assert_eq!(class as u64, handle);
+        let (caster, at, target) = owner.inspect(std::panic::Location::caller(), |world| {
+            let unit = |id| world.units().handle_of(id).expect("synchronous calamity unit") as P;
+            let caster = request.caster.map_or(0, unit);
+            let (at, target) = match request.target {
+                Destination::Global => (None, 0),
+                Destination::Location(point) => (Some(point), 0),
+                Destination::Unit(id) => (None, unit(id)),
+            };
+            (caster, at, target)
+        });
+        let c = new_calamity(owner, class, caster, at, target);
+        cal(c).mPlayerNumber = request.player;
+        calamity_add(owner, env, c);
+    }
+    start.finish(&env.calamities);
 }
 
 /// `DumpOutOfSynch`: every active calamity in the out-of-sync dump.
@@ -601,10 +641,11 @@ fn calamity_add(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::enviro
 
 /// `DestroyCalamityClasses`: the active calamities destroyed, every class deleted (asserting that all were).
 pub fn calamity_destroy_classes(owner: &crate::sim_world::WorldCell, env: &ee_sim::world::environment::Environment) {
+    assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     let index = &env.calamities;
     let n = index.class_count();
     calamity_destroy_all(owner, env);
-    let released = index.unload();
+    let released = owner.calamity_classes.unload(index);
     crate::gamecpp::gameops_direct::verify(0, &[(released == n) as i64, 690], &[]);
 }
 
@@ -1230,6 +1271,30 @@ pub fn functor_apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isolated_owners_release_only_their_own_classes() {
+        let first = crate::sim_world::WorldCell::isolated();
+        let second = crate::sim_world::WorldCell::isolated();
+        let install = |owner: &crate::sim_world::WorldCell| {
+            let shared = owner.shared();
+            let env = &shared.environment;
+            let handle = Box::into_raw(Box::<EeCalamityClassFields>::default()) as P;
+            let row = GameClass { handle, table: env.graphic_effects().clone() };
+            owner.calamity_classes.install(&env.calamities, vec![None, Some(row)]);
+            handle
+        };
+        let a = install(&first);
+        let b = install(&second);
+        assert_ne!(a, b);
+        let first_db = first.shared().environment.calamities.clone();
+        let second_db = second.shared().environment.calamities.clone();
+        assert_eq!(first_db.class_index(a as u64), Some(1));
+        assert_eq!(first.calamity_classes.unload(&first_db), 2);
+        assert!(!first_db.loaded());
+        assert_eq!(second_db.class_index(b as u64), Some(1));
+        assert_eq!(second.calamity_classes.unload(&second_db), 2);
+    }
 
     #[test]
     fn the_dump_formats_are_the_c_library_s() {
