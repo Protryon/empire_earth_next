@@ -631,7 +631,7 @@ pub(crate) mod game {
         }
         fn embark(&mut self, carrier: u64, aircraft: u64) {
             crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 carrier,
                 aircraft,
                 true,

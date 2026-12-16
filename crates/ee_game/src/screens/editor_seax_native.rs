@@ -160,11 +160,11 @@ pub(crate) fn native(
         CARGO_COUNT => cx(p).mCargo.len() as u32 as isize,
         CARGO => unit_handle_opt_in(cell, cx(p).mCargo[q as u32 as usize]) as isize,
         KILL_CARGO => {
-            ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::default(), p as u64);
+            ee_sim::units::cu_cargo::kill_cargo(&mut ee_sim::units::cu_body::game::Game::for_owner(cell), p as u64);
             0
         }
         EE_SCREENS_SEAX_UNIT_KILL | EE_SCREENS_SEAX_COMPLEX_KILL => {
-            ee_sim::units::unit_calls::game::kill(p as u64, false, false, false);
+            ee_sim::units::unit_calls::game::kill_for(Some(cell), p as u64, false, false, false);
             0
         }
         EE_SCREENS_SEAX_UNIT_PLAYER_KILL => {
@@ -248,7 +248,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_SET_ANIMATION => {
             let animation = i(0) as i32 as i64;
             ee_sim::units::cu_body::set_animation(
-                &mut ee_sim::units::cu_body::game::Game::default(),
+                &mut ee_sim::units::cu_body::game::Game::for_owner(cell),
                 u_complex(p) as u64,
                 animation,
                 -1,
@@ -259,7 +259,7 @@ pub(crate) fn native(
         EE_SCREENS_SEAX_UNIT_POWERED => (stats(ee_sim::ids::StatsHandle::opt_raw(un(p).mStats)).mPower > 0) as isize,
         EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT | EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX => {
             ee_sim::units::cu_cargo::load_cargo(
-                &mut ee_sim::units::cu_body::game::Game::default(),
+                &mut ee_sim::units::cu_body::game::Game::for_owner(cell),
                 p as u64,
                 u_complex(q) as u64,
                 false,

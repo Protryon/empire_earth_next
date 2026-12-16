@@ -238,7 +238,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn release_conversion_effect(&mut self) {
         self.note(45, 0, 0);
         crate::units::cu_world::release_conversion_effect(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
             self.queries.unit,
         );
     }
@@ -253,7 +253,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         });
         if should_start {
             crate::units::cu_body::start_production(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 self.queries.unit,
             );
         }
