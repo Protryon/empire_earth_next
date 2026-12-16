@@ -3,12 +3,15 @@
 
 use super::capture_rec::CivilizationFiles;
 use super::civ::UpgradePlan;
+use super::civ_apply::{self, EeTechCivStats, PlayerChange, StatStep, UpgradeChange};
 use super::civilization::cost_now;
 use super::nodes::{active_tree, BoundTree};
 use crate::ids::TechNodeId;
 use crate::units::player_units::Roster;
+use crate::units::uu_body::HealthUpgrade;
 use crate::world::game_hooks::GameWorld;
 use crate::world::Player;
+use ee_data::generated::rules_gen::CivApply;
 
 /// Adaptation funds the price before checking affordability. Reapplying a
 /// previously purchased effect to another slot leaves the budget untouched.
@@ -151,6 +154,53 @@ fn research_target(
     Some((BoundTree::of_node(world, node)?, node))
 }
 
+enum Resume {
+    Health(HealthUpgrade),
+    Area,
+    Population(i32),
+}
+
+/// Advance through the callback-free part of this level. Each step observes
+/// the previous write, even when two rules update the same field.
+fn apply_in(
+    world: &mut crate::World,
+    roster: Roster,
+    unit: i64,
+    value: f32,
+    changes: &mut std::slice::Iter<'_, CivApply>,
+) -> Option<Resume> {
+    let player = roster.resolve(world);
+    for apply in changes {
+        let stats = EeTechCivStats::for_player(world, player.into(), unit)?;
+        match civ_apply::stat_step(apply, stats, value) {
+            StatStep::Skip => {}
+            StatStep::Write(stat) => {
+                stat.write(world, player.into(), unit);
+                if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                    return Some(Resume::Area);
+                }
+            }
+            StatStep::HitPoints => {
+                let upgrade =
+                    world.player_by_handle(player)?.objects.upgrades.get(unit as i32 as usize).copied().unwrap_or(0);
+                if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
+                    return Some(Resume::Health(post));
+                }
+            }
+            StatStep::Population => return Some(Resume::Population(apply.mode)),
+            StatStep::HighGround => {
+                let field = &mut world.player_by_handle_mut(player)?.saved.mHighGroundBonus;
+                *field = civ_apply::high_ground(*field, apply.mode, value);
+            }
+            StatStep::Conversion => {
+                let field = &mut world.player_by_handle_mut(player)?.fields.mConversionFactor;
+                *field = civ_apply::conversion(*field, apply.mode, value);
+            }
+        }
+    }
+    None
+}
+
 impl Session<'_> {
     fn player(&self, index: i32) -> u64 {
         self.read(index, |_, p| p.as_handle())
@@ -165,13 +215,32 @@ impl Session<'_> {
         })
     }
 
-    fn edit(&self, index: i32, change: impl FnOnce(&mut Player)) {
+    /// A disallowed technology can recursively obsolete other nodes. Bind the
+    /// tree while changing its flag, then leave the arena before the walk.
+    fn edit(&self, index: i32, change: PlayerChange) -> Option<(BoundTree, TechNodeId)> {
         self.owner.update(|world| {
             let handle = Roster::Slot(index as usize).resolve(world);
-            if let Some(player) = world.player_by_handle_mut(handle) {
-                change(player);
+            match change {
+                PlayerChange::Technology { technology, allow } => {
+                    let tree = active_tree(world, handle)?;
+                    let node = world.tech().tree_get(tree, technology)?;
+                    world.tech_mut().fields_mut(node).mIsAllowed = allow;
+                    if !allow {
+                        return Some((BoundTree::of_node(world, node)?, node));
+                    }
+                }
+                PlayerChange::MiningLimit(n) => world.player_by_handle_mut(handle)?.fields.mMiningLimit = n,
+                PlayerChange::AddShare(add) => {
+                    let fields = &mut world.player_by_handle_mut(handle)?.fields;
+                    fields.mShareBonus = fields.mShareBonus.wrapping_add(add);
+                }
+                PlayerChange::ScaleShare { mode, value } => {
+                    let fields = &mut world.player_by_handle_mut(handle)?.fields;
+                    fields.mShareBonus = civ_apply::mode_long(fields.mShareBonus, mode, value);
+                }
             }
-        });
+            None
+        })
     }
 
     fn walk_type(&self, player: i32, unit: i64, mut visit: impl FnMut(u64)) {
@@ -214,42 +283,37 @@ impl Session<'_> {
 }
 
 #[cfg(not(test))]
-use {
-    super::civ_apply::{CivHost, EeTechCivStats, UpgradeChange},
-    crate::units::group_host::GameGroups,
-};
+use {super::civ_apply::CivHost, crate::units::group_host::GameGroups};
 
 #[cfg(not(test))]
 impl CivHost for Session<'_> {
     fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
         self.read(player, |w, p| EeTechCivStats::for_player(w, p.as_handle().into(), unit))
     }
-    fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
-        self.owner.update(|w| stat.write(w, Roster::Slot(player as usize), unit));
+    fn apply_stats(&mut self, player: i32, unit: i64, value: f32, changes: &[CivApply]) {
+        let mut changes = changes.iter();
+        while !changes.as_slice().is_empty() {
+            let next = self.owner.update(|w| apply_in(w, Roster::Slot(player as usize), unit, value, &mut changes));
+            match next {
+                Some(Resume::Health(post)) => post.apply(self.owner),
+                Some(Resume::Area) => self.area_effects(player),
+                Some(Resume::Population(mode)) => civ_apply::population(self, player, mode, value),
+                None => break,
+            }
+        }
     }
     fn hit_point_factor(&mut self, player: i32, unit: i64) -> Option<f32> {
         self.read(player, |w, p| EeTechCivStats::hit_point_factor(w, p.as_handle().into(), unit))
-    }
-    fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
-        if let Some((player, upgrade)) = self.read(player, |_, p| {
-            Some((p.as_handle(), p.objects.upgrades.get(unit as i32 as usize).copied().unwrap_or(0)))
-        }) {
-            crate::units::uu_body::upgrade_hit_points(self.owner, upgrade, i64::from(unit as i32), value, player);
-        }
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
         self.walk_type(player, unit, |current| {
             crate::units::unit_calls::game::sight_here_in(self.owner, current, enabled)
         });
     }
-    fn update_conversion(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
-        self.edit(player, |p| p.fields.mConversionFactor = change(p.fields.mConversionFactor));
-    }
-    fn update_high_ground(&mut self, player: i32, change: impl FnOnce(f32) -> f32) {
-        self.edit(player, |p| p.saved.mHighGroundBonus = change(p.saved.mHighGroundBonus));
-    }
-    fn update_share_bonus(&mut self, player: i32, change: impl FnOnce(i32) -> i32) {
-        self.edit(player, |p| p.fields.mShareBonus = change(p.fields.mShareBonus));
+    fn change_player(&mut self, player: i32, change: PlayerChange) {
+        if let Some((tree, node)) = self.edit(player, change) {
+            tree.walk_in(self.owner).set_obsolete(node, true);
+        }
     }
     fn population_limit(&mut self, player: i32) -> i32 {
         crate::units::player::refs_of(self.owner, self.player(player)).map_or(0, |p| p.population_limit(self.owner))
@@ -296,22 +360,8 @@ impl CivHost for Session<'_> {
             unit as i32,
         );
     }
-    fn mining_limit(&mut self, player: i32, value: i32) {
-        self.edit(player, |p| p.fields.mMiningLimit = value);
-    }
     fn camouflage(&mut self, player: i32) {
         crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), self.player(player), true);
-    }
-    fn allow_tech(&mut self, player: i32, tech: i64, allow: bool) {
-        let transition = self.owner.update(|w| {
-            let tree = active_tree(w, Roster::Slot(player as usize).resolve(w))?;
-            let node = w.tech().tree_get(tree, tech as i32)?;
-            w.tech_mut().fields_mut(node).mIsAllowed = allow;
-            Some((BoundTree::of_node(w, node)?, node))
-        });
-        if let Some((tree, node)) = transition.filter(|_| !allow) {
-            tree.walk_in(self.owner).set_obsolete(node, true);
-        }
     }
 }
 
@@ -421,13 +471,60 @@ mod tests {
         host.owner.update(|w| w.tech_mut().fields_mut(node).mIsResearched = true);
         assert_eq!(host.read(2, |w, p| research_target(w, p, 7, 7)).map(|(_, n)| n), Some(node));
         assert!(Session { owner: &other }.read(2, |w, p| research_target(w, p, 7, 7)).is_none());
+        let allow = |allow| PlayerChange::Technology { technology: 7, allow };
+        assert!(host.edit(2, allow(true)).is_none());
+        assert!(host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
+        assert_eq!(host.edit(2, allow(false)).map(|(_, id)| id), Some(node));
+        assert!(!host.owner.inspect(|w| w.tech().fields(node).mIsAllowed));
         assert_eq!(host.read(5, |_, p| p.fields.mShareBonus), 0);
-        host.edit(2, |p| p.fields.mMiningLimit = 12);
+        assert!(host.edit(2, PlayerChange::MiningLimit(12)).is_none());
         assert_eq!(host.read(2, |_, p| p.saved.mHighGroundBonus), 3.5);
-        host.edit(2, |p| p.saved.mHighGroundBonus = 1.5);
-        assert_eq!(host.read(2, |_, p| p.fields.mShareBonus), 3);
-        Session { owner: &other }.edit(2, |p| p.fields.mMiningLimit = 55);
+        assert!(host.edit(2, PlayerChange::AddShare(1)).is_none());
+        assert_eq!(host.read(2, |_, p| p.fields.mShareBonus), 4);
+        assert!(Session { owner: &other }.edit(2, PlayerChange::MiningLimit(55)).is_none());
         assert_eq!(host.read(2, |_, p| p.fields.mMiningLimit), 12);
+    }
+
+    #[test]
+    fn stat_changes_resume_from_the_current_upgrade_after_area_and_population_callbacks() {
+        use ee_data::generated::rules_gen::*;
+        let mut w = crate::World::new();
+        let id = ClassId::new(1);
+        w.unit_classes_mut().insert(id, UnitClass::new());
+        let mut old = crate::world::UnitClassUpgrade::new(Some(id));
+        old.fields.mAttack = 5.;
+        let old = w.register_upgrade(old);
+        let mut p = Box::new(Player::new());
+        p.objects.upgrades = vec![0, old];
+        let handle = w.register_unplaced_player(p);
+        let changes = [
+            K_CIV_STAT_ATTACK,
+            K_CIV_STAT_ATTACK,
+            K_CIV_STAT_AREA_EFFECT_SCALE,
+            K_CIV_STAT_ATTACK,
+            K_CIV_STAT_POPULATION,
+            K_CIV_STAT_HIT_POINTS,
+        ]
+        .map(|stat| CivApply { stat, mode: K_CIV_MODE_ADD, ..Default::default() });
+        let mut iter = changes.iter();
+        assert!(matches!(apply_in(&mut w, handle.into(), 1, 2., &mut iter), Some(Resume::Area)));
+        assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
+        let mut new = crate::world::UnitClassUpgrade::new(Some(id));
+        new.fields.mAttack = 20.;
+        let new = w.register_upgrade(new);
+        w.player_by_handle_mut(handle).unwrap().objects.upgrades[1] = new;
+        assert!(matches!(apply_in(&mut w, handle.into(), 1, 2., &mut iter), Some(Resume::Population(K_CIV_MODE_ADD))));
+        assert_eq!(w.upgrade(old).unwrap().fields.mAttack, 9.);
+        assert_eq!(w.upgrade(new).unwrap().fields.mAttack, 22.);
+        w.player_by_handle_mut(handle).unwrap().objects.upgrades.clear();
+        match apply_in(&mut w, handle.into(), 1, 2., &mut iter) {
+            None => {}
+            Some(Resume::Health(post)) => {
+                let _ = post;
+                panic!("stale health upgrade");
+            }
+            _ => panic!("unexpected continuation"),
+        }
     }
 
     #[test]
