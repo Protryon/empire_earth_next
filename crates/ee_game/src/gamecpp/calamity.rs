@@ -1202,14 +1202,16 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         // group
         // Resolve the caster and its variant together. A modified template
         // can use the morale bonus, and loading media can re-enter the game.
-        let (cx, variant) =
-            super::records::read_unit_in(r.owner, super::records::UnitKey::Handle(caster_unit), |world, unit| {
-                use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
-                let kind = unit.rts.mObjectKind.mValue as usize;
-                let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
-                Some((cx, ee_sim::world::view::game_variant_id(world)))
-            })
-            .unwrap_or_default();
+        let (cx, variant) = r.owner.inspect(std::panic::Location::caller(), |world| {
+            use ee_sim::tech::area_records::AreaVariant;
+            use ee_sim::units::kinds::{EE_OBJECT_KIND_COMPLEX_UNIT, EE_UNIT_OBJECT_KINDS};
+            let Some(unit) = super::records::UnitKey::Handle(caster_unit).resolve(world) else {
+                return (0, AreaVariant::capture(world, 0));
+            };
+            let kind = unit.rts.mObjectKind.mValue as usize;
+            let cx = if EE_UNIT_OBJECT_KINDS[kind] & EE_OBJECT_KIND_COMPLEX_UNIT != 0 { caster_unit } else { 0 };
+            (cx, AreaVariant::capture(world, ee_sim::world::view::game_variant_id(world)))
+        });
         let area_effect = r
             .areas
             .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
