@@ -2257,7 +2257,7 @@ fn run_call<'a, T>(
 /// Consume the reply in the same edit that retires the capture references.
 /// The caller sees the post-writer state and the restored manager. A missing
 /// or busy manager still permits cleanup and fallback queries.
-pub(super) fn call_then<T, R>(
+pub(crate) fn call_then<T, R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     inputs: impl FnOnce(&crate::World) -> (PathCall, T),
     consume: impl FnOnce(&mut crate::World, Option<(PathReply, T)>) -> R,
