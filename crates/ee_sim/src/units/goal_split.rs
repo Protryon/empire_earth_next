@@ -2,19 +2,12 @@
 use crate::units::rust_goal::*;
 use ee_base::math::types::Ge3DPoint;
 
-/// `kMovementAir`
-const MOVEMENT_AIR: i64 = 1;
-/// `kUnitTypeSp15SpaceFighter`
-const UNIT_TYPE_SP15_SPACE_FIGHTER: i64 = 0x2f6;
 /// `kUnitTypeWallSpace`
 const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
 /// `kTechWallSpace`
 const TECH_WALL_SPACE: i64 = 15013;
 /// `kSoundWonderClock`
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
-/// `kActionFindStorage`, `kActionFindNewStorage`
-const ACTION_FIND_STORAGE: u32 = 4021;
-const ACTION_FIND_NEW_STORAGE: u32 = 4007;
 /// `kResourceStone`
 const RESOURCE_STONE: u64 = 4;
 /// the hunt's action (0x7e0)
@@ -25,10 +18,8 @@ const HUNT_ACTION: i64 = 0x7e0;
 pub enum UnitRead {
     ActiveGroup,
     HitPoints,
-    CommandType,
     TileX,
     TileY,
-    Id,
 }
 
 /// The carrier and destination belong to the same simulation tick. Release
@@ -120,26 +111,8 @@ impl crate::units::cu_records::RecordQuery for GoalSound {
     }
 }
 
-/// Ground units stay on their own continent. Space fighters may always
-/// sample another one, even when a terrain restriction would ground a flier.
-fn local_continent(domains: i64, space_blocked: bool, kind: impl FnOnce() -> i64) -> bool {
-    (domains & MOVEMENT_AIR == 0 || space_blocked) && kind() != UNIT_TYPE_SP15_SPACE_FIGHTER
-}
-
-/// What a split asks: the C++ statements (`raw`) and the Rust reads and calls.
+/// Goal statements that can deliver callbacks or modify the world.
 pub trait GoalSplitHost {
-    #[cfg(not(test))]
-    fn continent(&mut self, unit: u64) -> u64;
-    #[cfg(test)]
-    fn continent(&mut self, a: u64) -> u64 {
-        let h = self;
-        let domains = op0(h, GoalOp::ClassDomains, a, 0);
-        let blocked = domains & MOVEMENT_AIR != 0
-            && op0(h, GoalOp::SpaceMap, 0, 0) != 0
-            && op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) == 0;
-        let ground = local_continent(domains, blocked, || op0(h, GoalOp::ClassUnitType, a, 0));
-        (if ground { op0(h, GoalOp::ContinentAt, a, 0) } else { op0(h, GoalOp::RandomContinent, 0, 0) }) as u64
-    }
     /// Create at the resource position and return the fire slot value.
     #[cfg(not(test))]
     fn beam_effect(&mut self, unit: u64, resource: u64) -> u32;
@@ -215,8 +188,8 @@ pub trait GoalSplitHost {
     fn raw(&mut self, op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> i64;
     /// unit `unit`'s member
     fn read(&mut self, unit: u64, what: UnitRead) -> i64;
-    /// `GetPosition`
-    fn position(&mut self, unit: u64) -> [f32; 3];
+    /// Resolve the target first and then the moving unit in the same world.
+    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2];
     /// `ee_units_uu_deposit_load(unit, container)` (uu_world.rs)
     fn deposit_load(&mut self, unit: u64, container: u64);
     fn deposit(&mut self, unit: u64, container: u64) -> Option<Deposit>;
@@ -264,7 +237,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             }
             0
         }
-        GoalOp::FindUnit => op0(h, if b != 0 { GoalOp::FindComplex } else { GoalOp::FindPlain }, a, 0),
         GoalOp::TellGroup => {
             if h.read(a, UnitRead::ActiveGroup) != 0 {
                 h.raw(GoalOp::NotifyGroup, a, b, io);
@@ -273,22 +245,8 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
         }
         // the cast calamity's
         GoalOp::CalamityClass => h.calamity_class(a, io),
-        GoalOp::CreateCalamity => {
-            let calamity = io.i[1];
-            let source = h.read(a, UnitRead::Id);
-            let player = op0(h, GoalOp::UnitPlayerId, io.i[4] as u64, 0);
-            match io.i[0] {
-                3 => {
-                    let target = h.read(b, UnitRead::Id);
-                    op_ints(h, GoalOp::CreateUnitCalamity, 0, 0, &[calamity, source, target, player])
-                }
-                2 => op_ints(h, GoalOp::CreateLocationCalamity, 0, 0, &[calamity, source, io.i[2], io.i[3], player]),
-                _ => op_ints(h, GoalOp::CreateGlobalCalamity, 0, 0, &[calamity, source, 0, player]),
-            }
-        }
         GoalOp::ContactRange => {
-            let target = h.position(b);
-            let point = h.position(a);
+            let [target, point] = h.contact_positions(b, a);
             let p = Ge3DPoint { x: point[0], y: point[1], z: point[2] };
             let distance = p.distance_to_squared(Ge3DPoint { x: target[0], y: target[1], z: target[2] });
             let mut args = EeUnitsGoalIo::default();
@@ -296,36 +254,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             h.raw(GoalOp::InContactRange, a, b, &mut args)
         }
         // the explore goal's
-        GoalOp::PathAreaBounds => {
-            let area = op0(h, GoalOp::PathAreaAt, a, 0) as u64;
-            if area == 0 {
-                return Some(0);
-            }
-            io.i[0] = op0(h, GoalOp::AreaTop, area, 0);
-            io.i[1] = op0(h, GoalOp::AreaBottom, area, 0);
-            io.i[2] = op0(h, GoalOp::AreaLeft, area, 0);
-            io.i[3] = op0(h, GoalOp::AreaRight, area, 0);
-            1
-        }
-        GoalOp::TileScreen => {
-            let (x, y) = (io.i[0], io.i[1]);
-            let tile = op_ints(h, GoalOp::InteriorTile, 0, 0, &[x, y]) as u64;
-            if tile == 0 || op0(h, GoalOp::TileVisible, a, tile) != 0 {
-                return Some(1);
-            }
-            i64::from(
-                (op0(h, GoalOp::ClassDomains, a, 0) & MOVEMENT_AIR) != 0
-                    && (op0(h, GoalOp::SpaceMap, 0, 0) == 0 || op_ints(h, GoalOp::CanMoveOnTerrain, a, 0, &[12]) != 0),
-            )
-        }
-        GoalOp::ContinentPoint => {
-            let area = h.continent(a);
-            if area == 0 {
-                return Some(0);
-            }
-            h.raw(GoalOp::AreaRandomPoint, area, 0, io);
-            1
-        }
         GoalOp::NoticeForeign => {
             let target = op0(h, GoalOp::FindNearbyTarget, a, 0) as u64;
             if target != 0 {
@@ -375,13 +303,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
         GoalOp::Deposit => {
             if h.deposit(a, b).is_some_and(|load| load.allowed()) {
                 h.deposit_load(a, b);
-            }
-            0
-        }
-        GoalOp::ReplaceClass => {
-            let class = op_ints(h, GoalOp::ClassTable, 0, 0, &[io.i[0]]) as u64;
-            if class != 0 {
-                op0(h, GoalOp::ReplaceUnit, a, class);
             }
             0
         }
@@ -452,23 +373,6 @@ pub fn split<H: GoalSplitHost + ?Sized>(h: &mut H, op: GoalOp, a: u64, b: u64, i
             0
         }
         // the gather goal's
-        GoalOp::StorageSearch => {
-            // FindStorage's search (an AI may order a settlement for the gatherer instead: the resource manager's
-            // BuildSettlementFor only cleared the computer player's selection; main's stage 6)
-            let command = h.read(a, UnitRead::CommandType) as u32;
-            op0(h, GoalOp::ReleaseFire, a, 0);
-            if (command == ACTION_FIND_STORAGE || command == ACTION_FIND_NEW_STORAGE)
-                && op0(h, GoalOp::IsHuman, a, 0) == 0
-            {
-                let cp = op0(h, GoalOp::ComputerPlayer, a, 0) as u64;
-                let group = if cp != 0 { op0(h, GoalOp::CpActiveGroup, cp, 0) as u64 } else { 0 };
-                if group != 0 && op0(h, GoalOp::GroupNumUnits, group, 0) > 0 {
-                    op0(h, GoalOp::GroupClear, group, 0);
-                }
-            }
-            let renew = h.read(a, UnitRead::CommandType) as u32 == ACTION_FIND_NEW_STORAGE;
-            op_ints(h, GoalOp::CitizenFindStorage, a, 0, &[i64::from(renew)])
-        }
         GoalOp::Hunt => {
             if !(h.read(b, UnitRead::HitPoints) > 0 && op_ints(h, GoalOp::FindAction, a, 0, &[HUNT_ACTION]) != 0) {
                 return Some(0);
@@ -522,42 +426,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
             None => cue.play(self.owner, super::audio::Playback::DefaultVolume),
         }
     }
-    #[cfg(not(test))]
-    fn continent(&mut self, unit: u64) -> u64 {
-        use super::cu_records::RecordQuery;
-        use super::goal_view::Query;
-        // Resolve movement and the manager together. Draw only after releasing the world
-        // because the random trace can call back into the simulation.
-        enum Source {
-            Local(u64),
-            Random(Vec<u64>, std::sync::Arc<ee_base::random::RandomStream>),
-        }
-        let source = self.owner.inspect(|world| {
-            let manager = crate::astar::world_view::RegisteredManager::in_world(world)
-                .record()
-                .expect("registered continent manager");
-            let value = |q: Query| q.resolve(world, unit).unwrap_or_default();
-            let domains = value(Query::Domains);
-            let blocked = domains & MOVEMENT_AIR != 0
-                && super::rec::MapSource::Published.select(world).is_some_and(|m| m.terrain.is_space_map())
-                && value(Query::CanMoveOnTerrain(12)) == 0;
-            let ground = local_continent(domains, blocked, || value(Query::UnitType));
-            if ground {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                Source::Local(manager.continent_at_in(world, crate::astar::continent_grid::EePoint { x, y }))
-            } else {
-                Source::Random(
-                    crate::astar::cm_query::matching_continents_in(world, manager, 0),
-                    world.shared.random.clone(),
-                )
-            }
-        });
-        match source {
-            Source::Local(c) => c,
-            Source::Random(candidates, random) => crate::astar::cm_query::random_of(&candidates, || random.generate()),
-        }
-    }
-
     #[cfg(not(test))]
     fn calamity_class(&mut self, unit: u64, io: &mut EeUnitsGoalIo) -> i64 {
         let Some(super::tech_cases::Caster { index, class, .. }) =
@@ -617,19 +485,6 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         }
         match op {
             #[cfg(not(test))]
-            GoalOp::ReplaceUnit => {
-                use crate::units::uu_body::{game::replace_for_owner, Replacement};
-                // Capture the original owner before replacement can change ownership.
-                let player = self
-                    .owner
-                    .inspect(|w| {
-                        let id = w.units().get_by_handle(a)?.rts.mPlayer?;
-                        Some(i64::from(w.player_by_handle(w.player_handle(id))?.rts.mPlayerID))
-                    })
-                    .unwrap_or(0);
-                replace_for_owner(self.owner, Replacement { unit: a, player, class: b });
-            }
-            #[cfg(not(test))]
             GoalOp::SetBuilt => crate::units::cu_body::game::complete_building(self.owner, a, true, true),
             GoalOp::RefreshGroup => self.owner.update(|w| w.refresh_group()),
             GoalOp::WonderChat => self.owner.update(|w| w.announce_wonder(a, b)),
@@ -641,18 +496,18 @@ impl GoalSplitHost for ScopedFfiSplit<'_> {
         let project = |u: &crate::world::UnitView<'_>| match what {
             UnitRead::ActiveGroup => u.active_group_handle() as i64,
             UnitRead::HitPoints => u.hit_points(),
-            UnitRead::CommandType => i64::from(u.command_type()),
             UnitRead::TileX => u.tile_xy().0,
             UnitRead::TileY => u.tile_xy().1,
-            UnitRead::Id => i64::from(u.id()),
         };
         self.owner.inspect(|w| {
             let u = crate::world::UnitView::from_world_handle(w, unit).expect("a unit handle");
             project(&u)
         })
     }
-    fn position(&mut self, unit: u64) -> [f32; 3] {
-        crate::units::unit_geom::position_of_for(self.owner, unit)
+    fn contact_positions(&mut self, target: u64, unit: u64) -> [[f32; 3]; 2] {
+        use super::unit_geom::{geometry_for, position, position_of_in};
+        geometry_for(self.owner, target, |world, target| Some([position(target), position_of_in(world, unit)]))
+            .expect("a live target")
     }
     fn deposit_load(&mut self, unit: u64, container: u64) {
         #[cfg(not(test))]
