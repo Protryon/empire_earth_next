@@ -783,7 +783,7 @@ fn mine_tiles([x, y]: [i32; 2], size: i32) -> impl Iterator<Item = [i32; 2]> {
 
 /// No callback runs until the first eligible deposit is linked. Test each
 /// deposit at its own position, not the tile that contained its handle.
-fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) -> Option<(u64, u64)> {
+fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) -> Option<u64> {
     use super::rec::{self, MapSource};
     let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
     let map = MapSource::Active(published).select(world)?;
@@ -793,7 +793,7 @@ fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) ->
             let Some(u) = rec::unit_in(world, other) else { continue };
             let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
             if super::eu_body::gather_class_in(world, (mine, other), at, (false, false)).is_some() {
-                return Some((rec::complex_handle_in(world, mine), other));
+                return Some(other);
             }
         }
     }
@@ -951,9 +951,14 @@ pub(crate) mod game {
     }
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32) {
-            if let Some((complex, other)) = self.map_records(|world| mine_deposit(world, mine, origin, size)) {
-                cu_world::set_mine(&mut cu_body::game::Game::for_owner(self.records.owner), complex, other);
-            }
+            use crate::units::{
+                cu_records::{Link, Query},
+                step::StepUnit,
+            };
+            cu_world::replace_link(self.records.owner, StepUnit::ComplexOf(mine), |world, complex| {
+                let next = mine_deposit(world, mine, origin, size)?;
+                Some(cu_world::LinkChange { previous: Query::Mine.get(world, complex) as u64, next, link: Link::Mine })
+            });
         }
         fn return_to_base(&mut self, unit: u64, cargo: u64) {
             crate::units::cu_cargo::load_cargo(

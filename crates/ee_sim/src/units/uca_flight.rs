@@ -175,9 +175,24 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn action_changed(&mut self, class: u64, unit: u64) {
         crate::units::uck_kinds::game::action_changed_in(self.records.owner, class, unit);
     }
-    fn next_airport(&mut self, control: Option<AtcId>, index: u32, unit: u64) -> Option<(u32, u64, u64)> {
-        let control = control?;
-        self.map_records(|world| super::next_airport(world, control, index, unit))
+    fn assign_airport(&mut self, control: Option<AtcId>, unit: u64, choice: AirportChoice) -> bool {
+        use crate::units::{
+            cu_records::{Link, Query},
+            cu_world,
+        };
+        let Some(control) = control else { return false };
+        let mut scan = AirportScan::new(choice);
+        while !scan.done {
+            cu_world::replace_link(self.records.owner, unit, |world, aircraft| {
+                let next = scan.select(|index| atc::airport_slot(world, control, index, aircraft))?;
+                Some(cu_world::LinkChange {
+                    previous: Query::HomeBase.get(world, aircraft) as u64,
+                    next,
+                    link: Link::HomeBase,
+                })
+            });
+        }
+        scan.index != 0
     }
     fn kill(&mut self, unit: u64) {
         crate::units::cu_body::kill(
