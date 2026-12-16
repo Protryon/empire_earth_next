@@ -79,11 +79,6 @@ impl<'a> ClsGame<'a> {
     }
 }
 
-/// The naval building's `HasSunk` (the dock): the trigger's sunk test ([`cond::sunk`]) over the same statements.
-pub(crate) fn has_sunk(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
-    cond::sunk(&mut ClsGame::new(owner), unit)
-}
-
 /// Registered terrain, continent and unit records for one uninterrupted search.
 pub struct TransportView<'w> {
     world: &'w crate::World,
@@ -627,7 +622,9 @@ impl CondHost for ClsGame<'_> {
         model.assets.graphics.fields(model.handle).map_or(0, |g| g.mFrameCounts[model.animation])
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
-        crate::units::uai_fwd_view::sunk_top_z(self.owner, unit)
+        UnitQueries { unit, class: 0 }
+            .inspect_target_for(self.owner, crate::units::uai_fwd_view::SinkingModel::read)
+            .top_z()
     }
     fn permits(&mut self, unit: u64, rule: cond::OrderRule) -> bool {
         UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, source| rule.read(world, source))

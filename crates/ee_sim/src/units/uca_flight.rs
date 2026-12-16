@@ -261,24 +261,6 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn transform(&mut self, unit: u64) -> GeTransformation {
         rec::with_unit_in(self.records.owner, unit, |u| u.physical_model.location).unwrap_or(GeTransformation::IDENTITY)
     }
-    fn bomb_launch(&mut self, class: u64, unit: u64) -> BombLaunch {
-        let (mut launch, model) = self.map_records(|world| {
-            let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
-            (BombLaunch::read(world, class, unit), model)
-        });
-        // Resolve graphic tags after releasing the arena borrow.
-        let resources = &model.assets;
-        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
-        if part.tag_count.is_some() && !part.points.is_empty() {
-            let pt = part
-                .points
-                .get(model.weapon_tag)
-                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
-                .unwrap_or_default();
-            launch.offset = [pt.x, pt.y, pt.z];
-        }
-        launch
-    }
     fn bomb_range(&mut self, unit: u64, enemy: u64) -> (f32, bool, u32) {
         self.map_records(|world| {
             let reach = FloatField::AreaEffect.resolve(world, unit);
@@ -332,5 +314,23 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3] {
         crate::units::uu_ffi::aim_point_in(self.records.owner, unit, target)
+    }
+}
+
+impl BombLaunch {
+    pub(in crate::units) fn with_weapon_tag(self, model: host_fwd::UnitModel) -> Self {
+        let mut launch = self;
+        // Resolve graphic tags after releasing the arena borrow.
+        let resources = &model.assets;
+        let part = resources.graphics.part(model.handle, model.animation, crate::geom::graphic::Tags::Weapon);
+        if part.tag_count.is_some() && !part.points.is_empty() {
+            let pt = part
+                .points
+                .get(model.weapon_tag)
+                .map(|&tag| resources.models.tag_chain(tag, model.frame).offset())
+                .unwrap_or_default();
+            launch.offset = [pt.x, pt.y, pt.z];
+        }
+        launch
     }
 }

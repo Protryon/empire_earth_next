@@ -157,8 +157,7 @@ pub trait UhHost: PlacementServices + UnitOrders + ResearchQueries + UnitPropert
         technology: i32,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
     fn mesh_height(&mut self, point: [f32; 2]) -> f32;
-    fn ground_point(&mut self, point: [f32; 2]) -> [f32; 3];
-    fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64;
+    fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64;
     /// Allocate the route and append the first point for its owner.
     fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64;
     /// `ee_units_pg_add_point(group, x, y, player)`
@@ -597,16 +596,19 @@ pub fn research_node<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32
     (bits, node.kind)
 }
 
-/// `ee_units_host_hack_create_unit` (the cheat's unit): at the point's ground facing pi, its reload cleared and its
-/// power full; the creation sound for the current player.
-pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y: f32, player_id: i64) {
+pub(super) fn ground_transform(point: [f32; 3]) -> [[f32; 4]; 4] {
     let mut transform = ee_base::math::types::GeTransformation::default();
-    let point = h.ground_point([x, y]);
     transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
     for (row, coordinate) in transform.m.iter_mut().zip(point) {
         row[3] = coordinate;
     }
-    let unit = h.create_at(unit_type, player_id as i32, transform.m);
+    transform.m
+}
+
+/// `ee_units_host_hack_create_unit` (the cheat's unit): at the point's ground facing pi, its reload cleared and its
+/// power full; the creation sound for the current player.
+pub fn hack_create_unit<H: UhHost + ?Sized>(h: &mut H, unit_type: i32, x: f32, y: f32, player_id: i64) {
+    let unit = h.create_on_ground(unit_type, player_id as i32, [x, y]);
     h.finish_placement(Creation::Unit { kind: unit_type, handle: unit }, player_id);
 }
 
@@ -634,11 +636,6 @@ pub(crate) mod game {
     /// Unit helpers, patrol groups and unit utilities.
     pub(crate) struct UhGame<'a>(pub(crate) &'a dyn crate::world::game_hooks::GameWorld);
 
-    impl UhGame<'_> {
-        pub(super) fn terrain<R>(&self, read: impl FnOnce(&crate::world::Map) -> R) -> R {
-            self.0.inspect(|world| read(crate::units::rec::MapSource::Published.select(world).expect("terrain map")))
-        }
-    }
     impl UhHost for UhGame<'_> {
         fn technology_calamity(
             &mut self,
@@ -651,24 +648,12 @@ pub(crate) mod game {
         }
 
         fn mesh_height(&mut self, [x, y]: [f32; 2]) -> f32 {
-            self.terrain(|m| m.terrain.mesh_z(x, y))
+            crate::units::rec::MapSource::Published.read(self.0, |_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
         }
-        fn ground_point(&mut self, [x, y]: [f32; 2]) -> [f32; 3] {
-            self.terrain(|map| {
-                let p =
-                    crate::terrain::ground::ground_point(&map.terrain, &ee_base::math::types::Ge3DPoint::new(x, y, 0.));
-                [p.x, p.y, p.z]
-            })
-        }
-        fn create_at(&mut self, unit_type: i32, player: i32, transform: [[f32; 4]; 4]) -> u64 {
-            crate::units::uck_dispatch::game::create_unit_at(
-                self.0,
-                crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0)),
-                0,
-                Some(transform),
-                i64::from(player),
-                0,
-            ) as u64
+        fn create_on_ground(&mut self, unit_type: i32, player: i32, point: [f32; 2]) -> u64 {
+            let class =
+                crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0));
+            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point)
         }
         fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
             crate::units::patrol_group::game_new_lone(self.0, player, at)
