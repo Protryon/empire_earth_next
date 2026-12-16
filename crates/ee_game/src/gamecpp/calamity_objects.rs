@@ -37,7 +37,7 @@ use crate::gamecpp::calamity_capture as cap;
 
 // ---- the records
 
-fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
+pub(super) fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call
     crate::gamecpp::records::cal_mut(c)
 }
@@ -57,7 +57,7 @@ fn uf<'a>(u: P) -> &'a mut EeUnitsUnitFields {
     crate::gamecpp::records::un(u)
 }
 
-fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
+pub(super) fn fobj<'a>(fu: P) -> &'a mut ContagionFunctor {
     // SAFETY: a live functor (made by `functor_new`), used before the next C++ call
     super::records::at_head_mut(fu, 0)
 }
@@ -937,18 +937,13 @@ pub fn calamity_class_play_sound(kl: P, c: P) {
     }
 }
 
-/// `EEContagionFunctor::CanInfect(unit)` (every kind's `CanInfectType`, the ICF-shared 0xb6c4d): the unit's class's
-/// type is in the functor's unit set.
-pub(crate) fn functor_can_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: P, unit: P) -> bool {
-    fobj(functor).can_infect(owner, unit as u64)
-}
-
 // ---- the contagion functors
 
 /// `new EEContagionFunctor(class, kind)`: the numbers from the class's record (ee_tech contagion_functor.rs init), the
 /// effects each kind kept.
 fn functor_new(table: &ee_sim::world::graphic_effects::GraphicEffects, kl: P, kind: u32) -> P {
-    let functor = ContagionFunctor::new(klass(kl), kind);
+    let class = klass(kl);
+    let functor = ContagionFunctor::from_fields(class, EeContagionFunctorFields::new(class, kind));
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
         table.retain(functor.effects[0]);
     }
@@ -967,28 +962,11 @@ fn functor_delete(table: &ee_sim::world::graphic_effects::GraphicEffects, fu: P)
     drop(super::take_boxed::<ContagionFunctor>(fu));
 }
 
-/// `Update`: the whole discrete update periods elapsed on the calamity for this update's damage.
-pub fn functor_update(fu: P, elapsed: f32, c: P) {
-    fobj(fu).update(elapsed, cal(c));
-}
-
-fn cast(c: P) -> Cast {
+pub(super) fn cast(c: P) -> Cast {
     if c == 0 {
         return Cast::default();
     }
     Cast { caster: caster(c) as u64, player: cal(c).mPlayerNumber, target: target_location(c) }
-}
-
-pub fn functor_infect(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, c: P) {
-    (*fobj(fu)).infect(owner, u as u64, cast(c));
-}
-
-pub fn functor_cure(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, _c: P) {
-    (*fobj(fu)).cure(owner, u as u64);
-}
-
-pub fn functor_apply(owner: &dyn ee_sim::world::game_hooks::GameWorld, fu: P, u: P, _elapsed: f32, c: P) {
-    (*fobj(fu)).apply(owner, u as u64, cast(c));
 }
 
 #[cfg(test)]

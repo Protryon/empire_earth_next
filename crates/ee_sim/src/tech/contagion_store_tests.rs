@@ -43,27 +43,33 @@ fn number(owner: &dyn GameWorld, unit: u64) -> u32 {
     owner.inspect(|world| unit_in(world, unit).id / 0x11)
 }
 
+impl<W: ContagionIo> ContagionSession<'_, W> {
+    pub(super) fn infect(&mut self, _functor: u64, unit: u64, _calamity: u64) {
+        let unit = number(self.owner, unit);
+        self.io.log().push(format!("infect {unit}"));
+    }
+    pub(super) fn cure(&mut self, _functor: u64, unit: u64) {
+        let unit = number(self.owner, unit);
+        self.io.log().push(format!("cure {unit}"));
+    }
+    pub(super) fn apply(&mut self, _functor: u64, unit: u64, _calamity: u64, elapsed: f32) {
+        let unit = number(self.owner, unit);
+        self.io.log().push(format!("apply {unit} {elapsed}"));
+    }
+    pub(super) fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
+        self.io.log().push(format!("update {elapsed}"));
+    }
+    pub(super) fn can_infect(&mut self, _functor: u64, _unit: u64) -> bool {
+        true
+    }
+}
+
 impl ContagionIo for Log {
     fn class_flags(&mut self, _: u64) -> u32 {
         0x20
     }
-    fn infect(&mut self, owner: &dyn GameWorld, _functor: u64, unit: u64, _calamity: u64) {
-        let unit = number(owner, unit);
-        self.log.push(format!("infect {unit}"));
-    }
-    fn cure(&mut self, owner: &dyn GameWorld, _functor: u64, unit: u64, _calamity: u64) {
-        let unit = number(owner, unit);
-        self.log.push(format!("cure {unit}"));
-    }
-    fn apply(&mut self, owner: &dyn GameWorld, _functor: u64, unit: u64, _calamity: u64, elapsed: f32) {
-        let unit = number(owner, unit);
-        self.log.push(format!("apply {unit} {elapsed}"));
-    }
-    fn functor_update(&mut self, _functor: u64, _calamity: u64, elapsed: f32) {
-        self.log.push(format!("update {elapsed}"));
-    }
-    fn can_infect(&mut self, _: &dyn GameWorld, _functor: u64, _unit: u64) -> bool {
-        true
+    fn log(&mut self) -> &mut Vec<String> {
+        &mut self.log
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         calamity as i32 * 1000

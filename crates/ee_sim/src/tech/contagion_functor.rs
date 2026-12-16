@@ -160,7 +160,6 @@ impl EeContagionFunctorFields {
 
 /// The class owns these three graphic links. Copy the values before calling into
 /// combat or presentation so a nested infection cannot retain a class borrow.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ContagionFunctor {
     pub fields: EeContagionFunctorFields,
@@ -175,14 +174,14 @@ pub struct Cast {
 }
 
 impl ContagionFunctor {
-    pub fn new(class: &EeCalamityClassFields, kind: u32) -> Self {
-        let effects = match kind {
+    pub fn from_fields(class: &EeCalamityClassFields, fields: EeContagionFunctorFields) -> Self {
+        let effects = match fields.mKind {
             EE_CALAMITY_FUNCTOR_FIRE => [class.mGraphicEffect2 as usize, 0, 0],
             EE_CALAMITY_FUNCTOR_MIND_CONTROL => [class.mGraphicEffect3 as usize, 0, 0],
             EE_CALAMITY_FUNCTOR_AREA => [0, class.mGraphicEffect2 as usize, class.mGraphicEffect3 as usize],
             _ => [0; 3],
         };
-        Self { fields: EeContagionFunctorFields::new(class, kind), effects }
+        Self { fields, effects }
     }
 
     pub fn can_infect(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {

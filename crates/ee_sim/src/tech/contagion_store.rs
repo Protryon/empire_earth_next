@@ -4,7 +4,7 @@
 //! and swapping, a unit's infection and cure bookkeeping, the update and spread (over [`contagion::update`]), the
 //! checksums, the out-of-sync dump, `Load`, `Save` and `RestorePointers`.
 //!
-//! The game implements [`ContagionIo`] directly for its functors, files, and capture.
+//! The game implements [`ContagionIo`] directly for its records, files and capture.
 //! Plain unit and player reads use the simulation arena.
 //!
 //! The manager owns its helpers by value. Dropping it frees them without the world's release (no cure, no unit
@@ -91,16 +91,19 @@ pub struct ContagionEvent {
 pub trait ContagionIo {
     /// Class flags are fixed at creation or pointer repair, before live swaps.
     fn class_flags(&mut self, calamity: u64) -> u32;
-    /// The functor's `Infect`.
-    fn infect(&mut self, owner: &dyn GameWorld, functor: u64, unit: u64, calamity: u64);
-    /// The functor's `Cure`.
-    fn cure(&mut self, owner: &dyn GameWorld, functor: u64, unit: u64, calamity: u64);
-    /// The functor's `Apply`.
-    fn apply(&mut self, owner: &dyn GameWorld, functor: u64, unit: u64, calamity: u64, elapsed: f32);
-    /// The functor's `Update`.
-    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32);
-    /// The functor's `CanInfectType` of the unit's class.
-    fn can_infect(&mut self, owner: &dyn GameWorld, functor: u64, unit: u64) -> bool;
+    #[cfg(not(test))]
+    fn functor(&self, id: u64) -> super::contagion_functor::ContagionFunctor;
+    #[cfg(not(test))]
+    fn cast(&self, calamity: u64) -> super::contagion_functor::Cast;
+    /// The class timer and the individual cast timer are updated together.
+    #[cfg(not(test))]
+    fn timers(
+        &mut self,
+        functor: u64,
+        calamity: u64,
+    ) -> (&mut super::contagion_functor::ContagionFunctor, &mut super::calamity_record::EeCalamityFields);
+    #[cfg(test)]
+    fn log(&mut self) -> &mut Vec<String>;
     /// The calamity's `GetOutOfSynchChecksum`.
     fn calamity_checksum(&mut self, calamity: u64) -> i32;
     /// The calamity's class's contagion functor.
@@ -120,6 +123,28 @@ pub struct ContagionSession<'a, W> {
     io: W,
     #[cfg(test)]
     nearby: Vec<u64>,
+}
+
+// Copy the class data before entering gameplay. Only the timer update
+// borrows the backing records, and that arithmetic cannot reenter.
+#[cfg(not(test))]
+impl<W: ContagionIo> ContagionSession<'_, W> {
+    fn infect(&self, functor: u64, unit: u64, calamity: u64) {
+        self.io.functor(functor).infect(self.owner, unit, self.io.cast(calamity));
+    }
+    fn cure(&self, functor: u64, unit: u64) {
+        self.io.functor(functor).cure(self.owner, unit);
+    }
+    fn apply(&self, functor: u64, unit: u64, calamity: u64, _elapsed: f32) {
+        self.io.functor(functor).apply(self.owner, unit, self.io.cast(calamity));
+    }
+    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
+        let (class, cast) = self.io.timers(functor, calamity);
+        class.update(elapsed, cast);
+    }
+    fn can_infect(&self, functor: u64, unit: u64) -> bool {
+        self.io.functor(functor).can_infect(self.owner, unit)
+    }
 }
 
 fn near_area(x: f32, y: f32, radius: f32) -> (i32, i32, i32, i32) {
@@ -327,7 +352,7 @@ impl EeContagionHelper {
         w.mark(unit, self.class_flags, true);
         self.units.push(unit);
         if notify {
-            w.io.infect(w.owner, self.functor, unit, self.calamity);
+            w.infect(self.functor, unit, self.calamity);
         }
         true
     }
@@ -337,7 +362,7 @@ impl EeContagionHelper {
         let unit = self.units[index];
         w.mark(unit, self.class_flags, false);
         if notify {
-            w.io.cure(w.owner, self.functor, unit, self.calamity);
+            w.cure(self.functor, unit);
         }
         w.reference(unit, false);
         self.units.remove(index);
@@ -461,7 +486,7 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
             }
             EeContagionOp::FunctorUpdate => {
                 w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_FUNCTOR_UPDATE, ..Default::default() });
-                w.io.functor_update(h.functor, h.calamity, c.x);
+                w.functor_update(h.functor, h.calamity, c.x);
             }
             EeContagionOp::UnitCount => reply.value = h.units.len() as i32,
             EeContagionOp::UnitAlive => reply.ok = w.unit(h.units[at(c.index)]).alive,
@@ -469,7 +494,7 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
                 let unit = h.units[at(c.index)];
                 let id = w.unit(unit).id;
                 w.io.capture(ContagionEvent { tag: EE_CONTAGION_EVENT_APPLY, unit: id as i32, ..Default::default() });
-                w.io.apply(w.owner, h.functor, unit, h.calamity, c.x);
+                w.apply(h.functor, unit, h.calamity, c.x);
             }
             EeContagionOp::Remove => {
                 let id = w.unit(h.units[at(c.index)]).id;
@@ -493,7 +518,7 @@ impl<W: ContagionIo> ContagionHost for UpdateHost<'_, '_, W> {
                 let near_unit = w.unit(near);
                 reply.id = near_unit.id as u32;
                 reply.flags = EE_CONTAGION_NEAR_UNIT;
-                if w.io.can_infect(w.owner, h.functor, near) {
+                if w.can_infect(h.functor, near) {
                     reply.flags |= EE_CONTAGION_NEAR_TYPE;
                 }
                 if held.player == near_unit.player {

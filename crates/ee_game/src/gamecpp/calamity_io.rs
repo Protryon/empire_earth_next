@@ -5,6 +5,7 @@ use std::ffi::c_void;
 
 use ee_sim::tech::calamity_record::*;
 use ee_sim::tech::calamity_update::{EeCalamityCall, EeCalamityParams, EeCalamityState};
+use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor};
 use ee_sim::tech::contagion_save::*;
 use ee_sim::tech::contagion_store::*;
 use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update};
@@ -232,27 +233,14 @@ impl ContagionIo for GameContagion {
         super::records::kl_mut(class).mClassFlags
     }
 
-    fn infect(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_infect(owner, functor as P, unit as P, calamity as P);
+    fn functor(&self, id: u64) -> ContagionFunctor {
+        *super::calamity_objects::fobj(id as P)
     }
-    fn cure(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64, calamity: u64) {
-        super::calamity_objects::functor_cure(owner, functor as P, unit as P, calamity as P);
+    fn cast(&self, calamity: u64) -> Cast {
+        super::calamity_objects::cast(calamity as P)
     }
-    fn apply(
-        &mut self,
-        owner: &dyn ee_sim::world::game_hooks::GameWorld,
-        functor: u64,
-        unit: u64,
-        calamity: u64,
-        elapsed: f32,
-    ) {
-        super::calamity_objects::functor_apply(owner, functor as P, unit as P, elapsed, calamity as P);
-    }
-    fn functor_update(&mut self, functor: u64, calamity: u64, elapsed: f32) {
-        super::calamity_objects::functor_update(functor as P, elapsed, calamity as P);
-    }
-    fn can_infect(&mut self, owner: &dyn ee_sim::world::game_hooks::GameWorld, functor: u64, unit: u64) -> bool {
-        super::calamity_objects::functor_can_infect(owner, functor as P, unit as P)
+    fn timers(&mut self, functor: u64, calamity: u64) -> (&mut ContagionFunctor, &mut EeCalamityFields) {
+        (super::calamity_objects::fobj(functor as P), super::calamity_objects::cal(calamity as P))
     }
     fn calamity_checksum(&mut self, calamity: u64) -> i32 {
         super::calamity_objects::ee_gamecpp_calamity_checksum(calamity as *mut c_void)

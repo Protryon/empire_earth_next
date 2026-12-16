@@ -123,7 +123,9 @@ fn apply_damages_by_kind_only_after_a_discrete_update() {
 
 #[test]
 fn functor_periods_carry_the_remainder_into_the_next_update() {
-    let mut fire = ContagionFunctor::new(&class(), EE_CALAMITY_FUNCTOR_FIRE);
+    let class = class();
+    let mut fire =
+        ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, EE_CALAMITY_FUNCTOR_FIRE));
     let mut calamity =
         crate::tech::calamity_record::EeCalamityFields { mTimeElapsedSinceLastUpdate: 500., ..Default::default() };
     fire.update(2700., &mut calamity);
