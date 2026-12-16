@@ -192,7 +192,7 @@ impl TileHost for Mock {
             self.closest.push(point);
             [0, 3]
         });
-        (UbHost::utility_input(self, unit), correction)
+        (SiteData::utility_input(self, unit), correction)
     }
     fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
         self.moved.push((unit, tile));
@@ -213,11 +213,7 @@ impl SiteData for Mock {
         (player, self.purchases(player), self.unit_class(unit))
     }
     fn purchases(&self, player: u64) -> Purchases {
-        if player == PLAYER {
-            self.recipient.clone()
-        } else {
-            self.source.clone()
-        }
+        if player == PLAYER { self.recipient.clone() } else { self.source.clone() }
     }
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
         Some(AdaptationSource {
@@ -328,11 +324,7 @@ impl UbHost for Mock {
     }
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
-        if site.previous == 0 && site.next == 0 {
-            TargetSite::Single(site.tile)
-        } else {
-            TargetSite::Linked(site.next)
-        }
+        if site.previous == 0 && site.next == 0 { TargetSite::Single(site.tile) } else { TargetSite::Linked(site.next) }
     }
     fn can_target_part(&mut self, _unit: u64, part: u64) -> bool {
         !self.excluded.contains(&part)
@@ -398,11 +390,7 @@ impl UbHost for Mock {
         self.visited.push(slot);
         if let Some(group) = self.groups.get_mut(&slot) {
             if group.contains(&unit) {
-                if let Some(new) = replacement {
-                    group.push(new)
-                } else {
-                    group.retain(|&u| u != unit)
-                }
+                if let Some(new) = replacement { group.push(new) } else { group.retain(|&u| u != unit) }
             }
         }
     }

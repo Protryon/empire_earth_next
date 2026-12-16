@@ -565,11 +565,7 @@ pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// The squadron queues: 1..3, 1..4 with the paratroopers power.
 fn last_squadron<H: CuHost + ?Sized>(s: &mut S<'_, H>) -> i64 {
-    if s.h.has_paratroopers(s.unit) {
-        4
-    } else {
-        3
-    }
+    if s.h.has_paratroopers(s.unit) { 4 } else { 3 }
 }
 
 /// `QueueSquadronGoals(goal, clone)`: the goal (or clones of it) queued on the squadron queues.
@@ -660,7 +656,7 @@ pub(crate) fn matching_graphic(
 
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
     use crate::tech::{
-        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
+        area_effect::{EE_AREA_EFFECT_CALAMITY_IMMUNITY, UnitEffectList},
         area_records::AreaLinks,
     };
     let links = owner.inspect(|world| AreaLinks::capture(world, unit, UnitEffectList::Affecting))?;
@@ -1189,7 +1185,9 @@ impl LinkChange {
             }
             self.install(
                 h,
-                |h, field, target| h.write_record(unit, Change::Link(field, target)),
+                |h, field, target| {
+                    h.write_record(unit, Change::Link(field, target));
+                },
                 |h, target| h.reference_other(unit, target),
             );
         }
@@ -1230,11 +1228,7 @@ pub fn find_passenger<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64) -> u64 
 /// or 0.
 pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
     let index = h.read_record(unit, Query::PassengerIndex(id));
-    if index < 0 {
-        0
-    } else {
-        h.unload_cargo_at_index(unit, index, location)
-    }
+    if index < 0 { 0 } else { h.unload_cargo_at_index(unit, index, location) }
 }
 
 /// The timer and its source stats belong to the same unit generation.

@@ -29,12 +29,10 @@ mod live {
     use super::GameGroups;
     use super::{GroupWorld, OwnedGroups};
     #[cfg(not(test))]
-    use std::ffi::c_void;
-
     #[cfg(not(test))]
     use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
     use crate::astar::request;
-    use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, GroupHost, GroupUnit, G};
+    use crate::units::group_obj::{self as go, EeUnitsPlayerGroups, G, GroupHost, GroupUnit};
     #[cfg(not(test))]
     use crate::units::group_obj::{EeUnitsGroup, PathWaits, SavedPaths};
     #[cfg(not(test))]

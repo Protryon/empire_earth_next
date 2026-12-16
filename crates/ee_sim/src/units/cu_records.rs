@@ -1,9 +1,9 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
+use crate::World;
 use crate::ids::{PatrolGroupId, SoundInstanceHandle};
 use crate::units::rec;
-use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
-use crate::World;
+use crate::world::unit_fields::EeUnitsProductionEntry;
 
 /// A final release needs the virtual destructor after dropping the arena
 /// borrow. Only surviving units can be inspected immediately.
@@ -240,6 +240,7 @@ pub enum Query {
     Deletable,
     #[cfg(test)]
     HeldCount,
+    #[cfg(test)]
     TargetCount,
     UnitId,
     TimesUpdated,
@@ -252,6 +253,7 @@ pub enum Query {
     Cargo(usize),
     Passenger(i64),
     PassengerIndex(i64),
+    #[cfg(test)]
     BuildTarget(usize),
     #[cfg(test)]
     HeldByUnit(usize),
@@ -452,18 +454,14 @@ impl Query {
         // Explicit handles and table slots do not require a live source unit.
         let source = || rec::unit_in(world, handle);
         let selected = |other| {
-            if other != 0 {
-                world.unit_classes().by_handle(other)
-            } else {
-                world.class(source()?.unit.mUnitClass?)
-            }
+            if other != 0 { world.unit_classes().by_handle(other) } else { world.class(source()?.unit.mUnitClass?) }
         };
         let player =
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let units = world.units();
         match self {
             Self::WorldClearing => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()))
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()));
             }
             Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
             Self::InUnitSet(index) => {
@@ -477,13 +475,13 @@ impl Query {
                 return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
             }
             Self::NumPlayers => {
-                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers))
+                return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.rts().get().mNumPlayers));
             }
             Self::PlayerAt(slot) => {
                 return crate::ids::PlayerId::from_index(usize::from(slot))
                     .filter(|_| slot < 17)
                     .and_then(|id| world.player(id))
-                    .map_or(0, |p| p.as_handle() as i64)
+                    .map_or(0, |p| p.as_handle() as i64);
             }
             Self::BuildQueueIndex(other) => {
                 let target = units.id_of_handle(other);
@@ -498,7 +496,7 @@ impl Query {
                 return u16::try_from(index)
                     .ok()
                     .and_then(|id| world.class(crate::ids::ClassId::new(id)))
-                    .map_or(0, |cls| cls.as_handle() as i64)
+                    .map_or(0, |cls| cls.as_handle() as i64);
             }
             Self::InSpace => {
                 let tile = |axis: f32| i64::from(ee_base::math::um::floor_unsigned(axis) as i32);
@@ -523,7 +521,7 @@ impl Query {
                         let atc = world.atcs().get(control)?;
                         Some(i64::from(atc.max_cargo.wrapping_sub(atc.used_cargo)))
                     })
-                    .unwrap_or(0)
+                    .unwrap_or(0);
             }
             _ => {}
         }
@@ -693,6 +691,7 @@ impl Query {
             Self::Deletable => i64::from(cx.mIsDeletable),
             #[cfg(test)]
             Self::HeldCount => cx.mHeldUnits.len() as i64,
+            #[cfg(test)]
             Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
             Self::UnitId => i64::from(x.rts.mUnitID as i32),
             Self::TimesUpdated => complex().map_or(0, |u| i64::from(u.complex.mTimesUpdated)),
@@ -705,6 +704,7 @@ impl Query {
             Self::Cargo(index) => linked(cx.mCargo[index]),
             Self::Passenger(saved) => passenger(units, x, saved).map_or(0, |(_, handle)| handle as i64),
             Self::PassengerIndex(saved) => passenger(units, x, saved).map_or(-1, |(index, _)| index as i64),
+            #[cfg(test)]
             Self::BuildTarget(index) => linked(cx.mCitizenBuildQueue[index]),
             #[cfg(test)]
             Self::HeldByUnit(index) => i64::from(
@@ -1762,11 +1762,7 @@ mod tests {
         let mut reads = Vec::new();
         let kind = DeathSwap(Some(71)).recorded(None, |key, unit, arg| {
             reads.push((key, unit, arg));
-            if key == Trace::SwapKind {
-                5
-            } else {
-                0
-            }
+            if key == Trace::SwapKind { 5 } else { 0 }
         });
         assert_eq!(kind, Some(5));
         assert_eq!(reads, [Query::PreviousPart.trace(Some(71)), (Trace::ShuttingDown, 0, 0), (Trace::SwapKind, 0, 0),]);
