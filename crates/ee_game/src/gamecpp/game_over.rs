@@ -56,6 +56,7 @@ impl GameOverHost for Game<'_> {
     }
     fn remove(&mut self, won: bool, player: u64) {
         crate::gamecpp::world::ee_gamecpp_world_remove_player(
+            self.owner,
             crate::gamecpp::records::g_world() as *mut _,
             won,
             player as u32,

@@ -6,7 +6,7 @@ use ee_base::math::types::Ge3DPoint;
 /// Presentation and game services for effects. The caller supplies the game
 /// type, leaving the scenario run and its mutable state in the simulation.
 pub trait ScenarioServices {
-    fn remove_player(won: bool, player: u32);
+    fn remove_player(owner: &dyn crate::world::game_hooks::GameWorld, won: bool, player: u32);
     fn set_time_of_day(hour: f32);
     fn set_game_speed(speed: f32);
     fn redraw_minimap();

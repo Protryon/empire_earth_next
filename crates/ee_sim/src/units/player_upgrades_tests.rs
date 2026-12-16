@@ -205,7 +205,8 @@ fn research_skips_holes_but_visits_classes_without_an_upgrade() {
 
 #[test]
 fn table_bounds_and_class_presence_are_distinct_during_load() {
-    let owner = with_world_mut(|w| {
+    let mut w = crate::World::new();
+    let owner = {
         let mut class = UnitClass::new();
         class.fields.mUnitType = 42;
         class.fields.mIsComplex = 1;
@@ -213,18 +214,14 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         let mut pl = player(OLD_UPGRADE);
         pl.objects.upgrades.extend([0, NEW_UPGRADE]);
         w.register_unplaced_player(pl)
-    });
-    let hole = SlotAt(2).query(owner);
+    };
+    let hole = SlotAt(2).read(&w, owner);
     assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
-    let present = SlotAt(3).query(0);
+    let present = SlotAt(3).read(&w, 0);
     assert_ne!(present.handle, 0);
     assert_eq!(present.details, Some((42, 1)));
-    assert_eq!(SlotAt(4).query(owner).upgrade, 0);
-    assert_eq!(SlotAt(usize::MAX).query(0).details, None);
-    with_world_mut(|w| {
-        drop(w.take_player_by_addr(owner as usize));
-        w.clear_unit_classes();
-    });
+    assert_eq!(SlotAt(4).read(&w, owner).upgrade, 0);
+    assert_eq!(SlotAt(usize::MAX).read(&w, 0).details, None);
 }
 
 #[test]

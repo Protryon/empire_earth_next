@@ -854,9 +854,9 @@ impl super::player::PlayerQuery for CaptureMedia<'_> {
 }
 
 impl MediaReport {
-    pub fn capture(players: &[u64], leaks: bool) -> Self {
+    pub fn capture(owner: &dyn crate::world::game_hooks::GameWorld, players: &[u64], leaks: bool) -> Self {
         use super::player::PlayerQuery;
-        CaptureMedia { players, leaks }.query(0)
+        owner.inspect(|w| CaptureMedia { players, leaks }.read(w, 0))
     }
 }
 

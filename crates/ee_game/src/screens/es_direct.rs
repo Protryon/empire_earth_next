@@ -1598,7 +1598,7 @@ pub fn validate_save_game(spec: usize) -> bool {
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec as *mut c_void, leaks);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)

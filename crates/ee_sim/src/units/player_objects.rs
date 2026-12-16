@@ -214,9 +214,9 @@ impl super::player::PlayerQuery for RefusalNames {
 }
 
 impl CivRefusal {
-    pub fn snapshot(requester: u64, local: u64) -> Self {
+    pub fn snapshot(owner: &dyn crate::world::game_hooks::GameWorld, requester: u64, local: u64) -> Self {
         use super::player::PlayerQuery;
-        RefusalNames(local).query(requester)
+        owner.inspect(|w| RefusalNames(local).read(w, requester))
     }
 }
 

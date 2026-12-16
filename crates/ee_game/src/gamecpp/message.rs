@@ -426,7 +426,8 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
-        let refusal = ee_sim::units::player_objects::CivRefusal::snapshot(self.player as u64, current() as u64);
+        let refusal =
+            ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
@@ -580,7 +581,7 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
             chat(text.0, 1);
         }
         if !prts(world_player(index)).mObserverMode {
-            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, index as u32);
+            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
             set_game_result(owner, world_player(index), 2);
         }
     }
@@ -1358,7 +1359,7 @@ pub fn msg_player_act(
         }
         PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
-            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, prts(pl).mPlayerID);
+            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
             set_game_result(owner, pl, 2);
         }
         PlayerCommand::RemoveImprovement { category, item } => {

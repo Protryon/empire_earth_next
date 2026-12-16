@@ -19,9 +19,9 @@ impl super::player::PlayerQuery for PlayerUnitIds {
 
 /// Snapshot the player chain before writing the save, without retaining
 /// the world over any file operations.
-pub fn unit_ids(player: u64) -> Vec<u32> {
+pub fn unit_ids(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> Vec<u32> {
     use super::player::PlayerQuery;
-    PlayerUnitIds.query(player)
+    owner.inspect(|w| PlayerUnitIds.read(w, player))
 }
 
 pub(super) struct PlayerOrder {
@@ -121,9 +121,9 @@ impl super::player_native::PlayerMutation for RestoreOrder<'_> {
 }
 
 #[cfg(not(test))]
-pub fn restore_order(player: u64, ids: &[u32]) -> bool {
+pub fn restore_order(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, ids: &[u32]) -> bool {
     use super::player_native::PlayerMutation;
-    RestoreOrder { player, ids }.apply()
+    owner.update(|w| RestoreOrder { player, ids }.apply_in(w))
 }
 
 fn detach(units: &mut Units, unit: u64) {

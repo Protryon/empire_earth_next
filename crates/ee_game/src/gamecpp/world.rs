@@ -602,10 +602,15 @@ pub fn ee_gamecpp_world_gaia_stances(owner: &crate::sim_world::WorldCell, w: P) 
 }
 
 /// EEWorld::DumpMedia: every loaded medium to the file (the leaks too when asked).
-pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: bool) {
+pub fn ee_gamecpp_world_dump_media(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: *mut c_void,
+    file: *mut c_void,
+    leaks: bool,
+) {
     let (w, file) = (w as P, file as P);
     let players: Vec<_> = (0..num_players(w)).map(|i| player(w, i) as u64).collect();
-    let report = ee_sim::units::player_rest::MediaReport::capture(&players, leaks);
+    let report = ee_sim::units::player_rest::MediaReport::capture(owner, &players, leaks);
     for player in report.players {
         if let Some(row) = player {
             row.write(|bytes| crate::preload_media::print(file, bytes));
@@ -628,7 +633,12 @@ pub fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void, leaks: boo
 /// scenario, its end time, any cinematic ended; the local player's minimap redrawn).
 /// The legacy harness's --no-human-defeat guard breaks at its entry (tools/harness/no_human_defeat.py OUT_SYMBOL).
 #[inline(never)]
-pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
+pub fn ee_gamecpp_world_remove_player(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    w: *mut c_void,
+    won: bool,
+    id: u32,
+) {
     let w = w as P;
     // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
     use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimNoHumanDefeatHits};
@@ -641,7 +651,7 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     let reveal = !options(w).mIsScenarioGame || won;
     let now =
         if super::globals::get!(gPhysics).is_null() { 0 } else { super::records::g_physics_saved().mGameTime as u32 };
-    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(pl as u64, id);
+    ee_sim::units::player_diplomacy::Departure::Finished { reveal, time: now }.record(owner, pl as u64, id);
     direct::end_cinematic();
     if pl == player(w, current(w) as u32) {
         super::minimap::ee_gamecpp_minimap_redraw();
@@ -1246,10 +1256,10 @@ pub fn ee_gamecpp_world_reset(world: &crate::sim_world::WorldCell, w: *mut c_voi
 }
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
-pub fn ee_gamecpp_world_remove_disconnected(w: *mut c_void, id: u32) {
+pub fn ee_gamecpp_world_remove_disconnected(owner: &dyn ee_sim::world::game_hooks::GameWorld, w: *mut c_void, id: u32) {
     let w = w as P;
     let pl = player(w, id);
-    ee_sim::units::player_diplomacy::Departure::Disconnected.record(pl as u64, id);
+    ee_sim::units::player_diplomacy::Departure::Disconnected.record(owner, pl as u64, id);
     world_mark_out(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize, id);
     prts(pl).mSlot = SLOT_NONE;
 }

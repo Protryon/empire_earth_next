@@ -144,8 +144,8 @@ impl PlayerMutation for LeaveTeam {
 }
 
 impl Departure {
-    pub fn record(self, player: u64, slot: u32) {
-        LeaveTeam { player, slot, reason: self }.apply()
+    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, slot: u32) {
+        owner.update(|w| LeaveTeam { player, slot, reason: self }.apply_in(w))
     }
 }
 

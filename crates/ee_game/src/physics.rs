@@ -799,6 +799,7 @@ fn end_game(p: P, victory: bool, frame: PhysicsFrame<'_>) {
     for i in 1..frame.world.num_players() as usize {
         if !frame.world.player(i).expect("installed player").observer() {
             crate::gamecpp::world::ee_gamecpp_world_remove_player(
+                frame.owner,
                 frame.world.handle() as *mut c_void,
                 victory,
                 i as u32,
