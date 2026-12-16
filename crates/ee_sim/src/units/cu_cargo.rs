@@ -103,7 +103,7 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
 /// The affordability check runs first. Read the live node, class and
 /// scenario limit together, then count heroes only if required.
 #[derive(Clone, Copy)]
-struct Admission(u64);
+struct ResearchAdmission(u64);
 
 enum Eligibility {
     Disallowed,
@@ -111,7 +111,7 @@ enum Eligibility {
     CheckHeroes(i32),
 }
 
-impl crate::units::cu_records::RecordQuery for Admission {
+impl crate::units::cu_records::RecordQuery for ResearchAdmission {
     type Value = Eligibility;
 
     fn resolve(self, world: &crate::World, unit: u64) -> Eligibility {
@@ -540,7 +540,7 @@ pub fn queue_research<H: CuHost + ?Sized>(h: &mut H, unit: u64, technology: i64,
     if !h.can_afford(unit, node) {
         return;
     }
-    match h.read_record(unit, Admission(node)) {
+    match h.read_record(unit, ResearchAdmission(node)) {
         Eligibility::Disallowed => return,
         Eligibility::CheckHeroes(limit) if h.hero_count(unit) >= limit => return,
         _ => {}
