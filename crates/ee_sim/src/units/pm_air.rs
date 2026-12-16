@@ -408,11 +408,8 @@ pub(crate) fn heli_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMHelicopter::Step5`: a stopped helicopter turned to its location goal's facing (a moving one slows first).
 pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut goal_yaw = 0.0f32;
-    if !c.h.goal_facing(u.obj, &mut goal_yaw) {
-        return;
-    }
-    if rd!(c, u, mVelocity) != 0.0 {
+    let Some((goal_yaw, velocity)) = c.h.motion_goal(u.obj).facing else { return };
+    if velocity != 0.0 {
         step4(c, k, u);
         return;
     }
@@ -423,10 +420,9 @@ pub(crate) fn heli_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let (pitch_rate, pitch) = approach_pitch(c, k, u, o.pitch, 0.0);
     let current = heading(&t);
     let (_, yaw_rate, yaw) = turn_toward_angle(c, u, current, goal_yaw, false);
-    c.set_angular(u, yaw_rate, pitch_rate, 0.0);
+    c.set_heading(u, yaw_rate, pitch_rate, yaw, pitch);
     let bank = compute_pitch(c, k, u, pitch);
     let roll = compute_roll(c, k, u, yaw_rate);
-    c.h.set_orientation(u.obj, GeOrientation { yaw, pitch, roll: 0.0 });
     ypr(&mut t, yaw, bank, roll);
     c.h.set_transformation(u.obj, &t);
     apply_bob(c, k, u);
@@ -549,9 +545,12 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     }
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
     let (pitch_rate, pitch) = pitch_toward_slope(c, k, u, l, target, distance);
-    c.set_angular(u, yaw_rate, pitch_rate, 0.0);
     let roll = if animal { 0.0 } else { rd!(c, u, mRoll) };
-    c.h.set_orientation(u.obj, GeOrientation { yaw, pitch, roll });
+    c.h.steer(
+        u.obj,
+        GeOrientation { yaw: yaw_rate, pitch: pitch_rate, roll: 0. },
+        Some(GeOrientation { yaw, pitch, roll }),
+    );
     ypr(&mut t, yaw, pitch, 0.0);
     let speed = accelerate(c, k, u, distance, turn);
     set_velocity(c, u, speed);
@@ -587,7 +586,7 @@ pub(crate) fn airplane_step1(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let mut l = position(&t);
     let step = c.t.tick_seconds;
     c.h.carrier_scale(u.obj, l.z, false);
-    let attack = c.h.attack_target(u.obj);
+    let attack = c.h.motion_goal(u.obj).attack;
     let mut target = Ge3DPoint::default();
     if attack.unit != 0 {
         target = attack.point;

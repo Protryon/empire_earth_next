@@ -14,8 +14,8 @@ use crate::combat::flight::EeCombatFlightIn;
 
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
-    AttackTarget, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile,
-    EeUnitsPmUnit, PmHost, StepTile,
+    CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTick, EeUnitsPmTile, EeUnitsPmUnit,
+    MotionGoal, PmHost, StepTile,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec;
@@ -277,13 +277,6 @@ impl PmHost for Game<'_> {
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         read_unit(self.owner, obj, |u| u.complex.mOrientation).unwrap_or_default()
     }
-    fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| {
-            if let Some(u) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
-                u.complex.mOrientation = o;
-            }
-        });
-    }
     fn motion(&mut self, obj: u64) -> crate::units::pm::MotionSample {
         with_unit_and_class(self.owner, obj, crate::units::pm::MotionSample::read).unwrap_or_default()
     }
@@ -351,32 +344,8 @@ impl PmHost for Game<'_> {
     fn tile_of(&mut self, obj: u64) -> u64 {
         rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
     }
-    fn goal_kind(&mut self, unit: u64) -> u8 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| t.current_goal().record.map_or(0, |g| g.kind))
-    }
-    fn attack_target(&mut self, unit: u64) -> AttackTarget {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| {
-            let goal = t.current_goal();
-            match goal.record.map(|g| &g.state) {
-                Some(crate::world::GoalKind::AttackUnit(a)) if goal.is_kind(EEUnitGoalKind::kGoalAttackUnit) => {
-                    AttackTarget::read(t.world, a.target)
-                }
-                _ => AttackTarget::default(),
-            }
-        })
-    }
-    fn heal_target(&mut self, unit: u64) -> u64 {
-        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |t| {
-            let goal = t.current_goal();
-            match goal.record.map(|g| &g.state) {
-                Some(crate::world::GoalKind::Heal(h)) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) => h.target,
-                _ => 0,
-            }
-        })
-    }
-    fn is_cast_goal(&mut self, unit: u64) -> bool {
-        UnitQueries { unit, class: 0 }
-            .inspect_target_for(self.owner, |t| t.current_goal().is_kind(EEUnitGoalKind::kGoalCastCalamity))
+    fn motion_goal(&mut self, unit: u64) -> MotionGoal {
+        UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, MotionGoal::read)
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
         let [x, y, z] = current_call(self.owner, obj, None, GoalAction::Location)
@@ -388,23 +357,6 @@ impl PmHost for Game<'_> {
             current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalCastCalamity), GoalAction::CalamityTargetLocation)
                 .map_or([0.; 3], |call| call.location_for_owner(self.owner));
         Ge3DPoint::new(x, y, z)
-    }
-    fn goal_facing(&mut self, unit: u64, yaw: &mut f32) -> bool {
-        let Some(movement) =
-            (UnitQueries { unit, class: 0 }).inspect_target_for(self.owner, |t| t.current_goal().movement())
-        else {
-            return false;
-        };
-        *yaw = movement.yaw;
-        true
-    }
-    fn gather_resource(&mut self, obj: u64) -> u64 {
-        current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalGather), GoalAction::GatherFields)
-            .map_or(0, |call| call.invoke_in(self.owner, (0, 0)) as u64)
-    }
-    fn build_target(&mut self, obj: u64) -> u64 {
-        current_call(self.owner, obj, Some(EEUnitGoalKind::kGoalBuildRepair), GoalAction::BuildFields)
-            .map_or(0, |call| call.invoke_in(self.owner, (0, 0)) as u64)
     }
     fn resource_type(&mut self, unit: u64) -> u32 {
         with_unit(self.owner, unit, |u| u.resource_type() as u32)

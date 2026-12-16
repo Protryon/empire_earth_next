@@ -210,9 +210,6 @@ impl PmHost for World {
     fn orientation(&mut self, obj: u64) -> GeOrientation {
         self.u(obj).orientation
     }
-    fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        self.u(obj).orientation = o;
-    }
     fn motion(&mut self, obj: u64) -> MotionSample {
         let u = self.u(obj);
         MotionSample {
@@ -262,42 +259,25 @@ impl PmHost for World {
         let u = self.u(obj);
         tile_key(u.rts.mTileX as i32, u.rts.mTileY as i32)
     }
-    fn goal_kind(&mut self, obj: u64) -> u8 {
-        self.u(obj).goal_kind
-    }
-    fn attack_target(&mut self, obj: u64) -> AttackTarget {
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal {
+        let mut goal = MotionGoal { kind: self.u(obj).goal_kind, ..Default::default() };
         let unit = self.u(obj).attack;
-        if unit == 0 {
-            return AttackTarget::default();
+        if unit != 0 {
+            let u = self.u(unit);
+            goal.attack = AttackTarget {
+                unit,
+                point: Ge3DPoint::new(u.location.x(), u.location.y(), 0.),
+                complex: true,
+                planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
+            };
         }
-        let u = self.u(unit);
-        AttackTarget {
-            unit,
-            point: Ge3DPoint::new(u.location.x(), u.location.y(), 0.),
-            complex: true,
-            planet: u.class.category == CATEGORY_PLANET_SPACESHIP,
-        }
-    }
-    fn heal_target(&mut self, _obj: u64) -> u64 {
-        0
-    }
-    fn is_cast_goal(&mut self, _obj: u64) -> bool {
-        false
+        goal
     }
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint {
         self.u(obj).goal_location
     }
     fn calamity_target_location(&mut self, _obj: u64) -> Ge3DPoint {
         Ge3DPoint::default()
-    }
-    fn goal_facing(&mut self, _obj: u64, _yaw: &mut f32) -> bool {
-        false
-    }
-    fn gather_resource(&mut self, _obj: u64) -> u64 {
-        0
-    }
-    fn build_target(&mut self, _obj: u64) -> u64 {
-        0
     }
     fn resource_type(&mut self, _unit: u64) -> u32 {
         0
@@ -471,7 +451,7 @@ impl PmHost for World {
         Some(CarrierDeck { deck: tags.get(2).copied().unwrap_or_default(), start: tags.first().copied() })
     }
     fn route_dock_waypoint(&mut self, obj: u64, orientation: GeOrientation) {
-        self.set_orientation(obj, orientation);
+        self.u(obj).orientation = orientation;
         self.routed.push(obj);
     }
     fn collapse(&mut self, obj: u64, transform: &GeTransformation, _gate: bool) -> Option<[u64; 2]> {
@@ -611,6 +591,32 @@ fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
     assert_eq!((aim.max, aim.rate, aim.broadside, aim.facing_offset), (1.5, -0.125, 1, 0.5));
     let forward = turn_input_in(&world, &unit, Some(&class), false);
     assert_eq!((forward.broadside, forward.facing_offset), (0, 0.));
+}
+
+#[test]
+fn motion_goal_keeps_the_linked_targets_position_and_facing_from_one_generation() {
+    use crate::combat::goal_heal::{EeCombatHealGoal, GOAL_HEAL_UNIT};
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let mut patient = Box::new(crate::world::Unit::new(true));
+    patient.physical_model.location.m[0][3] = 7.5;
+    patient.physical_model.location.m[1][3] = 4.25;
+    patient.physical_model.location.m[2][3] = 5.;
+    let (patient, target) = world.units_mut().insert(patient, false);
+    let id = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
+    world.goals_mut().set_kind_state(id.to_raw(), GoalKind::Heal(EeCombatHealGoal { target, ..Default::default() }));
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.complex.mGoalState = Some(id);
+    actor.complex.mVelocity = 2.25;
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let query = UnitQueries { unit, class: 0 };
+    let goal = MotionGoal::read(query.resolve(&world));
+    world.units_mut().get_mut(patient).unwrap().physical_model.location.m[0][3] = 9.;
+    let point = goal.heal.unwrap();
+    assert_eq!((goal.kind, point.x, point.y, point.z), (GOAL_HEAL_UNIT, 7.5, 4.25, 0.));
+    assert_eq!(goal.facing, Some((0., 2.25)));
+    assert_eq!(MotionGoal::read(query.resolve(&world)).heal.unwrap().x, 9.);
 }
 
 #[test]

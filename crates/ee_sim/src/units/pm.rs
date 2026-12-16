@@ -273,6 +273,46 @@ impl AttackTarget {
     }
 }
 
+/// One goal generation supplies both the kind and its linked target.
+/// Location handlers that can reenter still run after the read.
+#[derive(Clone, Copy, Default)]
+pub struct MotionGoal {
+    pub kind: u8,
+    pub attack: AttackTarget,
+    pub heal: Option<Ge3DPoint>,
+    pub facing: Option<(f32, f32)>,
+    pub work_target: u64,
+}
+
+impl MotionGoal {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        use crate::unit_ids::EEUnitGoalKind;
+        use crate::world::GoalKind;
+        let goal = target.current_goal();
+        let Some(record) = goal.record else { return Self::default() };
+        let mut out = Self { kind: record.kind, ..Self::default() };
+        match &record.state {
+            GoalKind::AttackUnit(attack) if record.kind == GOAL_ATTACK_UNIT => {
+                out.attack = AttackTarget::read(target.world, attack.target);
+            }
+            GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target != 0 => {
+                let pose = super::rec::unit_in(target.world, heal.target)
+                    .map(|u| u.physical_model.location)
+                    .unwrap_or_default();
+                out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));
+            }
+            GoalKind::Gather(_) if record.kind == GOAL_GATHER => out.work_target = goal.gather_resource(),
+            GoalKind::Build(build) if record.kind == GOAL_BUILD_REPAIR => out.work_target = build.target(),
+            _ => {}
+        }
+        if record.kind == crate::units::location::GOAL_LOCATION || goal.is_kind(EEUnitGoalKind::kGoalHealUnit) {
+            out.facing =
+                goal.movement().map(|movement| (movement.yaw, target.unit().map_or(0., |u| u.complex.mVelocity)));
+        }
+        out
+    }
+}
+
 /// Only living, collidable bodies participate in air and underwater pushes.
 /// Domain and category come from the tile occupant, radius from its body.
 #[derive(Clone, Copy, Debug)]
@@ -462,7 +502,6 @@ pub trait PmHost {
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation;
     fn steer(&mut self, obj: u64, rate: GeOrientation, facing: Option<GeOrientation>);
     fn orientation(&mut self, obj: u64) -> GeOrientation;
-    fn set_orientation(&mut self, obj: u64, o: GeOrientation);
     fn motion(&mut self, obj: u64) -> MotionSample;
     fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
         let stats = self.stats(obj);
@@ -531,21 +570,10 @@ pub trait PmHost {
     fn frame_time(&mut self, obj: u64, animation: u32) -> u32;
     /// `mTile`
     fn tile_of(&mut self, obj: u64) -> u64;
-    /// `mGoalState ? mGoalState->mKind : 0`
-    fn goal_kind(&mut self, obj: u64) -> u8;
-    /// `EEAttackUnitCast(goal) ? GetAttackTarget() : 0` (an `EEUnit*`), `EEHealGoalCast(goal) ? GetHealTarget() : 0`,
-    /// `EECastCalamityGoalCast(goal) != 0`
-    fn attack_target(&mut self, obj: u64) -> AttackTarget;
-    fn heal_target(&mut self, obj: u64) -> u64;
-    fn is_cast_goal(&mut self, obj: u64) -> bool;
+    fn motion_goal(&mut self, obj: u64) -> MotionGoal;
     /// `mGoalState->GetGoalLocation(out)`, the cast goal's `GetCalamityTargetLocation(out)` (out from zeros)
     fn goal_location(&mut self, obj: u64) -> Ge3DPoint;
     fn calamity_target_location(&mut self, obj: u64) -> Ge3DPoint;
-    /// `EEGoalHasLocation(goal)`, with `EELocationGoalYaw(goal)`
-    fn goal_facing(&mut self, obj: u64, yaw: &mut f32) -> bool;
-    /// the gather goal's `GetGatherResource()` (an `EEUnit*`), the build goal's `GetBuildTarget()`
-    fn gather_resource(&mut self, obj: u64) -> u64;
-    fn build_target(&mut self, obj: u64) -> u64;
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
@@ -577,7 +605,7 @@ pub trait PmHost {
         input.location = self.location(obj);
         input.max_velocity = self.motion(obj).linear.max;
         input.melee = self.class(obj).is_melee != 0;
-        input.goal_kind = self.goal_kind(obj);
+        input.goal_kind = self.motion_goal(obj).kind;
         input
     }
     fn collision_at_rest(&mut self, obj: u64) -> bool {
@@ -586,7 +614,7 @@ pub trait PmHost {
         self.with_cx(obj, &mut |cx| stopped = linear_rest(cx, class.max_velocity));
         stopped
             && self.angular_velocity(obj).yaw == 0.
-            && !(class.is_melee != 0 && self.goal_kind(obj) == GOAL_ATTACK_UNIT)
+            && !(class.is_melee != 0 && self.motion_goal(obj).kind == GOAL_ATTACK_UNIT)
     }
     fn idle_shuffle(&mut self, obj: u64) -> bool {
         let mut shuffle = false;
@@ -1586,20 +1614,12 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         // each contact is judged on its own
         let mut collides = true;
         if rb!(c, o, mIsCitizen) {
-            let kind = c.h.goal_kind(other);
-            if kind == GOAL_GATHER || kind == GOAL_BUILD_REPAIR {
-                if !rb!(c, u, mIsCitizen) {
-                    collides = false;
-                } else {
-                    let own = c.h.goal_kind(u.obj);
-                    if own != kind {
-                        collides = false;
-                    } else if own == GOAL_GATHER {
-                        collides = c.h.gather_resource(u.obj) == c.h.gather_resource(other);
-                    } else {
-                        collides = c.h.build_target(u.obj) == c.h.build_target(other);
-                    }
-                }
+            let goal = c.h.motion_goal(other);
+            if matches!(goal.kind, GOAL_GATHER | GOAL_BUILD_REPAIR) {
+                collides = rb!(c, u, mIsCitizen) && {
+                    let own = c.h.motion_goal(u.obj);
+                    own.kind == goal.kind && own.work_target == goal.work_target
+                };
             }
         }
         match c.h.contact_gate(other) {
@@ -1770,8 +1790,9 @@ pub(crate) fn give_up(c: &mut Ctx, u: EeUnitsPmUnit) {
         wr!(c, u, mCollisionState, 0);
     }
     let mut wood = false;
-    if c.h.goal_kind(u.obj) == GOAL_GATHER {
-        let resource = c.h.gather_resource(u.obj);
+    let goal = c.h.motion_goal(u.obj);
+    if goal.kind == GOAL_GATHER {
+        let resource = goal.work_target;
         wood = resource != 0 && c.h.resource_type(resource) == RESOURCE_WOOD;
     }
     c.h.start_action(u.obj, if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 });
@@ -1826,8 +1847,8 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
             && friendly
             && rd!(c, u, mVelocity) > 0.0
             && rd!(c, o, mReloadTimer) != 0
-            && c.h.goal_kind(o.obj) == GOAL_ATTACK_UNIT
-            && c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(o.obj).kind == GOAL_ATTACK_UNIT
+            && c.h.motion_goal(u.obj).kind == GOAL_ATTACK_UNIT
         {
             let goal = c.h.goal_location(u.obj);
             let location = c.h.location(u.obj);
@@ -1859,7 +1880,8 @@ fn push_with(c: &mut Ctx, u: EeUnitsPmUnit, o: EeUnitsPmUnit, other: CollisionMo
         }
         let mut other_move_x = move_x;
         let mut other_move_y = move_y;
-        if c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT && o.obj == c.h.attack_target(u.obj).unit {
+        let goal = c.h.motion_goal(u.obj);
+        if goal.kind == GOAL_ATTACK_UNIT && o.obj == goal.attack.unit {
             other_move_x = move_x * 0.25;
             other_move_y = move_y * 0.25;
         }
