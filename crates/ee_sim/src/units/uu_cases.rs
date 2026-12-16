@@ -21,6 +21,7 @@ pub(super) fn read_records_in<R>(
 }
 
 /// Whether visibility updates are permitted during the current phase.
+#[cfg(test)]
 pub fn sight_updates_enabled_in(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
     read_records_in(owner, |v| v.0.sight_updates_enabled)
 }
