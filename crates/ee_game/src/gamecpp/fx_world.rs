@@ -104,15 +104,6 @@ fn media_load(o: u64) -> i32 {
 fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
-fn unit_damaged(owner: &dyn GameWorld, u: u64) {
-    let roll = super::records::read_unit_in(owner, super::records::UnitKey::Handle(u as P), |world, unit| {
-        Some(ee_sim::units::cls_status::DamageRoll::prepare(world, unit))
-    })
-    .expect("live effect unit");
-    if let Some(roll) = roll {
-        roll.apply_for(owner);
-    }
-}
 fn loading_saved_game() -> bool {
     super::records::g_fields().mLoadingSavedGame
 }
@@ -248,7 +239,6 @@ fn world() -> EeGfxEffectWorld {
         sound_release: ee_gamecpp_fx_sound_release,
         sound_object_unload: ee_gamecpp_fx_sound_object_unload,
         sound_object_load: ee_gamecpp_fx_sound_object_load,
-        unit_damaged,
         loading_saved_game,
         regions,
         tile_seen: ee_gamecpp_fx_tile_seen,

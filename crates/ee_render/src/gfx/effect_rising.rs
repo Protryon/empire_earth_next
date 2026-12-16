@@ -189,8 +189,6 @@ pub struct EeGfxEffect3DHost<'a> {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, first: *mut Ge3DPoint, second: *mut Ge3DPoint) -> bool,
     /// the height of the last living, finished wall piece or gate side part of the owner on the tile into `z`
     pub wall_piece: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32, z: *mut f32) -> bool,
-    /// the tracer beam's hit: the target unit's class's `UnitDamaged`
-    pub tracer_hit: fn(context: *mut c_void),
     /// the tracer beam's target as its saved id (`Load`: `RepairPointers` resolves it)
     pub tracer_saved_target: fn(context: *mut c_void, id: u32),
     /// the volcano's `BuildModel` (0xfe79d) over the record's mesh lists (`count` points and heights): the image's
@@ -650,7 +648,7 @@ impl Effect3DHost for &EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_tracer_impact(self.unit.token, self.call, point)
     }
     fn tracer_hit(&mut self) {
-        (self.tracer_hit)(self.context)
+        crate::gfx::effect_obj::a_tracer_hit(self.call)
     }
     fn tracer_saved_target(&mut self, id: u32) {
         (self.tracer_saved_target)(self.context, id)

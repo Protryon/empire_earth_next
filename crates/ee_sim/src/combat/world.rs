@@ -606,7 +606,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             let _ = (source, amount);
-            crate::combat::cg_context::notify_damage(self.action_session(), victim)
+            crate::units::cls_status::notify_damage(self.action_session(), victim)
         }
         #[cfg(test)]
         {

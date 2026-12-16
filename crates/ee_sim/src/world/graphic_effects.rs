@@ -195,19 +195,6 @@ impl GraphicEffects {
         let Some(index) = kind.media_index() else { return Vec::new() };
         self.by_kind.read().unwrap().get(index).cloned().unwrap_or_default()
     }
-    /// An explicit graphic takes precedence. Otherwise draw once even if
-    /// the kind has no media. Release the table locks before the draw,
-    /// which can invoke a trace observer.
-    pub fn media(&self, effect: usize, random: &ee_base::random::RandomStream) -> usize {
-        let (object, kind) = self.read(effect, |row| (row.object, row.fields.mKind)).unwrap_or_default();
-        if object != 0 {
-            return object;
-        }
-        let list = self.kind_list(GraphicKind(kind));
-        let pick = random.generate_int(0, (list.len() as i32).wrapping_sub(1));
-        list.get(pick as usize).copied().unwrap_or(0)
-    }
-
     pub fn ids(&self) -> Vec<u32> {
         self.ids.lock().unwrap().iter().copied().collect()
     }
@@ -247,6 +234,25 @@ impl GraphicEffects {
     }
 }
 
+impl super::game_hooks::SharedWorld {
+    /// Choose media at the point a part, load or queue needs it. Explicit
+    /// objects and absent effects consume nothing. A live fallback consumes
+    /// exactly one physics draw, even when the kind has no media. Never
+    /// retain catalog locks over a draw, which can reenter through tracing.
+    pub fn effect_media(&self, effect: usize) -> usize {
+        let effects = &self.graphic_effects;
+        let Some((object, kind)) = effects.read(effect, |row| (row.object, row.fields.mKind)) else {
+            return 0;
+        };
+        if object != 0 {
+            return object;
+        }
+        let list = effects.kind_list(GraphicKind(kind));
+        let pick = self.random.generate_int(0, (list.len() as i32).wrapping_sub(1));
+        list.get(pick as usize).copied().unwrap_or(0)
+    }
+}
+
 #[test]
 fn capture_restores_the_latest_detail_for_its_own_catalog() {
     let left = GraphicEffects::default();
@@ -269,16 +275,39 @@ fn capture_restores_the_latest_detail_for_its_own_catalog() {
 
 #[test]
 fn explicit_media_skips_the_draw_and_random_kinds_always_advance() {
-    let table = GraphicEffects::default();
-    let random = ee_base::random::RandomStream::default();
+    let session = super::game_hooks::SharedWorld::default();
+    let table = &session.graphic_effects;
     let mut expected = ee_base::random::EeURandom::default();
     let direct = table.fixture(Default::default(), 31);
     let fallback = table.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    assert_eq!(table.media(direct, &random), 31);
-    assert_eq!(random.seed(), expected.seed);
-    assert_eq!(table.media(fallback, &random), 0);
-    assert_eq!(random.seed(), expected.next_in_series());
+    assert_eq!(session.effect_media(0), 0);
+    assert_eq!(session.effect_media(direct), 31);
+    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(session.random.seed(), expected.next_in_series());
     table.file_media(&[(32, Some(5)), (33, Some(4))]);
-    assert_eq!(table.media(fallback, &random), 33);
-    assert_eq!(random.seed(), expected.next_in_series());
+    assert_eq!(session.effect_media(fallback), 33);
+    assert_eq!(session.random.seed(), expected.next_in_series());
+    assert_eq!(session.effect_random.random_seed(), 1);
+}
+
+#[test]
+fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
+    let session = super::game_hooks::SharedWorld::default();
+    let other = super::game_hooks::SharedWorld::default();
+    let mut expected = ee_base::random::EeURandom::default();
+    let catalog = session.graphic_effects.clone();
+    let fallback = catalog.fixture(EeDataGraphicEffectFields { mKind: 5, ..Default::default() }, 0);
+    catalog.file_media(&[(41, Some(5)), (42, Some(5))]);
+    assert_eq!(other.effect_media(fallback), 0);
+    assert_eq!(other.random.seed(), expected.seed);
+    session.random.set_trace(Some(std::sync::Arc::new(move |stream, _| {
+        stream.set_trace(None);
+        catalog.release(fallback);
+        catalog.file_media(&[(43, Some(5))]);
+    })));
+    let pick = expected.generate_int(0, 1);
+    assert_eq!(session.effect_media(fallback), [41, 42][pick as usize]);
+    assert_eq!(session.effect_media(fallback), 0);
+    assert_eq!(session.random.seed(), expected.seed);
 }
