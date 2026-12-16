@@ -105,14 +105,14 @@ fn queue_for_player(
 }
 
 #[derive(Clone, Copy)]
-enum TechnologyPhase {
+pub(super) enum TechnologyPhase {
     Begin(TechnologyChange),
     Replaced,
     Extended,
     MediaLoaded,
 }
 
-enum TechnologyAction {
+pub(super) enum TechnologyAction {
     Extend(BoundTree, i32, i32),
     LoadMedia(i32),
     Research(BoundTree, i32),
@@ -122,7 +122,7 @@ enum TechnologyAction {
 
 /// Re-read the effect and player after every epoch, media or queue callback.
 /// A queued replacement can detach the entire tree before obsolescence.
-fn advance_technology(
+pub(super) fn advance_technology(
     world: &mut crate::World,
     player: u64,
     source: Option<ScenarioElementId>,
@@ -183,17 +183,16 @@ fn advance_technology(
 }
 
 fn change_technology(
-    owner: &dyn crate::world::game_hooks::GameWorld,
+    scene: super::world_views::ScenarioContext<'_>,
     source: Option<ScenarioElementId>,
-    player: impl Fn() -> u64,
+    slot: i32,
     change: TechnologyChange,
     load_media: impl Fn(u64, i32),
     replace_queued: impl Fn(u64, u64),
 ) {
+    let owner = scene.owner();
     let mut phase = TechnologyPhase::Begin(change);
-    loop {
-        let handle = player();
-        let Some(action) = owner.update(|world| advance_technology(world, handle, source, phase)) else { return };
+    while let Some((handle, action)) = scene.edit(|edit| edit.change_technology(slot, source, phase)) {
         phase = match action {
             TechnologyAction::Extend(tree, start, end) => {
                 tree.walk_in(owner).reset_epoch_range(start, end);
@@ -229,9 +228,9 @@ mod live {
         fn change_technology(&mut self, player: i32, change: TechnologyChange) {
             let owner = self.scene.owner();
             change_technology(
-                owner,
+                self.scene,
                 entry::opt_elem_id(self.ctx.host().effect),
-                || self.scene.player(player as usize).unwrap_or_default(),
+                player,
                 change,
                 |handle, class| {
                     crate::units::upgrade_media::game::player_slot(
@@ -422,10 +421,19 @@ mod tests {
             w.set_player(slot, p);
             (w.player_handle(slot), source, class, trees)
         });
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        owner.update(|world| {
+            header.rts.mPlayers[1] = std::ptr::from_mut(world.player_mut(slot).unwrap()).cast();
+        });
+        let scene = super::super::world_views::ScenarioContext {
+            view: Some(crate::world::WorldView::fixture(&header)),
+            ..owner.scene()
+        };
         change_technology(
-            &owner,
+            scene,
             Some(source),
-            || player,
+            1,
             TechnologyChange::Grant,
             |handle, index| {
                 assert_eq!((handle, index), (player, 1));
@@ -446,9 +454,9 @@ mod tests {
             assert_eq!(w.tech().tree_fields(second).mEpochsBeforeWonders, 0);
         });
         change_technology(
-            &owner,
+            scene,
             Some(source),
-            || player,
+            1,
             TechnologyChange::Remove,
             |_, _| panic!("removal loaded media"),
             |handle, queued| {

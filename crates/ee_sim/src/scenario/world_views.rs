@@ -531,12 +531,106 @@ impl<'a> ScenarioRecords<'a> {
         super::media_effects::DialogueMedia::read(self.world, WorldView::from_world(self.world), effect, object)
     }
 
+    pub(super) fn event_targets(&self) -> super::event::EventTargets<'a, crate::World> {
+        super::event::EventTargets::new(self.world)
+    }
+
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
     }
 
     pub(super) fn catalog(&self) -> Catalog<'a> {
         Catalog(self.world)
+    }
+}
+
+impl ScenarioEdit<'_, '_> {
+    /// The retained publication selects the recipient. An earlier callback
+    /// may have replaced its tree or upgrade array, so bind on every phase.
+    fn recipient(&self, slot: i32) -> Option<PlayerView<'_>> {
+        self.view?.player(slot as usize)
+    }
+
+    pub(super) fn change_technology(
+        self,
+        slot: i32,
+        source: Option<crate::ids::ScenarioElementId>,
+        phase: super::technology_effects::TechnologyPhase,
+    ) -> Option<(u64, super::technology_effects::TechnologyAction)> {
+        let handle = self.recipient(slot).map_or(0, |p| p.handle());
+        let action = super::technology_effects::advance_technology(self.world, handle, source, phase)?;
+        Some((handle, action))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn change_class(
+        self,
+        slot: i32,
+        ty: Option<u32>,
+        change: super::effect_types::AttributeChange,
+        phase: super::class_effects::Phase,
+        record: Option<&mut super::class_effects::ClassRecord>,
+    ) -> Option<super::class_effects::SightAction> {
+        let player = self.recipient(slot).map(|p| (p.handle(), p.id() as i32));
+        let manager = super::entry::current_manager_in(self.world);
+        phase.advance(self.world, player, manager, ty, change, record)
+    }
+
+    /// A selected unit has its own upgrade. With an empty selection, rename
+    /// the class upgrade of the chosen player instead.
+    pub(super) fn rename(self, effect: crate::ids::ScenarioElementId, target: super::unit_effects::RenameTarget) {
+        use super::unit_effects::RenameTarget;
+        let stats = match target {
+            RenameTarget::LivingUnit(id) => {
+                crate::units::rec::UnitKey::PlayerBucket(id).resolve(self.world).and_then(|(_, unit)| {
+                    (unit.unit.mHitPoints > 0).then_some(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
+                })
+            }
+            RenameTarget::Class { slot, class } => {
+                let Some(player) = self.recipient(slot) else {
+                    return;
+                };
+                let Ok(index) = u16::try_from(class) else {
+                    return;
+                };
+                let Some(kind) = self.world.class(crate::ids::ClassId::new(index)) else {
+                    return;
+                };
+                self.world
+                    .player_by_handle(player.handle())
+                    .and_then(|p| p.objects.upgrades.get(kind.fields.mUnitType as usize).copied())
+            }
+        };
+        let Some(stats) = stats else {
+            return;
+        };
+        let Some(name) = self.world.scenario().element(effect).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
+        else {
+            return;
+        };
+        if let Some(upgrade) = self.world.upgrade_mut(stats) {
+            upgrade.name_mut().assign(&name);
+        }
+    }
+
+    pub(super) fn cast(
+        self,
+        state: &super::run_state::EeScenarioRunState,
+        kind: super::calamity_effects::CalamityIndex,
+        request: super::calamity_effects::ImmediateCast,
+    ) -> bool {
+        super::calamity_effects::try_cast_in(self.world, state, kind, request)
+    }
+
+    pub(super) fn cast_member(
+        self,
+        state: &super::run_state::EeScenarioRunState,
+        kind: super::calamity_effects::CalamityIndex,
+        object: u32,
+        index: usize,
+        mode: super::calamity_effects::MemberTarget,
+    ) -> bool {
+        super::calamity_effects::cast_member(self.world, state, kind, object, index, mode)
     }
 }
 

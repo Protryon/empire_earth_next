@@ -48,6 +48,11 @@ impl UnitMutation for ComplexEdit {
     }
 }
 
+pub enum RenameTarget {
+    LivingUnit(u32),
+    Class { slot: i32, class: u32 },
+}
+
 pub trait UnitEffects {
     fn clear_goals(&mut self, id: u32, queue: u32);
     fn clear_queue(&mut self, id: u32, queue: u32);
@@ -61,8 +66,7 @@ pub trait UnitEffects {
     fn needs_turn(&mut self, id: u32, yaw: f32) -> bool;
     fn turn_now(&mut self, id: u32, yaw: f32);
     fn turn_goal(&mut self, id: u32, yaw: f32);
-    fn rename_unit(&mut self, id: u32);
-    fn rename_class(&mut self, player: i32, class: u32);
+    fn rename(&mut self, target: RenameTarget);
     fn refresh_panel(&mut self);
     fn explore(&mut self, id: u32);
     fn set_unit_stance(&mut self, id: u32, stance: Stance);
@@ -112,11 +116,17 @@ impl<T: super::host::Host> UnitEffects for T {
     fn turn_goal(&mut self, id: u32, yaw: f32) {
         self.record(Trace::FaceGoal, &[i64::from(id), i64::from(yaw.to_bits())]);
     }
-    fn rename_unit(&mut self, id: u32) {
-        self.record(Trace::RenameUnit, &[i64::from(id)]);
-    }
-    fn rename_class(&mut self, player: i32, class: u32) {
-        self.record(Trace::RenameClass, &[i64::from(player), i64::from(class)]);
+    fn rename(&mut self, target: RenameTarget) {
+        match target {
+            RenameTarget::LivingUnit(id) => {
+                if self.effect_unit(id).is_some_and(|u| u.hit_points > 0) {
+                    self.record(Trace::RenameUnit, &[i64::from(id)]);
+                }
+            }
+            RenameTarget::Class { slot, class } => {
+                self.record(Trace::RenameClass, &[i64::from(slot), i64::from(class)]);
+            }
+        }
     }
     fn refresh_panel(&mut self) {
         self.record(Trace::RefreshPanel, &[]);
@@ -213,31 +223,17 @@ mod live {
     use crate::scenario::{entry::ScenarioGame, host::EeScenarioHost, world_views::ScenarioUnit::PlayerBucket};
     use crate::units::{cu_body::game::Game, cu_misc};
 
+    use super::RenameTarget;
     use crate::scenario::{
         group_orders::{assemble_group, clear_group_goal, plan_group, GroupOrders, Members},
         world_views,
     };
-    use crate::units::rec;
     use ee_base::math::types::Ge3DPoint;
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
         assemble_group(host.scene.owner(), state, Members::Stance(id));
         host.group_keep_mobile();
-    }
-
-    fn rename<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, stats: impl FnOnce(&crate::World) -> Option<u64>) {
-        let Some(head) = host.ctx.run_mut() else { return };
-        let Some(eid) = crate::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64) else { return };
-        host.scene.owner().update(|world| {
-            let Some(name) = world.scenario().element(eid).and_then(|e| e.as_effect()).map(|e| e.mNewName.clone())
-            else {
-                return;
-            };
-            if let Some(upgrade) = stats(world).and_then(|s| world.upgrade_mut(s)) {
-                upgrade.name_mut().assign(&name);
-            }
-        });
     }
 
     impl<G: ScenarioGame> UnitEffects for EeScenarioHost<'_, G> {
@@ -351,20 +347,12 @@ mod live {
             self.apply_unit_goal(id);
             self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE);
         }
-        fn rename_unit(&mut self, id: u32) {
-            rename(self, |world| {
-                let (_, u) = rec::UnitKey::PlayerBucket(id).resolve(world)?;
-                Some(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-            });
-        }
-        fn rename_class(&mut self, player: i32, class: u32) {
-            let scene = self.scene;
-            rename(self, |world| {
-                let owner = scene.player(player as usize)?;
-                let id = crate::ids::ClassId::new(u16::try_from(class).ok()?);
-                let kind = world.class(id)?.fields.mUnitType;
-                world.player_by_handle(owner)?.objects.upgrades.get(kind as usize).copied()
-            });
+        fn rename(&mut self, target: RenameTarget) {
+            let Some(run) = self.ctx.run_mut() else { return };
+            let Some(effect) = crate::scenario::entry::opt_elem_id(run.ctx.effect) else {
+                return;
+            };
+            self.scene.edit(|edit| edit.rename(effect, target));
         }
         fn refresh_panel(&mut self) {
             if G::has_main_form() {
@@ -504,4 +492,65 @@ fn kill_checks_the_held_unit_after_the_callback_and_only_removes_it_off_map() {
         assert_eq!(world.player(slot).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [held]);
         world.take_player(slot);
     });
+}
+
+#[test]
+fn names_and_object_casts_resolve_only_current_members() {
+    use super::calamity_effects::{CalamityIndex, MemberTarget};
+    use super::lists::ScenarioElementKind::{Effects, Objects};
+    use super::world_views::{ScenarioContext, TestOwner};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut header = FakeWorld::default();
+    let owner = TestOwner::new();
+    let saved = 0x0100_0007;
+    let (effect, object, id, upgrade) = owner.update(|world| {
+        let class = crate::ids::ClassId::new(0);
+        let mut kind = crate::world::UnitClass::new();
+        kind.fields.mUnitType = 0;
+        world.unit_classes_mut().insert(class, kind);
+        let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(class)));
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.rts.mUnitID = saved;
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(upgrade);
+        unit.unit.mHitPoints = 0;
+        let (id, handle) = world.units_mut().insert(unit, false);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.upgrades.push(upgrade);
+        player.buckets[7].first = handle as usize;
+        player.buckets[7].count = 1;
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).cast();
+        world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let effect = store.new_element(Effects);
+        store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout");
+        let object = store.new_element(Objects);
+        store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(object);
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.extend([0, saved]);
+        header.fields.mScenarioManager = core::ptr::without_provenance_mut(manager.to_raw() as usize);
+        GameSession::publish(world, WorldView::fixture(&header).fixture_records());
+        (effect, object, id, upgrade)
+    });
+    let scene = ScenarioContext { view: Some(WorldView::fixture(&header)), ..owner.scene() };
+    let rename = |target| scene.edit(|edit| edit.rename(effect, target));
+    let name = || owner.inspect(|w| w.upgrade(upgrade).unwrap().name().bytes_vec());
+    rename(RenameTarget::LivingUnit(saved));
+    assert!(name().is_empty());
+    owner.update(|w| w.units_mut().get_mut(id).unwrap().unit.mHitPoints = 12);
+    rename(RenameTarget::LivingUnit(saved));
+    assert_eq!(name(), b"Scout");
+    let state = super::run_state::EeScenarioRunState::default();
+    let cast = |index| scene.edit(|edit| edit.cast_member(&state, CalamityIndex(1), 0, index, MemberTarget::Unit));
+    assert!(cast(0));
+    assert!(cast(1));
+    owner.update(|w| {
+        let store = w.scenario_mut();
+        store.element_mut(object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
+        store.element_mut(effect).unwrap().as_effect_mut().unwrap().mNewName.assign_str("Scout class");
+    });
+    assert!(!cast(1));
+    rename(RenameTarget::Class { slot: 1, class: 0 });
+    assert_eq!(name(), b"Scout class");
 }

@@ -17,7 +17,23 @@ pub enum ImmediateCast {
     Handle(u64),
 }
 
+#[derive(Clone, Copy)]
+pub enum MemberTarget {
+    Location,
+    Unit,
+}
+
+impl MemberTarget {
+    fn destination(self, id: u32, [x, y]: [i32; 2]) -> CastTarget {
+        match self {
+            Self::Location => CastTarget::Location(x, y),
+            Self::Unit => CastTarget::Unit(id),
+        }
+    }
+}
+
 pub trait CalamityEffects {
+    fn cast_object(&mut self, kind: CalamityIndex, object: u32, mode: MemberTarget);
     fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32>;
     fn try_cast(&mut self, kind: CalamityIndex, request: ImmediateCast) -> bool;
     fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex);
@@ -65,13 +81,37 @@ fn cast_destination(target: TaskTarget, unit: impl FnOnce(u32) -> u64) -> (u64, 
     }
 }
 
-fn try_cast_in(
+/// Sample one member from the installed manager, including its current
+/// position. A missing unit skips this member, not the rest of the list.
+/// Issuing the cast can change the next member or replace the manager.
+pub(super) fn cast_member(
+    world: &mut crate::World,
+    state: &EeScenarioRunState,
+    kind: CalamityIndex,
+    object: u32,
+    index: usize,
+    mode: MemberTarget,
+) -> bool {
+    let id = super::store::current_lists_in(world, |lists| {
+        lists.object(object as usize).expect("live object").mUnits.items.get(index).copied()
+    });
+    let Some(id) = id else {
+        return false;
+    };
+    let handle = crate::units::uu_cases::world_unit_in(world, id);
+    if let Some(unit) = world.units().get_by_handle(handle) {
+        let tile = [unit.rts.mTileX, unit.rts.mTileY];
+        issue_checked(world, state, kind, tile.map(|v| v as u32), handle, mode.destination(id, tile));
+    }
+    true
+}
+
+pub(super) fn try_cast_in(
     world: &mut crate::World,
     state: &EeScenarioRunState,
     kind: CalamityIndex,
     request: ImmediateCast,
 ) -> bool {
-    use crate::tech::calamity_cast_world::Cast;
     let (tile, handle, destination) = match request {
         ImmediateCast::At { tile, target, destination } => {
             let handle = target.map_or(0, |id| crate::units::uu_cases::world_unit_in(world, id));
@@ -82,6 +122,18 @@ fn try_cast_in(
             ([unit.rts.mTileX as u32, unit.rts.mTileY as u32], handle, CastTarget::Unit(unit.rts.mUnitID))
         }
     };
+    issue_checked(world, state, kind, tile, handle, destination)
+}
+
+fn issue_checked(
+    world: &mut crate::World,
+    state: &EeScenarioRunState,
+    kind: CalamityIndex,
+    tile: [u32; 2],
+    handle: u64,
+    destination: CastTarget,
+) -> bool {
+    use crate::tech::calamity_cast_world::Cast;
     let Some(cast) = Cast::prepare(world, [state.mCalamity, 0, handle]) else { return false };
     let p = state.mPoint;
     if cast.check(&[p.x, p.y, p.z], tile, true) != 0 {
@@ -177,7 +229,15 @@ mod live {
 
         fn try_cast(&mut self, kind: CalamityIndex, request: ImmediateCast) -> bool {
             let Some(state) = self.ctx.run_state_mut() else { return false };
-            self.scene.owner().update(|world| try_cast_in(world, state, kind, request))
+            self.scene.edit(|edit| edit.cast(state, kind, request))
+        }
+
+        fn cast_object(&mut self, kind: CalamityIndex, object: u32, mode: MemberTarget) {
+            let Some(state) = self.ctx.run_state_mut() else { return };
+            let mut index = 0;
+            while self.scene.edit(|edit| edit.cast_member(state, kind, object, index, mode)) {
+                index += 1;
+            }
         }
 
         fn collect_calamity_nodes(&mut self, player: u32, kind: CalamityIndex) {
@@ -222,6 +282,26 @@ impl<T: super::host::Host> CalamityEffects for T {
         }
         self.record(Trace::CalType, &[i64::from(kind.0)]).try_into().ok()
     }
+    fn cast_object(&mut self, kind: CalamityIndex, object: u32, mode: MemberTarget) {
+        use super::host::ScenarioRead;
+        let mut index = 0;
+        while index < self.read(ScenarioRead::ObjectUnitCount(object as i32)) as u32 {
+            let id = self.read(ScenarioRead::ObjectUnitAt(object as i32, index as i32));
+            if let Some(unit) = self.effect_unit(id as u32) {
+                let tile = unit.tile.into();
+                self.try_cast(
+                    kind,
+                    ImmediateCast::At {
+                        tile,
+                        target: u32::try_from(id).ok(),
+                        destination: mode.destination(id as u32, tile),
+                    },
+                );
+            }
+            index += 1;
+        }
+    }
+
     fn try_cast(&mut self, kind: CalamityIndex, request: ImmediateCast) -> bool {
         let (x, y, target, destination) = match request {
             ImmediateCast::At { tile: [x, y], target, destination } => (x, y, target, destination),
@@ -310,19 +390,18 @@ mod tests {
         state.mCalamity = 9;
         state.mPoint = ee_base::math::types::Ge3DPoint::new(2.5, 1.5, -0.);
         let bytes = recorded_on("scenario location", recording, |_| {
-            owner.update(|w| {
-                let cast = |w: &mut crate::World, x, y| {
-                    try_cast_in(
-                        w,
+            let cast = |x, y| {
+                owner.scene().edit(|edit| {
+                    edit.cast(
                         &state,
                         CalamityIndex(1),
                         ImmediateCast::At { tile: [x, y], target: None, destination: CastTarget::Location(x, y) },
                     )
-                };
-                assert!(!cast(w, 0, 1));
-                assert!(w.take_outputs().is_none());
-                assert!(cast(w, 1, 0));
-            });
+                })
+            };
+            assert!(!cast(0, 1));
+            assert!(owner.update(|world| world.take_outputs()).is_none());
+            assert!(cast(1, 0));
         });
         let expected = |x, y, result| {
             let words = [
