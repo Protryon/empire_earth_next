@@ -187,6 +187,12 @@ Each phase is its own merge, with tests; nothing changes LAN play.
   loopback (`allow_insecure_loopback`, or a test CA), two game instances sign in, chat, the host creates a game, the
   joiner finds and joins it, both ready, the host launches, 60 s of play through the relay. It joins `gates.sh` once
   P5 lands.
+  - **Runs now (2026-12-16, branch `lobby-l`), without the game:** `tools/lobby_server.py` (a fresh database, the
+    server on a per-slot loopback port) and two `ee-lobby-bot`s (`crates/ee_lobby_bot`): sign-up, room chat, host,
+    join, ready, launch, and a byte exchange through the relay on both streams, checked byte for byte.
+  - **After wiring** (`--with-game`, off by default): the game stages drive two instances through the fixture;
+    they need the Internet screens on the new client (P3/P4), the relay adapter (P5) and the fixture's `lobbynet`
+    line and widget keys listed in tools/harness/README.md "The Internet game gate".
 - `sim_bench` and the oracle unchanged (the relay is a transport: the sim must not see it).
 - macOS and Linux runs of the gate (the client is cross-platform; cross-platform play itself needs MODERNIZATION_PLAN
   G10 first).
