@@ -1,4 +1,4 @@
-//! Shared cursor state and the renderer’s borrowed viewport. The mouse owner
+//! Shared cursor state. The mouse owner
 //! and renderer share an Arc so neither needs a pointer into the other's fields.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
-use crate::ge::viewport::GeViewport;
 use crate::gfx::mouse;
 
 /// Position and its constraints change together. Keep this lock local to
@@ -106,13 +105,7 @@ impl MouseSignals {
     }
 }
 
-struct ViewportAt(*mut GeViewport);
-// SAFETY: the viewport owner keeps this viewport live for readers until
-// unregistering it, which waits for active reads via the viewport mutex.
-unsafe impl Send for ViewportAt {}
-
 static MOUSE: Mutex<Option<Arc<MouseSignals>>> = Mutex::new(None);
-static VIEWPORT: Mutex<Option<ViewportAt>> = Mutex::new(None);
 
 pub fn register_mouse(signals: Arc<MouseSignals>) {
     *MOUSE.lock().unwrap() = Some(signals);
@@ -120,14 +113,6 @@ pub fn register_mouse(signals: Arc<MouseSignals>) {
 
 pub fn unregister_mouse() {
     *MOUSE.lock().unwrap() = None;
-}
-
-/// The main viewport registered (NULL: none).
-///
-/// # Safety
-/// `viewport` is NULL or a `GEViewport` that lives until the next call.
-pub unsafe fn ee_gfx_main_viewport_set(viewport: *mut GeViewport) {
-    *VIEWPORT.lock().unwrap() = (!viewport.is_null()).then_some(ViewportAt(viewport));
 }
 
 fn with_mouse<T>(f: impl FnOnce(&MouseSignals) -> T) -> Option<T> {
@@ -198,14 +183,6 @@ pub fn mouse_frozen() -> Option<bool> {
 /// `gMouse->mSensitivity`.
 pub fn mouse_sensitivity() -> Option<f32> {
     with_mouse(MouseSignals::sensitivity)
-}
-
-/// A copy of `gViewport` (its rectangles, planes, camera and clipping distances).
-pub fn main_viewport() -> Option<GeViewport> {
-    VIEWPORT.lock().unwrap().as_ref().map(|v| {
-        // SAFETY: viewport registration guarantees validity throughout this read.
-        unsafe { std::ptr::read_volatile(v.0) }
-    })
 }
 
 #[cfg(test)]

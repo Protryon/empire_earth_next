@@ -72,7 +72,7 @@ mod stubs {
     }
     pub(crate) fn draw_unit_lists(
         _: &ee_render::gfx::raster::EeGfxRaster,
-        _: &ee_render::gfx::rfil::EeGfxRfilFrame,
+        _: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         _: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         _: bool,
     ) {
@@ -206,7 +206,7 @@ mod imp {
 
     /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
     pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
-        let file = ge::find_in_manager(texture_manager(), name).0?;
+        let file = ge::find_in_manager(texture_manager(), name)?;
         Ok(ge::surf_load_png(surface, &file))
     }
 
@@ -217,7 +217,7 @@ mod imp {
         GobjFrameCount(P, usize),
         DrawUnitLists(
             &'a ee_render::gfx::raster::EeGfxRaster,
-            &'a ee_render::gfx::rfil::EeGfxRfilFrame,
+            &'a ee_render::gfx::rfil::EeGfxRfilFrame<'a>,
             Box<ee_render::gfx::ro_units::EeGfxUnitsScene<'a>>,
             bool,
         ),
@@ -321,7 +321,7 @@ mod imp {
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,
-        frame: &ee_render::gfx::rfil::EeGfxRfilFrame,
+        frame: &ee_render::gfx::rfil::EeGfxRfilFrame<'_>,
         scene: ee_render::gfx::ro_units::EeGfxUnitsScene<'_>,
         labels: bool,
     ) {

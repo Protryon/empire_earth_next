@@ -1787,12 +1787,6 @@ pub(crate) fn conductor_volume() -> f32 {
     crate::gamecpp::persist_save::volume(true)
 }
 
-/// `ee_rts_mouse_pointer_post(message, gRasterizer->GetPrimarySurface(gScreenIndex))`.
-pub(crate) fn pointer_post_surface(message: u32) {
-    let surf = crate::gamecpp::rast::rast().primary_surface();
-    crate::rts::mouse_pointer::ee_rts_mouse_pointer_post(message, surf);
-}
-
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
 pub(crate) fn rasterizer_release_screen(index: u32) {
     crate::gamecpp::app_direct_ops::release_window_on(index);
