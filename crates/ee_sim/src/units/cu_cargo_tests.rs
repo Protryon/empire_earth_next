@@ -750,7 +750,7 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().set_holders(other, 2);
     world.units_mut().set_holders(id, 1);
-    let mut phase = TransferStep::Unload(Passenger { cargo, index: 0 }, UnloadPhase::Placed);
+    let mut phase = TransferStep::Unload(Landing { cargo, index: 0 }, UnloadPhase::Placed);
     let mut events = vec![];
     loop {
         match phase.advance(UnitStep::for_tick(&mut world, unit), None) {

@@ -1121,7 +1121,7 @@ pub(super) enum CargoTransfer {
 enum TransferStep {
     Begin(CargoTransfer),
     Remove { transport: Option<u64>, cargo: u64, kind: Removal },
-    Unload(Passenger, UnloadPhase),
+    Unload(Landing, UnloadPhase),
     ReleaseUnloaded { cargo: u64, retained: bool },
     Unloaded(bool),
     ReleaseReplaced { old: u64, index: usize, new: u64 },
@@ -1140,7 +1140,7 @@ enum TransferCallback {
 }
 
 #[derive(Clone, Copy)]
-struct Passenger {
+struct Landing {
     cargo: u64,
     index: usize,
 }
@@ -1153,7 +1153,7 @@ enum UnloadPhase {
     ClearAfterIdle,
 }
 
-impl Passenger {
+impl Landing {
     fn automated_citizen(self, world: &crate::World) -> bool {
         citizen(Query::Class(ClassField::Category).get(world, self.cargo)) && Query::IsHuman.get(world, self.cargo) == 0
     }
@@ -1245,7 +1245,7 @@ impl TransferStep {
                 }
                 Self::Unload(passenger, phase) => {
                     use UnloadPhase::*;
-                    let Passenger { cargo, index } = passenger;
+                    let Landing { cargo, index } = passenger;
                     let remove = Self::Remove { transport: Some(step.handle), cargo, kind: Removal::Unload(index) };
                     let container = || Query::Container.get(step.world, cargo) as u64;
                     match phase {
@@ -1437,7 +1437,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     #[cfg(not(test))]
     {
         let phase = if alive { UnloadPhase::Placed } else { UnloadPhase::CheckIdle };
-        let request = TransferStep::Unload(Passenger { cargo, index: index as usize }, phase);
+        let request = TransferStep::Unload(Landing { cargo, index: index as usize }, phase);
         if request.run(h.world_owner(), unit, None) {
             cargo
         } else {
