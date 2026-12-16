@@ -906,6 +906,16 @@ impl ScenarioEdit<'_, '_> {
         can_favor(self.world, slot, class).then_some(class as u32)
     }
 
+    pub(super) fn advance_members(
+        self,
+        effect: super::unit_effects::MemberEffect,
+        object: u32,
+        scan: &mut super::unit_effects::MemberScan,
+        previous: Option<super::unit_effects::MemberAction>,
+    ) -> Option<super::unit_effects::MemberAction> {
+        effect.advance(self.world, object, scan, previous)
+    }
+
     pub(super) fn set_member_stance(self, object: u32, stance: super::unit_effects::Stance) {
         for id in self.member_ids(object) {
             let handle = ScenarioUnit::PlayerBucket(id).handle(self.world);

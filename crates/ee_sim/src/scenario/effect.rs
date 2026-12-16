@@ -529,31 +529,8 @@ fn freeze_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, freeze: bo
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    let n = count(h, e.mObject);
-    for i in 0..n {
-        let id = unit_at(h, e.mObject, i);
-        if !alive_complex(h, id) {
-            continue;
-        }
-        if freeze {
-            h.clear_goals(id as u32, 0);
-            let target = unit(h, id);
-            let category = i64::from(target.category);
-            if flies(category) && i64::from(target.command) != EE_SCENARIO_K_ACTION_IDLE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CIRCLE as i32);
-            } else if category == EE_SCENARIO_K_CATEGORY_GATE {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_CLOSING as i32);
-            } else if !target.wall {
-                h.unit_action(id as u32, EE_SCENARIO_K_ACTION_IDLE as i32);
-            }
-            h.set_deletable(id as u32, false);
-        } else {
-            let deletable = unit(h, id).deletable;
-            h.set_deletable(id as u32, deletable);
-        }
-        h.set_disabled(id as u32, freeze);
-        h.set_commandable(id as u32, !freeze);
-    }
+    use super::unit_effects::MemberEffect;
+    h.change_members(e.mObject, if freeze { MemberEffect::Freeze } else { MemberEffect::Unfreeze });
 }
 
 /// Kill (or Remove) the object's living units.
@@ -561,7 +538,7 @@ fn kill_units<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, kill: bool) 
     if !evaluate_for_units(h, e.mObject) {
         return;
     }
-    h.kill_members(e.mObject, kill);
+    h.change_members(e.mObject, super::unit_effects::MemberEffect::Kill(kill));
 }
 
 /// Set Units Owner: the object's living units (farms last, the newest first) converted, each to a player picked from
