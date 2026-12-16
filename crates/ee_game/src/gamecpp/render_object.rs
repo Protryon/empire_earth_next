@@ -94,8 +94,6 @@ const RO_OBJECT_POOL: u32 = 0x600;
 /// FillRenderLists' yaw offset (pi / 4) and the music check's period (ms).
 const RO_YAW_OFFSET: f32 = 0.78539819;
 const RO_MUSIC_PERIOD: u32 = 0xfa;
-/// DrawGroundCircle's points (the 50 and the first again).
-const RO_RING_POINTS: usize = 0x33;
 
 /// the space-cliff and cliff-edge textures (`sCliffTextures`, 0x4be37c)
 const RO_CLIFF_TEXTURES: [&CStr; 13] = [
@@ -307,14 +305,6 @@ enum RoCmd<'a> {
     ),
     EffectQueuesClear(bool),
     EffectQueuesFill(&'a ee_sim::world::game_hooks::SharedWorld, &'a [[i32; 3]]),
-    CaptureGroundCircle(
-        &'a ee_render::gfx::ffi_effect::EeGfxParticleGround,
-        f32,
-        f32,
-        f32,
-        *mut Ge3DPoint,
-        &'a mut f32,
-    ),
 }
 
 fn exec_ro(cmd: RoCmd<'_>) -> usize {
@@ -335,10 +325,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                         rows,
                     )
                 });
-                0
-            }
-            RoCmd::CaptureGroundCircle(ground, x, y, r, pts, out_w) => {
-                *out_w = ee_render::gfx::ffi_scene::ee_gfx_capture_ground_circle(ground, x, y, r, pts);
                 0
             }
         }
@@ -1589,11 +1575,8 @@ fn draw_ground_circle(location: &GeTransformation, radius: f32, mode: i32) {
     }
     let texture = super::ro_views::area_effect_texture();
     // the 50 points on the ground and the first again, the strip's width: ee_gfx capture.rs
-    let mut points = [Ge3DPoint::default(); RO_RING_POINTS];
     let ground = ee_render::gfx::effect_obj::ee_gfx_particle_ground();
-    // SAFETY: the ground's answers and room for the ring's points
-    let mut width = 0.0f32;
-    exec_ro(RoCmd::CaptureGroundCircle(&ground, location.x(), location.y(), radius, points.as_mut_ptr(), &mut width));
+    let (points, width) = ee_render::gfx::ffi_scene::ground_circle(&ground, location.x(), location.y(), radius);
     with_pools(|p| {
         p.lines.push(EeGfxListLine {
             points: points.iter().map(|p| [p.x, p.y, p.z, width]).collect(),
