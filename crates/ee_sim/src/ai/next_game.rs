@@ -2277,11 +2277,10 @@ fn save_check(session: &Arc<Session>, me: CpHandle, s: &mut NextState, bytes: &[
 /// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
 /// memory could not be saved (logged; the rest of the block is written).
 pub fn next_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) -> bool {
-    let mut snapshot = None;
-    owner.inspect(|world| {
-        snapshot = world
+    let snapshot = owner.inspect(|world| {
+        world
             .player_by_handle(me.0)
-            .and_then(|p| Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone())));
+            .and_then(|p| Some((LiveNext::existing(&p.computer()?.objects)?, p.ai_session().clone())))
     });
     let Some((state, session)) = snapshot else {
         return true;

@@ -125,10 +125,9 @@ pub(super) fn run_ordered_units<T>(
     // Later steps re-resolve the current contents of each original slot.
     let mut remaining = None;
     loop {
-        let mut target = None;
-        owner.inspect(|world| {
+        let target = owner.inspect(|world| {
             let count = remaining.unwrap_or_else(|| world.update_order.len());
-            target = count.checked_sub(1).map(|index| (index, step_target(world, index)));
+            count.checked_sub(1).map(|index| (index, step_target(world, index)))
         });
         let Some((index, (id, address))) = target else { break };
         step(id, address);

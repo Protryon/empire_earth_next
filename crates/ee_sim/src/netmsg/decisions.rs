@@ -272,8 +272,7 @@ pub fn capture_unit_sweeps(
     arena: &dyn crate::world::game_hooks::GameWorld,
     rates: &[f32; 7],
 ) -> Result<(), capture::Divergence> {
-    let mut sweep = None;
-    arena.inspect(|world| sweep = UnitSweep::read(world));
+    let sweep = arena.inspect(UnitSweep::read);
     let Some(UnitSweep { owner, players, selection, commands }) = sweep else {
         return Ok(());
     };

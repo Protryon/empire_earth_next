@@ -779,12 +779,7 @@ pub mod game {
         fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
             let mut next = CirclePlacement::Start(plan, ids);
             loop {
-                let mut pending = Some(next);
-                let mut placement = None;
-                self.tick.update(|world| {
-                    placement = Some(pending.take().expect("one formation pass").apply_in(world));
-                });
-                match placement.expect("herd formation") {
+                match self.tick.update(|world| next.apply_in(world)) {
                     std::ops::ControlFlow::Break(result) => return result,
                     std::ops::ControlFlow::Continue(circle) => {
                         let radius = self.assets.random.generate() * (2.75 - 1.25) + 1.25;
@@ -794,19 +789,16 @@ pub mod game {
             }
         }
         fn release_holder(&mut self, u: u64) {
-            let mut holder = 0;
-            self.tick.inspect(|world| {
+            let holder = self.tick.inspect(|world| {
                 let units = world.units();
-                holder = units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder));
+                units.handle_of_opt(units.get_by_handle(u).and_then(|unit| unit.complex.mHolder))
             });
             crate::units::cu_world::release_held(
                 &mut crate::units::cu_body::game::Game::for_owner(self.tick.owner()),
                 holder,
                 u,
             );
-            self.tick.update(|world| {
-                holder = UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take());
-            });
+            let holder = self.tick.update(|world| UnitKey::Handle(u).edit_in(world, |u| u.complex.mHolder.take()));
             if holder != 0 {
                 self.dereference(holder)
             }
@@ -833,14 +825,15 @@ pub mod game {
             return;
         };
         let new = crate::units::uck_dispatch::game::create_unit(owner, class, 0, [x, y], player, false) as u64;
-        let mut young = 0;
-        owner.inspect(|world| {
+        let young = owner.inspect(|world| {
             if world.units().get_by_handle(new).is_some_and(|u| {
                 crate::units::kinds::object_kinds_of(u.rts.mObjectKind.mValue)
                     & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
                     != 0
             }) {
-                young = new;
+                new
+            } else {
+                0
             }
         });
         crate::units::cu_world::set_growth(&mut crate::units::cu_body::game::Game::for_owner(owner), young, growth);
