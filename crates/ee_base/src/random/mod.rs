@@ -10,7 +10,7 @@ const INCREMENT: u32 = 0x269ec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct URandom {
-    /// The current state, exposed for the plug-ins that carry the seed across the FFI seam.
+    /// The current state (saved games and the replay traces carry it).
     pub seed: u32,
 }
 
@@ -55,8 +55,8 @@ pub fn float_to_long(value: f32) -> i32 {
     value.round_ties_even() as i32
 }
 
-/// The C++ `URandom` (`include/lle/URandom.h`, sizeof 16): the seed and the generator's own constants, which its
-/// `Generate` uses (always the constants above in the game; `operator=` copies them).
+/// The original `URandom` record (sizeof 16): the seed and the generator's own constants, which `generate` uses
+/// (always the constants above in the game; a copy copies them).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LcgRandom {

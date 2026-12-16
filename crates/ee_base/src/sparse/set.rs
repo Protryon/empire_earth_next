@@ -1,8 +1,8 @@
 //! The engine's sparse point set (`U2DSparseArrayPointContainer`, `src/Low-Level Engine/Utilities/U2DSparseArray.cpp`,
 //! LLE 0x100549b6..0x10056369), line by line: one sorted run list per x column, the columns in an array starting
 //! at `offset`. The AI's areas (continents, path areas, hills, forests, choke points), the path sub sectors and the
-//! explore goal's bad tiles hold their tiles in one. The C++ class keeps its name and vtable and owns a handle to
-//! this (`sparse::SparsePoints`); its column lists and their node pool are gone.
+//! explore goal's bad tiles hold their tiles in one (through `sparse::SparsePoints`); the original's column lists
+//! and their node pool are gone.
 //!
 //! Part of the deterministic game (RUST_PLAN 2.1): every list keeps the C++'s order (the point lists walk the
 //! columns from the last to the first, each column's runs from the lowest), `long` is `i32` (wrapping, as the

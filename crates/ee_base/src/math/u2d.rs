@@ -1,8 +1,7 @@
-//! The `U2DPoint`/`U2DRectangle` template members that ran as algorithms (`include/lle/U2DPoint.h`,
-//! `U2DRectangle.h`, the exe's header view): the tiles a line crosses (`U2DPoint<long>::GetLineTiles`) and a
-//! rectangle's closest point (`U2DRectangle<float>::GetClosestPoint`, with `GetClosestCorner`,
-//! `GetClosestPointOnSegment` and `ProjectOnSegment`), in the C++'s float operations and order. The C++ templates
-//! forward their one instantiation each here.
+//! The original's `U2DPoint`/`U2DRectangle` template members that ran as algorithms: the tiles a line crosses
+//! (`U2DPoint<long>::GetLineTiles`) and a rectangle's closest point (`U2DRectangle<float>::GetClosestPoint`, with
+//! `GetClosestCorner`, `GetClosestPointOnSegment` and `ProjectOnSegment`), in the original's float operations and
+//! order.
 
 use crate::fs::cppfile::CppFile;
 

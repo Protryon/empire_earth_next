@@ -1,5 +1,5 @@
-//! Replays `tests/util/util_golden.cpp`'s trace of the original `UGraph.cpp` and `U2DFractal.cpp` over the C interface
-//! of the Rust objects: every operation line is applied, and the state lines the driver printed after it must be
+//! Replays `tests/util/util_golden.cpp`'s trace of the original `UGraph.cpp` and `U2DFractal.cpp` on the Rust
+//! objects: every operation line is applied, and the state lines the driver printed after it must be
 //! what the Rust objects print. `golden_util.txt` is the head of the trace (checked in);
 //! `EE_UTIL_GOLDEN=<file> cargo test -p ee_util --lib golden -- --nocapture` replays a whole one.
 

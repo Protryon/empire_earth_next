@@ -232,7 +232,7 @@ impl Graph {
         self.range = range;
     }
 
-    /// `operator=` (the series and the range).
+    /// Copies the series and the range of `other` (the original's `operator=`).
     pub fn assign(&mut self, other: &Graph) {
         *self = other.clone();
     }
