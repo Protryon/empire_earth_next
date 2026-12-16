@@ -1805,7 +1805,7 @@ pub(crate) fn verify_rasterizer_deactivated(result: i32) {
 
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 pub(crate) fn rasterizer_select(index: i32) {
-    let r = ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize);
+    let r = ee_render::ge::rastobj::list::rasterizer(index as usize);
     crate::gamecpp::globals::set!(gRasterizer, r);
 }
 

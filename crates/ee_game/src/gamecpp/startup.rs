@@ -876,13 +876,13 @@ pub fn ee_gamecpp_startup_change_screen(
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.
 /// `gRasterizer = GERasterizer::GetRasterizer(index)`.
 fn select_rasterizer(index: usize) {
-    let rasterizer = ee_render::ge::rastobj::ee_ge_rast_list(3, std::ptr::null_mut(), index);
+    let rasterizer = ee_render::ge::rastobj::list::rasterizer(index);
     crate::gamecpp::globals::set!(gRasterizer, rasterizer);
 }
 
 /// `GERasterizer::GetRasterizerCount()`.
 fn rasterizer_count() -> i64 {
-    ee_render::ge::rastobj::ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64
+    ee_render::ge::rastobj::list::count() as i64
 }
 
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and

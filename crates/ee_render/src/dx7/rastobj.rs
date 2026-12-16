@@ -277,7 +277,7 @@ impl EeDx7Rasterizer {
         }
         self.screens.clear();
         // SAFETY: `self.base` is live
-        unsafe { crate::ge::rastobj::EeGeRasterizer::deactivate(self.base) };
+        unsafe { (*self.base).deactivate() };
     }
 
     // ---- scene, clears, memory ---------------------------------------------------------------------------------------

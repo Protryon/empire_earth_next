@@ -170,7 +170,7 @@ impl Rast {
     }
     /// `GetScreenCount`.
     pub(crate) fn screen_count(self) -> u32 {
-        self.with_base(|base| base.screen_count())
+        self.with_base(|base| base.screen_count() as u32)
     }
     /// `GetName()`: the rasterizer's name (its C++ `UString`'s bytes).
     pub(crate) fn name(self) -> Vec<u8> {
