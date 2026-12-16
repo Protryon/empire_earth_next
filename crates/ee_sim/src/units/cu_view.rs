@@ -334,9 +334,15 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn unit_start_action(&mut self, other: u64, action: i64) {
         crate::units::cu_body::start_action(self, other, action as i32 as i64);
     }
-    fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64)) {
-        let (player, traffic) = controller;
-        if let Some(control) = self.world_owner().inspect(|w| crate::units::uc_view::player_atc(w, player, traffic)) {
+    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64) {
+        let (_, part) = parts;
+        if let Some(control) = self.world_owner().inspect(|w| {
+            let traffic = Query::Class(super::cu_records::ClassField::AirTrafficType).get(w, part);
+            if traffic == 0 {
+                return None;
+            }
+            crate::units::uc_view::player_atc(w, player, traffic)
+        }) {
             atc::host_add_airport(self.world_owner(), control, p(part));
         }
     }

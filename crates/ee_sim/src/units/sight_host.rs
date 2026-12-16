@@ -107,6 +107,33 @@ impl SightHost for OwnedGame<'_> {
 
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
 pub fn ee_units_sight(owner: &dyn GameWorld, unit: u64, x: u32, y: u32, on: bool) {
-    let source = owner.inspect(|w| unit_sight(w, unit));
+    sight_for(owner, unit, SightLocation::Known((x, y)), on)
+}
+
+pub(super) fn complex_sight(owner: &dyn GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
+    sight_for(owner, unit, SightLocation::Complex(at), on)
+}
+
+enum SightLocation {
+    Known((u32, u32)),
+    Complex(Option<(u32, u32)>),
+}
+
+fn sight_for(owner: &dyn GameWorld, unit: u64, at: SightLocation, on: bool) {
+    let Some((source, (x, y))) = owner.inspect(|w| {
+        let point = match at {
+            SightLocation::Known(point) => point,
+            SightLocation::Complex(at) => {
+                let u = super::rec::unit_in(w, unit)?;
+                if u.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+                    return None;
+                }
+                at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32))
+            }
+        };
+        Some((unit_sight(w, unit), point))
+    }) else {
+        return;
+    };
     ts::with_player_in(owner, source.player, |game| sight(source, game, unit, x, y, on));
 }

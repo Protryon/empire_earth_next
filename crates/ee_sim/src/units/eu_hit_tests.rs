@@ -98,13 +98,11 @@ impl Combatant for Mock {
     fn explode(&mut self, _: Self::Explosion) {
         self.events.push(Explosion)
     }
-    fn selected_panel(&self) -> Option<Self::Panel> {
-        self.local.then_some(())
-    }
-    fn ping_if_local(&mut self) {
+    fn notify_damage(&mut self, complex: bool) -> Option<Self::Panel> {
         if self.local && self.loss.category != RESOURCE {
             self.events.push(Ping)
         }
+        (complex && self.local).then_some(())
     }
     fn refresh_selection(&mut self, _: Self::Panel) {
         self.events.push(Refresh)

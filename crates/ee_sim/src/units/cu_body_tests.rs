@@ -333,6 +333,22 @@ fn completion_emits_each_replant_before_buttons_and_payment() {
 }
 
 #[test]
+fn building_parts_follow_live_links_and_preserve_payments() {
+    use crate::units::step::UnitStep;
+    let mut w = crate::World::new();
+    let (first, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (second, next) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    w.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(second);
+    assert_eq!(UnitStep::new(&mut w, unit, false).finish_part(true), next);
+    assert_eq!(BuildingPart.resolve(&w, unit), (0, true, false));
+    w.units_mut().get_mut(second).unwrap().complex.mIsBuilt = true;
+    UnitStep::new(&mut w, unit, false).clear_built_parts();
+    assert!(!w.units().get(first).unwrap().complex.mIsBuilt);
+    assert!(!w.units().get(second).unwrap().complex.mIsBuilt);
+    assert!(w.units().get(first).unwrap().complex.mIsPaidFor);
+}
+
+#[test]
 fn set_built_walks_the_parts() {
     let mut h = Mock::default().answer(Trace::PartOwner, 1, 60).answer(Trace::Peer(Query::NextPart), 1, 2).answer(
         Trace::Peer(Query::Class(ClassField::UnitType)),

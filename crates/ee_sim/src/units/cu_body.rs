@@ -103,7 +103,7 @@ pub trait UnitProperties {
     fn graphic_last_frame(&mut self, graphic: &AnimationModel, part: i64) -> u32;
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64));
     fn unit_start_action(&mut self, other: u64, action: i64);
-    fn part_atc_add_airport(&mut self, part: u64, controller: (u64, i64));
+    fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64);
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool);
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
@@ -232,11 +232,12 @@ pub trait UnitServices {
     fn pay(&mut self, unit: u64, node: u64);
     fn can_afford(&mut self, unit: u64, node: u64) -> bool;
     fn hero_count(&mut self, unit: u64) -> i32;
+    #[cfg(test)]
     fn part_owner(&mut self, unit: u64, part: u64) -> u64;
     fn deselect(&mut self, unit: u64, part: u64);
     fn is_land_building(&mut self, unit: u64) -> bool;
-    fn part_is_land_building(&mut self, unit: u64, part: u64) -> bool;
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool;
+    #[cfg(test)]
     fn show_local_refund(&mut self, unit: u64) -> Option<u64>;
     fn show_teleport_arrival(&mut self, unit: u64, cargo: u64);
     fn reference_unit(&mut self, unit: u64);
@@ -1332,8 +1333,55 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-// Clearing a foundation does not need a command stream. Walk the same part
-// chain and retain the original player read and flag write for each part.
+impl super::step::UnitStep<'_> {
+    /// No callbacks occur while removing a foundation. Follow live
+    /// generation keys until the chain ends or a link is stale.
+    fn clear_built_parts(self) {
+        let mut next = self.key;
+        while let Some(key) = next {
+            let Some(part) = self.world.units_mut().get_mut(key) else {
+                break;
+            };
+            part.complex.mIsBuilt = false;
+            next = part.complex.mNextPart;
+        }
+    }
+
+    fn finish_part(self, already_built: bool) -> u64 {
+        let Some(part) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) else { return 0 };
+        if already_built {
+            part.complex.mIsBuilt = true;
+        }
+        part.complex.mIsPaidFor = true;
+        let next = part.complex.mNextPart;
+        self.world.units().handle_of_opt(next)
+    }
+}
+
+struct BuildingPart;
+impl RecordQuery for BuildingPart {
+    type Value = (u64, bool, bool);
+    fn resolve(self, w: &crate::World, unit: u64) -> Self::Value {
+        let Some((part, class)) = super::rec::unit_and_class_in(w, unit) else { return (0, false, false) };
+        let built = part.complex.mIsBuilt;
+        let land = !built && class.is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+        (super::rec::player_handle_in(w, part.rts.mPlayer), built, land)
+    }
+    #[cfg(test)]
+    fn recorded(
+        self,
+        peer: Option<u64>,
+        mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64,
+    ) -> Self::Value {
+        use super::cu_records::Trace;
+        let part = peer.unwrap();
+        let player = read(Trace::PartOwner, part, 0) as u64;
+        let built = Query::Built.recorded(peer, &mut read) != 0;
+        (player, built, !built && read(Trace::PartIsLandBuilding, part, 0) != 0)
+    }
+}
+
+#[cfg(test)]
 fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let mut part = unit;
     loop {
@@ -1353,13 +1401,13 @@ fn set_built_with<H: CuHost + ?Sized>(
     unit: u64,
     update_sight: bool,
     load_buttons: bool,
-    mut replant: impl FnMut(&mut H, u32),
+    #[cfg(test)] mut replant: impl FnMut(&mut H, u32),
 ) {
     let mut part = unit;
     loop {
-        let player = h.part_owner(unit, part);
-        if h.read_peer(unit, part, Query::Built) == 0 {
-            if h.part_is_land_building(unit, part) && update_sight {
+        let (player, built, land) = h.read_peer(unit, part, BuildingPart);
+        if !built {
+            if land && update_sight {
                 h.part_sight_off(unit, part);
             }
             h.write_peer(unit, part, Change::Field(Field::Built(true)));
@@ -1367,14 +1415,22 @@ fn set_built_with<H: CuHost + ?Sized>(
                 h.part_sight_on(unit, part);
             }
             if player != 0 {
-                let traffic = h.read_peer(unit, part, Query::Class(ClassField::AirTrafficType));
-                if traffic != 0 {
-                    h.part_atc_add_airport(part, (player, traffic));
-                }
+                h.part_atc_add_airport((unit, part), player);
                 h.part_unit_completed(part, player);
-                let kind = h.read_peer(unit, part, Query::Class(ClassField::UnitType));
-                if kind == UNIT_TYPE_GRANARY_IMPROVED || kind == UNIT_TYPE_GRANARY {
-                    // Completion may replace the granary. Resolve the ID afterwards.
+                // Completion may replace the granary. Read both fields after it returns.
+                #[cfg(not(test))]
+                super::step::UnitStep::for_owner(h.world_owner(), part, |step| {
+                    let kind = Query::Class(ClassField::UnitType).get(step.world, part);
+                    if matches!(kind, UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY) {
+                        let id = Query::UnitId.get(step.world, part) as u32;
+                        step.world.request_replant(id);
+                    }
+                });
+                #[cfg(test)]
+                if matches!(
+                    h.read_peer(unit, part, Query::Class(ClassField::UnitType)),
+                    UNIT_TYPE_GRANARY_IMPROVED | UNIT_TYPE_GRANARY
+                ) {
                     let id = h.read_record(part, Query::UnitId) as u32;
                     replant(h, id);
                 }
@@ -1382,11 +1438,19 @@ fn set_built_with<H: CuHost + ?Sized>(
             if load_buttons {
                 h.part_load_buttons(part);
             }
-        } else {
-            h.write_peer(unit, part, Change::Field(Field::Built(true)));
         }
-        h.write_peer(unit, part, Change::Field(Field::Paid));
-        part = h.read_peer(unit, part, Query::NextPart) as u64;
+        #[cfg(not(test))]
+        {
+            part = super::step::UnitStep::for_owner(h.world_owner(), part, |step| step.finish_part(built));
+        }
+        #[cfg(test)]
+        {
+            if built {
+                h.write_peer(unit, part, Change::Field(Field::Built(true)));
+            }
+            h.write_peer(unit, part, Change::Field(Field::Paid));
+            part = h.read_peer(unit, part, Query::NextPart) as u64;
+        }
         if part == 0 {
             return;
         }
@@ -1625,7 +1689,27 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
     let before = h.read_record(0, RefundBalances(player));
     h.refund_technology(unit, node, fraction);
     #[cfg(not(test))]
-    h.world_owner().update(|w| before.credit(w, player));
+    let player = {
+        let owner = h.world_owner();
+        let Some((player, target)) = super::step::UnitStep::for_owner(owner, unit, |step| {
+            let w = step.world;
+            before.credit(w, player);
+            super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
+                let owner = crate::units::rec::player_handle_in(
+                    world,
+                    world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
+                );
+                let current = crate::world::WorldView::from_world(world)
+                    .and_then(|w| w.current_player())
+                    .map_or(0, |p| p.handle());
+                (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
+            })?
+        }) else {
+            return;
+        };
+        target.emit(owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
+        player
+    };
     #[cfg(test)]
     for i in 0..5 {
         use super::cu_records::Trace;
@@ -1640,7 +1724,10 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
             &mut [0.; 4],
         );
     }
-    let Some(player) = h.show_local_refund(unit) else { return };
+    #[cfg(test)]
+    let Some(player) = h.show_local_refund(unit) else {
+        return;
+    };
     let mut next = NextNotice { player, before: before.totals, start: 0 };
     while let Some((index, shown)) = h.read_record(0, next) {
         super::cu_small::insurance_chat(h, unit, player, index as i64 + 2, i64::from(shown));
@@ -1869,7 +1956,7 @@ pub mod game {
 
     /// Removing the built flag does not update sight, load buttons or send local input.
     pub fn clear_built(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        clear_built_parts(&mut Game { owner }, unit);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| step.clear_built_parts());
     }
 
     pub(crate) fn complete_building(
@@ -1878,9 +1965,7 @@ pub mod game {
         update_sight: bool,
         load_buttons: bool,
     ) {
-        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons, |_, id| {
-            owner.update(|world| world.request_replant(id));
-        });
+        set_built_with(&mut Game { owner }, unit, update_sight, load_buttons);
     }
 
     pub fn set_built(

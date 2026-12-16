@@ -136,17 +136,7 @@ pub(super) fn mark_dying_for(owner: &dyn crate::world::game_hooks::GameWorld, un
     })
 }
 
-/// The virtual `SightOn(x, y)` / `SightOff(x, y)` (an `EEUnit`'s are empty).
-fn sight(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, at: Option<(u32, u32)>, on: bool) {
-    let Some((x, y)) = owner.inspect(|w| {
-        let u = rec::unit_in(w, unit)?;
-        (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
-            .then_some(at.unwrap_or((u.rts.mTileX as u32, u.rts.mTileY as u32)))
-    }) else {
-        return;
-    };
-    crate::units::sight_host::ee_units_sight(owner, unit, x, y, on);
-}
+use super::sight_host::complex_sight as sight;
 
 pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
@@ -309,12 +299,17 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit)
     }
     fn unit_container_dereference(&mut self, other: u64) {
-        let link = crate::units::cu_records::Query::Container.live_in(self.world_owner(), other) as u64;
-        release_unit_ref_in(self.world_owner(), link);
+        let owner = self.world_owner();
+        let pending = super::step::UnitStep::for_owner(owner, other, |step| {
+            let link = super::cu_records::Query::Container.get(step.world, other) as u64;
+            super::cu_records::FinalRelease::take(step.world, link)
+        });
+        if let Some(pending) = pending {
+            pending.finish(owner);
+        }
     }
     fn holder_release(&mut self, unit: u64) {
-        let holder = crate::units::cu_records::Query::Holder.live_in(self.world_owner(), unit) as u64;
-        crate::units::cu_world::release_held(self, holder, unit);
+        super::cu_world::detach_held(self.world_owner(), None, unit);
     }
     fn unit_init(&mut self, unit: u64, identity: (u64, i64)) {
         let (kind, player) = identity;
@@ -396,9 +391,6 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         crate::units::player::refs_of(self.world_owner(), owner_in(self.world_owner(), unit))
             .map_or(0, |r| r.hero_count(self.world_owner(), true, true))
     }
-    fn part_owner(&mut self, _unit: u64, part: u64) -> u64 {
-        owner_in(self.world_owner(), part)
-    }
     fn deselect(&mut self, unit: u64, part: u64) {
         crate::units::selection::deselect_unit(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -412,28 +404,9 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         })
         .unwrap_or_default()
     }
-    fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
-        self.is_land_building(part)
-    }
     fn transport_has_room(&mut self, unit: u64, check: crate::units::cu_cargo::RoomCheck) -> bool {
         crate::units::ucn_noted::ee_units_ucn_has_room(self.world_owner(), check.class, unit, check.complex)
     }
-    fn show_local_refund(&mut self, unit: u64) -> Option<u64> {
-        let (owner, target) =
-            super::player_units::UnitQuery::Unit(unit).read_for(self.world_owner(), |world, unit| {
-                let owner = crate::units::rec::player_handle_in(
-                    world,
-                    world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer),
-                );
-                let current = crate::world::WorldView::from_world(world)
-                    .and_then(|w| w.current_player())
-                    .map_or(0, |p| p.handle());
-                (owner == current).then(|| (owner, super::uu_cases::Attachment::capture(world, unit)))
-            })??;
-        target.emit(self.world_owner(), crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter, true);
-        Some(owner)
-    }
-
     fn show_teleport_arrival(&mut self, unit: u64, cargo: u64) {
         use super::cu_records::{ClassField, Query};
         let arrival = super::player_units::UnitQuery::Unit(unit).read_for(self.world_owner(), |world, carrier| {
@@ -582,12 +555,6 @@ impl OwnedLiveUnit<'_> {
         }
     }
 
-    pub(super) fn selected_owner(
-        &self,
-        require_tile: bool,
-    ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-        self.owner.inspect(|world| selected_owner_in(world, self.unit, require_tile))
-    }
     fn cloaked_enemy(&self) -> bool {
         crate::units::uu_reads::cloaked_enemy(self.owner, self.unit)
     }

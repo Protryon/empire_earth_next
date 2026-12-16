@@ -89,8 +89,7 @@ trait Combatant {
     type Explosion;
     fn finish_kill(&mut self, points: i32) -> (u32, Self::Explosion);
     fn explode(&mut self, target: Self::Explosion);
-    fn selected_panel(&self) -> Option<Self::Panel>;
-    fn ping_if_local(&mut self);
+    fn notify_damage(&mut self, complex: bool) -> Option<Self::Panel>;
     fn refresh_selection(&mut self, panel: Self::Panel);
 }
 
@@ -136,11 +135,8 @@ fn take_hit(h: &mut impl Combatant, hit: Hit) {
             }
         }
     }
-    h.ping_if_local();
-    if complex {
-        if let Some(panel) = h.selected_panel() {
-            h.refresh_selection(panel)
-        }
+    if let Some(panel) = h.notify_damage(complex) {
+        h.refresh_selection(panel)
     }
 }
 
@@ -403,30 +399,39 @@ pub mod game {
         fn explode(&mut self, target: Self::Explosion) {
             target.emit(self.owner, crate::game_ids::EEGraphicEffectID::kGraphicEffectAircraftExplosion, false);
         }
-        fn selected_panel(&self) -> Option<Self::Panel> {
-            self.selected_owner(false)
-        }
-        fn ping_if_local(&mut self) {
-            use crate::units::cu_records::RecordQuery;
-            let ping = self.owner.inspect(|world| {
-                let local = crate::units::cu_view::LocalOwnership.resolve(world, self.unit);
-                if local.viewer != Some(local.owner) {
-                    return None;
-                }
-                let source = rec::unit_and_class_in(world, self.unit);
-                if source.and_then(|(_, class)| class).is_some_and(|c| c.fields.mCategory == RESOURCE) {
-                    return None;
-                }
-                let point = source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]);
-                Some((point, world.shared.clone()))
+        fn notify_damage(&mut self, complex: bool) -> Option<Self::Panel> {
+            // Neither delivery mutates simulation state. Capture both from
+            // the same post-explosion unit before posting the minimap ping.
+            let (ping, panel) = self.owner.inspect(|world| {
+                let panel =
+                    if complex { crate::units::eu_body::selected_owner_in(world, self.unit, false) } else { None };
+                let ping = damage_ping(world, self.unit);
+                (ping, panel)
             });
             if let Some((point, session)) = ping {
                 session.minimap.ping(point);
             }
+            panel
         }
         fn refresh_selection(&mut self, panel: Self::Panel) {
             host_fwd::post_424(&panel);
         }
+    }
+    fn damage_ping(
+        world: &crate::World,
+        unit: u64,
+    ) -> Option<([f32; 2], std::sync::Arc<crate::world::game_hooks::SharedWorld>)> {
+        use crate::units::cu_records::RecordQuery;
+        let local = crate::units::cu_view::LocalOwnership.resolve(world, unit);
+        if local.viewer != Some(local.owner) {
+            return None;
+        }
+        let source = rec::unit_and_class_in(world, unit);
+        if source.and_then(|(_, class)| class).is_some_and(|c| c.fields.mCategory == RESOURCE) {
+            return None;
+        }
+        let point = source.map_or([0.; 2], |(unit, _)| [unit.rts.mTileX as f32, unit.rts.mTileY as f32]);
+        Some((point, world.shared.clone()))
     }
     pub fn run_take_hit(
         owner: &dyn crate::world::game_hooks::GameWorld,
