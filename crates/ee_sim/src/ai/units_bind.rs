@@ -87,7 +87,7 @@ fn trace(me: CpHandle, event: &CStr, text: &str) {
 #[derive(Clone, Copy)]
 struct StateRef {
     key: UnitsStateId,
-    owner: &'static dyn crate::world::game_hooks::GameWorld,
+    pub(super) owner: &'static dyn crate::world::game_hooks::GameWorld,
 }
 
 impl StateRef {

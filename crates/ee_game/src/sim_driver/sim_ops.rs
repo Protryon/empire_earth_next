@@ -180,7 +180,12 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             .and_then(|owner| rec::read_unit_in(owner, rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64)))
             .unwrap_or_default(),
         O::DmGoalOos => {
-            let r = ee_sim::units::goal_obj::invoke(p as u64, ee_sim::units::rust_goal::GoalAction::Checksum, (0, 0));
+            let r = ee_sim::units::goal_obj::invoke_in(
+                crate::sim_world::cell(),
+                p as u64,
+                ee_sim::units::rust_goal::GoalAction::Checksum,
+                (0, 0),
+            );
             i64::from(r as i32 as u32)
         }
         _ => return crate::test_fixture::sim_direct(op, p, a, f),

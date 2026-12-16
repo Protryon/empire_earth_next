@@ -127,7 +127,7 @@ pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpH
     tile
 }
 
-pub(super) fn goal_unit(goal: u64, target: GoalTargetKind) -> u64 {
+pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, target: GoalTargetKind) -> u64 {
     if matches!(target, GoalTargetKind::Attack) {
         return crate::combat::goal_attack::attack_of(goal).target;
     }
@@ -137,7 +137,7 @@ pub(super) fn goal_unit(goal: u64, target: GoalTargetKind) -> u64 {
         GoalTargetKind::Attack => unreachable!(),
     };
     let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, what, (0, 0), &mut io) as u64
+    crate::units::goal_obj::invoke_io_in(owner, goal, what, (0, 0), &mut io) as u64
 }
 
 pub(super) fn danger_count(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> usize {

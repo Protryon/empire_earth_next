@@ -115,7 +115,7 @@ pub(super) fn facts(state: StateRef, own_id: Option<i32>, u: &UnitView<'_>, f: &
     let g = u.goal_handle();
     let call = |op: GoalAction| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        let r = crate::units::goal_obj::invoke_io(g, op, (0, 0), &mut io);
+        let r = crate::units::goal_obj::invoke_io_in(state.owner, g, op, (0, 0), &mut io);
         (r, io)
     };
     let mut target = 0u64;

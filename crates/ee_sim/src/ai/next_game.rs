@@ -435,7 +435,7 @@ impl<'t> G<'t> {
         if k != kind {
             return None;
         }
-        self.unit(next_host::goal_unit(c.active_goal_handle(), target))
+        self.unit(next_host::goal_unit(self.world_owner(), c.active_goal_handle(), target))
     }
     fn tile_seen_or_none(&self, x: i32, y: i32) -> bool {
         match self.world.map().and_then(|m| m.tile(x as i64, y as i64)) {
