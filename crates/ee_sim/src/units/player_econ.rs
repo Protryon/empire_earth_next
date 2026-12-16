@@ -332,8 +332,13 @@ pub mod game {
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
+    enum BalanceSource<'a> {
+        Live(EeUnitsPlayerRefs<'a>),
+        Borrowed(&'a crate::World, u64),
+    }
+
     pub struct GameEcon<'a> {
-        refs: EeUnitsPlayerRefs<'a>,
+        source: BalanceSource<'a>,
         owner: Option<std::sync::Arc<capture::Recording>>,
     }
 
@@ -373,8 +378,23 @@ pub mod game {
             text.length() as i32
         }
         fn player_record(&mut self, payment: Option<u64>) -> Balance {
-            self.refs.read(Receipt(payment))
+            match &self.source {
+                BalanceSource::Live(refs) => refs.read(Receipt(payment)),
+                BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
+            }
         }
+    }
+
+    /// Counting pending and garrisoned units is read-only. Reuse the
+    /// economy decision scope so a nested population query stays silent.
+    pub(crate) fn population_in(world: &crate::World, player: u64, garrisoned: bool) -> i32 {
+        let mut host = GameEcon {
+            source: BalanceSource::Borrowed(world, player),
+            owner: DecisionContext.read(world, player).recording,
+        };
+        let decision = Decision::new(&mut host);
+        let count = crate::units::player_views::TotalPopulation { pending: true, garrisoned }.read(world, player);
+        decision.finish(Trace::Population, &[1, i32::from(garrisoned)], count)
     }
 
     impl Participant {
@@ -384,7 +404,7 @@ pub mod game {
             refs: &EeUnitsPlayerRefs<'a>,
             body: impl FnOnce(Economy<'_, '_, EeUnitsPlayerRefs<'a>, GameEcon<'a>>) -> R,
         ) -> R {
-            let mut host = GameEcon { refs: *refs, owner: self.recording };
+            let mut host = GameEcon { source: BalanceSource::Live(*refs), owner: self.recording };
             with_ref(refs, |p| body(Economy { p, e: &mut host }))
         }
     }

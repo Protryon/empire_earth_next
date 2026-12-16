@@ -576,9 +576,6 @@ impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
         self.cp.edit_fields(f)
     }
-    fn behavior_float(&mut self, i: i32) -> f32 {
-        self.cp.session().data().cp_behavior(i as usize).mFloatValue
-    }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.cp.session().switches().cheat_on(
             self.cp.ctx.player_id as u64,
@@ -611,25 +608,6 @@ impl PlayerHost for Game<'_> {
             })
         })
         .unwrap_or_default()
-    }
-    fn population_policy(&mut self) -> super::events::PopulationPolicy {
-        use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
-        let player = self.cp.ctx.player_id;
-        let deathmatch = super::player_game::is_deathmatch(&self.cp.ctx.game_options());
-        self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| {
-                super::events::PopulationPolicy::resolve(
-                    &p.computer().expect("computer player").fields,
-                    crate::units::player_econ::base_population_limit(w, p),
-                    deathmatch,
-                    || (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team)),
-                    || super::place_world::human_players_in(w, super::player_game::player_count(w)),
-                )
-            })
-            .expect("registered player")
-    }
-    fn player_population(&mut self, player: u64) -> i32 {
-        super::player_world::total_population(self.cp.owner, player, true, true) as i32
     }
     fn path_region(&mut self, tiles: &[Tile]) -> u16 {
         self.cp.select(pw::Grid, |_, grid| grid.path_region(tiles)).unwrap_or(0)
@@ -821,10 +799,6 @@ pub(crate) fn center_get_center_at(cp: &Cp<'_>, i: usize, tile: &mut Tile) {
 }
 
 // ---- EEComputerPlayer's own bodies (ee_sim::cp::events)
-
-pub(super) fn work_out_population_in(cp: &Cp<'_>) {
-    ev::work_out_population(&mut game_in(cp))
-}
 
 pub(super) fn regroup_in(cp: &Cp<'_>) {
     ev::regroup(&mut game_in(cp))
