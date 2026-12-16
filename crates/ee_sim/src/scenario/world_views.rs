@@ -917,6 +917,8 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         | ObjectSelectedByCheck(_)
         | UnitSelectedBy(..)
         | UnitSeenBy(..)
+        | Population(_)
+        | BlockTakes(..)
         | MapTileDry(..)
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => scene.records(|records| records.scalar(op)),
@@ -933,6 +935,21 @@ impl ScenarioRecords<'_> {
             }
             ObjectUnitAt(index, i) => {
                 i64::from(self.current_lists().object(index as usize).expect("live object").mUnits.items[i as usize])
+            }
+            #[cfg(not(test))]
+            BlockTakes(class, x, y, span) => {
+                i64::from(crate::units::uu_ffi::block_takes_at(self.world, 0, class, [x, y], [span; 2]))
+            }
+            Population(slot) => {
+                let Some(player) = self.view.and_then(|view| view.player(slot as usize)) else {
+                    return Some(0);
+                };
+                let query = crate::units::player_views::TotalPopulation { pending: false, garrisoned: false };
+                #[cfg(not(test))]
+                let count = crate::units::player_econ::game::population_in(self.world, player.handle(), query);
+                #[cfg(test)]
+                let count = crate::units::player::PlayerQuery::read(query, self.world, player.handle());
+                i64::from(count)
             }
             #[cfg(not(test))]
             UnitSeenBy(unit, slot) => {
