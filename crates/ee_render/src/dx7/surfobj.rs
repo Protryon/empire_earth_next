@@ -109,13 +109,13 @@ pub(crate) unsafe fn direct_op(host: EeDx7ObjHostFn, op: EeDx7ObjOp, obj: H, a: 
         EeDx7ObjOp::SurfaceAllocatedSize => EeDx7Surface::allocated_size(cppobj::counted(cpp)) as isize,
         EeDx7ObjOp::SurfaceMetrics => {
             let c = &*(cpp as *const CppSurface);
-            let d = (*c.counted.rust.cast::<EeDx7Surface>()).desc;
+            let d = (*c.counted.rust.get().cast::<EeDx7Surface>()).desc;
             *(a as *mut LogicalMetrics) = LogicalMetrics {
                 logical_width: c.logical_width,
                 logical_height: c.logical_height,
                 pixel_width: d.mWidth,
                 pixel_height: d.mHeight,
-                logical_shift: c.logical_shift,
+                logical_shift: c.logical_shift.get(),
             };
             0
         }
@@ -272,7 +272,7 @@ impl EeDx7Surface {
     /// `surface` is a live C++ `GESurface`.
     pub(crate) unsafe fn shift_of(surface: H) -> u32 {
         // SAFETY: the caller's contract
-        unsafe { (*(surface as *const crate::ge::cppobj::CppSurface)).logical_shift }
+        unsafe { (*(surface as *const crate::ge::cppobj::CppSurface)).logical_shift.get() }
     }
 
     /// Whether this surface is one of the store gate's memory surfaces.

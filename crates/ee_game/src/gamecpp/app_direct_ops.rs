@@ -90,7 +90,7 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::path_obj::EeFsPath;
+    use ee_base::fs::path_obj::FsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
     use ee_render::dx7::gx::{RawGx, RawHost};
@@ -128,10 +128,6 @@ mod imp {
 
     fn startup(directory: bool) -> *const EeFsString {
         ee_ustring_startup_path(directory) as *const EeFsString
-    }
-
-    fn path_of(path: usize) -> *mut EeFsPath {
-        super::super::cppobj_counted::<EeFsPath>(path)
     }
 
     fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
@@ -226,11 +222,9 @@ mod imp {
                     0
                 }
                 AppCmd::DataAddArchive(archive) => {
-                    let _guard = crate::gamecpp::startup::DATA_PATH_ACCESS.lock().unwrap();
-                    let data = g::get!(gDataPath);
-                    if !data.is_null() {
-                        crate::screens::file_archive::with(archive, |a| (*path_of(data as usize)).add_archive(a, true));
-                    }
+                    crate::gamecpp::startup::with_data_path_mut(|data| {
+                        crate::screens::file_archive::with(archive, |a| data.add_archive(a, true))
+                    });
                     0
                 }
                 AppCmd::DataArchivePresent => {

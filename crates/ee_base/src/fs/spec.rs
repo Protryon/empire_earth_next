@@ -89,51 +89,93 @@ pub(crate) fn startup_directory() -> &'static EeFsString {
 /// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
 pub type EeFsString = crate::ustring::EeUStringObj;
 
-/// [`EeFsSpec::kind`]: an `FSFileSpec` (or a plain `FSFile`).
-pub const EE_FS_KIND_SPEC: u8 = 0;
-/// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
-pub const EE_FS_KIND_MEMORY: u8 = 1;
-
-/// A memory file owns its state. The transparent spec stays at offset zero
-/// for the by-kind FSFile dispatch.
-#[repr(C)]
-pub struct EeFsMemFileObj {
-    pub(super) spec: TempSpec,
+/// An `FSMemoryFile`'s own state: its contents and the temporary disk copy `FOpen` made of them.
+pub(super) struct MemoryState {
+    pub(super) state: EeFsMemFile,
     pub(super) temporary_file_name: OwnedUString,
-    pub(super) state: Box<EeFsMemFile>,
 }
 
-impl EeFsMemFileObj {
+/// An `FSMemoryFile`: a file spec whose contents are in memory. The same record as every other file (a
+/// [`TempSpec`] whose [`EeFsSpec::memory`] is set), so a file handle is always an `EeFsSpec`.
+#[repr(transparent)]
+pub struct MemoryFile(TempSpec);
+
+impl MemoryFile {
     pub fn new(state: EeFsMemFile) -> Self {
         Self::with_spec(TempSpec::startup(), state)
     }
 
     pub(super) fn with_spec(mut spec: TempSpec, state: EeFsMemFile) -> Self {
-        spec.0.kind = EE_FS_KIND_MEMORY;
-        Self { spec, temporary_file_name: OwnedUString(EeFsString::new()), state: Box::new(state) }
+        spec.0.memory = Some(Box::new(MemoryState { state, temporary_file_name: OwnedUString(EeFsString::new()) }));
+        Self(spec)
+    }
+
+    fn memory(&self) -> &MemoryState {
+        self.0 .0.memory.as_deref().expect("a memory file has its state")
+    }
+
+    fn memory_mut(&mut self) -> &mut MemoryState {
+        self.0 .0.memory.as_deref_mut().expect("a memory file has its state")
     }
 
     pub fn state(&self) -> &EeFsMemFile {
-        &self.state
+        &self.memory().state
     }
 
     pub fn state_mut(&mut self) -> &mut EeFsMemFile {
-        &mut self.state
+        &mut self.memory_mut().state
+    }
+
+    /// The name of the temporary disk copy `FOpen` made (empty without one).
+    pub fn temporary_file_name(&self) -> &[u8] {
+        self.memory().temporary_file_name.bytes()
+    }
+
+    /// The file's spec (its names, and the stream of an `FOpen` copy).
+    pub fn spec(&self) -> &EeFsSpec {
+        &self.0 .0
+    }
+
+    /// The file as a spec record, for a file handle.
+    pub fn into_spec(self) -> TempSpec {
+        self.0
+    }
+
+    /// `Close` of a memory file: the memory file closed; an `FOpen` stream closed and its temporary file deleted.
+    pub(super) fn close_disk(&mut self) -> i32 {
+        let spec = &mut self.0 .0;
+        let Some(mut memory) = spec.memory.take() else { return status::FAILED };
+        let result = crate::fs::ffi::mem_close_disk(&mut memory.state, spec, &memory.temporary_file_name);
+        spec.memory = Some(memory);
+        result
+    }
+
+    /// `FOpen` of a memory file: a temporary disk copy opened as the spec's stream.
+    pub(super) fn fopen_disk(&mut self, mode: &CStr) -> i32 {
+        let spec = &mut self.0 .0;
+        let Some(mut memory) = spec.memory.take() else { return status::FAILED };
+        let MemoryState { state, temporary_file_name } = &mut *memory;
+        let result = crate::fs::ffi::mem_fopen_disk(state, mode, spec, temporary_file_name);
+        spec.memory = Some(memory);
+        result
+    }
+
+    fn from_spec(spec: &EeFsSpec) -> &Self {
+        debug_assert!(spec.memory.is_some());
+        // SAFETY: `MemoryFile` and `TempSpec` are `repr(transparent)` over `EeFsSpec`
+        unsafe { &*std::ptr::from_ref(spec).cast::<Self>() }
+    }
+
+    fn from_spec_mut(spec: &mut EeFsSpec) -> &mut Self {
+        debug_assert!(spec.memory.is_some());
+        // SAFETY: `MemoryFile` and `TempSpec` are `repr(transparent)` over `EeFsSpec`
+        unsafe { &mut *std::ptr::from_mut(spec).cast::<Self>() }
     }
 }
 
-impl Drop for EeFsMemFileObj {
-    fn drop(&mut self) {
-        crate::fs::ffi::mem_close_disk(&mut self.state, &mut self.spec.0, &self.temporary_file_name);
-    }
-}
-
-/// `FSFileSpec` (and its base `FSBasicFile`) from its first word on, as the C++ object lays it out.
-#[repr(C)]
+/// `FSFileSpec` (and its base `FSBasicFile`): a file named by volume, directory and file name, on disk or (with
+/// [`EeFsSpec::memory`]) in memory.
 pub struct EeFsSpec {
-    /// `mReserved`: the original's vtable pointer's word (the classes have none since game core round 24), kept so
-    /// that this record and every record embedding it keep their offsets; null
-    pub reserved: *const c_void,
     pub volume: EeFsString,
     pub directory: EeFsString,
     pub file: EeFsString,
@@ -141,77 +183,51 @@ pub struct EeFsSpec {
     pub file_access: u32,
     pub version: u32,
     pub is_open: bool,
-    /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
-    /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
-    /// any C++ file by it (cppfile.rs; the classes have no vtable)
-    pub kind: u8,
     /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
     pub handle: *mut c_void,
     /// `mStream`: FOpen's stream
     pub stream: *mut c_void,
+    /// An `FSMemoryFile`'s state; None for a file on disk.
+    memory: Option<Box<MemoryState>>,
 }
 
-/// Borrowed view of an `FSFile` (`FSFileSpec` or `FSMemoryFile`) dispatched by `EeFsSpec::kind`.
+/// Borrowed view of an `FSFile`: a file on disk or a memory file.
 #[derive(Clone, Copy)]
 pub enum FsFileRef<'a> {
     Spec(&'a EeFsSpec),
-    Mem(&'a EeFsMemFileObj),
+    Mem(&'a MemoryFile),
 }
 
-/// Mutable view of an `FSFile` (`FSFileSpec` or `FSMemoryFile`) dispatched by `EeFsSpec::kind`.
+/// Mutable view of an `FSFile`: a file on disk or a memory file.
 pub enum FsFileMut<'a> {
     Spec(&'a mut EeFsSpec),
-    Mem(&'a mut EeFsMemFileObj),
+    Mem(&'a mut MemoryFile),
 }
 
 impl<'a> FsFileRef<'a> {
-    /// Creates a shared view of a live `FSFile` pointer without narrowing its provenance before checking `kind`.
-    ///
-    /// # Safety
-    /// `p` points to a live `EeFsSpec`, or a live `EeFsMemFileObj` when `(*p).kind == EE_FS_KIND_MEMORY`.
-    pub unsafe fn from_raw(p: *const EeFsSpec) -> Self {
-        if (*p).kind == EE_FS_KIND_MEMORY {
-            FsFileRef::Mem(&*(p as *const EeFsMemFileObj))
-        } else {
-            FsFileRef::Spec(&*p)
-        }
-    }
-
-    /// The underlying `EeFsSpec` base record.
+    /// The underlying `EeFsSpec` record.
     pub fn as_spec(self) -> &'a EeFsSpec {
         match self {
             FsFileRef::Spec(s) => s,
-            FsFileRef::Mem(m) => &m.spec.0,
+            FsFileRef::Mem(m) => m.spec(),
         }
     }
 }
 
-impl<'a> FsFileMut<'a> {
-    /// Creates a mutable view of a live `FSFile` pointer without narrowing its provenance before checking `kind`.
-    ///
-    /// # Safety
-    /// `p` points to a live `EeFsSpec`, or a live `EeFsMemFileObj` when `(*p).kind == EE_FS_KIND_MEMORY`.
-    pub unsafe fn from_raw(p: *mut EeFsSpec) -> Self {
-        if (*p).kind == EE_FS_KIND_MEMORY {
-            FsFileMut::Mem(&mut *(p as *mut EeFsMemFileObj))
-        } else {
-            FsFileMut::Spec(&mut *p)
-        }
-    }
-
-    /// The underlying `EeFsSpec` base record.
+impl FsFileMut<'_> {
+    /// The underlying `EeFsSpec` record.
     pub fn as_spec(&self) -> &EeFsSpec {
         match self {
             FsFileMut::Spec(s) => s,
-            FsFileMut::Mem(m) => &m.spec.0,
+            FsFileMut::Mem(m) => m.spec(),
         }
     }
 
-    /// Mutable reference to the underlying `EeFsSpec` base record.
+    /// Mutable reference to the underlying `EeFsSpec` record.
     pub fn as_spec_mut(&mut self) -> &mut EeFsSpec {
         match self {
             FsFileMut::Spec(s) => s,
-            FsFileMut::Mem(m) => &mut m.spec.0,
+            FsFileMut::Mem(m) => &mut m.0 .0,
         }
     }
 }
@@ -222,6 +238,29 @@ enum StreamBuffer<'a> {
 }
 
 impl EeFsSpec {
+    /// The file by what it is (`FSFile`'s virtual dispatch).
+    pub fn as_file(&self) -> FsFileRef<'_> {
+        if self.memory.is_some() {
+            FsFileRef::Mem(MemoryFile::from_spec(self))
+        } else {
+            FsFileRef::Spec(self)
+        }
+    }
+
+    /// The file by what it is, to read or write.
+    pub fn as_file_mut(&mut self) -> FsFileMut<'_> {
+        if self.memory.is_some() {
+            FsFileMut::Mem(MemoryFile::from_spec_mut(self))
+        } else {
+            FsFileMut::Spec(self)
+        }
+    }
+
+    /// Whether this is a memory file.
+    pub fn is_memory(&self) -> bool {
+        self.memory.is_some()
+    }
+
     /// The file name bytes (`GetFile()`).
     pub fn file_name_bytes(&self) -> &[u8] {
         self.file.bytes()
@@ -241,7 +280,6 @@ impl EeFsSpec {
     pub fn basic_init(&mut self) {
         self.version = 0;
         self.is_open = false;
-        self.kind = EE_FS_KIND_SPEC;
         self.file_access = FS_ACCESS_READ;
     }
 
@@ -252,7 +290,6 @@ impl EeFsSpec {
         self.file.assign_bytes(from.file.bytes());
         self.version = 0;
         self.is_open = false;
-        self.kind = EE_FS_KIND_SPEC;
         self.file_access = FS_ACCESS_READ;
     }
 
@@ -317,8 +354,12 @@ impl EeFsSpec {
         reset(self);
     }
 
-    /// `~FSFileSpec()`'s body: an open file closed, else a search handle closed.
+    /// `~FSFileSpec()`'s body: an open file closed, else a search handle closed (a memory file's temporary copy
+    /// closed and deleted first, `~FSMemoryFile`).
     pub fn finish(&mut self) {
+        if let Some(mut memory) = self.memory.take() {
+            crate::fs::ffi::mem_close_disk(&mut memory.state, self, &memory.temporary_file_name);
+        }
         if self.is_open {
             self.close();
         } else if !self.handle.is_null() {
@@ -803,25 +844,13 @@ impl EeFsSpec {
     }
 }
 
-/// Safe helper for downstream crates (e.g. `ee_audio`): reads a live `FSFileSpec` (disk or memory file)
-/// and returns `(file_name_bytes, file_contents)`.
-pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
-    if spec == 0 {
-        return None;
-    }
-    // SAFETY: `spec` is a live `FSFileSpec*` (or `FSMemoryFile*`).
-    match unsafe { FsFileRef::from_raw(spec as *const EeFsSpec) } {
-        FsFileRef::Mem(mem_obj) => {
-            let name = mem_obj.spec.0.file.bytes().to_vec();
-            let bytes = mem_obj.state().contents().to_vec();
-            Some((name, bytes))
-        }
-        FsFileRef::Spec(s) => {
-            let name = s.file.bytes().to_vec();
-            let full = s.full_path_bytes();
-            let file = read_plat_file(&full)?;
-            Some((name, file))
-        }
+/// A file's name and whole contents (a memory file's bytes, or the file on disk read whole); None when a disk file
+/// is empty or does not open.
+pub fn read_spec_bytes(spec: &EeFsSpec) -> Option<(Vec<u8>, Vec<u8>)> {
+    let name = spec.file.bytes().to_vec();
+    match spec.as_file() {
+        FsFileRef::Mem(mem_obj) => Some((name, mem_obj.state().contents().to_vec())),
+        FsFileRef::Spec(s) => Some((name, read_plat_file(&s.full_path_bytes())?)),
     }
 }
 
@@ -857,16 +886,15 @@ pub struct TempSpec(pub EeFsSpec);
 impl TempSpec {
     fn closed(name: impl Fn() -> EeFsString) -> EeFsSpec {
         EeFsSpec {
-            reserved: ptr::null(),
             volume: name(),
             directory: name(),
             file: name(),
             file_access: FS_ACCESS_READ,
             version: 0,
             is_open: false,
-            kind: EE_FS_KIND_SPEC,
             handle: ptr::null_mut(),
             stream: ptr::null_mut(),
+            memory: None,
         }
     }
 
@@ -1084,18 +1112,6 @@ pub(crate) mod tests {
         let mut r = EeFsString::with_capacity(256);
         r.assign_bytes(s.as_bytes());
         r
-    }
-
-    #[test]
-    fn the_record_has_the_cpp_layout() {
-        use std::mem::{offset_of, size_of};
-        let word = size_of::<usize>();
-        let string = word; // a UString is its record's pointer
-        assert_eq!(size_of::<EeFsString>(), string);
-        assert_eq!(offset_of!(EeFsSpec, volume), word);
-        assert_eq!(offset_of!(EeFsSpec, file_access), word + 3 * string);
-        assert_eq!(offset_of!(EeFsSpec, handle) % word, 0);
-        assert_eq!(size_of::<EeFsSpec>(), offset_of!(EeFsSpec, stream) + word);
     }
 
     #[test]

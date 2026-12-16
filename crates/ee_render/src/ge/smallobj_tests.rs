@@ -124,7 +124,7 @@ unsafe fn host(_owner: *mut c_void, op: EeGeObjOp, obj: *mut c_void, a: isize, b
         }
         EeGeObjOp::TexDereference | EeGeObjOp::RefDereference => {
             // SAFETY: a live counted object (the tests keep theirs above 0)
-            unsafe { (*(o as *mut cppobj::CppCounted)).count -= 1 };
+            unsafe { cppobj::release(o) };
             log(format!("deref {}", refcount(o)));
             0
         }

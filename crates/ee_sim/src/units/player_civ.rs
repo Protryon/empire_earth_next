@@ -197,8 +197,8 @@ mod tests {
 
     #[test]
     fn civilization_round_trip_keeps_points_flags_name_and_upgrade_order() {
-        use ee_base::fs::{spec::EeFsMemFileObj, CppFile, EeFsMemFile};
-        let mut data = EeFsMemFileObj::new(EeFsMemFile::new(64, true, 1));
+        use ee_base::fs::{spec::MemoryFile, CppFile, EeFsMemFile};
+        let mut data = MemoryFile::new(EeFsMemFile::new(64, true, 1));
         let mut civ = EeGameCivFields {
             mName: WideText::new(),
             mAvailablePoints: u32::MAX,

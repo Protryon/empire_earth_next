@@ -412,16 +412,16 @@ pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
 
 // ---- the campaign editor and campaign selector file lists
 
-use ee_base::fs::path_obj::{EeFsNameList, EeFsPath};
+use ee_base::fs::path_obj::{FsNameList, FsPath};
 use std::cell::RefCell;
 
 thread_local! {
-    static EDITOR_FILES: RefCell<EeFsNameList> = const { RefCell::new(EeFsNameList::new()) };
-    static CAMPAIGN_FILES: RefCell<EeFsNameList> = const { RefCell::new(EeFsNameList::new()) };
+    static EDITOR_FILES: RefCell<FsNameList> = const { RefCell::new(FsNameList::new()) };
+    static CAMPAIGN_FILES: RefCell<FsNameList> = const { RefCell::new(FsNameList::new()) };
 }
 
 /// Each enumeration replaces the previous result, including on an empty path.
-fn list_with_extension(path: &EeFsPath, extension: &[u8], files: &mut EeFsNameList) {
+fn list_with_extension(path: &FsPath, extension: &[u8], files: &mut FsNameList) {
     let mut pattern = b"*".to_vec();
     pattern.extend(extension.iter().copied().take_while(|&b| b != 0));
     let pattern = std::ffi::CString::new(pattern).expect("extension ends before its first NUL");
@@ -430,7 +430,7 @@ fn list_with_extension(path: &EeFsPath, extension: &[u8], files: &mut EeFsNameLi
 }
 
 pub(crate) fn cem_files_clear() {
-    EDITOR_FILES.with_borrow_mut(EeFsNameList::clear);
+    EDITOR_FILES.with_borrow_mut(FsNameList::clear);
 }
 
 pub(crate) fn cem_list_scenario_files() {
@@ -454,7 +454,7 @@ pub(crate) fn cem_file_name(index: u32, out: EeScreensShimOut) {
 }
 
 pub(crate) fn tt_cf_files_clear() {
-    CAMPAIGN_FILES.with_borrow_mut(EeFsNameList::clear);
+    CAMPAIGN_FILES.with_borrow_mut(FsNameList::clear);
 }
 
 pub(crate) fn tt_cf_list_campaigns() {
@@ -473,9 +473,9 @@ pub(crate) fn tt_line(index: u32, out: EeScreensShimOut) {
 
 #[test]
 fn listing_an_empty_path_replaces_stale_names() {
-    let mut files = EeFsNameList::new();
+    let mut files = FsNameList::new();
     files.insert(c"previous.ssa");
-    list_with_extension(&EeFsPath::default(), b".ssa", &mut files);
+    list_with_extension(&FsPath::default(), b".ssa", &mut files);
     assert!(files.names().is_empty());
 }
 

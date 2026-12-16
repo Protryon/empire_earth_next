@@ -2,7 +2,7 @@
 //! scenarios, their civilization keys and civ points, read from and written to the player's progress archive
 //! (`Users\<player>\<campaign><checksum>.ssa`), and the civilization a campaign scenario starts with.
 
-use ee_base::fs::path_obj::EeFsPath;
+use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::ustring::OwnedUString;
 use std::collections::BTreeMap;
@@ -181,14 +181,14 @@ fn user_spec(user: &[u8], file: &[u8]) -> P {
 }
 
 /// The player's folder added to a path.
-fn add_user_directory(path: &mut EeFsPath, user: &[u8]) {
+fn add_user_directory(path: &mut FsPath, user: &[u8]) {
     let mut directory = TempSpec::startup();
     let bytes = cat(&[directory.0.directory.bytes(), b"Users\\", user, b"\\"]);
     directory.0.directory.assign_bytes(list_name(&bytes));
     path.add_directory(&directory.0, true);
 }
 
-pub(crate) fn path_find_file(path: &EeFsPath, name: &CStr, out: &mut P) -> i32 {
+pub(crate) fn path_find_file(path: &FsPath, name: &CStr, out: &mut P) -> i32 {
     let name = OwnedUString::from_bytes(name.to_bytes());
     let mut file = std::ptr::null_mut();
     let status = path.find_file(&name, &mut file, &mut TempSpec::startup().0);
@@ -250,7 +250,7 @@ impl EeCampaignProgress {
     /// civilizations, optionally extracted to the player's folder); cleared on an error; no archive is no error.
     pub fn load(&mut self, user: &[u8], campaign: &[u8], checksum: u32, extract: bool) -> i32 {
         let checksum_text = format!("{}", checksum as i32);
-        let mut path = EeFsPath::default();
+        let mut path = FsPath::default();
         add_user_directory(&mut path, user);
         let file = c_string(&cat(&[campaign, checksum_text.as_bytes(), &text(O::ArchiveExtension, 0)]));
         let mut spec: usize = 0;
@@ -315,7 +315,7 @@ impl EeCampaignProgress {
     /// `RestoreCivilization`: before a scenario of a player's campaign, the progress loaded and the current player
     /// given the civilization saved after the previous scenario and the civ points then available.
     pub fn restore_civilization(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: u32) -> i32 {
-        let mut path = EeFsPath::default();
+        let mut path = FsPath::default();
         if built_in_campaign(campaign) != 0 {
             return ERROR_OK;
         }
@@ -391,7 +391,7 @@ impl EeCampaignProgress {
     pub fn save_completed_scenario(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: u32) -> i32 {
         let key = make_key(campaign, scenario, checksum);
         let checksum_text = format!("{}", checksum as i32);
-        let mut path = EeFsPath::default();
+        let mut path = FsPath::default();
         add_user_directory(&mut path, user);
         let available = h(O::AvailablePoints, 0) as i32;
         let already = self.completed.iter().any(|c| c.as_slice() == scenario);
@@ -1274,7 +1274,7 @@ mod tests {
         let mut directory = TempSpec::new();
         directory.0.volume.assign_bytes(volume);
         directory.0.directory.assign_bytes(folder);
-        let mut search = EeFsPath::default();
+        let mut search = FsPath::default();
         search.add_directory(&directory.0, true);
         let mut found = 0;
         assert_eq!(path_find_file(&search, c"missing.civ", &mut found), ee_base::fs::status::NOT_FOUND);

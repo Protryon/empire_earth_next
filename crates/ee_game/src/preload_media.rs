@@ -253,10 +253,10 @@ const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
 fn graphic_load_step(object: &GraphicRow, collision: &CollisionStore) -> i32 {
     #[cfg(not(test))]
     {
-        let data_path = crate::gamecpp::globals::get!(gDataPath);
+        let data_path = crate::gamecpp::startup::data_path();
         let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
             collision,
-            data_path,
+            data_path: data_path.as_deref(),
             pixel_depth: p.mTextureBitDepth as u32,
             mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
             trilinear: p.mTrilinearFilter,

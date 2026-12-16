@@ -500,56 +500,44 @@ pub fn ee_gamecpp_startup_unload_media() {
     ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
-// Searches can touch an archive's file cursor. Serialize these lookups with
-// archive additions and replacement of the game's reference to the path.
-pub(super) static DATA_PATH_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The game's data search path (`gDataPath`). The managers it is handed to keep their own references; searches and
+/// archive additions lock the path itself.
+static DATA_PATH: std::sync::Mutex<Option<ee_base::fs::path_obj::SharedPath>> = std::sync::Mutex::new(None);
 
-/// No reference to the active search path may escape the lookup.
-pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::EeFsPath) -> R) -> Option<R> {
-    let _guard = DATA_PATH_ACCESS.lock().unwrap();
-    let handle = super::globals::get!(gDataPath);
-    if handle.is_null() {
-        return None;
-    }
-    // SAFETY: only path_object_from publishes a non-null gDataPath. The
-    // game's reference cannot be replaced or released under this lock.
-    let path = super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(handle as usize);
-    Some(read(unsafe { &*path }))
+/// The game's data search path, shared (None before startup made it or after shutdown released it).
+pub(crate) fn data_path() -> Option<ee_base::fs::path_obj::SharedPath> {
+    DATA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
-fn replace_data_path(path: *mut core::ffi::c_void) {
-    // The legacy reference count is non-atomic. Serialize the decrement
-    // with the sound resolver's last release as well as publication.
-    let _guard = DATA_PATH_ACCESS.lock().unwrap();
-    let old = super::globals::swap!(gDataPath, path);
-    if !old.is_null() {
-        super::release_counted(old as usize);
-    }
+/// A read of the data search path, locked for the read; None without one.
+pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
+    let path = data_path()?;
+    let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(read(&guard))
 }
 
-/// Retain the current archives until SetPath and any outstanding lookup finish.
+/// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
+pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
+    let path = data_path()?;
+    let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some(update(&mut guard))
+}
+
+fn replace_data_path(path: Option<ee_base::fs::path_obj::SharedPath>) {
+    let old = std::mem::replace(&mut *DATA_PATH.lock().unwrap_or_else(std::sync::PoisonError::into_inner), path);
+    drop(old);
+}
+
+/// The sound manager's resolver: it keeps its own reference to the current path until SetPath replaces it.
 fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
-    let guard = DATA_PATH_ACCESS.lock().unwrap();
-    let path = super::globals::get!(gDataPath) as usize;
-    if path == 0 {
-        return None;
-    }
-    super::reference_counted(path);
-    drop(guard);
-    let owner = super::OwnedPtr::new(path, |path| {
-        let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        super::release_counted(path);
-    });
-    sound_resolver(owner)
-}
-
-fn sound_resolver(owner: super::OwnedPtr) -> ee_audio::sound::managerobj::SoundPath {
-    Some(std::sync::Arc::new(move |name| {
-        // Borrow the entire owner so the closure retains its destructor.
-        // Capturing only the Copy address releases the path at construction.
-        let path = &owner;
-        let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        ee_base::fs::path_obj::path_find_file_handle(path.0, name)
+    let path = data_path()?;
+    Some(std::sync::Arc::new(move |name: &str| {
+        let guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // a name with a NUL is never found (the C string stopped there before)
+        if name.contains('\0') {
+            return None;
+        }
+        guard.find_owned(name.as_bytes()).ok()
     }))
 }
 
@@ -565,7 +553,7 @@ pub fn ee_gamecpp_startup_data_paths() {
     use crate::screens::file_archive;
     use ee_base::fs::spec::TempSpec;
 
-    let mut data = ee_base::fs::path_obj::EeFsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
+    let mut data = ee_base::fs::path_obj::FsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
     if super::app_direct_ops::data_archive_present() {
         let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
         let mut name = b"data".to_vec();
@@ -575,12 +563,12 @@ pub fn ee_gamecpp_startup_data_paths() {
         let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
-    replace_data_path(ee_base::fs::path_obj::path_object_from(data));
+    replace_data_path(Some(data.into_shared()));
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
 pub(crate) fn release_data_path() {
-    replace_data_path(core::ptr::null_mut());
+    replace_data_path(None);
 }
 
 fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle {

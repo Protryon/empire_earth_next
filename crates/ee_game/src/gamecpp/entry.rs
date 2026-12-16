@@ -210,15 +210,15 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
     checksum = checksum.wrapping_add(crate::cp_engine::ee_cp_engine_folder_hash());
     let mut timestamp: i32 = 0;
-    let path = super::records::ref_of(super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(super::globals::get!(
-        gDataPath
-    ) as usize));
-    for i in 0..path.archive_count() {
-        if let Some(value) = path.archive(i).and_then(|arch| arch.get_tag(b"Timestamp")) {
-            timestamp = entry_scan_long(value, timestamp);
-            checksum = checksum.wrapping_add(timestamp as u32);
+    super::startup::with_data_path(|path| {
+        for i in 0..path.archive_count() {
+            if let Some(value) = path.archive(i).and_then(|arch| arch.get_tag(b"Timestamp")) {
+                timestamp = entry_scan_long(value, timestamp);
+                checksum = checksum.wrapping_add(timestamp as u32);
+            }
         }
-    }
+    })
+    .expect("the data path is made at startup");
     ee_base::time::ee_time_get();
     crate::gamecpp::globals::set!(gBinaryChecksum, checksum);
     let version = core::ptr::addr_of!(gobj::gGameVersion) as usize;

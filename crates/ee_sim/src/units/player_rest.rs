@@ -28,7 +28,7 @@ impl ChecksumTarget for ee_base::error::checksum::EeErrorChecksum {
 }
 
 use ee_base::error::checksum::EeErrorChecksum;
-use ee_base::fs::spec::EeFsMemFileObj;
+use ee_base::fs::spec::MemoryFile;
 
 pub trait RestHost {
     fn register_area(&mut self, area: u64);
@@ -36,8 +36,8 @@ pub trait RestHost {
 
     fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
-    fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj);
-    fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32;
+    fn save_tree(&mut self, player: u64, file: &mut MemoryFile);
+    fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32;
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn nearest_town(&mut self, player: u64, point: (i32, i32), continent: Option<u16>) -> u64;
     fn goal_queues(&mut self, unit: u64) -> u32;
@@ -534,7 +534,7 @@ pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
 pub struct TechTreeReload {
     player: u64,
     epoch_range: (i32, i32),
-    file: ee_base::fs::spec::EeFsMemFileObj,
+    file: ee_base::fs::spec::MemoryFile,
     media: Vec<i32>,
 }
 
@@ -551,7 +551,7 @@ impl TechTreeReload {
 
     fn save_and_reset<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Self {
         let ((start, end), media) = h.tree_media(p);
-        let mut file = ee_base::fs::spec::EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
+        let mut file = ee_base::fs::spec::MemoryFile::new(ee_base::fs::EeFsMemFile::new(1000, true, 1));
 
         h.save_tree(p, &mut file);
         h.remove_shared_bonus();
@@ -905,13 +905,13 @@ pub mod game {
         fn tech_checksum(&mut self, player: u64) -> u32 {
             to::walk_tree(to::player_tree(player as usize), EeTechTreeOp::Checksum, 0, 0, None) as u32
         }
-        fn save_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) {
+        fn save_tree(&mut self, player: u64, file: &mut MemoryFile) {
             if let Some((tb, tree)) = tree_for(player) {
                 let (major, minor) = (tb.save_version)();
                 (tb.file)(tree, std::ptr::from_mut(file) as usize, false, major, minor);
             }
         }
-        fn load_tree(&mut self, player: u64, file: &mut EeFsMemFileObj) -> i32 {
+        fn load_tree(&mut self, player: u64, file: &mut MemoryFile) -> i32 {
             let Some((tb, tree)) = tree_for(player) else {
                 return 0;
             };

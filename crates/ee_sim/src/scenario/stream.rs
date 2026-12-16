@@ -654,8 +654,8 @@ mod tests {
 
     #[test]
     fn file_scalars_keep_the_saved_bytes_and_bypass_record_dispatch() {
-        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
-        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1));
+        use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+        let mut memory = MemoryFile::new(EeFsMemFile::new(1000, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
         let mid = store::new_manager();
         let mut stream = EeScenarioStream::for_manager(file, mid, 1, 0);
@@ -683,8 +683,8 @@ mod tests {
     }
 
     fn scenario_file(test: impl FnOnce(&mut EeScenarioStream<'_>, ScenarioManagerId)) {
-        use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
-        let mut memory = EeFsMemFileObj::new(EeFsMemFile::new(1024, true, 1));
+        use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
+        let mut memory = MemoryFile::new(EeFsMemFile::new(1024, true, 1));
         let file = CppFile(std::ptr::from_mut(&mut memory).cast());
         let mid = store::new_manager();
         test(&mut EeScenarioStream::for_manager(file, mid, 1, 300), mid);

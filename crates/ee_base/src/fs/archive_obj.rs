@@ -663,7 +663,7 @@ mod tests {
         // A path copies the file name, not the open mapping or in-memory tags.
         a.close();
         a.set_tag(b"Name", b"private");
-        let mut path = crate::fs::path_obj::EeFsPath::default();
+        let mut path = crate::fs::path_obj::FsPath::default();
         path.add_archive(&a, true);
         drop(a);
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
@@ -682,11 +682,13 @@ mod tests {
         assert_eq!(&prefix, b"hello");
         assert_eq!(owned.file_mut().close(), status::OK);
         // A found memory file owns both its lowered name and its decompressed bytes.
-        let file = crate::fs::CppFile(found.cast());
+        // SAFETY: the handle found above, owned here
+        let file = unsafe { &*found };
         assert_eq!(file.file_name_bytes(), b"a.txt");
         let FsFileRef::Mem(member) = file.as_file() else { panic!("expected an archive member") };
         assert_eq!(member.state().contents(), b"hello hello hello hello hello");
-        crate::fs::path_obj::delete_found_file_handle(found as usize);
+        // SAFETY: the handle is not used again
+        unsafe { crate::fs::path_obj::delete_found_file(found.cast()) };
         crate::plat_core::test_remove_dir(&dir);
     }
 }

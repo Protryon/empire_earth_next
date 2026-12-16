@@ -64,7 +64,7 @@ impl<T: CaptureRead> CaptureWorld for Game<'_, T> {
         &mut self,
         kind: sm_capture::CaptureSave,
         object: u64,
-        file: &mut ee_base::fs::spec::EeFsMemFileObj,
+        file: &mut ee_base::fs::spec::MemoryFile,
         version: EeScenarioCapVersion,
     ) -> i64 {
         use crate::scenario::entry::*;

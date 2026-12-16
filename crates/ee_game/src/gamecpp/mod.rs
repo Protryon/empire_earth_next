@@ -308,7 +308,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::ReferenceCounted(p) => {
-                ee_base::util::refcount::reference(core::ptr::with_exposed_provenance_mut(p));
+                ee_render::ge::cppobj::reference(p);
                 0
             }
             HostCmd::FwriteBytes(file, bytes) => {
@@ -425,7 +425,7 @@ pub(crate) fn mem_file_length(p: P) -> u32 {
 
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
-    let file = records::ref_of(p as *const ee_base::fs::spec::EeFsMemFileObj);
+    let file = records::ref_of(p as *const ee_base::fs::spec::MemoryFile);
     read(file.state().contents())
 }
 
@@ -1124,9 +1124,9 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     }
 }
 
-/// Rewinds a live `EeFsMemFileObj` to byte offset 0.
+/// Rewinds a live `MemoryFile` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: P) {
-    records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(file, 0).state_mut().set_position(0, 0);
+    records::at_head_mut::<ee_base::fs::spec::MemoryFile>(file, 0).state_mut().set_position(0, 0);
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).

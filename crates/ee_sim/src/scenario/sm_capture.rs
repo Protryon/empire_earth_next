@@ -17,7 +17,7 @@ use crate::scenario::fields::{
 };
 use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
+use ee_base::fs::{spec::MemoryFile, EeFsMemFile};
 
 use super::world_views::{capture_goal_kind, capture_player, capture_unit};
 
@@ -80,19 +80,19 @@ pub struct CaptureScene {
 /// The world as the records read it.
 pub trait CaptureWorld {
     /// The default capture file starts with one 1000-byte block and doubles.
-    fn new_file(&mut self) -> EeFsMemFileObj {
-        EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
+    fn new_file(&mut self) -> MemoryFile {
+        MemoryFile::new(EeFsMemFile::new(1000, true, 1))
     }
 
     fn save_file(
         &mut self,
         kind: CaptureSave,
         object: u64,
-        file: &mut EeFsMemFileObj,
+        file: &mut MemoryFile,
         version: EeScenarioCapVersion,
     ) -> i64;
 
-    fn finish_file(&mut self, file: EeFsMemFileObj) {
+    fn finish_file(&mut self, file: MemoryFile) {
         drop(file);
     }
 
@@ -257,7 +257,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         -1
     }
     /// The FNV-1a of a memory file's bytes after `save(file)` (its result returned too).
-    fn saved(&mut self, save: impl FnOnce(&mut Self, &mut EeFsMemFileObj) -> i64) -> (i64, u64) {
+    fn saved(&mut self, save: impl FnOnce(&mut Self, &mut MemoryFile) -> i64) -> (i64, u64) {
         let mut file = self.w.new_file();
         let result = save(self, &mut file);
         let hash = fnv(FNV_BASIS, file.state().contents());

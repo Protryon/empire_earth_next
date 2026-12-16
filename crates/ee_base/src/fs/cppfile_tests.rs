@@ -1,5 +1,4 @@
 use super::*;
-use std::sync::Mutex;
 
 /// The test double's file: a byte vector with a read position, every call logged.
 pub(crate) struct MemFile {
@@ -105,33 +104,18 @@ impl MemFile {
     }
 }
 
-static LOCK: Mutex<()> = Mutex::new(());
-thread_local! {
-    /// Whether this test thread's `CppFile` calls target a [`MemFile`].
-    static USE_MEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-pub(super) fn with_mem<R>(f: *mut c_void, op: impl FnOnce(&mut MemFile) -> R) -> Option<R> {
-    USE_MEM.with(|u| u.get()).then(|| {
-        // SAFETY: while `USE_MEM` is true on this thread, `CppFile.0` is the `&mut MemFile` from `with_file`.
-        op(unsafe { &mut *(f as *mut MemFile) })
-    })
-}
-
-struct ResetMem;
-impl Drop for ResetMem {
-    fn drop(&mut self) {
-        USE_MEM.with(|u| u.set(false));
+pub(super) fn with_mem<R>(target: &Target, op: impl FnOnce(&mut MemFile) -> R) -> Option<R> {
+    match target {
+        // SAFETY: the test's double outlives its file (`with_file`), which is its only user
+        Target::Test(m) => Some(op(unsafe { &mut *m.as_ptr() })),
+        Target::File(_) => None,
     }
 }
 
-/// Runs `f` on a logging test file holding `data` (one test at a time).
+/// Runs `f` on a logging test file holding `data`.
 pub(crate) fn with_file<R>(data: &[u8], f: impl FnOnce(CppFile) -> R) -> (R, MemFile) {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    USE_MEM.with(|u| u.set(true));
-    let _reset = ResetMem;
     let mut m = MemFile { data: data.to_vec(), pos: 0, log: Vec::new() };
-    let r = f(CppFile(&mut m as *mut MemFile as *mut c_void));
+    let r = f(CppFile(Target::Test(std::ptr::NonNull::from(&mut m))));
     (r, m)
 }
 
@@ -203,9 +187,9 @@ fn a_bool_is_read_as_any_non_zero_byte_and_kept_on_a_short_read() {
 #[test]
 fn a_memory_file_is_read_and_written_by_its_kind() {
     use crate::fs::memfile::EeFsMemFile;
-    use crate::fs::spec::EeFsMemFileObj;
-    let mut o = EeFsMemFileObj::new(EeFsMemFile::new(16, true, 1));
-    let mut f = CppFile(&mut o as *mut EeFsMemFileObj as *mut c_void);
+    use crate::fs::spec::MemoryFile;
+    let mut o = MemoryFile::new(EeFsMemFile::new(16, true, 1)).into_spec();
+    let mut f = CppFile::new(&mut o.0);
     assert!(f.is_open());
     assert_eq!(f.write_u32(0x0403_0201), 0);
     assert_eq!(f.write_bool(true), 0);
@@ -221,12 +205,12 @@ fn a_memory_file_is_read_and_written_by_its_kind() {
 
 #[test]
 fn dropping_an_open_memory_file_removes_its_temporary_copy() {
-    use crate::fs::spec::{EeFsMemFileObj, FsFileMut};
+    use crate::fs::spec::{FsFileMut, MemoryFile};
     use crate::plat_sys::file::safe::file_exists;
-    let mut owner = EeFsMemFileObj::new(crate::fs::EeFsMemFile::new(16, true, 1));
+    let mut owner = MemoryFile::new(crate::fs::EeFsMemFile::new(16, true, 1));
     assert_eq!(owner.state_mut().write(b"payload"), (0, 7));
     assert_eq!(FsFileMut::Mem(&mut owner).fopen(c"rb"), 0);
-    let path = owner.temporary_file_name.bytes().to_vec();
+    let path = owner.temporary_file_name().to_vec();
     assert!(file_exists(&path));
     drop(owner);
     assert!(!file_exists(&path));

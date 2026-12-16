@@ -1,7 +1,7 @@
 //! The screens' file calls Rust answers itself (LLE/UI round 12): the calls of
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= fs_direct::name` in game_cpp.rs, each a one-statement shim of
 //! `UI Events/EEScreens.cpp` on a C++ `FSFileSpec`, `FSPath` or `FSArchive`: the classes are their Rust records
-//! (ee_base fs spec.rs `EeFsSpec`, path_obj.rs `EeFsPath` behind the path's reference count, archive_obj.rs
+//! (ee_base fs spec.rs `EeFsSpec`, path_obj.rs `FsPath` behind the path's reference count, archive_obj.rs
 //! `EeFsArchiveObj`), so the member calls are ee_base's own functions on them. The archives the screens make and
 //! delete are Rust-made (their file spec made and finished as `FSFileSpec`'s constructor and destructor do); the
 //! file specs the shims kept in scratch slots are made in place by [`make_spec`], as `FSFileSpec()`.
@@ -10,7 +10,7 @@ use core::ffi::c_void;
 
 use super::file_archive;
 use ee_base::fs::cppfile::CppFile;
-use ee_base::fs::path_obj::{self, EeFsPath};
+use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::ustring::{startup_path, OwnedUString};
 
@@ -113,11 +113,11 @@ pub(crate) fn tt_spec_fopen_read(s: usize) -> i32 {
 // ---- the search paths (an `FSPath`: the reference-counted object over its Rust path)
 
 pub(crate) fn cem_path_new(index: u32) {
-    slots::with_campaign_path(index, |path| *path = EeFsPath::default());
+    slots::with_campaign_path(index, |path| *path = FsPath::default());
 }
 
 pub(crate) fn tt_cf_path_new() {
-    slots::with_picker_path(|path| *path = EeFsPath::default());
+    slots::with_picker_path(|path| *path = FsPath::default());
 }
 
 pub(crate) fn cem_path_dereference(index: u32) {

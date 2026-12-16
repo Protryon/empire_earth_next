@@ -9,7 +9,7 @@
 
 use std::ffi::c_void;
 
-use ee_base::fs::spec::EeFsMemFileObj;
+use ee_base::fs::spec::MemoryFile;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::math::types::Ge3DPoint;
 use ee_render::geval::values::{ee_ge_3d_point_load, ee_ge_3d_point_save};
@@ -408,7 +408,7 @@ pub(crate) fn delete_handle(p: P) {
 // ------------------------------------------------------------------------- the memory files Rust makes
 
 /// A memory file Rust makes and frees (`new FSMemoryFile(block_size, true, block_count)`, an `FSMemoryFile` laid out
-/// as [`EeFsMemFileObj`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
+/// as [`MemoryFile`]; player/tech round 12: were EESaveLoad.cpp's PsMemFileNew/PsMemFileNew1000/PsMemFileDelete):
 /// the startup volume and directory, open and empty. Freed on drop unless [`MemFile::into_raw`] gave it away.
 pub struct MemFile(pub P);
 
@@ -423,7 +423,7 @@ impl MemFile {
     }
 
     fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
-        super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut()
+        super::records::at_head_mut::<MemoryFile>(self.0, 0).state_mut()
     }
 
     /// Written bytes, excluding spare capacity. Borrowing the owner prevents
@@ -462,13 +462,13 @@ impl Drop for MemFile {
 /// Loan a chunk's contents to a scoped file. Swap the updated state back
 /// before the file closes, including on error returns and unwinding.
 struct ChunkFile<'a> {
-    file: EeFsMemFileObj,
+    file: MemoryFile,
     payload: &'a mut ee_base::fs::EeFsMemFile,
 }
 
 impl<'a> ChunkFile<'a> {
     fn new(payload: &'a mut ee_base::fs::EeFsMemFile) -> Self {
-        let mut file = EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
+        let mut file = MemoryFile::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
         std::mem::swap(payload, file.state_mut());
         Self { file, payload }
     }

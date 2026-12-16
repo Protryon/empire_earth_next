@@ -6,13 +6,6 @@ use crate::fs::memfile::EeFsMemFile;
 use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use crate::fs::status;
 
-// ---- FSMemoryFile ----
-
-/// Creates `FSMemoryFile(inBlockSize, inGrowByDoubling, inBlockCount)`.
-pub fn ee_fs_mem_new(block_size: usize, grow_by_doubling: bool, block_count: usize) -> *mut EeFsMemFile {
-    Box::into_raw(Box::new(EeFsMemFile::new(block_size, grow_by_doubling, block_count)))
-}
-
 // ---- FSMemoryFile's disk copies (File System.cpp before LLE round 9)
 
 /// cbindgen:ignore

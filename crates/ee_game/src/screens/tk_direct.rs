@@ -55,7 +55,7 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
     use crate::gamecpp::OwnedPtr;
     use ee_base::{
-        fs::{path_obj::EeFsPath, spec::TempSpec, status},
+        fs::{path_obj::FsPath, spec::TempSpec, status},
         ustring::OwnedUString,
     };
 
@@ -70,7 +70,7 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
         return Some(resource);
     }
 
-    let path = EeFsPath::startup_directory_path(b"");
+    let path = FsPath::startup_directory_path(b"");
     let mut directory = TempSpec::startup();
     let mut file = core::ptr::null_mut();
     let result = path.find_file(&OwnedUString::from_bytes(name), &mut file, &mut directory.0);

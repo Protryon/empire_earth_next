@@ -23,20 +23,20 @@ use super::mouse::{EeRtsVideoMode, TextureFile, TextureLookup};
 fn check_surface(surface: usize) {
     assert_ne!(surface, 0, "missing GE surface");
     let header = records::ref_of(surface as *const ee_render::ge::cppobj::CppCounted);
-    assert_eq!(header.kind, ee_base::util::refcount::EeRefKind::GeSurfaceRust as usize);
-    assert!(!header.rust.is_null(), "uninitialized GE surface");
+    assert_eq!(header.kind, ee_render::ge::cppobj::CountedKind::Surface);
+    assert!(!header.rust.get().is_null(), "uninitialized GE surface");
 }
 
 /// Shared reads never borrow a surface mutably or export its borrow to the caller.
 fn read_surface<R>(surface: usize, read: impl FnOnce(&CppSurface, &EeDx7Surface) -> R) -> R {
     check_surface(surface);
     let owner = records::ref_of(surface as *const CppSurface);
-    read(owner, records::ref_of(owner.counted.rust.cast()))
+    read(owner, records::ref_of(owner.counted.rust.get().cast()))
 }
 
 fn update_surface<R>(surface: usize, update: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
     check_surface(surface);
-    let object = records::ref_of(surface as *const CppSurface).counted.rust;
+    let object = records::ref_of(surface as *const CppSurface).counted.rust.get();
     update(records::ref_mut(object.cast()))
 }
 
@@ -153,7 +153,7 @@ pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
     check_surface(from);
     check_surface(to);
-    let source_object = records::ref_of(from as *const CppSurface).counted.rust.cast();
+    let source_object = records::ref_of(from as *const CppSurface).counted.rust.get().cast();
     // SAFETY: both surfaces remain live until the synchronous blit completes.
     unsafe {
         EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
@@ -183,12 +183,12 @@ pub fn mouse_surface(screen: usize, request: super::mouse::MouseSurface) -> supe
 }
 /// `GetLogicalShift()`.
 pub fn surf_logical_shift(surface: usize) -> u32 {
-    read_surface(surface, |owner, _| owner.logical_shift)
+    read_surface(surface, |owner, _| owner.logical_shift.get())
 }
 /// `SetLogicalShift(inShift)`.
 pub fn surf_set_logical_shift(surface: usize, shift: u32) {
     check_surface(surface);
-    records::ref_mut(surface as *mut CppSurface).logical_shift = shift;
+    records::ref_of(surface as *const CppSurface).logical_shift.set(shift);
 }
 /// The pointer textures' transparent colour, blue (0x5297a8).
 const TRANSPARENCY: [f32; 3] = [0.0, 0.0, 1.0];
