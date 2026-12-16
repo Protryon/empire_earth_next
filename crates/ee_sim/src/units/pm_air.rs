@@ -93,7 +93,7 @@ pub(crate) fn heli_compute_roll(h: &mut dyn PmHost, u: EeUnitsPmUnit, v: f32) ->
 pub(crate) fn air_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
-    if c.h.step_tile(u.obj, x, y) == StepTile::Blocked {
+    if c.h.step_tile(u.obj, [x, y]) == StepTile::Blocked {
         io.x = io.x - mv.x;
         io.y = io.y - mv.y;
         return false;
@@ -106,7 +106,7 @@ pub(crate) fn air_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mu
 pub(crate) fn airplane_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, io: &mut Ge3DPoint) -> bool {
     let x = floor(io.x);
     let y = floor(io.y);
-    if matches!(c.h.step_tile(u.obj, x, y), StepTile::Current | StepTile::Open(_)) {
+    if matches!(c.h.step_tile(u.obj, [x, y]), StepTile::Current | StepTile::Open(_)) {
         return clip_step_base(c, mv, io);
     }
     io.x = io.x - mv.x;

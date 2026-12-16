@@ -181,7 +181,7 @@ pub enum StepTile {
 }
 
 impl StepTile {
-    pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: u64, x: i32, y: i32) -> Self {
+    pub(super) fn read(world: &crate::World, map: &crate::world::Map, obj: u64, [x, y]: [i32; 2]) -> Self {
         let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { return Self::Missing };
         let Some(unit) = world.units().get_by_handle(obj) else { return Self::Blocked };
         if unit.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_some_and(|old| old.as_handle() == tile.as_handle()) {
@@ -572,7 +572,7 @@ pub trait PmHost {
     /// `gWorld.mMap->GetTile(x, y)` (an `RTSTile*`, 0: off the map)
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
-    fn step_tile(&mut self, obj: u64, x: i32, y: i32) -> StepTile;
+    fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile;
     /// Preserve tile order and release the arena before collision callbacks.
     fn occupants(&mut self, x: i32, y: i32) -> Vec<u64>;
     /// `unit->IsPassableBy(obj)`; `unit->mUnitClass->IsLandBuilding() && !unit->mComplexUnit->mIsBuilt`

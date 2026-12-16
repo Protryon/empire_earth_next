@@ -242,7 +242,7 @@ fn tile_clip_step(
     let mut tried_x = false;
     let mut tried_y = false;
     let mut slowed = true;
-    let mut tile = c.h.step_tile(u.obj, x, y);
+    let mut tile = c.h.step_tile(u.obj, [x, y]);
     let mut result = tile != StepTile::Missing;
     if tile != StepTile::Missing {
         loop {
@@ -298,7 +298,7 @@ fn tile_clip_step(
                 if !tried_x {
                     io.x = io.x - mv.x;
                     x = floor(io.x);
-                    tile = c.h.step_tile(u.obj, x, y);
+                    tile = c.h.step_tile(u.obj, [x, y]);
                     result = tile != StepTile::Missing;
                     tried_x = true;
                 } else if !tried_y {
@@ -306,7 +306,7 @@ fn tile_clip_step(
                     io.y = io.y - mv.y;
                     x = floor(io.x);
                     y = floor(io.y);
-                    tile = c.h.step_tile(u.obj, x, y);
+                    tile = c.h.step_tile(u.obj, [x, y]);
                     result = tile != StepTile::Missing;
                     tried_y = true;
                 } else {
@@ -374,7 +374,7 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
     let mut y = floor(io.y);
     let mut tried_x = false;
     let mut tried_y = false;
-    let mut tile = c.h.step_tile(u.obj, x, y);
+    let mut tile = c.h.step_tile(u.obj, [x, y]);
     let mut result = tile != StepTile::Missing;
     if tile != StepTile::Missing {
         loop {
@@ -397,7 +397,7 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
             if !tried_x {
                 io.x = io.x - mv.x;
                 x = floor(io.x);
-                tile = c.h.step_tile(u.obj, x, y);
+                tile = c.h.step_tile(u.obj, [x, y]);
                 result = tile != StepTile::Missing;
                 tried_x = true;
             } else if !tried_y {
@@ -405,7 +405,7 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
                 io.y = io.y - mv.y;
                 x = floor(io.x);
                 y = floor(io.y);
-                tile = c.h.step_tile(u.obj, x, y);
+                tile = c.h.step_tile(u.obj, [x, y]);
                 result = tile != StepTile::Missing;
                 tried_y = true;
             } else {

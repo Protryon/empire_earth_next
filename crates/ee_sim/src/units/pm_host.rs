@@ -614,9 +614,9 @@ impl PmHost for Game<'_> {
             })
             .unwrap_or_default()
     }
-    fn step_tile(&mut self, obj: u64, x: i32, y: i32) -> StepTile {
+    fn step_tile(&mut self, obj: u64, tile: [i32; 2]) -> StepTile {
         rec::MapSource::Active(0)
-            .read(self.owner, |world, map| StepTile::read(world, map, obj, x, y))
+            .read(self.owner, |world, map| StepTile::read(world, map, obj, tile))
             .unwrap_or_default()
     }
     fn passable_by(&mut self, unit: u64, obj: u64) -> bool {

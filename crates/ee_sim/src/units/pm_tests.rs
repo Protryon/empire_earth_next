@@ -404,7 +404,7 @@ impl PmHost for World {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), height: 0.0 }
     }
-    fn step_tile(&mut self, obj: u64, x: i32, y: i32) -> StepTile {
+    fn step_tile(&mut self, obj: u64, [x, y]: [i32; 2]) -> StepTile {
         let tile = self.tile(x, y);
         if tile == 0 {
             StepTile::Missing
@@ -1139,9 +1139,9 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
     let (id, handle) = world.units_mut().insert(unit, false);
     let map = world.map().unwrap();
-    assert_eq!(StepTile::read(&world, map, handle, 0, 0), StepTile::Current);
-    assert_eq!(StepTile::read(&world, map, handle, -1, 0), StepTile::Missing);
-    assert_eq!(StepTile::read(&world, map, handle, 1, 0), StepTile::Blocked);
+    assert_eq!(StepTile::read(&world, map, handle, [0, 0]), StepTile::Current);
+    assert_eq!(StepTile::read(&world, map, handle, [-1, 0]), StepTile::Missing);
+    assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Blocked);
     let terrain = map.tile(1, 0).unwrap().terrain_type();
     let mut class = crate::world::UnitClass::new();
     class.fields.mTerrainTypes[terrain as usize] = true;
@@ -1149,5 +1149,5 @@ fn step_tile_uses_active_map_and_preserves_the_current_tile_exception() {
     world.unit_classes_mut().insert(cid, class);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(cid);
     let map = world.map().unwrap();
-    assert_eq!(StepTile::read(&world, map, handle, 1, 0), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
+    assert_eq!(StepTile::read(&world, map, handle, [1, 0]), StepTile::Open(map.tile(1, 0).unwrap().ai_value()));
 }
