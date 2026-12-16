@@ -668,17 +668,13 @@ impl PathManager {
             let n = self.new_node(host);
             let machine = self.new_path_machine(host, kind, map);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
-            // (SetPathRevs between the rev limit and the node: pure reads of the unit and the continents)
-            let max_revs = if revs <= 0 { i64::from(host.path_budget(unit, from, to)) } else { revs };
+            let max_revs = (revs > 0).then_some(revs as i32);
             self.set_unit(host, n, unit);
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
             self.during_callback(|| {
-                host.start_tile(
-                    machine,
-                    TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs: max_revs as i32 },
-                )
+                host.start_tile(machine, TileStart { unit, tiles: [from, to], limit: limit as i32, max_revs })
             });
             if self.during_callback(|| host.run_tile(machine)) {
                 self.node_mut(n).passes = 1;

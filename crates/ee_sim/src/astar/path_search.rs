@@ -327,10 +327,10 @@ impl PathSearch {
     }
 
     /// `SetModifier`: referenced, pointed at the goal (the bounded goal's also as its bounded modifier).
-    pub fn set_modifier(&mut self, owner: &dyn GameWorld, modifier: u64) {
+    fn set_modifier(&mut self, world: &crate::World, modifier: u64) {
         self.release_modifier();
         self.goal_mut().modifier = modifier;
-        let Some(m) = modifier_obj::lookup(owner, modifier) else { return };
+        let Some(m) = modifier_obj::lookup_in(world, modifier) else { return };
         self.attach_modifier(m);
     }
 
@@ -343,8 +343,8 @@ impl PathSearch {
     }
 
     /// Transfer a new sea or space modifier directly to the goal.
-    fn type_modifier(&mut self, owner: &dyn GameWorld, machine_type: i64) {
-        if let Some(m) = modifier_obj::new_for_machine(owner, machine_type, self.bounded, &self.goal) {
+    fn type_modifier(&mut self, world: &crate::World, machine_type: i64) {
+        if let Some(m) = modifier_obj::new_for_machine(world, machine_type, self.bounded, &self.goal) {
             self.release_modifier();
             self.goal_mut().modifier = modifier_obj::handle(&m);
             self.attach_modifier(m);
@@ -658,8 +658,17 @@ impl Searches {
     }
 }
 
-fn insert_search(owner: &dyn GameWorld, s: PathSearch) -> u64 {
-    owner.update(|world| world.tile_searches.insert(s))
+/// New machines receive a fresh handle. A returning callback restores
+/// only its machine, leaving any replacement bounded slot unchanged.
+fn publish_search(owner: &dyn GameWorld, handle: Option<u64>, machine: PathSearch) -> u64 {
+    owner.update(|world| {
+        if let Some(h) = handle {
+            world.tile_searches.machines.insert(h, machine);
+            h
+        } else {
+            world.tile_searches.insert(machine)
+        }
+    })
 }
 
 #[cfg(test)]
@@ -667,14 +676,35 @@ pub(crate) fn bounded_handle(owner: &dyn GameWorld) -> u64 {
     owner.inspect(|world| world.tile_searches.bounded)
 }
 
-/// Resolve the bounded slot and detach its machine atomically. Its handle
-/// remains published while the detached search may re-enter the manager.
-fn take_search(owner: &dyn GameWorld, handle: Option<u64>) -> Option<(u64, PathSearch)> {
+/// Work on the machine and the terrain from one generation. A scalar
+/// edit returns the machine immediately. A callback takes it out until
+/// its caller publishes it again, without changing the bounded handle.
+fn edit_search<R>(
+    owner: &dyn GameWorld,
+    handle: Option<u64>,
+    edit: impl FnOnce(&crate::World, u64, PathSearch) -> (Option<PathSearch>, R),
+) -> Option<R> {
     owner.update(|world| {
-        let searches = &mut world.tile_searches;
-        let h = handle.unwrap_or(searches.bounded);
-        searches.machines.remove(&h).map(|s| (h, s))
+        let h = handle.unwrap_or(world.tile_searches.bounded);
+        let machine = world.tile_searches.machines.remove(&h)?;
+        let (machine, value) = edit(world, h, machine);
+        if let Some(s) = machine {
+            world.tile_searches.machines.insert(h, s);
+        }
+        Some(value)
     })
+}
+
+fn take_search(owner: &dyn GameWorld, handle: Option<u64>) -> Option<(u64, PathSearch)> {
+    edit_search(owner, handle, |_, h, machine| (None, (h, machine)))
+}
+
+fn configure<R>(owner: &dyn GameWorld, handle: Option<u64>, f: impl FnOnce(&crate::World, &mut PathSearch) -> R) -> R {
+    edit_search(owner, handle, |world, _, mut machine| {
+        let result = f(world, &mut machine);
+        (Some(machine), result)
+    })
+    .expect("live path search handle")
 }
 
 /// Searches can invoke host and modifier callbacks. Detach the machine before
@@ -686,7 +716,7 @@ fn try_with_search<T: SearchSession, R>(
 ) -> Option<R> {
     let (h, mut s) = take_search(host.session(), handle)?;
     let r = f(&mut s, host);
-    host.session().update(|world| world.tile_searches.machines.insert(h, s));
+    publish_search(host.session(), Some(h), s);
     Some(r)
 }
 
@@ -699,7 +729,7 @@ pub struct TileStart {
     pub unit: u64,
     pub tiles: [Tile; 2],
     pub limit: i32,
-    pub max_revs: i32,
+    pub max_revs: Option<i32>,
 }
 
 pub trait TileMachines {
@@ -719,7 +749,7 @@ pub trait TileMachines {
 }
 impl<T: TileWorld> TileMachines for T {
     fn new_tile(&mut self, map: u64) -> u64 {
-        insert_search(self.session(), PathSearch::new(false, 1, map))
+        publish_search(self.session(), None, PathSearch::new(false, 1, map))
     }
     fn delete_tile(&mut self, h: u64) {
         if let Some((_, s)) = take_search(self.session(), Some(h)) {
@@ -727,11 +757,11 @@ impl<T: TileWorld> TileMachines for T {
         }
     }
     fn tile_map(&mut self, h: u64) -> u64 {
-        with_search(self, h, |s, _| s.goal_map)
+        configure(self.session(), Some(h), |_, s| s.goal_map)
     }
     fn set_tile_kind(&mut self, h: u64, kind: i64) {
-        with_search(self, h, |s, host| {
-            s.type_modifier(host.session(), kind);
+        configure(self.session(), Some(h), |world, s| {
+            s.type_modifier(world, kind);
             s.machine_type = kind as i32;
         });
     }
@@ -739,13 +769,13 @@ impl<T: TileWorld> TileMachines for T {
         with_search(self, h, |s, host| s.run(host))
     }
     fn tile_progress(&mut self, h: u64) -> (i64, bool) {
-        with_search(self, h, |s, _| (s.m.steps.into(), s.m.found))
+        configure(self.session(), Some(h), |_, s| (s.m.steps.into(), s.m.found))
     }
     fn tile_limit(&mut self, h: u64) -> i32 {
-        with_search(self, h, |s, _| s.goal().rev_limit)
+        configure(self.session(), Some(h), |_, s| s.goal().rev_limit)
     }
     fn set_tile_limit(&mut self, h: u64, limit: i32) {
-        with_search(self, h, |s, _| s.goal_mut().rev_limit = limit);
+        configure(self.session(), Some(h), |_, s| s.goal_mut().rev_limit = limit);
     }
     fn reset_tile(&mut self, h: u64) {
         try_with_search(self, Some(h), |s, host| s.reset(host));
@@ -761,26 +791,30 @@ impl<T: TileWorld> TileMachines for T {
         });
     }
     fn start_tile(&mut self, h: u64, args: TileStart) {
-        with_search(self, h, |s, host| {
+        let mut search = edit_search(self.session(), Some(h), |world, _, mut s| {
             let TileStart { unit, tiles, limit, max_revs } = args;
+            let budget = max_revs.unwrap_or_else(|| super::pm_host::path_budget(world, unit, tiles));
             let [from, to] = tiles.map(point);
             s.cancel();
             {
                 let mut g = s.goal_mut();
                 g.rev_limit = limit;
-                g.max_revs = max_revs;
+                g.max_revs = budget;
                 g.start = from;
                 g.goal = to;
                 g.destination = to;
             }
             s.m.tile_x = to.x;
             s.m.tile_y = to.y;
-            s.set_unit(host, unit);
-            s.m.check_corners = true;
-        });
+            (None, s)
+        })
+        .expect("live path search handle");
+        search.set_unit(self, args.unit);
+        search.m.check_corners = true;
+        publish_search(self.session(), Some(h), search);
     }
     fn save_tile(&mut self, h: u64, out: &mut EePathSavedMachine, lists: &mut EePathSavedLists) -> bool {
-        with_search(self, h, |s, _| s.save(out, lists))
+        configure(self.session(), Some(h), |_, s| s.save(out, lists))
     }
     fn load_tile(&mut self, h: u64, unit: u64, saved: &EePathSavedMachine, lists: &EePathSavedLists) -> bool {
         with_search(self, h, |s, host| s.load(host, saved, lists, unit))
@@ -812,13 +846,20 @@ fn prepare(world: &mut dyn TileWorld, map: Option<u64>) -> u64 {
     } else {
         let mut s = PathSearch::new(true, TYPE_BOUNDED, map);
         s.m.check_corners = true;
-        insert_search(world.session(), s)
+        publish_search(world.session(), None, s)
     }
 }
 
 type Tile = (i32, i32);
 fn point((x, y): Tile) -> TilePoint {
     TilePoint { x, y }
+}
+
+/// Short searches have their own budget. A full bounded search caps work at 200.
+#[derive(Clone, Copy)]
+pub enum BoundedBudget {
+    Short(i32),
+    Find { unit: u64, requested: i64 },
 }
 
 /// The reusable bounded search and the tile results used to splice a path.
@@ -828,9 +869,8 @@ pub trait Bounded {
     fn bounded_kind(&mut self, kind: i64);
     fn bounded_modifier(&mut self, modifier: u64);
     fn bounded_unit(&mut self, unit: u64);
-    fn bounded_endpoints(&mut self, from: Tile, to: Tile);
+    fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32;
     fn bounded_limit(&mut self, limit: i32);
-    fn bounded_max(&mut self) -> i32;
     fn set_bounds(&mut self, bounds: &EePathBounds);
     fn run_bounded(&mut self);
     fn bounded_tile(&mut self) -> Tile;
@@ -855,34 +895,38 @@ impl<T: TileWorld> Bounded for T {
         prepare(self, None);
     }
     fn bounded_kind(&mut self, kind: i64) {
-        with_bounded(self, |s, host| s.type_modifier(host.session(), kind))
+        configure(self.session(), None, |world, s| s.type_modifier(world, kind))
     }
     fn bounded_modifier(&mut self, modifier: u64) {
-        with_bounded(self, |s, host| s.set_modifier(host.session(), modifier))
+        configure(self.session(), None, |world, s| s.set_modifier(world, modifier))
     }
     fn bounded_unit(&mut self, unit: u64) {
         with_bounded(self, |s, host| s.set_unit(host, unit))
     }
-    fn bounded_endpoints(&mut self, from: Tile, to: Tile) {
-        with_bounded(self, |s, _| {
+    fn bounded_window(&mut self, tiles: [Tile; 2], budget: BoundedBudget) -> i32 {
+        configure(self.session(), None, |world, s| {
+            let limit = match budget {
+                BoundedBudget::Short(revs) => revs,
+                BoundedBudget::Find { requested, .. } if requested > 0 => requested.min(200) as i32,
+                BoundedBudget::Find { unit: 0, .. } => 200,
+                BoundedBudget::Find { unit, .. } => super::pm_host::path_budget(world, unit, tiles).min(200),
+            };
+            let [from, to] = tiles;
             {
                 let mut g = s.goal_mut();
                 g.start = point(from);
                 g.goal = point(to);
+                g.max_revs = limit;
             }
             (s.m.tile_x, s.m.tile_y) = to;
+            limit
         })
     }
     fn bounded_limit(&mut self, limit: i32) {
-        with_bounded(self, |s, _| {
-            s.goal_mut().max_revs = limit;
-        })
-    }
-    fn bounded_max(&mut self) -> i32 {
-        with_bounded(self, |s, _| s.goal().max_revs)
+        configure(self.session(), None, |_, s| s.goal_mut().max_revs = limit);
     }
     fn set_bounds(&mut self, bounds: &EePathBounds) {
-        with_bounded(self, |s, _| {
+        configure(self.session(), None, |_, s| {
             s.goal_mut().bounds =
                 AStarRect { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
         })
@@ -893,13 +937,13 @@ impl<T: TileWorld> Bounded for T {
         })
     }
     fn bounded_tile(&mut self) -> Tile {
-        with_bounded(self, |s, _| (s.m.tile_x, s.m.tile_y))
+        configure(self.session(), None, |_, s| (s.m.tile_x, s.m.tile_y))
     }
     fn reset_bounded(&mut self) {
         with_bounded(self, |s, host| s.reset(host))
     }
     fn bounded_path(&mut self, include_visited: bool) -> (Vec<TilePoint>, Vec<TilePoint>) {
-        with_bounded(self, |s, _| {
+        configure(self.session(), None, |_, s| {
             let path = s.path();
             let visited = if include_visited { s.visited() } else { Vec::new() };
             (path, visited)
@@ -921,7 +965,7 @@ impl<T: TileWorld> Bounded for T {
         })
     }
     fn release_bounded_modifier(&mut self) {
-        with_bounded(self, |s, _| s.release_modifier())
+        configure(self.session(), None, |_, s| s.release_modifier())
     }
     fn run_detour(&mut self, unit: u64, limit: i32, from: Tile, to: Tile) -> bool {
         with_bounded(self, |s, host| {
@@ -938,19 +982,19 @@ impl<T: TileWorld> Bounded for T {
         })
     }
     fn detour_points(&mut self) -> Vec<EePathPoint> {
-        with_bounded(self, |s, _| s.points())
+        configure(self.session(), None, |_, s| s.points())
     }
     fn tile_points(&mut self, machine: u64) -> Vec<EePathPoint> {
-        with_search(self, machine, |s, _| s.points())
+        configure(self.session(), Some(machine), |_, s| s.points())
     }
     fn tile_flags(&mut self, machine: u64) -> (bool, bool) {
-        with_search(self, machine, |s, _| {
+        configure(self.session(), Some(machine), |_, s| {
             let g = s.goal();
             (g.flags[ACCEPT_NEAREST], g.flags[TOOK_NEAREST])
         })
     }
     fn tile_kind(&mut self, machine: u64) -> i64 {
-        with_search(self, machine, |s, _| i64::from(s.machine_type))
+        configure(self.session(), Some(machine), |_, s| i64::from(s.machine_type))
     }
 }
 
@@ -1080,10 +1124,30 @@ mod tests {
     }
 
     #[test]
+    fn tile_and_bounded_starts_install_their_own_budgets() {
+        let mut fake = Fake { map_size: 32, ..Default::default() };
+        let h = fake.new_tile(0x5000);
+        let tiles = [(20, 0), (0, 13)];
+        fake.start_tile(h, TileStart { unit: 0, tiles, limit: 15, max_revs: None });
+        assert_eq!(configure(fake.session(), Some(h), |_, s| s.goal().max_revs), 800);
+        fake.delete_tile(h);
+
+        let h = fake.prepare_bounded(0x5000);
+        for (requested, expected) in [(-1, 200), (600, 200), (41, 41)] {
+            assert_eq!(fake.bounded_window(tiles, BoundedBudget::Find { unit: 0, requested }), expected);
+        }
+        assert_eq!(fake.bounded_window(tiles, BoundedBudget::Short(240)), 240);
+        assert_eq!(fake.bounded_tile(), tiles[1]);
+        let goal = configure(fake.session(), Some(h), |_, s| s.goal());
+        assert_eq!((goal.start, goal.goal, goal.max_revs), (point(tiles[0]), point(tiles[1]), 240));
+        fake.free_bounded();
+    }
+
+    #[test]
     fn a_path_search_goes_around_a_wall() {
         let mut fake = Fake { map_size: 8, walls: (1..=5).map(|y| (3, y)).collect(), ..Default::default() };
         let h = fake.new_tile(0x5000);
-        fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: -1 });
+        fake.start_tile(h, TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) });
         with_search(&mut fake, h, |s, fake| {
             assert_eq!(s.goal().continent, 3);
             assert!(s.goal().avoid_units);

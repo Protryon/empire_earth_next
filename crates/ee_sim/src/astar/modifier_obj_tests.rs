@@ -55,11 +55,11 @@ fn attackable_search_releases_both_units_on_unwind() {
 
 #[test]
 fn the_machine_types_modifiers_and_their_goals() {
-    let owner: &dyn GameWorld = &session();
+    let world = crate::World::new();
     let g = Arc::new(Mutex::new(EeAStarPathGoalRec::new()));
-    assert!(new_for_machine(owner, 1, false, &g).is_none());
-    let plain = new_for_machine(owner, 2, false, &g).unwrap();
-    let bounded = new_for_machine(owner, 0x10, true, &g).unwrap();
+    assert!(new_for_machine(&world, 1, false, &g).is_none());
+    let plain = new_for_machine(&world, 2, false, &g).unwrap();
+    let bounded = new_for_machine(&world, 0x10, true, &g).unwrap();
     assert_eq!(plain.kind, Kind::PlainSea);
     assert!(Arc::ptr_eq(plain.goal.lock().unwrap().as_ref().unwrap(), &g));
     assert!(plain.bounded_goal.lock().unwrap().is_none());

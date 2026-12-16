@@ -695,15 +695,17 @@ impl crate::astar::path_search::Bounded for Fake {
     fn bounded_unit(&mut self, _: u64) {
         self.calls += 1;
     }
-    fn bounded_endpoints(&mut self, _: Tile, _: Tile) {
+    fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
+        use crate::astar::path_search::BoundedBudget;
         self.calls += 1;
+        match budget {
+            BoundedBudget::Short(revs) => revs,
+            BoundedBudget::Find { requested, .. } if requested > 0 => requested.min(200) as i32,
+            BoundedBudget::Find { .. } => 0,
+        }
     }
     fn bounded_limit(&mut self, _: i32) {
         self.calls += 1;
-    }
-    fn bounded_max(&mut self) -> i32 {
-        self.calls += 1;
-        0
     }
     fn set_bounds(&mut self, _: &EePathBounds) {
         self.calls += 1;
@@ -813,10 +815,6 @@ impl crate::astar::pm_host::PathUnits for Fake {
         let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit) };
         Some(TileRequest { to, kind: 1, history: Some((id, self.time as u32)) })
     }
-    fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
-        self.calls += 1;
-        crate::astar::path_splice::path_revs(10, true, true)
-    }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
         self.dropped += 1;
@@ -892,7 +890,7 @@ impl crate::astar::path_search::TileMachines for Fake {
         self.calls += 1;
         let m = self.machines.get_mut(&h).unwrap();
         m.rev_limit = limit.into();
-        m.max_revs = max_revs.into();
+        m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
     }
     fn save_tile(&mut self, _: u64, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
         self.calls += 1;

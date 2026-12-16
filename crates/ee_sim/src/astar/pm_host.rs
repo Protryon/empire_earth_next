@@ -7,7 +7,7 @@
 use crate::astar::cm::EeAStarCmTable;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
-use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
+use crate::astar::graph_search::{GraphEnd, GraphSearch, GraphStart, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
@@ -287,8 +287,17 @@ impl GraphWorld for PathServices<'_> {
     fn reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
-    fn endpoints(&self, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
-        self.owner.inspect(|world| graph_ends(world, tiles))
+    fn bind_target(&mut self, search: &mut GraphSearch, args: GraphStart) -> [GraphEnd; 2] {
+        crate::units::step::UnitStep::for_owner(self.owner, args.target.unit, |step| {
+            search.set_modifier(step.world, args.modifier);
+            let ends = graph_ends(step.world, args.tiles);
+            #[cfg(not(test))]
+            if args.target.unit != 0 {
+                let mut step = step;
+                step.retain();
+            }
+            ends
+        })
     }
     fn apply_path(&mut self, unit: u64, ids: &[i32]) {
         #[cfg(not(test))]
@@ -374,6 +383,23 @@ impl TileRequest {
     }
 }
 
+/// Resolve both continents and the unit's movement class while setting
+/// the search endpoints, before any subsequent goal callback.
+pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) -> i32 {
+    let from = (i64::from(from.0), i64::from(from.1));
+    let to = (i64::from(to.0), i64::from(to.1));
+    let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
+        let continent = |(x, y): (i64, i64)| r.continent_at_in(w, TilePoint { x: x as i32, y: y as i32 });
+        continent(from) == continent(to)
+    });
+    let Some(u) = UnitView::from_world_handle(w, unit) else {
+        // With no unit, the original request's coordinates were left unchanged.
+        return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
+    };
+    let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
+    path_revs(tile_distance(from, to) as i32, amphibious, same)
+}
+
 /// The manager's world reads and unit updates. Unit path callbacks may
 /// synchronously re-enter the manager and must run outside world borrows.
 pub trait PathUnits {
@@ -389,7 +415,6 @@ pub trait PathUnits {
     fn commit_record(&mut self, tag: u32, bytes: &[u8]);
     fn path_position(&mut self, unit: u64, points: Option<&mut Vec<EePathPoint>>) -> PathPosition;
     fn prepare_tile_request(&mut self, unit: u64, to: Tile, graph: GraphAttempt) -> Option<TileRequest>;
-    fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32;
     fn drop_path(&mut self, unit: u64);
     fn take_path(&mut self, unit: u64, points: &[EePathPoint], flag: bool);
     fn snap_path(&mut self, unit: u64, taken: bool);
@@ -443,22 +468,6 @@ impl PathUnits for PathServices<'_> {
             report_missing(self.owner, unit);
         }
         Some(request)
-    }
-    fn path_budget(&mut self, unit: u64, from: Tile, to: Tile) -> i32 {
-        let from = (i64::from(from.0), i64::from(from.1));
-        let to = (i64::from(to.0), i64::from(to.1));
-        self.owner.inspect(|w| {
-            let same = RegisteredManager::in_world(w).record().is_none_or(|r| {
-                let continent = |(x, y): (i64, i64)| r.continent_at_in(w, TilePoint { x: x as i32, y: y as i32 });
-                continent(from) == continent(to)
-            });
-            let Some(u) = UnitView::from_world_handle(w, unit) else {
-                // With no unit, the original request's coordinates were left unchanged.
-                return path_revs(from.0 as i32, from.1 != 0, to.0 != 0);
-            };
-            let amphibious = can_move_on_terrain(w, &u, 0) && can_move_on_terrain(w, &u, 1);
-            path_revs(tile_distance(from, to) as i32, amphibious, same)
-        })
     }
     fn drop_path(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -604,14 +613,10 @@ mod tests {
 
     #[test]
     fn absent_unit_preserves_the_original_coordinate_budget_inputs() {
-        let mut services = PathServices {
-            owner: &crate::world::game_hooks::TestOwner::default(),
-            recording: Default::default(),
-            closest_tile: |_, _| unreachable!(),
-        };
-        assert_eq!(services.path_budget(0, (20, 0), (0, 13)), 20 * 40);
-        assert_eq!(services.path_budget(0, (20, 1), (0, 13)), 20 * 140);
-        assert_eq!(services.path_budget(0, (20, 0), (1, 13)), 20 * 140);
+        let world = crate::World::new();
+        assert_eq!(path_budget(&world, 0, [(20, 0), (0, 13)]), 20 * 40);
+        assert_eq!(path_budget(&world, 0, [(20, 1), (0, 13)]), 20 * 140);
+        assert_eq!(path_budget(&world, 0, [(20, 0), (1, 13)]), 20 * 140);
     }
 
     #[test]
