@@ -2492,20 +2492,29 @@ pub fn next_load(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, 
 use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
-fn micro_script(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    session: &Arc<Session>,
-    time: u32,
-    cp: CpHandle,
-    mut lua: LuaHost,
-) -> Option<MicroDeadline> {
+fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
     let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);
-    let err = if ok { None } else { Some(last_error(&lua)) };
-    with_next_mut(owner, cp, |s| s.lua = Some(lua));
-    if let Some((st, e)) = err {
+    let outcome = if ok {
+        Ok((!found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false }))
+    } else {
+        let (status, message) = last_error(&lua);
+        Err(MicroError { player: cp, status, message })
+    };
+    (lua, outcome)
+}
+
+struct MicroError {
+    player: CpHandle,
+    status: u32,
+    message: Vec<u8>,
+}
+
+impl MicroError {
+    fn report(self, session: &Session) {
+        let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
         let sim = session.shared.log.diagnostics();
@@ -2522,7 +2531,6 @@ fn micro_script(
             }
         }
     }
-    (ok && !found).then_some(MicroDeadline { player: cp, time: MICRO_NONE, due: false })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
