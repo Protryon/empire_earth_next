@@ -439,7 +439,7 @@ pub(super) enum BindingInput<'a> {
     Open,
     Call,
     Events(&'a mut [UnitsEvent; MAX_EVENTS]),
-    Command(&'a [i32]),
+    Ids(&'a [i32]),
 }
 
 impl BindingEntry<'_> {
@@ -454,7 +454,7 @@ impl BindingEntry<'_> {
                 out[..n].copy_from_slice(&state.events);
                 n
             }
-            BindingInput::Command(ids) => {
+            BindingInput::Ids(ids) => {
                 state.ids.clear();
                 state.ids.extend_from_slice(ids);
                 ids.len()
@@ -1419,13 +1419,30 @@ mod tests {
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         let (key, n) = BindingEntry { player, input: BindingInput::Call }.begin_in(&mut world);
         assert_eq!(n, 0);
-        let (same, n) = BindingEntry { player, input: BindingInput::Command(&[2, 2, 1]) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Ids(&[2, 2, 1]) }.begin_in(&mut world);
         assert_eq!((same, n), (key, 3));
         let st = player.units_in(&world).unwrap();
         assert!(st.used);
         assert_eq!(st.ids, [2, 2, 1]);
         assert_eq!(st.orders_this_step, 0);
         assert!(st.ids2.is_empty());
+    }
+
+    #[test]
+    fn empty_id_query_replaces_input_but_preserves_admitted_selection() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let (key, _) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.ids.push(41);
+        state.ids2.push(42);
+        state.used = false;
+        let (same, count) = BindingEntry { player, input: BindingInput::Ids(&[]) }.begin_in(&mut world);
+        assert_eq!((same, count), (key, 0));
+        let state = player.units_in(&world).unwrap();
+        assert!(state.used && state.ids.is_empty());
+        assert_eq!(state.ids2, [42]);
     }
 
     #[test]
