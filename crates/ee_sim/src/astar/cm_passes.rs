@@ -71,10 +71,6 @@ pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::G
 
 impl RegionOwner<'_> {
     #[track_caller]
-    pub(super) fn inspect<R>(self, read: impl FnOnce(&crate::World) -> R) -> R {
-        self.0.inspect(read)
-    }
-    #[track_caller]
     pub(super) fn update<R>(self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
         self.0.update(edit)
     }
@@ -2066,7 +2062,7 @@ mod tests {
             panic!("forest hull must see the path");
         };
         let pf = scan.paths.as_ref().unwrap();
-        pass.session.inspect(|world| {
+        pass.session.0.inspect(|world| {
             assert!(world.areas().path_area(pf.path_areas[&3].0).is_some());
             assert!(pf.forests.is_empty());
             assert_eq!(pf.fill.state_ref().next_id, 4);
@@ -2110,9 +2106,9 @@ mod tests {
         assert_eq!(cm.rec().table(EeAStarCmTable::Hills), &[0, first, 0, second]);
         for (serial, handle) in [(21, first), (22, second)] {
             assert_eq!(cm.rec().tables().area(serial), handle);
-            assert_eq!(session.inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)), Some(serial));
+            assert_eq!(session.0.inspect(|w| objects::inspect_area_in(w, handle, |a, _| a.serial)), Some(serial));
         }
-        let ids = session.inspect(|w| {
+        let ids = session.0.inspect(|w| {
             objects::inspect_continent_in(w, land, |c| c.lists().unwrap().ids(EeAStarContinentList::Hills).to_vec())
         });
         assert_eq!(ids, Some(vec![1, 3]));
@@ -2151,7 +2147,7 @@ mod tests {
         };
         let mut rows = TerrainRows::new(pass.bounds());
         let next = |rows: &mut TerrainRows, bounds| {
-            pass.session.inspect(|world| {
+            pass.session.0.inspect(|world| {
                 rows.next(world, &pass, bounds).map(|(point, tile)| ((point.x, point.y), tile.unwrap().height))
             })
         };
