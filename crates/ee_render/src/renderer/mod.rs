@@ -1,4 +1,4 @@
-//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): draws all 3D passes (sky, terrain,
+//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): draws all 3D passes (sky, terrain,
 //! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
 //! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
@@ -30,6 +30,7 @@ pub mod model_store;
 pub mod models;
 pub mod plan;
 pub mod pointer;
+pub mod present;
 pub mod quad;
 pub mod scene_state;
 pub mod shadows;

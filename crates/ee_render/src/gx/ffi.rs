@@ -3,6 +3,7 @@
 //! safe functions; the graphics system that owns them is [`crate::renderer::system`].
 //! Compiled out of `cargo test` (it imports the platform layer, absent from a test binary).
 
+use crate::dx7::screen::CaptureState;
 use std::ffi::c_void;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, OnceLock};
@@ -111,6 +112,8 @@ pub(crate) struct Display {
     displays: Slots<DirectDraw>,
     devices: Slots<Device>,
     buffers: Slots<VertexBuffer>,
+    /// the screens' capture count (`DX7Screen`'s `sScreensCaptured`, `sFirstCaptureWasAttachedToDesktop`)
+    capture: CaptureState,
 }
 
 impl Display {
@@ -120,6 +123,7 @@ impl Display {
             displays: Slots::default(),
             devices: Slots::default(),
             buffers: Slots::default(),
+            capture: CaptureState::default(),
         }
     }
 
@@ -147,16 +151,21 @@ fn with_gx<R>(f: impl FnOnce(&mut GxCore) -> R) -> R {
     with(|display| f(&mut display.gx))
 }
 
-/// Runs a present left for this layer: the hook first, outside the state borrow (it may read the frame back).
+/// Runs a present left for this layer (the system's presenter).
 fn run_present(guard: &ReentrantMutexGuard<'static, System>, outcome: Outcome) -> GxResult {
     if let Some(request) = outcome.present {
-        let hook = guard.display.borrow().gx.hook_arguments(&request);
-        if let Some((hook, frame)) = hook {
-            hook(frame);
-        }
-        guard.display.borrow_mut().gx.present(&request);
+        system::present(guard, &request);
     }
     outcome.result
+}
+
+/// The screens' capture count.
+pub fn capture_state() -> CaptureState {
+    with(|display| display.capture)
+}
+
+pub fn set_capture_state(state: CaptureState) {
+    with(|display| display.capture = state);
 }
 
 /// The window size the game plays at for a render percentage (windowed: 4/5 of the display).
@@ -282,8 +291,16 @@ pub fn dd_create_device(target: SurfaceId) -> DeviceId {
 
 // ---- surfaces
 
+/// `Release`; a primary's last release also drops its window's swap chain.
 pub fn surface_release(surface: SurfaceId) -> u32 {
-    with_gx(|gx| gx.release(surface))
+    let guard = system::lock();
+    let mut display = guard.display.borrow_mut();
+    let window = display.gx.s(surface).is_primary.then_some(display.gx.s(surface).native);
+    let left = display.gx.release(surface);
+    if let Some(window) = window.filter(|w| left == 0 && !w.window.is_null()) {
+        guard.presenter.borrow_mut().forget(&window);
+    }
+    left
 }
 
 pub fn surface_add_attached(surface: SurfaceId, other: SurfaceId) -> GxResult {
@@ -441,7 +458,7 @@ pub fn device_draw(
 
 /// TEST ONLY: a callback before every presented frame (ee_game's fixture writes `frame.bmp` from it).
 pub fn test_set_present_hook(hook: Option<PresentHook>) {
-    with_gx(|gx| gx.set_test_present_hook(hook));
+    system::set_capture_hook(hook);
 }
 
 /// A frame read back from the GPU: 32-bit BGRA rows, top down.

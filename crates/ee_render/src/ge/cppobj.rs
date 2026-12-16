@@ -330,12 +330,11 @@ pub mod made {
 
     /// `new GEVertexArray(kind, count)` (`NULL` if `kind > 1`).
     pub fn vertex_array_make(kind: u32, count: u32) -> *mut c_void {
-        if kind > 1 {
-            return core::ptr::null_mut();
-        }
-        let rust = crate::geval::vertarr::ee_ge_va_new(kind, count);
-        // SAFETY: fresh vertex array
-        let data = crate::geval::vertarr::ee_ge_va_vertices(unsafe { &mut *rust });
+        use crate::geval::vertarr::{VertexArray, VertexKind};
+        let Some(kind) = VertexKind::from_type(kind) else { return core::ptr::null_mut() };
+        let rust = Box::into_raw(Box::new(VertexArray::new(kind, count)));
+        // SAFETY: fresh vertex array, owned by the C++ object until `vertex_array_free`
+        let data = unsafe { (*rust).as_mut_ptr() };
         Box::into_raw(Box::new(CppArray { data, rust: rust.cast() })).cast()
     }
 
@@ -348,7 +347,7 @@ pub mod made {
             return;
         }
         let b = Box::from_raw(p.cast::<CppArray>());
-        crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
+        drop(Box::from_raw(b.rust.cast::<crate::geval::vertarr::VertexArray>()));
     }
 
     #[cfg(not(test))]
