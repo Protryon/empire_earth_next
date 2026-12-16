@@ -348,10 +348,10 @@ fn runway_footprints_follow_facing_in_base_then_runway_order() {
         let mut seen = Vec::new();
         footprint.visit(image, (9, 10), |x, y| seen.push((x, y)));
         assert_eq!(seen.len(), 16);
-        for (k, square) in seen.chunks_exact(4).enumerate() {
+        for (k, square) in seen.as_chunks::<4>().0.iter().enumerate() {
             let x = 9 + dx * 2 * k as i32;
             let y = 10 + dy * 2 * k as i32;
-            assert_eq!(square, [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]);
+            assert_eq!(*square, [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]);
         }
     }
 }
