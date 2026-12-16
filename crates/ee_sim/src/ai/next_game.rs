@@ -521,10 +521,8 @@ pub(crate) fn next_income_in(player: &crate::world::Player, index: i32, amount: 
 }
 
 /// `EECPNextEventAdd`.
-pub(crate) fn next_event_add_in(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, event: ViewEvent) {
-    if let Some(state) =
-        me.read_for(owner, |_, (_, objects)| LiveNext::existing(objects)).expect("registered computer player")
-    {
+pub(crate) fn next_event_add_in(player: &crate::world::Player, event: ViewEvent) {
+    if let Some(state) = LiveNext::existing(&player.computer().expect("computer player").objects) {
         state.apply(|s| s.event_add(event.kind, event.unit_type, event.count));
     }
 }
