@@ -438,17 +438,24 @@ pub(super) struct BindingEntry<'a> {
 pub(super) enum BindingInput<'a> {
     Open,
     Call,
+    Reflex(&'a mut [bool; 4]),
     Events(&'a mut [UnitsEvent; MAX_EVENTS]),
     Ids(&'a [i32]),
 }
 
-impl BindingEntry<'_> {
-    pub(super) fn begin_in(self, w: &mut crate::World) -> (UnitsStateId, usize) {
+impl Change for BindingEntry<'_> {
+    type Output = (UnitsStateId, usize);
+
+    fn apply_in(self, w: &mut crate::World) -> Self::Output {
         let key = self.player.ensure_units(w);
         let state = w.ai_units_states_mut().get_mut(key).expect("live UnitsState");
         let n = match self.input {
             BindingInput::Open => return (key, 0),
             BindingInput::Call => 0,
+            BindingInput::Reflex(out) => {
+                *out = [state.reflex_naval_flee, state.reflex_danger, state.reflex_militia, state.reflex_held];
+                0
+            }
             BindingInput::Events(out) => {
                 let n = state.events.len();
                 out[..n].copy_from_slice(&state.events);
@@ -1045,6 +1052,16 @@ impl UnitsState {
         }
     }
 
+    /// A missing layer has no budget cost. Valid scans mark usage even
+    /// when the subsequent Lua charge fails.
+    pub(super) fn scan_danger(&mut self, layer: Layer, [x1, y1, x2, y2]: [i32; 4]) -> Option<(i32, i32, i32)> {
+        if self.danger_w <= 0 || self.layer(layer).is_empty() {
+            return None;
+        }
+        self.used = true;
+        Some(self.danger_box(layer, x1, y1, x2, y2))
+    }
+
     /// `ai.danger_box`: the highest and the summed value of the cells over the box (in tiles) and the cells read.
     pub fn danger_box(&self, layer: Layer, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32) {
         let v = self.layer(layer);
@@ -1417,9 +1434,9 @@ mod tests {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, input: BindingInput::Call }.begin_in(&mut world);
+        let (key, n) = BindingEntry { player, input: BindingInput::Call }.apply_in(&mut world);
         assert_eq!(n, 0);
-        let (same, n) = BindingEntry { player, input: BindingInput::Ids(&[2, 2, 1]) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Ids(&[2, 2, 1]) }.apply_in(&mut world);
         assert_eq!((same, n), (key, 3));
         let st = player.units_in(&world).unwrap();
         assert!(st.used);
@@ -1429,16 +1446,34 @@ mod tests {
     }
 
     #[test]
+    fn reflex_entry_samples_defaults_before_a_failed_charge() {
+        let mut world = crate::World::new();
+        let player =
+            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        let key = player.ensure_units(&mut world);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.reflex_naval_flee = true;
+        state.reflex_danger = false;
+        state.reflex_militia = false;
+        state.reflex_held = true;
+        let mut defaults = [false; 4];
+        let (same, _) = BindingEntry { player, input: BindingInput::Reflex(&mut defaults) }.apply_in(&mut world);
+        assert_eq!(same, key);
+        assert!(player.units_in(&world).unwrap().used);
+        assert_eq!(defaults, [true, false, false, true]);
+    }
+
+    #[test]
     fn empty_id_query_replaces_input_but_preserves_admitted_selection() {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, _) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
+        let (key, _) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.ids.push(41);
         state.ids2.push(42);
         state.used = false;
-        let (same, count) = BindingEntry { player, input: BindingInput::Ids(&[]) }.begin_in(&mut world);
+        let (same, count) = BindingEntry { player, input: BindingInput::Ids(&[]) }.apply_in(&mut world);
         assert_eq!((same, count), (key, 0));
         let state = player.units_in(&world).unwrap();
         assert!(state.used && state.ids.is_empty());
@@ -1450,12 +1485,12 @@ mod tests {
         let mut world = crate::World::new();
         let player =
             crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, input: BindingInput::Open }.begin_in(&mut world);
+        let (key, n) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
         assert_eq!(n, 0);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
         state.event_add(EV_IDLE, 123, 0, 0, 0, 100);
         let mut events = [UnitsEvent::default(); MAX_EVENTS];
-        let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.begin_in(&mut world);
+        let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.apply_in(&mut world);
         assert_eq!((same, n), (key, 1));
         let state = player.units_in(&world).unwrap();
         assert!(state.used);
@@ -1770,6 +1805,17 @@ mod tests {
         }
         assert_eq!(s.trades.len(), MAX_TRADES);
         assert!(!s.trades.contains_key(&(0, 0)));
+    }
+
+    #[test]
+    fn danger_scan_only_marks_a_populated_layer_used() {
+        let mut s = UnitsState::default();
+        let bounds = [0, 0, 39, 39];
+        assert_eq!(s.scan_danger(Layer::Threat, bounds), None);
+        assert!(!s.used);
+        s.danger_begin(40, 40);
+        assert_eq!(s.scan_danger(Layer::Threat, bounds), Some((0, 0, 100)));
+        assert!(s.used);
     }
 
     #[test]
