@@ -706,7 +706,7 @@ pub trait GraphMachines {
     fn graph_budget(&mut self, h: u64, tiles: [Tile; 2]) -> (i32, bool, u32);
     fn graph_max_revs(&mut self, h: u64, revs: i32);
     fn apply_graph(&mut self, h: u64, target: GraphTarget) -> bool;
-    fn save_graph(&mut self, h: u64, out: &mut EePathSavedGraph, storage: &mut Vec<u8>) -> bool;
+    fn save_graph(&mut self, node: &Node) -> Option<SavedGraph>;
     fn load_graph(
         &mut self,
         h: u64,
@@ -813,15 +813,29 @@ impl<T: GraphWorld> GraphMachines for T {
             i32::from(sector(world, s.goal.to).id as u16) == s.m.sector
         })
     }
-    fn save_graph(&mut self, h: u64, out: &mut EePathSavedGraph, storage: &mut Vec<u8>) -> bool {
-        let Some((saved, unit)) = inspect(self.session(), h, |world, s| (s.save(world, out, storage), s.goal.unit))
-        else {
-            return false;
-        };
-        if saved && unit != 0 && out.goal[14] == -1 {
-            super::pm_host::report_missing(self.session(), unit);
+    fn save_graph(&mut self, node: &Node) -> Option<SavedGraph> {
+        // Resolve the held unit and copy the request from the same generation
+        // as the saved search. File output and diagnostics run after the read.
+        let (saved, goal_unit) = inspect(self.session(), node.graph_machine, |world, search| {
+            let mut saved = SavedGraph::default();
+            if !search.save(world, &mut saved.g, &mut saved.storage) {
+                return None;
+            }
+            saved.unit = if node.unit != EE_PATH_NO_UNIT && super::pm_host::resolve(world, node.unit) != 0 {
+                node.unit as i32
+            } else {
+                -1
+            };
+            if node.request != 0 {
+                let request = super::request::get_in(world, node.request).expect("live path request handle");
+                saved.request = Some(request.record());
+            }
+            Some((saved, search.goal.unit))
+        })??;
+        if goal_unit != 0 && saved.g.goal[14] == -1 {
+            super::pm_host::report_missing(self.session(), goal_unit);
         }
-        saved
+        Some(saved)
     }
     fn load_graph(
         &mut self,
@@ -1008,8 +1022,12 @@ mod tests {
         assert!(result.r.done);
         assert_eq!(result.path, [[10, 0], [20, 0], [30, 0], [40, 0], [50, 0]]);
         assert_eq!(result.r.length, 100);
+        let node = Node { graph_machine: machine, unit: EE_PATH_NO_UNIT, request, ..Default::default() };
+        let saved = row.save_graph(&node).unwrap();
         row.delete_graph(machine);
         request::dereference(row.session(), request);
+        assert_eq!(saved.unit, -1);
+        assert_eq!(saved.request, Some(result));
         assert!(row.refs.is_empty());
     }
 

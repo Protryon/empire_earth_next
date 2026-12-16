@@ -248,6 +248,7 @@ impl EeAStarFlood {
         goal: (i32, i32),
         view: &EeAStarWorldView,
         owner: &dyn crate::world::game_hooks::GameWorld,
+        sector: Option<u64>,
     ) {
         self.start = start;
         self.goal = goal;
@@ -280,6 +281,10 @@ impl EeAStarFlood {
         }
         // Keep preparation and ASRN delivery outside the expansion borrow.
         owner.inspect(|sim| {
+            // Sector bounds and terrain must describe the same fill.
+            if let Some(handle) = sector {
+                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(sim, handle);
+            }
             let mut host = FloodHost {
                 kind: self.kind,
                 m: &mut self.m,
@@ -685,7 +690,7 @@ mod tests {
                 if f.id_at(x, y) != 0 {
                     continue;
                 }
-                f.run((x, y), (n, n), view, &owner);
+                f.run((x, y), (n, n), view, &owner, None);
                 let id = f.state.next_id as u32;
                 f.collect(id);
                 let mut tiles = f.tiles.clone();

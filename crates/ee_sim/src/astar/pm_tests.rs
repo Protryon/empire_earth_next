@@ -419,13 +419,38 @@ fn restored_graphs_transfer_only_live_requests_and_retry_unmatched_owners_in_ord
     }
     let stale = manager.loaded_graphs[0].request_object;
     let live = manager.loaded_graphs[1].request_object;
-    manager.resolve_graphs(owner.as_ref(), &mut host);
+    let waiting = host.session().update(request::begin_resolve);
+    manager.resolve_graphs(owner.as_ref(), &mut host, waiting);
     assert_eq!(*got.lock().unwrap(), vec![(7, live), (1, 0), (3, 0)]);
     assert_eq!(request::references(owner.as_ref(), stale), None);
     assert_eq!(manager.auto_paths.len(), 1);
     manager.reset(&mut host);
     assert_eq!(request::references(owner.as_ref(), live), Some(1));
     request::dereference(owner.as_ref(), live);
+}
+
+#[test]
+fn graph_restore_leaves_waiters_in_place_until_a_manager_is_available() {
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let called = Arc::new(Mutex::new(false));
+    let observed = called.clone();
+    request::await_request(
+        owner,
+        7,
+        Box::new(move |owner, h| {
+            assert_eq!(h, 0);
+            assert!(with_manager(owner, |_, _| ()).is_some());
+            *observed.lock().unwrap() = true;
+        }),
+    );
+    assert!(owner.update(prepare_graph_restore).is_none());
+    owner.update(|world| install(world, unexpected_tile));
+    with_manager(owner, |_, _| assert!(owner.update(prepare_graph_restore).is_none())).unwrap();
+    let next = owner.update(prepare_graph_restore).unwrap();
+    assert!(!*called.lock().unwrap());
+    assert!(next(owner).is_none());
+    assert!(*called.lock().unwrap());
+    assert!(with_manager(owner, |_, _| ()).is_some());
 }
 
 #[test]
@@ -947,9 +972,9 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         self.note(Event::ApplyGraph);
         false
     }
-    fn save_graph(&mut self, _: u64, _: &mut EePathSavedGraph, _: &mut Vec<u8>) -> bool {
+    fn save_graph(&mut self, _: &Node) -> Option<SavedGraph> {
         self.calls += 1;
-        false
+        None
     }
     fn load_graph(
         &mut self,

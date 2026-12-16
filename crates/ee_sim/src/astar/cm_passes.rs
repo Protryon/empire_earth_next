@@ -163,7 +163,11 @@ impl<'a> Fill<'a> {
         self.f.set_check_corners(on)
     }
     fn run(&mut self, x: i32, y: i32, gx: i32, gy: i32) {
-        self.f.run((x, y), (gx, gy), &self.view, self.session.0)
+        self.f.run((x, y), (gx, gy), &self.view, self.session.0, None)
+    }
+    fn run_sector(&mut self, start: (i32, i32), size: i32, sector: u64) -> AStarRect {
+        self.f.run(start, (size, size), &self.view, self.session.0, Some(sector));
+        self.state_ref().sector.sector_bounds
     }
     fn collect(&mut self, id: u32) -> Vec<TilePoint> {
         self.f.collect(id);
@@ -702,11 +706,7 @@ impl Cm {
     }
 }
 
-fn sector_rect(session: RegionOwner<'_>, s: u64) -> AStarRect {
-    session.inspect(|world| sector_rect_in(world, s))
-}
-
-fn sector_rect_in(world: &crate::World, s: u64) -> AStarRect {
+pub(super) fn sector_rect_in(world: &crate::World, s: u64) -> AStarRect {
     let b = world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default();
     AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
 }
@@ -753,8 +753,7 @@ impl Cm {
                     continue;
                 }
                 let s = self.rec().sector_at(i as i32, j as i32);
-                fill.state().sector.sector_bounds = sector_rect(p.session, s);
-                fill.run(i, j, p.size, p.size);
+                fill.run_sector((i, j), p.size, s);
                 self.sub_sector_create(p.session, &mut fill, s, &mut subs);
             }
         }
@@ -1407,9 +1406,10 @@ impl PendingSector {
 ///
 /// # Safety
 /// As [`clear`].
-pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> bool {
+pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
     let session = RegionOwner(owner);
     let (mut cm, p, pending) = match session.update(|world| {
+        let map = world.map().map_or(0, |m| m.as_handle());
         let mut cm = Cm::from_world(world).ok_or(true)?;
         let Some(p) = pass_in(world, session, map) else { return Err(cm.rec().tables().sector_tiles.is_empty()) };
         let pending = cm.rec_mut().take_pending_sector(world);
@@ -1437,9 +1437,7 @@ pub fn rebuild(owner: &dyn crate::world::game_hooks::GameWorld, map: u64) -> boo
             while y >= bounds.top {
                 if fill.id(x as i32, y as i32) == 0 && row.get(y as usize).is_some_and(Option::is_some) {
                     let s = cm.rec().sector_at(x, y);
-                    bounds = sector_rect(p.session, s);
-                    fill.state().sector.sector_bounds = bounds;
-                    fill.run(x as i32, y as i32, p.size, p.size);
+                    bounds = fill.run_sector((x as i32, y as i32), p.size, s);
                     cm.sub_sector_create(p.session, &mut fill, s, &mut new_subs);
                 }
                 y -= 1;

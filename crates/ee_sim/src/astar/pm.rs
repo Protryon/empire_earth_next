@@ -1571,15 +1571,7 @@ impl PathManager {
             if node.graph_machine == 0 {
                 continue;
             }
-            let mut s = SavedGraph::default();
-            if !host.save_graph(node.graph_machine, &mut s.g, &mut s.storage) {
-                continue;
-            }
-            let unit = self.unit_of(host, n);
-            s.unit = if unit != 0 { node.unit as i32 } else { -1 };
-            if node.request != 0 {
-                s.request = Some(request::record(host.session(), node.request));
-            }
+            let Some(mut s) = host.save_graph(&node) else { continue };
             s.node =
                 [node.l04, node.tile.0, node.tile.1, node.l20, node.l24, node.l28, node.l2c, node.passes, node.l34];
             out.push(s);
@@ -1638,9 +1630,13 @@ impl PathManager {
     /// The loaded game's first tick (after the owners' own fix-ups): each loaded graph search back at the queue's
     /// front, its request given to the owner that waited for it; the owners whose search could not be rebuilt ask
     /// again.
-    pub fn resolve_graphs(&mut self, session: &dyn crate::world::game_hooks::GameWorld, host: &mut dyn PathHost) {
+    fn resolve_graphs(
+        &mut self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        host: &mut dyn PathHost,
+        mut waiting: std::collections::BTreeMap<i64, request::Attach>,
+    ) {
         let searches = std::mem::take(&mut self.loaded_graphs);
-        let mut waiting = request::begin_resolve(session);
         let mut restored = Vec::new();
         for s in &searches {
             let subsectors = host.sub_sectors();
@@ -1819,12 +1815,12 @@ pub fn install(world: &mut crate::World, closest_tile: ClosestTile) {
 }
 
 /// Restore the queues even if a host callback unwinds.
-struct Running<'a> {
-    slot: &'a ManagerSlot,
+struct Running {
+    slot: Arc<ManagerSlot>,
     manager: PathManager,
 }
 
-impl Drop for Running<'_> {
+impl Drop for Running {
     fn drop(&mut self) {
         *self.slot.lock().unwrap() = Some(std::mem::take(&mut self.manager));
     }
@@ -1865,6 +1861,21 @@ pub(crate) fn with_manager<R>(
     .flatten()
 }
 
+/// The resolve fixup already owns the world. Take the manager and its
+/// waiting owners together, leaving the wait list alone if no manager is
+/// available. References and group callbacks run only in the continuation.
+pub(super) fn prepare_graph_restore(world: &mut crate::World) -> Option<crate::world::game_hooks::AfterWorld> {
+    let Installed { slot, closest_tile, recording } = world.path_manager.clone()?;
+    let manager = slot.lock().unwrap().take()?;
+    let mut running = Running { slot, manager };
+    let waiting = request::begin_resolve(world);
+    Some(Box::new(move |owner| {
+        let mut host = PathServices { owner, closest_tile, recording };
+        running.manager.resolve_graphs(owner, &mut host, waiting);
+        None
+    }))
+}
+
 /// The physics tick supplies its own world. Take only the manager and
 /// services, releasing the borrow before running nested path callbacks.
 pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
@@ -1881,11 +1892,11 @@ pub fn update(owner: &dyn crate::world::game_hooks::GameWorld) {
 /// available while ordinary calls take its queues until the next callback.
 pub(super) fn with_path_host<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    body: impl FnOnce(&mut PathServices, &ManagerSlot) -> R,
+    body: impl FnOnce(&mut PathServices, Arc<ManagerSlot>) -> R,
 ) -> Option<R> {
     let installed = owner.inspect(|world| world.path_manager.clone())?;
     let mut services = PathServices { owner, closest_tile: installed.closest_tile, recording: installed.recording };
-    Some(body(&mut services, &installed.slot))
+    Some(body(&mut services, installed.slot))
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,
@@ -1951,8 +1962,6 @@ pub enum PathCall {
     },
     /// the loaded running state put back (the loaded game's first tick)
     ApplyRunning,
-    /// the loaded graph searches back in their queue (the loaded game's first tick)
-    ResolveGraphs,
     /// the loaded tile searches back in their queue (the loaded game's first tick)
     RestoreSearches,
 }
@@ -1986,12 +1995,7 @@ impl PathReply {
 
 impl PathManager {
     /// One call's body.
-    fn run(
-        &mut self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        host: &mut dyn PathHost,
-        c: PathCall,
-    ) -> PathReply {
+    fn run(&mut self, host: &mut dyn PathHost, c: PathCall) -> PathReply {
         use PathCall as C;
         match c {
             C::Reset => self.reset(host),
@@ -2016,7 +2020,6 @@ impl PathManager {
             }
             C::AddPending { unit, tile } => self.pending.push(Pending { unit, x: tile.0, y: tile.1 }),
             C::ApplyRunning => self.apply_running(),
-            C::ResolveGraphs => self.resolve_graphs(owner, host),
             C::RestoreSearches => self.restore_searches(host),
         }
         PathReply::Done
@@ -2027,7 +2030,7 @@ impl PathManager {
 pub fn call(owner: &dyn crate::world::game_hooks::GameWorld, c: PathCall) -> PathReply {
     with_manager(owner, |m, host| {
         let scope = crate::astar::pm_capture::open_call(m, host, &c);
-        let r = m.run(owner, host, c);
+        let r = m.run(host, c);
         if let Some(scope) = scope {
             crate::astar::pm_capture::close(scope, m, Some((&c, &r)));
         }

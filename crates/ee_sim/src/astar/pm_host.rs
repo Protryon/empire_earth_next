@@ -405,8 +405,7 @@ impl PathUnits for PathServices<'_> {
         reference(self.owner, unit, add)
     }
     fn rebuild_regions(&mut self, owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
-        let map = super::cm_passes::RegionOwner(owner).inspect(|w| w.map().map_or(0, |m| m.as_handle()));
-        crate::astar::cm_passes::rebuild(owner, map)
+        crate::astar::cm_passes::rebuild(owner)
     }
     fn sub_sectors(&mut self) -> i64 {
         sub_sectors(self.owner, <[u64]>::len) as i64

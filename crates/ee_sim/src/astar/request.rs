@@ -78,9 +78,15 @@ pub fn from_record(owner: &dyn GameWorld, rr: &RequestRecord) -> u64 {
     handle_of(owner.update(|w| w.path_requests.insert(req)))
 }
 
+impl PathRequest {
+    pub(super) fn record(&self) -> RequestRecord {
+        RequestRecord { r: self.r, path: self.path.clone() }
+    }
+}
+
 /// The request's saved record (`EERequestRecordOf`).
 pub fn record(owner: &dyn GameWorld, h: u64) -> RequestRecord {
-    with_request(owner, h, |q| RequestRecord { r: q.r, path: q.path.clone() }).expect("live path request handle")
+    with_request(owner, h, PathRequest::record).expect("live path request handle")
 }
 
 /// `Reference()`.
@@ -181,10 +187,7 @@ pub(super) fn queue_resolve(owner: &dyn GameWorld, mut waiting: Option<(i64, Att
             LoadPhase::Resolve,
             WorldFixup::Then(Box::new(|world| {
                 world.path_waits.queued = false;
-                Some(Box::new(|owner| {
-                    crate::astar::pm::call(owner, crate::astar::pm::PathCall::ResolveGraphs);
-                    None
-                }))
+                super::pm::prepare_graph_restore(world)
             })),
         );
     }
@@ -192,8 +195,8 @@ pub(super) fn queue_resolve(owner: &dyn GameWorld, mut waiting: Option<(i64, Att
 
 /// Transfer this load's waiting owners before invoking any callbacks. Owners
 /// registered during resolution wait for a subsequent pass.
-pub(super) fn begin_resolve(owner: &dyn GameWorld) -> BTreeMap<i64, Attach> {
-    owner.update(|world| std::mem::take(&mut world.path_waits.awaited))
+pub(super) fn begin_resolve(world: &mut crate::World) -> BTreeMap<i64, Attach> {
+    std::mem::take(&mut world.path_waits.awaited)
 }
 
 #[cfg(test)]
@@ -384,7 +387,7 @@ mod tests {
             }),
         );
         await_request(session, 9, Box::new(|_, request| assert_eq!(request, 91)));
-        let mut waiting = begin_resolve(session);
+        let mut waiting = session.update(begin_resolve);
         resolve(session, waiting.remove(&9).unwrap(), 91);
         assert!(waiting.is_empty());
     }
@@ -408,7 +411,7 @@ mod tests {
         await_request(session, 10, mk(2));
         await_request(session, 30, mk(3));
         assert_eq!(*got.lock().unwrap(), vec![(1, 0)]);
-        let mut waiting = begin_resolve(session);
+        let mut waiting = session.update(begin_resolve);
         assert!(waiting.contains_key(&30));
         assert!(!waiting.contains_key(&20));
         resolve(session, waiting.remove(&30).unwrap(), 0x55);
