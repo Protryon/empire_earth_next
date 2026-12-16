@@ -677,7 +677,6 @@ pub(crate) fn refresh_upgrade(
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::eu_more::UnitRecords;
 
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;

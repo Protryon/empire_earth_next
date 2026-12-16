@@ -138,18 +138,32 @@ pub fn player_units_of_type(owner: &dyn GameWorld, unit_type: i32, index: i32) -
 }
 
 /// `EEGetSquareRing` (`sides` false) and `EEGetSideTiles` (true, a square of `width`).
-pub fn square_ring(x: i32, y: i32, width: i32, height: i32, sides: bool) -> Vec<Tile> {
-    game!(ffi::square_ring(None, x, y, width, height, sides))
+pub fn square_ring(owner: &dyn GameWorld, x: i32, y: i32, width: i32, height: i32, sides: bool) -> Vec<Tile> {
+    game!({
+        let recording = owner.inspect(|world| world.shared.recording.clone());
+        ffi::square_ring(&recording, x, y, width, height, sides)
+    })
 }
 
 /// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
-pub fn ring_corners(corners: i32, x: i32, y: i32, width: i32, height: i32, square: bool) -> Vec<Tile> {
-    game!(ffi::ring_corners(None, corners, x, y, width, height, square))
+pub fn ring_corners(
+    owner: &dyn GameWorld,
+    corners: i32,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    square: bool,
+) -> Vec<Tile> {
+    game!(ffi::ring_corners(owner, corners, x, y, width, height, square))
 }
 
 /// `EEGetSquareRingTiles`.
-pub fn square_ring_tiles(x: i32, y: i32, radius: i32) -> Vec<Tile> {
-    game!(ffi::square_ring_tiles(None, x, y, radius))
+pub fn square_ring_tiles(owner: &dyn GameWorld, x: i32, y: i32, radius: i32) -> Vec<Tile> {
+    game!({
+        let recording = owner.inspect(|world| world.shared.recording.clone());
+        ffi::square_ring_tiles(&recording, x, y, radius)
+    })
 }
 
 /// `EEGetFarmDropSites(farm, sites)` into an empty list: whether any, the sites.

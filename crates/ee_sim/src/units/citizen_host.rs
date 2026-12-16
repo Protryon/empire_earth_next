@@ -36,13 +36,13 @@ impl CzHost for Game<'_> {
     }
     // the tile rings: the unit utilities' noted entry points (the C++ forwarders' replaced the list)
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(x, y, size, size, true);
+        *tiles = uu_direct::square_ring(self.0, x, y, size, size, true);
     }
     fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::ring_corners(corners, x, y, width, height, false);
+        *tiles = uu_direct::ring_corners(self.0, corners, x, y, width, height, false);
     }
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(x, y, width, height, false);
+        *tiles = uu_direct::square_ring(self.0, x, y, width, height, false);
     }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
@@ -99,7 +99,7 @@ impl CzHost for Game<'_> {
         self.0.inspect(|w| crate::units::gather::is_gathering_in(w, goal))
     }
     fn build_target_is_wall(&mut self, goal: u64) -> bool {
-        let class = crate::units::build::target_type_and_class(self.0,goal).1;
+        let class = crate::units::build::target_type_and_class(self.0, goal).1;
         self.0.inspect(|w| crate::units::host_fwd::class_fields_in(w, class)).expect("a build target's class").mIsWall
     }
     fn build_target_type(&mut self, goal: u64) -> u32 {

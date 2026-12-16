@@ -436,7 +436,7 @@ mod game {
             self.0.update(|w| UnitStep::for_tick(w, unit).prepare_ambient_removal())
         }
         fn kill(&mut self, unit: u64) {
-            crate::units::unit_calls::game::kill_for(self.world_owner(), unit, false, false, false);
+            crate::units::unit_calls::game::kill_for(self.0, unit, false, false, false);
         }
         fn player_kill(&mut self, unit: u64) {
             crate::units::player_units::kill_unit(
@@ -448,7 +448,7 @@ mod game {
         }
         fn step_aside(&mut self, unit: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
-                self.world_owner(),
+                self.0,
                 unit,
                 (player, class),
                 (i64::from(x), i64::from(y)),
@@ -487,7 +487,7 @@ mod game {
             crate::units::player_lists::register_site(self.0, unit);
         }
         fn space_wall_available(&mut self, player: u64) -> bool {
-            crate::units::tech_cases::space_wall_available(self.world_owner(), player)
+            crate::units::tech_cases::space_wall_available(self.0, player)
         }
         fn space_energy_wall(&mut self, unit: u64) {
             crate::units::uu_body::space_energy_wall(
@@ -527,7 +527,7 @@ mod game {
             let model = host_fwd::unit_model_state(self.0, unit);
             let assets = &model.assets;
             let source = assets.graphics.model(model.handle, anim);
-            let pt = assets.models.frame(source, host_fwd::unit_frame(self.world_owner(), cxu)).bounds.top_right_back;
+            let pt = assets.models.frame(source, host_fwd::unit_frame(self.0, cxu)).bounds.top_right_back;
             [pt.x, pt.y, pt.z]
         }
         fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {

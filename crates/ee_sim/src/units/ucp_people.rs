@@ -609,7 +609,6 @@ impl TimerStep {
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::eu_more::UnitRecords;
     use std::os::raw::c_void;
 
     use crate::units::eu_more::UnitRecords;
@@ -707,7 +706,7 @@ pub mod game {
             );
         }
         fn fanaticism(&mut self, unit: u64) {
-            crate::units::cu_life::pulse_live_colors(unit);
+            crate::units::cu_life::pulse_live_colors(self.records.owner, unit);
         }
         fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
