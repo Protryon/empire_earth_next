@@ -193,7 +193,11 @@ pub fn register_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld, 
 impl Cm {
     /// The registered record (none before the game made it).
     fn for_session(session: RegionOwner<'_>) -> Option<Cm> {
-        session.inspect(|w| NonNull::new(w.continent_record.load(std::sync::atomic::Ordering::Relaxed)).map(Cm))
+        session.inspect(Self::from_world)
+    }
+
+    fn from_world(world: &crate::World) -> Option<Cm> {
+        NonNull::new(world.continent_record.load(std::sync::atomic::Ordering::Relaxed)).map(Cm)
     }
     fn rec(&mut self) -> &EeAStarCmRecord {
         self.rec_mut()
@@ -1560,10 +1564,9 @@ pub fn unregister_player_area_in(owner: &dyn crate::world::game_hooks::GameWorld
 
 /// Update the registered forest after the departing tree has stopped supplying wood.
 #[cfg(not(test))]
-pub(crate) fn remove_player_forest_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    let session = RegionOwner(owner);
-    let mut cm = Cm::for_session(session).expect("live continent manager");
-    session.update(|world| cm_queries::remove_forest_tile(world, cm.rec_mut(), unit));
+pub(crate) fn remove_player_forest_tile(world: &mut crate::World, unit: u64) {
+    let mut cm = Cm::from_world(world).expect("live continent manager");
+    cm_queries::remove_forest_tile(world, cm.rec_mut(), unit);
 }
 
 #[cfg(test)]

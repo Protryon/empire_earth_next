@@ -851,3 +851,21 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[2]));
     assert_eq!(repair.next(&mut world, player, &mut remaining), None);
 }
+
+#[test]
+fn death_series_reads_the_live_class_and_ignores_missing_units() {
+    let mut world = crate::World::new();
+    let id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::unit_class::UnitClass::new();
+    class.fields.mCategory = 6;
+    class.fields.mFamily = 0;
+    class.fields.mUnitType = 5;
+    world.unit_classes_mut().insert(id, class);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mUnitClass = Some(id);
+    let (id, unit) = world.units_mut().insert(unit, false);
+    assert_eq!(death_series(&world, unit), 14);
+    world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
+    assert_eq!(death_series(&world, unit), 0);
+    assert_eq!(death_series(&world, 0), 0);
+}

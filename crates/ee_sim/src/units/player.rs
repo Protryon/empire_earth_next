@@ -243,21 +243,13 @@ pub trait PlayerHost {
         #[cfg(test)]
         panic!("unexpected share bonus {remove}");
     }
+    #[cfg(test)]
     fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
         self.live().read(WonderFactors(unit_type as u32))
     }
+    #[cfg(test)]
     fn upgrade_hit_points(&mut self, index: usize, value: f32) {
-        let (up, kind) = self.live().read(super::player_upgrades::UpgradeLink(index));
-        #[cfg(not(test))]
-        super::uu_body::upgrade_hit_points(
-            &mut super::uu_body::game::Game::for_owner(self.live().owner),
-            up,
-            kind.map_or(0, |id| i64::from(id.raw())),
-            value,
-            self.live().player as u64,
-        );
-        #[cfg(test)]
-        panic!("unexpected upgrade {up} {kind:?} {value}");
+        panic!("unexpected upgrade {index} {value}");
     }
     fn class(&mut self, t: i64) -> Option<Class> {
         self.live().read(super::player_upgrades::ClassAt(t as usize))
@@ -265,6 +257,7 @@ pub trait PlayerHost {
     fn upgrade_values(&mut self, t: i32) -> Option<[i32; 4]> {
         self.live().read(super::player_upgrades::UpgradeStats(t as usize))
     }
+    #[cfg(test)]
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.live().read(super::player_upgrades::UpgradeAt(slot))
     }
@@ -365,15 +358,19 @@ pub trait PlayerHost {
     fn next_complex(&mut self, previous: u64) -> u64 {
         panic!("no complex iterator for {previous}");
     }
+    #[cfg(test)]
     fn player_count(&mut self) -> u32 {
         self.live().read(super::player_views::Players)
     }
+    #[cfg(test)]
     fn player_id(&mut self) -> u32 {
         self.live().owner.inspect(|w| with_player_in(w, self.live().player as u64, |pl| pl.raw_id())).unwrap_or(0)
     }
+    #[cfg(test)]
     fn player_at(&mut self, index: u32) -> u64 {
         self.live().read(super::player_views::PlayerAt(index))
     }
+    #[cfg(test)]
     fn counts_death(&mut self, unit: u64) -> bool {
         self.unit_info(unit).complex != 0
     }
@@ -385,6 +382,7 @@ pub trait PlayerHost {
     fn pending_population(&mut self) -> i32 {
         panic!("no pending queue")
     }
+    #[cfg(test)]
     fn set_contains(&mut self, set: i32, t: u32) -> bool {
         self.live().read(super::player_views::InSet(set, t))
     }
@@ -975,7 +973,7 @@ impl PlayerQuery for PlayerSounds {
     }
 }
 
-struct WonderFactors(u32);
+pub(super) struct WonderFactors(pub u32);
 impl PlayerQuery for WonderFactors {
     type Output = (f32, f32);
     fn read(self, world: &crate::World, _: u64) -> Self::Output {
@@ -1269,6 +1267,24 @@ impl PlayerQuery for PlayerTree {
     }
 }
 
+#[cfg(not(test))]
+pub(super) struct CompletedWonder(pub u64);
+
+#[cfg(not(test))]
+impl PlayerQuery for CompletedWonder {
+    type Output = u64;
+    fn read(self, w: &crate::World, p: u64) -> u64 {
+        use super::player_units::{Roster, NODE_KIND_WONDER};
+        let tech = super::player_views::unit_info(w, self.0).technology;
+        let node = PlayerNode(tech).read(w, p).and_then(|id| NodeInfo(id).read(w, p));
+        if node.is_some_and(|n| n.kind == NODE_KIND_WONDER) {
+            Roster::OwnerOf(self.0).resolve(w)
+        } else {
+            0
+        }
+    }
+}
+
 struct PlayerNode(i32);
 impl PlayerQuery for PlayerNode {
     type Output = Option<crate::ids::TechNodeId>;
@@ -1359,6 +1375,7 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
         self
     }
 
+    #[cfg(test)]
     fn counts_death(&mut self, unit: u64) -> bool {
         super::player_units::UnitQuery::Unit(unit)
             .read_for(self.owner, super::player_units::counts_death)

@@ -25,10 +25,7 @@ pub(crate) use super::player::PlayerMutation;
 pub(super) enum PlayerEdit {
     LocalSelection(bool),
     Stance { player: u64, target: usize, stance: u32 },
-    DepleteTree { unit: u64 },
-    WonderTimer { unit: u64, add: bool },
     TerrainVisibility { player: u64 },
-    ShareBonus { remove: bool },
 }
 
 impl PlayerMutation for PlayerEdit {
@@ -37,40 +34,12 @@ impl PlayerMutation for PlayerEdit {
         match self {
             Self::LocalSelection(local) => world.executing_local_selection = local,
             Self::Stance { player, target, stance } => super::players::set_stance(world, player, target, stance),
-            Self::DepleteTree { unit } => {
-                let amount = &mut super::rec::unit_mut_in(world, unit)?.unit.mResourceAmount;
-                if *amount != 0 {
-                    *amount = 0;
-                }
-            }
-            Self::WonderTimer { unit, add } => {
-                let t = if add { crate::world::WorldView::from_world(world)?.game_time() as u32 } else { 0 };
-                super::rec::unit_mut_in(world, unit)?.complex.mCloaked = t;
-            }
             Self::TerrainVisibility { player } => {
                 // Use the published RTS map, which can be behind an editor test map.
                 let handle = crate::world::WorldView::from_world(world)?.map()?.handle();
                 let index = world.player_by_handle(player)?.raw_id() as usize;
                 let map = world.map_by_handle_mut(handle)?;
                 crate::units::player_body::copy_visibility(map, index);
-            }
-            Self::ShareBonus { remove } => {
-                let view = crate::world::WorldView::from_world(world)?;
-                let players = view.num_players() as usize;
-                if players == 0 {
-                    return Some(());
-                }
-                let limit = view.player_population_limit() as i32;
-                let bonus =
-                    world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldWonderPopulationBonus as u32);
-                crate::units::player_units::apply_share_bonus(
-                    world,
-                    players,
-                    remove,
-                    bonus.mFloatValue,
-                    bonus.mFloatValue2,
-                    limit,
-                );
             }
         }
         Some(())

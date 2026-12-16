@@ -1200,7 +1200,7 @@ pub mod game {
     /// again before binding the copied tree and resetting the economy.
     pub(in crate::units) fn reset_editor_tree(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
         let id = owner.update(|world| {
-            native::PlayerEdit::ShareBonus { remove: true }.apply_in(world);
+            crate::units::player_units::share_bonus_in(world, true);
             world.player_by_handle(player)?.objects.mTechnologies
         });
         if let Some(id) = id {
