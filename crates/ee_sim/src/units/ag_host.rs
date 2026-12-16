@@ -223,11 +223,12 @@ impl AgHost for AgGame<'_> {
             crate::formations::units::FormationSource::FromGroup(g),
         )
     }
-    #[allow(clippy::too_many_arguments)] // as the trait's
-    fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {
+    fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
+        let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
         let groups = GameGroups::for_owner(self.owner);
         // Publish the complete order before planning can reenter the pending list.
         let player = groups.update_world(|world| {
+            let queued = ag::AgRecords::group(&*world, g).queued != 0;
             let player = go::player_of_in(world, g);
             go::install_goal::<GameGroups<'_>>(world, ng as go::G, goal, queued, Some(action));
             crate::units::player::with_player_mut_in(world, player, |p| {

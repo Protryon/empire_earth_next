@@ -277,6 +277,15 @@ pub trait AgRecords {
     fn has_action(&self, class: u64, action: i32) -> bool;
 }
 
+/// A split inherits its source group's queue setting when the goal is installed.
+pub struct SplitOrder {
+    pub group: u64,
+    pub goal: u64,
+    pub action: i32,
+    pub target: u64,
+    pub command: u32,
+}
+
 /// Commands may run callbacks. Always finish a planning read before issuing one.
 pub trait AgHost {
     type Records: AgRecords;
@@ -302,8 +311,7 @@ pub trait AgHost {
     fn set_formation(&mut self, ng: u64, g: u64);
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
-    #[allow(clippy::too_many_arguments)] // the C++ statements' operands
-    fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32);
+    fn launch(&mut self, source: u64, order: SplitOrder);
     // the units
     fn clear_goal_queue(&mut self, u: u64, q: u32);
     fn clear_goals(&mut self, u: u64, q: u32);
@@ -503,8 +511,7 @@ fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], 
         yaw: heading,
         ..Default::default()
     });
-    let queued = h.read_plan(|r| r.group(g)).queued != 0;
-    h.launch(g, ng, goal, queued, ACTION_PREPARE_TO_MOVE, 0, AG_COMMAND_MOVE);
+    h.launch(g, SplitOrder { group: ng, goal, action: ACTION_PREPARE_TO_MOVE, target: 0, command: AG_COMMAND_MOVE });
 }
 
 /// `SpreadAroundUnit`: keeps the attackers able to hit the target (ranged ones only if they see it); the other
@@ -595,27 +602,18 @@ pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64
     );
     if others != 0 {
         let t = h.read_plan(|r| r.unit(target));
-        let (cx, cy) = (t.tile_x as f32 + 0.5, t.tile_y as f32 + 0.5);
-        h.set_formation(others, g);
-        let heading = h.read_plan(|r| heading_to(r, others, t.tile_x as f32, t.tile_y as f32));
-        let goal = h.new_location(NewLocation {
-            point: [cx, cy, 0.0],
-            b1c: true,
-            forced: true,
-            face: true,
-            yaw: heading,
-            ..Default::default()
-        });
-        let queued = h.read_plan(|r| r.group(g)).queued != 0;
-        h.launch(g, others, goal, queued, ACTION_PREPARE_TO_MOVE, 0, AG_COMMAND_MOVE);
+        let (x, y) = (t.tile_x as f32, t.tile_y as f32);
+        launch_move(h, g, others, [x + 0.5, y + 0.5], x, y);
     }
     if attackers == 0 {
         return;
     }
     let first = h.read_plan(|r| first_unit(r, attackers));
     let goal = h.new_attack_unit(first, target);
-    let queued = h.read_plan(|r| r.group(g)).queued != 0;
-    h.launch(g, attackers, goal, queued, ACTION_ATTACK_ENEMY_UNIT, target, AG_COMMAND_ATTACK);
+    h.launch(
+        g,
+        SplitOrder { group: attackers, goal, action: ACTION_ATTACK_ENEMY_UNIT, target, command: AG_COMMAND_ATTACK },
+    );
 }
 
 /// Traverse tile occupants in map order while the unit and footprints are stable.
@@ -682,8 +680,7 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u
     h.set_formation(ng, g);
     let first = h.read_plan(|r| first_unit(r, ng));
     let goal = h.new_attack_unit(first, target);
-    let queued = h.read_plan(|r| r.group(g)).queued != 0;
-    h.launch(g, ng, goal, queued, ACTION_ATTACK_ENEMY_UNIT, 0, AG_COMMAND_MOVE);
+    h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
 
 /// `IsReserved`: a reserved destination at the point, or one whose unit's half inner radius reaches it.
@@ -993,6 +990,44 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
     }
 }
 
+enum AttackPlan {
+    Airport,
+    Held,
+    Takeoff,
+    Carrier { append: bool },
+    Ordinary,
+    Priest { complex: u64, class: u64, crusader: bool },
+}
+
+impl AttackPlan {
+    fn choose(
+        records: &impl AgRecords,
+        member: (u64, EeUnitsAgUnit),
+        target: u64,
+        queued: bool,
+    ) -> Option<(u64, bool, Self)> {
+        let (unit, s) = member;
+        if s.commandable == 0 {
+            return None;
+        }
+        let plan = if s.unit_type == UNIT_TYPE_AIRPORT {
+            Self::Airport
+        } else if s.flies() && s.container != 0 {
+            Self::Held
+        } else if s.flies() && s.landed() {
+            Self::Takeoff
+        } else if s.is_priest != 0 {
+            let t = records.unit(target);
+            Self::Priest { complex: t.complex, class: t.class_obj, crusader: s.is_crusader != 0 }
+        } else if s.carrier() {
+            Self::Carrier { append: queued && records.queued_goal(unit, 1) != 0 }
+        } else {
+            Self::Ordinary
+        };
+        Some((unit, queued && s.goal_state != 0, plan))
+    }
+}
+
 /// Plan's attack on a unit (`kActionAttackEnemyUnit`).
 fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) {
     let goal = gs.goal;
@@ -1000,22 +1035,9 @@ fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) 
     let target = h.attack_target(goal);
     let mut flag = false;
     for i in 0..gs.count {
-        let (u, s) = h.read_plan(|r| r.member(g, i));
-        if s.commandable == 0 {
+        let Some((u, behind, plan)) = h.read_plan(|r| AttackPlan::choose(r, r.member(g, i), target, queued)) else {
             continue;
-        }
-        let behind = queued && s.goal_state != 0;
-        if s.unit_type == UNIT_TYPE_AIRPORT {
-            h.squadron(u, goal, true, queued);
-            if !queued {
-                h.act(u, ACTION_AIRPORT_OPEN);
-            }
-            continue;
-        }
-        if s.flies() && s.container != 0 {
-            queue_held(h, u, behind, |h| h.clone_goal(goal));
-            continue;
-        }
+        };
         // the plain attack: queued behind the current goal, or the goal now with `action`
         let attack = |h: &mut H, action: i32| {
             if behind {
@@ -1030,36 +1052,41 @@ fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup) 
                 true
             }
         };
-        if s.flies() && s.landed() {
-            attack(h, ACTION_TAKEOFF);
-            continue;
-        }
-        if s.is_priest == 0 {
-            if s.carrier() {
-                if !queued || h.read_plan(|r| r.queued_goal(u, 1)) == 0 {
-                    h.clear_goal_queue(u, 1);
-                    let c = h.clone_goal(goal);
-                    h.set_goal(u, c, 1);
+        match plan {
+            AttackPlan::Airport => {
+                h.squadron(u, goal, true, queued);
+                if !queued {
                     h.act(u, ACTION_AIRPORT_OPEN);
-                } else {
-                    let c = h.clone_goal(goal);
-                    h.queue_goal(u, c, 1);
                 }
-            } else if attack(h, ACTION_INITIAL_ATTACK_STATE) {
-                h.set_special_attack(u, gs.special_attack != 0);
             }
-            continue;
-        }
-        let t = h.read_plan(|r| r.unit(target));
-        let converts = t.complex != 0
-            && h.can_convert(u, t.complex, &mut flag)
-            && !(s.is_crusader != 0 && !h.is_convert_attack(goal));
-        if !converts {
-            if h.read_plan(|r| r.can_attack_class(u, t.class_obj)) {
-                attack(h, ACTION_INITIAL_ATTACK_STATE);
+            AttackPlan::Held => queue_held(h, u, behind, |h| h.clone_goal(goal)),
+            AttackPlan::Takeoff => {
+                attack(h, ACTION_TAKEOFF);
             }
-        } else {
-            attack(h, ACTION_CONVERT_ENEMY_UNIT);
+            AttackPlan::Carrier { append: true } => {
+                let c = h.clone_goal(goal);
+                h.queue_goal(u, c, 1);
+            }
+            AttackPlan::Carrier { append: false } => {
+                h.clear_goal_queue(u, 1);
+                let c = h.clone_goal(goal);
+                h.set_goal(u, c, 1);
+                h.act(u, ACTION_AIRPORT_OPEN);
+            }
+            AttackPlan::Ordinary => {
+                if attack(h, ACTION_INITIAL_ATTACK_STATE) {
+                    h.set_special_attack(u, gs.special_attack != 0);
+                }
+            }
+            AttackPlan::Priest { complex, class, crusader } => {
+                let converts =
+                    complex != 0 && h.can_convert(u, complex, &mut flag) && (!crusader || h.is_convert_attack(goal));
+                if converts {
+                    attack(h, ACTION_CONVERT_ENEMY_UNIT);
+                } else if h.read_plan(|r| r.can_attack_class(u, class)) {
+                    attack(h, ACTION_INITIAL_ATTACK_STATE);
+                }
+            }
         }
     }
     h.clear_attacker(goal);
