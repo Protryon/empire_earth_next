@@ -342,8 +342,9 @@ impl PlaceHost for Fake {
         }
         true
     }
-    fn facing_quarter(&mut self, _t: Tile) -> i32 {
-        0
+    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32> {
+        self.tile_terrain(t)?;
+        self.citizen_connected(center, CitizenTarget::Tile(t)).then_some(0)
     }
     fn site_threat(&mut self, t: Tile) -> bool {
         self.threats.contains(&t)

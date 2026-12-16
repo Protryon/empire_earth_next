@@ -325,14 +325,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::action_changed_in(self.world_owner(), class_for(self.world_owner(), unit), unit);
+        crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::action_changed_in(
-            self.world_owner(),
-            class_for(self.world_owner(), other),
-            other,
-        );
+        crate::units::uck_kinds::game::current_action(self.world_owner(), other, false);
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);

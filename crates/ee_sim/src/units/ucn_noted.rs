@@ -435,23 +435,6 @@ pub fn ee_units_ucn_can_unload_near(
 
 // ---- EEUnitClassBuildings.cpp: the docks', gates' and walls' helpers
 
-/// Terrain and gate tests use no gameplay callbacks. Read the operands and
-/// compute the result from the same world, committing the note after release.
-fn building_query<R: Into<i64> + Copy>(
-    owner: &dyn GameWorld,
-    tag: CaptureTag,
-    query: impl FnOnce(&crate::World, &mut Note) -> R,
-) -> R {
-    let (mut n, result) = owner.inspect(|world| {
-        let mut n = note(world, tag);
-        let result = query(world, &mut n);
-        (n, result)
-    });
-    n.i(result.into());
-    n.commit();
-    result
-}
-
 pub(super) fn dock_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
     let mut n = note(world, CaptureTag::DockFacing);
     n.i(i64::from(x)).i(i64::from(y));
@@ -473,10 +456,6 @@ pub(super) fn navy_yard_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
 fn quarter(world: &crate::World, n: &mut Note, [x, y]: [i32; 2]) -> i32 {
     n.i(i64::from(x)).i(i64::from(y));
     super::cls_building::facing_quarter(world, x, y)
-}
-
-pub fn facing_quarter(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::FacingQuarter, |world, n| quarter(world, n, [x, y]))
 }
 
 pub(crate) fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
@@ -539,24 +518,20 @@ pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, directi
 }
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
-pub fn ee_units_ucn_gate_near(owner: &dyn GameWorld, class: u64, unit: u64, passers: bool) -> bool {
+pub(super) fn gate_near_in(view: &mut super::uu_cases::View<'_>, class: u64, unit: u64, passers: bool) -> bool {
     let tag = if passers { CaptureTag::IsPasserNear } else { CaptureTag::AreEnemiesNear };
-    building_query(owner, tag, |world, n| {
-        if n.is_on() {
-            n.c(world, class).u(world, unit);
-        }
-        let mut view = super::uu_cases::View(world);
-        if passers {
-            super::cls_building::passer_near(&mut view, unit)
-        } else {
-            super::cls_building::enemies_near(&mut view, unit)
-        }
-    })
-}
-
-/// `AreTilesLevel` (note 26) over a tile list.
-pub(crate) fn tiles_level(owner: &dyn GameWorld, tiles: &[[i32; 2]]) -> bool {
-    building_query(owner, CaptureTag::AreTilesLevel, |world, n| level(world, n, tiles))
+    let mut n = note(view.0, tag);
+    if n.is_on() {
+        n.c(view.0, class).u(view.0, unit);
+    }
+    let result = if passers {
+        super::cls_building::passer_near(view, unit)
+    } else {
+        super::cls_building::enemies_near(view, unit)
+    };
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
 fn level(world: &crate::World, n: &mut Note, tiles: &[[i32; 2]]) -> bool {
@@ -567,7 +542,7 @@ fn level(world: &crate::World, n: &mut Note, tiles: &[[i32; 2]]) -> bool {
     super::cls_building::tiles_level(world, tiles)
 }
 
-pub(super) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
+pub(crate) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
     let mut n = note(world, CaptureTag::AreTilesLevel);
     let result = level(world, &mut n, tiles);
     n.i(i64::from(result));
@@ -682,15 +657,9 @@ pub fn ee_units_ucn_fire_shot(owner: &dyn GameWorld, class: u64, unit: u64) {
 /// from before it (0: none).
 pub fn ee_units_ucn_attacked(owner: &dyn GameWorld, class: u64, unit: u64) {
     use crate::combat::capture_units::game::{capture_x_action_for, XActionCapture};
-    let before = owner.inspect(|world| {
-        let units = world.units();
-        units
-            .get_by_handle(unit)
-            .and_then(|u| u.complex.mLastAttacker)
-            .and_then(|id| units.get(id))
-            .map_or(0, |u| u.rts.mUnitID)
+    let before = crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| {
+        crate::combat::world::attacked(h, unit)
     });
-    crate::combat::cg_context::with_stored_query_for(owner, unit, class, |h| crate::combat::world::attacked(h, unit));
     capture_x_action_for(owner, |_| XActionCapture {
         func: crate::combat::cg_query::EE_COMBAT_XA_ATTACKED,
         unit,

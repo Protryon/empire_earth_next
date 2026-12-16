@@ -381,7 +381,7 @@ pub trait PlaceHost {
     /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     /// `EEGetFacingQuarter(x, y)`
-    fn facing_quarter(&mut self, t: Tile) -> i32;
+    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
     /// `EECPNextSiteThreat(player, x, y, false, NULL) != 0`
     fn site_threat(&mut self, t: Tile) -> bool;
     /// `EEGetTileUnitOfType(tile, type) != NULL`
