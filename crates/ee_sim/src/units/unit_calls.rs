@@ -74,9 +74,6 @@ pub mod game {
             eu_more::remove(&mut eu_more::Game::for_owner(owner), unit, false)
         }
     }
-    pub fn sight_here(unit: u64, on: bool) {
-        sight_here_in(&crate::astar::world_view::RegisteredWorld, unit, on);
-    }
     pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool) {
         if let Some((true, x, y)) = rec::with_unit_in(owner, unit, |u| {
             (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY)
@@ -158,16 +155,6 @@ pub mod game {
 /// address.
 pub mod shims {
     use super::*;
-
-    /// `unit->SightOnHere()`
-    pub fn sight_on_here(unit: usize) {
-        game::sight_here(unit as u64, true)
-    }
-
-    /// `unit->SightOffHere()`
-    pub fn sight_off_here(unit: usize) {
-        game::sight_here(unit as u64, false)
-    }
 
     /// `unit->Invalidate()`
     pub fn invalidate(unit: usize) {

@@ -75,7 +75,7 @@ impl UnitChanges for World {
     fn camouflage(&mut self, on: bool) {
         self.log.push(format!("camouflage {on}"));
     }
-    fn register_wonder(&mut self, unit: u64) {
+    fn register_wonder(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("register_wonder {unit}"));
     }
     fn clear_footprint(&mut self, unit: u64) {
@@ -169,10 +169,10 @@ impl PlayerHost for World {
     fn local(&self) -> bool {
         true
     }
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(&mut self, _: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         self.log.push(format!("request {other} {add}"));
     }
-    fn complex_sight(&mut self, u: u64, on: bool) {
+    fn complex_sight(&mut self, _: &dyn crate::world::game_hooks::GameWorld, u: u64, on: bool) {
         self.log.push(format!("sight {u} {on}"));
     }
 
@@ -371,7 +371,7 @@ fn unit_taken_undoes_the_counts_and_the_last_capitol_allows_one_again() {
     r.saved.mEndOfGameCount = 1;
     r.saved.mNumVitalBuildings = 1;
     r.saved.mNumCapitols = 1;
-    r.run(&mut w, |p| p.unit_taken(1, false));
+    r.run(&mut w, |p| p.unit_taken(&crate::units::player::UnusedWorld, 1, false));
     assert_eq!((r.saved.mPopulationCount, r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (4, 0, 0));
     assert_eq!(r.saved.mNumCapitols, 0);
     assert_eq!(
@@ -407,14 +407,14 @@ fn unit_taken_of_a_tree_removes_its_forest_tile_and_an_unbuilt_wall_its_site() {
     w.units = vec![tree, wall];
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.unit_taken(1, true);
-        p.unit_taken(2, true);
+        p.unit_taken(&crate::units::player::UnusedWorld, 1, true);
+        p.unit_taken(&crate::units::player::UnusedWorld, 2, true);
     });
     assert_eq!(w.log, ["wall 1 true", "remove_tree 1", "leave_town 2", "leave_herd 2", "remove_site 2"]);
     // while the world clears, no town and no walls
     w.state.clearing = true;
     w.log.clear();
-    r.run(&mut w, |p| p.unit_taken(1, true));
+    r.run(&mut w, |p| p.unit_taken(&crate::units::player::UnusedWorld, 1, true));
     assert!(w.log.is_empty());
 }
 
@@ -432,7 +432,7 @@ fn unit_completed_registers_the_wonder_before_camouflage_and_footprint() {
     wonder.vital = true;
     w.units = vec![wonder];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.unit_completed(1));
+    r.run(&mut w, |p| p.unit_completed(&crate::units::player::UnusedWorld, 1));
     assert_eq!((r.saved.mEndOfGameCount, r.saved.mNumVitalBuildings), (1, 1));
     assert_eq!(w.log, ["register_wonder 1", "camouflage true", "clear_footprint 1", "join_town 1"]);
 }
@@ -484,16 +484,16 @@ fn wonders_count_per_type_and_grant_their_power_once() {
     r.saved.mEnemies[2] = 1;
     r.saved.mEnemies[3] = 0;
     r.run(&mut w, |p| {
-        p.add_wonder(1, false);
-        p.add_wonder(2, true);
+        p.add_wonder(&crate::units::player::UnusedWorld, 1, false);
+        p.add_wonder(&crate::units::player::UnusedWorld, 2, true);
     });
     assert_eq!(r.fields.mWonderState.powers, [5]);
     assert_eq!(r.fields.mWonderState.counts.get(&0x80), Some(&2));
     assert_eq!(w.log, ["wonder 1 true", "request 102 true"], "the listing, then the one enemy shares its sight");
     w.log.clear();
     r.run(&mut w, |p| {
-        p.remove_wonder(1);
-        p.remove_wonder(2);
+        p.remove_wonder(&crate::units::player::UnusedWorld, 1);
+        p.remove_wonder(&crate::units::player::UnusedWorld, 2);
     });
     assert!(r.fields.mWonderState.powers.is_empty());
     assert!(r.fields.mWonderState.counts.is_empty());
@@ -509,7 +509,7 @@ fn wonder_powers_set_their_members() {
     for bonus in 1..=6 {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.add_wonder_power(1));
+        r.run(&mut w, |p| p.add_wonder_power(&crate::units::player::UnusedWorld, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [1, 2, 3, 4, 5, 6]);
     assert!(r.fields.mAreaConversion && r.fields.mHealsUnits);
@@ -519,7 +519,7 @@ fn wonder_powers_set_their_members() {
     for bonus in [2, 4, 6, 1] {
         u.wonder_bonus = bonus;
         w.units[0] = u;
-        r.run(&mut w, |p| p.remove_wonder_power(1));
+        r.run(&mut w, |p| p.remove_wonder_power(&crate::units::player::UnusedWorld, 1));
     }
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert!(!r.fields.mAreaConversion && !r.fields.mHealsUnits);
@@ -527,7 +527,7 @@ fn wonder_powers_set_their_members() {
     // a power not held: nothing to take
     u.wonder_bonus = 1;
     w.units[0] = u;
-    r.run(&mut w, |p| p.remove_wonder_power(1));
+    r.run(&mut w, |p| p.remove_wonder_power(&crate::units::player::UnusedWorld, 1));
     assert_eq!(r.fields.mWonderState.powers, [3, 5]);
     assert_eq!(w.log, ["hp 0 -150", "hp 3 -150", "share true", "share false", "heal_set None"]);
 }
@@ -600,26 +600,26 @@ fn an_improvement_rescales_the_units_of_its_type() {
     w.units = vec![a, unbuilt, other];
     w.order = vec![1, 2, 3];
     let mut r = Records::new();
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     // 50 / 100 * 120 = 60; the unbuilt unit keeps its hit points
     assert_eq!(w.log, ["level 144 9 1", "hit_points 1 60"]);
     // the power (a class that does not fly): 30 / 40 * 50 = 37.5, truncated
     w.log.clear();
     w.upgrade = Some([0, 0, 40, 100]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, true));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, true));
     assert_eq!(w.log, ["level 144 8 -1", "power 1 37", "power 2 37"]);
     // A flying class rescales the remaining flight time and leaves power alone.
     w.log.clear();
     w.values = (8, 30);
     w.upgrade = Some([1, 12, 40, 100]);
     w.changed = Some([1, 20, 50, 120]);
-    r.run(&mut w, |p| p.apply_improvement(0x90, 8, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 8, false));
     assert_eq!(w.log, ["level 144 8 1", "flight 1 13", "flight 2 13"]);
     // the sight: off before, on after; another improvement only changes the level
     w.log.clear();
     r.run(&mut w, |p| {
-        p.apply_improvement(0x90, 11, false);
-        p.apply_improvement(0x90, 3, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 11, false);
+        p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 3, false);
     });
     assert_eq!(
         w.log,
@@ -628,7 +628,7 @@ fn an_improvement_rescales_the_units_of_its_type() {
     // no upgrade: nothing
     w.log.clear();
     w.upgrade = None;
-    r.run(&mut w, |p| p.apply_improvement(0x90, 9, false));
+    r.run(&mut w, |p| p.apply_improvement(&crate::units::player::UnusedWorld, 0x90, 9, false));
     assert!(w.log.is_empty());
 }
 

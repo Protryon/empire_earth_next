@@ -195,9 +195,9 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let s = Decision::new(self.e);
         s.finish(Trace::Heroes, &[living as i32, requests as i32], self.p.num_heroes(living, requests))
     }
-    pub fn apply(self, ty: i32, index: i32, lower: bool) {
+    pub fn apply(self, session: &dyn crate::world::game_hooks::GameWorld, ty: i32, index: i32, lower: bool) {
         let s = Decision::new(self.e);
-        self.p.apply_improvement(ty, index, lower);
+        self.p.apply_improvement(session, ty, index, lower);
         s.finish(Trace::Apply, &[ty, index, lower as i32], 0);
     }
 }

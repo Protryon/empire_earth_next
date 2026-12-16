@@ -107,15 +107,15 @@ pub(crate) fn own_unit_placed(player: u64, unit: u64) {
     }
 }
 #[cfg(not(test))]
-pub(crate) fn own_unit_taken(player: u64, unit: u64, swapped: bool) {
+pub(crate) fn own_unit_taken(session: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64, swapped: bool) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_taken(unit, swapped));
+        super::player::with_ref(&refs, |p| p.unit_taken(session, unit, swapped));
     }
 }
 #[cfg(not(test))]
-pub(crate) fn own_unit_completed(player: u64, unit: u64) {
+pub(crate) fn own_unit_completed(session: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
     if let Some(refs) = super::player::refs_of(player) {
-        super::player::with_ref(&refs, |p| p.unit_completed(unit));
+        super::player::with_ref(&refs, |p| p.unit_completed(session, unit));
     }
 }
 
@@ -242,7 +242,7 @@ pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit:
     if computer_in(owner, p) {
         cp::unit_taken_in(owner, p, unit, swapped);
     } else {
-        own_unit_taken(p, unit, swapped);
+        own_unit_taken(owner, p, unit, swapped);
     }
 }
 
@@ -252,7 +252,7 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
     if computer_in(owner, p) {
         cp::unit_completed_in(owner, p, unit);
     } else {
-        own_unit_completed(p, unit);
+        own_unit_completed(owner, p, unit);
     }
 }
 

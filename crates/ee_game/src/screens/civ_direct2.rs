@@ -22,12 +22,16 @@ fn player_handle(index: i64) -> u64 {
 /// `unit->SightOnHere()`.
 pub(crate) fn civh_sight_on(unit: usize) {
     // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
-    ee_sim::units::unit_calls::shims::sight_on_here(unit)
+    if let Some(ui) = super::ui_objects::ui() {
+        ee_sim::units::unit_calls::game::sight_here_in(ui.owner, unit as u64, true);
+    }
 }
 
 /// `unit->SightOffHere()`.
 pub(crate) fn civh_sight_off(unit: usize) {
-    ee_sim::units::unit_calls::shims::sight_off_here(unit)
+    if let Some(ui) = super::ui_objects::ui() {
+        ee_sim::units::unit_calls::game::sight_here_in(ui.owner, unit as u64, false);
+    }
 }
 
 /// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).

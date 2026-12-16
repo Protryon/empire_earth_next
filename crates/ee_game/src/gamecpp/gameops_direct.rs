@@ -194,14 +194,6 @@ mod stubs {
         unreachable!("PlayUnitEffect: no C++ in the tests")
     }
 
-    pub(crate) fn cx_sight_off_here(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSightOffHere: no C++ in the tests")
-    }
-
-    pub(crate) fn cx_sight_on_here(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxSightOnHere: no C++ in the tests")
-    }
-
     pub(crate) fn cx_set_sight(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxSetSight: no C++ in the tests")
     }
@@ -280,7 +272,7 @@ mod stubs {
         unreachable!("UcLastLinked: no C++ in the tests")
     }
 
-    pub(crate) fn pl_add_wonder(_: P, _: &[i64], _: &[f32]) -> i64 {
+    pub(crate) fn pl_add_wonder(_: &crate::sim_world::WorldCell, _: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("PlAddWonder: no C++ in the tests")
     }
 
@@ -1133,32 +1125,6 @@ mod imp {
         }
     }
 
-    /// `CxSightOffHere`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_sight_off_here(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::unit_calls::game::sight_here(p as u64, false);
-                0
-            }
-        }
-    }
-
-    /// `CxSightOnHere`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_sight_on_here(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_sim::units::unit_calls::game::sight_here(p as u64, true);
-                0
-            }
-        }
-    }
-
     /// `CxSetSight`.
     #[allow(unused_variables)]
     pub(crate) fn cx_set_sight(p: P, a: &[i64], f: &[f32]) -> i64 {
@@ -1348,10 +1314,10 @@ mod imp {
 
     /// `PlAddWonder`.
     #[allow(unused_variables)]
-    pub(crate) fn pl_add_wonder(p: P, a: &[i64], f: &[f32]) -> i64 {
+    pub(crate) fn pl_add_wonder(owner: &crate::sim_world::WorldCell, p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, _f) = pad(a, f);
         let r = refs(p);
-        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(a[0] as u64, b(a[1])));
+        ee_sim::units::player::with_ref(&r, |p| p.add_wonder(owner, a[0] as u64, b(a[1])));
         0
     }
 

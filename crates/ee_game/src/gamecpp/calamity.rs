@@ -835,7 +835,7 @@ fn bomb_adjust(c: P, at: &mut Ge3DPoint) {
 
 /// EECCLogicBomb's disabling of a live target (its update): the disable effect above it, disabled (0x1c), a wonder
 /// no more; halted, a gate opened.
-fn bomb_disable(kl: P, c: P) {
+fn bomb_disable(owner: &crate::sim_world::WorldCell, kl: P, c: P) {
     let target_unit = target(c);
     if target_unit == 0 {
         return;
@@ -863,7 +863,7 @@ fn bomb_disable(kl: P, c: P) {
         crate::tech_tree::objects::node_of_handle(crate::gamecpp::gameops_direct::un_tech_node(cx, &[], &[]) as usize);
     if node.is_some_and(|n| crate::tech_tree::objects::data_kind(n) == 4) {
         if let Some(refs) = ee_sim::units::player::refs_of(unit_player(cx) as u64) {
-            ee_sim::units::player::with_ref(&refs, |p| p.remove_wonder(cx as u64));
+            ee_sim::units::player::with_ref(&refs, |p| p.remove_wonder(owner, cx as u64));
         }
     }
     if ucf(unit_class(target_unit)).mCategory as u64 != k::CAL_C_UNIT_CATEGORY_GATE {
@@ -1127,7 +1127,12 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.value = crate::tech_tree::objects::node_of_handle(node)
             .map_or(-1, |n| crate::tech_tree::objects::data_kind(n) as i32);
     } else if is(kind::CAL_K_LOGIC_BOMB, 3) {
-        crate::gamecpp::gameops_direct::pl_add_wonder(unit_player(target_unit), &[pa(complex(target_unit)), 0], &[]);
+        crate::gamecpp::gameops_direct::pl_add_wonder(
+            r.owner,
+            unit_player(target_unit),
+            &[pa(complex(target_unit)), 0],
+            &[],
+        );
     } else if is(kind::CAL_K_DROP_OBJECT, 1) {
         // the dropped unit next to the target, attacking it
         let dropper = complex(caster_unit);
@@ -1382,13 +1387,13 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
             set_target(c, 0);
         }
         C::CasterSightOff => {
-            crate::gamecpp::gameops_direct::cx_sight_off_here(complex(caster(c)), &[], &[]);
+            ee_sim::units::unit_calls::game::sight_here_in(r.owner, complex(caster(c)) as u64, false);
         }
         C::CasterSight => out.x = cf(complex(caster(c))).mSight,
         C::CasterSightOn => {
             let cx = complex(caster(c));
             crate::gamecpp::gameops_direct::cx_set_sight(cx, &[], &[call.x]);
-            crate::gamecpp::gameops_direct::cx_sight_on_here(cx, &[], &[]);
+            ee_sim::units::unit_calls::game::sight_here_in(r.owner, cx as u64, true);
         }
         C::TargetProtected => {
             out.ok = crate::gamecpp::gameops_direct::cx_is_protected(complex(target(c)), &[], &[]) != 0
@@ -1511,7 +1516,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::LogicBombDisable => {
             capture(cap::CAL_W_LOGIC_BOMB_DISABLE, 0, 0, 0.0, 0.0);
-            bomb_disable(kl, c);
+            bomb_disable(r.owner, kl, c);
         }
         C::CreateHelper => {
             let id = super::calamity_objects::contagion_create(klass(kl).mFunctor as P, c, 0);

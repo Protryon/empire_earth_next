@@ -603,7 +603,7 @@ pub fn unit_completed_in(owner: &dyn crate::world::game_hooks::GameWorld, player
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
-    pk::own_unit_completed(player, unit);
+    pk::own_unit_completed(owner, player, unit);
     on_unit(&cp, 4, unit); // built
     if land_building_in(owner, unit) {
         pg::centers_adopt_in(owner, &cp.ctx, unit);
@@ -614,7 +614,7 @@ pub fn unit_taken_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
     let cp = Cp::in_world(owner, player);
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
-    pk::own_unit_taken(player, unit, swapped);
+    pk::own_unit_taken(owner, player, unit, swapped);
     if unit != 0 && !swapped {
         crate::ai::units_bind::on_taken_in(owner, cp.cp_handle(), unit);
     }

@@ -185,26 +185,23 @@ pub trait PlayerHost {
     }
     #[cfg(not(test))]
     fn diplomacy(&mut self) -> &mut dyn super::player_diplomacy::Diplomacy;
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(&mut self, session: &dyn crate::world::game_hooks::GameWorld, other: u64, add: bool) {
         let h = self.live();
         if let Some(refs) = refs_of(h.resolve(other)) {
-            with_ref(&refs, |p| p.sight_sharer(h.player as u64, add));
+            with_ref(&refs, |p| p.sight_sharer(session, h.player as u64, add));
         }
     }
-    fn complex_sight(&mut self, unit: u64, on: bool) {
+    fn complex_sight(&mut self, session: &dyn crate::world::game_hooks::GameWorld, unit: u64, on: bool) {
         #[cfg(not(test))]
         {
-            let complex = super::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
-                    let u = world.units().get_by_handle(handle)?;
-                    world.units().get(u.unit.mComplexUnit?).map(|c| c.as_handle())
-                })
-                .flatten()
-                .unwrap_or(0);
-            super::player_diplomacy::set_sight(complex, on);
+            let complex = session.inspect(|w| super::rec::complex_handle_in(w, unit));
+            super::unit_calls::game::sight_here_in(session, complex, on);
         }
         #[cfg(test)]
-        panic!("unexpected complex sight {unit} {on}");
+        {
+            let _ = session;
+            panic!("unexpected complex sight {unit} {on}");
+        }
     }
     fn local(&self) -> bool {
         #[cfg(not(test))]
@@ -1580,3 +1577,16 @@ pub fn ee_units_queued_digest(q: &EeUnitsQueued) -> u64 {
 #[cfg(test)]
 #[path = "player_tests.rs"]
 mod tests;
+
+/// Recorders own their players and must never access a live world.
+#[cfg(test)]
+pub(crate) struct UnusedWorld;
+#[cfg(test)]
+impl crate::world::game_hooks::GameWorld for UnusedWorld {
+    fn read(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+        unreachable!()
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        unreachable!()
+    }
+}
