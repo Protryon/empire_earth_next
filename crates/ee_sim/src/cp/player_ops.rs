@@ -9,6 +9,42 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Tick deadlines share the same player snapshot. A regroup can run
+/// callbacks, so finish reads the current fields again after regrouping.
+pub(super) struct TickTimers {
+    pub decay: bool,
+    pub population: bool,
+}
+
+impl TickTimers {
+    pub fn read(player: &crate::world::Player, time: u32) -> Self {
+        let f = &player.computer().expect("computer player").fields;
+        Self {
+            decay: player.saved.mCombatState == 2
+                && player.fields.mNumAttacks == 0
+                && time.wrapping_sub(f.mLastDamagedTime as u32) > 60_000,
+            population: time >= f.mNextPopulationTime as u32,
+        }
+    }
+
+    pub fn finish(player: &mut crate::world::Player, time: u32, regrouped: bool) -> bool {
+        let due = Self::read(player, time);
+        if due.decay {
+            player.saved.mCombatState = 1;
+        }
+        let f = &mut player.computer_mut().expect("computer player").fields;
+        if regrouped {
+            f.mRegroupPending = false;
+        }
+        if due.decay {
+            f.mNextEnableTime = 0;
+            f.mBuildingDamaged = false;
+            f.mCitizenDamaged = false;
+        }
+        due.population
+    }
+}
+
 /// Commit the completed seat and release its deferred kill list together.
 /// Inactive seats, and profiled seats whose lists were already cleared
 /// before diagnostic output, advance only the cursor.
@@ -347,6 +383,48 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combat_decay_is_strict_across_clock_wrap_and_population_is_inclusive() {
+        let mut p = crate::world::Player::new_computer();
+        p.saved.mCombatState = 2;
+        p.fields.mNumAttacks = 0;
+        let f = &mut p.computer_mut().unwrap().fields;
+        f.mLastDamagedTime = -100;
+        f.mNextPopulationTime = 59_900;
+        f.mNextEnableTime = 12;
+        f.mBuildingDamaged = true;
+        f.mCitizenDamaged = true;
+        assert!(!TickTimers::read(&p, 59_899).population);
+        assert!(TickTimers::finish(&mut p, 59_900, false));
+        assert_eq!(p.saved.mCombatState, 2);
+        assert_eq!(p.computer().unwrap().fields.mNextEnableTime, 12);
+        assert!(TickTimers::finish(&mut p, 59_901, false));
+        assert_eq!(p.saved.mCombatState, 1);
+        let f = &p.computer().unwrap().fields;
+        assert_eq!(f.mNextEnableTime, 0);
+        assert!(!f.mBuildingDamaged && !f.mCitizenDamaged);
+    }
+
+    #[test]
+    fn regroup_rechecks_attack_and_population_before_clearing_pending() {
+        let mut p = crate::world::Player::new_computer();
+        p.saved.mCombatState = 2;
+        p.fields.mNumAttacks = 0;
+        let f = &mut p.computer_mut().unwrap().fields;
+        f.mRegroupPending = true;
+        f.mLastDamagedTime = 1;
+        f.mNextPopulationTime = 2;
+        f.mCitizenDamaged = true;
+        let due = TickTimers::read(&p, 70_000);
+        assert!(due.decay && due.population);
+        p.fields.mNumAttacks = 1;
+        p.computer_mut().unwrap().fields.mNextPopulationTime = 80_000;
+        assert!(!TickTimers::finish(&mut p, 70_000, true));
+        assert_eq!(p.saved.mCombatState, 2);
+        let f = &p.computer().unwrap().fields;
+        assert!(!f.mRegroupPending && f.mCitizenDamaged);
+    }
 
     #[test]
     fn transport_without_a_queue_is_detached_until_unheld_and_idle() {
