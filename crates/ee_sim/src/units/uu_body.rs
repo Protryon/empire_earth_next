@@ -1832,7 +1832,12 @@ pub mod game {
         }
         fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
             if update_tiles {
-                crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
+                crate::units::u12a_small::set_transformation(
+                    &mut crate::units::cu_body::game::Game { owner: self.owner },
+                    unit,
+                    matrix,
+                    true,
+                );
             } else {
                 use crate::units::uc_body::{EditTarget, UnitEdit};
                 EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));

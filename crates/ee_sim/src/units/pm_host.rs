@@ -248,7 +248,12 @@ impl PmHost for Game<'_> {
         read_unit(self.owner, obj, |u| u.physical_model.location).unwrap_or_default()
     }
     fn set_transformation(&mut self, obj: u64, t: &GeTransformation) {
-        crate::units::u12a_small::game::set_transformation_of(obj, &t.m, true);
+        crate::units::u12a_small::set_transformation(
+            &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+            obj,
+            &t.m,
+            true,
+        );
     }
     fn refresh_transformation(&mut self, obj: u64) {
         // `SetTransformation(mPhysicalModel.GetLocation(), true)`: the member itself (the body reads it after moving)
@@ -597,26 +602,35 @@ impl PmHost for Game<'_> {
         1
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
-        // `gWorld.mMap->GetTile(x, y)` (0 off the map)
-        crate::units::rec::MapSource::Active(0)
-            .read(|_, m| m.tile(x as u32 as i64, y as u32 as i64).map_or(0, |v| v.as_handle()))
-            .unwrap_or(0)
+        self.owner
+            .inspect(|world| {
+                crate::units::rec::MapSource::Active(0)
+                    .select(world)?
+                    .tile(x as u32 as i64, y as u32 as i64)
+                    .map(|t| t.as_handle())
+            })
+            .unwrap_or_default()
     }
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile {
-        crate::units::rec::with_tile(tile, |v| EeUnitsPmTile {
-            terrain_type: v.terrain_type() as i32,
-            ai_value: v.ai_value(),
-            height: v.height(),
-        })
-        .unwrap_or_default()
+        self.owner
+            .inspect(|world| {
+                let map = crate::units::rec::MapSource::ContainingTile(tile).select(world)?;
+                let v = map.tile_by_array_index(map.array_index_of_handle(tile)? as usize)?;
+                Some(EeUnitsPmTile { terrain_type: v.terrain_type(), ai_value: v.ai_value(), height: v.height() })
+            })
+            .unwrap_or_default()
     }
     fn tile_units(&mut self, tile: u64) -> Vec<u64> {
-        crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        self.owner
+            .inspect(|world| crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot))
+            .unwrap_or_default()
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
-        crate::units::rec::MapSource::terrain(0)
-            .read(|_, m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
-            .unwrap_or(false)
+        self.owner.inspect(|world| {
+            crate::units::rec::MapSource::terrain(0)
+                .select(world)
+                .is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+        })
     }
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool {
         with_unit_and_class(self.owner, obj, |w, u, cls| {

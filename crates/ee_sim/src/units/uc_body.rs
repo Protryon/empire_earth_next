@@ -595,6 +595,10 @@ impl GarrisonScan {
 pub trait UcHost {
     #[cfg(not(test))]
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld>;
+    #[cfg(test)]
+    fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
+        None
+    }
     fn animation_input(
         &mut self,
         class: u64,
@@ -665,7 +669,7 @@ pub trait UcHost {
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
         crate::units::cu_small::set_animation_frame(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
             unit,
             i64::from(frame),
         );
@@ -755,7 +759,7 @@ pub trait UcHost {
 
     /// Read turret stats and the owning simulation's step together.
     fn turret_motion(&mut self, unit: u64) -> (f32, f32, f32) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
             let (scale, rate) = target.stats().map_or((0., 0.), |u| (u.mScale, u.mTurretMaxAngularVelocity));
             let seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
             (scale, rate, seconds)
@@ -994,12 +998,17 @@ pub trait UcHost {
     }
     fn set_projectile_owner(&mut self, shot: u64, owner: u64) {
         #[cfg(not(test))]
-        crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), shot, owner);
+        crate::units::u12a_small::set_owner(
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            shot,
+            owner,
+        );
         #[cfg(test)]
         panic!("unexpected projectile {shot} owned by {owner}");
     }
     fn death_spawn(&mut self, class: u64, unit: u64) -> Option<DeathSpawn> {
-        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.spawn())
+        (crate::units::unit_queries::UnitQueries { class, unit })
+            .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.spawn())
     }
     fn muzzle_flash(&mut self, unit: u64) -> Option<(Provider, u64)> {
         crate::units::rec::with_unit_and_class(unit, |world, _, class| {
@@ -1012,13 +1021,14 @@ pub trait UcHost {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
     fn remains_site(&mut self, class: u64, unit: u64) -> Option<crate::units::uc_create::RemainsSite> {
-        (crate::units::unit_queries::UnitQueries { class, unit }).inspect_target(|target| target.dispatch()?.remains())
+        (crate::units::unit_queries::UnitQueries { class, unit })
+            .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.remains())
     }
     fn place_death_class(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
             if let Some((death, owner, tile)) = (crate::units::unit_queries::UnitQueries { class, unit })
-                .inspect_target(|target| target.dispatch()?.immediate())
+                .inspect_target_for_owner(self.session_owner(), |target| target.dispatch()?.immediate())
             {
                 crate::units::uck_dispatch::game::create_unit(death, 0, tile, owner, false);
             }
@@ -1049,7 +1059,10 @@ pub trait UcHost {
         if crate::units::rec::with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
             .unwrap_or(false)
         {
-            crate::units::cu_body::start_production(&mut crate::units::cu_body::game::Game::default(), unit);
+            crate::units::cu_body::start_production(
+                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+                unit,
+            );
         }
         #[cfg(test)]
         panic!("unexpected production queue {unit}")
@@ -1204,7 +1217,12 @@ pub trait UcHost {
     /// Set the complex unit's transformation, updating tile membership.
     fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         #[cfg(not(test))]
-        crate::units::u12a_small::game::set_transformation_of(unit, m, true);
+        crate::units::u12a_small::set_transformation(
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            unit,
+            m,
+            true,
+        );
         #[cfg(test)]
         panic!("unexpected transformation of unit {unit}: {m:?}");
     }
@@ -1265,14 +1283,18 @@ pub trait UcHost {
     }
     fn stop_unit_effect(&mut self, unit: u64) {
         #[cfg(not(test))]
-        crate::units::cu_misc::play_effect(&mut crate::units::cu_body::game::Game::default(), unit, 100000);
+        crate::units::cu_misc::play_effect(
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            unit,
+            100000,
+        );
         #[cfg(test)]
         panic!("unexpected effect stop on unit {unit}");
     }
     fn start_unit_action(&mut self, unit: u64, action: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
             unit,
             i64::from(action as i32),
         );
@@ -1296,8 +1318,9 @@ pub trait UcHost {
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_target(|target| target.owner().is_some_and(crate::world::Player::is_human))
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
+            target.owner().is_some_and(crate::world::Player::is_human)
+        })
     }
     fn unit_type_id(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType).unwrap_or_default()
@@ -1332,7 +1355,11 @@ pub trait UcHost {
     }
     fn clear_goal_queue(&mut self, unit: u64) {
         #[cfg(not(test))]
-        crate::units::cu_misc::clear_goal_queue(&mut crate::units::cu_body::game::Game::default(), unit, 0);
+        crate::units::cu_misc::clear_goal_queue(
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            unit,
+            0,
+        );
         #[cfg(test)]
         panic!("unexpected goal clear for unit {unit}");
     }
@@ -1366,13 +1393,16 @@ pub trait UcHost {
     }
 
     fn sound_schedule(&self, unit: u64) -> Option<(u32, u32, crate::units::audio::UnitAudio)> {
-        let (audio, clock, id) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target(|target| {
-            let u = target.unit()?;
-            let shared = &target.world.shared;
-            let current = Some(u.complex.mSound?);
-            let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
-            Some((audio, shared.clock.clone(), u.rts.mUnitID))
-        })?;
+        let (audio, clock, id) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(
+            self.session_owner(),
+            |target| {
+                let u = target.unit()?;
+                let shared = &target.world.shared;
+                let current = Some(u.complex.mSound?);
+                let audio = crate::units::audio::UnitAudio { catalog: shared.sounds.clone(), current };
+                Some((audio, shared.clock.clone(), u.rts.mUnitID))
+            },
+        )?;
         if audio.voice()?.instance() == u32::MAX {
             return None;
         }
@@ -1386,14 +1416,15 @@ pub trait UcHost {
 
     #[cfg(test)]
     fn instant_build(&self, unit: u64) -> bool {
-        super::unit_queries::UnitQueries { unit, class: 0 }
-            .inspect_target(|target| target.owner().is_some_and(|p| p.fields.mInstantBuild))
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for_owner(self.session_owner(), |target| {
+            target.owner().is_some_and(|p| p.fields.mInstantBuild)
+        })
     }
 
     fn play_animation(&mut self, unit: u64, animation: u32) {
         #[cfg(not(test))]
         crate::units::cu_body::set_animation(
-            &mut crate::units::cu_body::game::Game::default(),
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
             unit,
             i64::from(animation as i32),
             -1,
@@ -1455,7 +1486,10 @@ pub trait UcHost {
             n.stop(!n.looping());
         }
         #[cfg(not(test))]
-        crate::units::cu_small::release_sound(&mut crate::units::cu_body::game::Game::default(), unit);
+        crate::units::cu_small::release_sound(
+            &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
+            unit,
+        );
         #[cfg(test)]
         panic!("unexpected sound stop on {unit}");
     }
@@ -1465,7 +1499,7 @@ pub trait UcHost {
             // SetSound retains its own reference before we release the temporary one.
             let id = catalog.referenced(sound as usize, params);
             crate::units::cu_small::set_sound(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game { owner: self.session_owner() },
                 unit,
                 crate::ids::SoundInstanceHandle::opt_u64(id),
             );
@@ -1589,13 +1623,16 @@ pub trait UcHost {
         #[cfg(not(test))]
         {
             use crate::units::uc_create::ClassProfile;
-            crate::units::unit_queries::UnitQueries { class, unit: 0 }.inspect_target(|target| {
-                let profile = target
-                    .dispatch()
-                    .map(|ctx| ClassProfile::from_class(ctx.class, ctx.world.unit_classes()))
-                    .unwrap_or_default();
-                (target.world.shared.effects, profile)
-            })
+            crate::units::unit_queries::UnitQueries { class, unit: 0 }.inspect_target_for_owner(
+                self.session_owner(),
+                |target| {
+                    let profile = target
+                        .dispatch()
+                        .map(|ctx| ClassProfile::from_class(ctx.class, ctx.world.unit_classes()))
+                        .unwrap_or_default();
+                    (target.world.shared.effects, profile)
+                },
+            )
         }
         #[cfg(test)]
         {
@@ -1918,7 +1955,13 @@ pub(crate) mod game {
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+            match self.session_owner() {
+                Some(owner) => owner.inspect(|world| {
+                    crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
+                }),
+                None => crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot),
+            }
+            .unwrap_or_default()
         }
     }
 }

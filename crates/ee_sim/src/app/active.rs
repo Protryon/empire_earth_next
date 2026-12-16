@@ -177,6 +177,16 @@ pub(crate) struct Roster<'a> {
     pub(crate) classes: &'a crate::world::UnitClassTable,
 }
 
+/// Process born units first, then activate and deactivate in queue order.
+/// Every final release may re-enter simulation and change the next holder.
+#[cfg(not(test))]
+pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld) {
+    let lists = Lists::Session(owner);
+    let release = |unit| crate::units::cu_fwd_view::release_unit_ref_in(owner, unit);
+    lists.queue_born(release);
+    lists.update(&mut |id, delta| lists.adjust_holders(id, delta, |unit| release(unit as u64)));
+}
+
 impl<'a> Lists<'a> {
     /// Both references must survive notification and release callbacks.
     /// If a swap names the same generation twice it needs both holders.
@@ -267,15 +277,6 @@ impl<'a> Lists<'a> {
     /// Drain in insertion order, releasing the list borrow before any final dereference.
     pub fn take_unborn(&self) -> Vec<u64> {
         self.with_lists(|lists, _, _| std::mem::take(&mut lists.unborn))
-    }
-
-    /// Process born units first, then activate and deactivate in queue order.
-    /// Every final release may re-enter simulation and change the next holder.
-    #[cfg(not(test))]
-    pub fn update_active_units(&self) {
-        use crate::units::cu_fwd_view::unit_dereference;
-        self.queue_born(unit_dereference);
-        self.update(&mut |id, delta| self.adjust_holders(id, delta, |unit| unit_dereference(unit as u64)));
     }
 
     /// Transfer a waiting holder to the deactivation queue only if its unit

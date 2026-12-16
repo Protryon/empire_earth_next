@@ -218,9 +218,11 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         self.world_owner().update(|world| crate::units::player_lists::set_reason_in(world, other, reason as i32));
     }
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
-        crate::units::cls_dispatch::class_flies_over(
-            selected.map_or_else(|| class_for(self.world_owner(), unit), std::num::NonZeroU64::get),
-        )
+        self.world_owner().inspect(|world| {
+            let class = selected.map_or_else(|| rec::unit_class_handle_in(world, unit), std::num::NonZeroU64::get);
+            crate::world::ClassView::from_world_handle(world, class)
+                .is_some_and(|c| crate::units::cls_dispatch::flies_over(c.category() as usize, c.domains()))
+        })
     }
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool {
         (super::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(self.world_owner(), |t| match selected
@@ -394,10 +396,14 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         eu_more::reset(&mut Simple::for_owner(self.world_owner()), unit);
     }
     fn action_changed(&mut self, unit: u64) {
-        crate::units::uck_kinds::game::action_changed(class_for(self.world_owner(), unit), unit);
+        crate::units::uck_kinds::game::action_changed_in(self.world_owner(), class_for(self.world_owner(), unit), unit);
     }
     fn unit_action_changed(&mut self, _unit: u64, other: u64) {
-        crate::units::uck_kinds::game::action_changed(class_for(self.world_owner(), other), other);
+        crate::units::uck_kinds::game::action_changed_in(
+            self.world_owner(),
+            class_for(self.world_owner(), other),
+            other,
+        );
     }
     fn unit_copy_from(&mut self, unit: u64, other: u64) {
         eu_more::copy_from(&mut Simple::for_owner(self.world_owner()), unit, other);
@@ -458,10 +464,13 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         );
     }
     fn is_land_building(&mut self, unit: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(class_for(self.world_owner(), unit))
+        rec::with_unit_and_class_in(self.world_owner(), unit, |_, _, class| {
+            class.is_some_and(|c| crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize))
+        })
+        .unwrap_or_default()
     }
     fn part_is_land_building(&mut self, _unit: u64, part: u64) -> bool {
-        crate::units::cls_dispatch::class_is_land_building(class_for(self.world_owner(), part))
+        self.is_land_building(part)
     }
     fn affecting_count(&mut self, unit: u64) -> usize {
         self.world_owner().inspect(|w| rec::unit_in(w, unit).map_or(0, |u| u.complex.mAffectingAreaEffects.len()))
@@ -564,7 +573,14 @@ impl Relocation for OwnedLiveUnit<'_> {
             rec::unit_in(w, unit)
                 .map(|u| (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY))
         }) {
-            crate::units::cu_world::game::ee_units_cu_sight_moved(p(unit), i64::from(tx), i64::from(ty), x, y);
+            crate::units::cu_world::sight_moved(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
+                i64::from(tx),
+                i64::from(ty),
+                x,
+                y,
+            );
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64)) -> bool {

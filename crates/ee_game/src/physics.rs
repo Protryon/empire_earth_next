@@ -780,7 +780,8 @@ fn flush_world(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_targets::
             ee_sim::units::player_units::add_pending_units(player as u64, false, true);
         }
     }
-    ee_sim::app::active::Lists::Session(frame.owner).queue_born(|unit| crate::gamecpp::unit_dereference(unit as P));
+    ee_sim::app::active::Lists::Session(frame.owner)
+        .queue_born(|unit| ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, unit));
     process_unit_swaps(frame, camera);
     for i in 0..players {
         let player = frame.player_at(i);
@@ -1180,7 +1181,7 @@ fn tick(p: P, frame: PhysicsFrame<'_>) {
 fn advance_tick(p: P, frame: PhysicsFrame<'_>) {
     let view = frame.world;
     let r = p;
-    ee_sim::app::active::Lists::Session(frame.owner).update_active_units();
+    ee_sim::app::active::update_active_units(frame.owner);
     if get!(r, mCivTimerRuns) {
         update_civ_timer(p, view);
     }
@@ -1559,8 +1560,8 @@ fn process_unit_swaps(frame: PhysicsFrame<'_>, camera: &ee_sim::world::camera_ta
         },
         |old, new| {
             swap_unit(frame, camera, old, new);
-            ee_sim::units::cu_fwd_view::unit_dereference(old as u64);
-            ee_sim::units::cu_fwd_view::unit_dereference(new as u64);
+            ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, old as u64);
+            ee_sim::units::cu_fwd_view::release_unit_ref_in(frame.owner, new as u64);
         },
     );
 }

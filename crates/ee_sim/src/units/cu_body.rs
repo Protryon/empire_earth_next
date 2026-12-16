@@ -1581,22 +1581,18 @@ pub mod game {
 
     impl crate::units::cu_cargo::CuCargoHost for Game<'_> {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
-            let origin = [0.0f32; 3];
-            crate::units::uu_ffi::ee_units_uu_find_placement(
-                origin,
-                p.unit,
-                0,
-                p.x,
-                p.y,
-                p.size,
-                p.rings,
-                u8::from(p.corners),
-                u8::from(p.include_center),
-                u8::from(p.face_point),
-                u8::from(p.linked),
-                m,
-                0,
-            ) != 0
+            let request = crate::units::uc_produce::FindPlacement {
+                point: [0.; 3],
+                unit: p.unit,
+                class: 0,
+                x: p.x,
+                y: p.y,
+                size: p.size,
+                rings: p.rings,
+                flags: [p.corners, p.include_center, p.face_point, p.linked],
+                target: 0,
+            };
+            crate::units::uu_ffi::find_placement_of_in(self.world_owner(), &request, m)
         }
     }
 
@@ -1606,7 +1602,11 @@ pub mod game {
         }
 
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
-            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+            self.world_owner()
+                .inspect(|world| {
+                    crate::units::host_fwd::active_tile_in(world, tile).map(crate::world::Tile::unit_snapshot)
+                })
+                .unwrap_or_default()
         }
 
         fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
@@ -1620,7 +1620,7 @@ pub mod game {
                     (colour, world.shared.clone())
                 }
             }
-            let (colour, assets) = Recipient.query(player);
+            let (colour, assets) = self.world_owner().inspect(|w| Recipient.query_in(w, player));
             if let Some(colour) = colour {
                 assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
             }
