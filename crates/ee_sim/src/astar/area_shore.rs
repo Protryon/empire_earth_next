@@ -51,10 +51,9 @@ impl ShoreHost for Manager<'_> {
 pub(crate) fn continent_shore_next_to(world: &crate::World, h: u64, id: u16) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
     let own = shore(world, h);
-    let manager = super::world_view::RegisteredManager::in_world(world);
+    let manager = super::world_view::RegisteredManager::in_world(world).record();
     for t in own.iter().rev() {
-        if id == 0 || cm_queries::is_next_to_area(world, manager.record().expect("the continent manager"), t.x, t.y, id)
-        {
+        if id == 0 || cm_queries::is_next_to_area(world, manager.expect("the continent manager"), t.x, t.y, id) {
             out.push((t.x, t.y));
         }
     }

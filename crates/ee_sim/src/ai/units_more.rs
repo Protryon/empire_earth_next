@@ -1720,7 +1720,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.pop(1);
     }
     if land == 0 {
-        land = area_near(x, y, sea) as i32;
+        land = area_near(s.owner, x, y, sea) as i32;
     }
     let (w, h) = host_ops::map_size(true);
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
@@ -1734,7 +1734,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         while gx < w {
             let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
             let skip = !fresh
-                || continent(gx, gy, sea) as i32 != land
+                || continent(s.owner, gx, gy, sea) as i32 != land
                 || s.with(|st| st.ids2.as_chunks::<2>().0.iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid));
             if !skip {
                 let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
