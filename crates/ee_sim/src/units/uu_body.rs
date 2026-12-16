@@ -1240,10 +1240,7 @@ pub mod game {
             unit_type.into(),
             x.into(),
             y.into(),
-            |_, player, class| {
-                let tech = owner.inspect(|world| ClassSummary::in_world(world, class).technology);
-                crate::units::host_fwd::pay_class_tech(owner, player, i64::from(tech));
-            },
+            |_, player, class| crate::units::host_fwd::pay_class(owner, player, class),
             |_, player| {
                 crate::units::player_units::add_pending_units(owner, player, false, true);
                 crate::units::placement::flush_in(owner);
@@ -1728,7 +1725,7 @@ pub mod game {
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
-            self.inspect_world(|w| crate::units::host_fwd::Visibility(unit).query_in(w, player))
+            self.inspect_world(|w| crate::units::uu_cases::Visibility(unit).query_in(w, player))
         }
 
         fn calamity_cast(&self, unit: u64) -> Option<Cast> {
