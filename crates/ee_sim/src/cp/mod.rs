@@ -190,18 +190,6 @@ fn read_unit_in<R>(
     key.into().read_in(world, |w, id| Some(read(w, crate::world::UnitView::from_world_id(w, id)?))).flatten()
 }
 
-/// Shared-read helper for a live player handle inside `cp`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_player_view<'t>(t: &'t crate::world::RecordRead, handle: u64) -> Option<crate::world::PlayerView<'t>> {
-    crate::units::rec::player_view(t, handle)
-}
-
-/// Shared-read helper for a live unit-class handle inside `cp`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_class_view<'t>(t: &'t crate::world::RecordRead, handle: u64) -> Option<crate::world::ClassView<'t>> {
-    crate::units::rec::class_view(t, handle)
-}
-
 #[cfg(test)]
 mod access_tests {
     use super::*;

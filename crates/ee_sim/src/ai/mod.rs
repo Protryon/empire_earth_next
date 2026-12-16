@@ -109,11 +109,15 @@ pub struct CpHandle(pub(crate) u64);
 impl CpHandle {
     /// Snapshot the publication from this installed or staged player before
     /// calling game code. No player reference or arena guard spans the callback.
-    pub(super) fn read_world<R>(self, read: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-        let publication = crate::world::RecordRead::scope(|records| {
-            crate::world::view::WorldPublication::for_player(crate::units::rec::player_view(records, self.0))
+    pub(super) fn read_world<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        read: impl FnOnce(&crate::world::WorldRead<'_>) -> R,
+    ) -> R {
+        let publication = owner.inspect(|world| {
+            crate::world::view::WorldPublication::for_player(crate::world::PlayerView::from_world_handle(world, self.0))
         });
-        read(&publication.read())
+        read(&publication.read_for(owner))
     }
 
     #[inline]
@@ -149,7 +153,7 @@ impl From<u64> for CpHandle {
 /// Shared-read helper for a live player handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn player_view<'t>(
-    t: &'t crate::world::WorldRead,
+    t: &'t crate::world::WorldRead<'t>,
     player: impl Into<CpHandle>,
 ) -> Option<crate::world::PlayerView<'t>> {
     crate::units::rec::player_view(t, player.into().0)
@@ -157,7 +161,7 @@ pub(crate) fn player_view<'t>(
 
 /// Shared-read helper for a live upgrade/stats handle inside `ai`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::StatsView<'t>> {
+pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead<'t>, handle: u64) -> Option<crate::world::StatsView<'t>> {
     crate::units::rec::stats_view(t, handle)
 }
 
