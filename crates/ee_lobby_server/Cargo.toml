@@ -30,4 +30,4 @@ base64 = "0.22.1"
 futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-reqwest = { workspace = true, features = ["json"] }
+reqwest = { workspace = true, features = ["json", "stream"] }
