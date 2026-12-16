@@ -1,8 +1,8 @@
 # Simulation input audit
 
-For the round 56 baseline, remaining World access sites and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
+For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit covers production `ee_sim` through round 53. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 73. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
@@ -32,12 +32,13 @@ Keep renderer reads short while separating gameplay decisions from presentation.
 - `ee_game` resolves random-map scripts by name, including nested includes, and reads Age of AI options. A generation caches each first lookup, including missing files, across retries. The parser accepts supplied bytes. Replays must pin the contents of all requested names.
 - The caller supplies a writer to `Recording::attach`. Tests capture into memory. Unit store, step and group sweep mismatches return `Divergence`. EE-SIM flushes its recording and exits with code 3. An embedding application can choose its own policy.
 - Two fatal aborts remain for unprotected Lua errors and corrupted placement chains. These require separate recovery analysis. The exit-call counter only covers `process::exit`.
-- The next boundaries to separate include renderer answers that influence later updates, the remaining global World lookups, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
+- The next boundaries to separate include renderer answers that influence later updates, synchronous game dispatch, and live game data read via published addresses. Use the same input stream with two interleaved worlds and compare ordered output and future ticks after save/load. A clean source scan alone cannot prove determinism.
 
 ## Process state
 
-- The census found **one remaining global service**. The `HOOKS` registration in `world/game_hooks.rs` still provides mutable World access. It remains a dependency for callers that lack a session. The other 15 statics are immutable. Sight offsets for radii 0–32 are checked and generated at compile time in x-then-y order. The ratchet also rejects growth in one-time caches.
-- The game supplies the capture writer, raw path events, combat trace options, renderer adapter and published record addresses. A standalone World defaults to disabled recording and no renderer. Global service access is still possible through the registered World. The test-only `test-world` feature also has a thread-local fallback. Run `cargo test -p ee_sim --test standalone_world` separately to exercise the configuration without that feature.
+- The production census reports zero mutable globals, registered services and one-time caches. The 15 immutable statics include sight offsets generated at compile time. The global `HOOKS` registration is gone. A caller passes an owner explicitly. Its `GameWorld` implementation can still run game code as a write finishes.
+- The game supplies the buffered capture file, log file, optional diagnostic stream, raw path events, combat trace options and published record addresses. Tests can capture into memory. A standalone World starts without recording or a renderer. Run `cargo test -p ee_sim --test standalone_world` separately to exercise the configuration without the test-only World fallback.
+- The session owns two effect random streams separate from physics. Captures observe the effect seed. Save files omit it. Some effects still consume physics randomness or affect collision state, so a host that drops all effect requests cannot assume equivalent gameplay.
 - Eight environment-dependent one-time caches were removed. Game startup supplies AI settings to `ai::Session` before player creation. A standalone world defaults to its manifest and rules. Configure a new session for different scripts, permissions or overrides. The game supplies heap allocation and link diagnostics to each unit arena at creation. These persist across arena drains.
 - The game supplies the visual terrain seed to `TerrainField::new`. Live maps retain their wall-clock colour variation. Captures use seed 1 whenever `EE_SIM_CAPTURE` is present, including an empty value. The seed is saved with the terrain. Supply a fixed value when comparing serialized maps or pixels.
 
@@ -46,6 +47,6 @@ The game signals shutdown on its own session before running the teardown callbac
 ## Replay boundaries
 
 - Physics uses the session clock and shared random stream. Map generation and Lua have separate seeded generators. Lua fixes its hash seed and default sort order, and removes `math.random`. Pin script and map contents as well as seeds. Custom Lua comparators using string relations still need locale-independent keys.
-- AI response arrival is an external input. Keep live LLM transport disabled for deterministic runs unless the harness supplies identical responses at identical ticks. Network latency and reconnect timing are host inputs too. Replay the same ordered commands at the same ticks.
+- The game receives AI replies and offers them to the simulation before the next AI turn. Record the request identity, response, and delivery tick. A reply received during a turn cannot change that turn. Keep live LLM transport disabled for deterministic runs unless the harness supplies identical responses at identical ticks. Network latency and reconnect timing are host inputs too. Replay the same ordered commands at the same ticks.
 - `ee_game` supplies presentation milliseconds on UI messages, interface updates and physics ticks. Selection changes and last-unit retirement use the latest session sample. Acknowledgements use that same sample for comparing and recording the delay. This can change sound timing within one input interval. Offline sessions default to zero. To compare presentation state, replay those timestamps in the original order. No production reader of `mLastUnitGoneTime` was found. Keep these timestamps out of gameplay decisions and checksums. The game sleeps during media release waits.
 - The game starts and stops the random map and AI profiling timers. Elapsed time feeds diagnostics. Exclude those durations when comparing runs.
