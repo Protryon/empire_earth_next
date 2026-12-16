@@ -291,15 +291,25 @@ pub fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
     }
 }
 
-/// `FlareReceived(from, tile)`: a computer player's only.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Keep the initial ally order across reentrant event callbacks.
 #[cfg(not(test))]
-pub fn ee_units_player_flare_received(player: *mut c_void, from: *mut c_void, x: i32, y: i32) {
-    let p = player as u64;
-    if is_computer(p) {
-        cp::ee_cp_pl_flare(p, from as u64, x, y);
+pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
+    use super::player_lists::{with_player_lists_in, PlayerList};
+    owner
+        .inspect(|world| with_player_lists_in(world, sender, |lists| lists[PlayerList::Allies].clone()))
+        .unwrap_or_default()
+}
+
+#[cfg(not(test))]
+fn computer_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> bool {
+    owner.inspect(|world| super::player::with_player_in(world, player, |p| p.is_computer())).unwrap_or(false)
+}
+
+/// Resolve the current player again after the flare has been shown.
+#[cfg(not(test))]
+pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, tile: (i32, i32)) {
+    if computer_in(owner, player) {
+        cp::flare_in(owner, player, from, tile);
     }
 }
 
@@ -317,12 +327,12 @@ pub(crate) fn unit_stranded(player: u64, unit: u64) {
 /// Convert the physics pairs once. AI, player, goal and air traffic updates
 /// all borrow the same ordered list, including pairs with a null handle.
 #[cfg(not(test))]
-pub fn ee_units_player_units_swapped_kind(player: *mut c_void, swaps: &[[usize; 2]]) {
-    let p = player as u64;
+pub fn units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, swaps: &[[usize; 2]]) {
     let pairs: Vec<_> = swaps.iter().map(|&[old, new]| (old as u64, new as u64)).collect();
-    match kind_of(p) {
-        EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_units_swapped(p, &pairs),
-        _ => own_units_swapped(p, &pairs),
+    if computer_in(owner, player) {
+        cp::units_swapped_in(owner, player, &pairs);
+    } else {
+        own_units_swapped(player, &pairs);
     }
 }
 

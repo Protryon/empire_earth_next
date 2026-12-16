@@ -23,7 +23,6 @@ use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::netmsg::bodies::*;
-use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields};
@@ -645,21 +644,15 @@ fn saved_group_select(
 }
 
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
-fn send_flare(m: P) {
+fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let pl = sender(m);
-    let allies = player_list(pl as u64, PlayerList::Allies);
+    let allies = ee_sim::units::player_kind::flare_allies(owner, pl as u64);
     let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
     add_event(pl, x, y, 3, pl, -1, true);
     for ally in allies {
         let ally = ally as P;
         add_event(ally, x, y, 3, ally, -1, true);
-        // SAFETY: two live players
-        ee_sim::units::player_kind::ee_units_player_flare_received(
-            ally as *mut c_void,
-            pl as *mut c_void,
-            x as i32,
-            y as i32,
-        );
+        ee_sim::units::player_kind::flare_received(owner, ally as u64, pl as u64, (x as i32, y as i32));
     }
 }
 
@@ -766,7 +759,7 @@ pub fn msg_body(
         GameMessage::LoadUnitData => load_unit_data(m, shared),
         GameMessage::MigrationSlotInfo => migration_slot_info(m),
         GameMessage::SavedGroupSelect => saved_group_select(owner, m, shared),
-        GameMessage::SendFlare => send_flare(m),
+        GameMessage::SendFlare => send_flare(owner, m),
         GameMessage::SetDiplomaticStance => set_diplomatic_stance(m),
         GameMessage::StartLoading => {
             // Start loading (the legacy harness's seed pin breaks at its entry)

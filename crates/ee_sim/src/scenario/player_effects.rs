@@ -92,7 +92,7 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
             .view
             .and_then(|view| view.player(player as u32 as usize))
             .map_or(0, |p| p.computer_player_handle());
-        crate::cp::player_game::ee_cp_pl_set_active(computer, active);
+        crate::cp::player_game::set_active_in(self.scene.owner(), computer, active);
     }
 
     fn set_stance(&mut self, [player, other]: [i32; 2], stance: u32) {

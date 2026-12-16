@@ -101,7 +101,7 @@ fn queue_for_player(
 #[cfg(not(test))]
 mod live {
     use super::*;
-    use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
+    use crate::cp::player_game::{set_active_in, set_next_attack_time_in};
     use crate::ids::TechNodeId;
     use crate::scenario::{effect_bindings, entry, host::EeScenarioHost, world_views};
     use crate::tech::{
@@ -261,7 +261,7 @@ mod live {
         }
         fn set_ai_toggle(&mut self, player: i32, toggle: AiToggle, on: bool) {
             if toggle == AiToggle::Active {
-                ee_cp_pl_set_active(self.scene.player(player as usize).unwrap_or_default(), on);
+                set_active_in(self.scene.owner(), self.scene.player(player as usize).unwrap_or_default(), on);
             } else {
                 self.scene.edit_computer(player.into(), &mut |fields| update_toggle(fields, toggle, on));
             }
@@ -274,7 +274,11 @@ mod live {
                 write,
                 || {
                     let time = self.scene.view.map_or(0, |view| view.game_time() as u32);
-                    ee_cp_pl_set_next_attack_time(self.scene.player(player as usize).unwrap_or_default(), time);
+                    set_next_attack_time_in(
+                        self.scene.owner(),
+                        self.scene.player(player as usize).unwrap_or_default(),
+                        time,
+                    );
                 },
                 |edit| self.scene.edit_computer(player.into(), edit),
             );

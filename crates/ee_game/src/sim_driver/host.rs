@@ -66,7 +66,7 @@ pub trait Game: Send + Sync {
     fn no_human_defeat_hits(&self, op: i32) -> i32;
     fn cancel_game(&self);
     fn editor_step(&self, words: &[String]) -> super::editor::Step;
-    fn flare(&self, player: u32) -> EeSimDriverSpot;
+    fn flare(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot;
     fn volcano(&self, player: u32) -> EeSimDriverSpot;
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_five_minutes(
@@ -184,8 +184,8 @@ impl Game for CppGame {
     fn editor_step(&self, words: &[String]) -> super::editor::Step {
         super::sed_steps::step(words)
     }
-    fn flare(&self, player: u32) -> EeSimDriverSpot {
-        super::sim_host::flare(player)
+    fn flare(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot {
+        super::sim_host::flare(owner, player)
     }
     fn volcano(&self, player: u32) -> EeSimDriverSpot {
         super::sim_host::volcano(player)

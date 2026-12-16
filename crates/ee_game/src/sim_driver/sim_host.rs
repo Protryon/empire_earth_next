@@ -278,7 +278,7 @@ fn first_building(player: u32) -> usize {
 
 /// --flare: the idle human's flare at the building, told to the human's allies as EEMSendFlare::Execute tells them
 /// (EEPlayer::FlareReceived): the AIs' answer to an ally's flare, which no computer sends.
-pub fn flare(player: u32) -> EeSimDriverSpot {
+pub fn flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, player: u32) -> EeSimDriverSpot {
     let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let spot = first_building(player);
     if human == 0 || spot == 0 {
@@ -288,19 +288,9 @@ pub fn flare(player: u32) -> EeSimDriverSpot {
         (crate::gamecpp::records::rts(spot).mTileX as i64) as i32,
         (crate::gamecpp::records::rts(spot).mTileY as i64) as i32,
     );
-    let allies: Vec<usize> =
-        ee_sim::units::player_lists::player_list(human as u64, ee_sim::units::player_lists::PlayerList::Allies)
-            .into_iter()
-            .map(|a| a as usize)
-            .collect();
-    for &a in &allies {
-        // SAFETY: two live players
-        ee_sim::units::player_kind::ee_units_player_flare_received(
-            a as *mut std::ffi::c_void,
-            human as *mut std::ffi::c_void,
-            x as i32,
-            y as i32,
-        );
+    let allies = ee_sim::units::player_kind::flare_allies(owner, human as u64);
+    for &ally in &allies {
+        ee_sim::units::player_kind::flare_received(owner, ally, human as u64, (x, y));
     }
     EeSimDriverSpot { found: true, x, y, count: allies.len() as u32 }
 }

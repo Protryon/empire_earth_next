@@ -446,7 +446,8 @@ fn repair_loaded_player(
     pending: Option<&mut ee_sim::cp::player_game::DeferredManagers>,
 ) {
     crate::civilization::reapply_purchased(player);
-    let computer = ee_sim::units::player_kind::is_computer(player).then(|| ee_sim::cp::player_game::ctx_of(player));
+    let computer =
+        ee_sim::units::player_kind::is_computer(player).then(|| ee_sim::cp::player_game::ctx_of_in(owner, player));
     let mut groups = ee_sim::units::group_host::GameGroups::for_owner(owner);
     let repair = ee_sim::units::player_body::begin_repair(&mut groups, player, version);
     #[cfg(not(test))]
@@ -455,7 +456,7 @@ fn repair_loaded_player(
     let blink = repair.needs_blink().then_some(0);
     let result = repair.finish(&mut groups, blink);
     if let Some(ctx) = computer {
-        ee_sim::cp::player_game::repair_managers(ctx, version, result, pending);
+        ee_sim::cp::player_game::repair_managers_in(owner, ctx, version, result, pending);
     }
 }
 
@@ -938,7 +939,7 @@ pub fn ee_gamecpp_world_start_game(owner: &crate::sim_world::WorldCell, w: *mut 
         let cp = pobj(pl).mComputerPlayer.raw();
         if cp != 0 {
             // SAFETY: a live computer player
-            ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp as u64);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp as u64);
         } else {
             // SAFETY: a live player
             ee_sim::units::player_kind::ee_units_player_refresh_town_groups(pl as *mut c_void);
@@ -1110,7 +1111,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             i += 1;
         }
         if let Some(managers) = pending {
-            managers.restore((major as u32, minor as u32));
+            managers.restore_in(owner, (major as u32, minor as u32));
         }
     }
     ee_sim::units::placement::flush_in(owner);
