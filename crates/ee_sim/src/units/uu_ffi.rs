@@ -366,18 +366,13 @@ pub(super) fn recorded_actor(world: &crate::World, unit: u64) -> (uu::UuView, Se
 }
 
 pub fn footprint_tiles_in(owner: &dyn GameWorld, unit: u64, tiles: &mut Vec<Tile>) {
-    footprint_recorded(&mut Scoped(owner), recorded_actor_in(owner, unit), tiles)
-}
-
-pub(super) fn footprint_recorded(
-    host: &mut impl uu::UuHost,
-    (record, recording): (uu::UuView, Session<'static>),
-    tiles: &mut Vec<Tile>,
-) {
-    let n = Note::for_session(36, Some(recording));
-    n.i(recorded_id(&record));
-    n.t(tiles);
-    uu::footprint_from(host, record, tiles);
+    let n = super::uu_cases::read_records_in(owner, |reader| {
+        let (actor, session) = recorded_actor(reader.0, unit);
+        let n = Note::for_session(36, Some(session));
+        n.i(recorded_id(&actor)).t(tiles);
+        uu::footprint_from(reader, actor, tiles);
+        n
+    });
     n.t(tiles);
 }
 
@@ -913,39 +908,39 @@ pub fn ee_units_uu_attack_part(owner: &dyn GameWorld, unit: u64, target: u64) ->
 // ---- round 2 (uu_world.rs) ----
 
 pub fn seabed_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (map, unit_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (reader.map_handle(), session.unit_id(reader.0, unit), session)
+        let map = reader.map_handle();
+        let id = session.unit_id(reader.0, unit);
+        (uu_world::seabed_depth(reader, unit, map, at), id, session)
     });
     let n = Note::for_session(51, Some(session));
-    n.i(unit_id).p(at);
-    let z = uu_world::seabed_depth(&mut Scoped(owner), unit, map, at);
-    n.p([at[0], at[1], z]);
+    n.i(id).p(at).p([at[0], at[1], z]);
     z
 }
 
 pub fn adjust_dive_depth_in(owner: &dyn GameWorld, unit: u64, at: [f32; 3]) -> f32 {
-    let (map, unit_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (z, id, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (reader.map_handle(), session.unit_id(reader.0, unit), session)
+        let map = reader.map_handle();
+        let id = session.unit_id(reader.0, unit);
+        (uu_world::adjust_dive_depth(reader, unit, map, at), id, session)
     });
     let n = Note::for_session(52, Some(session));
-    n.i(unit_id).p(at);
-    let z = uu_world::adjust_dive_depth(&mut Scoped(owner), unit, map, at);
-    n.p([at[0], at[1], z]);
+    n.i(id).p(at).p([at[0], at[1], z]);
     z
 }
 
 pub(crate) fn unit_tiles_in(owner: &dyn GameWorld, unit: u64, margin: f32) -> Vec<Tile> {
-    let (record, recording, session) = super::uu_cases::read_records_in(owner, |reader| {
-        (reader.record(unit), reader.0.shared.recording.clone(), Session::from_world(reader.0))
+    let mut tiles = Vec::new();
+    let (id, session) = super::uu_cases::read_records_in(owner, |reader| {
+        let session = Session::from_world(reader.0);
+        let actor = reader.record(unit);
+        uu_world::unit_tiles_from(reader, unit, actor, &mut tiles, margin);
+        (recorded_id(&actor), session)
     });
     let n = Note::for_session(53, Some(session));
-    let mut tiles = Vec::new();
-    n.i(recorded_id(&record)).f(margin).t(&tiles);
-    let capture = crate::units::uu_line::CombatCapture::new(&recording);
-    uu_world::unit_tiles_from(&mut Scoped(owner), unit, record, &capture, &mut tiles, margin);
-    n.t(&tiles);
+    n.i(id).f(margin).t(&[]).t(&tiles);
     tiles
 }
 
@@ -1001,15 +996,16 @@ pub fn within_reach(owner: &dyn GameWorld, unit: u64, target: u64, at: Option<[f
 
 /// `EEIsFootprintVisibleTo` (62).
 pub fn footprint_visible_in(owner: &dyn GameWorld, unit: u64, player: u64) -> bool {
-    let (map, record, player_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    let (id, player_id, visible, session) = super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (reader.map_handle(), reader.record(unit), session.player_id(reader.0, player), session)
+        let map = reader.map_handle();
+        let record = reader.record(unit);
+        let player_id = session.player_id(reader.0, player);
+        (recorded_id(&record), player_id, uu_world::footprint_visible(reader, record, map, player), session)
     });
     let n = Note::for_session(62, Some(session));
-    n.i(recorded_id(&record)).i(player_id);
-    let r = uu_world::footprint_visible(&mut Scoped(owner), record, map, player);
-    n.b(r);
-    r
+    n.i(id).i(player_id).b(visible);
+    visible
 }
 
 /// `EEGetEscapePoint` (18) (`io` left alone without attackers).
