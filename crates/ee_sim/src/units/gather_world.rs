@@ -185,8 +185,8 @@ impl super::step::UnitStep<'_> {
 
 /// Read both inputs before starting the AI's living-unit scan.
 #[cfg(not(test))]
-pub(crate) fn workers_and_type(owner: &dyn crate::world::game_hooks::GameWorld, resource: u64) -> (i32, Option<u64>) {
-    super::step::UnitStep::for_owner(owner, resource, |step| step.workers_and_type())
+pub(crate) fn workers_and_type(world: &mut crate::World, resource: u64) -> (i32, Option<u64>) {
+    super::step::UnitStep::for_tick(world, resource).workers_and_type()
 }
 
 /// 0x61ed5e `EEGatherNearBuilding`: the unit gathers a mine near a drop site, passing over mines at the player's

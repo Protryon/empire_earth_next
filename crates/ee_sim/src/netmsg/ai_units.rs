@@ -1,21 +1,25 @@
 //! Unit orders issued by the computer player, using the issuing simulation's
 //! selection. No message envelope, network transport or local UI is involved.
 
-use super::bodies::{unit_orders, Record, Simulation, UnitOrders, View};
+use super::bodies::{unit_orders, OrderFeedback, Record, SelectionEdit, Simulation, UnitOrders, View};
 use crate::units::cu_body::game::Game;
-use crate::units::tech_cases::ResearchHost;
-use crate::units::{
-    cu_cargo, cu_world, kinds, player, player_lists, rec, uc_create, uc_rest, unit_calls, uu_adapt, uu_body, uu_ffi,
-};
+use crate::units::player::PlayerQuery;
+use crate::units::{cu_cargo, cu_world, kinds, player, rec, uc_create, unit_calls, uu_adapt, uu_body, uu_ffi};
 use crate::world::game_hooks::GameWorld;
 
-pub(crate) fn execute(owner: &dyn GameWorld, sender: u64, kind: u8, record: &mut Record<'_>) -> bool {
-    unit_orders(&mut Orders { owner, sender, record }, kind)
+pub(crate) fn execute(
+    owner: &dyn GameWorld,
+    sender: Option<crate::world::PlayerView<'_>>,
+    kind: u8,
+    record: &Record<'_>,
+) -> bool {
+    let selection = sender.map_or((0, 0), |p| (p.handle(), p.player().objects.mActiveGroup.raw() as u64));
+    unit_orders(&mut Orders { owner, selection, record }, kind)
 }
 
 struct Orders<'a, 'r> {
     owner: &'a dyn GameWorld,
-    sender: u64,
+    selection: (u64, u64),
     record: &'a Record<'r>,
 }
 
@@ -24,21 +28,18 @@ impl UnitOrders for Orders<'_, '_> {
         self.record
     }
 
-    fn sender(&mut self) -> u64 {
-        self.sender
-    }
-
-    fn group(&mut self, player: u64) -> u64 {
-        player_lists::active_group(self.owner, player).raw() as u64
+    fn selection(&mut self) -> (u64, u64) {
+        self.selection
     }
 
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R) -> R {
         self.owner.inspect(|world| read(&mut View(world)))
     }
 
-    fn as_complex(&mut self, unit: u64) -> u64 {
+    fn first_complex(&mut self, group: u64) -> u64 {
         // A cast checks the selected object's kind, not its linked complex unit.
         self.owner.inspect(|world| {
+            let unit = View(world).group_unit(group, 0);
             let Some(u) = rec::unit_in(world, unit) else { return 0 };
             if kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0 {
                 unit
@@ -54,13 +55,16 @@ impl UnitOrders for Orders<'_, '_> {
 
     fn delete_refund(&mut self, unit: u64) {
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
-        let player = self.inspect(|v| v.owner(unit));
-        let node = Game::for_owner(self.owner).class_tech_node(unit, player);
-        if node != 0 {
-            let factor = self.owner.inspect(|world| world.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue);
-            if let Some(refs) = player::refs_of(self.owner, player) {
-                refs.economy(|e| e.refund(self.owner, node, 0x20, factor));
-            }
+        let Some((player, node, factor)) = self.owner.inspect(|world| {
+            let player = View(world).owner(unit);
+            let class = world.class(rec::unit_in(world, unit)?.unit.mUnitClass?)?;
+            let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32).read(world, player)?;
+            Some((player, node, world.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue))
+        }) else {
+            return;
+        };
+        if let Some(refs) = player::refs_of(self.owner, player) {
+            refs.economy(|e| e.refund(self.owner, node.to_raw(), 0x20, factor));
         }
     }
 
@@ -103,8 +107,8 @@ impl UnitOrders for Orders<'_, '_> {
         });
     }
 
-    fn lock_gate(&mut self, unit: u64, locked: bool) {
-        self.owner.update(|world| uc_rest::set_gate_lock(world, unit, locked));
+    fn edit_selection(&mut self, group: u64, edit: SelectionEdit) {
+        self.owner.update(|world| edit.apply_in(world, group));
     }
 
     fn toggle_jit(&mut self, unit: u64) {
@@ -115,23 +119,17 @@ impl UnitOrders for Orders<'_, '_> {
         cu_cargo::remove_research(&mut Game::for_owner(self.owner), unit, technology, 0);
     }
 
-    fn behavior(&mut self, unit: u64, index: i64) {
-        self.owner.update(|world| {
-            let behavior = crate::world::unit_fields::behavior_id_from_index(world, index as usize);
-            world.units_mut().get_by_handle_mut(unit).expect("selected unit").complex.mBehavior = behavior;
-        });
-    }
-
     fn replant(&mut self, unit: u64, player: u64) {
         uc_create::game::replant(self.owner, unit, player);
     }
 
-    fn no_room(&mut self, player: u64) {
-        self.owner.update(|w| w.local_feedback(player, crate::world::outputs::Output::MayNotUnpack));
-    }
-
-    fn update_jit(&mut self, player: u64) {
-        self.owner.update(|w| w.local_feedback(player, crate::world::outputs::Output::UpdateJit));
+    fn feedback(&mut self, player: u64, feedback: OrderFeedback) {
+        use crate::world::outputs::Output;
+        let output = match feedback {
+            OrderFeedback::MayNotUnpack => Output::MayNotUnpack,
+            OrderFeedback::UpdateJit => Output::UpdateJit,
+        };
+        self.owner.update(|world| world.local_feedback(player, output));
     }
 
     fn flush(&mut self) {
