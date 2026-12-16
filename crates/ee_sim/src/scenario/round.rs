@@ -498,7 +498,7 @@ mod tests {
         assert!(schedule.pending.is_none());
         let record = record.expect("trigger capture");
         assert_eq!(record.tag, u32::from_le_bytes(*b"SMTE"));
-        let fields: Vec<_> = record.data.chunks_exact(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+        let fields: Vec<_> = record.data.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect();
         assert_eq!(&fields[12..], &[1, 0, 250, 1]);
         let Work::Timed(snapshot, true) = work else { panic!("cinematic effect") };
         assert_eq!(snapshot.id, effect);
