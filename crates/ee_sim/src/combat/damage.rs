@@ -218,9 +218,10 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
     ) -> Option<(u64, Option<DamageSample>)> {
         let class = self.combat_class();
         let recording = self.trace.as_ref().and_then(|trace| trace.recording());
+        let mut area = None;
         let result = self.read_records(|world| {
             let Some(victim) = scan.next(&AreaMap { world, unit }) else {
-                let area = recording.map(|owner| {
+                area = recording.map(|owner| {
                     let snapshot = super::world_views::AreaSnapshot::read(world, unit, plan.target, &scan.victims);
                     (owner, snapshot)
                 });
@@ -228,23 +229,20 @@ impl<H: WorldHost> DamageHost for Stored<'_, H> {
                 // Read them only when the final victim has been delivered.
                 let target = plan.target;
                 plan.prepare_direct(|call| DamageSample::read(world, class, [unit, target], call));
-                return Err(area);
+                return None;
             };
             let source = super::store::unit_of_in(world, unit).and_then(|u| u.unit_type);
             let result = match immunity(world, source, victim) {
                 Some(graphic) => Err(graphic),
                 None => Ok(DamageSample::read(world, class, [unit, victim], call)),
             };
-            Ok((victim, result))
+            Some((victim, result))
         });
-        let (victim, result) = match result {
-            Ok(pair) => pair,
-            Err(area) => {
-                if let Some((owner, snapshot)) = area {
-                    snapshot.commit(owner, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
-                }
-                return None;
+        let Some((victim, result)) = result else {
+            if let Some((owner, snapshot)) = area {
+                snapshot.commit(owner, plan.tile, plan.class.radius, plan.class.friendly_factor > 0.);
             }
+            return None;
         };
         let sample = match result {
             Ok(sample) => Some(sample),
