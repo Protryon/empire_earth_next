@@ -248,6 +248,13 @@ impl StepTile {
     }
 }
 
+/// Land units use their cruise altitude while swimming. Descending aircraft
+/// always test against the mesh itself.
+pub enum GroundSurface {
+    Land { unit: u64, cruise_altitude: f32 },
+    Mesh,
+}
+
 /// A motion decision uses one generation of the pose and waypoint list.
 #[derive(Clone, Copy)]
 pub struct RouteLeg {
@@ -630,7 +637,7 @@ pub trait PmHost {
     /// `mCommand ? mCommand->mType : 0`
     fn command_type(&mut self, obj: u64) -> u32;
     /// Recheck the selected graphic after a shuffle callback before advancing collision time.
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32);
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint>;
     /// `mTile`
     fn tile_of(&mut self, obj: u64) -> u64;
     fn motion_goal(&mut self, obj: u64) -> MotionGoal;
@@ -640,9 +647,6 @@ pub trait PmHost {
     /// an `EEUnit*`'s `mResourceType`, `mComplexUnit`, tile, class category, class `FliesOver()`
     fn resource_type(&mut self, unit: u64) -> u32;
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate>;
-    /// the class's `HasArrived(unit, distance)`, the unit's `IsSwimming()`, `PlaceOnGround(p)`, the class's
-    /// `GetHeightAt(unit, p)`
-    fn is_swimming(&mut self, obj: u64) -> bool;
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint);
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32;
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool);
@@ -703,10 +707,9 @@ pub trait PmHost {
     fn unbuilt_land_building(&mut self, unit: u64) -> bool;
     /// the map's `GetGroundPoint`, `GetTerrainPitch`, `GetTerrainRoll`; the terrain mesh's left, right, front and back
     /// planes; the mesh height at a point (0 off the mesh's tiles: `GetIsValidTile` of the floors)
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint;
+    fn ground_point(&mut self, p: Ge3DPoint, surface: GroundSurface) -> Ge3DPoint;
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32);
     fn edge_planes(&mut self) -> [Ge3DPlane; 4];
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32;
     /// `EEAdjustDiveDepth(unit, io)`
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint);
     /// Apply terrain contact and emit splash, death and decal effects in that order.
@@ -1590,8 +1593,8 @@ pub(super) fn finish_push(cx: &mut EeUnitsComplexUnitFields, frame: Option<u32>,
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn finish_push(self, started_shuffle: bool, elapsed: f32) {
-        let Some(key) = self.key else { return };
+    pub(super) fn finish_push(&mut self, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
+        let Some(key) = self.key else { return on_ground.then(|| position(&GeTransformation::default())) };
         let frame = started_shuffle.then(|| {
             let model = super::cu_body::AnimationModel::read(self.world, self.handle);
             self.world.shared.graphics.fields(model.handle).map_or(0, |g| g.mFrameTimes[13] as u32)
@@ -1599,6 +1602,10 @@ impl super::step::UnitStep<'_> {
         if let Some(u) = self.world.units_mut().get_mut(key) {
             finish_push(&mut u.complex, frame, elapsed);
         }
+        if !on_ground {
+            return None;
+        }
+        Some(position(&self.world.units().get(key).map(|u| u.physical_model.location).unwrap_or_default()))
     }
 }
 
@@ -1648,10 +1655,8 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
                     stopped = true;
                 }
             }
-            c.h.finish_push(u.obj, started_shuffle, c.t.tick_time);
-            if on_ground && !c.h.is_swimming(u.obj) {
-                let location = c.h.location(u.obj);
-                c.h.place_on_ground(u.obj, position(&location));
+            if let Some(at) = c.h.finish_push(u.obj, started_shuffle, c.t.tick_time, on_ground) {
+                c.h.place_on_ground(u.obj, at);
             }
             c.h.refresh_transformation(u.obj);
         } else {

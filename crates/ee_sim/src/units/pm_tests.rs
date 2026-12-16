@@ -247,8 +247,9 @@ impl PmHost for World {
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
         finish_push(&mut self.u(obj).cx, started_shuffle.then_some(400), elapsed);
+        on_ground.then(|| position(&self.u(obj).location))
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         let u = self.u(obj);
@@ -285,9 +286,6 @@ impl PmHost for World {
             flies: false,
             radius: u.class.inner_collision_sphere,
         })
-    }
-    fn is_swimming(&mut self, _obj: u64) -> bool {
-        false
     }
     fn place_on_ground(&mut self, _obj: u64, _p: Ge3DPoint) {}
     fn height_at(&mut self, _obj: u64, p: Ge3DPoint) -> f32 {
@@ -407,7 +405,7 @@ impl PmHost for World {
     fn unbuilt_land_building(&mut self, _unit: u64) -> bool {
         false
     }
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
+    fn ground_point(&mut self, p: Ge3DPoint, _surface: GroundSurface) -> Ge3DPoint {
         Ge3DPoint { z: 0.0, ..p }
     }
     fn terrain_slopes(&mut self, _t: &GeTransformation, _pitch: bool, _roll: bool) -> (f32, f32) {
@@ -415,9 +413,6 @@ impl PmHost for World {
     }
     fn edge_planes(&mut self) -> [Ge3DPlane; 4] {
         [Ge3DPlane::default(); 4]
-    }
-    fn mesh_ground(&mut self, _x: f32, _y: f32) -> f32 {
-        0.0
     }
     fn adjust_dive_depth(&mut self, _obj: u64, _io: &mut Ge3DPoint) {}
     fn aircraft_contact(&mut self, obj: u64, contact: AircraftContact) {
@@ -1226,10 +1221,10 @@ fn collision_time_uses_post_animation_state_only_when_shuffle_started() {
     unit.complex.mAnimationTime = 91;
     unit.complex.mIsAnimationPaused = true;
     let (id, handle) = world.units_mut().insert(unit, true);
-    UnitStep::new(&mut world, handle, false).finish_push(false, 0.5);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(false, 0.5, false).is_none());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (true, 91, 2.75));
-    UnitStep::new(&mut world, handle, false).finish_push(true, 0.25);
+    assert!(UnitStep::new(&mut world, handle, false).finish_push(true, 0.25, true).is_some());
     let cx = &world.units().get(id).unwrap().complex;
     assert_eq!((cx.mIsAnimationPaused, cx.mAnimationTime, cx.mCollisionResolutionCount), (false, 0, 3.0));
 }

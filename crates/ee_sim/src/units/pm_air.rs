@@ -539,7 +539,7 @@ fn fly_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, animal: bool) {
     let mv = t.apply_vector(fwd(speed * step));
     l = add(l, mv);
     if !animal && (command == ACTION_DESCEND || command == ACTION_CONTINUE_TO_DESCEND) {
-        let ground = c.h.mesh_ground(l.x, l.y);
+        let ground = c.h.ground_point(Ge3DPoint::new(l.x, l.y, 0.), GroundSurface::Mesh).z;
         if l.z < ground {
             l.z = ground;
         }

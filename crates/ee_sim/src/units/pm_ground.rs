@@ -49,10 +49,7 @@ fn land_place(
     moved: bool,
 ) -> ee_base::math::types::GeTransformation {
     let class = c.h.class(u.obj);
-    let mut ground = c.h.ground_point(l);
-    if c.h.is_swimming(u.obj) {
-        ground.z = class.cruise_altitude;
-    }
+    let ground = c.h.ground_point(l, GroundSurface::Land { unit: u.obj, cruise_altitude: class.cruise_altitude });
     if class.pitches_with_terrain == 0 && class.rolls_with_terrain == 0 {
         if moved {
             t = new;

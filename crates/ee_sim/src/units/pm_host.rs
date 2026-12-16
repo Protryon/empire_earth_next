@@ -315,8 +315,11 @@ impl PmHost for Game<'_> {
     fn command_type(&mut self, obj: u64) -> u32 {
         with_unit(self.owner, obj, |u| u.command_type())
     }
-    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32) {
-        super::step::UnitStep::for_owner(self.owner, obj, |step| step.finish_push(started_shuffle, elapsed));
+    fn finish_push(&mut self, obj: u64, started_shuffle: bool, elapsed: f32, on_ground: bool) -> Option<Ge3DPoint> {
+        super::step::UnitStep::for_owner(self.owner, obj, |mut step| {
+            let at = step.finish_push(started_shuffle, elapsed, on_ground)?;
+            (!is_swimming_in(step.world, obj)).then_some(at)
+        })
     }
     fn tile_of(&mut self, obj: u64) -> u64 {
         rec::TileSource::Unit(obj).sample(self.owner).map_or(0, |t| t.handle)
@@ -340,9 +343,6 @@ impl PmHost for Game<'_> {
     }
     fn collision_candidate(&mut self, unit: u64) -> Option<CollisionCandidate> {
         with_unit_and_class(self.owner, unit, CollisionCandidate::read).flatten()
-    }
-    fn is_swimming(&mut self, obj: u64) -> bool {
-        crate::units::unit_queries::ActionQueries { owner: self.owner, unit: obj, class: 0 }.swimming()
     }
     fn place_on_ground(&mut self, obj: u64, p: Ge3DPoint) {
         crate::units::cu_more::place_on_ground(
@@ -494,9 +494,17 @@ impl PmHost for Game<'_> {
         })
         .unwrap_or(false)
     }
-    fn ground_point(&mut self, p: Ge3DPoint) -> Ge3DPoint {
+    fn ground_point(&mut self, p: Ge3DPoint, surface: super::pm::GroundSurface) -> Ge3DPoint {
         crate::units::rec::MapSource::terrain(0)
-            .read(self.owner, |_, m| crate::terrain::ground::ground_point(&m.terrain, &p))
+            .read(self.owner, |w, m| {
+                let mut ground = crate::terrain::ground::ground_point(&m.terrain, &p);
+                if let super::pm::GroundSurface::Land { unit, cruise_altitude } = surface {
+                    if is_swimming_in(w, unit) {
+                        ground.z = cruise_altitude;
+                    }
+                }
+                ground
+            })
             .expect("terrain map")
     }
     fn terrain_slopes(&mut self, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
@@ -510,10 +518,6 @@ impl PmHost for Game<'_> {
                 [left, right, front, back]
             })
             .expect("terrain map")
-    }
-    fn mesh_ground(&mut self, x: f32, y: f32) -> f32 {
-        // the descending plane's floor: the mesh's height at the point, 0 off its tiles
-        self.ground_point(Ge3DPoint::new(x, y, 0.0)).z
     }
     fn adjust_dive_depth(&mut self, obj: u64, io: &mut Ge3DPoint) {
         let p = [io.x, io.y, io.z];
