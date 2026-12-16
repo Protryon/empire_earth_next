@@ -279,10 +279,10 @@ pub struct EeHerdUnit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExitState {
+pub enum ExitState<T = ()> {
     Outside,
     HeadingOut,
-    NeedsGoal,
+    NeedsGoal(T),
 }
 
 /// An edge sample is expanded by ten tiles without clamping. Pick the
@@ -380,9 +380,9 @@ pub trait HerdHost {
     fn draw(&mut self) -> f32;
     fn game_time(&mut self) -> i32;
     fn continent_of(&mut self, u: u64) -> u16;
+    /// A nonzero area includes its first candidate. Retries need fresh terrain.
     fn grazing_start(&mut self, unit: u64, area: u32) -> Option<(u64, EeHerdPoint, u16)>;
     fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
-    fn map_edge_point(&mut self) -> Option<EeHerdPoint>;
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect;
     fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64>;
     fn tiles(&mut self) -> Vec<EeHerdPoint>;
@@ -402,7 +402,7 @@ pub trait HerdHost {
     /// Return the map side for a destination inside the required continent.
     fn destination_side(&mut self, x: i32, y: i32, continent: u16) -> Option<i32>;
     fn other_herds(&mut self, player: u64) -> Vec<Candidate>;
-    fn exit_state(&mut self, u: u64) -> ExitState;
+    fn exit_state(&mut self, u: u64) -> ExitState<Option<EeHerdPoint>>;
     fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint;
     fn flags(&mut self) -> (bool, bool);
     fn goal_attack(&mut self, u: u64, target: u64) -> bool;
@@ -864,11 +864,14 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let Some((area, mut tile, continent)) = self.h.grazing_start(unit, area_id) else { return };
         let mut found = false;
         if area != 0 {
-            let mut i = 0;
-            while i < 15 && !found {
-                tile = self.h.area_point(area);
-                found = self.stand(unit, tile.mX, tile.mY);
-                i += 1;
+            for attempt in 0..15 {
+                if attempt != 0 {
+                    tile = self.h.area_point(area);
+                }
+                if self.stand(unit, tile.mX, tile.mY) {
+                    found = true;
+                    break;
+                }
             }
         }
         let mut j = 0;
@@ -1426,8 +1429,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
             match self.h.exit_state(u) {
                 ExitState::Outside => off_map += 1,
                 ExitState::HeadingOut => {}
-                ExitState::NeedsGoal => {
-                    let exit = if let Some(point) = self.h.map_edge_point() {
+                ExitState::NeedsGoal(edge) => {
+                    let exit = if let Some(point) = edge {
                         self.h.exit_corner(point)
                     } else {
                         EeHerdPoint::new(OFF_MAP, OFF_MAP)

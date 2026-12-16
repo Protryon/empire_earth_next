@@ -269,21 +269,18 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     for i in 1..g.world.num_players() as usize {
         let Some(p) = g.world.player(i) else { continue };
         let Some(tree) = p.tech_tree_id().filter(|_| !p.observer()) else { continue };
-        let team = crate::units::player_body::team_index(
-            &mut crate::units::group_host::GameGroups::for_owner(input.owner),
-            p.handle(),
-        ) as i32;
+        let (team, wonders) = s.read(|world, _| {
+            let team = crate::units::player_body::team_index(world, p.handle()) as i32;
+            let count = world
+                .player_by_handle(p.handle())
+                .and_then(|pl| pl.lists.as_deref())
+                .map_or(0, |lists| lists[crate::units::player_lists::PlayerList::Wonders].len() as i32);
+            (team, count)
+        });
         l.create_table(0, 3);
         set_int(l, c"player", p.id() as i32);
         set_int(l, c"team", team);
-        set_int(
-            l,
-            c"count",
-            p.player()
-                .lists
-                .as_deref()
-                .map_or(0, |lists| lists[crate::units::player_lists::PlayerList::Wonders].len() as i32),
-        );
+        set_int(l, c"count", wonders);
         count += 1;
         l.raw_seti(-3, count);
         let mut cursor = crate::ai::next_scan::Scan::new(g.t, &p);

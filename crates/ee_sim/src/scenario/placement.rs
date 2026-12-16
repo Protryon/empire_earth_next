@@ -490,9 +490,6 @@ mod tests {
     }
 
     impl Host for World {
-        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-            self.units.get(&id).map(|u| ObjectUnit { alive: u.0, ..Default::default() })
-        }
         fn map_size(&mut self) -> (i32, i32) {
             (4, 3)
         }

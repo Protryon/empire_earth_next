@@ -221,13 +221,13 @@ pub trait PlayerHost {
     }
     #[cfg(test)]
     fn foundation(&mut self, unit: u64) -> bool {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(self.live().owner, |world, handle| {
-                let u = world.units().get_by_handle(handle)?;
-                Some(world.units().get(u.unit.mComplexUnit?)?.complex.mIsFoundation)
-            })
-            .flatten()
-            .unwrap_or(false)
+        self.live().owner.inspect(|world| {
+            world
+                .units()
+                .get_by_handle(unit)
+                .and_then(|u| world.units().get(u.unit.mComplexUnit?))
+                .is_some_and(|u| u.complex.mIsFoundation)
+        })
     }
     /// A level edit returns the old and new maximum only when hit points
     /// need a second pass through the unit callbacks.
@@ -380,6 +380,7 @@ pub trait PlayerHost {
         Some((unit, stream.generate()))
     }
     /// Snapshot of unit `unit` for player bookkeeping.
+    #[cfg(test)]
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
@@ -1496,21 +1497,20 @@ impl PlayerHost for EeUnitsPlayerRefs<'_> {
 
     #[cfg(test)]
     fn counts_death(&mut self, unit: u64) -> bool {
-        super::player_units::UnitQuery::Unit(unit)
-            .read_for(self.owner, super::player_units::counts_death)
-            .unwrap_or(false)
-    }
-
-    fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .bookkeeping(self.owner)
-            .map(|(_, info)| info)
-            .unwrap_or_default()
+        self.owner.inspect(|world| super::player_units::counts_death(world, unit))
     }
 
     #[cfg(test)]
-    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, crate::units::player_units::EeUnitsPlayerUnit)> {
-        crate::units::player_units::UnitQuery::Next { player: self.player as u64, previous }.bookkeeping(self.owner)
+    fn unit_info(&mut self, unit: u64) -> super::player_units::EeUnitsPlayerUnit {
+        self.owner.inspect(|world| super::player_views::unit_info(world, unit))
+    }
+
+    #[cfg(test)]
+    fn next_unit_info(&mut self, previous: u64) -> Option<(u64, super::player_units::EeUnitsPlayerUnit)> {
+        self.owner.inspect(|world| {
+            let next = super::player_units::next_unit_in(world, self.player as u64, previous)?;
+            super::player_units::unit_record(world, next)
+        })
     }
 }
 

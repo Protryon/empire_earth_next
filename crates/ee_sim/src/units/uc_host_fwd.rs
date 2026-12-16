@@ -7,7 +7,6 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::uc_rest::base_sound;
 
 pub(super) fn erupt_at(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, position: [f32; 3]) {
     let goal = crate::units::goal_calls::attack_ground_in(owner, false, position);
@@ -60,15 +59,4 @@ pub(super) fn conversion_cost_and_trace(
         (input, FormulaTrace::for_session(&t.world.shared))
     });
     (trace.conversion_cost(&input), trace)
-}
-
-pub(super) fn air_sound(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
-    unit: u64,
-    sound: u64,
-    outs: &mut crate::units::uc_rest::SoundOuts<'_>,
-) {
-    base_sound(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, sound, outs);
-    crate::units::uu_ffi::doppler_pitch_in(owner, unit, *outs.volume, outs.pitch, false);
 }

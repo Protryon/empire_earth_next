@@ -289,12 +289,6 @@ impl GroupHost for World {
     fn player_groups_clear(&mut self, player: u64, list: GroupList) {
         self.lists.remove(&(player, list));
     }
-    fn player_groups_erase(&mut self, player: u64, list: GroupList, group: u64) {
-        let l = self.lists.entry((player, list)).or_default();
-        if let Some(i) = l.iter().position(|&g| g == group) {
-            l.remove(i);
-        }
-    }
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64) {
         self.lists.entry((player, list)).or_default().push(group);
     }
@@ -333,12 +327,6 @@ impl GroupHost for World {
                 self.areas_shown = true;
             }
         }
-    }
-}
-
-impl PathWaits for World {
-    fn await_path(&mut self, request_id: i64, group: G, key: i64) {
-        self.log.push(format!("await {request_id} {group:p} {key}"));
     }
 }
 
@@ -821,14 +809,95 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     dereference(&mut w, active);
 }
 
+// The receiving session has different handles and a live player bucket for each saved ID.
+fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, u64, [u64; 2]) {
+    w.update_world(|world| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.group_lists = Some(Default::default());
+        let handles = [1u32, 2].map(|id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (slot, handle) = world.units_mut().insert(unit, true);
+            world.units_mut().get_mut(slot).unwrap().unit.mComplexUnit = Some(slot);
+            player.buckets[id as usize].first = handle as usize;
+            player.buckets[id as usize].count = 1;
+            handle
+        });
+        let player = world.register_unplaced_player(player);
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        header.rts.mNumPlayers = 2;
+        header.rts.mPlayers[0] = player as *mut _;
+        (header, player, handles)
+    })
+}
+
+fn publish_roster(w: &World, header: &crate::world::view_tests::FakeWorld) {
+    w.update_world(|world| {
+        crate::world::game_hooks::GameSession::publish(
+            world,
+            crate::world::WorldView::fixture(header).fixture_records(),
+        )
+    });
+}
+
 #[test]
 fn a_saved_group_without_a_formation_releases_the_default() {
     let mut w = World::default();
-    let restored = restore_active(&mut w, PLAYER, &mut SavedGroup::default());
-    w.inspect(|world, _| {
-        assert_eq!(formation_of_in(world, restored as u64), 0);
+    let (header, player, _) = restore_roster(&w);
+    publish_roster(&w, &header);
+    let mut restore = GroupRestore::new(vec![vec![SavedGroup::default()]]);
+    let restored = w.update_world(|world| {
+        assert!(restore.advance(world).is_none());
+        let restored = world.player_groups(player, GroupList::Running)[0];
+        assert_eq!(formation_of_in(world, restored), 0);
+        restored
     });
-    dereference(&mut w, restored);
+    dereference(&mut w, restored as G);
+}
+
+#[test]
+fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
+    let mut w = World::default();
+    let (mut header, player, [unit, second]) = restore_roster(&w);
+    publish_roster(&w, &header);
+    let old = w.update_world(|world| {
+        let old = new_active_group(world, player);
+        world.units_mut().get_by_handle_mut(unit).unwrap().complex.mActiveGroup = crate::ids::GroupId::from_raw(old);
+        old
+    });
+    let mut saved = SavedGroup { units: vec![(1, true), (2, true)], ..Default::default() };
+    for (key, done) in [(10, true), (11, false), (12, true), (13, false)] {
+        saved.requests.push(SavedRequest { key, request: w.store_path(key + 100, done, vec![]), ..Default::default() });
+    }
+    let missing = w.store_path(700, false, vec![]);
+    let gone =
+        SavedGroup { requests: vec![SavedRequest { request: missing, ..Default::default() }], ..Default::default() };
+    let mut restore = GroupRestore::new(vec![vec![saved], vec![SavedGroup::default()], vec![gone]]);
+    let Some(RestorePause::Destroy(clear)) = w.update_world(|world| restore.advance(world)) else {
+        panic!("last old reference")
+    };
+    destroy(&mut w, clear);
+    // Player slots stay frozen, but the second member must be looked up again.
+    header.rts.mPlayers[1] = player as *mut _;
+    publish_roster(&w, &header);
+    w.update_world(|world| {
+        assert!(world.groups().get_raw(old).is_none());
+        world.player_by_handle_mut(player).unwrap().buckets[2].count = 0;
+        assert!(world.units().get_by_handle(second).is_some());
+        for (expected, count) in [(11, 2), (13, 4)] {
+            let Some(RestorePause::Wait { id, group, key }) = restore.advance(world) else { panic!("unfinished path") };
+            assert_eq!((id, key), (expected + 100, expected));
+            assert_eq!(requests(world, group as G).len(), count);
+            assert_eq!(units(world, group as G), vec![unit]);
+            assert_eq!(world.snapshot(unit).active_group, group);
+            assert!(world.player_groups(player, GroupList::Running).is_empty());
+        }
+        assert!(restore.advance(world).is_none());
+        assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
+        assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
+        assert!(request::get_in(world, missing).is_none());
+    });
 }
 
 #[test]
@@ -839,7 +908,11 @@ fn active_groups_save_load_and_restore() {
     let g = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, g, a, false);
-        w.add_from(g, MemberSource::Restore { id: 2, linked: false });
+        let member = w.snapshot(b);
+        w.reference_unit(b);
+        w.update_world(|world| {
+            super::step::UnitStep::for_tick(world, b).append_member(g as u64, &member, Append::Plain)
+        });
         use super::player::PlayerMutation;
         w.update_world(|world| {
             GroupOrder { group: g as u64, action: Some(77), queued: Some(true), ..Default::default() }.apply_in(world)
@@ -870,7 +943,7 @@ fn active_groups_save_load_and_restore() {
         // the loaded request is a new one with one reference
         let loaded = w.store_path(99, false, vec![]);
         f.loaded.push_back(loaded);
-        let mut lists = load_all(&mut w, &mut f).expect("loaded");
+        let lists = load_all(&mut w, &mut f).expect("loaded");
         assert!(f.values.is_empty(), "every value read back");
         assert_eq!(lists.len(), 4, "two players' running and pending lists");
         assert_eq!(lists[0].len(), 1);
@@ -885,11 +958,20 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(s.requests[0].unit_ids, vec![1, 2]);
         assert_eq!(s.formation.heading, 1.5);
         let saved = s.formation;
-        w.lists.clear();
-        restore_all(&mut w, &mut lists);
-        let r = w.lists[&(PLAYER, GroupList::Running)][0] as G;
-        assert_eq!(w.inspect(|world, _| units(world, r)), vec![a, b]);
-        assert_eq!(w.u(a).active_group, r as u64);
+        let (header, player, [first, second]) = restore_roster(&w);
+        publish_roster(&w, &header);
+        let mut restore = GroupRestore::new(lists);
+        let Some(RestorePause::Wait { id: 99, group, key: 41 }) = w.update_world(|world| restore.advance(world)) else {
+            panic!("request 99 must wait")
+        };
+        let r = group as G;
+        w.update_world(|world| {
+            assert!(restore.advance(world).is_none());
+            assert_eq!(world.player_groups(player, GroupList::Running), [group]);
+            assert_eq!(units(world, r), [first, second]);
+            assert_eq!(world.snapshot(first).active_group, group);
+            assert_eq!(world.snapshot(second).active_group, 0);
+        });
         assert_eq!(w.inspect(|world, _| type_counts(world, r)), vec![(7, 1), (9, 1)]);
         w.inspect(|world, _| {
             let id = formation_of_in(world, r as u64);
@@ -905,7 +987,6 @@ fn active_groups_save_load_and_restore() {
         assert_eq!(w.inspect(|world, _| destinations(world, r)), vec![(2, [4.0, 5.0, 6.0])]);
         assert_eq!(w.inspect(|world, _| requests(world, r))[0].1.path, loaded);
         assert_eq!(w.path_refs(loaded), 1, "the group request's reference");
-        assert!(w.log.iter().any(|l| l.starts_with("await 99")));
         // the search resolved: the rebuilt request replaces the loaded one; the wait's group reference released
         let rebuilt = w.store_path(99, false, vec![]);
         let before = w.inspect(|world, _| references(world, r));
@@ -920,16 +1001,10 @@ fn active_groups_save_load_and_restore() {
 fn the_players_groups_finish_release_and_validate() {
     let mut w = World::default();
     let a = w.unit(0x10, 1, 7, 0);
-    let empty = new(&mut w, GroupKind::Active, PLAYER, 0);
     let busy = new(&mut w, GroupKind::Active, PLAYER, 0);
     {
         add_member(&mut w, busy, a, false);
-        w.lists.insert((PLAYER, GroupList::Running), vec![empty as u64, busy as u64]);
-        // the empty running group finishes (referenced by the finished list), then is released twice and dropped
-        removals_done(&mut w, PLAYER);
-        assert_eq!(w.lists[&(PLAYER, GroupList::Running)], vec![busy as u64]);
-        assert!(!w.lists.contains_key(&(PLAYER, GroupList::Finished)));
-        assert_eq!(w.inspect(|world, _| references(world, busy)), 2);
+        w.lists.insert((PLAYER, GroupList::Running), vec![busy as u64]);
         // validation: a dead unit leaves the running group, which finishes
         w.selections =
             [new(&mut w, GroupKind::Selected, PLAYER, 0) as u64, new(&mut w, GroupKind::Selected, PLAYER, 0) as u64];
@@ -1271,9 +1346,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn media_unload(&mut self, _: &Self::MediaOwner, media: u64) {
         self.log.push(format!("body media_unload {:#x} 0 0", media));
     }
-    fn rts_repair(&mut self, _player: u64, version: (u32, u32)) {
-        self.log.push(format!("body rts_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
-    }
     fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
         self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
     }
@@ -1423,6 +1495,10 @@ impl World {
     }
 }
 impl crate::units::player_body::RepairRecords for World {
+    fn next_repair(&mut self, _: u64, _: u64, _: (u32, u32)) -> Option<crate::units::dop_repair::PendingRepair> {
+        None
+    }
+
     fn restore_placements(&mut self, player: u64) {
         for (source, destination) in
             [(PlayerList::SiteIds, PlayerList::Sites), (PlayerList::WonderIds, PlayerList::Wonders)]
@@ -1636,7 +1712,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), RepairCallback::Groups));
     set_saved_group_in(&w, active as u64, 2);
     assert_eq!(repair.repair_groups(&mut w, None), 7);
@@ -1664,7 +1740,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("civ_points", [1].into());
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(&mut w, PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PLAYER, (0, 0x100));
     assert!(matches!(w.repair_links(&mut repair), crate::units::player_body::RepairCallback::Blink));
     let b = bodies(&w.log);
     assert_eq!(b.last().unwrap(), &"body civ_points 0x0 0 0".to_owned());
@@ -1982,7 +2058,7 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
     }
     w.body_answers.insert("next_unit", [0x10, 0x20, 0x30, 0].into());
     w.body_answers.insert("civ_points", [1].into());
-    let mut repair = crate::units::player_body::begin_repair(&mut w, PLAYER, (0, 254));
+    let mut repair = crate::units::player_body::begin_repair(PLAYER, (0, 254));
     assert!(matches!(w.repair_links(&mut repair), crate::units::player_body::RepairCallback::Blink));
     let trace: Vec<_> = w
         .log
@@ -2066,4 +2142,31 @@ fn removing_the_last_of_a_type_includes_members_added_by_the_release() {
         assert_eq!(kind_flags_of(world, raw_of(g)), 4);
     });
     assert_eq!((w.refs(old), w.refs(added)), (0, 1));
+}
+
+#[test]
+fn group_removal_resumes_the_live_roster_after_goal_deletion() {
+    let mut w = World::default();
+    let member = w.unit(0x10, 1, 7, 0);
+    let player = w.update_world(|world| world.register_unplaced_player(Box::new(crate::world::Player::new())));
+    w.u(member).player = player;
+    let first = new(&mut w, GroupKind::Active, player, 0);
+    let second = new(&mut w, GroupKind::Active, player, 0);
+    set_goal_raw(&w, first as u64, 0x77);
+    w.append_on_delete = Some((second, member));
+    let mut cleanup = w.update_world(|world| {
+        world.player_by_handle_mut(player).unwrap().group_lists =
+            Some(EeUnitsPlayerGroups { running: vec![first as u64, second as u64], ..Default::default() });
+        GroupRemovals::begin(world, player).unwrap()
+    });
+    while w.update_world(|world| cleanup.advance(world, player)) {
+        cleanup.deliver(&mut w);
+    }
+    w.inspect(|world, _| {
+        assert!(world.groups().get_raw(first as u64).is_none());
+        assert_eq!(world.player_groups(player, GroupList::Running), &[second as u64]);
+        assert!(world.player_groups(player, GroupList::Finished).is_empty());
+        assert_eq!(units(world, second), vec![member]);
+        assert_eq!(references(world, second), 2);
+    });
 }

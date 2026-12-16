@@ -205,7 +205,7 @@ pub(super) fn is_passable_by(
 /// Air reachability can assign a planet and perform path queries. All other
 /// domains can be decided while the tile, class and map are still borrowed.
 #[derive(Debug, PartialEq)]
-enum Continent {
+pub(crate) enum Continent {
     Different(bool),
     Flight((i64, i64)),
 }
@@ -228,7 +228,7 @@ impl Continent {
         let point = crate::astar::continent_grid::TilePoint { x: tile.0 as i32, y: tile.1 as i32 };
         Self::Different(current != manager.region_id_in(world, point, PATH_NON_SPACE))
     }
-    fn target(world: &crate::World, unit: u64, other: u64) -> Self {
+    pub(crate) fn target(world: &crate::World, unit: u64, other: u64) -> Self {
         let tile = (Query::TileX.get(world, other), Query::TileY.get(world, other));
         match Self::read(world, unit, tile) {
             Self::Different(true) => Self::Different(different_planet(world, unit, other)),
@@ -237,7 +237,7 @@ impl Continent {
     }
 }
 
-fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
+pub(crate) fn different_planet(world: &crate::World, unit: u64, other: u64) -> bool {
     let kind = Query::Class(ClassField::UnitType).get(world, other);
     if !matches!(kind, UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION) {
         return true;
@@ -668,18 +668,33 @@ fn next_effect(mut step: super::step::UnitStep<'_>, slots: &mut std::ops::Range<
 /// `MakeAreaEffects()`: the unit's area effects made again from the four templates of its stats.
 pub fn make_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
-    let mut slots = 0..4;
     #[cfg(not(test))]
-    while let Some(template) =
-        super::step::UnitStep::for_owner(h.world_owner(), unit, |step| next_effect(step, &mut slots))
-    {
-        h.install_area_effect(unit, template);
-    }
+    install_effects(h, unit, None);
+    #[cfg(test)]
+    let mut slots = 0..4;
     #[cfg(test)]
     loop {
         h.write_record(unit, count_effect(slots.start == 0));
         let Some(template) = slots.find_map(|slot| h.stats_area_template(unit, slot)) else { break };
         h.install_area_effect(unit, template);
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn install_effects<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    initial: Option<super::cu_life::InitialPlacement>,
+) {
+    let mut slots = 0..4;
+    while let Some(template) = super::step::UnitStep::for_owner(h.world_owner(), unit, |step| match &initial {
+        Some(init) => init.next(step, &mut slots),
+        None => next_effect(step, &mut slots),
+    }) {
+        template.records.install_generated(h.world_owner(), template.index, unit, template.variant);
+        if initial.is_some() && slots.is_empty() {
+            break;
+        }
     }
 }
 
@@ -794,16 +809,14 @@ pub(crate) fn matching_graphic(
 }
 
 pub fn immunity_graphic(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<usize> {
-    use crate::tech::{
-        area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY},
-        area_records::AreaLinks,
-    };
-    let links = super::rec::with_world_unit_in(owner, unit, |world, _, u| AreaLinks {
-        records: world.shared.areas.clone(),
-        items: UnitEffectList::Affecting.get(&u.complex).items.clone(),
-    })?;
-    matching_graphic(&links, i64::from(EE_AREA_EFFECT_CALAMITY_IMMUNITY), |effect| {
-        links.records.affecting_template(effect)
+    super::rec::with_world_unit_in(owner, unit, |world, _, u| immunity_graphic_in(world, u))?
+}
+
+pub(crate) fn immunity_graphic_in(world: &crate::World, u: &crate::world::Unit) -> Option<usize> {
+    use crate::tech::area_effect::{UnitEffectList, EE_AREA_EFFECT_CALAMITY_IMMUNITY};
+    UnitEffectList::Affecting.get(&u.complex).items.iter().find_map(|&effect| {
+        let (kind, graphic) = world.shared.areas.affecting_template(effect);
+        (kind == EE_AREA_EFFECT_CALAMITY_IMMUNITY).then(|| crate::ids::AreaGraphicHandle::opt_raw(graphic))
     })
 }
 
@@ -857,13 +870,11 @@ pub fn go_fanatic<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 }
 
 /// `CanDelete()`: whether the unit may be deleted (a built unit of the citizen tech's types not with one capitol).
-pub fn can_delete<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let s = &mut S { h, unit };
-    let mut result = s.h.read_record(s.unit, Query::Deletable) != 0;
-    if result && s.h.citizen_tech_has_type(s.unit) {
-        result = !((s.h.read_record(s.unit, Query::Built) != 0) && s.h.read_record(s.unit, Query::Capitols) == 1);
-    }
-    result
+pub fn can_delete(world: &crate::World, unit: u64) -> bool {
+    Query::Deletable.get(world, unit) != 0
+        && !(super::tech_cases::citizen_tech_has_type(world, unit)
+            && Query::Built.get(world, unit) != 0
+            && Query::Capitols.get(world, unit) == 1)
 }
 
 /// `ReleaseHeld(other)`: a unit removed from those this one holds; whether it was held.
@@ -1422,7 +1433,7 @@ pub fn unload_cargo_by_id<H: CuHost + ?Sized>(h: &mut H, unit: u64, id: i64, loc
 
 /// The timer and its source stats belong to the same unit generation.
 /// Publish the cached table range before the random draw can reenter.
-struct Reload {
+pub(crate) struct Reload {
     random: std::sync::Arc<ee_base::random::RandomStream>,
     owner: Option<crate::ids::UnitId>,
     time: i32,
@@ -1430,13 +1441,13 @@ struct Reload {
 }
 
 impl Reload {
-    fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
+    pub(crate) fn range(data: &ee_data::tables::SimulationData) -> (f32, f32) {
         use ee_data::world_constants::EEWorldConstant as W;
         let row = data.entry(W::kWorldReloadTimeRandomRange as u32);
         (row.mFloatValue, row.mFloatValue2)
     }
 
-    fn prepare(
+    pub(crate) fn prepare(
         step: super::step::UnitStep<'_>,
         source: crate::combat::world::ReloadSource,
         range: impl FnOnce(&ee_data::tables::SimulationData) -> (f32, f32),
@@ -1456,7 +1467,7 @@ impl Reload {
         Some(Self { random: step.world.shared.random.clone(), owner: step.key, time, limits })
     }
 
-    fn draw(self, h: &mut impl CuHost, unit: u64) {
+    pub(crate) fn draw(self, h: &mut impl CuHost, unit: u64) {
         let (min, max) = self.limits;
         let factor = self.random.generate() * (max - min) + min;
         let timer = h.float_to_long(unit, factor * self.time as f32);
@@ -1471,7 +1482,14 @@ pub(crate) fn refresh_reload_timer(
     source: crate::combat::world::ReloadSource,
 ) {
     let mut game = crate::units::cu_body::game::Game::for_owner(owner);
-    let draw = super::step::UnitStep::for_owner(owner, unit, |step| Reload::prepare(step, source, Reload::range));
+    let draw = super::step::UnitStep::for_owner(owner, unit, |step| {
+        if matches!(source, crate::combat::world::ReloadSource::HighShot)
+            && !crate::combat::world::high_shot(step.world, unit)
+        {
+            return None;
+        }
+        Reload::prepare(step, source, Reload::range)
+    });
     if let Some(draw) = draw {
         draw.draw(&mut game, unit);
     }

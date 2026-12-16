@@ -750,7 +750,15 @@ impl Stow {
     }
     fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) {
         #[cfg(not(test))]
-        UnitStep::for_owner(h.world_owner(), unit, |step| self.apply(step.world, unit, cargo));
+        if let Some(panel) = UnitStep::for_owner(h.world_owner(), unit, |step| {
+            self.apply(step.world, unit, cargo);
+            match self {
+                Self::Load { .. } => super::player_units::selected_panel_in(step.world, unit, cargo),
+                Self::Garrison => None,
+            }
+        }) {
+            super::host_fwd::post_424(&panel);
+        }
         #[cfg(test)]
         {
             use super::cu_records::Trace;
@@ -804,8 +812,10 @@ fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool
     h.take_off_map(unit, cargo);
     Stow::Load { preserve_population: arg3 }.finish(h, unit, cargo);
     #[cfg(test)]
-    h.cargo_added(unit, cargo, arg3);
-    h.notice_if_selected(unit, cargo);
+    {
+        h.cargo_added(unit, cargo, arg3);
+        h.notice_if_selected(unit, cargo);
+    }
 }
 
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
@@ -991,14 +1001,55 @@ impl crate::units::cu_records::RecordQuery for CargoIndex {
     }
 }
 
-/// Return the passenger's weight exactly once, before the selection
-/// notice and holder releases can change the transport.
-fn release_passenger(mut step: UnitStep<'_>, cargo: u64) -> bool {
-    use super::cu_records::RecordQuery;
-    let Some(index) = CargoIndex::Last(cargo).resolve(step.world, step.handle) else { return false };
-    super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
-    step.change(Change::UnloadCargo { cargo, index });
-    true
+/// A release returns the passenger's population now. An unload already
+/// returned it before placement. Capture selection after the list edit and
+/// post the notice before either holder can be released.
+enum Removal {
+    Release,
+    Unload(usize),
+}
+
+impl Removal {
+    fn apply(self, step: &mut UnitStep<'_>, cargo: u64) -> Option<bool> {
+        use super::cu_records::RecordQuery;
+        let index = match self {
+            Self::Release => {
+                let index = CargoIndex::Last(cargo).resolve(step.world, step.handle)?;
+                super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
+                index
+            }
+            Self::Unload(index) => index,
+        };
+        Some(step.change(Change::UnloadCargo { cargo, index }))
+    }
+
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64) -> Option<bool> {
+        #[cfg(not(test))]
+        {
+            let (retained, panel) = UnitStep::for_owner(h.world_owner(), unit, |mut step| {
+                let retained = self.apply(&mut step, cargo)?;
+                Some((retained, super::player_units::selected_panel_in(step.world, unit, 0)))
+            })?;
+            if let Some(panel) = panel {
+                super::host_fwd::post_424(&panel);
+            }
+            Some(retained)
+        }
+        #[cfg(test)]
+        {
+            let index = match self {
+                Self::Release => {
+                    let index = h.read_record(unit, CargoIndex::Last(cargo))?;
+                    h.cargo_removed(unit, cargo);
+                    index
+                }
+                Self::Unload(index) => index,
+            };
+            let retained = h.write_record(unit, Change::UnloadCargo { cargo, index });
+            h.notice_if_selected(unit, 0);
+            Some(retained)
+        }
+    }
 }
 
 /// Unloading leaves the slot in place while transformation and activity
@@ -1014,17 +1065,9 @@ fn prepare_unload(step: UnitStep<'_>, index: usize) -> (u64, bool) {
 
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
 pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
-    #[cfg(not(test))]
-    if !UnitStep::for_owner(h.world_owner(), unit, |step| release_passenger(step, cargo)) {
+    if Removal::Release.finish(h, unit, cargo).is_none() {
         return;
     }
-    #[cfg(test)]
-    {
-        let Some(index) = h.read_record(unit, CargoIndex::Last(cargo)) else { return };
-        h.cargo_removed(unit, cargo);
-        h.write_record(unit, Change::UnloadCargo { cargo, index });
-    }
-    h.notice_if_selected(unit, 0);
     h.dereference(unit, cargo);
     h.unit_container_dereference(cargo);
     h.write_peer(unit, cargo, Change::Link(Link::Container, 0));
@@ -1109,8 +1152,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
     if h.read_peer(unit, cargo, Query::IsHuman) != 0 || !citizen(category) {
         drop_container(h, unit, cargo);
     }
-    let retained = h.write_record(unit, Change::UnloadCargo { cargo, index: index as usize });
-    h.notice_if_selected(unit, 0);
+    let retained = Removal::Unload(index as usize).finish(h, unit, cargo).unwrap_or(false);
     h.dereference(unit, cargo);
     if retained {
         cargo
@@ -1175,7 +1217,7 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
             Self::At(i) => i,
             Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.handle_of_opt(slots[i]))?,
         };
-        let cargo = units.handle_of_opt(slots[index]);
+        let cargo = units.handle_of_opt(*slots.get(index)?);
         let check =
             carrier.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
                 |class| RoomCheck {
@@ -1225,8 +1267,8 @@ impl super::cu_records::RecordQuery for UnloadStart {
 /// Placement callbacks may have changed both the manifest and class.
 /// Only a carrier that began as a transport uses a class-specific message.
 #[derive(Clone, Copy)]
-struct UnloadFailure {
-    transport: bool,
+pub(super) struct UnloadFailure {
+    pub(super) transport: bool,
 }
 impl super::cu_records::RecordQuery for UnloadFailure {
     type Value = Option<i32>;
@@ -1317,33 +1359,99 @@ impl super::cu_records::RecordQuery for UnloadSearch {
     }
 }
 
+/// Unloading can replace the carrier. Only a live teleporter needs an
+/// effect callback before the next slot or final manifest check.
+#[derive(Clone, Copy)]
+struct UnloadWalk {
+    index: Option<i64>,
+    arrival: Option<u64>,
+}
+
+enum UnloadAction {
+    #[cfg(not(test))]
+    Arrival(super::uu_cases::Attachment),
+    #[cfg(test)]
+    Arrival(u64),
+    Passenger(Passenger),
+    Done,
+}
+
+impl super::cu_records::RecordQuery for UnloadWalk {
+    type Value = UnloadAction;
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        if let Some(cargo) = self.arrival {
+            if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
+                #[cfg(not(test))]
+                let cargo = super::uu_cases::Attachment::capture(world, cargo);
+                return UnloadAction::Arrival(cargo);
+            }
+        }
+        let index = self.index.unwrap_or_else(|| Query::CargoCount.get(world, unit) - 1);
+        if index >= 0 {
+            if let Some(passenger) = UnloadSlot::At(index as usize).resolve(world, unit) {
+                return UnloadAction::Passenger(passenger);
+            }
+        }
+        UnloadAction::Done
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        if let Some(cargo) = self.arrival {
+            if Query::Class(ClassField::UnitType).recorded(None, &mut read) == UNIT_TYPE_TELEPORTER {
+                return UnloadAction::Arrival(cargo);
+            }
+        }
+        let index = self.index.unwrap_or_else(|| Query::CargoCount.recorded(None, &mut read) - 1);
+        if index >= 0 {
+            if let Some(passenger) = UnloadSlot::At(index as usize).recorded(None, &mut read) {
+                return UnloadAction::Passenger(passenger);
+            }
+        }
+        UnloadAction::Done
+    }
+}
+
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
     let mut m = identity();
     let transport = h.read_record(unit, UnloadStart);
-    let mut i = h.read_record(unit, Query::CargoCount) - 1;
-    while i >= 0 {
-        let Some(passenger) = h.read_record(unit, UnloadSlot::At(i as usize)) else { break };
+    let mut walk = UnloadWalk { index: None, arrival: None };
+    loop {
+        let action = h.read_record(unit, walk);
+        walk.arrival = None;
+        let passenger = match action {
+            UnloadAction::Arrival(target) => {
+                #[cfg(not(test))]
+                target.emit(
+                    h.world_owner(),
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectCalamityTeleportIn,
+                    false,
+                );
+                #[cfg(test)]
+                h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4]);
+                continue;
+            }
+            UnloadAction::Done => break,
+            UnloadAction::Passenger(p) => p,
+        };
         let cargo = passenger.cargo;
+        let i = passenger.index;
+        walk.index = Some(i - 1);
         if !passenger.can_unload(h, unit, transport) {
-            i -= 1;
             continue;
         }
         let search = UnloadSearch { cargo, transport, at: Some((x, y, corners)) };
         if let Some(p) = h.read_record(unit, search) {
             if h.find_placement(&p, &mut m) {
                 h.unload_cargo_at(unit, i, &m);
-                h.show_teleport_arrival(unit, cargo);
+                walk.arrival = Some(cargo);
             }
         } else {
             h.release_cargo(unit, cargo);
         }
-        i -= 1;
     }
-    if let Some(event) = h.read_record(unit, UnloadFailure { transport }) {
-        h.add_event(unit, event);
-    }
+    h.report_unload_failure(unit, transport);
 }
 
 /// `UnloadCargoNow(cargo)`: the cargo unloaded next to the transport (a dead one released): whether it was.

@@ -25,6 +25,7 @@ mod k {
     pub const STEP_CLOAK_FADE: u32 = 8;
     pub const T_CAPITOL: u64 = 0x29;
 }
+pub(super) use k::STEP_CLOAK_FADE;
 use k::*;
 
 /// A float's bits (the notes' words).
@@ -114,13 +115,12 @@ pub trait StatusHost {
     fn cloak_source(&mut self, unit: u64) -> Option<CloakSource>;
     fn camouflage_start(&mut self, unit: u64) -> CamouflageStart;
     /// Snapshot the unit again after cloak detection has run its callbacks.
-    fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock);
+    fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
     /// `EEIsCloakedEnemyOf(unit, gWorld.GetCurrentPlayer())`; the mini map's move of the unit onto (`show`) or off
     /// its tile
     fn cloaked_enemy(&mut self, unit: u64) -> bool;
     fn mini_map_move(&mut self, unit: u64, show: bool);
     fn set_cloaked_chain(&mut self, unit: u64, on: bool);
-    fn set_opacity_chain(&mut self, unit: u64, opacity: f32);
     /// the class's `UpdateCloakDetection(unit)`
     fn cloak_detection(&mut self, class: u64, unit: u64);
     /// TEST ONLY: whether the capture runs; `EEUnitStepNote(kind, id, words)`
@@ -189,23 +189,23 @@ pub fn update_camouflage_timer<H: StatusHost + ?Sized>(h: &mut H, class: u64, un
         return;
     }
     h.cloak_detection(class, unit);
-    let (status, visible_capitol, clock) = h.fade_state(unit, unit_type == T_CAPITOL);
+    h.fade(unit, unit_type == T_CAPITOL, capture.as_deref().map(|r| (r, id)));
+}
+
+pub(super) fn fade_opacity(status: StatusFields, visible_capitol: bool, clock: Clock) -> (f32, [u32; 6]) {
     let before = status.opacity;
     let cloaked = status.cloakable && status.cloaked;
     let pulse = visible_capitol && status.pulse;
     let opacity = crate::units::step::cloak_fade(before, cloaked, clock.tick_time, pulse, clock.game_time);
-    if let Some(recording) = capture.as_deref() {
-        let words = [
-            bits(before),
-            u32::from(cloaked),
-            bits(clock.tick_time),
-            u32::from(pulse),
-            clock.game_time as u32,
-            bits(opacity),
-        ];
-        h.note(recording, STEP_CLOAK_FADE, id, &words);
-    }
-    h.set_opacity_chain(unit, opacity);
+    let words = [
+        bits(before),
+        u32::from(cloaked),
+        bits(clock.tick_time),
+        u32::from(pulse),
+        clock.game_time as u32,
+        bits(opacity),
+    ];
+    (opacity, words)
 }
 
 fn set_timer(cx: &mut EeUnitsComplexUnitFields, event: CamouflageEvent) {
@@ -465,8 +465,14 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade_state(&mut self, unit: u64, capitol: bool) -> (StatusFields, bool, Clock) {
-            (self.status(unit), capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit), TEST_CLOCK)
+        fn fade(&mut self, unit: u64, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+            let status = self.status(unit);
+            let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy(unit);
+            let (opacity, words) = fade_opacity(status, visible, TEST_CLOCK);
+            if let Some((recording, id)) = capture {
+                self.note(recording, STEP_CLOAK_FADE, id, &words);
+            }
+            self.log.push(format!("opacity {opacity}"));
         }
         fn cloaked_enemy(&mut self, _unit: u64) -> bool {
             self.enemy
@@ -479,9 +485,6 @@ mod tests {
             if !on {
                 self.enemy = false;
             }
-        }
-        fn set_opacity_chain(&mut self, _unit: u64, opacity: f32) {
-            self.log.push(format!("opacity {opacity}"));
         }
         fn cloak_detection(&mut self, _class: u64, _unit: u64) {
             self.log.push("detection".into());
@@ -553,6 +556,8 @@ mod tests {
         assert_eq!(m.notes.len(), 1);
         assert_eq!(m.notes[0].0, STEP_CLOAK_FADE);
         assert_eq!(&m.notes[0].1[..2], &[0.375_f32.to_bits(), 1]);
+        let applied = f32::from_bits(m.notes[0].1[5]);
+        assert_eq!(m.log.last().unwrap(), &format!("opacity {applied}"));
     }
 
     #[test]

@@ -26,7 +26,6 @@ pub struct Mock {
     pub spawn_points: Vec<(u64, u64, [[f32; 4]; 4], i32)>,
     pub path_drops: Vec<(u64, usize, usize)>,
     pub in_cinematic: bool,
-    pub on_map: bool,
     pub visible_to_current: bool,
     pub seen_reads: Vec<(usize, u64)>,
     /// Unit, edit count before placement, and resulting requested translation.
@@ -173,10 +172,6 @@ pub struct Mock {
 impl Mock {
     pub fn visible(mut self) -> Self {
         self.visible_to_current = true;
-        self
-    }
-    pub fn placed(mut self) -> Self {
-        self.on_map = true;
         self
     }
     pub fn during_cinematic(mut self) -> Self {
@@ -473,10 +468,6 @@ impl UcHost for Mock {
     fn cinematic(&self) -> bool {
         self.in_cinematic
     }
-    fn has_tile_node(&self, _: u64) -> bool {
-        self.on_map
-    }
-
     fn animation_input(
         &mut self,
         _: u64,
@@ -835,10 +826,11 @@ impl UcHost for Mock {
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         self.health_changes.push((unit, hit_points));
     }
-    fn refresh_active_group(&mut self, unit: u64) {
-        if self.selected_unit == Some(unit) {
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        if healed && self.selected_unit == Some(unit) {
             self.panel_resets += 1;
         }
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
     fn regeneration_input(
         &mut self,

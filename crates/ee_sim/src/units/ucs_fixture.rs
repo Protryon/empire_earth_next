@@ -1,5 +1,6 @@
 use super::ShotHost;
 use crate::combat::captured::FormulaTrace;
+use crate::combat::impact::{EeCombatImpactIn, GroundSample};
 use crate::units::{uc_mock::Mock, ucs_impact::ImpactReads};
 
 #[derive(Debug, PartialEq)]
@@ -97,8 +98,8 @@ impl ShotHost for Mock {
     }
 }
 impl ImpactReads for Mock {
-    fn ground_z(&mut self, _: [f32; 3]) -> f32 {
-        self.shots.floor
+    fn ground(&mut self, _: u64, _: [f32; 3], _: Option<[f32; 2]>) -> GroundSample {
+        GroundSample { height: self.shots.floor, same_tile: false }
     }
     fn tile_height(&mut self, _: u64) -> f32 {
         0.
@@ -111,9 +112,6 @@ impl ImpactReads for Mock {
     }
     fn goal_location(&mut self, _: u64) -> [f32; 3] {
         [0.; 3]
-    }
-    fn same_tile(&mut self, _: u64, _: f32, _: f32) -> bool {
-        false
     }
     fn can_move(&mut self, _: u64, _: u64) -> bool {
         false
@@ -128,11 +126,21 @@ impl ImpactReads for Mock {
         self.shots.events.push(Event::Location);
         (self.shots.position, self.flight(unit).0, Default::default())
     }
-    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
+    fn projectile_site(&mut self, unit: u64) -> (EeCombatImpactIn, FormulaTrace) {
+        let (flight_time, start_z) = self.flight(unit);
         let (at, trace) = self.position(unit);
         let xy = [ee_base::math::um::floor(at[0]) as i32, ee_base::math::um::floor(at[1]) as i32];
         self.shots.events.push(Event::Tile(xy));
-        (at, self.shots.has_tile, trace)
+        (
+            EeCombatImpactIn {
+                position: at,
+                tile_present: i32::from(self.shots.has_tile),
+                flight_time,
+                start_z,
+                ..Default::default()
+            },
+            trace,
+        )
     }
     fn shell_hole(&mut self, _: u64) -> bool {
         false

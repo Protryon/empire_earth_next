@@ -253,7 +253,9 @@ impl<'a> Run<'a> {
                 }
                 Work::Player(action) => {
                     let Phase::Active { turn, scripts, .. } = &mut self.phase else { unreachable!() };
-                    turn.dispatch(action, time, *scripts);
+                    if let Some(path) = turn.dispatch(action, time, *scripts) {
+                        return Some(Request::Civilization { player: self.player.0, path });
+                    }
                 }
                 Work::Profile(id, micros) => {
                     trace::ee_ai_trace_profile(session, id, time, micros);
@@ -274,11 +276,7 @@ impl<'a> Run<'a> {
         }
         if let Phase::Prepare(seat) = &mut self.phase {
             let turn = crate::cp::player_game::Update::prepare(seat.take().expect("pending seat"), scripts);
-            let choice = turn.civilization_file();
             self.phase = Phase::Active { turn: Box::new(turn), scripts, bonus: None };
-            if let Some((player, path)) = choice {
-                return Some(Request::Civilization { player, path });
-            }
         }
         match &mut self.phase {
             Phase::Active { turn, bonus, .. } => *bonus = turn.start_bonus(),

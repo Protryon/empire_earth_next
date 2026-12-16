@@ -251,7 +251,7 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     type Pending = bool;
     fn prepare_in(self, world: &mut crate::World) -> bool {
         let (id, command) = self;
-        let handle = super::uh_body::Order::new(world, id).handle;
+        let handle = super::unit_queries::UnitQueries::order(id).resolve(world).handle;
         command.apply(world, handle)
     }
 }
@@ -676,31 +676,45 @@ enum Phase {
     Done,
 }
 
-enum Callback {
+pub(super) enum Callback {
     Delete(goal_obj::PendingDelete),
     Bind { call: goal_obj::GoalCall, owner: u64 },
     Suits(goal_obj::GoalCall),
     TryStart { suits: goal_obj::GoalCall, goal: u64 },
 }
 
-struct QueuePass {
+pub(super) struct QueuePass {
     index: usize,
     phase: Phase,
     remove: Option<End>,
     released: Option<u64>,
+    flight_command: Option<u32>,
 }
 
 impl QueuePass {
     fn new(index: usize, phase: Phase) -> Self {
-        Self { index, phase, remove: None, released: None }
+        Self { index, phase, remove: None, released: None, flight_command: None }
     }
 
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    pub(super) fn flight(goal: u64) -> Self {
+        Self { flight_command: Some(0), ..Self::new(0, Phase::Set { goal, keep: false }) }
+    }
+
+    pub(super) fn command(&self) -> u32 {
+        self.flight_command.expect("flight order")
+    }
+
+    pub(super) fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Self {
         let pending = (&mut self).commit_in(owner, unit);
-        self.resume(owner, unit, pending);
+        self.resume(owner, unit, pending)
     }
 
-    fn resume(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, mut pending: Option<Callback>) {
+    fn resume(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        mut pending: Option<Callback>,
+    ) -> Self {
         while let Some(callback) = pending {
             match callback {
                 Callback::Delete(delete) => self.released = Some(delete.release(owner)),
@@ -721,6 +735,7 @@ impl QueuePass {
             }
             pending = (&mut self).commit_in(owner, unit);
         }
+        self
     }
 }
 
@@ -732,7 +747,7 @@ impl goal_obj::GoalMutation for (u32, &mut QueuePass) {
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
         let (id, pass) = self;
-        let unit = super::uh_body::Order::new(world, id).handle;
+        let unit = super::unit_queries::UnitQueries::order(id).resolve(world).handle;
         (unit, pass.apply(world, unit))
     }
 }
@@ -748,6 +763,17 @@ pub(super) fn set_order_goal(owner: &dyn crate::world::game_hooks::GameWorld, id
 impl RecordUpdate for &mut QueuePass {
     type Output = Option<Callback>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let pending = self.advance(world, unit);
+        if pending.is_none() && self.flight_command.is_some() {
+            self.flight_command =
+                Some(crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type()));
+        }
+        pending
+    }
+}
+
+impl QueuePass {
+    fn advance(&mut self, world: &mut crate::World, unit: u64) -> Option<Callback> {
         if let Some(goal) = self.released.take() {
             goal_obj::dealloc_in(world, goal);
         }
@@ -1065,6 +1091,23 @@ mod tests {
         let (owner, _) = insert(1, Insertion::Copied).apply(&mut world, unit).unwrap();
         assert_eq!(owner, 0);
         check(&world, 0);
+    }
+
+    #[test]
+    fn flight_order_samples_the_command_only_after_owner_binding() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        grow_unit_goal_queues(world.units_mut().get_mut(id).unwrap(), 1);
+        world.goals_mut().enable_fixture_orders();
+        let goal = world.goals_mut().alloc(crate::units::rust_goal::GOAL_CAST_CALAMITY, false, 0).to_raw();
+        let mut pass = QueuePass::flight(goal);
+        // Mark the output to distinguish an untouched slot from a sampled
+        // command of zero (the unit has no script command installed).
+        pass.flight_command = Some(u32::MAX);
+        assert!(matches!(pass.apply(&mut world, unit), Some(Callback::Bind { .. })));
+        assert_eq!(pass.command(), u32::MAX);
+        assert!(pass.apply(&mut world, unit).is_none());
+        assert_eq!(pass.command(), 0);
     }
 
     #[test]

@@ -812,11 +812,10 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
-    use ee_sim::units::{group_host::GameGroups, group_obj::GroupHost};
     let player = es_direct::current_player();
     super::hud_views::dispatch(|screen| {
         let owner = screen.owner?;
-        Some(GameGroups::for_owner(owner).inspect(|world, _| {
+        Some(owner.inspect(std::panic::Location::caller(), |world| {
             i64::from(ee_sim::netmsg::execute::ffi::player_trade_price_in(world, player, resource as i32, buy))
         }))
     })

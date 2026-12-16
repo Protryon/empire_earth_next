@@ -7,7 +7,9 @@
 use crate::geom::{collision::CollisionModelId, model_handle::ModelHandle};
 use crate::tech::area_effect::UnitEffectList;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Field, Link, Query};
+#[cfg(test)]
+use crate::units::cu_records::Field;
+use crate::units::cu_records::{Change, Link, Query};
 #[cfg(test)]
 use crate::units::eu_more::Game as UnitLifecycle;
 #[cfg(not(test))]
@@ -19,9 +21,16 @@ use crate::units::rec;
 /// `Clear()`: the complex unit's, the unit's and the base's resets, then invalid.
 pub fn clear<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     h.reset_complex(unit);
-    h.reset_unit(unit);
-    h.reset_rts(unit);
-    h.write_record(unit, Change::Field(Field::Invalidate));
+    #[cfg(test)]
+    {
+        h.reset_unit(unit);
+        h.reset_rts(unit);
+        h.write_record(unit, Change::Field(Field::Invalidate));
+    }
+    #[cfg(not(test))]
+    super::step::UnitStep::for_owner(h.world_owner(), unit, |step| {
+        super::eu_more::clear(super::rec::unit_mut_in(step.world, unit).expect("live unit"));
+    });
 }
 
 /// `LastDereference()`: the node freed and the unit back in the pool.

@@ -23,6 +23,11 @@ struct Rec {
     valid_id: Option<u32>,
 }
 impl Rec {
+    fn clear(&mut self, d: u64) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
+        let media = ImageMedia { unit: self.image.unit, model: None };
+        let complex = self.image.complex;
+        clear(self, d, media, complex)
+    }
     fn repair(&mut self, d: u64) -> i64 {
         let image = self.image(d);
         repair_pointers(self, d, SavedImage { unit: image.unit as u32, player: image.player as i32, model: None })
@@ -39,6 +44,9 @@ impl SaveView for Rec {
     }
 }
 impl Records for Rec {
+    fn seen_by(&self, _: u64, _: u64) -> bool {
+        unreachable!()
+    }
     fn land_building(&self, _: u64) -> bool {
         unreachable!()
     }
@@ -89,11 +97,15 @@ impl DmHost for Rec {
         f(self)
     }
     fn dispose(&mut self, d: u64) {
-        clear(self, d, |_| ());
+        self.clear(d);
         self.log.push(Dispose(d))
     }
 }
 impl ImageRecord for Rec {
+    fn bind_source(&mut self, image: u64, links: Links) -> (bool, ImageMedia) {
+        let linked = self.update(image, links);
+        (linked.complex.is_some(), ImageMedia { unit: linked.unit, model: None })
+    }
     fn update(&mut self, d: u64, links: Links) -> LinkedImage {
         assert_eq!(d, D);
         self.log.push(Change(links));
@@ -114,22 +126,22 @@ impl ImageRecord for Rec {
     fn release(&mut self, u: u64) {
         self.log.push(Release(u))
     }
-    fn media(&mut self, u: u64, load: bool) {
-        self.log.push(Media(u, load))
+    fn media(&mut self, media: ImageMedia, load: bool) {
+        self.log.push(Media(media.unit, load))
     }
     fn restore_source(&mut self, image: u64, id: u32) -> u64 {
         assert_eq!(id, self.image.unit as u32);
         self.update(image, Links { unit: Some(self.unit), ..Default::default() });
         self.unit
     }
-    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image) {
+    fn restore_viewer(&mut self, image: u64, index: i32, source_found: bool) -> (bool, Image, ImageMedia) {
         let player = self.player_at(i64::from(index));
         self.update(image, Links { player: Some(player), ..Default::default() });
         let linked = source_found && player != 0;
         if linked && !self.image.complex {
             self.log.push(Link(self.image.tile, image));
         }
-        (linked, self.image)
+        (linked, self.image, ImageMedia { unit: self.image.unit, model: None })
     }
 }
 
@@ -139,16 +151,15 @@ const RESET: Links = Links { unit: Some(0), player: Some(0), tile: Some(0) };
 fn clear_unloads_a_simple_doppelgangers_media_then_releases_and_resets() {
     let mut r = Rec::default();
     r.image.unit = 0x200;
-    let (retained, _) = clear(&mut r, D, |source| (source.image.unit, source.log.len()));
-    assert_eq!(retained, (0x200, 0));
+    r.clear(D);
     assert_eq!(r.log, [Media(0x200, false), Release(0x200), Change(RESET)]);
     r.log.clear();
     r.image.unit = 0x200;
     r.image.complex = true;
-    clear(&mut r, D, |_| ());
+    r.clear(D);
     assert_eq!(r.log, [Release(0x200), Change(RESET)]);
     r.log.clear();
-    clear(&mut r, D, |_| ());
+    r.clear(D);
     assert_eq!(r.log, [Change(RESET)]);
 }
 #[test]
@@ -166,21 +177,27 @@ fn initialize_sets_player_unit_media_reference_tile_in_order() {
     );
 }
 #[test]
-fn initialize_copy_takes_the_other_ones_unit_and_tile() {
-    let mut r = Rec::default();
-    r.other.unit = 0x200;
-    r.other.tile = 0x400;
-    r.image.complex = true;
-    assert!(initialize_copy(&mut r, D, 0x500, 0x300));
-    assert_eq!(
-        r.log,
-        [
-            Change(Links { player: Some(0x300), ..Default::default() }),
-            Reference(0x200),
-            Change(Links { unit: Some(0x200), tile: Some(0x400), player: None })
-        ]
-    );
+fn copy_keeps_target_kind_but_rechecks_source_after_reference() {
+    use crate::units::dop_records::{NewImage, RecordUpdate};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.reserve_tiles(1);
+    let (_, tile) = map.take_next_tile(0.0).unwrap();
+    world.install_map(map);
+    let target = NewImage::Saved(true).apply(&mut world, 0).id;
+    let other = NewImage::Saved(false).apply(&mut world, 0).id;
+    Links { unit: Some(0x200), ..Default::default() }.apply(&mut world, other);
+    let (complex, unit) = BeginCopy { other, player: 0x300 }.apply(&mut world, target);
+    assert!(complex);
+    assert_eq!(unit, 0x200);
+    assert_eq!(world.image(target).player, 0x300);
+    Links { unit: Some(0x400), tile: Some(tile), player: None }.apply(&mut world, other);
+    let (complex, media) = CopyLinks(other).apply(&mut world, target);
+    assert!(complex);
+    assert_eq!(media.unit, 0x400);
+    assert_eq!(world.image(target).tile, tile);
 }
+
 #[test]
 fn load_keeps_the_ids_and_returns_the_second_read() {
     let mut world = crate::World::new();
@@ -258,7 +275,7 @@ fn linked_complex_images_preserve_the_model_tail_through_load_and_clear() {
     assert_eq!(after.complex.unwrap().mFrame, 112);
     let mut r = Rec::default();
     r.image.complex = true;
-    assert!(clear(&mut r, D, |_| ()).1.unwrap().is_null());
+    assert!(r.clear(D).unwrap().is_null());
     r.image.complex = false;
-    assert!(clear(&mut r, D, |_| ()).1.is_none());
+    assert!(r.clear(D).is_none());
 }

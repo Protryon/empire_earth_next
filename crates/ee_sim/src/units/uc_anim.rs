@@ -60,13 +60,9 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) -> Self {
-        crate::units::player_units::UnitQuery::Unit(unit)
-            .read_for(owner, |world, handle| {
-                let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
-                Self::read(world, world.units().get_by_handle(handle), class, tick)
-            })
-            .expect("animation requires a live world")
+    pub(super) fn sample(world: &crate::World, class: u64, unit: u64) -> Self {
+        let tick = crate::world::WorldView::from_world(world).map(|v| v.tick_ms() as u32);
+        Self::read(world, world.units().get_by_handle(unit), class, tick)
     }
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
@@ -108,27 +104,28 @@ impl AnimationSnapshot {
         }
     }
 
-    pub(super) fn for_tick(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
-        unit: u64,
-    ) -> (Option<EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        let before = Self::sample(owner, class, unit);
-        if let Some(model) = before.model {
-            // The normal case freezes the entire clock before looking up the graphic.
-            // A missing graphic still enters the legacy retry after any reentrant edits.
-            let input = before.graphics.fields(model).map(|g| before.input(&g));
-            return (input, before.random);
-        }
+    fn for_tick(mut sample: impl FnMut() -> Self) -> (EeUnitsAnimateIn, std::sync::Arc<ee_base::random::RandomStream>) {
+        let mut before = sample();
+        let stream = if let Some(model) = before.model {
+            // Freeze the clock before the first lookup. A missing graphic
+            // retries against the live model, state and pause flag.
+            if let Some(graphic) = before.graphics.fields(model) {
+                return (before.input(&graphic), before.random);
+            }
+            let stream = before.random;
+            before = sample();
+            stream
+        } else {
+            before.random
+        };
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
         if let Some(graphic) = before.graphics.fields(before.fallback_model) {
             apply_animation_model(&mut input, &graphic);
         }
-        // Keep the state and pause decision, but read the clock after the lookup.
-        let after = Self::sample(owner, class, unit);
-        after.complete_late(&mut input);
-        (Some(input), before.random)
+        // Foundation and retry paths read the clock after graphics.
+        sample().complete_late(&mut input);
+        (input, stream)
     }
 
     fn complete_late(self, input: &mut EeUnitsAnimateIn) {
@@ -226,23 +223,11 @@ impl<'w> UnitGraphic<'w> {
     }
 }
 
-pub(super) enum FrameSet {
-    Current,
-    Attack,
-}
-
-pub(super) fn animation_model(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    frames: FrameSet,
-    input: &mut EeUnitsAnimateIn,
-) {
+pub(super) fn attack_model(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, input: &mut EeUnitsAnimateIn) {
     let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
     let Some((graphics, model)) = query.inspect_target_for(owner, |target| {
         let graphic = UnitGraphic::read(target.world, target.unit()?);
-        if matches!(frames, FrameSet::Attack) {
-            input.state = graphic.attack_state();
-        }
+        input.state = graphic.attack_state();
         Some((target.world.shared.graphics.clone(), graphic.model()))
     }) else {
         return;
@@ -252,6 +237,7 @@ pub(super) fn animation_model(
     }
 }
 
+#[cfg(test)]
 fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeUnitsAnimateIn {
     let (state, paused, _) = h.animation_progress(unit);
     let mut i = EeUnitsAnimateIn { state, paused, ..Default::default() };
@@ -265,8 +251,14 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
-    let (input, stream) = h.animation_input(class, unit);
-    let i = input.unwrap_or_else(|| animation_fields(h, class, unit));
+    #[cfg(not(test))]
+    let (i, stream) =
+        AnimationSnapshot::for_tick(|| h.map_records(|world| AnimationSnapshot::sample(world, class, unit)));
+    #[cfg(test)]
+    let (i, stream) = {
+        let (input, stream) = h.animation_input(class, unit);
+        (input.unwrap_or_else(|| animation_fields(h, class, unit)), stream)
+    };
     let o = animate_clock(&i);
     if o.set_paused {
         h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused));
@@ -536,8 +528,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
         tick_ms: state.tick_ms,
         interval: state.interval,
     });
+    let mut healed = false;
     if timer.due != 0 && state.hit_points > 0 {
-        let mut healed = false;
         let mut scan = GarrisonScan::new(unit);
         while !scan.finished() {
             let Some((cargo, input)) = h.healing_input(&mut scan) else { break };
@@ -547,11 +539,8 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
                 healed = true;
             }
         }
-        if healed {
-            h.refresh_active_group(unit);
-        }
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(timer.timer));
+    h.finish_regeneration(unit, timer.timer, healed);
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -560,9 +549,8 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     let change = trace.regenerate(&state);
     if change.set != 0 {
         h.set_unit_hit_points(unit, change.hit_points);
-        h.refresh_active_group(unit);
     }
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(change.timer));
+    h.finish_regeneration(unit, change.timer, change.set != 0);
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or

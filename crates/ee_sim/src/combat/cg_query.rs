@@ -466,10 +466,7 @@ mod game {
             with(self.world, (0, 0), 0, |h| crate::combat::leaves::host_is_seen_by(unit, player, explored, h))
         }
         fn in_reach(&mut self, unit: u64, target: u64) -> bool {
-            with(self.world, (unit, 0), 0, |h| {
-                let mut q = h.query;
-                crate::combat::reads::host_in_reach(unit, target, &mut q)
-            })
+            with_stored_query_for(self.world, unit, 0, |h| crate::combat::reads::in_reach(h, unit, target))
         }
         fn still_reachable(&mut self, unit: u64, goal: u64) -> (bool, u32) {
             with(self.world, (unit, goal), 0, |h| {
@@ -621,14 +618,9 @@ pub fn cgq_in_gather_reach(
 }
 
 #[cfg(not(test))]
-pub(crate) fn in_contact_range_for(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    target: u64,
-    distance_squared: f32,
-) -> bool {
+pub(crate) fn in_contact_range_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64) -> bool {
     crate::combat::cg_context::with_stored_query_for(owner, unit, 0, |h| {
-        crate::combat::leaves::in_contact_range(h, unit, target, distance_squared)
+        crate::combat::leaves::goal_contact(h, unit, target)
     })
 }
 

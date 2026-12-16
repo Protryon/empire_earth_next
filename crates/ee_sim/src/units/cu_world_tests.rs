@@ -1074,3 +1074,14 @@ fn last_attack_reads_the_current_goal_and_keeps_the_ground_radius_boundary() {
     world.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
     assert_eq!(LastAttack.resolve(&world, unit), Threat::None);
 }
+
+#[test]
+fn delete_permission_uses_the_live_flag_without_a_citizen_tree() {
+    let mut world = crate::World::new();
+    let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    assert!(!can_delete(&world, 0));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = true;
+    assert!(can_delete(&world, unit));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDeletable = false;
+    assert!(!can_delete(&world, unit));
+}

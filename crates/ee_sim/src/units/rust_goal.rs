@@ -970,8 +970,7 @@ impl CalamityHost for OpHost<'_> {
     fn contact_range(&mut self, unit: u64, target: u64) -> bool {
         #[cfg(not(test))]
         {
-            let distance = super::goal_split::contact_distance(self.owner, unit, target);
-            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target, distance)
+            crate::combat::cg_query::in_contact_range_for(self.owner, unit, target)
         }
         #[cfg(test)]
         {
@@ -1016,7 +1015,17 @@ impl ExploreHost for OpHost<'_> {
     fn fallback(&mut self, unit: u64, search: &mut super::explore::Explore) -> super::explore::Fallback {
         use super::explore::Fallback;
         match read_unit_for(self.owner, unit, |w, u| search.fallback_in(w, u)) {
-            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| choice.draw(self.owner))),
+            Fallback::OnMap(choice) => Fallback::OnMap(choice.and_then(|choice| {
+                use crate::cp::Selection;
+                match choice.choose() {
+                    std::ops::ControlFlow::Break(result) => result,
+                    std::ops::ControlFlow::Continue(area) => {
+                        let sample = area.read_for(self.owner, |_, sample| sample)?;
+                        let point = sample.draw();
+                        Some((point.mX, point.mY))
+                    }
+                }
+            })),
             Fallback::OffMap { limits, random } => Fallback::OffMap { limits, random },
         }
     }
@@ -1143,21 +1152,6 @@ impl crate::units::world::WorldHost for OpHost<'_> {
             let _ = (unit, range);
             unreachable!("live region query")
         }
-    }
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::footprint_tiles(self.owner, unit).into_iter().map(|t| (t[0], t[1])).collect()
-    }
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64> {
-        crate::units::uu_direct::units_on(self.owner, &crate::units::uu_direct::footprint_tiles(self.owner, unit))
-    }
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 2)
-    }
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64> {
-        crate::units::uu_direct::tile_units_standing(self.owner, player, unit_type, [x, y], 1)
-    }
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32 {
-        crate::units::uu_direct::tile_unit_standing(self.owner, unit, player, unit_type, false)
     }
     fn action_changed(&mut self, unit: u64) {
         #[cfg(not(test))]
@@ -1896,8 +1890,15 @@ impl BuildHost for OpHost<'_> {
             false
         }
     }
-    fn build_event(&mut self, player: u64, target: u64, repair: bool) {
-        super::player_events::post_build(self.owner, player, target, repair);
+    fn build_event(&mut self, goal: u64) {
+        use super::eu_more::{Game, UnitRecords};
+        let mut records = Game::for_owner(self.owner);
+        let mut events = None;
+        while let Some(boundary) =
+            records.records(|world| events.get_or_insert_with(|| super::build::site_events(world, goal)).advance(world))
+        {
+            boundary.deliver(self.owner);
+        }
     }
     fn abandon_building(&mut self, _unit: u64, _target: u64) {
         // (main's stage 6: the C++ build manager is gone; the Lua verbs send builders to the foundations left
@@ -1908,13 +1909,19 @@ impl BuildHost for OpHost<'_> {
         crate::units::step::UnitStep::for_owner(self.owner, unit, |step| step.halt_goal(action as i32 as u32));
     }
     fn site_taken(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::site_taken(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::site_taken(records, target, player, target_type)
+        })
     }
     fn footprint_clear(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::footprint_clear(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::footprint_clear(records, target, player, target_type)
+        })
     }
     fn site_free(&mut self, target: u64, player: u64, target_type: i32) -> bool {
-        crate::units::world::site_free(self, target, player, target_type)
+        super::uu_cases::read_records_in(self.owner, |records| {
+            super::world::site_free(records, target, player, target_type)
+        })
     }
     fn other_goal_queued(&mut self, unit: u64, goal: u64) -> bool {
         super::rec::with_world_unit_in(self.owner, unit, |world, _, u| {
@@ -1939,12 +1946,10 @@ impl BuildHost for OpHost<'_> {
     fn nearest_site(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
-            let player = super::cu_fwd_view::owner_in(self.owner, unit);
-            super::player_body::nearest_construction_site(
-                &mut super::group_host::GameGroups::for_owner(self.owner),
-                player,
-                unit,
-            )
+            super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(self.owner, |world, record| {
+                let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
+                super::player_body::nearest_construction_site(world, player, unit)
+            })
         }
         #[cfg(test)]
         {
@@ -2109,8 +2114,8 @@ impl ResourceSearch<'_> {
 impl GatherHost for OpHost<'_> {
     fn farm_tile(&mut self, farm: u64, near: u64) -> (i32, i32) {
         // the farm's footprint (noted) sorted the MSVC way by EETileDistanceLess(near's tile): the nearest first
-        let mut tiles = crate::units::uu_direct::footprint_tiles(self.owner, farm);
-        let (cx, cy) = read_unit_for(self.owner, near, |_, n| n.tile_xy());
+        let (mut tiles, (cx, cy)) =
+            read_unit_for(self.owner, near, |world, n| (super::uu_direct::footprint_in(world, farm), n.tile_xy()));
         let d = |t: &[i32; 2]| {
             let dy = (cy as i32).wrapping_sub(t[1]);
             let dx = (cx as i32).wrapping_sub(t[0]);
@@ -2436,9 +2441,6 @@ pub enum GoalAction {
     LoadNewEmpty,
     /// `a`: a unit to load (referenced, unless listed)
     LoadAddUnit,
-    /// `a`: whether the unit is listed
-    LoadHasUnit,
-    LoadUnitCount,
     /// `a`: the index; the unit
     LoadUnitAt,
     /// the container (the result), `io.i`: the container and unit tiles, the garrison's valid flag, the unit count

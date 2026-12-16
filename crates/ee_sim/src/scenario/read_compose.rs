@@ -74,22 +74,6 @@ impl<G: super::entry::ScenarioGame> super::tokens::TokenHost for super::host::Ee
     }
 }
 
-#[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: super::host::ScenarioRead,
-    difficulty: i32,
-) -> Option<i64> {
-    use super::{entry, host::ScenarioRead};
-    Some(match op {
-        ScenarioRead::Object(index) => entry::evaluate_indexed::<G>(scene, index as u32, false).map_or(-1, i64::from),
-        ScenarioRead::Condition(index) => scene
-            .records(|records| records.current_lists().condition_test(index as u32 as usize))
-            .map_or(-1, |(id, test)| i64::from(entry::evaluate_condition::<G>(scene, id, &test, difficulty))),
-        _ => return None,
-    })
-}
-
 /// Preserve the temporary allocation and queue-copy order, including when
 /// loading an old save suppresses the append. No callback runs in this borrow.
 pub(super) fn pending_population(

@@ -192,18 +192,48 @@ pub(super) fn unload_heading((dx, dy): (i32, i32), (x, y): (i32, i32)) -> f32 {
 /// A removal can change the first member and therefore the unload heading.
 /// Revisit the shifted index until only units that need slots remain.
 pub enum FormationStep {
-    Held { index: u32, unit: u64, has_goal: bool },
+    Held { unit: u64, has_goal: bool },
     Ready(Arrangement),
 }
 
-pub(super) fn held_aircraft(records: &impl AgRecords, group: u64, start: Option<u32>) -> Option<FormationStep> {
-    let (index, unit, member) = next_member(records, group, start?, |s| s.flies() && s.container != 0)?;
-    Some(FormationStep::Held { index, unit, has_goal: member.goal_state != 0 })
+/// Resolve destination and path flags once. Only the member list and
+/// formation heading are refreshed after removing a held aircraft.
+#[derive(Default)]
+pub struct FormationScan {
+    tile: Option<(f32, i32)>,
+    held: Option<NewLocation>,
+    start: u32,
+}
+impl FormationScan {
+    pub(super) fn held_aircraft(
+        &mut self,
+        records: &impl AgRecords,
+        group: u64,
+        center: [f32; 3],
+        facing: FormationFacing,
+    ) -> Option<FormationStep> {
+        if self.held.is_none() {
+            self.tile = records.tile_at(center);
+            let fields = match facing {
+                FormationFacing::Location(goal) => records.location_fields(goal),
+                FormationFacing::Unload(goal) => {
+                    LocationFields { b1c: records.goal_b1c(goal), forced: true, ..Default::default() }
+                }
+                FormationFacing::Current => return None,
+            };
+            self.held =
+                Some(NewLocation { point: center, b1c: fields.b1c, forced: fields.forced, ..Default::default() });
+        }
+        let (index, unit, member) = next_member(records, group, self.start, |s| s.flies() && s.container != 0)?;
+        self.start = index;
+        Some(FormationStep::Held { unit, has_goal: member.goal_state != 0 })
+    }
 }
 
 /// The formation and its source geometry after contained aircraft have left.
 /// Assignment and angle captures use these values without borrowing the group.
 pub struct Arrangement {
+    pub recording: std::sync::Arc<crate::app::capture::Recording>,
     pub slots: Vec<Slot>,
     pub members: Vec<FormationMember>,
     pub speed: f32,
@@ -259,8 +289,6 @@ pub trait AgRecords {
     /// the tile at the point (`UMFloorUnsigned` of x and y): its height and terrain, None for none
     fn tile_at(&self, p: [f32; 3]) -> Option<(f32, i32)>;
     fn can_attack_class(&self, u: u64, class: u64) -> bool;
-    /// `GetCommandType()`
-    fn command_type(&self, u: u64) -> i32;
     /// `GetComplexUnit()->GetNumCargoUnits()`
     fn num_cargo(&self, u: u64) -> u32;
     /// the units on tile (x, y) (its `mUnits` chain; empty for no tile)
@@ -289,6 +317,26 @@ pub struct SplitOrder {
     pub command: u32,
 }
 
+/// Member and goal state sampled just before the formation slot is published.
+pub struct FormationPlace {
+    member: EeUnitsAgUnit,
+    fields: Option<LocationFields>,
+    unload: bool,
+    pub(super) slot: Option<u32>,
+}
+
+impl FormationPlace {
+    pub(super) fn read(records: &impl AgRecords, unit: u64, group: &EeUnitsAgGroup, index: u32) -> Self {
+        let member = records.unit(unit);
+        let fields = (group.goal_kind == GOAL_LOCATION).then(|| records.location_fields(group.goal));
+        let unload = group.goal_kind == GOAL_UNLOAD_TRANSPORT
+            && (member.is_transport != 0 || member.paratrooper_bomber != 0)
+            && records.num_cargo(unit) > 0;
+        let slot = (member.formation_slot != index).then_some(index);
+        Self { member, fields, unload, slot }
+    }
+}
+
 /// Commands may run callbacks. Always finish a planning read before issuing one.
 pub trait AgHost {
     type Records: AgRecords;
@@ -306,12 +354,12 @@ pub trait AgHost {
         g: u64,
         center: [f32; 3],
         facing: FormationFacing,
-        scan: Option<u32>,
+        scan: &mut FormationScan,
     ) -> Option<FormationStep>;
     /// Create the active subgroup on its first admission attempt.
-    fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64;
-    /// Copy the source formation, returning the leader and its location in that edit.
-    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]);
+    fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute);
+    /// Copy the source formation and return its leader’s location.
+    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3];
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     fn launch(&mut self, source: u64, order: SplitOrder);
@@ -321,6 +369,8 @@ pub trait AgHost {
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32);
     /// `SetGoal(goal, 0, q)`
     fn set_goal(&mut self, u: u64, goal: u64, q: u32);
+    /// Replace the flight order and sample its command after ownership callbacks.
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32;
     /// `mGoalQueues[q].Add(goal)`, `RefreshGoals()`, `RefreshActiveGoal()`
     fn queue_add(&mut self, u: u64, goal: u64, q: u32);
     /// `mGoalQueues[1].AddTime(1)`
@@ -333,14 +383,11 @@ pub trait AgHost {
     fn clear_gathered(&mut self, u: u64);
     /// `mIsSpecialAttack = v`
     fn set_special_attack(&mut self, u: u64, v: bool);
-    /// `mFormationSlot = slot` (when `slot` is some), `mFormationRank = rank`
-    fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32);
+    fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, place: (u32, i32)) -> FormationPlace;
     /// `gContinentManager.CanGetTo(u, x, y)`
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool;
     /// `EECanConvert(u, target, flag)`
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool;
-    /// `EEGetAngleFromNorth(&from, &to)`
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
     /// `EEIsSeenBy(target, player, true)`
     fn seen_by(&mut self, target: u64, player: u64) -> bool;
     /// `EECanPriestConvert(u, target)`
@@ -352,20 +399,22 @@ pub trait AgHost {
 
     // the goals
     fn clone_goal(&mut self, goal: u64) -> u64;
+    fn clone_for_yard(&mut self, unit: u64, goal: u64) -> (u64, bool);
     fn delete_goal(&mut self, goal: u64);
     fn new_location(&mut self, l: NewLocation) -> u64;
     /// `EEUGRust::NewUnloadTransport(u, x, y, true)`
     fn new_unload(&mut self, u: u64, x: i32, y: i32) -> u64;
     fn can_unload_at_destination(&mut self, goal: u64) -> bool;
     /// Mark an immediate goal or reset path state for a queued location.
-    fn prepare_formation_goal(&mut self, goal: u64, behind: bool);
+    /// Return whether a queued carrier needs its command started.
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool, carrier: Option<(u64, u32)>) -> bool;
     fn set_gather_storage(&mut self, goal: u64, storage: u64);
     /// `SetAttacker(NULL)`
     fn clear_attacker(&mut self, goal: u64);
     fn suits(&mut self, goal: u64, u: u64) -> bool;
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32);
     /// `EEUGRust::NewAttackUnit(first, target, true, false)`
-    fn new_attack_unit(&mut self, first: u64, target: u64) -> u64;
+    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64;
 }
 
 /// `U2DRectangle<float>`'s edges.
@@ -457,44 +506,192 @@ pub fn compute_values(cap: f32, members: impl ExactSizeIterator<Item = [f32; 4]>
     v
 }
 
-/// The C++ index loop that removes the units failing `keep` (the index stays on a removal).
-fn keep_where<H: AgHost + ?Sized>(h: &mut H, g: u64, keep: impl Fn(&EeUnitsAgUnit) -> bool) {
-    let mut start = 0;
-    while let Some((index, unit, _)) = h.read_plan(|r| next_member(r, g, start, |s| !keep(s))) {
-        h.remove(g, unit);
-        start = index;
+/// A filter scans through every member that can stay without a callback.
+/// After a removal the next member occupies the removed index.
+#[derive(Clone, Copy)]
+enum Filter {
+    Attackers,
+    Mobile,
+    AroundUnit(u64),
+    Resource(u64),
+    Tile { tile: (i32, i32), unload: bool },
+    Calamity { spell: (u64, u64) },
+}
+
+fn attacker(s: &EeUnitsAgUnit) -> bool {
+    let t = s.unit_type;
+    s.commandable != 0
+        && s.hit_points > 0
+        && s.is_built != 0
+        && (s.attack != 0.0
+            || s.air_traffic_type != 0
+            || t == UNIT_TYPE_HURRICANE
+            || t == UNIT_TYPE_ANTI_MATTER_STORM
+            || t == UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON
+            || t == UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON
+            || s.is_priest != 0
+            || t == UNIT_TYPE_CP_MISSILE_BASE)
+}
+
+fn mobile(s: &EeUnitsAgUnit) -> bool {
+    s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
+}
+
+enum Departure {
+    Remove,
+    Split(u64, SplitRoute),
+    CheckRange { target: u64, player: u64, convert: Option<u64>, slow: bool },
+    HoldAttacker,
+}
+
+struct FilterWalk {
+    group: u64,
+    filter: Filter,
+    index: u32,
+    target: Option<EeUnitsAgUnit>,
+    checking_range: bool,
+}
+
+impl FilterWalk {
+    fn next(&mut self, r: &impl AgRecords, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
+        // Snapshot class and complex identity before the first removal.
+        if let Filter::AroundUnit(target) | Filter::Resource(target) = self.filter {
+            self.target.get_or_insert_with(|| r.unit(target));
+        }
+        loop {
+            let count = r.group(self.group).count;
+            while self.index < count {
+                let (unit, s) = r.member(self.group, self.index);
+                let departure = match self.filter {
+                    Filter::Attackers => (!attacker(&s)).then_some(Departure::Remove),
+                    Filter::Mobile => (!mobile(&s)).then_some(Departure::Remove),
+                    Filter::AroundUnit(_) if !self.checking_range => (!attacker(&s)).then_some(Departure::Remove),
+                    Filter::AroundUnit(target) => {
+                        let t = self.target.as_ref().expect("attack target");
+                        if s.hit_points <= 0 {
+                            Some(Departure::Remove)
+                        } else {
+                            let attacks = s.unit_type == UNIT_TYPE_AIRPORT
+                                || s.carrier()
+                                || s.unit_type == UNIT_TYPE_CP_MISSILE_BASE
+                                || r.can_attack_class(unit, t.class_obj);
+                            let slow = s.range > s.line_of_sight;
+                            if attacks && !slow {
+                                None
+                            } else if !attacks && s.is_priest == 0 {
+                                Some(if slow { Departure::Remove } else { Departure::Split(unit, SplitRoute::Move) })
+                            } else {
+                                Some(Departure::CheckRange {
+                                    target,
+                                    player: s.player,
+                                    convert: (!attacks).then_some(t.complex),
+                                    slow,
+                                })
+                            }
+                        }
+                    }
+                    Filter::Calamity { spell } => {
+                        let casts = s.commandable != 0
+                            && s.hit_points > 0
+                            && s.has_special_attack != 0
+                            && r.can_cast(unit, spell);
+                        (!casts).then_some(Departure::HoldAttacker)
+                    }
+                    Filter::Resource(_) | Filter::Tile { .. } => {
+                        let stays = if matches!(self.filter, Filter::Tile { unload: true, .. }) {
+                            s.is_transport != 0 || s.paratrooper_bomber != 0
+                        } else {
+                            s.citizen()
+                        };
+                        if s.commandable != 0 && s.hit_points > 0 && stays {
+                            None
+                        } else if s.hit_points > 0 && s.max_velocity > 0. {
+                            let route = if let Filter::Tile { tile, .. } = self.filter {
+                                SplitRoute::Tile { tile, on_map: s.tile_x != -10000 }
+                            } else {
+                                self.target
+                                    .as_ref()
+                                    .filter(|t| t.family == FAMILY_ANIMAL)
+                                    .map_or(SplitRoute::Move, |t| SplitRoute::Animal(t.class_obj))
+                            };
+                            Some(Departure::Split(s.obj, route))
+                        } else {
+                            Some(Departure::Remove)
+                        }
+                    }
+                };
+                if let Some(call) = departure {
+                    return Some((unit, call));
+                }
+                self.index += 1;
+            }
+            match self.filter {
+                Filter::AroundUnit(_) if !self.checking_range => {
+                    self.checking_range = true;
+                    self.index = 0;
+                }
+                Filter::AroundUnit(_) if groups.moving != 0 => {
+                    self.group = groups.moving;
+                    self.index = 0;
+                    self.filter = Filter::Mobile;
+                }
+                _ => {
+                    if let Filter::Resource(target) = self.filter {
+                        if groups.moving != 0 {
+                            let t = r.unit(target);
+                            groups.point = [t.tile_x as f32, t.tile_y as f32];
+                        }
+                    }
+                    if matches!(self.filter, Filter::Mobile) && count == 0 {
+                        groups.moving = 0;
+                    }
+                    return None;
+                }
+            }
+        }
     }
 }
 
-/// `KeepAttackers`: commandable, living, built units with an attack, an air traffic type, a priest, a storm, a
-/// balloon or a missile base.
-pub fn keep_attackers<H: AgHost + ?Sized>(h: &mut H, g: u64) {
-    keep_where(h, g, |s| {
-        let t = s.unit_type;
-        s.commandable != 0
-            && s.hit_points > 0
-            && s.is_built != 0
-            && (s.attack != 0.0
-                || s.air_traffic_type != 0
-                || t == UNIT_TYPE_HURRICANE
-                || t == UNIT_TYPE_ANTI_MATTER_STORM
-                || t == UNIT_TYPE_BALLOON09_HOT_AIR_BALLOON
-                || t == UNIT_TYPE_BALLOON10_OBSERVATION_BALLOON
-                || s.is_priest != 0
-                || t == UNIT_TYPE_CP_MISSILE_BASE)
-    });
+fn filter_members<H: AgHost + ?Sized>(h: &mut H, group: u64, filter: Filter) -> SplitGroups {
+    let mut groups = SplitGroups::new(group);
+    let mut walk = FilterWalk { group, filter, index: 0, target: None, checking_range: false };
+    while let Some((unit, call)) = h.read_plan(|r| walk.next(r, &mut groups)) {
+        match call {
+            Departure::Remove => h.remove(walk.group, unit),
+            Departure::Split(member, route) => {
+                h.remove(walk.group, unit);
+                h.join_split(&mut groups, member, route);
+            }
+            Departure::HoldAttacker => {
+                h.reference(unit);
+                h.remove(walk.group, unit);
+                h.join_split(&mut groups, unit, SplitRoute::Attacker);
+                h.dereference(unit);
+            }
+            Departure::CheckRange { target, player, convert, slow } => {
+                let able = convert.is_none_or(|complex| h.can_priest_convert(unit, complex));
+                if able && (!slow || h.seen_by(target, player)) {
+                    walk.index += 1;
+                } else {
+                    h.remove(walk.group, unit);
+                }
+            }
+        }
+    }
+    groups
 }
 
-/// `KeepMobileUnits`: commandable, living units that can move (airports included).
+pub fn keep_attackers<H: AgHost + ?Sized>(h: &mut H, g: u64) {
+    filter_members(h, g, Filter::Attackers);
+}
+
 pub fn keep_mobile<H: AgHost + ?Sized>(h: &mut H, g: u64) {
-    keep_where(h, g, |s| {
-        s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
-    });
+    filter_members(h, g, Filter::Mobile);
 }
 
 /// The split-off group's move to `point` facing from its first unit to the tile (x, y).
 fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], x: f32, y: f32) {
-    let (_, leader) = h.form_split(ng, g);
+    let leader = h.form_split(ng, g);
     let heading = um::um_arctan2(-(x + 0.5 - leader[0]), y + 0.5 - leader[1]);
     let goal = h.new_location(NewLocation {
         point: [point[0], point[1], 0.0],
@@ -510,99 +707,62 @@ fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], 
 /// `SpreadAroundUnit`: keeps the attackers able to hit the target (ranged ones only if they see it); the other
 /// mobile non-priests split off into a group moving to the target's tile.
 pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x: i32, y: i32) {
-    let t = h.read_plan(|r| r.unit(target));
-    let mut ng = 0;
-    keep_attackers(h, g);
-    let mut i = 0;
-    while let Some((u, s, attacks)) = h.read_plan(|r| {
-        if i >= r.group(g).count {
-            return None;
-        }
-        let (u, s) = r.member(g, i);
-        let attacks = s.hit_points > 0
-            && (s.unit_type == UNIT_TYPE_AIRPORT
-                || s.carrier()
-                || s.unit_type == UNIT_TYPE_CP_MISSILE_BASE
-                || r.can_attack_class(u, t.class_obj));
-        Some((u, s, attacks))
-    }) {
-        let slow = s.range > s.line_of_sight;
-        if s.hit_points <= 0 {
-            h.remove(g, u);
-            continue;
-        }
-        let able = attacks || (s.is_priest != 0 && h.can_priest_convert(u, t.complex));
-        if able && (!slow || h.seen_by(target, s.player)) {
-            i += 1;
-        } else {
-            h.remove(g, u);
-            if s.is_priest == 0 && !slow {
-                ng = h.join_split((g, ng), u);
-            }
-        }
-    }
+    let ng = filter_members(h, g, Filter::AroundUnit(target)).moving;
     if ng == 0 {
-        return;
-    }
-    keep_mobile(h, ng);
-    if h.read_plan(|r| r.group(ng).count == 0) {
         return;
     }
     let (fx, fy) = (x as f32, y as f32);
     launch_move(h, g, ng, [fx, fy], fx, fy);
 }
 
-/// The citizens stay; the other living mobile units go to `split(unit)`.
-fn split_off<H: AgHost + ?Sized>(
-    h: &mut H,
-    g: u64,
-    stays: impl Fn(&EeUnitsAgUnit) -> bool,
-    mut split: impl FnMut(&mut H, &EeUnitsAgUnit),
-) {
-    let mut i = 0;
-    while let Some((next, u, s)) = h.read_plan(|r| {
-        next_member(r, g, i, |member| member.commandable == 0 || member.hit_points <= 0 || !stays(member))
-    }) {
-        h.remove(g, u);
-        if s.hit_points > 0 && s.max_velocity > 0.0 {
-            split(h, &s);
-        }
-        i = next;
-    }
+/// A split may produce both a moving group and an attacking group. Resolve
+/// membership after removal, in the same edit that admits the unit.
+pub enum SplitRoute {
+    Move,
+    Animal(u64),
+    Tile { tile: (i32, i32), on_map: bool },
+    Attacker,
 }
 
-fn join<H: AgHost + ?Sized>(h: &mut H, g: u64, group: &mut u64, u: u64) {
-    *group = h.join_split((g, *group), u);
+pub struct SplitGroups {
+    pub(super) parent: u64,
+    moving: u64,
+    attacking: u64,
+    point: [f32; 2],
+}
+impl SplitGroups {
+    fn new(parent: u64) -> Self {
+        Self { parent, moving: 0, attacking: 0, point: [0.; 2] }
+    }
+    pub(super) fn destination(&mut self, records: &impl AgRecords, unit: u64, route: SplitRoute) -> Option<&mut u64> {
+        match route {
+            SplitRoute::Move => Some(&mut self.moving),
+            SplitRoute::Animal(class) if records.can_attack_class(unit, class) => Some(&mut self.attacking),
+            SplitRoute::Animal(_) => Some(&mut self.moving),
+            SplitRoute::Tile { tile, on_map } => {
+                self.point = spread_point(records, unit, on_map, tile);
+                Some(&mut self.moving)
+            }
+            SplitRoute::Attacker => {
+                let s = records.unit(unit);
+                (s.hit_points > 0 && s.attack > 0.).then_some(&mut self.attacking)
+            }
+        }
+    }
 }
 
 /// `SpreadAroundResource`: the citizens stay; the other mobile units split off to attack the resource (an animal
 /// they can attack) or into a group moving next to it.
 pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64) {
-    let t = h.read_plan(|r| r.unit(target));
-    let mut attackers = 0;
-    let mut others = 0;
-    split_off(
-        h,
-        g,
-        |s| s.citizen(),
-        |h, s| {
-            if t.family == FAMILY_ANIMAL && h.read_plan(|r| r.can_attack_class(s.obj, t.class_obj)) {
-                join(h, g, &mut attackers, s.obj);
-            } else {
-                join(h, g, &mut others, s.obj);
-            }
-        },
-    );
+    let SplitGroups { moving: others, attacking: attackers, point: [x, y], .. } =
+        filter_members(h, g, Filter::Resource(target));
     if others != 0 {
-        let t = h.read_plan(|r| r.unit(target));
-        let (x, y) = (t.tile_x as f32, t.tile_y as f32);
         launch_move(h, g, others, [x + 0.5, y + 0.5], x, y);
     }
     if attackers == 0 {
         return;
     }
-    let first = h.read_plan(|r| first_unit(r, attackers));
-    let goal = h.new_attack_unit(first, target);
+    let goal = h.new_attack_unit(attackers, target, None);
     h.launch(
         g,
         SplitOrder { group: attackers, goal, action: ACTION_ATTACK_ENEMY_UNIT, target, command: AG_COMMAND_ATTACK },
@@ -610,13 +770,13 @@ pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64
 }
 
 /// Traverse tile occupants in map order while the unit and footprints are stable.
-fn spread_point(records: &impl AgRecords, member: &EeUnitsAgUnit, (x, y): (i32, i32)) -> [f32; 2] {
-    if records.has_tile(x, y) && member.tile_x != -10000 {
+fn spread_point(records: &impl AgRecords, unit: u64, on_map: bool, (x, y): (i32, i32)) -> [f32; 2] {
+    if records.has_tile(x, y) && on_map {
         for on in records.tile_units(x, y) {
-            if records.unit(on).tile_size <= 1 || records.passable_by(on, member.obj) {
+            if records.unit(on).tile_size <= 1 || records.passable_by(on, unit) {
                 continue;
             }
-            let (tx, ty) = records.nearest_footprint(member.obj, on);
+            let (tx, ty) = records.nearest_footprint(unit, on);
             if records.has_tile(tx, ty) {
                 return [tx as f32, ty as f32];
             }
@@ -628,17 +788,7 @@ fn spread_point(records: &impl AgRecords, member: &EeUnitsAgUnit, (x, y): (i32, 
 /// `SpreadAroundTile` (the citizens stay) and `SpreadForUnload` (the transports stay): the other mobile units
 /// split off into a group moving to the tile, or beside a building on it.
 pub fn spread_around_tile<H: AgHost + ?Sized>(h: &mut H, g: u64, x: i32, y: i32, for_unload: bool) {
-    let mut point = [0.0f32, 0.0];
-    let mut ng = 0;
-    split_off(
-        h,
-        g,
-        |s| if for_unload { s.is_transport != 0 || s.paratrooper_bomber != 0 } else { s.citizen() },
-        |h, s| {
-            point = h.read_plan(|records| spread_point(records, s, (x, y)));
-            join(h, g, &mut ng, s.obj);
-        },
-    );
+    let SplitGroups { moving: ng, point, .. } = filter_members(h, g, Filter::Tile { tile: (x, y), unload: for_unload });
     if ng == 0 {
         return;
     }
@@ -648,30 +798,11 @@ pub fn spread_around_tile<H: AgHost + ?Sized>(h: &mut H, g: u64, x: i32, y: i32,
 /// `SplitCalamityCasters`: the units able to cast the calamity stay; the other living attackers split off into a
 /// group attacking the target.
 pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u64, node: u64, target: u64) {
-    let mut ng = 0;
-    let mut i = 0;
-    while let Some((next, u)) = h.read_plan(|r| {
-        (i..r.group(g).count).find_map(|index| {
-            let (u, s) = r.member(g, index);
-            let casts =
-                s.commandable != 0 && s.hit_points > 0 && s.has_special_attack != 0 && r.can_cast(u, (calamity, node));
-            (!casts).then_some((index, u))
-        })
-    }) {
-        h.reference(u);
-        h.remove(g, u);
-        let s = h.read_plan(|r| r.unit(u));
-        if s.hit_points > 0 && s.attack > 0.0 {
-            join(h, g, &mut ng, u);
-        }
-        h.dereference(u);
-        i = next;
-    }
+    let ng = filter_members(h, g, Filter::Calamity { spell: (calamity, node) }).attacking;
     if ng == 0 {
         return;
     }
-    let (first, _) = h.form_split(ng, g);
-    let goal = h.new_attack_unit(first, target);
+    let goal = h.new_attack_unit(ng, target, Some(g));
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
 
@@ -746,17 +877,14 @@ enum DropOff {
 
 /// Resolve the existing goal, the cargo type and a fallback destination in
 /// one read. Clearing gathered resources and assigning goals can reenter.
-fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64, queued: bool) -> Option<DropOff> {
+fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64, queued: bool) -> DropOff {
     let (unit, s) = member;
-    if s.commandable == 0 {
-        return None;
-    }
     if queued && s.goal_state != 0 {
-        return Some(DropOff::Queue);
+        return DropOff::Queue;
     }
     if s.resource_amount > 0 && records.can_take(storage, s.resource_type) {
         let gathering = records.gather_targets(s.goal_state).map(|_| s.goal_state);
-        return Some(DropOff::Store { gathering });
+        return DropOff::Store { gathering };
     }
     let st = records.unit(storage);
     let mut tile = (st.tile_x, st.tile_y);
@@ -766,118 +894,223 @@ fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64
             tile = (x, y);
         }
     }
-    Some(DropOff::Move([tile.0 as f32, tile.1 as f32, 0.]))
+    DropOff::Move([tile.0 as f32, tile.1 as f32, 0.])
 }
 
 /// Only data read before the first member receives its order belongs here.
 /// Member state, suitability and conversion flags are refreshed after callbacks.
-#[derive(Default)]
-struct PlanTargets {
-    resource: u64,
-    storage: u64,
-    enemy: u64,
-    patient: u64,
-    location: [f32; 3],
+#[derive(Clone, Copy)]
+enum GroupTask {
+    Disband,
+    Formation { unload: bool },
+    DropOff(u64),
+    Gather(u64),
+    AttackLocation,
+    AttackUnit(u64),
+    Heal { patient: u64, location: [f32; 3] },
+    Explore,
+    Patrol,
+    None,
 }
 
-fn plan_inputs(records: &impl AgRecords, g: u64) -> (EeUnitsAgGroup, PlanTargets) {
-    let group = records.group(g);
-    let mut targets = PlanTargets::default();
-    if group.count > 0 {
-        match group.action {
-            ACTION_DROPOFF_RESOURCE | ACTION_GATHER_RESOURCE => {
-                (targets.resource, targets.storage) = records.gather_targets(group.goal).unwrap_or_default();
+enum MemberOrder {
+    DropOff { storage: u64, order: DropOff },
+    Gather { resource: u64, tile: (i32, i32), current_goal: u64 },
+    GatherOrder { clear: bool, behind: bool },
+    Ground { behind: bool },
+    Attack { behind: bool, plan: AttackPlan },
+    Heal { location: [f32; 3], commandable: bool, mobile: bool },
+    HeldGoal { behind: bool },
+    HeldLocation(NewLocation),
+    Explore { airport: Option<(i32, i32)>, takeoff: bool },
+    Move([f32; 3]),
+    Follow,
+}
+
+/// Decisions that depend on records a reachability or conversion callback
+/// can change. If the callback leaves no order, scan the next member in place.
+enum AfterCheck {
+    Reachable { unit: u64, resource: u64, current_goal: u64 },
+    Conversion { unit: u64, class: u64, behind: bool, converts: bool },
+}
+
+impl AfterCheck {
+    fn resolve(self, r: &impl AgRecords, state: EeUnitsAgGroup) -> Option<(u64, MemberOrder)> {
+        match self {
+            Self::Reachable { unit, resource, current_goal } => {
+                let current = r.gather_targets(current_goal).map(|(resource, _)| resource);
+                if current == Some(resource) {
+                    return None;
+                }
+                let behind = state.queued != 0 && current_goal != 0;
+                let clear = !behind
+                    && current.is_some_and(|id| {
+                        if id == 0 {
+                            return false;
+                        }
+                        let old = r.unit(id);
+                        old.resource_type != RESOURCE_WOOD && old.family != FAMILY_ANIMAL
+                    });
+                Some((unit, MemberOrder::GatherOrder { clear, behind }))
             }
-            ACTION_ATTACK_ENEMY_UNIT => targets.enemy = records.attack_target(group.goal),
-            ACTION_HEAL_UNIT => {
-                targets.patient = records.heal_target(group.goal);
-                targets.location = records.unit(targets.patient).location;
+            Self::Conversion { unit, class, behind, converts } => {
+                let plan = if converts && r.is_convert_attack(state.goal) {
+                    AttackPlan::Convert
+                } else if r.can_attack_class(unit, class) {
+                    AttackPlan::PriestAttack
+                } else {
+                    return None;
+                };
+                Some((unit, MemberOrder::Attack { behind, plan }))
             }
-            _ => {}
         }
     }
-    (group, targets)
+}
+
+/// Keep the original member count and goal targets. Resolve each eligible
+/// member and its order together, stopping before the first callback.
+struct Orders {
+    group: u64,
+    state: EeUnitsAgGroup,
+    task: GroupTask,
+    remaining: std::ops::Range<u32>,
+}
+impl Orders {
+    fn begin(r: &impl AgRecords, group: u64) -> Self {
+        let state = r.group(group);
+        let goal = state.goal;
+        let task = if state.count == 0 {
+            GroupTask::None
+        } else {
+            match state.action {
+                ACTION_DISBAND => GroupTask::Disband,
+                ACTION_UNLOAD_TRANSPORT | ACTION_PREPARE_TO_MOVE => {
+                    GroupTask::Formation { unload: state.action == ACTION_UNLOAD_TRANSPORT }
+                }
+                ACTION_DROPOFF_RESOURCE => GroupTask::DropOff(r.gather_targets(goal).unwrap_or_default().1),
+                ACTION_GATHER_RESOURCE => GroupTask::Gather(r.gather_targets(goal).unwrap_or_default().0),
+                ACTION_ATTACK_LOCATION => GroupTask::AttackLocation,
+                ACTION_ATTACK_ENEMY_UNIT => GroupTask::AttackUnit(r.attack_target(goal)),
+                ACTION_HEAL_UNIT => {
+                    let patient = r.heal_target(goal);
+                    GroupTask::Heal { patient, location: r.unit(patient).location }
+                }
+                ACTION_FIND_UNEXPLORED_AREA => GroupTask::Explore,
+                ACTION_MOVE_TO_NEXT_PATROL_POINT => GroupTask::Patrol,
+                _ => GroupTask::None,
+            }
+        };
+        Self { group, state, task, remaining: 0..state.count }
+    }
+
+    fn next(&mut self, r: &impl AgRecords) -> Option<(u64, MemberOrder)> {
+        if matches!(self.task, GroupTask::None | GroupTask::Disband | GroupTask::Formation { .. }) {
+            return None;
+        }
+        let queued = self.state.queued != 0;
+        for i in self.remaining.by_ref() {
+            let (u, s) = r.member(self.group, i);
+            let commandable = s.commandable != 0;
+            if !commandable && !matches!(self.task, GroupTask::Heal { .. }) {
+                continue;
+            }
+            let held = s.flies() && s.container != 0;
+            let behind = queued && s.goal_state != 0;
+            let order = match self.task {
+                GroupTask::DropOff(storage) => {
+                    MemberOrder::DropOff { storage, order: drop_off(r, (u, s), storage, queued) }
+                }
+                GroupTask::Gather(resource) => {
+                    let t = r.unit(resource);
+                    MemberOrder::Gather { resource, tile: (t.tile_x, t.tile_y), current_goal: s.goal_state }
+                }
+                GroupTask::AttackLocation if s.can_attack_ground == 0 => continue,
+                GroupTask::AttackLocation if held => MemberOrder::HeldGoal { behind },
+                GroupTask::AttackLocation => MemberOrder::Ground { behind },
+                GroupTask::AttackUnit(enemy) => {
+                    MemberOrder::Attack { behind, plan: AttackPlan::choose(r, (u, s), enemy, queued) }
+                }
+                GroupTask::Heal { location, .. } if held => {
+                    MemberOrder::HeldLocation(NewLocation::plain(location, false))
+                }
+                GroupTask::Heal { location, .. } => {
+                    let mobile = s.max_velocity > 0.;
+                    if !commandable && !mobile {
+                        continue;
+                    }
+                    MemberOrder::Heal { location, commandable, mobile }
+                }
+                GroupTask::Explore if held => MemberOrder::HeldGoal { behind: false },
+                GroupTask::Explore => MemberOrder::Explore {
+                    airport: (s.unit_type == UNIT_TYPE_AIRPORT).then_some((s.tile_x, s.tile_y)),
+                    takeoff: s.flies() && s.landed(),
+                },
+                GroupTask::Patrol => {
+                    let location = || r.unit(r.patrol_point(self.state.goal)).location;
+                    if held {
+                        MemberOrder::HeldLocation(NewLocation::plain(location(), true))
+                    } else if s.can_patrol == 0
+                        && (s.detached == 0 || !r.has_action(s.class_obj, ACTION_GET_NEXT_PATROL_POINT))
+                    {
+                        MemberOrder::Move(location())
+                    } else {
+                        MemberOrder::Follow
+                    }
+                }
+                GroupTask::None | GroupTask::Disband | GroupTask::Formation { .. } => return None,
+            };
+            return Some((u, order));
+        }
+        None
+    }
 }
 
 /// `Plan`: hands the group's goal to its units by the group's action.
 pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
-    let (gs, PlanTargets { resource, storage, enemy, patient, location }) = h.read_plan(|r| plan_inputs(r, g));
-    let count = gs.count;
-    let queued = gs.queued != 0;
-    let goal = gs.goal;
-    if count == 0 {
-        return;
-    }
-    match gs.action {
-        ACTION_DISBAND => h.finish(g),
-        ACTION_DROPOFF_RESOURCE => {
-            for i in 0..count {
-                let Some((u, order)) = h.read_plan(|r| {
-                    let member = r.member(g, i);
-                    drop_off(r, member, storage, queued).map(|order| (member.0, order))
-                }) else {
-                    continue;
-                };
-                match order {
-                    DropOff::Queue => {
-                        let c = h.clone_goal(goal);
-                        h.queue_goal(u, c, 0);
-                    }
-                    DropOff::Store { gathering } => {
-                        h.clear_gathered(u);
-                        if let Some(current) = gathering {
-                            h.set_gather_storage(current, storage);
-                        } else {
-                            let c = h.clone_goal(goal);
-                            h.set_goal(u, c, 0);
-                        }
-                        h.act(u, ACTION_MOVE_TO_STORAGE);
-                    }
-                    DropOff::Move(point) => {
-                        let l = h.new_location(NewLocation::plain(point, true));
-                        h.set_goal(u, l, 0);
-                        h.act(u, ACTION_PREPARE_TO_MOVE);
-                    }
+    let mut healing = false;
+    let mut flag = false;
+    let mut cursor = None;
+    let mut resume: Option<AfterCheck> = None;
+    let (task, goal) = loop {
+        let (gs, task, pending, last) = h.read_plan(|r| {
+            let orders = cursor.get_or_insert_with(|| Orders::begin(r, g));
+            let pending = resume.take().and_then(|check| check.resolve(r, orders.state)).or_else(|| orders.next(r));
+            (orders.state, orders.task, pending, orders.remaining.is_empty())
+        });
+        let goal = gs.goal;
+        let queued = gs.queued != 0;
+        let Some((u, order)) = pending else {
+            break (task, goal);
+        };
+        match order {
+            MemberOrder::DropOff { storage, order } => match order {
+                DropOff::Queue => {
+                    let c = h.clone_goal(goal);
+                    h.queue_goal(u, c, 0);
                 }
-            }
-        }
-        ACTION_GATHER_RESOURCE => {
-            for i in 0..count {
-                let Some((u, s, r)) = h.read_plan(|records| {
-                    let (u, s) = records.member(g, i);
-                    (s.commandable != 0).then(|| (u, s, records.unit(resource)))
-                }) else {
-                    continue;
-                };
-                if h.can_get_to(u, r.tile_x, r.tile_y) {
-                    let (current, clear) = h.read_plan(|r| {
-                        let current = r.gather_targets(s.goal_state).map(|(resource, _)| resource);
-                        let clear = current.is_some_and(|id| {
-                            if id == 0 || id == resource || queued && s.goal_state != 0 {
-                                return false;
-                            }
-                            let old = r.unit(id);
-                            old.resource_type != RESOURCE_WOOD && old.family != FAMILY_ANIMAL
-                        });
-                        (current, clear)
-                    });
-                    if current != Some(resource) {
-                        if queued && s.goal_state != 0 {
-                            let c = h.clone_goal(goal);
-                            h.queue_goal(u, c, 0);
-                        } else {
-                            if clear {
-                                h.clear_gathered(u);
-                            }
-                            let c = h.clone_goal(goal);
-                            h.set_goal(u, c, 0);
-                            h.act(u, ACTION_MOVE_TO_WAITING_AREA);
-                        }
+                DropOff::Store { gathering } => {
+                    h.clear_gathered(u);
+                    if let Some(current) = gathering {
+                        h.set_gather_storage(current, storage);
+                    } else {
+                        let c = h.clone_goal(goal);
+                        h.set_goal(u, c, 0);
                     }
-                } else {
-                    let point = [r.tile_x as f32, r.tile_y as f32, 0.0];
+                    h.act(u, ACTION_MOVE_TO_STORAGE);
+                }
+                DropOff::Move(point) => {
                     let l = h.new_location(NewLocation::plain(point, true));
-                    if queued && s.goal_state != 0 {
+                    h.set_goal(u, l, 0);
+                    h.act(u, ACTION_PREPARE_TO_MOVE);
+                }
+            },
+            MemberOrder::Gather { resource, tile: (x, y), current_goal } => {
+                if h.can_get_to(u, x, y) {
+                    resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal });
+                } else {
+                    let point = [x as f32, y as f32, 0.0];
+                    let l = h.new_location(NewLocation::plain(point, true));
+                    if queued && current_goal != 0 {
                         h.queue_goal(u, l, 0);
                     } else {
                         h.set_goal(u, l, 0);
@@ -885,16 +1118,20 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                     }
                 }
             }
-        }
-        ACTION_ATTACK_LOCATION => {
-            for i in 0..count {
-                let (u, s) = h.read_plan(|r| r.member(g, i));
-                if s.commandable == 0 || s.can_attack_ground == 0 {
-                    continue;
+            MemberOrder::GatherOrder { clear, behind } => {
+                if clear {
+                    h.clear_gathered(u);
                 }
-                if s.flies() && s.container != 0 {
-                    queue_held(h, u, queued && s.goal_state != 0, |h| h.clone_goal(goal));
-                } else if queued && s.goal_state != 0 {
+                let c = h.clone_goal(goal);
+                if behind {
+                    h.queue_goal(u, c, 0);
+                } else {
+                    h.set_goal(u, c, 0);
+                    h.act(u, ACTION_MOVE_TO_WAITING_AREA);
+                }
+            }
+            MemberOrder::Ground { behind } => {
+                if behind {
                     let c = h.clone_goal(goal);
                     h.queue_goal(u, c, 0);
                 } else {
@@ -905,44 +1142,24 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                     h.act(u, ACTION_PREPARE_TO_MOVE);
                 }
             }
-        }
-        ACTION_ATTACK_ENEMY_UNIT => plan_attack_unit(h, g, &gs, enemy),
-        ACTION_HEAL_UNIT => {
-            let mut healing = false;
-            let heal_move = |h: &mut H| h.new_location(NewLocation::plain(location, false));
-            for i in 0..count {
-                let (u, s) = h.read_plan(|r| r.member(g, i));
-                if s.flies() && s.container != 0 {
-                    queue_held(h, u, false, heal_move);
-                } else if s.commandable != 0 && h.suits(goal, u) {
+            MemberOrder::Attack { behind, plan } => resume = issue_attack(h, &gs, (u, behind, plan), &mut flag),
+            MemberOrder::Heal { location, commandable, mobile } => {
+                if commandable && h.suits(goal, u) {
                     let c = h.clone_goal(goal);
                     h.set_goal(u, c, 0);
                     h.act(u, ACTION_TURN_TO_FACE_HEALEE);
                     healing = true;
-                } else if s.max_velocity > 0.0 {
-                    let l = heal_move(h);
+                } else if mobile {
+                    let l = h.new_location(NewLocation::plain(location, false));
                     h.set_goal(u, l, 0);
                     h.act(u, ACTION_PREPARE_TO_MOVE);
                 }
             }
-            h.send_command(g, patient, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE });
-        }
-        ACTION_UNLOAD_TRANSPORT => lay_out_formation(h, g, true),
-        ACTION_PREPARE_TO_MOVE => lay_out_formation(h, g, false),
-        ACTION_FIND_UNEXPLORED_AREA => {
-            for i in 0..count {
-                let (u, s) = h.read_plan(|r| r.member(g, i));
-                if s.commandable == 0 {
-                    continue;
-                }
-                let hero = s.unit_type == UNIT_TYPE_AIRPORT;
-                if s.flies() && s.container != 0 {
-                    queue_held(h, u, false, |h| h.clone_goal(goal));
-                    continue;
-                }
-                if hero {
+            MemberOrder::HeldGoal { behind } => queue_held(h, u, behind, |h| h.clone_goal(goal)),
+            MemberOrder::Explore { airport, takeoff } => {
+                if let Some((x, y)) = airport {
                     let copy = h.clone_goal(goal);
-                    h.set_explore_tile(copy, s.tile_x, s.tile_y);
+                    h.set_explore_tile(copy, x, y);
                     h.squadron(u, copy, false, false);
                 } else {
                     h.clear_goals(u, 0);
@@ -950,54 +1167,35 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                     h.set_goal(u, c, 0);
                 }
                 h.act(u, ACTION_FIND_UNEXPLORED_AREA);
-                if hero {
+                if airport.is_some() {
                     h.act(u, ACTION_AIRPORT_OPEN);
-                } else if s.flies() && s.landed() {
+                } else if takeoff {
                     h.act(u, ACTION_TAKEOFF);
                 }
             }
-        }
-        ACTION_MOVE_TO_NEXT_PATROL_POINT => {
-            enum Patrol {
-                Held([f32; 3]),
-                Move([f32; 3]),
-                Follow,
-            }
-            for i in 0..count {
-                // Each order can change the next member or patrol point.
-                let Some((u, order)) = h.read_plan(|r| {
-                    let (u, s) = r.member(g, i);
-                    if s.commandable == 0 {
-                        return None;
-                    }
-                    let location = || r.unit(r.patrol_point(goal)).location;
-                    let order = if s.flies() && s.container != 0 {
-                        Patrol::Held(location())
-                    } else if s.can_patrol == 0
-                        && (s.detached == 0 || !r.has_action(s.class_obj, ACTION_GET_NEXT_PATROL_POINT))
-                    {
-                        Patrol::Move(location())
-                    } else {
-                        Patrol::Follow
-                    };
-                    Some((u, order))
-                }) else {
-                    continue;
-                };
-                let (next, action) = match order {
-                    Patrol::Held(location) => {
-                        queue_held(h, u, false, |h| h.new_location(NewLocation::plain(location, true)));
-                        continue;
-                    }
-                    Patrol::Move(location) => {
-                        (h.new_location(NewLocation::plain(location, true)), ACTION_PREPARE_TO_MOVE)
-                    }
-                    Patrol::Follow => (h.clone_goal(goal), ACTION_GET_NEXT_PATROL_POINT),
-                };
+            MemberOrder::HeldLocation(location) => queue_held(h, u, false, |h| h.new_location(location)),
+            MemberOrder::Move(location) => {
+                let next = h.new_location(NewLocation::plain(location, true));
                 h.set_goal(u, next, 0);
-                h.act(u, action);
+                h.act(u, ACTION_PREPARE_TO_MOVE);
+            }
+            MemberOrder::Follow => {
+                let next = h.clone_goal(goal);
+                h.set_goal(u, next, 0);
+                h.act(u, ACTION_GET_NEXT_PATROL_POINT);
             }
         }
+        if last && resume.is_none() {
+            break (task, goal);
+        }
+    };
+    match task {
+        GroupTask::Disband => h.finish(g),
+        GroupTask::Heal { patient, .. } => {
+            h.send_command(g, patient, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE })
+        }
+        GroupTask::AttackUnit(_) => h.clear_attacker(goal),
+        GroupTask::Formation { unload } => lay_out_formation(h, g, unload),
         _ => {}
     }
 }
@@ -1009,20 +1207,14 @@ enum AttackPlan {
     Carrier { append: bool },
     Ordinary,
     Priest { complex: u64, class: u64, crusader: bool },
+    Convert,
+    PriestAttack,
 }
 
 impl AttackPlan {
-    fn choose(
-        records: &impl AgRecords,
-        member: (u64, EeUnitsAgUnit),
-        target: u64,
-        queued: bool,
-    ) -> Option<(u64, bool, Self)> {
+    fn choose(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), target: u64, queued: bool) -> Self {
         let (unit, s) = member;
-        if s.commandable == 0 {
-            return None;
-        }
-        let plan = if s.unit_type == UNIT_TYPE_AIRPORT {
+        if s.unit_type == UNIT_TYPE_AIRPORT {
             Self::Airport
         } else if s.flies() && s.container != 0 {
             Self::Held
@@ -1035,80 +1227,75 @@ impl AttackPlan {
             Self::Carrier { append: queued && records.queued_goal(unit, 1) != 0 }
         } else {
             Self::Ordinary
-        };
-        Some((unit, queued && s.goal_state != 0, plan))
+        }
     }
 }
 
-/// Plan's attack on a unit (`kActionAttackEnemyUnit`).
-fn plan_attack_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: &EeUnitsAgGroup, target: u64) {
+/// A conversion can change the goal before the priest chooses an attack.
+fn issue_attack<H: AgHost + ?Sized>(
+    h: &mut H,
+    gs: &EeUnitsAgGroup,
+    (u, behind, plan): (u64, bool, AttackPlan),
+    flag: &mut bool,
+) -> Option<AfterCheck> {
     let goal = gs.goal;
     let queued = gs.queued != 0;
-    let mut flag = false;
-    for i in 0..gs.count {
-        let Some((u, behind, plan)) = h.read_plan(|r| AttackPlan::choose(r, r.member(g, i), target, queued)) else {
-            continue;
-        };
-        // the plain attack: queued behind the current goal, or the goal now with `action`
-        let attack = |h: &mut H, action: i32| {
-            if behind {
-                let c = h.clone_goal(goal);
-                h.queue_goal(u, c, 0);
-                false
-            } else {
-                h.clear_goal_queue(u, 0);
-                let c = h.clone_goal(goal);
-                h.set_goal(u, c, 0);
-                h.act(u, action);
-                true
-            }
-        };
-        match plan {
-            AttackPlan::Airport => {
-                h.squadron(u, goal, true, queued);
-                if !queued {
-                    h.act(u, ACTION_AIRPORT_OPEN);
-                }
-            }
-            AttackPlan::Held => queue_held(h, u, behind, |h| h.clone_goal(goal)),
-            AttackPlan::Takeoff => {
-                attack(h, ACTION_TAKEOFF);
-            }
-            AttackPlan::Carrier { append: true } => {
-                let c = h.clone_goal(goal);
-                h.queue_goal(u, c, 1);
-            }
-            AttackPlan::Carrier { append: false } => {
-                h.clear_goal_queue(u, 1);
-                let c = h.clone_goal(goal);
-                h.set_goal(u, c, 1);
+    // the plain attack: queued behind the current goal, or the goal now with `action`
+    let attack = |h: &mut H, action: i32| {
+        if behind {
+            let c = h.clone_goal(goal);
+            h.queue_goal(u, c, 0);
+            false
+        } else {
+            h.clear_goal_queue(u, 0);
+            let c = h.clone_goal(goal);
+            h.set_goal(u, c, 0);
+            h.act(u, action);
+            true
+        }
+    };
+    match plan {
+        AttackPlan::Airport => {
+            h.squadron(u, goal, true, queued);
+            if !queued {
                 h.act(u, ACTION_AIRPORT_OPEN);
             }
-            AttackPlan::Ordinary => {
-                if attack(h, ACTION_INITIAL_ATTACK_STATE) {
-                    h.set_special_attack(u, gs.special_attack != 0);
-                }
-            }
-            AttackPlan::Priest { complex, class, crusader } => {
-                let converts = complex != 0 && h.can_convert(u, complex, &mut flag);
-                let action = if converts && !crusader {
-                    Some(ACTION_CONVERT_ENEMY_UNIT)
-                } else {
-                    h.read_plan(|r| {
-                        if converts && r.is_convert_attack(goal) {
-                            Some(ACTION_CONVERT_ENEMY_UNIT)
-                        } else {
-                            r.can_attack_class(u, class).then_some(ACTION_INITIAL_ATTACK_STATE)
-                        }
-                    })
-                };
-                if let Some(action) = action {
-                    attack(h, action);
-                }
+        }
+        AttackPlan::Held => queue_held(h, u, behind, |h| h.clone_goal(goal)),
+        AttackPlan::Takeoff => {
+            attack(h, ACTION_TAKEOFF);
+        }
+        AttackPlan::Carrier { append: true } => {
+            let c = h.clone_goal(goal);
+            h.queue_goal(u, c, 1);
+        }
+        AttackPlan::Carrier { append: false } => {
+            h.clear_goal_queue(u, 1);
+            let c = h.clone_goal(goal);
+            h.set_goal(u, c, 1);
+            h.act(u, ACTION_AIRPORT_OPEN);
+        }
+        AttackPlan::Ordinary => {
+            if attack(h, ACTION_INITIAL_ATTACK_STATE) {
+                h.set_special_attack(u, gs.special_attack != 0);
             }
         }
+        AttackPlan::Priest { complex, class, crusader } => {
+            let converts = complex != 0 && h.can_convert(u, complex, flag);
+            if converts && !crusader {
+                attack(h, ACTION_CONVERT_ENEMY_UNIT);
+            } else {
+                return Some(AfterCheck::Conversion { unit: u, class, behind, converts });
+            }
+        }
+        AttackPlan::Convert => {
+            attack(h, ACTION_CONVERT_ENEMY_UNIT);
+        }
+        AttackPlan::PriestAttack => {
+            attack(h, ACTION_INITIAL_ATTACK_STATE);
+        }
     }
-    h.clear_attacker(goal);
+    None
 }
 
 /// `LayOutFormation`: arranges the formation on the goal, gives every unit a move or unload goal at its slot and
@@ -1118,32 +1305,19 @@ fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
     let queued = gs.queued != 0;
     let goal = gs.goal;
     let kind = gs.goal_kind;
-    let (tile, fields) = h.read_plan(|r| {
-        let tile = r.tile_at(location);
-        let fields = match kind {
-            GOAL_LOCATION => Some(r.location_fields(goal)),
-            GOAL_UNLOAD_TRANSPORT => Some(LocationFields { b1c: r.goal_b1c(goal), forced: true, ..Default::default() }),
-            _ => None,
-        };
-        (tile, fields)
-    });
     let facing = match kind {
         GOAL_LOCATION => FormationFacing::Location(goal),
         GOAL_UNLOAD_TRANSPORT => FormationFacing::Unload(goal),
         _ => FormationFacing::Current,
     };
-    let mut scan = fields.map(|_| 0);
-    let Arrangement { mut slots, members, speed, moves_together } = loop {
-        let Some(step) = h.arrange(g, location, facing, scan) else { return };
+    let mut scan = FormationScan::default();
+    let Arrangement { recording, mut slots, members, speed, moves_together } = loop {
+        let Some(step) = h.arrange(g, location, facing, &mut scan) else { return };
         let (u, has_goal) = match step {
             FormationStep::Ready(formation) => break formation,
-            FormationStep::Held { index, unit, has_goal } => {
-                scan = Some(index);
-                (unit, has_goal)
-            }
+            FormationStep::Held { unit, has_goal } => (unit, has_goal),
         };
-        let fields = fields.expect("only move and unload goals scan aircraft");
-        let held = NewLocation { point: location, b1c: fields.b1c, forced: fields.forced, ..Default::default() };
+        let held = scan.held.expect("only move and unload goals scan aircraft");
         if !(queued && has_goal) {
             h.clear_goal_queue(u, 0);
             h.clear_goal_queue(u, 1);
@@ -1198,10 +1372,10 @@ fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
         if !bounds.contains(target[0], target[1]) && distance > size * size {
             assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
         } else {
-            assign_nearest(h, &members, &mut slots, location);
+            assign_nearest(&recording, &members, &mut slots, location);
         }
     }
-    give_slot_goals(h, g, &gs, &slots, tile);
+    give_slot_goals(h, g, &gs, &slots, scan.tile);
 }
 
 /// The weight of a point across the move direction (`|x dy + y dx| + |x ax + y ay|`).
@@ -1236,7 +1410,12 @@ fn assign_across(members: &[FormationMember], slots: &mut [Slot], slot_mean: [f3
 
 /// Near the units: each unit (slower first, then larger, then by index, ascending when most units are ahead)
 /// takes the nearest free slot.
-fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, members: &[FormationMember], slots: &mut [Slot], location: [f32; 3]) {
+fn assign_nearest(
+    recording: &crate::app::capture::Recording,
+    members: &[FormationMember],
+    slots: &mut [Slot],
+    location: [f32; 3],
+) {
     let n = members.len();
     // (index, unit, class max velocity, inner sphere)
     let mut order: Vec<(u32, u64, f32, f32)> = vec![(0, 0, 0.0, 0.0); n];
@@ -1245,7 +1424,7 @@ fn assign_nearest<H: AgHost + ?Sized>(h: &mut H, members: &[FormationMember], sl
         let s = &members[k];
         order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
         let p = s.position;
-        if h.angle_from_north(p, location) <= QUARTER_TURN {
+        if super::uu_note::angle_from_north(recording, p, location) <= QUARTER_TURN {
             near += 1;
         }
     }
@@ -1311,17 +1490,9 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         if u == 0 {
             continue;
         }
-        let (s, fields, unload) = h.read_plan(|r| {
-            let member = r.unit(u);
-            let fields = (kind == GOAL_LOCATION).then(|| r.location_fields(gs.goal));
-            let unload = kind == GOAL_UNLOAD_TRANSPORT
-                && (member.is_transport != 0 || member.paratrooper_bomber != 0)
-                && r.num_cargo(u) > 0;
-            (member, fields, unload)
-        });
         let index = i as u32;
         let rank = (index as f32 / slot_count * 4.0) as i32;
-        h.set_formation_place(u, if s.formation_slot != index { Some(index) } else { None }, rank);
+        let FormationPlace { member: s, fields, unload, .. } = h.place_member(u, gs, (index, rank));
         if s.goal_state == 0 {
             free += 1;
         }
@@ -1358,16 +1529,16 @@ fn give_slot_goals<H: AgHost + ?Sized>(
             continue;
         }
         let behind = queued && s.goal_state != 0;
-        h.prepare_formation_goal(goal, behind);
+        let carrier_queue = if on_water { 0 } else { 1 };
+        let carrier = (queued && s.carrier()).then_some((u, carrier_queue));
+        let start_carrier = h.prepare_formation_goal(goal, behind, carrier);
         if queued && !behind {
             queued_units.push(u);
         }
         if s.carrier() {
             if queued {
-                let q = if on_water { 0 } else { 1 };
-                let idle = h.read_plan(|r| r.queued_goal(u, q)) == 0;
-                h.queue_goal(u, goal, q);
-                if idle {
+                h.queue_goal(u, goal, carrier_queue);
+                if start_carrier {
                     h.act(u, if on_water { ACTION_PREPARE_TO_MOVE } else { ACTION_AIRPORT_OPEN });
                 }
             } else if on_water {
@@ -1395,8 +1566,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
                     h.clear_goal_queue(u, 0);
                     h.set_goal(u, goal, 0);
                 }
-                let has_second = h.read_plan(|r| r.queued_goal(u, 2)) != 0;
-                let c = h.clone_goal(goal);
+                let (c, has_second) = h.clone_for_yard(u, goal);
                 if has_second {
                     h.queue_goal(u, c, 2);
                 } else {
@@ -1418,12 +1588,13 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         } else {
             h.clear_goals(u, 0);
             h.clear_goal_queue(u, 0);
-            h.set_goal(u, goal, 0);
-            if s.flies() && h.read_plan(|r| r.command_type(u)) == ACTION_IDLE {
-                h.act(u, ACTION_TAKEOFF);
-                continue;
-            }
-            h.act(u, ACTION_PREPARE_TO_MOVE);
+            let takeoff = if s.flies() {
+                h.set_flight_goal(u, goal) == ACTION_IDLE
+            } else {
+                h.set_goal(u, goal, 0);
+                false
+            };
+            h.act(u, if takeoff { ACTION_TAKEOFF } else { ACTION_PREPARE_TO_MOVE });
         }
     }
     for u in replaced {

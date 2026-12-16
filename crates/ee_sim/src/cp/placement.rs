@@ -268,20 +268,21 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_safety(t, false, None) == SiteSafety::Blocked
+    h.site_safety(t, None, None) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
 
 /// `CollectSiteTiles`: the dock tiles (kind 2: water) or space dock tiles (4: space) on the largest such area next to
 /// the town centre's continent, nearest the town first; then the tiles are marked collected.
-pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, kind: i32) {
-    let layout = h.layout();
-    let center = layout.town();
-    if layout.map_flags.is_none() || center[0] == CP_NO_TILE || center[1] == CP_NO_TILE {
-        return;
-    }
-    let shore = h.site_shore(center, kind);
+pub(super) fn collect_site_tiles(
+    s: &mut EeCpPlacement,
+    center: Tile,
+    kind: i32,
+    shore: SiteShore,
+    mut ring: impl FnMut(Tile) -> Vec<Tile>,
+    terrain_at: impl Fn(Tile) -> Option<i32>,
+) {
     if shore == SiteShore::MissingTown {
         return;
     }
@@ -290,15 +291,14 @@ pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacemen
         tiles.extend(extra);
         let region = tiles.clone();
         for t in &region {
-            let ring = h.square_ring_tiles(*t, 1);
-            tiles.extend(ring);
+            tiles.extend(ring(*t));
         }
         // U2DPoint's operator< (lower y first, then larger x): a total order, so the sort and unique are any sort's
         tiles.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
         tiles.dedup();
         let mut kept = Vec::with_capacity(tiles.len());
         for t in tiles {
-            let ok = match h.tile_terrain(t) {
+            let ok = match terrain_at(t) {
                 Some(terrain) if kind == 2 => terrain == CP_TERRAIN_DEEP_WATER || terrain == CP_TERRAIN_SHALLOW_WATER,
                 Some(terrain) => terrain == CP_TERRAIN_SPACE,
                 None => false,
@@ -307,19 +307,13 @@ pub fn collect_site_tiles<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacemen
                 kept.push(t);
             }
         }
-        sort_by_key(h, &mut kept, |t| distance_squared(center, *t));
+        if kept.len() > 1 {
+            let keys: Vec<_> = kept.iter().map(|&t| distance_squared(center, t)).collect();
+            kept = super::place_world::sort_order(&keys).into_iter().map(|i| kept[i as usize]).collect();
+        }
         *(if kind == 2 { &mut s.water_sites } else { &mut s.space_sites }) = kept;
     }
     s.site_tiles_collected = true;
-}
-
-/// `Restore`: the site tiles collected again after a load.
-pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement) -> i32 {
-    s.water_sites.clear();
-    collect_site_tiles(h, s, 2);
-    s.space_sites.clear();
-    collect_site_tiles(h, s, 4);
-    0
 }
 
 // ---- CanBuildAt
@@ -338,6 +332,16 @@ pub(super) fn strict_site(
         SiteSafety::OpenMap
     } else {
         SiteSafety::Clear
+    }
+}
+
+/// Only strict farm placement checks for forage. Terrain rejection
+/// short-circuits the recorded tile lookup.
+pub(super) fn farm_clearance(safety: SiteSafety, class: i32, forage: impl FnOnce() -> bool) -> SiteSafety {
+    if safety != SiteSafety::Blocked && matches!(class, CP_TYPE_FARM | CP_TYPE_ROBOTIC_FARM) && forage() {
+        SiteSafety::Blocked
+    } else {
+        safety
     }
 }
 
@@ -373,17 +377,11 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
         return false;
     }
     let access = (!is_site_class(class) && !is_anti_air(class)).then_some(LandAccess { from, continent });
-    let safety = h.site_safety(t, strict, access);
+    let safety = h.site_safety(t, strict.then_some(class), access);
     if !strict || safety == SiteSafety::Blocked {
         return safety != SiteSafety::Blocked;
     }
     let open = safety == SiteSafety::OpenMap;
-    if class == CP_TYPE_FARM || class == CP_TYPE_ROBOTIC_FARM {
-        result = !h.tile_unit_of_type(t, CP_TYPE_FORAGE_BUSH);
-    }
-    if !result {
-        return false;
-    }
     if count_own(h, CP_TYPE_AIRPORT) > 0 {
         result = !is_near_airport_end(h, [x, y], size, 2.0);
     }

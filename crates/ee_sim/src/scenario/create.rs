@@ -1,65 +1,113 @@
 //! The Create Units effect (`EESMEffect::CreateUnits`): how many units an object's effect makes and for whom. A
 //! dynamic object, or one with no units that does not pick on the map, creates a random count (its minimum to its
 //! maximum) of a picked class for one chosen owner each; otherwise each of its units is copied once for the first
-//! existing unit's player. Placing and finishing each unit (`FindPlacement`, `CreateUnit` or a wall, the flight,
-//! power and attribute set-up, the sound) stays the C++'s, one write per unit (`Host::create_unit`).
-
-#![allow(clippy::unnecessary_cast)]
+//! existing unit's player. The input list and player buckets are borrowed only up to placement.
 
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 
-/// `EESMEffect::CreateUnits` over object `object` (not NULL) with its numbers `f` (read on entry, as the original
-/// read them; its units are read live): whether it created units (the C++ then makes them the object's).
-pub fn create_units<H: Host>(h: &mut H, object: i32, f: &EeScenarioObjectFields) -> bool {
-    let create = !f.mIsSelectOnMap && (h.read(ScenarioRead::ObjectUnitCount(object)) <= 0 || f.mIsDynamic);
-    let count: u32 = if create {
-        h.read(ScenarioRead::Random(f.mMinCount as i32, f.mMaxCount as i32)) as i32 as u32
-    } else {
-        h.read(ScenarioRead::ObjectUnitCount(object)) as u32
-    };
-    let mut i: u32 = 0;
-    while i < count {
-        let players: Vec<i32> = if create {
-            choose_player_recorded(h, f.mOwner as i32, true, true).1
+#[derive(Clone, Copy)]
+pub(super) struct Source {
+    pub player: i32,
+    pub class: i32,
+    pub alive: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) struct CopyUnit {
+    pub index: u32,
+    pub player: i32,
+    pub class: i32,
+}
+
+/// A placement may change the object or its units. Keep the original
+/// bound, but find the first existing owner again on each resume.
+struct Copies {
+    next: usize,
+    count: usize,
+}
+
+impl Copies {
+    fn next(&mut self, members: impl Iterator<Item = Option<Source>>) -> Option<CopyUnit> {
+        let mut entries = members.take(self.count).enumerate();
+        let (first, source) = entries.find_map(|(i, unit)| Some((i, unit?)))?;
+        let (index, class) = if first >= self.next && source.alive {
+            (first, source.class)
         } else {
-            // the first existing unit's player
-            let mut first = Vec::new();
-            let mut j: u32 = 0;
-            while j < count {
-                let unit = h.read(ScenarioRead::ObjectUnitAt(object, j as i32)) as i32;
-                j += 1;
-                if h.object_unit(unit).is_some() {
-                    first.push(h.read(ScenarioRead::UnitPlayer(unit)) as i32);
-                    break;
-                }
-            }
-            first
+            let skip = self.next.saturating_sub(first + 1);
+            entries.skip(skip).find_map(|(index, member)| {
+                let member = member?;
+                member.alive.then_some((index, member.class))
+            })?
         };
-        for &player in &players {
+        self.next = index + 1;
+        Some(CopyUnit { index: index as u32, player: source.player, class })
+    }
+}
+
+pub(super) enum Step {
+    Create { index: u32, fields: EeScenarioObjectFields },
+    Copy(CopyUnit),
+}
+
+pub(super) struct Creation {
+    effect: crate::ids::ScenarioElementId,
+    source: Option<(crate::ids::ScenarioElementId, u32, Copies)>,
+}
+
+fn creates(f: &EeScenarioObjectFields, count: usize) -> bool {
+    !f.mIsSelectOnMap && (count == 0 || f.mIsDynamic)
+}
+
+impl Creation {
+    pub(super) fn new(effect: crate::ids::ScenarioElementId) -> Self {
+        Self { effect, source: None }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        records: &super::world_views::ScenarioRecords<'_>,
+    ) -> Option<(crate::ids::ScenarioElementId, Step)> {
+        let lists = records.current_lists();
+        if self.source.is_none() {
+            let index = lists.by_id(self.effect)?.as_effect()?.mFields.mObject;
+            let object = *lists.list(super::lists::ScenarioElementKind::Objects).get(index as usize)?;
+            let obj = lists.object_by_id(object).expect("live object");
+            let count = obj.mUnits.items.len();
+            if creates(&obj.mFields, count) {
+                return Some((object, Step::Create { index, fields: obj.mFields }));
+            }
+            self.source = Some((object, index, Copies { next: 0, count }));
+        }
+        let (object, index, scan) = self.source.as_mut()?;
+        if scan.next >= scan.count {
+            return None;
+        }
+        let members = &lists.object(*index as usize).expect("live object").mUnits.items;
+        let copy = scan.next(members.iter().map(|&id| records.copy_source(id)))?;
+        records.copy_player(copy.player).then_some((*object, Step::Copy(copy)))
+    }
+}
+
+pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
+    h: &mut H,
+    object: u32,
+    f: &EeScenarioObjectFields,
+) {
+    let count = h.read(ScenarioRead::Random(f.mMinCount as i32, f.mMaxCount as i32)) as u32;
+    for _ in 0..count {
+        for player in choose_player_recorded(h, f.mOwner as i32, true, true).1 {
             if h.read(ScenarioRead::PlayerExists(player)) == 0 {
                 continue;
             }
-            let unit_type;
-            if create {
-                unit_type = h.read(ScenarioRead::ObjectPick(object)) as i32;
-                if unit_type < 0 || h.read(ScenarioRead::ClassExists(unit_type)) == 0 {
-                    continue;
-                }
-            } else {
-                let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
-                if !h.object_unit(unit).is_some_and(|u| u.alive) {
-                    continue;
-                }
-                unit_type = h.read(ScenarioRead::UnitClassType(unit)) as i32;
+            let Some(unit_type) = h.pick_object_class(object) else { continue };
+            if h.read(ScenarioRead::ClassExists(unit_type as i32)) != 0 {
+                h.create_unit(player, unit_type as i32);
             }
-            h.create_unit(player, unit_type, create, i);
         }
-        i += 1;
     }
-    create
 }
 
 #[cfg(test)]
@@ -76,14 +124,12 @@ mod tests {
     }
 
     impl Host for World {
-        fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
-            self.units.get(id.max(0) as usize)?.0.map(|alive| ObjectUnit { alive, ..Default::default() })
+        fn record(&mut self, op: super::super::effect_trace::Trace, _: &[i64]) -> i64 {
+            assert_eq!(op, super::super::effect_trace::Trace::ObjectPick);
+            self.picks.remove(0)
         }
         fn read(&mut self, op: ScenarioRead) -> i64 {
-            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((None, 0, 0));
             match op {
-                ScenarioRead::ObjectUnitCount(_a) => self.list.len() as i64,
-                ScenarioRead::ObjectUnitAt(_a, b) => self.list[b as usize] as i64,
                 ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     b as i64
@@ -93,16 +139,38 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a >= 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::ObjectPick(_a) => self.picks.remove(0),
                 ScenarioRead::ClassExists(a) => (a != 9) as i64,
-                ScenarioRead::UnitClassType(a) => u(a).1,
-                ScenarioRead::UnitPlayer(a) => u(a).2,
                 _ => panic!("read {op:?}"),
             }
         }
-        fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
-            self.log.push(format!("unit {player} {unit_type} {} {index}", i32::from(create)));
+        fn create_unit(&mut self, player: i32, unit_type: i32) {
+            self.log.push(format!("unit {player} {unit_type}"));
         }
+    }
+
+    fn create_units(h: &mut World, object: u32, f: &EeScenarioObjectFields) -> bool {
+        if creates(f, h.list.len()) {
+            create_new(h, object, f);
+            return true;
+        }
+        let mut copies = Copies { next: 0, count: h.list.len() };
+        while let Some(unit) = copies.next(h.list.iter().map(|&id| {
+            let (alive, class, player) = h.units[id as usize];
+            Some(Source { player: player as i32, class: class as i32, alive: alive? })
+        })) {
+            h.log.push(format!("unit {} {} 0 {}", unit.player, unit.class, unit.index));
+        }
+        false
+    }
+
+    #[test]
+    fn copies_refresh_the_owner_and_ignore_new_members() {
+        let mut scan = Copies { next: 0, count: 3 };
+        let dead = Some(Source { player: 2, class: 11, alive: false });
+        let live = Some(Source { player: 3, class: 12, alive: true });
+        assert_eq!(scan.next([dead, live, live].into_iter()), Some(CopyUnit { index: 1, player: 2, class: 12 }));
+        assert_eq!(scan.next([None, live, live].into_iter()), Some(CopyUnit { index: 2, player: 3, class: 12 }));
+        assert_eq!(scan.next([None, live, live, live].into_iter()), None);
     }
 
     fn world() -> World {
@@ -122,7 +190,7 @@ mod tests {
         let f = EeScenarioObjectFields { mOwner: 9, mMinCount: 1, mMaxCount: 3, ..Default::default() };
         assert!(create_units(&mut w, 4, &f));
         // no class (-1) and a class missing from the table (9) make nothing
-        assert_eq!(w.log, ["random 1 3", "unit 3 5 1 0"]);
+        assert_eq!(w.log, ["random 1 3", "unit 3 5"]);
         // a missing owner makes nothing either
         let mut w = world();
         let f = EeScenarioObjectFields { mOwner: 11, mMinCount: 2, mMaxCount: 2, ..Default::default() };
@@ -149,6 +217,6 @@ mod tests {
         let f =
             EeScenarioObjectFields { mIsDynamic: true, mOwner: 8, mMinCount: 1, mMaxCount: 1, ..Default::default() };
         assert!(create_units(&mut w, 4, &f));
-        assert_eq!(w.log, ["random 1 1", "unit 2 7 1 0"]);
+        assert_eq!(w.log, ["random 1 1", "unit 2 7"]);
     }
 }

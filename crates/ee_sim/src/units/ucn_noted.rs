@@ -149,18 +149,43 @@ pub fn filter_loadable_list(
     transport: u64,
     rejected: &mut Vec<u64>,
 ) {
-    let (n, ()) = prepare(owner, CaptureTag::FilterLoadable, |n, w| {
-        if n.is_on() {
-            n.c(w, class).ul(w, units).u(w, transport).ul(w, rejected);
-        }
-        let mut view = TransportView::new(w);
-        let cls = view.class(class);
-        tr::filter_loadable(&mut view, cls, units, transport, rejected);
-        if n.is_on() {
-            n.ul(w, units).ul(w, rejected);
-        }
+    let (n, ()) = prepare(owner, CaptureTag::FilterLoadable, |n, w| filter_in(n, w, class, units, transport, rejected));
+    n.commit();
+}
+
+/// Filtering is read-only. Resolve both sides of the command and its
+/// capture against one registry generation, including missing IDs.
+pub(super) fn filter_order(owner: &dyn GameWorld, carrier: u32, ids: &[u32]) -> (Vec<u32>, Vec<u32>) {
+    let (n, result) = prepare(owner, CaptureTag::FilterLoadable, |n, w| {
+        let mut kept = super::uh_body::units_in(w, ids);
+        let target = UnitQueries::order(carrier).resolve(w);
+        let class =
+            target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, super::cu_cargo::transport_handle);
+        let mut rejected = Vec::new();
+        filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
+        (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
     });
     n.commit();
+    result
+}
+
+fn filter_in(
+    n: &mut Note,
+    w: &crate::World,
+    class: u64,
+    units: &mut Vec<u64>,
+    transport: u64,
+    rejected: &mut Vec<u64>,
+) {
+    if n.is_on() {
+        n.c(w, class).ul(w, units).u(w, transport).ul(w, rejected);
+    }
+    let mut view = TransportView::new(w);
+    let cls = view.class(class);
+    tr::filter_loadable(&mut view, cls, units, transport, rejected);
+    if n.is_on() {
+        n.ul(w, units).ul(w, rejected);
+    }
 }
 
 /// `FindBoardingLocation` (note 32).

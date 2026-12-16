@@ -5,8 +5,8 @@ use crate::world::UnitView;
 #[cfg(not(test))]
 use crate::world::{ClassView, WorldView};
 #[derive(Clone, Copy)]
-pub struct UnitQueries {
-    pub unit: u64,
+pub struct UnitQueries<U = u64> {
+    pub unit: U,
     pub class: u64,
 }
 
@@ -14,6 +14,7 @@ pub struct UnitQueries {
 /// may still exist after a unit vanishes, or differ from its current class.
 pub(crate) struct Target<'w> {
     pub world: &'w crate::World,
+    pub(super) handle: u64,
     unit: Option<crate::ids::UnitId>,
     dispatch: u64,
 }
@@ -107,9 +108,34 @@ impl UnitMembership {
     }
 }
 
+/// Orders must use the live command registry. It can resolve a different
+/// generation from the saved-id bucket or a retained dying unit.
+#[derive(Clone, Copy)]
+pub(super) struct OrderId(u32);
+
+pub trait UnitAddress: Copy {
+    fn handle(self, world: &crate::World) -> u64;
+}
+impl UnitAddress for u64 {
+    fn handle(self, _: &crate::World) -> u64 {
+        self
+    }
+}
+impl UnitAddress for OrderId {
+    fn handle(self, world: &crate::World) -> u64 {
+        super::ffi::UnitLookup::Live.resolve_in(world, self.0) as u64
+    }
+}
 impl UnitQueries {
+    pub(super) fn order(id: u32) -> UnitQueries<OrderId> {
+        UnitQueries { unit: OrderId(id), class: 0 }
+    }
+}
+
+impl<U: UnitAddress> UnitQueries<U> {
     pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        Target { world, unit: world.units().id_of_handle(self.unit), dispatch: self.class }
+        let handle = self.unit.handle(world);
+        Target { world, handle, unit: world.units().id_of_handle(handle), dispatch: self.class }
     }
 
     pub(crate) fn inspect_target_for<R>(

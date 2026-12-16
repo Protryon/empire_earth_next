@@ -30,6 +30,16 @@ fn tile(x: i64, y: i64) -> u64 {
 }
 
 impl ImageManager for World {
+    fn begin_unseen(&mut self, unit: u64) -> Option<(Unseen, Option<u64>)> {
+        let work = self.read(|v| Unseen::prepare(v, unit))?;
+        let created = work.shown.is_none().then(|| self.create_image(ImageSource { unit, player: work.player }));
+        Some((work, created))
+    }
+    fn remove_image(&mut self, image: u64, footprint: Footprint, mut next: Removal<'_>) {
+        self.change_tiles(image, footprint);
+        self.dispose(image);
+        next.advance(self);
+    }
     fn change_tiles(&mut self, image: u64, footprint: Footprint) {
         footprint.visit(self.image(image), footprint.origin(self), |x, y| {
             let t = self.tile_at(x, y);
@@ -57,8 +67,9 @@ impl ImageManager for World {
         image.size = self.sources[&unit].size;
         d
     }
-    fn seen_by(&self, _: u64, _: u64) -> bool {
-        false
+    fn link_hidden(&mut self, image: u64, hidden: &mut HiddenTile) -> bool {
+        self.change_tiles(image, Footprint { origin: Origin::Unit(hidden.part), runways: hidden.airport, add: true });
+        hidden.advance(self)
     }
     fn add_marker(&mut self, image: u64, unit: u64, wall: bool) {
         self.added.push((image, unit, wall));
@@ -68,6 +79,9 @@ impl ImageManager for World {
     }
 }
 impl Records for World {
+    fn seen_by(&self, unit: u64, _: u64) -> bool {
+        self.visible == Some((self.sources[&unit].tile, self.viewer.id))
+    }
     fn land_building(&self, _: u64) -> bool {
         false
     }
@@ -162,9 +176,9 @@ fn the_finds_match_player_and_unit() {
     w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
     w.tiles.get_mut(&tile(0, 0)).unwrap().push(600);
 
-    assert!(has_doppelganger_of(&mut w, tile(0, 0), 40, 3));
-    assert!(!has_doppelganger_of(&mut w, tile(0, 0), 41, 3));
-    assert!(!has_doppelganger_of(&mut w, 0, 40, 3));
+    assert!(has_doppelganger_of(&w, tile(0, 0), 40, 3));
+    assert!(!has_doppelganger_of(&w, tile(0, 0), 41, 3));
+    assert!(!has_doppelganger_of(&w, 0, 40, 3));
     assert!(has_doppelganger(&w, tile(0, 0), 40));
     assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 3), Some(600));
     assert_eq!(get_doppelganger(&w, tile(0, 0), 40, 4), None);
@@ -180,7 +194,7 @@ fn a_shown_tile_frees_the_players_doppelgangers_only() {
     w.tiles.get_mut(&tile(1, 1)).unwrap().extend([600, 602, 601]);
     tile_shown(&mut w, tile(1, 1), 1, 1, PLAYER);
     assert_eq!(w.tiles[&tile(1, 1)], [602]);
-    assert_eq!(w.scopes.get(), 3, "one initial read and one after each removal");
+    assert_eq!(w.scopes.get(), 1, "the retirement edit resumes the scan");
     assert_eq!(w.log, [Event::Dispose(600, false), Event::Dispose(601, true)]);
     assert_eq!(w.removed.iter().map(|(d, _, wall)| (*d, *wall)).collect::<Vec<_>>(), [(600, false), (601, false)]);
 }
@@ -200,6 +214,38 @@ fn hiding_rechecks_duplicate_units_after_registering_each_image() {
     hidden.apply(&mut w);
     assert_eq!(w.tiles[&t].len(), 1);
     assert!(HiddenTile::prepare(&w, t, PLAYER).is_none());
+}
+
+#[test]
+fn unseen_replacement_checks_the_viewer_and_only_reopens_after_disposal() {
+    let mut w = World::with_tiles(2);
+    let t = tile(1, 1);
+    w.sources.insert(
+        40,
+        Source {
+            tile: t,
+            player: PLAYER,
+            category: CATEGORY_RESOURCE,
+            scaled: true,
+            size: 1,
+            at: (1, 1),
+            ..Default::default()
+        },
+    );
+    w.viewer = Viewer { id: 3, current: true, saves: true };
+    w.visible = Some((t, 3));
+    add_for_unseen_unit(&mut w, 40);
+    assert!(w.log.is_empty());
+    assert_eq!(w.scopes.get(), 1);
+
+    w.visible = None;
+    w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
+    w.tiles.get_mut(&t).unwrap().push(600);
+    add_for_unseen_unit(&mut w, 40);
+    assert_eq!(w.log, [Event::Dispose(600, false), Event::New(false)]);
+    assert_eq!(w.tiles[&t], [501]);
+    // Two initial decisions and the mock allocation.
+    assert_eq!(w.scopes.get(), 3);
 }
 
 #[test]
@@ -270,10 +316,10 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
     w.dops.insert(600, Image { player: PLAYER, unit: 40, size: 1, ..Default::default() });
     w.dops.insert(601, Image { player: 8, unit: 41, size: 1, ..Default::default() });
     w.tiles.get_mut(&tile(1, 0)).unwrap().extend([600, 601]);
-    unregister_player(&mut w, PLAYER);
+    ImageSweep::prepare(&w, PLAYER).apply(&mut w);
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.log, [Event::Dispose(600, false)]);
-    assert_eq!(w.scopes.get(), 2);
+    assert_eq!(w.scopes.get(), 0);
 }
 
 #[test]
@@ -328,11 +374,11 @@ fn unregister_skips_empty_tiles_and_rechecks_a_shifted_owner_image() {
         w.dops.insert(handle, Image { player, owner, tile: t, size: 1, ..Default::default() });
         w.tiles.get_mut(&t).unwrap().push(handle);
     }
-    unregister_player(&mut w, PLAYER);
+    ImageSweep::prepare(&w, PLAYER).apply(&mut w);
     assert_eq!(w.tiles[&t], [1]);
     assert_eq!(w.log, [Event::Dispose(2, false), Event::Dispose(3, false)]);
     assert_eq!(w.removed, [(2, [2, 3], false)]);
-    assert_eq!(w.scopes.get(), 3);
+    assert_eq!(w.scopes.get(), 0);
 }
 
 #[test]

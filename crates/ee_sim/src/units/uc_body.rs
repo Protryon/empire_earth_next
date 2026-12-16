@@ -638,24 +638,17 @@ pub trait UcHost {
     fn session_owner(&self) -> Option<&dyn crate::world::game_hooks::GameWorld> {
         None
     }
+    #[cfg(test)]
     fn animation_input(
         &mut self,
-        class: u64,
-        unit: u64,
+        _class: u64,
+        _unit: u64,
     ) -> (Option<crate::units::animate::EeUnitsAnimateIn>, std::sync::Arc<ee_base::random::RandomStream>) {
-        crate::units::uc_anim::AnimationSnapshot::for_tick(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
+        panic!("unexpected animation input")
     }
-    fn animation_clock(&mut self, class: u64, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::AnimationSnapshot::sample(
-            self.session_owner().expect("animation requires the tick session"),
-            class,
-            unit,
-        )
-        .apply_clock(input);
+    #[cfg(test)]
+    fn animation_clock(&mut self, _class: u64, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected animation clock")
     }
     fn fires_over_walls(&mut self, unit: u64) -> bool {
         self.session_owner().is_some_and(|owner| {
@@ -795,10 +788,9 @@ pub trait UcHost {
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
-        crate::units::uc_anim::animation_model(
+        crate::units::uc_anim::attack_model(
             self.session_owner().expect("animation requires the tick session"),
             unit,
-            crate::units::uc_anim::FrameSet::Attack,
             &mut frames,
         );
         frames
@@ -1253,9 +1245,6 @@ pub trait UcHost {
     fn cinematic(&self) -> bool {
         crate::scenario::world_views::in_cinematic()
     }
-    fn has_tile_node(&self, unit: u64) -> bool {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.rts.mTileNode.is_some()).unwrap_or(false)
-    }
     fn living(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.unit.mHitPoints > 0).unwrap_or(false)
     }
@@ -1386,18 +1375,12 @@ pub trait UcHost {
         panic!("unexpected hit point update on {unit}: {hit_points}");
     }
 
-    /// Hit point changes can affect the active group, so resolve it after the setter.
-    fn refresh_active_group(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        {
-            if let Some(owner) = crate::units::player_units::UnitQuery::Unit(unit)
-                .selected_panel_owner(self.session_owner().expect("healing requires the tick session"))
-            {
-                owner.ui.reset_panel();
-            }
-        }
-        #[cfg(test)]
-        panic!("unexpected panel check on {unit}");
+    #[cfg(not(test))]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool);
+    #[cfg(test)]
+    fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+        assert!(!healed, "unexpected panel check on {unit}");
+        self.edit_unit(unit, UnitEdit::RegenerationTimer(timer));
     }
 
     #[cfg(not(test))]
@@ -1423,14 +1406,9 @@ pub trait UcHost {
         self.session_owner().and_then(|owner| owner.inspect(|world| scan.next_in(world, scan.carrier)))
     }
 
-    /// Read one animation state from the current graphic, including both sound cues.
-    fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
-        crate::units::uc_anim::animation_model(
-            self.session_owner().expect("animation requires the tick session"),
-            unit,
-            crate::units::uc_anim::FrameSet::Current,
-            input,
-        );
+    #[cfg(test)]
+    fn animation_model(&mut self, _unit: u64, _input: &mut crate::units::animate::EeUnitsAnimateIn) {
+        panic!("unexpected model lookup")
     }
     fn attach_effect(&mut self, unit: u64, effect: u64, keep: bool) {
         #[cfg(not(test))]
@@ -1562,14 +1540,10 @@ pub trait UnitActionHost: UcHost {
     fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
         #[cfg(not(test))]
         {
-            let mut params = [0.; 3];
-            let [volume, pan, pitch] = &mut params;
-            crate::units::uck_dispatch::game::sound_params(
-                self.action_owner(),
-                [class, unit, sound],
-                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
-            );
-            params
+            use super::cu_records::RecordQuery;
+            super::uck_dispatch::SoundClass(Some(class))
+                .live_in(self.action_owner(), unit)
+                .parameters(self.action_owner(), sound)
         }
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");
@@ -1899,7 +1873,7 @@ pub(crate) mod game {
             use crate::units::uc_create::Placement;
             match placement {
                 Placement::Tile(tile) => {
-                    crate::units::eu_more::game::create_unit(self.placement_owner(), class, tile, player)
+                    self.records.records(|world| crate::units::eu_more::create_simple(world, class, tile, player))
                 }
                 Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
                     self.placement_owner(),
@@ -2049,6 +2023,19 @@ pub(crate) mod game {
         fn special_shot(&mut self, unit: u64, flaming: bool) -> crate::units::uc_create::SpecialShot {
             self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).special_shot(flaming))
         }
+        fn finish_regeneration(&mut self, unit: u64, timer: i32, healed: bool) {
+            self.records.records(|world| {
+                // Recheck selection after the hit point setter. Reset only
+                // sets an atomic flag and never invokes a UI callback.
+                if healed {
+                    if let Some(panel) = crate::units::player_units::selected_panel_in(world, unit, 0) {
+                        panel.ui.reset_panel();
+                    }
+                }
+                UnitEdit::RegenerationTimer(timer).apply_in(world, unit);
+            });
+        }
+
         fn regeneration_input(
             &mut self,
             unit: u64,

@@ -42,14 +42,6 @@ impl BuildRange {
 pub trait WorldHost: BuildHost {
     /// Resolve the unit and its ordered region scan before any goal callbacks.
     fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>);
-    /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
-    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
-    fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
-    /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
-    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
-    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
-    /// `EEGetTileUnitStanding(unit, player, type, false)`
-    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32;
     /// the unit's class's `ActionChanged(unit)`
     fn action_changed(&mut self, unit: u64);
     /// `EEUGRust::NewBuildRepair(player, target, false)`; a gather goal's `SetGatherStorage(storage)`
@@ -106,23 +98,37 @@ pub fn unfinished_farm(h: &mut dyn WorldHost, unit: u64) -> u64 {
     0
 }
 
+/// A build-site decision reads the entire footprint, gate chain and
+/// occupants from one generation of the map. No host calls inside the scan.
+pub(super) trait SiteRecords {
+    fn site_unit(&mut self, unit: u64) -> EeUnitsBuildUnit;
+    /// `EEGetFootprintTiles(unit, tiles)`; the units on them (`EEGetUnitsOn`)
+    fn footprint_tiles(&mut self, unit: u64) -> Vec<(i32, i32)>;
+    fn footprint_units(&mut self, unit: u64) -> Vec<u64>;
+    /// `EEGetBlockingUnits` / `EEGetMovableTileUnits(player, type, map tile (x, y), 0, units)`: the units
+    fn blocking_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
+    fn movable_units(&mut self, player: u64, unit_type: i32, x: i32, y: i32) -> Vec<u64>;
+    /// `EEGetTileUnitStanding(unit, player, type, false)`
+    fn tile_standing(&mut self, unit: u64, player: u64, unit_type: i32) -> i32;
+}
+
 /// a gate's own parts (its first part and every next one); none for another building
-fn gate_parts(h: &mut dyn WorldHost, target: u64) -> Vec<u64> {
+fn gate_parts(h: &mut impl SiteRecords, target: u64) -> Vec<u64> {
     let mut parts = Vec::new();
-    let t = h.build_unit(target);
+    let t = h.site_unit(target);
     if t.category != CATEGORY_GATE {
         return parts;
     }
     let mut part = t.first;
     while part != 0 {
         parts.push(part);
-        part = h.build_unit(part).next;
+        part = h.site_unit(part).next;
     }
     parts
 }
 
 /// 0x61f4f5 `IsBuildSiteTaken`: units other than the building block a tile of its footprint
-pub fn site_taken(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn site_taken(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     for (x, y) in h.footprint_tiles(target) {
         let units = h.blocking_units(player, unit_type, x, y);
         if units.len() > 1 || (units.len() == 1 && units[0] != target) {
@@ -134,7 +140,7 @@ pub fn site_taken(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i3
 
 /// 0x61f5fc `IsFootprintClear`: no blocking or movable unit stands on the footprint (the building, a runway under
 /// type 0x42 and a gate's own parts excepted); farms (0x2a, 0x33a) always pass. A tile off the map holds no unit.
-pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn footprint_clear(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     if unit_type == 0x2a || unit_type == 0x33a {
         return true;
     }
@@ -145,7 +151,7 @@ pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_typ
         let alone = units.len() == 1;
         if units.is_empty()
             || (alone && units[0] == target)
-            || (alone && unit_type == 0x42 && h.build_unit(units[0]).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
+            || (alone && unit_type == 0x42 && h.site_unit(units[0]).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
             result = units.is_empty();
@@ -164,7 +170,7 @@ pub fn footprint_clear(h: &mut dyn WorldHost, target: u64, player: u64, unit_typ
 
 /// 0x61f85e `IsSiteFreeOfUnits`: no unit on the footprint stands in the way (standing 2) and no foundation above 1
 /// hit point is there (the building, the player's runway under type 0x42 and a gate's own parts excepted)
-pub fn site_free(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32) -> bool {
+pub(super) fn site_free(h: &mut impl SiteRecords, target: u64, player: u64, unit_type: i32) -> bool {
     let units = h.footprint_units(target);
     let linked = gate_parts(h, target);
     let mut result = true;
@@ -172,7 +178,7 @@ pub fn site_free(h: &mut dyn WorldHost, target: u64, player: u64, unit_type: i32
         if u == target {
             continue;
         }
-        let r = h.build_unit(u);
+        let r = h.site_unit(u);
         if (r.unit_type == UNIT_TYPE_AIRPORT_RUNWAY && unit_type == 0x42 && r.player == player) || linked.contains(&u) {
             continue;
         }
@@ -192,12 +198,9 @@ mod tests {
     use super::*;
     use crate::units::build::tests::{World, P};
 
-    impl WorldHost for World {
-        fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
-            let record = self.build_unit(unit);
-            let (center, radius) = range.circle(&record);
-            self.log.push(format!("radius {center:?} {radius}"));
-            (record, self.radius_units.clone())
+    impl SiteRecords for World {
+        fn site_unit(&mut self, unit: u64) -> EeUnitsBuildUnit {
+            self.build_unit(unit)
         }
         fn footprint_tiles(&mut self, _unit: u64) -> Vec<(i32, i32)> {
             self.footprint.clone()
@@ -215,6 +218,15 @@ mod tests {
         }
         fn tile_standing(&mut self, unit: u64, _p: u64, _t: i32) -> i32 {
             self.standing.get(&unit).copied().unwrap_or(0)
+        }
+    }
+
+    impl WorldHost for World {
+        fn build_area(&mut self, unit: u64, range: BuildRange) -> (EeUnitsBuildUnit, Vec<u64>) {
+            let record = self.build_unit(unit);
+            let (center, radius) = range.circle(&record);
+            self.log.push(format!("radius {center:?} {radius}"));
+            (record, self.radius_units.clone())
         }
         fn action_changed(&mut self, unit: u64) {
             self.log.push(format!("changed {unit:x}"));

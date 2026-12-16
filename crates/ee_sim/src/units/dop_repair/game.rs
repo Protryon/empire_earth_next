@@ -55,12 +55,6 @@ impl GoalRepair for Repair<'_> {
 }
 
 impl Repair<'_> {
-    fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
-        rec::with_unit_in(self.owner, self.unit, f).unwrap_or_default()
-    }
-    fn has_class(&self) -> bool {
-        self.read(|u| u.unit.mUnitClass.is_some())
-    }
     fn edit(&self, edit: UnitEdit) {
         RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
     }
@@ -79,8 +73,8 @@ impl Repair<'_> {
         match (links::References { allow_ghosts }).commit_in(self.owner, self.unit) {
             std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
             std::ops::ControlFlow::Break(init) => {
-                let unit = init.create(self.owner);
-                links::CreatedAttacker { unit, record: init.record }.commit_in(self.owner, self.unit)
+                let unit = crate::units::u12a_small::game::create_unit(self.owner);
+                links::CreatedAttacker { unit, init }.commit_in(self.owner, self.unit)
             }
         }
     }
@@ -108,11 +102,15 @@ impl Repair<'_> {
         if last <= model.frame {
             crate::units::cu_small::set_animation_frame(&mut Game::for_owner(self.owner), self.unit, start as i64);
         }
-        let research = self.read(|u| u.complex.mCurrentResearch);
-        if research != TECH_NONE {
-            host_fwd::UnitMedia::LoadTechnology(research).post(self.owner, self.unit);
+        // Resolve the research post first. A post can wake the preloader,
+        // so only start the wonder walk once it has returned.
+        use crate::units::player_units::wonders::{Pause, Pending};
+        use crate::units::tech_cases::UnitPreload;
+        enum Action {
+            Load(UnitPreload),
+            Wonder(Pause),
         }
-        use crate::units::player_units::wonders::Pending;
+        let mut posted = false;
         let mut pending: Option<Pending> = None;
         loop {
             let pause = crate::units::step::UnitStep::for_owner(self.owner, self.unit, |step| {
@@ -121,6 +119,14 @@ impl Repair<'_> {
                     Some(power) => power,
                     None => {
                         let (unit, class) = rec::unit_and_class_in(world, step.handle)?;
+                        if !posted && unit.complex.mCurrentResearch != TECH_NONE {
+                            return Some(Action::Load(UnitPreload::read(
+                                world,
+                                step.handle,
+                                crate::world::preload::MediaPost::LoadTechnology,
+                                unit.complex.mCurrentResearch,
+                            )));
+                        }
                         let tech = class.map_or(0, |c| c.fields.mTechnology);
                         let kind = unit
                             .rts
@@ -136,10 +142,16 @@ impl Repair<'_> {
                         Pending::added(player, step.handle, loading)
                     }
                 };
-                power.advance(world)
+                power.advance(world).map(Action::Wonder)
             });
-            let Some(call) = pause else { break };
-            pending = Some(call.resume(self.owner));
+            match pause {
+                Some(Action::Load(post)) => {
+                    post.post();
+                    posted = true;
+                }
+                Some(Action::Wonder(call)) => pending = Some(call.resume(self.owner)),
+                None => break,
+            }
         }
     }
     fn restore_links_and_behavior(&self, stranded: bool) {
@@ -245,31 +257,25 @@ impl Repair<'_> {
     }
 }
 
-/// Repair may call back into the world through goals, media and reference
-/// changes. Only the saved IDs needed for the next step are fetched at a time.
-pub(crate) fn repair_pointers(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    major: u32,
-    minor: u32,
-) -> i64 {
-    let version = Version { major, minor };
-    let mut repair = Repair { owner, unit, version };
-    if repair.read(|u| u.complex.mCommand.is_none() && u.unit.mUnitClass.is_some()) {
-        cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+impl PendingRepair {
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        let Self { unit, version, mut phase } = self;
+        let mut repair = Repair { owner, unit, version };
+        if matches!(phase, RepairPhase::StartIdle) {
+            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE);
+            phase = RestoreLinks.commit_in(owner, unit);
+        }
+        if matches!(phase, RepairPhase::Classless) {
+            repair_goals(&mut repair, version, false);
+            return;
+        }
+        let (result, auto) = repair_goals(&mut repair, version, true);
+        repair.patrol(result);
+        let missing_transport = links::Parts.commit_in(owner, unit);
+        repair.research();
+        let missing_owner = repair.gathered_and_owner();
+        repair.model_and_wonder();
+        repair.restore_links_and_behavior(missing_transport || missing_owner);
+        repair.effects_and_goals(auto);
     }
-    if !repair.has_class() {
-        repair.edit(UnitEdit::ClearClassless);
-        return repair_goals(&mut repair, version, false).0.into();
-    }
-    links::CitizensAndCargo.commit_in(owner, unit);
-    let (result, auto) = repair_goals(&mut repair, version, true);
-    let result = repair.patrol(result);
-    let missing_transport = links::Parts.commit_in(owner, unit);
-    repair.research();
-    let missing_owner = repair.gathered_and_owner();
-    repair.model_and_wonder();
-    repair.restore_links_and_behavior(missing_transport || missing_owner);
-    repair.effects_and_goals(auto);
-    result.into()
 }

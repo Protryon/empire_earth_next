@@ -361,7 +361,45 @@ pub mod game {
             }
         }
         fn attack_event(&mut self, hit: Hit, damage: i32) {
-            crate::units::player_events::post_attack(self.owner, self.unit, hit.attacker, (hit.player, damage));
+            use crate::cp::player_game::{DamageResponse, DamageTaken};
+            use crate::units::{
+                eu_more::Game,
+                player_events::{EventBatch, UnitAlert},
+            };
+            enum Work {
+                React(DamageResponse),
+                Alert(crate::units::player_events::EventBoundary),
+            }
+            if self.unit == 0 {
+                return;
+            }
+            let mut records = Game::for_owner(self.owner);
+            let mut defender = None;
+            let mut events = None;
+            while let Some(work) = records.records(|world| {
+                if events.is_none() {
+                    if defender.is_none() {
+                        defender = DamageTaken::begin_in(world, self.unit, (hit.player, damage));
+                    }
+                    if let Some(response) = defender.as_mut().and_then(|d| d.advance_in(world)) {
+                        return Some(Work::React(response));
+                    }
+                    if let Some(id) =
+                        u8::try_from(hit.player).ok().filter(|&id| id != 0).and_then(crate::ids::PlayerId::new)
+                    {
+                        crate::ai::units_bind::on_dealt_in(world, id, damage, self.unit);
+                    }
+                    events = Some(EventBatch::unit(world, self.unit, UnitAlert::Attack(hit.attacker)));
+                }
+                events.as_mut()?.advance(world).map(Work::Alert)
+            }) {
+                match work {
+                    Work::React(response) => {
+                        defender.as_ref().expect("computer defender").deliver(self.owner, response)
+                    }
+                    Work::Alert(boundary) => boundary.deliver(self.owner),
+                }
+            }
         }
         fn damage_effect(&mut self, points: i32) {
             let Some((effect, gate, input, trace)) = rec::with_unit_and_class_in(self.owner, self.unit, |w, u, c| {

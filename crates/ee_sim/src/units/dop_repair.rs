@@ -3,7 +3,7 @@
 
 use crate::ids::{BehaviorId, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
-use crate::units::dop_records::UnitEdit;
+use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
 use crate::world::Unit;
 
@@ -17,6 +17,55 @@ const PHYSICS_ACTION_REPAIRED: u32 = 3;
 struct Version {
     major: u32,
     minor: u32,
+}
+
+pub(super) struct BeginRepair(pub (u32, u32));
+
+pub struct PendingRepair {
+    pub(super) unit: u64,
+    version: Version,
+    phase: RepairPhase,
+}
+
+enum RepairPhase {
+    StartIdle,
+    Classless,
+    Goals,
+}
+
+impl RecordUpdate for BeginRepair {
+    type Output = Option<PendingRepair>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let record = super::rec::unit_in(world, unit)?;
+        if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let phase = if record.complex.mCommand.is_none() && record.unit.mUnitClass.is_some() {
+            RepairPhase::StartIdle
+        } else {
+            RestoreLinks.apply(world, unit)
+        };
+        let (major, minor) = self.0;
+        Some(PendingRepair { unit, version: Version { major, minor }, phase })
+    }
+}
+
+/// Starting an idle action can change the unit. Recheck its class and
+/// resolve saved citizens and cargo only after that action returns.
+struct RestoreLinks;
+impl RecordUpdate for RestoreLinks {
+    type Output = RepairPhase;
+    fn apply(self, world: &mut crate::World, unit: u64) -> RepairPhase {
+        let Some(record) = super::rec::unit_mut_in(world, unit) else { return RepairPhase::Classless };
+        if record.unit.mUnitClass.is_none() {
+            UnitEdit::ClearClassless.apply(record);
+            RepairPhase::Classless
+        } else {
+            links::CitizensAndCargo.apply(world, unit);
+            RepairPhase::Goals
+        }
+    }
 }
 
 pub(super) fn clear_classless(u: &mut Unit) {
@@ -55,7 +104,7 @@ fn repair_build_queue(
 /// technology tree. No media or action callback runs until repair ends.
 struct RepairResearch;
 
-impl super::dop_records::RecordUpdate for RepairResearch {
+impl RecordUpdate for RepairResearch {
     type Output = ();
 
     fn apply(self, world: &mut crate::World, unit: u64) {
@@ -82,7 +131,6 @@ impl super::dop_records::RecordUpdate for RepairResearch {
 
 #[test]
 fn research_repair_clears_missing_tasks_without_touching_a_second_world() {
-    use super::dop_records::RecordUpdate;
     fn setup() -> (crate::World, u64) {
         let mut world = crate::World::new();
         let mut unit = Box::new(Unit::new(true));
@@ -174,7 +222,7 @@ impl Repaired {
     }
 }
 
-impl super::dop_records::RecordUpdate for Repaired {
+impl RecordUpdate for Repaired {
     type Output = bool;
 
     fn apply(self, world: &mut crate::World, unit: u64) -> bool {

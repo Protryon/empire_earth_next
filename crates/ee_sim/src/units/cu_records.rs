@@ -885,6 +885,7 @@ pub enum Field {
     ClearHeal,
     ClearConversion,
     ClearFire,
+    #[cfg(test)]
     Invalidate,
     ClearGoal,
     ClearActiveGoal,
@@ -1132,6 +1133,7 @@ impl Field {
             Self::ClearHeal => cx.mHealEffect.mValue = u32::MAX,
             Self::ClearConversion => cx.mConversionEffect.mValue = u32::MAX,
             Self::ClearFire => cx.mFireEffect.mValue = 0,
+            #[cfg(test)]
             Self::Invalidate => record.rts.mIsValid = false,
             Self::ClearGoal => cx.mGoalState = None,
             Self::ClearActiveGoal => cx.mActiveGoal = None,
@@ -1236,7 +1238,6 @@ mod recording {
         SetGathering,
         UnloadButtons,
         LoadButtons,
-        PartLoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,
@@ -1276,7 +1277,6 @@ mod recording {
         LandContinent,
         ApplyCommand,
         RefundTechnology,
-        PartUnitCompleted,
         PlayerViews,
         PlayerSelectedViews,
         PlayerUpdateSelection,
@@ -1341,7 +1341,6 @@ mod recording {
         FindContacts,
         ReplaceCargoWithThis,
         UnitStartAction,
-        PartAtcAddAirport,
         CargoAdded,
         CargoRemoved,
         CargoUnloaded,
@@ -1434,12 +1433,10 @@ mod recording {
         Pay,
         CanAfford,
         HeroCount,
-        PartOwner,
         OffMapInfo,
         ActiveGroupHas,
         Deselect,
         IsLandBuilding,
-        PartIsLandBuilding,
         AffectingCount,
         ScenarioGame,
         Random,
@@ -1450,8 +1447,6 @@ mod recording {
         ReferenceUnit,
         UnloadCargo,
         SightOnHere,
-        PartSightOff,
-        PartSightOn,
         AddDeadStatistic,
         UnitDeadStatistic,
         Dereference,
@@ -1525,7 +1520,6 @@ mod recording {
         ClassTechNode,
         CurrentNode,
         UnloadResearchMedia,
-        CitizenTechHasType,
         NodeAvailable,
         NodeMakesUnit,
         NodeUnitClass,
@@ -1610,7 +1604,6 @@ mod recording {
                 | Self::ModelSound1
                 | Self::ModelSound2
                 | Self::NewLocationGoal
-                | Self::PartLoadButtons
                 | Self::TileContinentNonSpace
                 | Self::UnitStatsLower
                 | Self::UnitStatsReset
@@ -1623,7 +1616,6 @@ mod recording {
                 | Self::LandContinent
                 | Self::KeepMapPosition
                 | Self::PartSetAway
-                | Self::PartUnitCompleted
                 | Self::PlayerClearSelectedViewed
                 | Self::PlayerUpdateSelection
                 | Self::SetOffMapReason
@@ -1643,7 +1635,6 @@ mod recording {
                 | Self::Resource
                 | Self::SetRefundTotal
                 | Self::UnitStartAction
-                | Self::PartAtcAddAirport
                 | Self::TileDestination => 0,
                 _ => caller,
             }

@@ -25,8 +25,7 @@ fn contact_distance_includes_height_and_reads_both_units_in_one_session() {
     };
     let a = insert([1., 2., 3.]);
     let b = insert([4., 6., 15.]);
-    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    assert_eq!(contact_distance(&session, a, b), 169.);
+    assert_eq!(contact_distance(&world, a, b), 169.);
 }
 
 #[test]

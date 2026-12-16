@@ -75,9 +75,6 @@ impl ag::AgRecords for crate::World {
     fn can_attack_class(&self, u: u64, class: u64) -> bool {
         attack_class(self, u, class)
     }
-    fn command_type(&self, u: u64) -> i32 {
-        crate::world::UnitView::from_world_handle(self, u).map_or(0, |v| v.command_type() as i32)
-    }
     fn num_cargo(&self, u: u64) -> u32 {
         super::rec::UnitKey::ComplexOf(u).resolve(self).map_or(0, |(_, cx)| cx.complex.mCargo.len() as u32)
     }
@@ -213,27 +210,36 @@ impl AgHost for AgGame<'_> {
         group: u64,
         center: [f32; 3],
         facing: ag::FormationFacing,
-        scan: Option<u32>,
+        scan: &mut ag::FormationScan,
     ) -> Option<ag::FormationStep> {
         GameGroups::for_owner(self.owner).update_world(|world| {
-            if let Some(held) = ag::held_aircraft(world, group, scan) {
+            if let Some(held) = scan.held_aircraft(world, group, center, facing) {
                 return Some(held);
             }
             go::Arrange { group, center, facing }.apply_in(world).map(ag::FormationStep::Ready)
         })
     }
-    fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64 {
-        go::join_split(self.owner, groups, unit)
+    fn join_split(&mut self, groups: &mut ag::SplitGroups, unit: u64, route: ag::SplitRoute) {
+        let mut host = GameGroups::for_owner(self.owner);
+        let parent = groups.parent;
+        let admission = host.update_world(|world| {
+            let split = groups.destination(world, unit, route)?;
+            let (group, pending) = go::join_split(world, (parent, *split), unit);
+            *split = group;
+            Some((group, pending))
+        });
+        if let Some((group, pending)) = admission {
+            go::finish_admission(&mut host, group, unit, pending);
+        }
     }
-    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]) {
+    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3] {
         use crate::formations::units::{replace_group_in, FormationSource};
         GameGroups::for_owner(self.owner).update_world(|world| {
             replace_group_in(world, ng, FormationSource::FromGroup(g));
             let first = ag::first_unit(world, ng);
-            let location = crate::world::UnitView::from_world_handle(world, first)
+            crate::world::UnitView::from_world_handle(world, first)
                 .and_then(|unit| unit.complex_unit_in(world))
-                .map_or([0.; 3], |unit| unit.location());
-            (first, location)
+                .map_or([0.; 3], |unit| unit.location())
         })
     }
     fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
@@ -264,6 +270,9 @@ impl AgHost for AgGame<'_> {
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
         queue_goal(self.owner, u, goal, q as i32);
     }
+    fn set_flight_goal(&mut self, unit: u64, goal: u64) -> i32 {
+        goals::QueuePass::flight(goal).run(self.owner, unit).command() as i32
+    }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         goals::unit_set_goal_in(self.owner, u, goals::QueueEntry { index: q as usize, goal }, false);
     }
@@ -292,9 +301,12 @@ impl AgHost for AgGame<'_> {
     fn set_special_attack(&mut self, u: u64, v: bool) {
         EditTarget::Direct(u).edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::SpecialAttack(v));
     }
-    fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        EditTarget::Direct(u)
-            .edit(&mut super::eu_more::Game::for_owner(self.owner), UnitEdit::Formation { slot, rank });
+    fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> ag::FormationPlace {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let place = ag::FormationPlace::read(step.world, unit, group, index);
+            UnitEdit::Formation { slot: place.slot, rank }.apply_in(step.world, unit);
+            place
+        })
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
         crate::astar::cm_unit::can_get_to_unit(self.owner, u, x, y)
@@ -307,10 +319,6 @@ impl AgHost for AgGame<'_> {
             target as usize as *mut c_void,
             flag,
         )
-    }
-    fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
-        crate::units::uu_ffi::angle_from_north(self.owner, from, to)
     }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
         // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
@@ -329,6 +337,9 @@ impl AgHost for AgGame<'_> {
     fn rect_closest(&mut self, r: Rect, p: [f32; 2]) -> [f32; 2] {
         // `U2DRectangle<float>::GetClosestPoint` (ee_base math u2d.rs)
         ee_base::math::u2d::rect_closest_point([r.left, r.top, r.right, r.bottom], p)
+    }
+    fn clone_for_yard(&mut self, unit: u64, goal: u64) -> (u64, bool) {
+        super::goal_obj::clone_order_for_owner(self.owner, goal, false, Some((unit, 2)))
     }
     fn clone_goal(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.owner, goal)
@@ -371,9 +382,12 @@ impl AgHost for AgGame<'_> {
             &mut EeUnitsGoalIo::default(),
         ) != 0
     }
-    fn prepare_formation_goal(&mut self, goal: u64, behind: bool) {
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
-            .apply_for(self.owner, goal);
+    fn prepare_formation_goal(&mut self, goal: u64, behind: bool, carrier: Option<(u64, u32)>) -> bool {
+        GameGroups::for_owner(self.owner).update_world(|world| {
+            crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
+                .apply_in(world.goals_mut(), goal);
+            carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue) == 0)
+        })
     }
     fn set_gather_storage(&mut self, goal: u64, storage: u64) {
         goal_call(
@@ -398,9 +412,18 @@ impl AgHost for AgGame<'_> {
         io.i[1] = y as i64;
         goal_call(self.owner, crate::units::rust_goal::GoalAction::ExploreSetTile, goal, 0, 0, &mut io);
     }
-    fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
-        // `NewAttackUnit(first, target, true, false)`
-        let goal = crate::units::goal_obj::goal_new_for(self.owner, GOAL_ATTACK_UNIT, true);
+    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
+        let (first, goal) = GameGroups::for_owner(self.owner).update_world(|world| {
+            if let Some(source) = formation {
+                use crate::formations::units::{replace_group_in, FormationSource};
+                replace_group_in(world, group, FormationSource::FromGroup(source));
+            }
+            let first = ag::first_unit(world, group);
+            let goal = super::goal_obj::GoalSeed::Bare(GOAL_ATTACK_UNIT)
+                .insert_in(world, true)
+                .expect("attack goal needs no targets at allocation");
+            (first, goal)
+        });
         goal_call(
             self.owner,
             crate::units::rust_goal::GoalAction::NewAttack { convert: false },

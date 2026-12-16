@@ -262,10 +262,9 @@ pub mod game {
         }
     }
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
-        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
+        fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
             let id = elem_id(self.ctx.host().object);
-            self.scene
-                .records(|records| records.current_lists().object_by_id(id).map(|o| o.mFields).unwrap_or_default())
+            self.scene.records(|records| records.object_selection(id, member))
         }
 
         fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
@@ -323,17 +322,28 @@ pub mod game {
     /// `EESMCondition::Evaluate` (with the SMCE record).
     pub(crate) fn evaluate_condition<G: ScenarioGame>(
         scene: v::ScenarioContext<'_>,
-        id: crate::ids::ScenarioElementId,
-        test: &crate::scenario::condition::EeScenarioCondition,
+        index: u32,
         difficulty: i32,
-    ) -> bool {
-        let mut run = || {
-            let mut ctx = EeScenarioHostContext { condition: elem_ptr(id), difficulty, ..Default::default() };
-            crate::scenario::condition::evaluate(&mut host::<G>(&mut ctx, scene), test)
-        };
-        captured(scene.capturing(), &mut || scene.seed(), &mut run, &mut |r, s| {
-            cap::ee_scenario_cap_condition::<G>(scene, id, r, s)
-        })
+    ) -> Option<bool> {
+        let (id, seed, evaluation) = scene.records(|records| {
+            let lists = records.current_lists();
+            let (id, test) = lists.condition_test(index as usize)?;
+            let seed = scene.capturing().then(|| scene.seed());
+            let day = if test.kind == crate::scenario::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour
+            {
+                scene.time_of_day()
+            } else {
+                0.
+            };
+            let evaluation = crate::scenario::condition::Evaluation::prepare(&lists, id, test, day, difficulty);
+            Some((id, seed, evaluation))
+        })?;
+        let mut ctx = EeScenarioHostContext { difficulty, ..Default::default() };
+        let result = evaluation.resolve(&mut host::<G>(&mut ctx, scene));
+        if let Some(seed) = seed {
+            cap::ee_scenario_cap_condition::<G>(scene, id, result, seed);
+        }
+        Some(result)
     }
 
     // ------------------------------------------------------------------------------------------ the object
@@ -364,15 +374,9 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub(crate) fn pick_object_type<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
-        let filter = scene.records(|records| {
-            let lists = records.current_lists();
-            let fields = &lists.object(index as usize).expect("live object").mFields;
-            crate::scenario::object::EeScenarioObjectFilter::from(fields)
-        });
-        let mut ctx = EeScenarioHostContext::default();
-        let mut h = host::<G>(&mut ctx, scene);
-        crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
+    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
+        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index));
+        pick.choose(scene.random)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
@@ -543,20 +547,22 @@ pub mod game {
     /// become the object's units when it made any.
     pub(crate) fn ee_scenario_en_effect_create_units<G: ScenarioGame>(scene: v::ScenarioContext<'_>, e: *mut c_void) {
         with_run::<G>(e, scene, |h| {
-            let Some((index, object, fields)) = scene.records(|records| {
-                let lists = records.current_lists();
-                let index = lists.by_id(elem_id(e)).and_then(|e| e.as_effect()).expect("live effect").mFields.mObject;
-                let object = *lists.list(lists::ScenarioElementKind::Objects).get(index as usize)?;
-                let fields = lists.object_by_id(object).expect("live object").mFields;
-                Some((index, object, fields))
-            }) else {
-                return;
-            };
-            h.ctx.host_mut().object = elem_ptr(object);
-            if crate::scenario::create::create_units(h, index as i32, &fields) {
-                let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
-                if !created.is_empty() {
-                    edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+            use crate::scenario::create::{create_new, Creation, Step};
+            let mut creation = Creation::new(elem_id(e));
+            while let Some((object, step)) = scene.records(|records| creation.advance(&records)) {
+                h.ctx.host_mut().object = elem_ptr(object);
+                match step {
+                    Step::Create { index, fields } => {
+                        create_new(h, index, &fields);
+                        let created = &h.ctx.run_state_mut().expect("effect run").lists().created;
+                        if !created.is_empty() {
+                            edit_object_units(scene, object, objeval::ObjectEdit::Created(created));
+                        }
+                        break;
+                    }
+                    Step::Copy(unit) => {
+                        crate::scenario::placement_effects::create_unit(h, unit.player, unit.class, Some(unit.index))
+                    }
                 }
             }
         });

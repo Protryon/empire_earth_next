@@ -349,7 +349,6 @@ pub trait MsgHost {
     fn group_add(&mut self, handle: u64, unit: u64);
     fn group_clear(&mut self, handle: u64);
     fn kill(&mut self, unit: u64);
-    fn can_delete(&mut self, unit: u64) -> bool;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
     fn chat_text(&mut self, text: ChatText, unless_empty: bool);
     fn sound(&mut self, sound: MessageSound);
@@ -1132,7 +1131,7 @@ pub(crate) enum Research {
 }
 
 pub(super) enum SelectedAction {
-    CheckDelete(u64),
+    Delete(u64, Option<DeleteRefund>),
     Replace(Replacement, Option<Footprint>),
     Research(u64, Research),
     Replant { farm: u64, player: u64 },
@@ -1155,10 +1154,10 @@ impl SelectedOrders {
                 }
                 if m.u8(1) == 0 {
                     let u = v.group_unit(group, 0);
-                    if u == 0 || !v.is_complex(u) || !alive_or_path_point(v, u) {
+                    if u == 0 || !v.is_complex(u) || !alive_or_path_point(v, u) || !v.can_delete(u) {
                         return None;
                     }
-                    return single(SelectedAction::CheckDelete(u));
+                    return single(SelectedAction::Delete(u, delete_quote(v, u)));
                 }
                 SelectionOrder::Kill
             }
@@ -1213,7 +1212,9 @@ impl SelectedOrders {
         for i in self.members.by_ref() {
             let u = v.group_unit(self.group, i);
             match self.order {
-                SelectionOrder::Kill if alive_or_path_point(v, u) => return Some(SelectedAction::CheckDelete(u)),
+                SelectionOrder::Kill if alive_or_path_point(v, u) && v.can_delete(u) => {
+                    return Some(SelectedAction::Delete(u, delete_quote(v, u)))
+                }
                 SelectionOrder::Pack { pack, id } => {
                     if v.hp(u) <= 0 || v.packed(u) == pack {
                         continue;
@@ -1281,9 +1282,9 @@ fn alive_or_path_point(v: &mut dyn Simulation, u: u64) -> bool {
     u != 0 && (v.unit_type(u) == UNIT_TYPE_PATH_POINT || v.hp(u) > 0)
 }
 
-/// Permission can reenter. Resolve the unfinished building and its refund
-/// from the same post-permission view, then release it before paying.
-pub(super) fn delete_quote(v: &mut dyn Simulation, u: u64) -> Option<DeleteRefund> {
+/// Quote the refund on the same view that authorized deletion. Release
+/// the view before the refund or kill can change the selection.
+fn delete_quote(v: &mut dyn Simulation, u: u64) -> Option<DeleteRefund> {
     let c = v.complex(u);
     if c == 0 || !v.land_building(c) || !v.paid(c) {
         return None;
@@ -1309,13 +1310,11 @@ fn unit_orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) -
     let mut flush = orders.flush();
     while let Some(step) = action {
         match step {
-            SelectedAction::CheckDelete(u) => {
-                if b.h.can_delete(u) {
-                    if let Some(quote) = b.h.inspect(|v| delete_quote(v, u)) {
-                        b.h.refund(quote);
-                    }
-                    b.h.kill(u);
+            SelectedAction::Delete(u, quote) => {
+                if let Some(quote) = quote {
+                    b.h.refund(quote);
                 }
+                b.h.kill(u);
             }
             SelectedAction::Replace(Replacement { unit, class, player: player_id }, footprint) => {
                 if let Some(mut check) = footprint {
@@ -1791,6 +1790,7 @@ pub struct DeleteRefund {
 pub trait Simulation {
     fn improvement(&mut self, record: &Record<'_>) -> Option<Improvement>;
     fn is_complex(&mut self, unit: u64) -> bool;
+    fn can_delete(&mut self, unit: u64) -> bool;
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund>;
     fn unit_by_id(&mut self, id: u32) -> u64;
     fn in_set(&mut self, unit: u64, set: usize) -> bool;
@@ -1859,6 +1859,9 @@ impl Simulation for View<'_> {
             .units()
             .get_by_handle(unit)
             .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
+    }
+    fn can_delete(&mut self, unit: u64) -> bool {
+        crate::units::cu_world::can_delete(self.0, unit)
     }
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
         use crate::units::player::PlayerQuery;
@@ -2129,6 +2132,9 @@ mod tests {
         fn is_complex(&mut self, _unit: u64) -> bool {
             true
         }
+        fn can_delete(&mut self, unit: u64) -> bool {
+            self.deletable.contains(&unit)
+        }
         fn delete_quote(&mut self, _unit: u64) -> Option<DeleteRefund> {
             self.quote.take()
         }
@@ -2300,9 +2306,7 @@ mod tests {
         fn kill(&mut self, unit: u64) {
             self.killed.push(unit);
         }
-        fn can_delete(&mut self, unit: u64) -> bool {
-            self.deletable.contains(&unit)
-        }
+
         fn decision(&mut self, kind: DecisionKind, values: &[i64]) {
             self.decisions.push((kind, values.to_vec()));
         }
@@ -2649,7 +2653,7 @@ mod tests {
         run(&mut h, t::KILL_UNIT, &mut kill, &[]);
         assert_eq!(h.refunds, [(0x55, 0)]);
         assert_eq!(h.killed, [0x11]);
-        assert_eq!(h.inspections, 3);
+        assert_eq!(h.inspections, 2);
     }
 
     #[test]
@@ -2691,12 +2695,13 @@ mod tests {
     #[test]
     fn selection_keeps_its_length_but_resolves_the_next_member_after_a_kill() {
         let mut h = selected_pair();
+        h.deletable.extend([0x11, 0x33]);
         let mut bytes = record(t::KILL_UNIT, &[(1, &[1])]);
         let record = Record::new(t::KILL_UNIT, &mut bytes);
         let (mut orders, first) = SelectedOrders::start(&mut h, &record, (0x50, 0x60)).unwrap();
-        assert!(matches!(first, Some(SelectedAction::CheckDelete(0x11))));
+        assert!(matches!(first, Some(SelectedAction::Delete(0x11, None))));
         h.answers.extend([(Question::Count, 3), (Question::At(1), 0x33), (Question::At(2), 0x44)]);
-        assert!(matches!(orders.next(&mut h), Some(SelectedAction::CheckDelete(0x33))));
+        assert!(matches!(orders.next(&mut h), Some(SelectedAction::Delete(0x33, None))));
         assert!(!orders.pending());
         assert!(orders.next(&mut h).is_none());
     }

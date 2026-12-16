@@ -23,6 +23,7 @@ struct MockUnit {
     angular: GeOrientation,
     orientation: GeOrientation,
     class: EeUnitsPmClass,
+    air_traffic_type: i32,
     stats: EeUnitsPmStats,
     waypoints: Vec<Ge3DPoint>,
     command: u32,
@@ -248,9 +249,6 @@ impl PmHost for World {
             *io = l.distance_to(*p);
         }
     }
-    fn path_start(&mut self, obj: u64) -> Ge3DPoint {
-        self.u(obj).waypoints.first().copied().unwrap_or_default()
-    }
     fn command_type(&mut self, obj: u64) -> u32 {
         self.u(obj).command
     }
@@ -341,7 +339,7 @@ impl PmHost for World {
     fn push_inputs(&mut self, obj: u64, other: u64) -> PushInputs {
         PushInputs {
             motion: self.collision_motion(obj),
-            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.path_start(obj)),
+            final_waypoint: (self.waypoint_count(obj) == 1).then(|| self.u(obj).waypoints[0]),
             friendly: self.u(obj).player == self.u(other).player,
         }
     }
@@ -448,13 +446,25 @@ impl PmHost for World {
             self.ripples.push((arrived, at));
         }
     }
-    fn home_base(&mut self, obj: u64) -> HomeBase {
-        let carrier = self.u(obj).home;
-        if carrier == 0 {
-            return HomeBase::default();
+    fn air_route(&mut self, obj: u64) -> AirRoute {
+        let unit = self.u(obj);
+        let mut route = AirRoute {
+            carrier: unit.home,
+            location: unit.location,
+            traffic: unit.air_traffic_type,
+            command: unit.command,
+            clearance: unit.cx.mIsClearanceGranted,
+            waypoints: unit.waypoints.len() as i32,
+            next: unit.waypoints.first().copied().unwrap_or_default(),
+            max_velocity: unit.stats.max_velocity,
+            ..AirRoute::default()
+        };
+        if route.carrier != 0 {
+            let carrier = self.u(route.carrier);
+            route.carrier_pose = carrier.location;
+            route.carrier_speed = carrier.cx.mVelocity;
         }
-        let unit = self.u(carrier);
-        HomeBase { carrier, location: unit.location, velocity: unit.cx.mVelocity }
+        route
     }
     fn carrier_deck(&mut self, carrier: u64) -> Option<CarrierDeck> {
         let tags = self.u(carrier).tags.as_ref()?;
@@ -905,7 +915,7 @@ fn deck_world() -> (World, u64, u64) {
     ]);
     let p = w.u(plane);
     p.home = carrier;
-    p.class.air_traffic_type = 2;
+    p.air_traffic_type = 2;
     p.command = ACTION_TAXI;
     p.cx.mIsClearanceGranted = true;
     p.waypoints = vec![Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 }];
@@ -915,37 +925,42 @@ fn deck_world() -> (World, u64, u64) {
 #[test]
 fn docked_needs_a_carrier_plane_taxiing_with_clearance_short_of_the_deck() {
     let (mut w, carrier, plane) = deck_world();
-    let u = w.view_of(plane);
-    assert!(crate::units::pm_air::docked(&mut w.ctx(), u));
+    let docked = |w: &mut World| {
+        let route = w.air_route(plane);
+        crate::units::pm_air::docked(&mut w.ctx(), &route).is_some()
+    };
+    assert!(docked(&mut w));
     w.u(plane).waypoints = vec![Ge3DPoint { x: 11.0, y: 11.5, z: 0.4 }];
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
     // no tag list: the deck point is the carrier's position at height 1
     w.u(carrier).tags = None;
     w.u(plane).waypoints = vec![Ge3DPoint { x: 10.0, y: 10.0, z: 1.0 }];
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
     w.u(plane).waypoints.clear();
-    assert!(crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(docked(&mut w));
     for (att, command, clearance) in
         [(1, ACTION_TAXI, true), (2, ACTION_CONTINUE_TO_BRAKE, true), (4, ACTION_BRAKE, false)]
     {
         let p = w.u(plane);
-        p.class.air_traffic_type = att;
+        p.air_traffic_type = att;
         p.command = command;
         p.cx.mIsClearanceGranted = clearance;
-        assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+        assert!(!docked(&mut w));
     }
     let p = w.u(plane);
-    p.class.air_traffic_type = 4;
+    p.air_traffic_type = 4;
     p.cx.mIsClearanceGranted = true;
     p.home = 0;
-    assert!(!crate::units::pm_air::docked(&mut w.ctx(), u));
+    assert!(!docked(&mut w));
 }
 
 #[test]
 fn follow_carrier_places_the_plane_along_the_deck() {
     let (mut w, carrier, plane) = deck_world();
     let u = w.view_of(plane);
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     // the C++ statements: the walked distance, the deck's length less it, the carrier's axes at tag 0
     let here = Ge3DPoint { x: 10.5, y: 10.5, z: 0.2 };
     let next = Ge3DPoint { x: 10.2, y: 10.7, z: 0.4 };
@@ -963,9 +978,13 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     assert_eq!(w.routed, vec![plane]);
     // an empty or missing list: nothing
     w.u(carrier).tags = Some(Vec::new());
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     w.u(carrier).tags = None;
-    crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
+    let route = w.air_route(plane);
+    let tags = crate::units::pm_air::docked(&mut w.ctx(), &route).unwrap();
+    crate::units::pm_air::follow_carrier(&mut w.ctx(), u, &route, tags);
     assert_eq!(w.routed.len(), 1);
 }
 
@@ -1110,14 +1129,21 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let (id, handle) = world.units_mut().insert(carrier, true);
     let mut plane = Box::new(crate::world::Unit::new(true));
     plane.complex.mHomeBase = Some(id);
+    plane.complex.mIsClearanceGranted = true;
+    plane.physical_model.location.m[1][3] = 17.;
     let class = crate::ids::ClassId::new(4);
     plane.unit.mUnitClass = Some(class);
     let receiver = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
     let (pid, object) = world.units_mut().insert(plane, true);
-    let base = HomeBase::read(&world, object);
-    assert_eq!((base.carrier, base.location.x(), base.velocity), (handle, 5., 2.125));
+    let base = AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world));
+    assert!(base.clearance);
+    assert_eq!(base.location.y(), 17.);
+    assert_eq!((base.carrier, base.carrier_pose.x(), base.carrier_speed), (handle, 5., 2.125));
     world.units_mut().remove(id);
-    assert_eq!(HomeBase::read(&world, object).carrier, 0);
+    assert_eq!(
+        AirRoute::read(crate::units::unit_queries::UnitQueries { unit: object, class: 0 }.resolve(&world)).carrier,
+        0
+    );
     let orientation = GeOrientation { yaw: 0.5, pitch: 0., roll: 0. };
     assert_eq!(UnitStep::new(&mut world, object, false).orient_on_deck(orientation), receiver);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);

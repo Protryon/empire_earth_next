@@ -124,9 +124,6 @@ impl MsgHost for Network<'_> {
     fn kill(&mut self, unit: u64) {
         crate::gamecpp::gameops_direct::un_kill(unit as P, &[1, 0, 0], &[]);
     }
-    fn can_delete(&mut self, unit: u64) -> bool {
-        ee_sim::units::cu_world::can_delete(&mut ee_sim::units::cu_body::game::Game::for_owner(self.owner), unit)
-    }
     fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
         msg_chat_text(text, unless_empty);
     }

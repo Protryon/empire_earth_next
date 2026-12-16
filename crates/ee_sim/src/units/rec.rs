@@ -327,32 +327,16 @@ impl MapSource {
 
 /// Couple map access to its world-side update, even if the installed
 /// map has disappeared. No host callbacks run while selecting the map.
-pub(crate) enum MapWrite<'a> {
+pub(crate) enum MapWrite {
     Plain(MapSource),
-    BindGenerator { installed: u64, generator: &'a mut crate::rmap::object::RandomMap },
-    FinishGenerator { installed: u64, characteristics: Option<u32> },
     ShowOutlines(Option<u64>),
     ClearOutlines,
 }
 
-impl MapWrite<'_> {
+impl MapWrite {
     fn target(self, world: &mut crate::World) -> Option<&mut crate::world::Map> {
         let source = match self {
             Self::Plain(source) => source,
-            Self::BindGenerator { installed, generator } => {
-                generator.bind_script_tables(world);
-                MapSource::Installed(installed)
-            }
-            Self::FinishGenerator { installed, characteristics } => {
-                // In the editor the active map can differ from the map
-                // whose terrain supplies the starting elevation.
-                if let Some(flags) = characteristics {
-                    if let Some(active) = world.map_mut() {
-                        active.fields.mMapCharacteristics = flags;
-                    }
-                }
-                MapSource::Installed(installed)
-            }
             Self::ShowOutlines(handle) => {
                 world.groups_mut().areas_shown = true;
                 MapSource::Installed(handle?)
@@ -369,30 +353,6 @@ impl MapWrite<'_> {
 
     pub(crate) fn edit_in<R>(self, world: &mut crate::World, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
         self.target(world).map(f)
-    }
-
-    pub(crate) fn edit<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&mut crate::world::Map) -> R,
-    ) -> Option<R> {
-        self.edit_surface(owner, |map, _| f(map))
-    }
-
-    /// An installed editor mesh may receive vertex changes while a different
-    /// map owns the live tiles. Recheck the active handle after every callback.
-    pub(crate) fn edit_surface<R>(
-        self,
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        f: impl FnOnce(&mut crate::world::Map, bool) -> R,
-    ) -> Option<R> {
-        owner.update(|world| {
-            let active = world.map().map(|map| map.as_handle());
-            self.edit_in(world, |map| {
-                let live = active == Some(map.as_handle());
-                f(map, live)
-            })
-        })
     }
 }
 

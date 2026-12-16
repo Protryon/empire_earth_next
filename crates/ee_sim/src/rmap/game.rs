@@ -215,6 +215,85 @@ pub(super) trait HeightMesh {
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32);
 }
 
+/// Only the generator grids and elevation settings are needed between paint callbacks.
+pub(super) struct HeightPass<'a> {
+    pub(super) heights: Rows<'a, f32>,
+    pub(super) tiles: Rows<'a, u32>,
+    pub(super) maximum_y: u32,
+    pub(super) space: bool,
+    pub(super) min_int_elevation: i32,
+    pub(super) max_int_elevation: i32,
+    pub(super) tile_unit: f32,
+    pub(super) space_terrain: i32,
+}
+
+impl HeightPass<'_> {
+    /// `EERandomMap::Fn288839`: the height grid onto the terrain mesh (clamped, shallow dips flattened, empty
+    /// space-map cells painted Space), then the mesh's water, normals, tile heights and shorelines.
+    /// Pause after setting a space point's elevation so the original paint
+    /// callback sees precisely the prefix written so far.
+    pub(super) fn apply_heights(&mut self, host: &mut impl HeightMesh, next: &mut [u32; 2]) -> Option<([i32; 2], i32)> {
+        let range = (self.max_int_elevation.wrapping_sub(self.min_int_elevation)) as f32;
+        let scale = self.tile_unit;
+        let size = self.maximum_y.wrapping_add(1);
+        let minimum = self.min_int_elevation as f32;
+        let max_z = self.max_int_elevation as f32;
+        let min_z = self.min_int_elevation as f32;
+        for x in next[0]..size {
+            for y in std::mem::take(&mut next[1])..size {
+                let mut z = range * self.heights.get(x, y) + minimum;
+                if z > max_z {
+                    z = max_z;
+                } else if z < min_z {
+                    z = min_z;
+                }
+                if z < 0.0 && (z > -0.25 || self.space) {
+                    z = 0.0;
+                }
+                z *= scale;
+                if self.space && self.tiles.get(x, y) & TILE_LAND_MASK == 0 {
+                    if host.mesh_valid_point(x, y) {
+                        host.mesh_set_z(x, y, 0.0);
+                    }
+                    *next = [x, y + 1];
+                    return Some(([x as i32, y as i32], self.space_terrain));
+                } else if host.mesh_valid_point(x, y) {
+                    host.mesh_set_z(x, y, z);
+                    if z < 0.0 {
+                        host.mesh_set_water_color_set(x, y);
+                    }
+                }
+            }
+        }
+        // the C++'s min(): (a) < (b) ? (a) : (b)
+        let min = |a: f32, b: f32| if a < b { a } else { b };
+        for x in 0..size {
+            for y in 0..size {
+                if !host.mesh_valid_point(x, y) {
+                    continue;
+                }
+                host.mesh_vertex_normal(x, y);
+                if !host.mesh_valid_tile(x, y) {
+                    continue;
+                }
+                let lowest = min(host.mesh_z(x, y), host.mesh_z(x + 1, y));
+                let lowest = min(lowest, host.mesh_z(x, y + 1));
+                let lowest = min(lowest, host.mesh_z(x + 1, y + 1));
+                host.mesh_set_is_water(x, y, lowest < 0.0);
+                host.set_tile_height(x, y, lowest);
+            }
+        }
+        for x in 0..size {
+            for y in 0..size {
+                if host.mesh_valid_tile(x, y) {
+                    host.mesh_shorelines(x, y);
+                }
+            }
+        }
+        None
+    }
+}
+
 pub(super) fn highest_corner(x: u32, y: u32, mut z: impl FnMut(u32, u32) -> f32) -> f32 {
     let mut highest = z(x, y);
     for (cx, cy) in [(x + 1, y), (x, y + 1), (x + 1, y + 1)] {
@@ -619,71 +698,6 @@ impl<'a> Game<'a> {
                 }
             }
         }
-    }
-
-    /// `EERandomMap::Fn288839`: the height grid onto the terrain mesh (clamped, shallow dips flattened, empty
-    /// space-map cells painted Space), then the mesh's water, normals, tile heights and shorelines.
-    /// Pause after setting a space point's elevation so the original paint
-    /// callback sees precisely the prefix written so far.
-    pub(super) fn apply_heights(&mut self, host: &mut impl HeightMesh, next: &mut [u32; 2]) -> Option<([i32; 2], i32)> {
-        let range = (self.s.max_int_elevation.wrapping_sub(self.s.min_int_elevation)) as f32;
-        let scale = self.s.tile_unit;
-        let size = self.s.maximum_y.wrapping_add(1);
-        let minimum = self.s.min_int_elevation as f32;
-        let max_z = self.s.max_int_elevation as f32;
-        let min_z = self.s.min_int_elevation as f32;
-        for x in next[0]..size {
-            for y in std::mem::take(&mut next[1])..size {
-                let mut z = range * self.heights.get(x, y) + minimum;
-                if z > max_z {
-                    z = max_z;
-                } else if z < min_z {
-                    z = min_z;
-                }
-                if z < 0.0 && (z > -0.25 || self.is_space_map()) {
-                    z = 0.0;
-                }
-                z *= scale;
-                if self.is_space_map() && self.is_tile_free(x, y) {
-                    if host.mesh_valid_point(x, y) {
-                        host.mesh_set_z(x, y, 0.0);
-                    }
-                    *next = [x, y + 1];
-                    return Some(([x as i32, y as i32], self.s.space_terrain));
-                } else if host.mesh_valid_point(x, y) {
-                    host.mesh_set_z(x, y, z);
-                    if z < 0.0 {
-                        host.mesh_set_water_color_set(x, y);
-                    }
-                }
-            }
-        }
-        // the C++'s min(): (a) < (b) ? (a) : (b)
-        let min = |a: f32, b: f32| if a < b { a } else { b };
-        for x in 0..size {
-            for y in 0..size {
-                if !host.mesh_valid_point(x, y) {
-                    continue;
-                }
-                host.mesh_vertex_normal(x, y);
-                if !host.mesh_valid_tile(x, y) {
-                    continue;
-                }
-                let lowest = min(host.mesh_z(x, y), host.mesh_z(x + 1, y));
-                let lowest = min(lowest, host.mesh_z(x, y + 1));
-                let lowest = min(lowest, host.mesh_z(x + 1, y + 1));
-                host.mesh_set_is_water(x, y, lowest < 0.0);
-                host.set_tile_height(x, y, lowest);
-            }
-        }
-        for x in 0..size {
-            for y in 0..size {
-                if host.mesh_valid_tile(x, y) {
-                    host.mesh_shorelines(x, y);
-                }
-            }
-        }
-        None
     }
 
     /// `EERMArePlayersConnected`: every player's flat area dry, non-space land, and no two players closer than

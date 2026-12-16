@@ -599,12 +599,7 @@ fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
 
 /// The sender's saved group selected; for the local player the command panel reset, the camera centred on it when
 /// asked and its selection sound played.
-fn saved_group_select(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    m: P,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
-    use ee_sim::units::group_obj::GroupHost;
+fn saved_group_select(owner: &crate::sim_world::WorldCell, m: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
@@ -618,7 +613,7 @@ fn saved_group_select(
         group(md::saved_group(pl, get_byte(m, 1) as i64)),
         true,
     );
-    if slot == local_slot && groups.inspect(|world, _| world.executing_local_selection) {
+    if slot == local_slot && owner.inspect(std::panic::Location::caller(), |world| world.executing_local_selection) {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
@@ -637,7 +632,7 @@ fn saved_group_select(
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
-            groups.update_world(|world| {
+            owner.update(std::panic::Location::caller(), |world| {
                 ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
             });
         }
@@ -1293,8 +1288,7 @@ pub(crate) fn group_marker(marker: ee_sim::units::ag::GroupMarker) {
     let mut location;
     let mut ground;
     let mut selection = ee_sim::units::goals::MarkerQueue { index: goal_queue as u32, latest: 0 };
-    use ee_sim::units::group_obj::GroupHost;
-    let ((mut formation, effects), count) = gh::GameGroups::for_owner(arena).inspect(|world, _| {
+    let ((mut formation, effects), count) = arena.inspect(std::panic::Location::caller(), |world| {
         (group_obj::marker_assets(world, group as u64), group_obj::members(world, self::group(group)).len())
     });
     let mut markers: i32 = 0;
