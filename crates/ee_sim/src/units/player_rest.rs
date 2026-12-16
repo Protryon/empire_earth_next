@@ -20,17 +20,16 @@ const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 
-/// Retain the session while clearing each occupant. Placement callbacks can
+/// Placement callbacks can
 /// replace the building, so the ring must keep the original dimensions.
-pub struct Footprint {
-    pub x: i32,
-    pub y: i32,
-    pub size: i32,
-    pub recording: std::sync::Arc<crate::app::capture::Recording>,
+struct Footprint {
+    x: i32,
+    y: i32,
+    size: i32,
 }
 
 #[derive(Clone, Copy)]
-pub enum FootprintTarget {
+enum FootprintTarget {
     Waypoint([f32; 3]),
     Ring { tile: [i32; 2], valid: bool },
 }
@@ -47,26 +46,17 @@ impl FootprintTarget {
     }
 }
 
-pub trait FootprintHost {
+trait FootprintRecords {
     fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]>;
     /// No result for an occupied or impassable tile. A valid mesh supplies the height.
     fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
-    fn drop_path(&mut self, unit: u64);
-    fn start_idle(&mut self, unit: u64);
-    fn action_changed(&mut self, unit: u64);
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: u64) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
     fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
-    fn move_unit_to(&mut self, unit: u64, target: FootprintTarget);
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
-    fn units_in_rectangle(
-        &mut self,
-        recording: &crate::app::capture::Recording,
-        bounds: [f32; 4],
-        units: &mut Vec<u64>,
-    );
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
     fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
 }
 
@@ -312,24 +302,44 @@ impl EditorClassMedia {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum GoalFinish {
-    Computer,
+pub(super) enum GoalFinish {
+    Computer(u64),
     Done,
-    Leave(u64),
+    Leave(crate::ids::GroupId),
 }
 
 /// The computer player's override and group callbacks run only after the
 /// queue read and the plain player's detach flag update have finished.
-fn unit_goal_done(world: &mut crate::World, player: u64, unit: u64) -> GoalFinish {
-    if world.player_by_handle(player).is_some_and(crate::world::Player::is_computer) {
-        return GoalFinish::Computer;
+impl super::step::UnitStep<'_> {
+    pub(super) fn finish_goal(self) -> GoalFinish {
+        let Some(id) = self.key else { return GoalFinish::Done };
+        let player = self.world.units().get(id).and_then(|u| u.rts.mPlayer);
+        let owner = super::rec::player_handle_in(self.world, player);
+        if self.world.player_by_handle(owner).is_some_and(crate::world::Player::is_computer) {
+            return GoalFinish::Computer(owner);
+        }
+        let Some(u) = self.world.units_mut().get_mut(id) else { return GoalFinish::Done };
+        u.complex.mIsDetachedFromAI = false;
+        if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
+            return GoalFinish::Done;
+        }
+        u.complex.mActiveGroup.map_or(GoalFinish::Done, GoalFinish::Leave)
     }
-    let Some(u) = super::rec::unit_mut_in(world, unit) else { return GoalFinish::Done };
-    u.complex.mIsDetachedFromAI = false;
-    if u.owned_goal_queue(0).is_some_and(|q| q.len() > 1) || !u.complex.mCitizenBuildQueue.is_empty() {
-        return GoalFinish::Done;
+}
+
+#[cfg(not(test))]
+impl GoalFinish {
+    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        match self {
+            Self::Computer(player) => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
+            Self::Done => {}
+            Self::Leave(group) => crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups::for_owner(owner),
+                std::ptr::with_exposed_provenance_mut(group.to_raw() as usize),
+                unit,
+            ),
+        }
     }
-    u.complex.mActiveGroup.map_or(GoalFinish::Done, |id| GoalFinish::Leave(id.to_raw()))
 }
 
 /// Re-read each slot after the preceding town's refresh callback. During
@@ -536,37 +546,55 @@ pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
 const TYPE_ROBOTIC_FARM: i32 = 0x33a;
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
-/// `ClearFootprint(building)`: each movable unit standing in the building's tiles (not the building) goes to the first
-/// waypoint of its path outside them, else to every free tile of the ring around the building it can stand on, the
-/// nearest to the building's top right first (the last one taken wins), its path dropped and idle there.
-pub fn clear_footprint<H: FootprintHost + ?Sized>(h: &mut H, building: u64) {
-    let Some(footprint) = h.footprint(building) else { return };
-    let Footprint { x, y, size, .. } = footprint;
-    let right = (size - 1).wrapping_add(x);
-    // the GERectangle: bottom, left, right, top
-    let (bottom, top, left, right_f) = ((size - 1).wrapping_add(y) as f32, y as f32, x as f32, right as f32);
-    let mut units = Vec::new();
-    let mut tiles = Vec::new();
-    h.units_in_rectangle(&footprint.recording, [left, top, right_f, bottom], &mut units);
-    for u in units {
-        let Some(unit) = h.movable_complex(u, building) else { continue };
-        if let Some(point) = h.advance_outside(unit, [left, top, right_f, bottom]) {
-            h.move_unit_to(unit, FootprintTarget::Waypoint(point));
-            continue;
-        }
-        h.block_ring(&footprint, &mut tiles);
-        // std::sort by EETileDistanceLess(right, y) (MSVC's: the ties' order is its)
-        let d = |t: &[i32; 2]| {
-            let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
-            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-        };
-        crate::units::msvc_sort::sort_by(&mut tiles, |a, b| d(a) < d(b));
-        for &[tx, ty] in &tiles {
-            let Some(valid) = h.free_tile(unit, (tx, ty)) else { continue };
-            h.move_unit_to(unit, FootprintTarget::Ring { tile: [tx, ty], valid });
-            h.drop_path(unit);
-            h.start_idle(unit);
-            h.action_changed(unit);
+/// Keep the initial dimensions, occupant order and sorted ring across moves.
+/// Occupancy and path state are live again after each movement callback.
+struct Clearance {
+    building: u64,
+    footprint: Footprint,
+    bounds: [f32; 4],
+    units: std::vec::IntoIter<u64>,
+    tiles: Vec<[i32; 2]>,
+    ring: Option<(u64, usize)>,
+}
+
+impl Clearance {
+    fn begin(records: &mut impl FootprintRecords, building: u64) -> Option<Self> {
+        let footprint = records.footprint(building)?;
+        let Footprint { x, y, size } = footprint;
+        let right = (size - 1).wrapping_add(x);
+        let bottom = (size - 1).wrapping_add(y);
+        let bounds = [x as f32, y as f32, right as f32, bottom as f32];
+        let mut units = Vec::new();
+        records.units_in_rectangle(bounds, &mut units);
+        Some(Self { building, footprint, bounds, units: units.into_iter(), tiles: Vec::new(), ring: None })
+    }
+
+    /// Visit every free tile in order, even after the first successful move.
+    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(u64, FootprintTarget)> {
+        loop {
+            if let Some((unit, start)) = self.ring.take() {
+                for (index, &[x, y]) in self.tiles.iter().enumerate().skip(start) {
+                    if let Some(valid) = records.free_tile(unit, (x, y)) {
+                        self.ring = Some((unit, index + 1));
+                        return Some((unit, FootprintTarget::Ring { tile: [x, y], valid }));
+                    }
+                }
+            }
+            let occupant = self.units.next()?;
+            let Some(unit) = records.movable_complex(occupant, self.building) else { continue };
+            if let Some(point) = records.advance_outside(unit, self.bounds) {
+                return Some((unit, FootprintTarget::Waypoint(point)));
+            }
+            // The capture includes the previous ring before it is replaced.
+            records.block_ring(&self.footprint, &mut self.tiles);
+            let Footprint { x, y, size } = self.footprint;
+            let right = (size - 1).wrapping_add(x);
+            let d = |t: &[i32; 2]| {
+                let (dy, dx) = (y.wrapping_sub(t[1]), right.wrapping_sub(t[0]));
+                dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+            };
+            crate::units::msvc_sort::sort_by(&mut self.tiles, |a, b| d(a) < d(b));
+            self.ring = Some((unit, 0));
         }
     }
 }
@@ -1020,21 +1048,6 @@ pub fn wonder_time(world: &crate::World, player: u64, index: usize) -> i32 {
 
 #[cfg(not(test))]
 pub mod game {
-    /// Finish the queue edit before re-entering the group or computer player.
-    pub(crate) fn finish_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-        match owner.update(|world| unit_goal_done(world, player, unit)) {
-            GoalFinish::Computer => crate::cp::player_game::unit_goal_done_in(owner, player, unit),
-            GoalFinish::Done => {}
-            GoalFinish::Leave(group) => {
-                crate::units::group_obj::remove_unit(
-                    &mut crate::units::group_host::GameGroups::for_owner(owner),
-                    std::ptr::with_exposed_provenance_mut(group as usize),
-                    unit,
-                );
-            }
-        }
-    }
-
     use super::*;
     use crate::units::patrol_group::game_dereference;
 
@@ -1083,8 +1096,7 @@ pub mod game {
 
     impl UnitRemoval for RemoveUnit<'_> {
         fn remove_from_tile(&mut self, unit: u64) {
-            let class = crate::units::cu_fwd_view::class_for(self.0, unit);
-            crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
+            crate::units::uck_dispatch::game::remove_from_tiles(self.0, unit);
         }
         fn remove_from_region_if_placed(&mut self, unit: u64) {
             let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
@@ -1102,109 +1114,111 @@ pub mod game {
         }
     }
 
-    pub(in crate::units) struct ClearFootprint<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
-    impl FootprintHost for ClearFootprint<'_> {
+    impl FootprintRecords for crate::World {
         fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |step| {
-                crate::units::waypoints::advance_outside(rec::unit_mut_in(step.world, unit)?, bounds)
-            })
+            crate::units::waypoints::advance_outside(rec::unit_mut_in(self, unit)?, bounds)
         }
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // The original occupancy check used the published map. The movement
-            // check additionally requires that map to be the active one.
-            self.0.inspect(|w| {
-                super::super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
-                    let map = crate::world::WorldView::from_world(world)?.map()?;
-                    let tile = map.tile(x.into(), y.into())?;
-                    if !tile.as_tile().is_units_empty() {
-                        return None;
-                    }
-                    let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
-                    let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                    let tile = if active { tile.handle() } else { 0 };
-                    crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(world), [x, y], unit, tile)
-                        .then_some(valid)
-                })
-            })?
-        }
-        fn drop_path(&mut self, unit: u64) {
-            crate::units::step::UnitStep::for_owner(self.0, unit, |mut step| step.drop_path());
-        }
-        fn start_idle(&mut self, unit: u64) {
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::for_owner(self.0), unit, 5000);
-        }
-        fn action_changed(&mut self, unit: u64) {
-            crate::units::uck_kinds::game::action_changed_in(
-                self.0,
-                crate::units::cu_fwd_view::class_for(self.0, unit),
-                unit,
-            );
+            // Occupancy uses the published map. Movement additionally requires it to be active.
+            let map = crate::world::WorldView::from_world(self)?.map()?;
+            let tile = map.tile(x.into(), y.into())?;
+            if !tile.as_tile().is_units_empty() {
+                return None;
+            }
+            let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+            let active = self.map().is_some_and(|m| m.as_handle() == map.handle());
+            let tile = if active { tile.handle() } else { 0 };
+            crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(self), [x, y], unit, tile)
+                .then_some(valid)
         }
         fn footprint(&mut self, building: u64) -> Option<Footprint> {
-            rec::with_unit_and_class_in(self.0, building, |world, unit, class| {
-                let class = class?;
-                let kind = class.fields.mUnitType;
-                if kind == TYPE_ROBOTIC_FARM as u32
-                    || crate::app::unit_sets::contains_in(world, SET_NO_FOOTPRINT as usize, kind)
-                {
-                    return None;
-                }
-                Some(Footprint {
-                    x: unit.rts.mTileX,
-                    y: unit.rts.mTileY,
-                    size: class.fields.mTileSize,
-                    recording: world.shared.recording.clone(),
-                })
-            })?
+            let (unit, class) = rec::unit_and_class_in(self, building)?;
+            let class = class?;
+            let kind = class.fields.mUnitType;
+            if kind == TYPE_ROBOTIC_FARM as u32
+                || crate::app::unit_sets::contains_in(self, SET_NO_FOOTPRINT as usize, kind)
+            {
+                return None;
+            }
+            Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
         fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
-            rec::with_unit_and_class_in(self.0, rec::UnitKey::ComplexOf(u), |_, unit, class| {
-                let handle = unit.as_handle();
-                if handle == building {
-                    return None;
-                }
-                let fields = &class.expect("a unit has a class").fields;
-                crate::units::uu_reads::is_unit_movable(
-                    unit.unit.mHitPoints.into(),
-                    fields.mCategory.into(),
-                    fields.mMaxVelocity,
-                )
-                .then_some(handle)
-            })?
-        }
-        fn move_unit_to(&mut self, unit: u64, target: FootprintTarget) {
-            // The stand check can move the unit. Re-read both its orientation
-            // and the published terrain before entering the movement callback.
-            let Some((mut matrix, point)) = rec::with_world_unit_in(self.0, unit, |world, _, u| {
-                let matrix = u.physical_model.location.m;
-                let point = target.point(matrix[2][3], |x, y| {
-                    rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
-                });
-                (matrix, point)
-            }) else {
-                return;
-            };
-            for (row, value) in matrix.iter_mut().zip(point) {
-                row[3] = value;
+            let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
+            let handle = unit.as_handle();
+            if handle == building {
+                return None;
             }
-            crate::units::u12a_small::set_transformation(
-                &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                &matrix,
-                true,
+            let fields = &unit.unit.mUnitClass.and_then(|cid| self.class(cid)).expect("a unit has a class").fields;
+            crate::units::uu_reads::is_unit_movable(
+                unit.unit.mHitPoints.into(),
+                fields.mCategory.into(),
+                fields.mMaxVelocity,
+            )
+            .then_some(handle)
+        }
+        fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
+            crate::units::uu_ffi::units_in_rectangle_in(
+                &mut crate::units::uu_cases::View(self),
+                &self.shared.recording,
+                bounds,
+                units,
             );
         }
-        fn units_in_rectangle(
-            &mut self,
-            recording: &crate::app::capture::Recording,
-            b: [f32; 4],
-            units: &mut Vec<u64>,
-        ) {
-            crate::units::uu_ffi::units_in_rectangle(self.0, recording, b, units);
-        }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
-            let Footprint { x, y, size, .. } = *footprint;
-            crate::units::uu_ffi::block_ring(self.0, 0, x, y, size, size, tiles, false, true);
+            let Footprint { x, y, size } = *footprint;
+            crate::units::uu_ffi::block_ring_in(self, 0, [x, y, size, size], tiles, false, true);
+        }
+    }
+
+    #[derive(Default)]
+    pub(in crate::units) struct BuildingClearance(Option<Clearance>);
+
+    pub(in crate::units) struct Displacement {
+        unit: u64,
+        matrix: Option<[[f32; 4]; 4]>,
+        idle: bool,
+    }
+
+    impl BuildingClearance {
+        pub(in crate::units) fn advance(
+            &mut self,
+            step: &mut crate::units::step::UnitStep<'_>,
+        ) -> Option<Displacement> {
+            if self.0.is_none() {
+                self.0 = Clearance::begin(step.world, step.handle);
+            }
+            let (unit, target) = self.0.as_mut()?.next(step.world)?;
+            let matrix = rec::unit_in(step.world, unit).map(|u| {
+                let mut matrix = u.physical_model.location.m;
+                let point = target.point(matrix[2][3], |x, y| {
+                    rec::MapSource::Published.select(step.world).expect("terrain map").terrain.mesh_z(x, y)
+                });
+                for (row, value) in matrix.iter_mut().zip(point) {
+                    row[3] = value;
+                }
+                matrix
+            });
+            Some(Displacement { unit, matrix, idle: matches!(target, FootprintTarget::Ring { .. }) })
+        }
+    }
+
+    impl Displacement {
+        pub(in crate::units) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+            use crate::units::step::UnitStep;
+            let Self { unit, matrix, idle } = self;
+            let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
+            if let Some(matrix) = matrix {
+                crate::units::u12a_small::set_transformation(game, unit, &matrix, true);
+            }
+            if idle {
+                UnitStep::for_owner(owner, unit, |mut step| step.drop_path());
+                crate::units::cu_body::start_action(game, unit, 5000);
+                crate::units::uck_kinds::game::action_changed_in(
+                    owner,
+                    crate::units::cu_fwd_view::class_for(owner, unit),
+                    unit,
+                );
+            }
         }
     }
 

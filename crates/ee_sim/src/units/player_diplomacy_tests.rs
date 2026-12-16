@@ -93,6 +93,9 @@ impl Relations for World {
         }
         None
     }
+    fn share_sight(&mut self, enabled: bool) {
+        self.saved.borrow_mut().mSharedLOS = enabled;
+    }
     fn set_sharer(&mut self, other: u64, add: bool) {
         self.log.push(format!("sharers {other} {add}"));
     }

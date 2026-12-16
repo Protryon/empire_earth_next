@@ -1,0 +1,112 @@
+//! Per-world machine handles shared by tile and graph searches. Each pool
+//! has its own handle sequence. A callback can replace the bounded slot
+//! while a detached machine still owns its original handle.
+
+use super::search_note::CaptureRun;
+use crate::world::game_hooks::GameWorld;
+use crate::World;
+use std::collections::BTreeMap;
+
+#[derive(Debug)]
+pub(crate) struct Pool<M> {
+    next: u64,
+    machines: BTreeMap<u64, M>,
+}
+
+impl<M> Default for Pool<M> {
+    fn default() -> Self {
+        Self { next: 0, machines: BTreeMap::new() }
+    }
+}
+
+impl<M> Pool<M> {
+    pub(super) fn reserve(&mut self) -> u64 {
+        self.next = self.next.wrapping_add(1).max(1);
+        self.next
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert(&mut self, machine: M) -> u64 {
+        let h = self.reserve();
+        self.machines.insert(h, machine);
+        h
+    }
+
+    pub(super) fn get(&self, h: u64) -> Option<&M> {
+        self.machines.get(&h)
+    }
+
+    pub(super) fn take(&mut self, h: u64) -> Option<(u64, M)> {
+        self.machines.remove(&h).map(|machine| (h, machine))
+    }
+}
+
+pub(super) trait Machine: Sized {
+    fn pool(world: &mut World) -> &mut Pool<Self>;
+    fn reserve_handle(&mut self, world: &mut World) -> u64;
+
+    /// A phase may start from a queued machine or a machine that has just
+    /// finished a host call. Keep the machine detached only for a subsequent
+    /// callback (or destruction). Otherwise publish it in the same edit.
+    fn phase<R>(
+        owner: &dyn GameWorld,
+        start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
+        edit: impl FnOnce(&mut World, u64, Self) -> (Option<Self>, R),
+    ) -> Option<R> {
+        owner.update(|world| {
+            let (h, machine) = start(world)?;
+            let (machine, result) = edit(world, h, machine);
+            if let Some(machine) = machine {
+                Self::pool(world).machines.insert(h, machine);
+            }
+            Some(result)
+        })
+    }
+
+    fn emit(&self, capture: CaptureRun);
+
+    /// Without a writer the expansion and return to the pool are atomic.
+    /// ASRN must observe an absent machine, even if the writer reenters.
+    fn run_phase<R>(
+        owner: &dyn GameWorld,
+        start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
+        expand: impl FnOnce(&World, &mut Self) -> (R, CaptureRun),
+    ) -> Option<R> {
+        let (answer, pending) = Self::phase(owner, start, |world, h, mut machine| {
+            let (answer, capture) = expand(world, &mut machine);
+            if capture.on() {
+                (None, (answer, Some((h, machine, capture))))
+            } else {
+                (Some(machine), (answer, None))
+            }
+        })?;
+        if let Some((h, machine, capture)) = pending {
+            machine.emit(capture);
+            machine.publish(owner, Some(h), |_, _| ());
+        }
+        Some(answer)
+    }
+
+    /// Complete callback-dependent work against the current world. Only
+    /// a newly allocated machine may change the selected bounded handle.
+    fn publish<R>(
+        self,
+        owner: &dyn GameWorld,
+        handle: Option<u64>,
+        finish: impl FnOnce(&mut World, &mut Self) -> R,
+    ) -> (u64, R) {
+        Self::phase(
+            owner,
+            |world| {
+                let mut machine = self;
+                let h = handle.unwrap_or_else(|| machine.reserve_handle(world));
+                Some((h, machine))
+            },
+            |world, h, mut machine| {
+                let result = finish(world, &mut machine);
+                (Some(machine), (h, result))
+            },
+        )
+        .expect("a supplied machine is always available")
+    }
+}

@@ -572,7 +572,7 @@ pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
     if owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) != 0 {
         let session = owner.shared();
         let _guard = session.ghost_units.section.lock();
-        ee_sim::app::ghosts::clear_locked(owner);
+        super::ghost_preview::clear_locked(owner);
     }
 }
 
@@ -1110,13 +1110,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P) {
             ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64);
         }
         super::app_direct_ops::tech_apply_saved(tree);
-        let mut start = 0;
-        while let Some(next) = owner.inspect(std::panic::Location::caller(), |world| {
-            ee_sim::units::player_upgrades::next_upgrade(world, pl as u64, start)
-        }) {
-            super::app_direct::upgrade_hit_points(owner, next.upgrade as P, i64::from(next.unit_type), next.factor, pl);
-            start = next.index + 1;
-        }
+        ee_sim::units::uu_body::initialize_hit_points(owner, pl as u64);
         if !media_loaded(w) && i != 0 {
             load_foundations(owner, pl);
         }

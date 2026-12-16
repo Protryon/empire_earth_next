@@ -385,7 +385,9 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 gc::globals::get!(gScenarioSimDialogs)
                     && ee_sim::ids::ScenarioManagerId::from_raw(sm as u64)
                         .and_then(|mid| {
-                            ee_sim::scenario::store::with_manager(owner, mid, |mgr| mgr.fields.mIsShowingDialog)
+                            owner.inspect(std::panic::Location::caller(), |world| {
+                                world.scenario().manager(mid).map(|mgr| mgr.fields.mIsShowingDialog)
+                            })
                         })
                         .unwrap_or(false),
             )
@@ -637,7 +639,13 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 }
 
 /// Direct Rust answers for [`EeSimDriverSed`] text cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sed_text`.
-pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) -> Option<Vec<u8>> {
+pub fn sed_direct_text(
+    owner: &crate::sim_world::WorldCell,
+    op: EeSimDriverSed,
+    p: usize,
+    a: i64,
+    s: Option<&str>,
+) -> Option<Vec<u8>> {
     use EeSimDriverSed as O;
 
     Some(match op {
@@ -647,12 +655,12 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
             gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
         O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
-        O::PlayerName => ee_sim::units::player_objects::player_name(crate::sim_world::cell(), p as u64),
-        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(crate::sim_world::cell(), p as u64),
+        O::PlayerName => crate::civilization::profile::Text::Name.read(owner, p as u64),
+        O::PlayerCivilizationFile => crate::civilization::profile::Text::File.read(owner, p as u64),
         O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
             .and_then(|mid| {
-                ee_sim::scenario::store::with_manager_mut(crate::sim_world::cell(), mid, |mgr| {
-                    mgr.media_strings.section(a as usize).bytes_vec()
+                owner.update(std::panic::Location::caller(), |world| {
+                    world.scenario_mut().manager_mut(mid).map(|mgr| mgr.media_strings.section(a as usize).bytes_vec())
                 })
             })
             .unwrap_or_default(),
@@ -671,8 +679,8 @@ mod tests {
     #[test]
     fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
         use EeSimDriverSed::{EditorSaveName, SaveTextName};
-        assert_eq!(sed_direct_text(EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
-        let name = |keep, text| sed_direct_text(SaveTextName, 0, keep, Some(text)).unwrap();
+        assert_eq!(sed_direct_text(crate::sim_world::cell(), EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
+        let name = |keep, text| sed_direct_text(crate::sim_world::cell(), SaveTextName, 0, keep, Some(text)).unwrap();
         assert_eq!(name(0, "a.scn"), b"a.txt");
         assert_eq!(name(0, "ab\0long"), b"abtxt");
         assert_eq!(name(1, "ab\0long"), b"ab");
@@ -785,7 +793,11 @@ mod tests {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }
         for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {
-            assert_eq!(sed_direct_text(op, 0, 0, None), Some(Vec::new()), "sed_direct_text({op:?})");
+            assert_eq!(
+                sed_direct_text(crate::sim_world::cell(), op, 0, 0, None),
+                Some(Vec::new()),
+                "sed_direct_text({op:?})"
+            );
         }
     }
 }

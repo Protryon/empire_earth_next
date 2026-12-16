@@ -386,7 +386,7 @@ pub trait HerdHost {
     fn continent_at(&mut self, x: i32, y: i32) -> u16;
     fn continent(&mut self, id: u16) -> Option<(i64, EeHerdRect)>;
     fn area(&mut self, id: u32) -> u64;
-    fn map_edge(&mut self) -> u64;
+    fn map_edge_point(&mut self) -> Option<EeHerdPoint>;
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect;
     fn num_tiles(&mut self) -> i64;
     fn within_range(&mut self, tile: [i32; 2], continent: u16, radius_squared: i32) -> bool;
@@ -1465,9 +1465,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 ExitState::Outside => off_map += 1,
                 ExitState::HeadingOut => {}
                 ExitState::NeedsGoal => {
-                    let area = self.h.map_edge();
-                    let exit = if area != 0 {
-                        let point = self.h.area_point(area);
+                    let exit = if let Some(point) = self.h.map_edge_point() {
                         self.h.exit_corner(point)
                     } else {
                         EeHerdPoint::new(OFF_MAP, OFF_MAP)

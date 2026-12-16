@@ -86,6 +86,9 @@ impl Records for Mock {
     fn unit_id(&mut self, unit: u64) -> i32 {
         self.record(UnitId, unit, 0) as i32
     }
+    fn space_wall_available(&mut self, _player: u64) -> bool {
+        self.record(SpaceWallAvailable, 0, 0) != 0
+    }
     fn class_type(&mut self, unit: u64) -> i32 {
         self.record(ClassType, unit, 0) as i32
     }
@@ -213,9 +216,6 @@ impl UuOps for Mock {
     }
     fn add_construction_site(&mut self, unit: u64) {
         self.record(AddConstructionSite, unit, 0);
-    }
-    fn space_wall_available(&mut self, _player: u64) -> bool {
-        self.record(SpaceWallAvailable, 0, 0) != 0
     }
     fn space_energy_wall(&mut self, unit: u64) {
         self.record(SpaceEnergyWall, unit, 0);

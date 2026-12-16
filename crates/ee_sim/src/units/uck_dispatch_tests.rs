@@ -183,7 +183,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     u.rts.mTileY = 0;
     let (id, unit) = world.units_mut().insert(u, true);
     let actor = UnitQueries { unit, class };
-    assert!(matches!(begin_tiles(&mut world, actor, true, &mut None), TileWork::Done));
+    add_to_tiles(&mut world, actor);
     assert_eq!(world.units().holders(id), Some(5));
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let TileWork::Release { unit: released, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None)
@@ -243,4 +243,25 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     assert_eq!(fixed_map, Some(crate::units::rec::MapSource::Published.select(&world).map_or(0, |m| m.as_handle())));
     assert_eq!(remaining.next(), Some([0, 1]));
     capture.unwrap().finish(&world);
+}
+
+#[test]
+fn an_open_gate_excludes_the_head_but_keeps_the_side_targetable() {
+    let mut world = crate::World::new();
+    let mut gate = crate::world::UnitClass::new();
+    gate.fields.mCategory = 0x19;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), gate);
+    let (head, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (tail, last) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let unit = world.units_mut().get_mut(head).unwrap();
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mComplexUnit = Some(head);
+    unit.complex.mNextPart = Some(tail);
+    let unit = world.units_mut().get_mut(tail).unwrap();
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.unit.mComplexUnit = Some(tail);
+    unit.complex.mPreviousPart = Some(head);
+    assert!(part_left_out_in(&world, class, first));
+    assert!(!part_left_out_in(&world, class, last));
+    assert!(!part_left_out_in(&world, 0, first));
 }

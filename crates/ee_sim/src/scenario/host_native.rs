@@ -39,7 +39,8 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         }
         ScenarioRead::ChatContains => {
             let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
-            let (needle, haystack) = scene.current_lists(|lists| {
+            let (needle, haystack) = scene.records(|records| {
+                let lists = records.current_lists();
                 let needle = cond
                     .and_then(|id| lists.by_id(id)?.as_condition())
                     .map(|c| c.mChatText.bytes_vec())
@@ -59,30 +60,6 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {
             i64::from(crate::units::uu_ffi::block_takes_in(scene.owner(), 0, a, [b, c], [d; 2]))
-        }
-        ScenarioRead::UnitCanReachTile(a, b, c) => {
-            let cu = scene.complex_unit(a as u32);
-            (cu != 0
-                && crate::units::cu_world::can_reach_tile(
-                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
-                    cu,
-                    b as i64,
-                    c as i64,
-                )) as i64
-        }
-        ScenarioRead::UnitInReach(a, b) => {
-            let (cu, target) = scene.records(|records| {
-                let cu = records.complex_handle(a as u32);
-                let target = if cu == 0 { 0 } else { records.saved(b as u32).handle };
-                (cu, target)
-            });
-            (cu != 0
-                && crate::units::u12a_small::is_in_reach(
-                    Default::default(),
-                    &mut crate::units::cu_body::game::Game::for_owner(scene.owner()),
-                    cu,
-                    target,
-                )) as i64
         }
         _ => 0,
     }

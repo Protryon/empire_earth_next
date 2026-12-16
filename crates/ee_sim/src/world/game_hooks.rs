@@ -230,7 +230,7 @@ pub(crate) enum LoadPhase {
 
 #[path = "load_queue.rs"]
 mod load_queue;
-pub use load_queue::{LoadQueue, RestoreRecord};
+pub use load_queue::{LoadQueue, RestoreAction, RestoreEdit, RestoreRecord, RestoreTask};
 
 /// Only the test fixture has an implicit resource owner. Live clients pass
 /// their own session or borrow the specific resource from their World.

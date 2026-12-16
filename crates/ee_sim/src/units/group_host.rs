@@ -600,21 +600,6 @@ mod live {
             go::flags(&mut GameGroups::for_owner(owner), g)
         }
 
-        /// `Load(major, minor, file)` / `Save(major, minor, file)` (`save`) using the active save file.
-        pub fn ee_units_group_file(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            save: bool,
-            file: ee_base::fs::FileHandle,
-        ) -> i32 {
-            let mut s = SaveFile { owner, file };
-            if save {
-                go::save(&mut GameGroups::for_owner(owner), g, &mut s)
-            } else {
-                go::load(&GameGroups::for_owner(owner), g, &mut s)
-            }
-        }
-
         /// `SetGoal(goal, queued)`.
         pub fn ee_units_group_set_goal(
             owner: &dyn crate::world::game_hooks::GameWorld,

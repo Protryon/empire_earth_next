@@ -87,6 +87,12 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
+    fn healing_area(&mut self, _: u64, range: HealingRange) -> Vec<u64> {
+        let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
+        let radius = if range == 0. { self.rest.sight } else { range };
+        self.log.push((-5, 0, radius as i64, 0));
+        vec![11, 12, 13]
+    }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
         self.rest.checked.push(other);
         true
@@ -114,10 +120,6 @@ impl UcRestRust for Mock {
         *pitch = 0.625;
     }
 
-    fn sight_range(&mut self, _: u64) -> f32 {
-        self.rest.sight
-    }
-
     fn missing_volcano(&mut self) {
         self.volcano_missing = true;
     }
@@ -141,10 +143,6 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
-        self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
-    }
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
         self.rings.push((corners, ring, tiles.len(), append));
     }
@@ -384,6 +382,23 @@ fn the_volcano_erupts_toward_a_random_point() {
     assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
     assert_eq!(h.position_reads, [(1, 2)]);
     assert_eq!(h.ops(), [VOLCANO_RADII, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE]);
+}
+
+#[test]
+fn healing_uses_base_sight_before_the_zero_range_fallback() {
+    let mut world = crate::World::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mLineOfSight = 4.;
+    let stats = world.register_upgrade(stats);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.complex.mSight = 1.5;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 4.);
+    assert_eq!(HealingRange::Explicit(0.).resolve(&world, handle), 5.5);
+    world.upgrade_mut(stats).unwrap().fields.mLineOfSight = 0.;
+    assert_eq!(HealingRange::FromStats.resolve(&world, handle), 1.5);
 }
 
 #[test]

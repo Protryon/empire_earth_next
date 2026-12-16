@@ -25,6 +25,19 @@ impl<W: Deref<Target = crate::World>> Arena<W> {
 }
 
 impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
+    fn can_gather(&mut self, u: u64, target: u64, [x, y]: CzTile) -> bool {
+        crate::units::eu_body::gather_class_in(&self.0, (u, target), (i64::from(x), i64::from(y)), (false, false))
+            .is_some()
+    }
+    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, size, size, true);
+    }
+    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
+    }
+    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
+        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, width, height, false);
+    }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()
     }
@@ -109,26 +122,11 @@ impl CzHost for Game<'_> {
     fn store<R>(&mut self, f: impl FnOnce(&mut Self::Storage<'_>) -> R) -> R {
         self.0.update(|w| f(&mut Arena(w)))
     }
-    fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, size, size, true);
-    }
-    fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::ring_corners(self.0, corners, x, y, width, height, false);
-    }
-    fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(self.0, x, y, width, height, false);
-    }
     fn shuffle(&mut self, tiles: &mut Vec<CzTile>, random: &ee_base::random::RandomStream) {
         uu_direct::ai_random_shuffle(tiles, |lo, hi| random.generate_int(lo, hi));
     }
-    fn can_gather(&mut self, u: u64, target: u64, x: i32, y: i32) -> bool {
-        // `((EEComplexUnit*)u)->CanGather(target, x, y, false, false)` (eu_body.rs)
-        crate::units::eu_body::game::run_can_gather_in(self.0, (u, target), (x as i64, y as i64), (false, false))
-    }
-    fn can_get_to_unit(&mut self, a: u64, b: u64) -> bool {
-        // SAFETY: two live units
-        let (_, x, y) = self.0.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, b));
-        crate::astar::cm_unit::can_get_to_unit(self.0, a, x, y)
+    fn can_reach(&mut self, u: u64, [x, y]: CzTile) -> bool {
+        crate::astar::cm_unit::can_get_to_unit(self.0, u, x, y)
     }
     fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64> {
         crate::units::uu_ffi::farm_drop_sites_in(self.0, farm).1

@@ -240,6 +240,14 @@ pub(super) fn runway(airport: u64, mut unit: impl FnMut(u64) -> EeCpUnitInfo) ->
     }
 }
 
+/// Strict placement on islands and planets skips gate proximity checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteSafety {
+    Blocked,
+    Clear,
+    OpenMap,
+}
+
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
 /// handles (the C++ objects' addresses; 0: none).
 pub trait PlaceHost {
@@ -366,9 +374,10 @@ pub trait PlaceHost {
     /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
     fn unit_continent(&mut self, unit: u64) -> u16;
-    /// `GetChokePointAt(tile) != NULL`, `GetHillAt(tile) != NULL`
-    fn choke_at(&mut self, t: Tile) -> bool;
-    fn hill_at(&mut self, t: Tile) -> bool;
+    /// One uninterrupted side or corner pass, stopping at the first connected tile.
+    fn touches_continent(&mut self, tiles: &[Tile], continent: u16) -> bool {
+        tiles.iter().any(|&tile| self.tile_continent(tile) == continent)
+    }
     /// `GetPathAreaAt(tile)`, `GetPathAreaAt(unit)`
     fn path_area_at(&mut self, t: Tile) -> u64;
     fn unit_path_area(&mut self, unit: u64) -> u64;
@@ -381,9 +390,9 @@ pub trait PlaceHost {
     /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`
     fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     /// `EEGetFacingQuarter(x, y)`
-    fn facing_quarter(&mut self, t: Tile) -> i32;
-    /// `EECPNextSiteThreat(player, x, y, false, NULL) != 0`
-    fn site_threat(&mut self, t: Tile) -> bool;
+    fn airport_facing(&mut self, center: Tile, t: Tile) -> Option<i32>;
+    /// Threats always block a site. Strict checks also consider terrain.
+    fn site_safety(&mut self, t: Tile, strict: bool) -> SiteSafety;
     /// `EEGetTileUnitOfType(tile, type) != NULL`
     fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool;
     /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is

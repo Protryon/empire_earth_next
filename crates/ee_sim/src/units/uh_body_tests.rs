@@ -180,6 +180,9 @@ fn farms_lists_and_sorting() {
     free_farms(&mut h, 8, &mut out);
     assert_eq!(out, vec![9, 9]);
     assert_eq!(h.rings, [1, 2, 3]);
+    free_farms(&mut h, 9, &mut out);
+    assert!(out.is_empty());
+    assert_eq!(h.rings, [1, 2, 3]);
 }
 
 #[test]
@@ -409,6 +412,9 @@ impl UnitProperties for Mock {
 }
 
 impl OrderRecords for &mut Mock {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        self.record(Trace::TechClass, player, 0, technology, 0) as u64
+    }
     fn patrol_group(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64
     }
@@ -434,9 +440,6 @@ impl OrderRecords for &mut Mock {
 }
 
 impl ResearchQueries for Mock {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
-        self.record(Trace::TechClass, player, 0, technology, 0) as u64
-    }
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties> {
         let node = self.record(Trace::TechNode, player, 0, i64::from(technology), 0) as u64;
         (node != 0).then(|| ResearchProperties {
@@ -491,16 +494,20 @@ impl UnitOrders for Mock {
     fn goal_clone(&mut self, goal: u64) -> u64 {
         self.record(Trace::GoalClone, 0, goal, 0, 0) as u64
     }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        self.rings.push(*ring);
-        if let Some(left) = &mut self.farm_limit {
-            if *left == 0 {
-                return 0;
+    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
+        let site = self.record(Trace::Complex, unit as u64, 0, 0, 0) as u64;
+        collect_farm_ids(site, out, |ring| {
+            self.rings.push(*ring);
+            if let Some(left) = &mut self.farm_limit {
+                if *left == 0 {
+                    return None;
+                }
+                *left -= 1;
             }
-            *left -= 1;
-        }
-        *ring += 1;
-        self.record(Trace::FindFreeFarm, 0, unit, 0, 0) as u64
+            *ring += 1;
+            let farm = self.record(Trace::FindFreeFarm, 0, site, 0, 0) as u64;
+            (farm != 0).then(|| self.record(Trace::ObjectId, 0, farm, 0, 0) as u32)
+        });
     }
 }
 

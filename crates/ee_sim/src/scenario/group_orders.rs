@@ -237,12 +237,17 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         ag::ee_units_ag_keep_mobile(self.scene.owner(), self.ctx.run_state_mut().expect("effect run").mGroup as u64);
     }
     fn prepare_task_unit(&mut self, id: u32) {
-        let (player, complex) = self.scene.records(|records| records.saved(id).detach_pair());
-        crate::units::player_kind::detach_unit(self.scene.owner(), player, complex);
-        self.set_disabled(id, false);
-        self.set_commandable(id, true);
-        let deletable = self.scene.records(|records| records.saved(id).effect()).unwrap_or_default().deletable;
-        self.set_deletable(id, deletable);
+        use super::unit_effects::{DetachTask, TaskPermissions};
+        use super::world_views::ScenarioUnit::PlayerBucket;
+        let complex = self.scene.edit_unit(PlayerBucket(id), DetachTask);
+        crate::units::cu_misc::set_disabled(
+            &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
+            complex,
+            false,
+            0,
+        );
+        // Enabling the unit may replace the selected part or its complex root.
+        self.scene.edit_unit(PlayerBucket(id), TaskPermissions);
     }
 
     fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
@@ -252,12 +257,12 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     }
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
-        can_gather(
-            |kind| {
-                group_obj::find_unit_with_flags(&mut go::GameGroups::for_owner(self.scene.owner()), group, kind as u32)
-            },
-            |worker| self.scene.records(|records| records.saved(target).can_gather(worker)),
-        )
+        self.scene.records(|records| {
+            can_gather(
+                |kind| records.group_worker(group, kind as u32),
+                |worker| records.saved(target).can_gather(worker),
+            )
+        })
     }
     fn group_gather(&mut self, target: u32) {
         let (_, [x, y]) = target_tile(self.scene, target).unwrap_or_default();
@@ -371,7 +376,7 @@ fn service_aircraft(world: &mut crate::World, handle: u64) {
     }
 }
 
-// Both searches finish before the first gather check, which may run unit logic.
+// Both searches finish before the first gather check.
 fn can_gather(mut find: impl FnMut(Kind) -> u64, mut can: impl FnMut(u64) -> bool) -> bool {
     [Kind::kUnitKindCitizen, Kind::kUnitKindNavalCitizen].map(&mut find).into_iter().any(|id| id != 0 && can(id))
 }

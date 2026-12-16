@@ -169,7 +169,15 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn goal_clone(&mut self, goal: u64) -> u64 {
         crate::units::goal_obj::clone_goal_in(self.0, goal)
     }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_adapt::find_free_farm_in(self.0, unit, true, ring)
+    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
+        use super::step::{StepUnit, UnitStep};
+        let mut notes = super::gather_world::FarmNotes::default();
+        UnitStep::for_owner(self.0, StepUnit::Live(unit), |step| {
+            super::uh_body::collect_farm_ids(step.handle, out, |ring| {
+                let farm = notes.free_farm(step.world, step.handle, ring);
+                (farm != 0).then(|| step.world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
+            });
+        });
+        notes.publish();
     }
 }

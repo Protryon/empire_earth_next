@@ -431,8 +431,10 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).bytes().to_vec();
-        let refusal =
-            ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
+        let local = current() as u64;
+        let refusal = self
+            .owner
+            .inspect(|world| ee_sim::units::player_objects::CivRefusal::snapshot(world, self.player as u64, local));
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
@@ -685,14 +687,7 @@ fn saved_group_select(
 /// A flare shown at the tile to the sender and each ally, and each ally told it received one.
 fn send_flare(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
     let pl = sender(m);
-    let allies = ee_sim::units::player_kind::flare_allies(owner, pl as u64);
-    let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
-    add_event(owner, pl, (x, y), 3, pl, -1, true);
-    for ally in allies {
-        let ally = ally as P;
-        add_event(owner, ally, (x, y), 3, ally, -1, true);
-        ee_sim::units::player_kind::flare_received(owner, ally as u64, pl as u64, (x as i32, y as i32));
-    }
+    ee_sim::units::player_events::send_flare(owner, pl as u64, (get_i32(m, 1), get_i32(m, 2)));
 }
 
 /// The sender's stance toward a player set, and "<name> changes diplomatic stance to" friendly (stance 0) or

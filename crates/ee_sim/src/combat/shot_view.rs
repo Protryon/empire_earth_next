@@ -3,13 +3,17 @@
 
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact};
 use crate::combat::world_views::stats_in;
-use crate::units::uc_body::UnitEdit;
 #[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
     cu_body,
     rust_goal::GoalAction,
     uc_body,
+};
+use crate::units::{
+    step::UnitStep,
+    uc_body::UnitEdit,
+    unit_queries::{Target, UnitQueries},
 };
 #[cfg(not(test))]
 use crate::world::effects::{EffectPlace, EffectRequest};
@@ -35,39 +39,28 @@ fn attack_target(world: &crate::World, goal: u64) -> u64 {
 }
 
 impl Shot<'_> {
-    fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
-        self.owner.inspect(f)
-    }
-    fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.owner.update(f)
-    }
-    fn edit_unit(&self, f: impl FnOnce(&mut crate::world::Unit)) {
-        self.update(|w| {
-            if let Some(id) = super::world_views::unit_id_in(w, self.unit) {
-                if let Some(u) = w.units_mut().get_mut(id) {
-                    f(u);
-                }
-            }
-        });
+    pub(super) fn source(&self) -> UnitQueries {
+        UnitQueries { unit: self.unit, class: self.class }
     }
     pub(super) fn flight(&self) -> Flight {
-        self.inspect(|w| Flight::read(w, self.unit))
+        crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u))
+            .unwrap_or_default()
     }
-    pub(super) fn impact(&self) -> Impact {
-        self.inspect(|w| {
-            let u = UnitView::from_world_handle(w, self.unit);
-            let links = w.unit_classes().by_handle(self.class).map(|c| &c.links);
-            Impact {
-                tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
-                position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
-                splash: links.map_or(0, |l| l.mSplashEffect.raw() as u64),
-                death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
-            }
-        })
+    pub(super) fn impact(&self, source: &Target<'_>) -> Impact {
+        let w = source.world;
+        let u = source.view();
+        let links = w.unit_classes().by_handle(self.class).map(|c| &c.links);
+        Impact {
+            tile_height: u.as_ref().and_then(|u| u.tile_in(w)).map_or(0., |tile| tile.height()),
+            position: u.filter(|u| u.is_complex()).map_or([0.; 3], |u| u.location_in(w)),
+            splash: links.map_or(0, |l| l.mSplashEffect.raw() as u64),
+            death: links.map_or(0, |l| l.mDeathEffect.raw() as u64),
+        }
     }
     pub(super) fn place_for_death(&self, [x, y, z]: [f32; 3], ground: bool) {
         use ee_base::math::types::Ge3DPoint;
-        self.update(|w| {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let w = step.world;
             // Project against the published map, which can differ from the map
             // under construction. No callback separates projection from placement.
             let height = if ground {
@@ -82,62 +75,70 @@ impl Shot<'_> {
         });
     }
     pub(super) fn physics_action(&self, action: u32) {
-        self.edit_unit(|u| u.complex.mCurrentPhysicsAction = action);
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            if let Some(u) = step.combat_unit() {
+                u.complex.mCurrentPhysicsAction = action;
+            }
+        });
     }
     pub(super) fn begin_rotting(&self) {
-        self.update(|w| {
-            let time = w.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
-            if let Some(id) = super::world_views::unit_id_in(w, self.unit) {
-                if let Some(u) = w.units_mut().get_mut(id) {
-                    u.complex.mRottingAwayTime = time;
-                }
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let time = step.world.unit_classes().by_handle(self.class).map_or(0, |c| c.fields.mRottingTime);
+            if let Some(u) = step.combat_unit() {
+                u.complex.mRottingAwayTime = time;
             }
         });
     }
     pub(super) fn has_cargo(&self) -> bool {
-        self.inspect(|w| UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.cargo_len() != 0))
+        self.source().inspect_target_for(self.owner, |s| s.view().is_some_and(|u| u.cargo_len() != 0))
     }
-    pub(super) fn untint(&self) {
-        self.update(|w| {
-            let target = attack_target(w, UnitView::from_world_handle(w, self.unit)?.goal_handle());
-            if UnitView::from_world_handle(w, target)?.is_complex() {
-                UnitEdit::Tinted(false).apply_in(w, target)?;
+
+    /// Firing can retarget or replace the projectile. Resolve its current attack
+    /// and sight together, before changing visibility or hit points.
+    pub(super) fn after_fire(&self) -> f32 {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let Some(key) = step.key else { return 0. };
+            let w = step.world;
+            let flight = Flight::read(w, step.handle);
+            if flight.untints_target() {
+                let goal = UnitView::from_world_id(w, key).map_or(0, |u| u.goal_handle());
+                let target = attack_target(w, goal);
+                if UnitView::from_world_handle(w, target).is_some_and(|u| u.is_complex()) {
+                    UnitEdit::Tinted(false).apply_in(w, target);
+                }
             }
-            Some(())
-        });
-    }
-    pub(super) fn sight(&self) -> f32 {
-        self.inspect(|w| {
-            let u = UnitView::from_world_handle(w, self.unit)?;
-            Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
+            let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
+            stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
         })
-        .unwrap_or_default()
     }
     pub(super) fn ignition_roll(&self) -> Option<IgnitionRoll> {
-        self.inspect(|w| {
-            let set = w
-                .shared
-                .environment
-                .calamities
-                .class(crate::tech::calamity_class::ClassKey::Index(0x17))
-                .map_or(0, |c| c.unit_set as usize);
-            let cx = UnitView::from_world_handle(w, self.unit)?.complex_unit_in(w)?;
-            let goal = cx.goal_id()?;
-            if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
-                return None;
-            }
-            let target = attack_target(w, cx.goal_handle());
-            let target_type = UnitView::from_world_handle(w, target)
-                .and_then(|t| t.class_in(w))
-                .map_or(0, |class| class.unit_type() as u32);
-            crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
-        })
-        // The trace callback may inspect the simulation. Release the arena first.
-        .map(|stream| IgnitionRoll::from_draw(stream.generate()))
+        self.source()
+            .inspect_target_for(self.owner, |source| {
+                let w = source.world;
+                let set = w
+                    .shared
+                    .environment
+                    .calamities
+                    .class(crate::tech::calamity_class::ClassKey::Index(0x17))
+                    .map_or(0, |c| c.unit_set as usize);
+                let cx = source.view()?.complex_unit_in(w)?;
+                let goal = cx.goal_id()?;
+                if i32::from(w.goals().get(goal)?.kind) != super::shots::GOAL_ATTACK_UNIT {
+                    return None;
+                }
+                let target = attack_target(w, cx.goal_handle());
+                let target_type = UnitView::from_world_handle(w, target)
+                    .and_then(|t| t.class_in(w))
+                    .map_or(0, |class| class.unit_type() as u32);
+                crate::app::unit_sets::contains_in(w, set, target_type).then(|| w.shared.random.clone())
+            })
+            // The trace callback may inspect the simulation. Release the arena first.
+            .map(|stream| IgnitionRoll::from_draw(stream.generate()))
     }
     pub(super) fn try_fire(&self, roll: IgnitionRoll) {
         use crate::tech::calamity_record::{CastOrder, CastTarget};
-        self.update(|w| {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let w = step.world;
             if !w.shared.environment.calamities.loaded() {
                 return;
             }
@@ -146,7 +147,7 @@ impl Shot<'_> {
             if !roll.succeeds(chance) {
                 return;
             }
-            let source = crate::units::rec::unit_in(w, self.unit);
+            let source = step.key.and_then(|id| w.units().get(id));
             let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
             let goal = source
                 .and_then(|u| u.unit.mComplexUnit)
@@ -158,7 +159,8 @@ impl Shot<'_> {
         });
     }
     pub(super) fn leaves_remains(&self) -> bool {
-        self.inspect(|w| {
+        self.source().inspect_target_for(self.owner, |source| {
+            let w = source.world;
             w.unit_classes()
                 .by_handle(self.class)
                 .is_some_and(|c| c.links.mRemainsClass.is_some() && c.fields.mIsProjectile)
@@ -166,29 +168,29 @@ impl Shot<'_> {
                 && !w.shared.camera.free()
         })
     }
-    pub(super) fn target(&self) -> AttackTarget {
-        self.inspect(|w| {
-            let goal = UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.goal_handle());
-            let target = UnitView::from_world_handle(w, attack_target(w, goal));
-            let health = target.as_ref().map_or(0, |u| u.hit_points() as i32);
-            let mut out = AttackTarget { goal, health, ..Default::default() };
-            if health < 1 {
-                let (x, y) = target.map_or((0, 0), |u| u.tile_xy());
-                let z = w.map().and_then(|m| m.tile(x, y)).map_or(0., |t| t.height());
-                out.tile = [x as f32, y as f32, z];
-            } else {
-                out.container = target
-                    .and_then(|u| u.complex_unit_in(w))
-                    .and_then(|u| u.container_id())
-                    .and_then(|id| w.units().handle_of(id))
-                    .unwrap_or(0);
-            }
-            out
-        })
+    pub(super) fn target(source: &Target<'_>) -> AttackTarget {
+        let w = source.world;
+        let goal = source.view().map_or(0, |u| u.goal_handle());
+        let target = UnitView::from_world_handle(w, attack_target(w, goal));
+        let health = target.as_ref().map_or(0, |u| u.hit_points() as i32);
+        let mut out = AttackTarget { goal, health, ..Default::default() };
+        if health < 1 {
+            let (x, y) = target.map_or((0, 0), |u| u.tile_xy());
+            let z = w.map().and_then(|m| m.tile(x, y)).map_or(0., |t| t.height());
+            out.tile = [x as f32, y as f32, z];
+        } else {
+            out.container = target
+                .and_then(|u| u.complex_unit_in(w))
+                .and_then(|u| u.container_id())
+                .and_then(|id| w.units().handle_of(id))
+                .unwrap_or(0);
+        }
+        out
     }
     pub(super) fn release_population(&self) {
-        self.update(|w| {
-            let Some(u) = crate::units::rec::unit_in(w, self.unit) else { return };
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let w = step.world;
+            let Some(u) = step.key.and_then(|id| w.units().get(id)) else { return };
             let cost = u.unit.mUnitClass.and_then(|id| w.class(id)).map_or(0, |c| c.fields.mWeight);
             if cost > 0 {
                 let Some(id) = u.rts.mPlayer else { return };
@@ -199,13 +201,15 @@ impl Shot<'_> {
         })
     }
     pub(super) fn tick_timers(&self, timer: FlightTimer) {
-        self.update(|w| {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let w = step.world;
             let elapsed = match WorldView::from_world(w).map_or(0, |world| world.tick_ms() as i32) {
                 0 => 1,
                 t => t,
             };
             let (time, cloak) = timer.changes(Flight::read(w, self.unit), elapsed);
-            let Some(unit) = w.units_mut().get_by_handle_mut(self.unit) else { return };
+            let Some(id) = step.key else { return };
+            let Some(unit) = w.units_mut().get_mut(id) else { return };
             if let Some(time) = time {
                 unit.complex.mFlightTime = time;
             }
@@ -215,8 +219,9 @@ impl Shot<'_> {
         });
     }
     pub(super) fn position_z(&self) -> f32 {
-        self.inspect(|w| {
-            let u = UnitView::from_world_handle(w, self.unit).expect("a live unit");
+        self.source().inspect_target_for(self.owner, |source| {
+            let w = source.world;
+            let u = source.view().expect("a live unit");
             if u.is_complex() {
                 u.location_in(w)[2]
             } else {
@@ -230,14 +235,15 @@ impl Shot<'_> {
 impl Shot<'_> {
     pub(super) fn splash(&self, effect: u64, [x, y, z]: [f32; 3]) {
         let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } };
-        self.owner.emit_effect(EffectRequest { graphic_effect: effect, place });
+        crate::world::outputs::MediaRequest::effect(EffectRequest { graphic_effect: effect, place }).submit(self.owner);
     }
     pub(super) fn death_effect(&self, effect: u64) {
         crate::units::host_fwd::emit_unit_effect(self.owner, self.unit, effect, false);
     }
     pub(super) fn death_sound(&self) {
-        let Some(cue) = self.inspect(|w| {
-            let sound = stats_in(w, &UnitView::from_world_handle(w, self.unit)?)?.links().mDeathSound.raw() as u64;
+        let Some(cue) = self.source().inspect_target_for(self.owner, |source| {
+            let w = source.world;
+            let sound = stats_in(w, &source.view()?)?.links().mDeathSound.raw() as u64;
             (sound != 0).then(|| audio::Cue::new(w, sound))
         }) else {
             return;
@@ -256,7 +262,8 @@ impl Shot<'_> {
         cu_body::set_animation(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(index), -1, false);
     }
     pub(super) fn drop_path(&self) {
-        self.edit_unit(|u| {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let Some(u) = step.combat_unit() else { return };
             u.complex.mCollisionResolutionCount = 0.;
             if let Some(list) = u.waypoints.as_deref_mut() {
                 list.clear();
@@ -301,10 +308,15 @@ impl Shot<'_> {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
     }
     pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
-        let goal = self.inspect(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.goal_handle()));
+        let goal = self.source().inspect_target_for(self.owner, |source| source.view().map_or(0, |u| u.goal_handle()));
         let mut at = [0.; 3];
         crate::units::goal_calls::goal_point_in(self.owner, GoalAction::Location, goal, 0, &mut at, true);
-        (at, self.inspect(|w| crate::units::goal_obj::goal_b1c_in(w, goal)))
+        (
+            at,
+            super::goal_objects::read_goal(self.owner, goal, |record| {
+                crate::units::goal_obj::goal_b1c_in(record.world, goal)
+            }),
+        )
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], flag: bool) {
         let goal = crate::units::goal_calls::attack_ground_in(self.owner, flag, point);
@@ -335,7 +347,8 @@ impl Shot<'_> {
         uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit);
     }
     pub(super) fn finish_motion(&self) -> u32 {
-        self.update(|world| {
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            let world = step.world;
             let command = Flight::read(world, self.unit).command;
             if command == super::shots::A_UNIT_ROTTING {
                 crate::units::ucp_people::game::rotting_time(world, self.unit);
@@ -347,7 +360,9 @@ impl Shot<'_> {
         crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
     }
     pub(super) fn water_plane(&self) {
-        let mut m = self.inspect(|w| crate::combat::cg_view::location_in(w, self.unit));
+        let mut m = self.source().inspect_target_for(self.owner, |source| {
+            source.view().map_or([[0.; 4]; 4], |u| u.transform_in(source.world))
+        });
         m[2][3] = 0.;
         crate::combat::cg_view::cg_set_transformation(
             self.owner,
@@ -490,6 +505,27 @@ mod tests {
     }
 
     #[test]
+    fn post_fire_uses_the_live_target_and_handles_a_retired_projectile() {
+        let (world, ids) = build_world(0, false);
+        let owner: &dyn GameWorld = &world;
+        let shot = Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: ids.class_handle };
+        owner.update(|w| {
+            w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mUnitType =
+                super::super::shots::TYPE_BOMB_FOR_SAS as u32;
+            w.units_mut().get_mut(ids.container_id).unwrap().complex.mIsTinted = true;
+            w.goals_mut().get_mut(ids.goal_id).unwrap().state =
+                GoalKind::AttackUnit(EeCombatAttackGoal { target: ids.container_handle, ..Default::default() });
+        });
+        assert_eq!(shot.after_fire(), 12.5);
+        owner.update(|w| {
+            assert!(w.units().get(ids.target_id).unwrap().complex.mIsTinted);
+            assert!(!w.units().get(ids.container_id).unwrap().complex.mIsTinted);
+            w.units_mut().remove(ids.shot_id);
+        });
+        assert_eq!(shot.after_fire(), 0.);
+    }
+
+    #[test]
     fn two_independent_worlds_isolate_shots_and_regions_with_identical_ids() {
         let (world_a, a) = build_world(0, true);
         let (world_b, b) = build_world(20, false);
@@ -512,26 +548,37 @@ mod tests {
         assert_eq!(shot_b.flight().flight_time, 35);
         assert_eq!(shot_a.position_z(), 9.0);
         assert_eq!(shot_b.position_z(), 29.0);
-        assert_eq!(shot_a.impact().splash, 100);
-        assert_eq!(shot_b.impact().splash, 120);
+        assert_eq!(shot_a.source().inspect_target_for(shot_a.owner, |source| shot_a.impact(&source)).splash, 100);
+        assert_eq!(shot_b.source().inspect_target_for(shot_b.owner, |source| shot_b.impact(&source)).splash, 120);
         assert!(shot_a.has_cargo());
         assert!(!shot_b.has_cargo());
-        assert_eq!(shot_a.sight(), 12.5);
-        assert_eq!(shot_b.sight(), 32.5);
+        assert_eq!(shot_a.after_fire(), 12.5);
+        assert_eq!(shot_b.after_fire(), 32.5);
         assert!(shot_a.leaves_remains());
         assert!(shot_b.leaves_remains());
         assert!(shot_a.ignition_roll().is_none());
         shot_a.try_fire(IgnitionRoll::from_draw(0.99));
 
-        assert_eq!(shot_a.target().container, a.container_handle);
-        assert_eq!(shot_b.target().container, b.container_handle);
+        assert_eq!(
+            shot_a.source().inspect_target_for(shot_a.owner, |source| Shot::target(&source)).container,
+            a.container_handle
+        );
+        assert_eq!(
+            shot_b.source().inspect_target_for(shot_b.owner, |source| Shot::target(&source)).container,
+            b.container_handle
+        );
 
         // Mutating shot_a must never bleed into world_b (or touch any global fallback world).
         shot_a.tick_timers(FlightTimer::Missile);
         shot_a.physics_action(4);
         shot_a.begin_rotting();
         shot_a.place_for_death([3.0, 4.0, 5.5], false);
-        shot_a.untint();
+        owner_a.update(|w| {
+            let class = w.units().get(a.shot_id).unwrap().unit.mUnitClass.unwrap();
+            w.unit_classes_mut().get_mut(class).unwrap().fields.mUnitType =
+                super::super::shots::TYPE_BOMB_FOR_SAS as u32;
+        });
+        assert_eq!(shot_a.after_fire(), 12.5);
         shot_a.release_population();
 
         assert_eq!(shot_a.flight().flight_time, 14);

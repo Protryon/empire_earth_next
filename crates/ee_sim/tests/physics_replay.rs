@@ -211,14 +211,14 @@ impl Driver {
         let shift_due = tick.shift_check_due();
         tick.player_tick().update_units(owner, None, 16).unwrap();
         let income = shared.random.generate_int(10, 20);
-        player_kind::add_resource(owner, self.player, 2, income);
-        if area_due {
-            owner.update(|world| {
+        owner.update(|world| {
+            player_kind::add_resource_in(world, self.player, 2, income);
+            if area_due {
                 let price = PreparedCost::in_world(world, self.technology, 3).resource(2, 1.0);
                 assert_eq!(price, 12);
                 player_kind::take_resource_in(world, self.player, 2, price);
-            });
-        }
+            }
+        });
 
         let fire = ContagionFunctor {
             fields: EeContagionFunctorFields { mKind: EE_CALAMITY_FUNCTOR_FIRE, mUpdates: 1, ..Default::default() },

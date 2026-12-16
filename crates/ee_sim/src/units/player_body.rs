@@ -56,7 +56,6 @@ pub trait PlayerBodyHost: SelectionHost {
     fn plan_patrol(&mut self, group: u64);
     fn kill_stranded(&mut self, unit: u64);
     fn kill_unit(&mut self, player: u64, unit: u64);
-    fn pulse_unit(&mut self, unit: u64, sight: f32);
     fn apply_camouflage(&mut self, player: u64, on: bool);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
@@ -771,28 +770,84 @@ impl SightPulse {
     }
 }
 
-/// `PulseSight(by id, sight, id)`: the unit of the id (or every placed unit of type `id`) shows `sight` around it
-/// for a moment (its sight raised by the difference to its line of sight, on, then back to 0, on).
-pub fn pulse_sight<H: PlayerBodyHost>(h: &mut H, p: u64, by_id: bool, sight: f32, id: i32) {
-    // Snapshot all matching handles before the first pulse can alter the list.
-    let units = h.inspect(|world, records| {
-        if by_id {
-            let unit = records.member_by_id(id as u32);
-            return if unit != 0 { vec![unit] } else { Vec::new() };
-        }
-        let mut matches = Vec::new();
-        let mut previous = 0;
-        while let Some(unit) = super::player_units::next_unit_in(world, p, previous).filter(|&u| u != 0) {
-            previous = unit;
-            let v = records.snapshot(unit);
-            if v.has_tile_node && v.unit_type == i64::from(id) {
-                matches.push(unit);
+/// Freeze the matching handles before the first call can change the player list.
+/// Each step still resolves the unit's current part, tile and sight.
+#[derive(Clone, Copy)]
+pub(crate) enum PulseTargets {
+    Exploration(u64),
+    Placed { player: usize, kind: i32, radius: f32 },
+}
+
+impl PulseTargets {
+    fn collect(self, world: &crate::World) -> Pulses {
+        let mut units = Vec::new();
+        let radius = match self {
+            Self::Exploration(unit) => {
+                let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
+                let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
+                let handle = super::uu_cases::world_unit_in(world, id);
+                if handle != 0 {
+                    units.push(handle);
+                }
+                amount
+            }
+            Self::Placed { player, kind, radius } => {
+                let player = super::player_units::Roster::Slot(player).resolve(world);
+                let mut previous = 0;
+                while let Some(unit) = super::player_units::next_unit_in(world, player, previous).filter(|&u| u != 0) {
+                    previous = unit;
+                    let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { continue };
+                    let unit_type = view.class_in(world).map_or(0, |c| c.unit_type() as i32);
+                    if view.has_tile_node() && unit_type == kind {
+                        units.push(unit);
+                    }
+                }
+                radius
+            }
+        };
+        Pulses { units: units.into_iter(), radius, current: None }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn run(self, groups: &(impl GroupHost + super::group_host::GroupWorld)) {
+        let owner = groups.world_owner();
+        let mut pulses = None;
+        loop {
+            let next = groups.update_world(|world| {
+                let pass = pulses.get_or_insert_with(|| self.collect(world));
+                let change = pass.advance(world)?;
+                let sight = super::sight_host::PreparedSight::read(world, change.unit);
+                let done = pass.current.is_none() && pass.units.as_slice().is_empty();
+                Some((sight, change, done))
+            });
+            let Some((sight, change, done)) = next else { break };
+            sight.run(owner, change.tile, change.on);
+            if done {
+                break;
             }
         }
-        matches
-    });
-    for u in units {
-        h.pulse_unit(u, sight);
+    }
+}
+
+struct Pulses {
+    units: std::vec::IntoIter<u64>,
+    radius: f32,
+    current: Option<(u64, SightPulse)>,
+}
+
+impl Pulses {
+    fn advance(&mut self, world: &mut crate::World) -> Option<SightChange> {
+        loop {
+            let (unit, phase) = match self.current.take() {
+                Some(current) => current,
+                None => (self.units.next()?, SightPulse::Begin(self.radius)),
+            };
+            let (next, change) = phase.advance(world, unit);
+            self.current = next.map(|step| (unit, step));
+            if change.is_some() {
+                return change;
+            }
+        }
     }
 }
 
@@ -1362,15 +1417,49 @@ pub mod game {
     /// Lua finalizers and gameplay resource releases run while the player
     /// is registered. Queue the alert close only after detaching the player.
     pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
-        if !crate::ai::next_game::retire_scripts_in(
-            owner,
-            crate::ai::CpHandle(p),
-            crate::ai::units_state::Retirement::Destroy,
-        ) {
-            return None;
+        retire(owner, p, crate::ai::units_state::Retirement::Destroy)
+    }
+
+    /// Lua close and unit releases may re-enter the live roster. Reset
+    /// stops after script cleanup, while destruction also releases resources
+    /// before the final detach and alert shutdown.
+    pub(crate) fn retire(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        p: u64,
+        reason: crate::ai::units_state::Retirement,
+    ) -> Option<Box<crate::world::Player>> {
+        use crate::ai::units_state::{Pause, RetirePlayer as Scripts, Retirement};
+        use std::ops::ControlFlow::{Break, Continue};
+        let mut scripts = match reason {
+            Retirement::Reset => Scripts::Detach(reason),
+            Retirement::Destroy => Scripts::Delete,
+        };
+        let mut detach = false;
+        loop {
+            let next = owner.update(|world| {
+                if detach {
+                    Break(RetirePlayer(p).detach(world))
+                } else {
+                    Continue(scripts.advance(world, crate::ai::CpHandle(p)))
+                }
+            });
+            let step = match next {
+                Break(player) => return player,
+                Continue(step) => step?,
+            };
+            match step {
+                Continue(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(owner, unit),
+                Continue(Pause::Close(vm)) => vm.close(),
+                Break(released) => {
+                    drop(released);
+                    if reason == Retirement::Reset {
+                        return None;
+                    }
+                    release_resources(&mut GameGroups::for_owner(owner), p);
+                    detach = true;
+                }
+            }
         }
-        release_resources(&mut GameGroups::for_owner(owner), p);
-        owner.update(|w| RetirePlayer(p).detach(w))
     }
 
     pub(crate) struct CreateTechTree(pub u64);
@@ -1659,17 +1748,6 @@ pub mod game {
                 }
                 fn kill_unit(&mut self, player: u64, unit: u64) {
                     player_units::kill_unit(self.world_owner(), player, unit, false);
-                }
-                fn pulse_unit(&mut self, unit: u64, sight: f32) {
-                    let owner = self.world_owner();
-                    let mut phase = Some(SightPulse::Begin(sight));
-                    while let Some(current) = phase {
-                        let (next, change) = owner.update(|world| current.advance(world, unit));
-                        if let Some(SightChange { unit, tile: [x, y], on }) = change {
-                            crate::units::sight_host::ee_units_sight(owner, unit, x, y, on);
-                        }
-                        phase = next;
-                    }
                 }
                 fn apply_camouflage(&mut self,player:u64,on:bool) {
                     self.update_world(|world| {
@@ -2370,6 +2448,36 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     repair.phase = LinkPhase::Technologies;
     assert!(matches!(repair.advance_links(&mut world), RepairCallback::Done));
     assert_eq!(world.player_by_handle(handle).unwrap().fields.mNumHeroes, 0);
+}
+
+#[test]
+fn exploration_pulse_uses_the_player_bucket_and_keeps_the_original_target() {
+    let mut world = crate::World::new();
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 0x01000007;
+    unit.rts.mObjectKind.mValue = super::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (id, source) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let mut player = Box::new(crate::world::Player::new());
+    player.buckets[7].first = source as usize;
+    player.buckets[7].count = 1;
+    let handle = world.register_unplaced_player(player);
+    header.rts.mPlayers[1] = std::ptr::with_exposed_provenance_mut(handle as usize);
+    header.rts.mNumPlayers = 2;
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&header).fixture_records(),
+    );
+    let mut pulse = PulseTargets::Exploration(source).collect(&world);
+    assert!(!pulse.advance(&mut world).unwrap().on);
+    world.player_by_handle_mut(handle).unwrap().buckets[7].count = 0;
+    assert!(PulseTargets::Exploration(source).collect(&world).advance(&mut world).is_none());
+    for on in [true, false, true] {
+        assert_eq!(pulse.advance(&mut world).unwrap().on, on);
+    }
+    assert!(pulse.advance(&mut world).is_none());
+    assert!(PulseTargets::Placed { player: 1, kind: 0, radius: 2. }.collect(&world).advance(&mut world).is_none());
 }
 
 #[test]

@@ -105,6 +105,37 @@ impl Output {
     }
 }
 
+/// A detached playback or asset request. Prepare the object and release
+/// catalog locks before publication. Each submission may synchronously
+/// deliver the request and reenter the simulation.
+pub(crate) struct MediaRequest(Output);
+
+impl MediaRequest {
+    pub(crate) fn audio(request: crate::units::audio::Audio) -> Self {
+        Self(Output::Audio(request))
+    }
+
+    pub(crate) fn effect(request: EffectRequest<'static>) -> Self {
+        Self(Output::Effect { request, reserved: None })
+    }
+
+    pub(crate) fn graphic(request: crate::geom::graphic_store::GraphicRequest) -> Self {
+        Self(Output::GraphicMedia(request))
+    }
+
+    pub(crate) fn sound(handle: usize, load: bool, upgrade: Option<crate::units::upgrade_media::UpgradeSound>) -> Self {
+        Self(Output::SoundMedia { handle, load, upgrade })
+    }
+
+    pub(crate) fn submit(self, owner: &dyn super::game_hooks::GameWorld) {
+        owner.update(|world| self.queue(world));
+    }
+
+    pub(crate) fn queue(self, world: &mut crate::World) {
+        world.outputs.push(self.0);
+    }
+}
+
 impl crate::World {
     #[cfg(not(test))]
     pub(crate) fn contagion_event(&mut self, event: ContagionEvent) {
@@ -119,11 +150,7 @@ impl crate::World {
     }
 
     pub(crate) fn request_audio(&mut self, request: crate::units::audio::Audio) {
-        self.outputs.push(Output::Audio(request));
-    }
-
-    pub(crate) fn graphic_request(&mut self, request: crate::geom::graphic_store::GraphicRequest) {
-        self.outputs.push(Output::GraphicMedia(request));
+        MediaRequest::audio(request).queue(self);
     }
 
     pub(crate) fn sound_media(
@@ -132,7 +159,7 @@ impl crate::World {
         load: bool,
         upgrade: Option<crate::units::upgrade_media::UpgradeSound>,
     ) {
-        self.outputs.push(Output::SoundMedia { handle, load, upgrade });
+        MediaRequest::sound(handle, load, upgrade).queue(self);
     }
 
     pub(crate) fn request_llm(&mut self, request: crate::ai::llm::LlmRequest) {

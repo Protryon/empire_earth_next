@@ -1,5 +1,5 @@
-//! First-tick work belongs to the session receiving a save. Run callbacks
-//! outside both the queue lock and the previous callback's World borrow.
+//! First-tick work belongs to the receiving session. The driver executes
+//! one task at a time and releases the World before resolving external work.
 
 use super::{GameWorld, LoadPhase};
 #[cfg(not(test))]
@@ -181,17 +181,37 @@ fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
     }
 }
 
-enum Fixup {
+/// The driver supplies host services only for file and presentation records.
+/// An edit can request follow-up work after its world borrow ends.
+pub enum RestoreTask {
     Record(RestoreRecord),
     #[cfg(test)]
     Run(Box<dyn FnOnce() + Send>),
-    Edit(WorldFixup),
+    Edit(RestoreEdit),
+}
+
+/// An opaque, single-use edit. Only the queue constructs these operations.
+pub struct RestoreEdit(WorldFixup);
+
+/// Detached work that may reenter the session or deliver media callbacks.
+pub struct RestoreAction(OutsideWorld);
+
+impl RestoreEdit {
+    pub fn apply(self, world: &mut crate::World) -> Option<RestoreAction> {
+        self.0.apply(world).map(RestoreAction)
+    }
+}
+
+impl RestoreAction {
+    pub fn run(self, owner: &dyn GameWorld) -> Option<RestoreEdit> {
+        self.0.run(owner).map(RestoreEdit)
+    }
 }
 
 #[derive(Default)]
 pub struct LoadQueue {
-    restore: Mutex<Vec<Fixup>>,
-    resolve: Mutex<Vec<Fixup>>,
+    restore: Mutex<Vec<RestoreTask>>,
+    resolve: Mutex<Vec<RestoreTask>>,
 }
 
 impl std::fmt::Debug for LoadQueue {
@@ -201,7 +221,7 @@ impl std::fmt::Debug for LoadQueue {
 }
 
 impl LoadQueue {
-    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<Fixup>> {
+    fn batch(&self, phase: LoadPhase) -> std::sync::MutexGuard<'_, Vec<RestoreTask>> {
         let batch = match phase {
             LoadPhase::Restore => &self.restore,
             LoadPhase::Resolve => &self.resolve,
@@ -210,7 +230,7 @@ impl LoadQueue {
     }
 
     pub fn restore(&self, record: RestoreRecord) {
-        self.batch(LoadPhase::Restore).push(Fixup::Record(record));
+        self.batch(LoadPhase::Restore).push(RestoreTask::Record(record));
     }
 
     /// Apply the simulation's own clock and generator together on the first tick.
@@ -235,7 +255,7 @@ impl LoadQueue {
 
     #[cfg(test)]
     fn after_load(&self, phase: LoadPhase, f: Box<dyn FnOnce() + Send>) {
-        self.batch(phase).push(Fixup::Run(f));
+        self.batch(phase).push(RestoreTask::Run(f));
     }
 
     #[cfg(test)]
@@ -247,7 +267,7 @@ impl LoadQueue {
         self.queue_at(LoadPhase::Restore, task);
     }
     pub(crate) fn queue_at(&self, phase: LoadPhase, task: WorldFixup) {
-        self.batch(phase).push(Fixup::Edit(task));
+        self.batch(phase).push(RestoreTask::Edit(RestoreEdit(task)));
     }
 
     /// Abandon a load before its first tick. Release captured resources
@@ -258,44 +278,38 @@ impl LoadQueue {
         drop((restore, resolve));
     }
 
-    /// A callback can add work to the upcoming phase. Work added to the
-    /// current or a completed phase stays queued for the next tick.
-    fn drain(&self, mut handle: impl FnMut(Fixup)) {
-        for phase in [LoadPhase::Restore, LoadPhase::Resolve] {
-            let tasks = std::mem::take(&mut *self.batch(phase));
-            for task in tasks {
-                handle(task);
-            }
-        }
+    /// Detach one phase at a time. Restore work can enqueue a resolution
+    /// for this tick. New work for a detached phase waits for the next tick.
+    /// No lock survives a yield to the driver.
+    pub fn tasks(&self) -> impl Iterator<Item = RestoreTask> + '_ {
+        [LoadPhase::Restore, LoadPhase::Resolve].into_iter().flat_map(|phase| std::mem::take(&mut *self.batch(phase)))
     }
 
-    /// Complete each operation before dispatching the next. Only the current
-    /// driver interprets host records. Its handler never enters the queue.
-    pub fn run_for(&self, owner: &dyn GameWorld, mut restore: impl FnMut(RestoreRecord)) -> usize {
+    #[cfg(test)]
+    pub(crate) fn run_for(&self, owner: &dyn GameWorld, mut restore: impl FnMut(RestoreRecord)) -> usize {
         let mut count = 0;
-        self.drain(|task| {
+        for task in self.tasks() {
             count += 1;
             match task {
-                Fixup::Record(record) => restore(record),
-                Fixup::Edit(mut task) => {
-                    while let Some(next) = owner.update(|world| task.apply(world)) {
-                        let Some(edit) = next.run(owner) else { break };
-                        task = edit;
+                RestoreTask::Record(record) => restore(record),
+                RestoreTask::Edit(mut edit) => {
+                    while let Some(next) = owner.update(|world| edit.apply(world)) {
+                        let Some(resume) = next.run(owner) else { break };
+                        edit = resume;
                     }
                 }
-                #[cfg(test)]
-                Fixup::Run(run) => run(),
+                RestoreTask::Run(run) => run(),
             }
-        });
+        }
         count
     }
 
     #[cfg(test)]
     pub(crate) fn run(&self, mut edit: impl FnMut(WorldFixup)) {
-        self.drain(|task| match task {
-            Fixup::Record(_) => panic!("expected only simulation fixups"),
-            Fixup::Run(run) => run(),
-            Fixup::Edit(task) => edit(task),
+        self.tasks().for_each(|task| match task {
+            RestoreTask::Record(_) => panic!("expected only simulation fixups"),
+            RestoreTask::Run(run) => run(),
+            RestoreTask::Edit(RestoreEdit(task)) => edit(task),
         });
     }
 }

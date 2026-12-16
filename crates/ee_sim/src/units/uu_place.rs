@@ -6,8 +6,8 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
-    can_stand_at, tile_units_standing, units_on, units_on_tiles, PlacementRead, PlacementReader, UuClassView, UuHost,
-    UuView,
+    can_stand_at, collect_standing, units_on, units_on_tiles, PlacementRead, PlacementReader, SearchHost,
+    SearchTerrain, StandingCheck, UuClassView, UuHost, UuView,
 };
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
@@ -50,7 +50,7 @@ impl PlacementSite {
 /// on elevation; no blocking unit on the tile. `flag` gets whether units must make way (written only then, as the C++
 /// wrote its `bool&`).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
+pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     player: u64,
     unit: u64,
@@ -61,12 +61,16 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     ignore_owner: bool,
     flag: &mut Option<bool>,
 ) -> bool {
-    let site = h.read_placement(|reader| PlacementSite::read(reader, unit_type, [x, y]));
-    check_site(h, player, unit, site, skip_player_checks, ignore_owner, flag)
+    h.search_terrain(|reader| {
+        let site = PlacementSite::read(reader, unit_type, [x, y]);
+        check_site(reader, player, unit, site, skip_player_checks, ignore_owner, flag)
+    })
 }
 
-pub(super) fn check_site<H: UuHost + ?Sized>(
-    h: &mut H,
+/// Reachability, visibility, terrain and both blocker passes read the same
+/// tile. No gameplay callback occurs between them.
+pub(super) fn check_site(
+    h: &mut dyn SearchTerrain,
     player: u64,
     unit: u64,
     site: PlacementSite,
@@ -75,87 +79,72 @@ pub(super) fn check_site<H: UuHost + ?Sized>(
     flag: &mut Option<bool>,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
-    let cls = UuClassView(class.fields, 0);
-    let mut result = tile != 0;
     if tile == 0 {
-        return result;
+        return false;
     }
-    let continent = h.continent_id(x, y);
+    let cls = UuClassView(class.fields, 0);
+    let continent = h.build_continent([x, y]);
     if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
         if unit != 0 {
-            let id = h.continent_id(x, y);
-            let to = if id != 0 { h.continent_by_id(id) } else { 0 };
-            let u = UuView(h.unit(unit));
-            let id = h.continent_id(u.tile_x(), u.tile_y());
-            let from = if id != 0 { h.continent_by_id(id) } else { 0 };
-            result = h.are_connected_for_unit(unit, from, to);
+            let to = if continent != 0 { h.build_region(continent) } else { 0 };
+            let u = h.record(unit);
+            let id = h.build_continent([u.tile_x(), u.tile_y()]);
+            let from = if id != 0 { h.build_region(id) } else { 0 };
+            if !h.connected_for(unit, [from, to]) {
+                return false;
+            }
         } else if !skip_player_checks && player != 0 {
-            if let Some((id, category)) = h
-                .selection_continent(player)
-                .and_then(|id| h.continent_category_by_id(id).map(|category| (id, category)))
-            {
+            if let Some((from, category)) = h.selected_region(player) {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
                 {
-                    let passability = h.citizen_passability(player);
-                    result = h.are_connected_by_id(id, continent, passability);
-                }
-            }
-        }
-    }
-    if result {
-        if h.read_placement(|reader| {
-            (!skip_player_checks && player != 0 && !reader.placement_visible(tile, player))
-                || reader.tile_handle(map, [x + 1, y]) == 0
-                || reader.tile_handle(map, [x - 1, y]) == 0
-                || reader.tile_handle(map, [x, y - 1]) == 0
-                || reader.tile_handle(map, [x, y + 1]) == 0
-        }) {
-            result = false;
-        } else {
-            let terrain = h.tile_terrain(tile);
-            result = cls.terrain(terrain);
-            if result {
-                if !cls.builds_on_elevation() && !h.is_tile_flat(x, y) {
-                    result = false;
-                } else {
-                    let mut units = Vec::new();
-                    result = !tile_units_standing(h, player, unit_type, tile, ignore_owner, 2, &mut units);
-                    if result {
-                        *flag = Some(tile_units_standing(h, player, unit_type, tile, ignore_owner, 1, &mut units));
+                    let flags = h.citizen_flags(player);
+                    let to = h.build_region(continent);
+                    if !h.connected([from, to], flags) {
+                        return false;
                     }
                 }
             }
         }
     }
-    result
+    if (!skip_player_checks && player != 0 && !h.placement_visible(tile, player))
+        || h.tile_handle(map, [x + 1, y]) == 0
+        || h.tile_handle(map, [x - 1, y]) == 0
+        || h.tile_handle(map, [x, y - 1]) == 0
+        || h.tile_handle(map, [x, y + 1]) == 0
+        || !cls.terrain(h.surface(tile))
+        || (!cls.builds_on_elevation() && !h.flat_site([x, y]))
+    {
+        return false;
+    }
+    let occupants = h.occupants(map, [x, y]);
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    let mut units = Vec::new();
+    if collect_standing(h, &check, &occupants, 2, &mut units) {
+        return false;
+    }
+    *flag = Some(collect_standing(h, &check, &occupants, 1, &mut units));
+    true
 }
 
-/// `EEBlockTakes` (0x243c7d) / `EEPlayerBlockTakes` (0x243ce6): whether every tile of the rectangle takes the unit
-/// type for the player (column by column; the first refusal ends it).
-#[allow(clippy::too_many_arguments)]
-pub fn block_takes<H: UuHost + ?Sized>(
-    h: &mut H,
+/// `EEPlayerBlockTakes` walks columns, stopping at the first refusal.
+pub fn block_takes(
+    h: &mut dyn SearchTerrain,
     player: u64,
     unit_type: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
     ignore_owner: bool,
 ) -> bool {
-    let mut result = true;
-    let mut tx = x;
-    while tx < x + width && result {
-        let mut ty = y;
-        while ty < y + height && result {
-            let mut flag = None;
-            result = can_place_unit_on_tile(h, player, 0, unit_type, tx, ty, false, ignore_owner, &mut flag);
-            ty += 1;
+    for tx in x..x + width {
+        for ty in y..y + height {
+            let site = PlacementSite::read(h, unit_type, [tx, ty]);
+            if !check_site(h, player, 0, site, false, ignore_owner, &mut None) {
+                return false;
+            }
         }
-        tx += 1;
     }
-    result
+    true
 }
 
 // ---- a ship's path ----
@@ -321,7 +310,6 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
 /// The producer's complex body may be distinct from the original unit that
 /// receives the launch yaw. Read both from one generation of the arena.
 pub(super) struct DockSite {
-    unit: u64,
     pub actor: UuView,
     pub class: UuClassView,
     producer: UuView,
@@ -334,7 +322,27 @@ impl DockSite {
         let actor = reader.record(unit);
         let capture = reader.capture();
         let producer = if actor.0.complex == unit { actor } else { reader.record(actor.0.complex) };
-        Self { unit, actor, class, producer, capture }
+        Self { actor, class, producer, capture }
+    }
+}
+
+pub(super) struct DockLaunch {
+    pub found: bool,
+    pub yaw: Option<f32>,
+}
+
+impl DockLaunch {
+    /// The launch changes the original unit. The capture instead reads
+    /// the producer linked to it after all placement callbacks have run.
+    pub(super) fn finish(&self, step: super::step::UnitStep<'_>, recording: bool) -> Option<f32> {
+        if let Some(yaw) = self.yaw {
+            super::uc_body::UnitEdit::LaunchYaw(yaw).apply_in(step.world, step.handle);
+        }
+        recording.then(|| {
+            crate::world::UnitView::from_world_handle(step.world, step.handle)
+                .and_then(|u| u.complex_unit_in(step.world))
+                .map_or(0., |c| c.complex_fields().mLaunchYaw)
+        })
     }
 }
 
@@ -343,7 +351,7 @@ impl DockSite {
 /// fifteen-degree steps both ways off its facing; then from the facing toward `point` (`face_point`) or past its last
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
-/// most, each a degree further on). `m` gets the place and yaw; the unit's next launch yaw is written.
+/// most, each a degree further on). `m` gets the place and yaw; the result carries any pending launch yaw.
 pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     h: &mut H,
     point: [f32; 3],
@@ -351,8 +359,8 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     face_point: bool,
     facing_only: bool,
     m: &mut GeTransformation,
-) -> bool {
-    let DockSite { unit, actor, class: cls, producer: me, capture } = site;
+) -> DockLaunch {
+    let DockSite { actor, class: cls, producer: me, capture } = site;
     let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
@@ -489,10 +497,7 @@ pub(super) fn dock_ship_placement<H: UuHost + ?Sized>(
     } else {
         0.0174 + step + yaw
     };
-    if next != me.launch_yaw() {
-        h.set_launch_yaw(unit, next);
-    }
-    found
+    DockLaunch { found, yaw: (next != me.launch_yaw()).then_some(next) }
 }
 
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.

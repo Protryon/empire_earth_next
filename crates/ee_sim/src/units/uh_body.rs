@@ -69,6 +69,7 @@ impl ResearchProperties {
 /// One resolution pass over the live order registry. The recorder logs
 /// each lookup, while a running simulation supplies only a shared World.
 pub trait OrderRecords {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64;
     fn object_id(&mut self, unit: u64) -> u32;
     fn player_id(&mut self, player: u64) -> u32;
     fn patrol_group(&mut self, goal: u64) -> u64;
@@ -79,6 +80,9 @@ pub trait OrderRecords {
 }
 
 impl OrderRecords for &crate::World {
+    fn tech_class(&mut self, player: u64, technology: i64) -> u64 {
+        super::tech_cases::wall_class_in(self, player, technology)
+    }
     fn object_id(&mut self, unit: u64) -> u32 {
         self.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID)
     }
@@ -119,7 +123,6 @@ pub struct Transport {
 }
 
 pub trait ResearchQueries {
-    fn tech_class(&mut self, player: u64, technology: i64) -> u64;
     fn research_properties(&mut self, player: u64, technology: i32) -> Option<ResearchProperties>;
 }
 
@@ -137,7 +140,7 @@ pub trait UnitOrders {
     fn add_patrol_group(&mut self, player: u64, group: u64);
     fn delete_goal(&mut self, goal: u64);
     fn goal_clone(&mut self, goal: u64) -> u64;
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64;
+    fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>);
 }
 
 pub trait PlacementServices {
@@ -364,7 +367,7 @@ pub fn wall_plan<H: UhHost + ?Sized>(
     start: (f32, f32),
     end: (f32, f32),
 ) -> Vec<u64> {
-    let class = h.tech_class(player, i64::from(technology));
+    let class = h.read_orders(|mut records| records.tech_class(player, i64::from(technology)));
     h.plan_wall(start, end, class, player)
 }
 
@@ -381,17 +384,16 @@ pub(super) fn building_id<H: UhHost + ?Sized>(h: &mut H, building: u64) -> u32 {
 /// `ee_units_host_free_farms`: `EEFindFreeFarm` from ring 1 until it finds none (none for a unit no id resolves).
 pub fn free_farms<H: UhHost + ?Sized>(h: &mut H, unit: u32, out: &mut Vec<u32>) {
     out.clear();
-    let complex = h.read_orders(|mut records| records.resolve_unit(unit));
-    if complex == 0 {
+    h.free_farm_ids(unit, out);
+}
+
+pub(super) fn collect_farm_ids(site: u64, out: &mut Vec<u32>, mut next: impl FnMut(&mut i32) -> Option<u32>) {
+    if site == 0 {
         return;
     }
     let mut ring = 1;
-    loop {
-        let farm = h.find_free_farm(complex, &mut ring);
-        if farm == 0 {
-            break;
-        }
-        out.push(h.read_orders(|mut records| records.object_id(farm)));
+    while let Some(id) = next(&mut ring) {
+        out.push(id);
     }
 }
 

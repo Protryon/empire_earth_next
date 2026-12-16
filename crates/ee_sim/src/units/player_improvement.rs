@@ -122,7 +122,7 @@ impl PlayerQuery for CheckBuy {
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
             let price = Price { node: id.to_raw(), unit_class: 0 };
-            Afford::Scaled(scale).test(&mut Account::new(world, player, price), 1)
+            payment::PriceCheck { price, check: Afford::Scaled(scale), count: 1 }.read(world, player)
         })
     }
 }
@@ -140,19 +140,131 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
 pub(super) enum Advance {
     Missing,
     Empty,
-    Started,
+    Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
 }
 
-pub(super) fn advance(world: &mut crate::World, player: u64, unit_type: u32) -> Advance {
-    let fields = &world.player_by_handle(player).expect("improvement owner").fields;
-    let Some(entry) = fields.mQueued.map.get(&unit_type) else { return Advance::Missing };
-    let Some(&index) = entry.1.first() else { return Advance::Empty };
-    if ClassAt(unit_type as usize).read(world, player).is_none() {
-        return Advance::Empty;
+/// Queue edits and their costs belong to one player. A paid purchase still
+/// dispatches the player's virtual payment before it publishes the new entry.
+pub(super) struct EconomyEdit<'w> {
+    pub(super) world: &'w mut crate::World,
+    player: u64,
+}
+impl EconomyEdit<'_> {
+    pub(super) fn run<R>(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        player: u64,
+        edit: impl FnOnce(&mut EconomyEdit<'_>) -> R,
+    ) -> R {
+        owner.update(|world| edit(&mut EconomyEdit { world, player }))
     }
-    let order = Order { unit_type, index: index as i32 };
-    let Some(offer) = order.read(world, player).filter(Offer::can_improve) else { return Advance::Missing };
-    let time = if fields.mInstantBuild { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
-    world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(unit_type).0 = time;
-    Advance::Started
+    pub(super) fn settle(&mut self, price: Price, payment: Payment) {
+        payment.apply(&mut Account::new(&mut *self.world, self.player, price));
+    }
+    pub(super) fn pay_class(&mut self, class: u64, index: i32) -> u32 {
+        let (unit_type, charge) = ClassCharge { class, index }.read(self.world, self.player);
+        if let Some((node, scale)) = charge {
+            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
+        }
+        unit_type
+    }
+    pub(super) fn pay_order(&mut self, order: Order) {
+        if let Some((node, scale)) = Charge(order).read(self.world, self.player) {
+            self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
+        }
+    }
+    pub(super) fn queue(&mut self) -> &mut EeUnitsQueued {
+        &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
+    }
+
+    /// Price from the reduced queue, but reset the timer only after the refund.
+    pub(super) fn cancel(&mut self, order: Order, not_running: bool) {
+        let Some(at) = order.remove(self.queue(), not_running) else { return };
+        if let Some((node, scale)) = Charge(order).read(self.world, self.player) {
+            self.settle(Price { node, unit_class: 0 }, Payment::Refund { fraction: 1., improvement: Some(scale) });
+        }
+        order.finish_removal(self.queue(), at);
+    }
+
+    /// Each accepted order changes the quoted level of its successors.
+    /// Repair never charges a second time and therefore has no callback.
+    pub(super) fn requeue(&mut self) {
+        let keys: Vec<_> = self.queue().map.keys().copied().collect();
+        for unit_type in keys {
+            let list = std::mem::take(&mut self.queue().entry(unit_type).1);
+            for item in list {
+                let order = Order { unit_type, index: item as i32 };
+                if matches!(CheckBuy(order).read(self.world, self.player), Ok(true)) {
+                    self.queue().entry(unit_type).1.push(item);
+                }
+            }
+            if self.queue().entry(unit_type).1.is_empty() {
+                self.queue().map.remove(&unit_type);
+            }
+        }
+    }
+
+    pub(super) fn advance(&mut self, unit_type: u32) -> Advance {
+        let world = &mut *self.world;
+        let player = self.player;
+        let fields = &world.player_by_handle(player).expect("improvement owner").fields;
+        let Some(entry) = fields.mQueued.map.get(&unit_type) else { return Advance::Missing };
+        let Some(&index) = entry.1.first() else { return Advance::Empty };
+        if ClassAt(unit_type as usize).read(world, player).is_none() {
+            return Advance::Empty;
+        }
+        let order = Order { unit_type, index: index as i32 };
+        let Some(offer) = order.read(world, player).filter(Offer::can_improve) else { return Advance::Missing };
+        let time = if fields.mInstantBuild { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
+        world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(unit_type).0 = time;
+        Advance::Started(if CurrentPlayer.read(world, player) == Some(player) {
+            GroupRefresh.read(world, player)
+        } else {
+            None
+        })
+    }
+
+    pub(super) fn change_level(&mut self, order: Order, delta: i32) -> Option<(i32, i32)> {
+        use crate::units::player_upgrades::UpgradeStats;
+        let world = &mut *self.world;
+        let index = order.unit_type as usize;
+        let [base, flight, power, old] = UpgradeStats(index).read(world, self.player)?;
+        let handle = *world.player_by_handle(self.player)?.objects.upgrades.get(index)?;
+        let (upgrade, classes, data) = world.upgrade_with_data_mut(handle)?;
+        let (class, projectile) = upgrade.linked_classes(classes);
+        crate::units::improvement::change_level_with_classes(data, upgrade, class, projectile, order.index, delta);
+        match order.index {
+            8 => {
+                let capacity = if base > 0 { flight } else { power };
+                let stats = UpgradeStats(index).read(world, self.player).unwrap_or_default();
+                crate::units::player_units::Capacity::from_stats(stats).rescale(
+                    world,
+                    self.player,
+                    crate::units::player_units::ImprovedUnits(order.unit_type),
+                    capacity,
+                );
+                None
+            }
+            9 if old != 0 => Some((old, upgrade.fields.mMaxHitPoints)),
+            _ => None,
+        }
+    }
+}
+
+impl Order {
+    pub(super) fn remove(self, queue: &mut EeUnitsQueued, not_running: bool) -> Option<usize> {
+        let entry = queue.map.get_mut(&self.unit_type)?;
+        let skip = usize::from(not_running);
+        let at = entry.1.iter().skip(skip).position(|&x| x == self.index as u32)? + skip;
+        entry.1.remove(at);
+        Some(at)
+    }
+    pub(super) fn finish_removal(self, queue: &mut EeUnitsQueued, at: usize) {
+        let entry = queue.entry(self.unit_type);
+        if at == 0 {
+            entry.0 = 0.;
+        }
+        if entry.1.is_empty() {
+            queue.map.remove(&self.unit_type);
+        }
+    }
 }

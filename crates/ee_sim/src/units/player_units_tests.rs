@@ -793,6 +793,18 @@ fn arena_bucket_stops_at_count_and_stale_next_id() {
     assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), 0);
 }
 
+fn visit_pending(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: u64,
+    pass: PendingPass,
+    mut visit: impl FnMut(PendingPass, u64),
+) {
+    let mut cursor = PendingCursor::new(pass, false);
+    while let Some((pass, unit)) = owner.update(|world| cursor.next(world, player)) {
+        visit(pass, unit);
+    }
+}
+
 #[test]
 fn pending_entries_are_reloaded_after_each_add() {
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
@@ -1307,4 +1319,35 @@ fn removal_rechecks_the_live_complex_and_class_after_membership_callbacks() {
     let pl = world.player_by_handle(player).unwrap();
     assert_eq!(pl.saved.mPopulationCount, 6);
     assert_eq!((pl.fields.mNumHeroes, pl.fields.mNumTeleporters), (0, 0));
+}
+
+#[test]
+fn placement_counts_on_screen_once_and_wall_rechecks_the_foundation_after_callbacks() {
+    use crate::units::player::PlayerQuery;
+    use crate::units::step::UnitStep;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mAIKind = AI_KIND_HERO;
+    class.fields.mUnitType = TYPE_TELEPORTER;
+    class.fields.mCategory = CATEGORY_GATE as _;
+    let id = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(id, class);
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let row = world.units_mut().get_mut(key).unwrap();
+    row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    row.unit.mComplexUnit = Some(key);
+    row.unit.mUnitClass = Some(id);
+    row.complex.mIsFoundation = true;
+    assert_eq!(note_placement(UnitStep::for_tick(&mut world, handle), player), None);
+    let mut header = FakeWorld::default();
+    header.fields.mGameScreenActive = true;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert_eq!(note_placement(UnitStep::for_tick(&mut world, handle), player), Some((handle, true)));
+    let f = &world.player_by_handle(player).unwrap().fields;
+    assert_eq!((f.mNumHeroes, f.mNumTeleporters), (1, 1));
+    assert!(!NeedsWall(handle).read(&world, player));
+    world.units_mut().get_mut(key).unwrap().complex.mIsFoundation = false;
+    assert!(NeedsWall(handle).read(&world, player));
 }

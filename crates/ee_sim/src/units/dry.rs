@@ -177,7 +177,8 @@ struct DryGoal {
 }
 
 /// One sweep case owns the dry groups, goals, draws and log. Only reads reach the game.
-pub(super) struct DryHost<G> {
+pub(super) struct DryHost<'s, G: SweepReads> {
+    inputs: &'s G::Inputs,
     game: G,
     /// the dry groups' units (ids; EE_UNIT_ID_NONE for a unit no id resolves), by tag (0: the sweep's selection)
     groups: Vec<Vec<u32>>,
@@ -207,126 +208,174 @@ fn remove_first(units: &mut Vec<u32>, unit: u32) {
     }
 }
 
-/// Read a selection from the live generation, including the stationary
-/// airport exception. No callbacks can change membership during this pass.
-fn retain_mobile(world: &crate::World, units: &mut Vec<u32>) {
-    units.retain(|&id| {
-        let Some(u) = crate::units::ffi::resolve_unit_in(world, id) else { return false };
-        if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
-            return false;
-        }
-        let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats.raw_u64()));
-        stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
-            || u.unit
-                .mUnitClass
-                .and_then(|class| world.class(class))
-                .is_some_and(|class| class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32)
-    });
+use super::{group::MemberFilter, store::EeUnitRecord};
+use std::collections::BTreeMap;
+
+/// All command cases share one selection generation. The listing and live
+/// registry have different lifetimes and must be sampled independently.
+#[derive(Default)]
+pub(super) struct SweepInputs {
+    rows: BTreeMap<u32, EeUnitRecord>,
+    live: BTreeMap<u32, Member>,
+    routes: BTreeMap<u64, [u32; 2]>,
 }
 
-/// Reads needed only for dry command capture. The game host supplies
-/// the very same owner for the dry log and the orders it delegates.
+struct Member {
+    tile: (i64, i64),
+    goal: u8,
+    mobile: bool,
+    ground: bool,
+    citizen: bool,
+    other: bool,
+}
+
+impl Member {
+    fn read(world: &crate::World, id: u32) -> Option<Self> {
+        let order = super::uh_body::Order::new(world, id);
+        if order.handle == 0 {
+            return None;
+        }
+        let unit = order.unit();
+        let mobile = unit.is_some_and(|u| {
+            if !u.complex.mIsCommandable || u.unit.mHitPoints <= 0 {
+                return false;
+            }
+            let stats = u.unit.mStats.and_then(|stats| world.upgrade(stats.raw_u64()));
+            stats.is_some_and(|stats| stats.fields.mMaxVelocity != 0.0)
+                || u.unit.mUnitClass.and_then(|class| world.class(class)).is_some_and(|class| {
+                    class.fields.mUnitType == crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u32
+                })
+        });
+        Some(Self {
+            mobile,
+            tile: unit.map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY))),
+            goal: unit.and_then(|u| u.complex.mGoalState).and_then(|g| world.goals().get(g)).map_or(0, |g| g.kind),
+            ground: MemberFilter::GroundAttackers.matches_object(world, id),
+            citizen: MemberFilter::Citizens.matches_object(world, id),
+            other: MemberFilter::NonCitizens.matches_object(world, id),
+        })
+    }
+}
+
+impl SweepInputs {
+    pub(super) fn read(world: &crate::World, selection: impl Iterator<Item = u32>) -> Self {
+        let rows = selection.filter_map(|id| world.unit_record(id).map(|row| (id, row))).collect();
+        let live = world.unit_ids.live_ids().filter_map(|id| Member::read(world, id).map(|m| (id, m))).collect();
+        let routes = world
+            .patrol_groups()
+            .iter()
+            .map(|(id, route)| {
+                let points = route.points();
+                let first = points
+                    .first()
+                    .and_then(|&handle| world.units().get_by_handle(handle))
+                    .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
+                (id.to_raw(), [points.len() as u32 + 1, first])
+            })
+            .collect();
+        Self { rows, live, routes }
+    }
+    fn filter(&self, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32 {
+        let Some(filter) = compare else {
+            units.retain(|id| self.live.get(id).is_some_and(|m| m.mobile));
+            return 0;
+        };
+        filter.retain(units, |id| {
+            let object = self.live.get(&id).is_some_and(|m| match filter {
+                MemberFilter::GroundAttackers => m.ground,
+                MemberFilter::Citizens => m.citizen,
+                MemberFilter::NonCitizens => m.other,
+            });
+            (self.rows.get(&id).copied(), object)
+        })
+    }
+    pub(super) fn route_words(&self, route: u64) -> [u32; 2] {
+        self.routes.get(&route).copied().unwrap_or([u32::from(route != 0), EE_UNIT_ID_NONE])
+    }
+}
+
+impl super::store::UnitView for &SweepInputs {
+    fn unit(&mut self, id: u32) -> Option<&EeUnitRecord> {
+        self.rows.get(&id)
+    }
+}
+
+/// A case borrows the sweep inputs, while keeping the game host available
+/// for live gameplay operations that cannot run under a world borrow.
 pub(super) trait SweepReads: Host {
-    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32>;
-    fn resolved(&self, unit: u32) -> u32;
+    type Inputs;
+    fn fill_members(&self, inputs: &Self::Inputs, ids: &[u32], slot: i64) -> Vec<u32>;
+    fn resolved(&self, inputs: &Self::Inputs, unit: u32) -> u32;
     fn pid(&self, player: HostRef) -> u32;
-    /// A mobile keep uses only the live units. The other predicates also
-    /// compare their answer to the store while retaining the kept IDs.
-    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32;
-    fn goal_state_kind(&self, id: u32) -> u8;
-    fn tile(&self, id: u32) -> (i64, i64);
-    fn route_words(&self, route: *mut std::ffi::c_void) -> [u32; 2];
+    fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32;
+    fn goal_state_kind(&self, inputs: &Self::Inputs, id: u32) -> u8;
+    fn tile(&self, inputs: &Self::Inputs, id: u32) -> (i64, i64);
+    fn route_words(&self, inputs: &Self::Inputs, route: *mut c_void) -> [u32; 2];
 }
 
 #[cfg(not(test))]
 impl SweepReads for crate::units::host::GameHost<&dyn crate::world::game_hooks::GameWorld> {
-    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32> {
-        if ids.is_empty() {
-            return Vec::new();
+    type Inputs = SweepInputs;
+    fn fill_members(&self, inputs: &Self::Inputs, ids: &[u32], slot: i64) -> Vec<u32> {
+        let mut taken = Vec::with_capacity(ids.len());
+        let mut rows = inputs;
+        super::group::fill_members(&mut rows, ids, slot, &mut taken);
+        taken
+    }
+    fn resolved(&self, inputs: &Self::Inputs, unit: u32) -> u32 {
+        if inputs.live.contains_key(&unit) {
+            unit
+        } else {
+            EE_UNIT_ID_NONE
         }
-        let selection = crate::units::ffi::Selection::Fill { player: None, slot };
-        self.owner.inspect(|world| selection.read(world, ids)).finish()
     }
-    fn resolved(&self, unit: u32) -> u32 {
-        crate::units::uh_body::game::UhGame(self.owner).inspect_order(unit, |order| {
-            if order.handle == 0 {
-                EE_UNIT_ID_NONE
-            } else {
-                unit
-            }
-        })
-    }
-    /// `PlayerID(player)`: `mPlayerID`
     fn pid(&self, player: HostRef) -> u32 {
         self.sender(player).0
     }
-
-    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32 {
-        self.owner.inspect(|world| match compare {
-            Some(filter) => filter.check(world, units),
-            None => {
-                retain_mobile(world, units);
-                0
-            }
-        })
+    fn filter_members(&self, inputs: &Self::Inputs, units: &mut Vec<u32>, compare: Option<MemberFilter>) -> u32 {
+        inputs.filter(units, compare)
     }
-
-    fn goal_state_kind(&self, id: u32) -> u8 {
-        crate::units::uh_body::game::UhGame(self.owner).inspect_order(id, |order| {
-            let Some(unit) = order.unit() else { return 0 };
-            crate::world::UnitView::from_world_handle(order.world, unit.as_handle())
-                .and_then(|view| view.goal_in(order.world))
-                .map_or(0, |(kind, _)| kind)
-        })
+    fn goal_state_kind(&self, inputs: &Self::Inputs, id: u32) -> u8 {
+        inputs.live.get(&id).map_or(0, |m| m.goal)
     }
-
-    fn tile(&self, id: u32) -> (i64, i64) {
-        crate::units::uh_body::game::UhGame(self.owner).inspect_order(id, |order| {
-            order.unit().map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))
-        })
+    fn tile(&self, inputs: &Self::Inputs, id: u32) -> (i64, i64) {
+        inputs.live.get(&id).map_or((0, 0), |m| m.tile)
     }
-
-    /// A route's two words: its points' count + 1 (0: none) and its first point's id (heap addresses differ between
-    /// runs).
-    fn route_words(&self, route: *mut std::ffi::c_void) -> [u32; 2] {
-        if route.is_null() {
-            return [0, crate::units::host::EE_UNIT_ID_NONE];
-        }
-        self.owner.inspect(|world| {
-            let points = world.patrol_groups().get_raw(route as u64).map_or(&[][..], |route| route.points());
-            let first = points
-                .first()
-                .and_then(|&handle| world.units().get_by_handle(handle))
-                .map_or(crate::units::host::EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
-            [points.len() as u32 + 1, first]
-        })
+    fn route_words(&self, inputs: &Self::Inputs, route: *mut c_void) -> [u32; 2] {
+        inputs.route_words(route as u64)
     }
 }
 
 #[cfg(test)]
 impl SweepReads for crate::units::host::tests::MockHost {
-    fn fill_members(&self, ids: &[u32], slot: i64) -> Vec<u32> {
+    type Inputs = ();
+    fn fill_members(&self, _: &Self::Inputs, ids: &[u32], slot: i64) -> Vec<u32> {
         crate::units::ffi::fill_members(ids, slot)
     }
     // The mock host has no live unit registry.
-    fn resolved(&self, _unit: u32) -> u32 {
+    fn resolved(&self, _: &Self::Inputs, _unit: u32) -> u32 {
         EE_UNIT_ID_NONE
     }
     fn pid(&self, player: HostRef) -> u32 {
         player.0 as usize as u32
     }
-    fn filter_members(&self, units: &mut Vec<u32>, compare: Option<crate::units::group::MemberFilter>) -> u32 {
+    fn filter_members(
+        &self,
+        _: &Self::Inputs,
+        units: &mut Vec<u32>,
+        compare: Option<crate::units::group::MemberFilter>,
+    ) -> u32 {
         let Some(filter) = compare else { return 0 };
         let object = !matches!(filter, crate::units::group::MemberFilter::Citizens);
         filter.retain(units, |id| (self.units.get(&id).copied(), object))
     }
-    fn goal_state_kind(&self, _id: u32) -> u8 {
+    fn goal_state_kind(&self, _: &Self::Inputs, _id: u32) -> u8 {
         0
     }
-    fn tile(&self, id: u32) -> (i64, i64) {
+    fn tile(&self, _: &Self::Inputs, id: u32) -> (i64, i64) {
         (i64::from(id), i64::from(id) + 1)
     }
-    fn route_words(&self, route: *mut std::ffi::c_void) -> [u32; 2] {
+    fn route_words(&self, _: &Self::Inputs, route: *mut std::ffi::c_void) -> [u32; 2] {
         if route.is_null() {
             [0, crate::units::host::EE_UNIT_ID_NONE]
         } else {
@@ -335,9 +384,9 @@ impl SweepReads for crate::units::host::tests::MockHost {
     }
 }
 
-impl<G: SweepReads> DryHost<G> {
-    pub(super) fn new(game: G, units: &[u32]) -> Self {
-        Self { game, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
+impl<'s, G: SweepReads> DryHost<'s, G> {
+    pub(super) fn new(game: G, units: &[u32], inputs: &'s G::Inputs) -> Self {
+        Self { game, inputs, groups: vec![units.to_vec()], goals: Vec::new(), log: Vec::new(), mismatches: 0, draws: 0 }
     }
 
     /// Group zero always holds the sweep's selection.
@@ -359,7 +408,7 @@ impl<G: SweepReads> DryHost<G> {
     }
 
     fn log_route(&mut self, route: HostRef) {
-        self.log(&self.game.route_words(route.0));
+        self.log(&self.game.route_words(self.inputs, route.0));
     }
 
     fn log_group(&mut self, code: u32, group: HostRef) {
@@ -381,12 +430,12 @@ impl<G: SweepReads> DryHost<G> {
     }
 
     fn keep(&mut self, group: HostRef, code: u32, filter: crate::units::group::MemberFilter) {
-        self.mismatches += self.game.filter_members(&mut self.groups[tag(group)], Some(filter));
+        self.mismatches += self.game.filter_members(self.inputs, &mut self.groups[tag(group)], Some(filter));
         self.log_group(code, group);
     }
 }
 
-impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<G> {
+impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<'_, G> {
     type Player = HostRef;
     fn target_matches(&mut self, request: CastRequest) -> bool {
         let unit = request.unit;
@@ -400,7 +449,7 @@ impl<G: SweepReads> crate::units::commands::CastChecks for DryHost<G> {
     }
 }
 
-impl<G: SweepReads> Host for DryHost<G> {
+impl<G: SweepReads> Host for DryHost<'_, G> {
     type Draw = ();
     fn command_unit(&mut self, id: u32, viewer: Option<u64>) -> crate::units::group::CommandUnit {
         self.game.command_unit(id, viewer)
@@ -415,7 +464,7 @@ impl<G: SweepReads> Host for DryHost<G> {
             | Heal { target, .. }
             | Build { target, .. }
             | Cast { caster: target, .. }
-            | Unload { first: target, .. } => self.game.resolved(target) != EE_UNIT_ID_NONE,
+            | Unload { first: target, .. } => self.game.resolved(self.inputs, target) != EE_UNIT_ID_NONE,
             _ => true,
         };
         let trace = goal_trace(*spec);
@@ -453,7 +502,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         // EEActiveGroup::Fill: the units the store's test takes, in the selection's order (the dry host sorts neither
         // the selection nor the group: the sort is logged)
         let from = &self.groups[tag(selection)];
-        let taken = self.game.fill_members(from, i64::from(slot));
+        let taken = self.game.fill_members(self.inputs, from, i64::from(slot));
         self.groups[tag(group)] = taken.iter().map(|&k| from[k as usize]).collect();
         self.log(&[FILL, tag(group) as u32, tag(selection) as u32, sort as u32, slot as u32]);
         Self::log_ids(&mut self.log, &self.groups[tag(group)]);
@@ -465,7 +514,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[PENDING, self.game.pid(player), tag(group) as u32]);
     }
     fn group_keep_mobile(&mut self, group: HostRef) {
-        self.game.filter_members(&mut self.groups[tag(group)], None);
+        self.game.filter_members(self.inputs, &mut self.groups[tag(group)], None);
         self.log_group(KEEP_MOBILE, group);
     }
     fn group_clear_goal(&mut self, group: HostRef) {
@@ -522,7 +571,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         point
     }
     fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-        let (x, y) = self.game.tile(target);
+        let (x, y) = self.game.tile(self.inputs, target);
         self.log(&[ADD_UNIT_TILE, unit, target, self.game.pid(player), bits(x as f32), bits(y as f32)]);
     }
     fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
@@ -663,7 +712,7 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
         // a unit the dry host does not know (the dry building's complex unit): its two dry farms
-        if self.game.resolved(unit) != EE_UNIT_ID_NONE {
+        if self.game.resolved(self.inputs, unit) != EE_UNIT_ID_NONE {
             self.game.free_farms(unit, out);
         } else {
             *out = DRY_FARMS.to_vec();
@@ -782,7 +831,7 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
         self.log(&[REMOVE_UNIT, tag(group) as u32, unit]);
         let units = &mut self.groups[tag(group)];
-        remove_first(units, self.game.resolved(unit));
+        remove_first(units, self.game.resolved(self.inputs, unit));
     }
     fn unit_clear_goals(&mut self, unit: u32) {
         self.log(&[CLEAR_GOALS, unit]);
@@ -831,7 +880,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         self.log(&[QUEUE_TIMER, unit, queue as u32, ms as u32]);
     }
     fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
-        let kind = self.game.goal_state_kind(unit);
+        let kind = self.game.goal_state_kind(self.inputs, unit);
         let h = self.handle(DryGoal { ctor: CTOR_GOAL_STATE, unit: 0, real: std::ptr::null_mut() });
         self.log(&[LOG_GOAL_STATE_CLONE, unit, u32::from(kind)]);
         Some(h)
@@ -892,7 +941,7 @@ impl<G: SweepReads> Host for DryHost<G> {
         // a load goal the dry host made is valid for an even carrier id and its tile is the carrier's
         let g = self.goal_of(goal.0);
         let (valid, x, y) = if g.real.is_null() {
-            let (x, y) = self.game.tile(g.unit);
+            let (x, y) = self.game.tile(self.inputs, g.unit);
             (g.unit & 1 == 0, x as i32, y as i32)
         } else {
             self.game.load_goal_fields(HostRef(g.real))
@@ -915,7 +964,7 @@ impl<G: SweepReads> Host for DryHost<G> {
     fn group_add_unit(&mut self, group: HostRef, unit: u32) {
         self.log(&[ADD_UNIT, tag(group) as u32, unit]);
         let units = &mut self.groups[tag(group)];
-        units.push(self.game.resolved(unit));
+        units.push(self.game.resolved(self.inputs, unit));
     }
     fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
         let first = rejected.len();
@@ -949,7 +998,7 @@ impl<G: SweepReads> Host for DryHost<G> {
     }
 }
 
-impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<G> {
+impl<G: SweepReads> crate::units::host::ConstructionHost for DryHost<'_, G> {
     fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
         self.log(&[MAKE_BUILDING, self.game.pid(player), unit_type as u32, x as u32, y as u32]);
         DRY_BUILDING

@@ -88,10 +88,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
         }
         O::AvailablePoints => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            ee_sim::units::player_objects::with_player_civ(crate::sim_world::cell(), pl as u64, |_, civ| {
-                civ.mAvailablePoints as i64
-            })
-            .unwrap_or_default()
+            i64::from(crate::civilization::profile::points(crate::sim_world::cell(), pl as u64).0)
         }
         O::AddPoints(points) => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());

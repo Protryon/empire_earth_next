@@ -13,7 +13,8 @@ use std::collections::BTreeSet;
 use ee_base::random::float_to_long;
 
 use super::place_host::{
-    distance_squared, shuffle, sort_by_key, within, CitizenTarget, PlaceHost, Rect, SiteShore, Tile, CP_NO_TILE,
+    distance_squared, shuffle, sort_by_key, within, CitizenTarget, PlaceHost, Rect, SiteSafety, SiteShore, Tile,
+    CP_NO_TILE,
 };
 use super::resource_center as rc;
 
@@ -268,7 +269,7 @@ pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) ->
 
 /// `HasEnemyNear`: a real threat the player sees or remembers (`EECPNextSiteThreat`).
 pub fn has_enemy_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    h.site_threat(t)
+    h.site_safety(t, false) == SiteSafety::Blocked
 }
 
 // ---- the site tiles
@@ -323,6 +324,23 @@ pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement) -> i32 {
 
 // ---- CanBuildAt
 
+/// The original's area walk short-circuits on a choke point. Island and
+/// planet maps skip choke points and gates, but hills still block the site.
+pub(super) fn strict_site(
+    flags: u32,
+    mut occupied: impl FnMut(crate::astar::cm_queries::CmArea) -> bool,
+) -> SiteSafety {
+    use crate::astar::cm_queries::CmArea;
+    let open = flags & (CP_MAP_ISLANDS | CP_MAP_PLANETS) != 0;
+    if (!open && occupied(CmArea::ChokePoint)) || occupied(CmArea::Hill) {
+        SiteSafety::Blocked
+    } else if open {
+        SiteSafety::OpenMap
+    } else {
+        SiteSafety::Clear
+    }
+}
+
 /// `CanBuildAt`: free ground on the right (or a reachable) continent, no enemies; strictly also no choke point, hill,
 /// bush, runway end, town centre, gate near and walkable ground around it but for one run (at least 3 tiles for the
 /// site classes, which need a side or corner tile on the continent).
@@ -352,32 +370,20 @@ pub fn can_build_at<H: PlaceHost + ?Sized>(
     }
     if result && is_site_class(class) {
         let tiles = h.side_tiles([x, y], size);
-        result = tiles.iter().any(|&s| h.tile_continent(s) == continent);
+        result = h.touches_continent(&tiles, continent);
         if !result {
             let tiles = h.corner_tiles([x, y], size);
-            result = tiles.iter().any(|&s| h.tile_continent(s) == continent);
+            result = h.touches_continent(&tiles, continent);
         }
     }
     if !result {
         return false;
     }
-    result = !has_enemy_near(h, [x, y]);
-    if !(result && strict) {
-        return result;
+    let safety = h.site_safety(t, strict);
+    if !strict || safety == SiteSafety::Blocked {
+        return safety != SiteSafety::Blocked;
     }
-    let open = h
-        .map_flags()
-        .is_some_and(|flags| flags & CP_MAP_ISLANDS == CP_MAP_ISLANDS || flags & CP_MAP_PLANETS == CP_MAP_PLANETS);
-    if !open {
-        result = !h.choke_at(t);
-    }
-    if !result {
-        return false;
-    }
-    result = !h.hill_at(t);
-    if !result {
-        return false;
-    }
+    let open = safety == SiteSafety::OpenMap;
     if class == CP_TYPE_FARM || class == CP_TYPE_ROBOTIC_FARM {
         result = !h.tile_unit_of_type(t, CP_TYPE_FORAGE_BUSH);
     }
@@ -552,13 +558,10 @@ pub fn find_airport_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bo
                     break;
                 }
                 let (x, y) = (t[0], t[1]);
-                if h.tile_terrain(t).is_none() {
+                let Some(direction) = h.airport_facing(center, t) else {
                     continue;
-                }
-                if !h.citizen_connected(center, CitizenTarget::Tile(t)) {
-                    continue;
-                }
-                match h.facing_quarter(t) {
+                };
+                match direction {
                     0 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, size + 2, length),
                     1 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - offset - length - 1, size + 2, length),
                     2 => result = h.block_takes(CP_TYPE_AIRPORT, x - 1, y - 1, length, size + 2),

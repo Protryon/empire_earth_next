@@ -469,6 +469,24 @@ impl SavedPaths for File {
 }
 
 #[test]
+fn short_group_read_preserves_the_failed_id_slot_without_consuming_a_selection_index() {
+    let mut w = World::default();
+    let group = new(&mut w, GroupKind::Selected, PLAYER, 0);
+    set_saved_group_in(&w, raw_of(group), 7);
+    let mut file = File::default();
+    for word in [KEEP_FORMATION, 2, 55] {
+        assert_eq!(file.write_ulong(word), OK);
+    }
+    assert_eq!(w.update_world(|world| load(world, group, &mut file)), 2);
+    w.inspect(|world, _| {
+        assert_eq!(units(world, group), [55, 0]);
+        assert_eq!(saved_group_of(world, raw_of(group)), 7);
+    });
+    w.update_world(|world| live_group(world, group).units.clear());
+    dereference(&mut w, group);
+}
+
+#[test]
 fn a_selection_saves_and_repairs_as_the_original() {
     let mut w = World::default();
     let a = w.unit(0x10, 11, 7, 0);
@@ -482,12 +500,12 @@ fn a_selection_saves_and_repairs_as_the_original() {
         add(&mut w, g, a);
         add(&mut w, g, b);
         set_saved_group_in(&w, g as usize as u64, hot2 as usize as u64);
-        assert_eq!(save(&mut w, g, &mut f), 0);
+        assert_eq!(w.inspect(|world, records| save(world, records, g, &mut f)), 0);
         let v: Vec<i64> = f.values.iter().map(|x| x.1).collect();
         // the formation kind 0, two ids, the saved group's slot
         assert_eq!(v, vec![0, 2, 11, 12, 1]);
         let l = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        assert_eq!(load(&w, l, &mut f), 0);
+        assert_eq!(w.update_world(|world| load(world, l, &mut f)), 0);
         assert_eq!(w.inspect(|world, _| units(world, l)), vec![11, 12], "ids until RepairPointers");
         assert_eq!(w.inspect(|world, _| saved_group_of(world, l as usize as u64)) as usize, 1);
         repair_pointers(&mut w, l);
@@ -497,10 +515,10 @@ fn a_selection_saves_and_repairs_as_the_original() {
         // none saved: -1; an empty selection keeps it
         let e = new(&mut w, GroupKind::Selected, PLAYER, 0);
         let mut f2 = File::default();
-        save(&mut w, e, &mut f2);
+        w.inspect(|world, records| save(world, records, e, &mut f2));
         assert_eq!(f2.values.back().unwrap().1, u32::MAX as i64);
         let e2 = new(&mut w, GroupKind::Selected, PLAYER, 0);
-        load(&w, e2, &mut f2);
+        w.update_world(|world| load(world, e2, &mut f2));
         repair_pointers(&mut w, e2);
         assert_eq!(w.inspect(|world, _| saved_group_of(world, e2 as usize as u64)), 0);
         for x in [g, l, e, e2, hot, hot2] {
@@ -1226,16 +1244,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn kill_unit(&mut self, _player: u64, unit: u64) {
         self.log.push(format!("body kill_unit {:#x} 0 0", unit));
     }
-    fn pulse_unit(&mut self, unit: u64, sight: f32) {
-        self.log.push(format!("body line_of_sight {:#x} 0 0", unit));
-        let delta = sight - f32::from_bits(self.answer("line_of_sight") as u32);
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body set_sight {unit:#x} {} 0", delta.to_bits()));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-        self.log.push(format!("body complex_sight_off {unit:#x} 0 0"));
-        self.log.push(format!("body sight_zero {unit:#x} 0 0"));
-        self.log.push(format!("body sight_on {unit:#x} 0 0"));
-    }
     fn apply_camouflage(&mut self, player: u64, on: bool) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
@@ -1598,32 +1606,6 @@ fn the_stranded_units_die_and_the_media_unload_last_first() {
             format!("list clear {:?} false", PlayerList::Media),
         ]
     );
-}
-
-#[test]
-fn the_sight_pulse_raises_then_drops_each_units_sight() {
-    use crate::units::player_body::*;
-    let mut w = World::default();
-    let u = w.unit(0x10, 7, 9, 0);
-    w.body_answers.insert("line_of_sight", [2.5f32.to_bits() as i64].into());
-    pulse_sight(&mut w, PLAYER, true, 10.0, 7);
-    let s = 7.5f32.to_bits();
-    assert_eq!(
-        bodies(&w.log),
-        vec![
-            format!("body line_of_sight {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body set_sight {u:#x} {s} 0"),
-            format!("body sight_on {u:#x} 0 0"),
-            format!("body complex_sight_off {u:#x} 0 0"),
-            format!("body sight_zero {u:#x} 0 0"),
-            format!("body sight_on {u:#x} 0 0"),
-        ]
-    );
-    // no unit of the id: nothing
-    w.log.clear();
-    pulse_sight(&mut w, PLAYER, true, 10.0, 8);
-    assert!(bodies(&w.log).is_empty());
 }
 
 impl crate::units::player_body::MapRules for World {

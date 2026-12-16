@@ -34,14 +34,20 @@ fn attacker_in(world: &World, unit: u64) -> Option<u64> {
 struct Retaliation {
     unit: u64,
     target: u64,
+    attacker_id: u32,
 }
 
 impl Retaliation {
     fn begin(world: &World, unit: u64) -> (Self, Sight) {
-        let target = attacker_in(world, unit).unwrap_or(0);
+        let attacker = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| u.complex.mLastAttacker)
+            .and_then(|id| world.units().get(id));
+        let (target, attacker_id) = attacker.map_or((0, 0), |u| (u.as_handle(), u.rts.mUnitID));
         let player =
             UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
-        (Self { unit, target }, sight_in(world, target, Some(player), true))
+        (Self { unit, target, attacker_id }, sight_in(world, target, Some(player), true))
     }
 
     fn destination(self, world: &World, visible: bool) -> Option<[f32; 3]> {
@@ -119,31 +125,30 @@ pub(super) fn can_attack_in(world: &World, unit: u64, target: u64) -> bool {
 }
 
 #[cfg(not(test))]
-pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWorldHost<'_>>, unit: u64) {
-    use super::{cg_context, cg_query, cg_world, leaves, world_views};
-    use crate::units::{cu_body::game::Game, cu_small};
+pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWorldHost<'_>>, unit: u64) -> u32 {
+    use super::{cg_context, cg_query, cg_world};
+    use crate::units::step::UnitStep;
     let owner = h.host.query.owner;
-    let (response, sight) = h.read_records(|w| Retaliation::begin(w, unit));
+    let (response, location) = h.read_records(|w| {
+        let (response, sight) = Retaliation::begin(w, unit);
+        let seen = sight.resolve(w, response.target, true);
+        (response, response.destination(w, seen))
+    });
     let target = response.target;
-    let location = match sight {
-        Sight::Visible(true) => None,
-        Sight::Visible(false) => h.read_records(|w| response.destination(w, false)),
-        Sight::Footprint(viewer) => {
-            let tiles = crate::units::uu_direct::footprint_tiles(owner, target);
-            h.read_records(|w| response.destination(w, leaves::footprint_seen(w, viewer, tiles, true)))
-        }
-    };
     let goal = cg_context::retaliate(owner, unit, target, location);
     let allies = h.read_records(|w| Some((response.recruit_for(w)?, cg_world::nearby_allies(w, unit, 5.))));
     if let Some((player, nearby)) = allies {
         let mut tile = [0; 2];
         for near in nearby.into_iter().rev() {
-            if !h.read_records(|w| eligible_in(w, near, player) && can_attack_in(w, near, target)) {
-                continue;
-            }
-            if cu_small::is_target_ignored(&mut Game::for_owner(owner), near, target, true)
-                || !h.read_records(|w| available_in(w, near))
-            {
+            // Record the ignore check only for eligible units, before testing their order.
+            let available = UnitStep::for_owner(owner, near, |step| {
+                let w = step.world;
+                eligible_in(w, near, player)
+                    && can_attack_in(w, near, target)
+                    && !super::world::is_target_ignored(w, near, target, true)
+                    && available_in(w, near)
+            });
+            if !available {
                 continue;
             }
             // Reachability can leave its input unchanged. Reuse the previous tile.
@@ -151,7 +156,7 @@ pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWo
             if cg_query::is_attack_reachable_for(owner, near, target, (x, y)) {
                 cg_context::assist(owner, near, goal);
             } else {
-                cu_small::ignore_target(&mut Game::for_owner(owner), near, target);
+                UnitStep::for_owner(owner, near, |step| super::world::ignore_target(step.world, step.handle, target));
             }
         }
     }
@@ -160,7 +165,12 @@ pub(crate) fn attacked(h: &mut super::reads::Stored<'_, super::world::EeCombatWo
     if let Some(previous) = h.read_records(|w| attacker_in(w, unit)) {
         crate::units::cu_fwd_view::release_unit_ref_in(owner, previous);
     }
-    world_views::write_unit_for(owner, unit, |u| u.complex.mLastAttacker = None);
+    crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+        if let Some(u) = step.combat_unit() {
+            u.complex.mLastAttacker = None;
+        }
+    });
+    response.attacker_id
 }
 
 #[cfg(test)]
@@ -208,7 +218,10 @@ mod tests {
     #[test]
     fn hidden_attacker_gets_a_ground_goal_only_for_a_mobile_defender() {
         let (mut w, [unit, target, helper]) = arena();
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 55;
         let (response, sight) = Retaliation::begin(&w, unit);
+        w.units_mut().get_by_handle_mut(target).unwrap().rts.mUnitID = 56;
+        assert_eq!(response.attacker_id, 55);
         assert_eq!(sight, Sight::Visible(true));
         assert_eq!(response.target, target);
         assert_eq!(response.destination(&w, false), None);

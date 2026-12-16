@@ -465,7 +465,7 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
         WorldPart::Towns if load => {
-            let (r, pending) = ee_sim::units::town_save::load_file(ctx.owner(), file.0, town_areas);
+            let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if let Some(towns) = pending {
                 ctx.owner().update(std::panic::Location::caller(), |world| towns.install(world));
             }
@@ -473,7 +473,9 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         }
         #[cfg(not(test))]
         WorldPart::Towns => {
-            ee_sim::units::town_save::save_file(ctx.owner(), file.0);
+            let towns =
+                ctx.owner().inspect(std::panic::Location::caller(), ee_sim::units::town_save::TownArchive::capture);
+            towns.save_file(file.0);
             0
         }
         _ => rust_part(ctx, file.0 as *mut c_void, load, which)
@@ -892,10 +894,12 @@ mod tests {
             ctx.after_load_ai_schedule(SavedSchedule::default());
         }
         let store = ee_sim::world::game_hooks::WorldStore::default();
-        let unexpected = |_| panic!("unexpected host record");
-        assert_eq!(other.fixups.run_for(&store, unexpected), 0);
-        assert_eq!(destination.fixups.run_for(&store, unexpected), 1);
-        assert_eq!(destination.fixups.run_for(&store, unexpected), 0);
+        assert!(other.fixups.tasks().next().is_none());
+        let mut tasks = destination.fixups.tasks();
+        let Some(ee_sim::world::game_hooks::RestoreTask::Edit(edit)) = tasks.next() else { panic!("schedule") };
+        assert!(store.update(|world| edit.apply(world)).is_none());
+        assert!(tasks.next().is_none());
+        assert!(destination.fixups.tasks().next().is_none());
     }
 
     #[test]

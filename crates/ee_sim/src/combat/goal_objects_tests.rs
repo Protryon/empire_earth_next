@@ -129,8 +129,14 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         part.rts.mTileY = 7;
         part.unit.mComplexUnit = Some(key);
         let (_, part) = w.units_mut().insert(part, false);
+        w.unit_ids.register(91, part as usize);
+        assert!(w.unit_ids.unregister(91, part as usize));
         (key, parent, part)
     });
+    let before = host.session().inspect(|w| w.units().holders(key).unwrap());
+    assert_eq!(host.restore_attacker(91, part, false), 0);
+    assert_eq!(host.restore_heal_target(91), parent);
+    assert_eq!(host.session().inspect(|w| w.units().holders(key)), Some(before + 1));
     assert_eq!(host.complex(part), parent);
     assert_eq!(host.unit_id(part), 91);
     assert_eq!(host.tile(part), [-2, 7]);
@@ -139,6 +145,7 @@ fn goal_reads_follow_the_live_complex_parent_and_default_for_stale_handles() {
         w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     });
     assert_eq!(host.complex(part), 0);
+    assert_eq!(host.restore_heal_target(91), 0);
     assert_eq!(host.unit_id(0), 0);
 }
 

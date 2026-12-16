@@ -19,7 +19,7 @@ pub(crate) struct Target<'w> {
 }
 
 impl<'w> Target<'w> {
-    pub(super) fn unit(&self) -> Option<&'w crate::world::Unit> {
+    pub(crate) fn unit(&self) -> Option<&'w crate::world::Unit> {
         self.world.units().get(self.unit?)
     }
 
@@ -36,7 +36,7 @@ impl<'w> Target<'w> {
         Some(&self.world.upgrade(self.unit()?.unit.mStats?.raw_u64())?.fields)
     }
 
-    pub(super) fn view(&self) -> Option<UnitView<'w>> {
+    pub(crate) fn view(&self) -> Option<UnitView<'w>> {
         UnitView::from_world_id(self.world, self.unit?)
     }
 
@@ -146,9 +146,6 @@ pub(crate) struct ActionQueries<'a> {
 impl ActionQueries<'_> {
     fn queries(&self) -> UnitQueries {
         UnitQueries { unit: self.unit, class: self.class }
-    }
-    pub(super) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
-        self.queries().resolve(world)
     }
     pub(super) fn inspect_target<R>(&self, read: impl FnOnce(Target<'_>) -> R) -> R {
         self.queries().inspect_target_for(self.owner, read)

@@ -1269,7 +1269,7 @@ pub fn gt_player(index: u32) -> usize {
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
     let owner = super::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|o| ee_sim::units::player_objects::player_name(o, player as u64)).unwrap_or_default(),
+        &owner.map(|o| crate::civilization::profile::Text::Name.read(o, player as u64)).unwrap_or_default(),
     );
 }
 
@@ -1277,7 +1277,7 @@ pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
 pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
     let owner = super::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|o| ee_sim::units::player_objects::civilization_name(o, player as u64)).unwrap_or_default(),
+        &owner.map(|o| crate::civilization::profile::Text::Civilization.read(o, player as u64)).unwrap_or_default(),
     );
 }
 

@@ -130,19 +130,19 @@ impl ActionReads<'_> {
         {
             use crate::world::effects::{EffectPlace, EffectRequest};
             let unit = self.host.unit;
-            let death = self.host.inspect_link(|w, _| {
+            self.host.step(|step| {
+                let w = step.world;
                 let u = crate::world::UnitView::from_world_handle(w, unit)?;
                 if !u.is_complex() {
                     return None;
                 }
-                Some(crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1))
-            });
-            if let Some(graphic_effect) = death {
-                self.owner.emit_effect(EffectRequest {
+                let graphic_effect = crate::world::ClassView::from_world_handle(w, self.host.class)?.effect_handle(1);
+                w.emit_effect(EffectRequest {
                     graphic_effect,
                     place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 });
-            }
+                Some(())
+            });
         }
     }
 }

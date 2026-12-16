@@ -141,6 +141,7 @@ struct MockUnit {
 struct Mock {
     reads: usize,
     scans: usize,
+    selection: Option<(u64, u8)>,
     block_once: Option<(i32, i32)>,
     parts: Vec<u64>,
     tiles: BTreeMap<(i32, i32), (i32, f32, Vec<u64>)>,
@@ -224,6 +225,24 @@ impl SearchTerrain for Mock {
     }
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
+    }
+    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
+        self.continent_id(x, y)
+    }
+    fn build_region(&mut self, id: u16) -> u64 {
+        self.continent_by_id(id)
+    }
+    fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
+        self.selection
+    }
+    fn citizen_flags(&mut self, _player: u64) -> i32 {
+        1
+    }
+    fn surface(&mut self, tile: u64) -> i32 {
+        self.tile_terrain(tile)
+    }
+    fn flat_site(&mut self, [x, y]: Tile) -> bool {
+        self.is_tile_flat(x, y)
     }
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
         self.continent_at(x, y)
@@ -421,20 +440,8 @@ impl UuHost for Mock {
     fn tile_visible_to(&mut self, _tile: u64, _player: u64) -> bool {
         true
     }
-    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
-        None
-    }
-    fn citizen_passability(&mut self, _player: u64) -> i32 {
-        1
-    }
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
-    }
-    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
-        (id != 0).then_some(1)
-    }
-    fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
-        a == b
     }
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
         crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
@@ -481,9 +488,6 @@ impl UuHost for Mock {
     }
     fn gate_ends(&mut self, _gate: u64) -> [[f32; 3]; 2] {
         [[0.0; 3], [0.0, 10.0, 0.0]]
-    }
-    fn set_launch_yaw(&mut self, unit: u64, yaw: f32) {
-        self.units[(unit / 0x100) as usize - 1].cx.mLaunchYaw = yaw;
     }
 }
 
@@ -784,8 +788,16 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
     m.add(5, 5, 92, 2, |_| {});
     assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 5, 5, false, false, &mut flag));
     assert_eq!(flag, Some(true));
-    assert!(block_takes(&mut m, 1, 90, 1, 1, 3, 2, false));
-    assert!(!block_takes(&mut m, 1, 90, 3, 3, 2, 2, false));
+    let before = m.scans;
+    assert!(m.search_terrain(|r| block_takes(r, 1, 90, [1, 1], [3, 2], false)));
+    assert_eq!(m.scans, before + 1);
+    assert!(!m.search_terrain(|r| block_takes(r, 1, 90, [3, 3], [2, 2], false)));
+    assert_eq!(m.scans, before + 2);
+    m.selection = Some((2, 1));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag));
+    assert_eq!(flag, Some(true)); // a rejected placement leaves the output untouched
+    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, true, false, &mut flag));
+    assert_eq!(flag, Some(false));
 }
 
 #[test]
@@ -832,11 +844,34 @@ fn a_launch_from_a_free_dock_faces_its_first_yaw() {
     let site = crate::units::uu_place::DockSite::read(&mut m, class, dock);
     assert_eq!(site.class.unit_type(), 95);
     assert_eq!(site.actor.obj(), dock);
-    assert!(dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t));
+    let launch = dock_ship_placement(&mut m, [0.0; 3], site, false, true, &mut t);
+    assert!(launch.found);
     // the step from the class's radius: half 1, inner 1, distance 2.5, step 0.2; the first yaw is the last launch
     // yaw (0) plus the step; the unit's next launch yaw one step on
-    assert!((m.u(dock).cx.mLaunchYaw - 0.4).abs() < 1e-6);
+    assert!((launch.yaw.unwrap() - 0.4).abs() < 1e-6);
     assert!(t.m[0][3] > 10.5);
+}
+
+#[test]
+fn launch_commit_writes_the_actor_but_captures_its_current_producer() {
+    use crate::units::{step::UnitStep, uu_place::DockLaunch};
+    let mut world = crate::World::new();
+    let mut producer = Box::new(crate::world::Unit::new(true));
+    producer.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    producer.complex.mLaunchYaw = 1.25;
+    let (parent, _) = world.units_mut().insert(producer, true);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    actor.unit.mComplexUnit = Some(parent);
+    let (id, unit) = world.units_mut().insert(actor, true);
+    let launch = DockLaunch { found: true, yaw: Some(0.75) };
+    assert_eq!(launch.finish(UnitStep::new(&mut world, unit, false), true), Some(1.25));
+    assert_eq!(world.units().get(id).unwrap().complex.mLaunchYaw, 0.75);
+    world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+    let unchanged = DockLaunch { found: false, yaw: None };
+    assert_eq!(unchanged.finish(UnitStep::new(&mut world, unit, false), true), Some(0.75));
+    world.units_mut().remove(id);
+    assert_eq!(launch.finish(UnitStep::new(&mut world, unit, false), true), Some(0.));
 }
 
 // ---- the spot searches ----

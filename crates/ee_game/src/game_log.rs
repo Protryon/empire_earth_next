@@ -97,7 +97,7 @@ pub(crate) fn player_epochs(
 
 /// The player's civilization's name (`mCivilization.GetName()`).
 fn civ_name(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P) -> String {
-    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(owner, pl as u64)).into_owned()
+    String::from_utf8_lossy(&crate::civilization::profile::Text::Civilization.read(owner, pl as u64)).into_owned()
 }
 
 fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView) -> String {

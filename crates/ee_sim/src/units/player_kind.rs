@@ -103,7 +103,7 @@ pub fn own_can_produce(
 pub fn own_pay(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, tech: u64, unit_type: i32, fraction: f32) {
     #[cfg(not(test))]
     if let Some(refs) = crate::units::player::refs_of(owner, p) {
-        refs.economy(|e| e.pay(owner, tech, unit_type, fraction));
+        refs.economy(|e| e.pay(tech, unit_type, fraction));
     }
 }
 
@@ -154,7 +154,7 @@ pub fn own_units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
 // The overridden calls: a match on the kind
 
 /// Credit installed stock and log income before updating computer-player counters.
-pub(crate) fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+pub fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
     super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(player), |pl| {
         let stock = &mut pl.saved.mResourceCaps[index as usize];
         *stock = stock.wrapping_add(amount);
@@ -166,10 +166,6 @@ pub(crate) fn add_resource_in(world: &mut crate::World, player: u64, index: i32,
     }
 }
 
-pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
-    owner.update(|world| add_resource_in(world, player, index, amount));
-}
-
 /// Computer players only pay positive amounts. Human and plain players
 /// also accept negative debits as refunds.
 pub fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
@@ -178,13 +174,8 @@ pub fn take_resource_in(world: &mut crate::World, player: u64, index: i32, amoun
     }
 }
 
-/// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
-#[cfg(not(test))]
-pub fn detach_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    owner.update(|w| detach_in(w, player, unit));
-}
-
-pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
+/// Detach an active unit. Computer players also change its AI state.
+pub(crate) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {
     let computer = world.player_by_handle(player).is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Computer);
     let Some(unit) = super::rec::unit_mut_in(world, unit) else { return };
     if computer {
@@ -305,19 +296,6 @@ pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64,
     }
 }
 
-/// Keep the initial ally order across reentrant event callbacks.
-#[cfg(not(test))]
-pub fn flare_allies(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64) -> Vec<u64> {
-    use super::player_lists::{player_list, PlayerList};
-    player_list(owner, sender, PlayerList::Allies)
-}
-
-/// Resolve the current player again after the flare has been shown.
-#[cfg(not(test))]
-pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, from: u64, tile: (i32, i32)) {
-    owner.update(|w| crate::ai::units_events::receive_flare(w, player, from, tile));
-}
-
 #[cfg(not(test))]
 pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
     use crate::units::cu_records::RecordQuery;
@@ -366,12 +344,6 @@ pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, p
     super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
 }
 
-/// `UnitGoalDone(unit)`.
-#[cfg(not(test))]
-pub fn unit_goal_done(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64) {
-    super::player_rest::game::finish_goal_in(owner, p, unit);
-}
-
 #[cfg(not(test))]
 pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     if is_computer(owner, p) {
@@ -402,7 +374,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 35);
     store.inspect(|world| world.shared.log.writer().open(Default::default()));
-    add_resource(&store, player, 2, 5);
+    store.update(|world| add_resource_in(world, player, 2, 5));
     assert_eq!(stock(), 40);
     assert_eq!(store.inspect(|world| world.shared.log.writer().take(1).income[2]), 5);
     store.update(|world| {

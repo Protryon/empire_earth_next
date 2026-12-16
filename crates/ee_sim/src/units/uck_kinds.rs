@@ -162,7 +162,7 @@ fn update_for(k: u64) -> Update {
 
 /// The AI can change the class and animation. Capture the live unit's
 /// identity, initial frame and update body together after the AI returns.
-struct ClassUpdate {
+pub(super) struct ClassUpdate {
     #[cfg(not(test))]
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     // Keep the correct registry across host callbacks. The active flag
@@ -174,6 +174,10 @@ struct ClassUpdate {
 }
 
 impl ClassUpdate {
+    pub(super) fn for_unit(world: &crate::World, unit: &crate::world::Unit) -> Option<Self> {
+        Some(Self::read(world, unit, world.class(unit.unit.mUnitClass?)?))
+    }
+
     fn read(world: &crate::World, unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
         Self {
             #[cfg(not(test))]
@@ -295,22 +299,45 @@ fn water_arrival(world: &crate::World, u: &crate::world::Unit, kind: Arrival, va
     slow
 }
 
-fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
-    if k & EE_CLASS_KIND_FORTRESS != 0 {
-        return fortress();
+#[derive(Clone, Copy)]
+pub(super) enum Room {
+    Decided(bool),
+    Fortress { player: u64, weight: i32 },
+}
+
+impl Room {
+    pub(super) fn read(world: &crate::World, transport: super::unit_queries::UnitQueries, cargo: u64) -> Self {
+        let k = super::uck_dispatch::class_kinds(world, transport.class);
+        if k & EE_CLASS_KIND_FORTRESS != 0 {
+            let player =
+                super::rec::player_handle_in(world, transport.resolve(world).unit().and_then(|u| u.rts.mPlayer));
+            let weight =
+                super::rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
+            return Self::Fortress { player, weight };
+        }
+        Self::Decided(
+            k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
+                | EE_CLASS_KIND_LAND_TRANSPORT
+                | EE_CLASS_KIND_NAVAL_TRANSPORT
+                | EE_CLASS_KIND_SPACE_TRANSPORT)
+                != 0,
+        )
     }
-    k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
-        | EE_CLASS_KIND_LAND_TRANSPORT
-        | EE_CLASS_KIND_NAVAL_TRANSPORT
-        | EE_CLASS_KIND_SPACE_TRANSPORT)
-        != 0
+
+    /// Keep the population capture ahead of the limit calculation.
+    pub(super) fn fits(self, population: impl FnOnce(u64) -> i32, limit: impl FnOnce() -> i32) -> bool {
+        match self {
+            Self::Decided(result) => result,
+            Self::Fortress { player, weight } => population(player).wrapping_add(weight) <= limit(),
+        }
+    }
 }
 
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::combat::{cg_query::*, shots::game as shots};
-    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, ucx_transports, upd_entry};
+    use crate::units::{cls_host, uc_body::game::Game, ucb_release, ucs_shots, upd_entry};
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
@@ -337,27 +364,17 @@ pub mod game {
         class: u64,
         unit: u64,
     ) {
-        let change = action_change(owner, unit, Some(class));
-        dispatch_action(scope, owner, change.class, change.unit, change.action);
-    }
-
-    fn action_change(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        explicit: Option<u64>,
-    ) -> ActionChange {
-        owner.inspect(|world| {
-            let Some(class) = explicit else { return ActionChange::for_unit(world, unit) };
-            let flags = crate::world::ClassView::from_world_handle(world, class)
-                .map_or(0, |c| class_kinds_of(c.category() as u32));
-            ActionChange { class, unit, action: action_for(flags) }
-        })
+        let action = crate::units::unit_queries::UnitQueries { class, unit }.inspect_target_for(owner, |target| {
+            action_for(target.dispatch().map_or(0, |c| class_kinds_of(c.class.fields.mCategory)))
+        });
+        dispatch_action(scope, owner, class, unit, action);
     }
 
     /// Re-read the current action after a unit callback. Rerouted planes
     /// still dispatch the base action when their class has disappeared.
     pub(crate) fn current_action(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, require_class: bool) {
-        let change = action_change(owner, unit, None);
+        let change = crate::units::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_target_for(owner, |target| ActionChange::for_unit(target.world, unit));
         if !require_class || change.class != 0 {
             change.deliver(owner);
         }
@@ -387,15 +404,10 @@ pub mod game {
         }
     }
 
-    /// Snapshot after AI, then drop the world borrow before running class logic.
-    pub fn update_after_ai(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-        let Some(update) = owner.inspect(|world| {
-            let u = crate::units::rec::unit_in(world, unit)?;
-            let class = world.class(u.unit.mUnitClass?)?;
-            Some(ClassUpdate::read(world, u, class))
-        }) else {
-            return;
-        };
+    /// The tick already selected the update in the last AI phase, or at slot
+    /// lookup for disabled units. Gameplay starts after that borrow ends.
+    pub(in crate::units) fn run_update(owner: &dyn crate::world::game_hooks::GameWorld, update: ClassUpdate) {
+        let unit = update.target.unit;
         let class = update.class;
         let convert = match update.update {
             Update::Sequence(kind) => {
@@ -494,13 +506,6 @@ pub mod game {
             Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => water_arrival(world, u, check, value),
         }
     }
-    pub(crate) fn has_room(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64, cargo: u64) -> bool {
-        room_for(crate::units::uck_dispatch::game::kinds_in(owner, class), || {
-            ucx_transports::fortress_has_room(&mut Game::for_owner(owner), unit, cargo, |_, u| {
-                crate::units::player_econ::unit_population_limit(owner, u)
-            })
-        })
-    }
     pub(crate) fn select_to_release(world: &mut crate::World, class: u64, unit: u64) -> Option<ucb_release::Departure> {
         let flags = world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory));
         let naval = flags & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0;
@@ -508,26 +513,6 @@ pub mod game {
             return None;
         }
         ucb_release::reserve_departure(world, unit, naval)
-    }
-    /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
-    pub(crate) fn boarding_location_at(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        objs: [u64; 3],
-        at: [f32; 3],
-        out: &mut [f32; 3],
-    ) -> bool {
-        let [class, unit, transport] = objs;
-        if crate::units::uck_dispatch::game::kinds_in(owner, class) & EE_CLASS_KIND_TRANSPORT != 0 {
-            return crate::units::ucx_transports::boarding_location(
-                &mut crate::units::uc_body::game::Game::for_owner(owner),
-                class,
-                unit,
-                transport,
-                at,
-                out,
-            );
-        }
-        false
     }
 }
 #[cfg(test)]

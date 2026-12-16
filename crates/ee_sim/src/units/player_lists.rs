@@ -691,19 +691,14 @@ pub fn apply_vec(v: &mut Vec<u64>, list: PlayerList, op: ListOp) -> u64 {
     r
 }
 
-/// Player `p`'s list `list`, copied (the game's readers outside the player).
-pub fn player_list(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, list: PlayerList) -> Vec<u64> {
-    list_snapshot(owner, p, list).unwrap_or_default()
-}
-
-/// Freeze the order before invoking any callbacks. Player lifecycle operations
-/// require an installed list while external observers can accept an empty one.
-pub(super) fn list_snapshot(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-    list: PlayerList,
-) -> Option<Vec<u64>> {
-    owner.inspect(|w| with_player_lists_in(w, p, |l| l[list].clone()))
+/// New games start in ally chat when at least one live ally is human.
+/// The list and the corresponding player kinds come from one roster.
+pub fn has_human_ally(world: &crate::World, player: u64) -> bool {
+    use super::player_kind::{kind_of, EeUnitsPlayerKindTag};
+    with_player_lists_in(world, player, |lists| {
+        lists[PlayerList::Allies].iter().any(|&ally| kind_of(world, ally) == EeUnitsPlayerKindTag::Human)
+    })
+    .unwrap_or(false)
 }
 
 /// The test hosts' lists and ordered reference changes for all players.

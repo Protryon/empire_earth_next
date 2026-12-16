@@ -136,18 +136,6 @@ fn largest_continent(world: &dyn ee_sim::world::game_hooks::GameWorld, continent
     cm.table(ee_sim::astar::cm::EeAStarCmTable::Continents)[idx] as P
 }
 
-fn random_terrain_area(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environment, hill: bool) -> P {
-    let cm = super::records::at_head_mut::<ee_sim::astar::cm::EeAStarCmRecord>(
-        super::global_objects::gContinentManager.as_mut_ptr() as P,
-        0,
-    );
-    if hill {
-        cm.random_area(world, 7, 0, &env.random) as P
-    } else {
-        cm.random_continent(world, 3, &env.random) as P
-    }
-}
-
 fn effect_reference(eff: P) {
     ee_render::gfx::effect_obj::ee_gfx_effect_reference(eff as *mut EeGfxEffectHead);
 }
@@ -196,20 +184,17 @@ fn storm_begin(world: &dyn ee_sim::world::game_hooks::GameWorld, env: &Environme
     }
     sm(s).goal = sample(a);
     let kind = fields(s).mType;
-    a = 0;
-    if is_rain(kind) {
-        a = largest_continent(world, 2);
+    let start = if is_rain(kind) {
+        let water = largest_continent(world, 2);
+        (water != 0).then(|| sample(water))
     } else if is_snow(kind) {
-        if env.random.generate() <= 0.5 {
-            a = random_terrain_area(world, env, false);
-        } else {
-            a = random_terrain_area(world, env, true);
-        }
-    }
-    if a == 0 {
-        a = largest_continent(world, 0);
-    }
-    sm(s).start = sample(a);
+        use ee_sim::astar::cm_inline::{random_terrain_point, TerrainRegion};
+        let region = if env.random.generate() <= 0.5 { TerrainRegion::Cliff } else { TerrainRegion::Hill };
+        random_terrain_point(world, region, &env.random).map(|p| [p.mX, p.mY])
+    } else {
+        None
+    };
+    sm(s).start = start.unwrap_or_else(|| sample(largest_continent(world, 0)));
     let start = sm(s).start;
     let goal = sm(s).goal;
     let size = super::records::world_map_rts().mSize;

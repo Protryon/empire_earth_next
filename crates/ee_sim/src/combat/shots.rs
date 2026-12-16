@@ -21,7 +21,7 @@ const GOAL_ATTACK_GROUND: i32 = 3;
 const TYPE_PARACHUTE_BOMB: i32 = 0xd5;
 const TYPE_FLAMING_ARROW: i32 = 0x2d5;
 const TYPE_ICBM: i32 = 0x2ee;
-const TYPE_BOMB_FOR_SAS: i32 = 0x305;
+pub(super) const TYPE_BOMB_FOR_SAS: i32 = 0x305;
 const OFF_MAP: i32 = -10000;
 
 /// The draw is made once, before looking up the power's current chance.
@@ -51,8 +51,19 @@ pub(super) struct Flight {
     pub cloak: i32,
 }
 impl Flight {
+    pub(super) fn untints_target(self) -> bool {
+        self.unit_type == TYPE_BOMB_FOR_SAS && self.goal == GOAL_ATTACK_UNIT
+    }
+
     pub(super) fn read(w: &crate::World, unit: u64) -> Self {
-        let Some(record) = crate::combat::store::unit_of_in(w, unit) else { return Self::default() };
+        crate::combat::store::unit_of_in(w, unit).map_or_else(Self::default, Self::from_record)
+    }
+
+    pub(super) fn from_unit(w: &crate::World, unit: &crate::world::Unit) -> Self {
+        Self::from_record(super::store::unit_record(w, unit))
+    }
+
+    fn from_record(record: super::store::EeCombatStoredUnit) -> Self {
         Self {
             command: record.command,
             location: record.location.map(f32::from_bits),
@@ -82,10 +93,17 @@ pub(super) struct AttackTarget {
     pub container: u64,
 }
 
+/// Only the current command's inputs are sampled on entry. Callbacks may
+/// replace the unit or goal, so later decisions always consult the live shot.
+pub(super) struct ShotStart {
+    pub flight: Flight,
+    pub impact: Impact,
+    pub target: AttackTarget,
+}
+
 /// Read the impact position before effects or animations run. A parachute
 /// releases cargo at this original point even if it was projected onto land.
-fn hit(shot: &mut Shot<'_>, flight: Flight) {
-    let impact = shot.impact();
+fn hit(shot: &mut Shot<'_>, flight: Flight, impact: Impact) {
     let z = flight.location[2];
     if z < 0.0 && impact.tile_height < 0.0 && flight.goal != GOAL_ATTACK_UNIT && impact.splash != 0 {
         let [x, y, _] = impact.position;
@@ -100,15 +118,15 @@ fn hit(shot: &mut Shot<'_>, flight: Flight) {
     shot.drop_path();
 }
 
-fn projectile_action(shot: &mut Shot<'_>) {
-    let initial = shot.flight();
+fn projectile_action(shot: &mut Shot<'_>, start: ShotStart) {
+    let initial = start.flight;
     match initial.command {
         A_UNIT_ROTTING => {
             shot.set_animation(5);
             shot.begin_rotting();
         }
         A_HIT_TARGET => {
-            hit(shot, initial);
+            hit(shot, initial, start.impact);
             if shot.flight().unit_type == TYPE_PARACHUTE_BOMB {
                 let [x, y, _] = initial.location;
                 shot.unload(x as i32, y as i32);
@@ -118,11 +136,7 @@ fn projectile_action(shot: &mut Shot<'_>) {
             } else {
                 shot.fire();
             }
-            let after = shot.flight();
-            if after.unit_type == TYPE_BOMB_FOR_SAS && after.goal == GOAL_ATTACK_UNIT {
-                shot.untint();
-            }
-            let sight = shot.sight() > 0.;
+            let sight = shot.after_fire() > 0.;
             if sight {
                 shot.sight_here(false);
             }
@@ -143,7 +157,7 @@ fn projectile_action(shot: &mut Shot<'_>) {
             }
         }
         A_SELECT_NEW_TARGET => {
-            let target = shot.target();
+            let target = start.target;
             if target.health < 1 {
                 shot.attack_ground(target.tile, false);
             } else {
@@ -154,8 +168,8 @@ fn projectile_action(shot: &mut Shot<'_>) {
     }
 }
 
-fn missile_action(shot: &mut Shot<'_>) {
-    let initial = shot.flight();
+fn missile_action(shot: &mut Shot<'_>, start: ShotStart) {
+    let initial = start.flight;
     match initial.command {
         A_SWITCH_TO_ATTACK_GROUND => {
             let (location, flag) = shot.goal_location();
@@ -164,7 +178,7 @@ fn missile_action(shot: &mut Shot<'_>) {
             shot.action_changed();
         }
         A_HIT_TARGET => {
-            hit(shot, initial);
+            hit(shot, initial, start.impact);
             if shot.flight().health > 0 {
                 shot.fire();
             }
@@ -179,7 +193,7 @@ fn missile_action(shot: &mut Shot<'_>) {
             }
         }
         A_SELECT_NEW_TARGET => {
-            let target = shot.target();
+            let target = start.target;
             if target.health < 1 {
                 shot.start_action(A_DYING);
                 shot.action_changed();
@@ -191,8 +205,8 @@ fn missile_action(shot: &mut Shot<'_>) {
     }
 }
 
-fn advance(shot: &mut Shot<'_>, orbitals: bool) -> u32 {
-    if shot.flight().tile_x != OFF_MAP {
+fn advance(shot: &mut Shot<'_>, initial: Flight, orbitals: bool) -> u32 {
+    if initial.tile_x != OFF_MAP {
         shot.step_physics();
     }
     if orbitals {
@@ -223,12 +237,12 @@ impl FlightTimer {
     }
 }
 
-fn missile_update(shot: &mut Shot<'_>) {
-    advance(shot, false);
+fn missile_update(shot: &mut Shot<'_>, start: ShotStart) {
+    advance(shot, start.flight, false);
     shot.tick_timers(FlightTimer::Missile);
 }
-fn projectile_update(shot: &mut Shot<'_>) {
-    if advance(shot, true) == A_FADING_OUT_IN_SPACE {
+fn projectile_update(shot: &mut Shot<'_>, start: ShotStart) {
+    if advance(shot, start.flight, true) == A_FADING_OUT_IN_SPACE {
         let z = shot.position_z();
         if z < 0.0 {
             shot.opacity(1.0 - z * -0.16666667);
@@ -236,8 +250,8 @@ fn projectile_update(shot: &mut Shot<'_>) {
     }
     shot.tick_timers(FlightTimer::Projectile);
 }
-fn torpedo_update(shot: &mut Shot<'_>) {
-    missile_update(shot);
+fn torpedo_update(shot: &mut Shot<'_>, start: ShotStart) {
+    missile_update(shot, start);
     if shot.flight().location[2] > 0. {
         shot.water_plane();
     }
@@ -304,19 +318,25 @@ fn captured(
     func: u32,
     class: u64,
     unit: u64,
-    run: impl FnOnce(&mut Shot<'_>),
+    run: impl FnOnce(&mut Shot<'_>, ShotStart),
 ) {
     let (capture, outer) = scope.shot(do_update);
-    let sample = |w: &crate::World| {
-        w.shared.recording.active().then(|| {
-            (
-                w.shared.recording.clone(),
-                crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type()),
-            )
-        })
-    };
-    let before = outer.then(|| owner.inspect(sample)).flatten();
-    run(&mut Shot { owner, unit, class, capture });
+    let mut shot = Shot { owner, unit, class, capture };
+    let (start, before) = shot.source().inspect_target_for(owner, |source| {
+        let w = source.world;
+        let before = (outer && w.shared.recording.active())
+            .then(|| (w.shared.recording.clone(), source.view().map_or(0, |u| u.command_type())));
+        let flight = source.unit().map_or_else(Flight::default, |u| Flight::from_unit(w, u));
+        let impact =
+            if !do_update && flight.command == A_HIT_TARGET { shot.impact(&source) } else { Impact::default() };
+        let target = if !do_update && flight.command == A_SELECT_NEW_TARGET {
+            Shot::target(&source)
+        } else {
+            AttackTarget::default()
+        };
+        (ShotStart { flight, impact, target }, before)
+    });
+    run(&mut shot, start);
     if let Some((recording, before)) = before {
         use crate::combat::capture_units::game::{capture_shot_for, ShotCapture};
         capture_shot_for(owner, &recording, ShotCapture { func, unit, before });

@@ -35,8 +35,6 @@ use ee_base::math::um::floor;
 pub trait AirHost {
     /// a unit's plain fields snapshot
     fn plain(&mut self, obj: u64) -> Plain;
-    /// a unit's class `mUnitType`
-    fn unit_type(&mut self, unit: u64) -> u32;
     /// a complex unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: u64) -> GeTransformation;
     /// the unit's `mStats`' `GetMaxVelocity()`, `GetMaxAngularVelocity()`
@@ -254,23 +252,42 @@ pub fn next_flight_state<H: FlightHost + ?Sized>(h: &mut H, unit: u64) -> u32 {
     }
 }
 
+/// Resolve the dispatch class, aircraft and base before DropPath, which
+/// may change all three. Take-off only needs the aircraft and class.
+pub struct RunwayStart {
+    cruise: f32,
+    position: Ge3DPoint,
+    base: [f32; 2],
+    navy_yard: bool,
+}
+impl RunwayStart {
+    pub(super) fn read(world: &crate::World, unit: u64, class: u64, landing: bool) -> Self {
+        use super::uu::PlacementReader;
+        let cruise = super::rec::ClassRef::Handle(class).resolve(world).map_or(0., |c| c.fields.mCruiseAltitude);
+        let mut view = super::uu_cases::View(world);
+        let at = view.transform(unit);
+        let position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
+        if !landing {
+            return Self { cruise, position, base: [0.; 2], navy_yard: false };
+        }
+        let base = world
+            .units()
+            .get_by_handle(unit)
+            .filter(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+            .and_then(|u| u.complex.mHomeBase);
+        let handle = world.units().handle_of_opt(base);
+        let at = view.transform(handle);
+        let navy_yard = super::rec::unit_and_class_in(world, handle)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| c.fields.mUnitType == TYPE_NAVY_YARD);
+        Self { cruise, position, base: [at.m[0][3], at.m[1][3]], navy_yard }
+    }
+}
+
 /// `ApproachRunway`: a land plane's approach along (dx, dy): onto the line, the descent and the touch-down at its
 /// airport (a navy yard: its pier), then the airport its move goal.
-pub fn approach_runway<H: FlightHost + ?Sized>(
-    h: &mut H,
-    class: u64,
-    cls: &EeUnitsUnitClassFields,
-    unit: u64,
-    dx: i32,
-    dy: i32,
-) {
-    let cruise = cls.mCruiseAltitude;
-    let base = h.home_base(unit);
-    let at = h.location(unit);
-    let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
-    let base_at = h.location(base);
-    let (mut y, mut x) = (base_at.m[1][3], base_at.m[0][3]);
-    let navy_yard = h.unit_type(base) == TYPE_NAVY_YARD;
+pub fn approach_runway<H: FlightHost + ?Sized>(h: &mut H, class: u64, start: RunwayStart, unit: u64, dx: i32, dy: i32) {
+    let RunwayStart { cruise, mut position, base: [mut x, mut y], navy_yard } = start;
     let (far, ground, near, last, low, flare, snap) = if navy_yard {
         x = dx as f32 * 1.5 + x;
         y = dy as f32 * 1.5 + y;
@@ -314,14 +331,13 @@ pub fn approach_runway<H: FlightHost + ?Sized>(
 pub fn take_off_from_runway<H: FlightHost + ?Sized>(
     h: &mut H,
     class: u64,
-    cls: &EeUnitsUnitClassFields,
+    start: RunwayStart,
     unit: u64,
     dx: i32,
     dy: i32,
 ) {
-    let cruise = cls.mCruiseAltitude;
-    let at = h.location(unit);
-    let (x, y) = (at.m[0][3], at.m[1][3]);
+    let RunwayStart { cruise, position, .. } = start;
+    let (x, y) = (position.x, position.y);
     h.drop_path(unit);
     h.add_waypoint(class, unit, Ge3DPoint { x: dx as f32 * 3.0 + x, y: dy as f32 * 3.0 + y, z: TOUCH_DOWN }, false);
     let end_y = dy as f32 * 7.0 + y;
@@ -782,9 +798,6 @@ mod tests {
                 ..Default::default()
             }
         }
-        fn unit_type(&mut self, _unit: u64) -> u32 {
-            self.base_class.mUnitType
-        }
         fn location(&mut self, unit: u64) -> GeTransformation {
             if unit == 2 {
                 self.base_at
@@ -920,11 +933,48 @@ mod tests {
         assert_eq!(next_flight_state(&mut m, 1), 1);
     }
 
+    impl Mock {
+        fn runway(&self, cruise: f32) -> RunwayStart {
+            RunwayStart {
+                cruise,
+                position: Ge3DPoint { x: self.at.m[0][3], y: self.at.m[1][3], z: self.at.m[2][3] },
+                base: [self.base_at.m[0][3], self.base_at.m[1][3]],
+                navy_yard: self.base_class.mUnitType == TYPE_NAVY_YARD,
+            }
+        }
+    }
+
+    #[test]
+    fn a_runway_uses_the_dispatch_altitude_and_the_linked_base_type() {
+        use crate::ids::ClassId;
+        let mut world = crate::World::new();
+        let mut dispatch = crate::world::UnitClass::new();
+        dispatch.fields.mCruiseAltitude = 5.5;
+        let class = world.unit_classes_mut().insert(ClassId::new(1), dispatch);
+        let mut base_class = crate::world::UnitClass::new();
+        base_class.fields.mUnitType = TYPE_NAVY_YARD;
+        world.unit_classes_mut().insert(ClassId::new(2), base_class);
+        let mut base = Box::new(crate::world::Unit::new(true));
+        base.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        base.unit.mUnitClass = Some(ClassId::new(2));
+        let (base, _) = world.units_mut().insert(base, false);
+        let mut plane = Box::new(crate::world::Unit::new(true));
+        plane.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        plane.complex.mHomeBase = Some(base);
+        let (_, unit) = world.units_mut().insert(plane, false);
+        let landing = RunwayStart::read(&world, unit, class, true);
+        assert_eq!(landing.cruise, 5.5);
+        assert!(landing.navy_yard);
+        assert!(!RunwayStart::read(&world, unit, class, false).navy_yard);
+        world.units_mut().remove(base);
+        assert!(!RunwayStart::read(&world, unit, class, true).navy_yard);
+    }
+
     #[test]
     fn a_runway_approach_lines_up_descends_and_lands_at_the_airport() {
         let mut m = mock(5);
-        let c = class(3, 4.0);
-        approach_runway(&mut m, 9, &c, 1, 0, 1);
+        let start = m.runway(4.0);
+        approach_runway(&mut m, 9, start, 1, 0, 1);
         // the turning radius ceil(4) = 4: run 6, the turn 6 / tan(30) + 6
         let turn = 6.0 / ee_base::math::um::um_tan(APPROACH_ANGLE) + 6.0;
         assert_eq!(m.log[0], "drop");
@@ -947,8 +997,8 @@ mod tests {
         let mut m = mock(5);
         m.base_class = class(0x15, 0.0);
         m.base_class.mUnitType = TYPE_NAVY_YARD as _;
-        let c = class(3, 4.0);
-        approach_runway(&mut m, 9, &c, 1, 1, 0);
+        let start = m.runway(4.0);
+        approach_runway(&mut m, 9, start, 1, 1, 0);
         assert!(m.log.contains(&"add 21 10.5 1.2 true".to_string()), "{:?}", m.log);
         assert_eq!(m.log.last().unwrap(), "goal 12 10.5 1");
     }
@@ -956,8 +1006,8 @@ mod tests {
     #[test]
     fn a_runway_take_off_rolls_low_then_climbs() {
         let mut m = mock(5);
-        let c = class(3, 4.0);
-        take_off_from_runway(&mut m, 9, &c, 1, -1, 0);
+        let start = m.runway(4.0);
+        take_off_from_runway(&mut m, 9, start, 1, -1, 0);
         assert_eq!(m.log, vec!["drop", "add -0.5 3.5 0.1 false", "add -4.5 3.5 3 false", "fly -4.5 3.5 3"]);
         assert_eq!(runway_direction(0), (0, 1));
         assert_eq!(runway_direction(7), (-1, 0));

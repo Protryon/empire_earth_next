@@ -274,6 +274,10 @@ pub struct PatrolGroups {
 }
 
 impl PatrolGroups {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (PatrolGroupId, &EeUnitsPatrolGroup)> {
+        self.arena.iter()
+    }
+
     /// Creates an empty patrol-group arena.
     pub fn new() -> Self {
         Self { arena: Arena::new(), next_id: 0 }
@@ -393,14 +397,7 @@ pub fn dereference(
     host: &mut dyn PatrolGroupHost,
 ) -> bool {
     let id = PatrolGroupId::from_raw(group).expect("live patrol group handle");
-    let Some(points) = owner.update(|w| ReleaseRoute(id).apply_in(w)) else { return false };
-    if !points.is_empty() {
-        // Use a snapshot as SetPatrolGroup and Kill may re-enter the group.
-        // The original list stays readable until the final callback returns.
-        detach_points(points, host);
-        owner.update(|w| RetireRoute(id).apply_in(w));
-    }
-    true
+    Release::Group(id).run(owner, host)
 }
 
 impl EeUnitsPatrolGroup {
@@ -833,35 +830,63 @@ pub(super) fn take_last_or_retain(world: &mut crate::World, group: u64) -> Optio
     Some(point)
 }
 
-/// Invalidation removes the point and drops its reference together.
-/// If the last reference owns other points, the old group remains visible
-/// until all detach and kill callbacks have returned.
-impl super::step::UnitStep<'_> {
-    fn remove_patrol(self) -> Option<(PatrolGroupId, Vec<u64>)> {
-        let key = self.key?;
-        let group = self.world.units().get(key)?.complex.mPatrolGroup?;
-        remove_point(self.world, group.to_raw(), self.handle);
-        if let Some(points) = ReleaseRoute(group).apply_in(self.world) {
-            if !points.is_empty() {
-                return Some((group, points));
+/// Invalidation drops the point and its reference together. Both forms
+/// of release keep the original list readable until the last callback.
+enum Release {
+    Group(PatrolGroupId),
+    Point(u64),
+    Retire { group: PatrolGroupId, point: Option<u64> },
+}
+
+impl Release {
+    fn advance(self, world: &mut crate::World) -> std::ops::ControlFlow<bool, (Self, Vec<u64>)> {
+        use std::ops::ControlFlow::{Break, Continue};
+        fn clear_link(world: &mut crate::World, point: Option<u64>) {
+            if let Some(unit) = point.and_then(|h| world.units_mut().get_by_handle_mut(h)) {
+                unit.complex.mPatrolGroup = None;
             }
         }
-        self.world.units_mut().get_mut(key)?.complex.mPatrolGroup = None;
-        None
+        let (group, point) = match self {
+            Self::Group(group) => (group, None),
+            Self::Point(unit) => {
+                let Some(group) = world.units().get_by_handle(unit).and_then(|u| u.complex.mPatrolGroup) else {
+                    return Break(false);
+                };
+                remove_point(world, group.to_raw(), unit);
+                (group, Some(unit))
+            }
+            Self::Retire { group, point } => {
+                RetireRoute(group).apply_in(world);
+                clear_link(world, point);
+                return Break(true);
+            }
+        };
+        match ReleaseRoute(group).apply_in(world) {
+            Some(points) if !points.is_empty() => Continue((Self::Retire { group, point }, points)),
+            released => {
+                clear_link(world, point);
+                Break(released.is_some())
+            }
+        }
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, host: &mut dyn PatrolGroupHost) -> bool {
+        use std::ops::ControlFlow::{Break, Continue};
+        loop {
+            match owner.update(|world| self.advance(world)) {
+                Break(removed) => return removed,
+                Continue((resume, points)) => {
+                    detach_points(points, host);
+                    self = resume;
+                }
+            }
+        }
     }
 }
 
 #[cfg(not(test))]
 pub(super) fn invalidate_point(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-    use super::step::UnitStep;
-    let Some((group, points)) = UnitStep::for_owner(owner, unit, |step| step.remove_patrol()) else { return };
-    detach_points(points, &mut Ffi::new(owner));
-    UnitStep::for_owner(owner, unit, |step| {
-        RetireRoute(group).apply_in(step.world);
-        if let Some(point) = step.key.and_then(|key| step.world.units_mut().get_mut(key)) {
-            point.complex.mPatrolGroup = None;
-        }
-    });
+    Release::Point(unit).run(owner, &mut Ffi::new(owner));
 }
 
 /// Read the route outside the archive borrow, including partial records.

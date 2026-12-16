@@ -622,7 +622,7 @@ pub mod game {
             let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
             let class = class.as_handle();
             (crate::combat::leaves::seen_by_in(w, complex, Some(player), true)
-                && (mode == TargetMode::Region || !uck_dispatch::game::part_left_out_in(w, class, complex)))
+                && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, class, complex)))
             .then_some(class)
         }
         fn stats(&self, unit: u64) -> EeCombatSearchIn {
@@ -680,7 +680,7 @@ pub mod game {
         fn region_part_allowed(&mut self, unit: u64, (t, class): (u64, u64)) -> bool {
             // Flight reachability may change the gate before the part test.
             !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t)
-                && !uck_dispatch::game::part_left_out(self.owner, class, t)
+                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, class, t))
         }
         fn can_convert(&mut self, unit: u64, t: u64) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t)

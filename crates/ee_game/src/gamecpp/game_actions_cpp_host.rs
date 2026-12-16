@@ -305,13 +305,15 @@ pub(crate) fn ga(
             {
                 let Some(owner) = owner else { return 0 };
                 let other = i[0] as usize;
-                let tile = rec::with_unit_in(owner, other, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
-                i64::from(ee_sim::units::eu_body::game::run_can_gather_in(
-                    owner,
-                    (p as u64, other as u64),
-                    tile,
-                    (false, false),
-                ))
+                let can_gather = rec::read_unit_in(owner, rec::UnitKey::Handle(other), |world, unit| {
+                    let tile = (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY));
+                    Some(
+                        ee_sim::units::eu_body::gather_class_in(world, (p as u64, other as u64), tile, (false, false))
+                            .is_some(),
+                    )
+                })
+                .expect("live unit");
+                i64::from(can_gather)
             }
             #[cfg(test)]
             0
@@ -524,13 +526,13 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_N_KEEP_TEXT | EE_SCREENS_GAH_N_KEEP_HUMAN | EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
-            use ee_sim::units::player_objects::{human_name, player_name};
+            use crate::civilization::profile::Text;
             let player = rec::g_player(i[1] as usize) as u64;
             let Some(owner) = owner else { return 0 };
             match op {
-                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = human_name(owner, player),
-                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = player_name(owner, player),
-                _ => r.data.game_name = player_name(owner, player),
+                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = Text::Human.read(owner, player),
+                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = Text::Name.read(owner, player),
+                _ => r.data.game_name = Text::Name.read(owner, player),
             }
             0
         }
