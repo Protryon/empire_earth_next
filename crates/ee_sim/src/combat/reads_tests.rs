@@ -723,3 +723,39 @@ fn the_heal_range_test_takes_the_class_range_and_the_stored_positions() {
     assert_eq!(crate::combat::within_range(d, 5.0), 1);
     assert_eq!(crate::combat::within_range(d, 1.0), 0);
 }
+
+#[test]
+fn projectile_reads_its_launcher_and_goal_together_and_stops_at_a_stale_part() {
+    use crate::combat::goal_attack::EeCombatAttackGoal;
+    use crate::world::goal::GoalKind;
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let [(head, owner), (middle, part), (tail, shot)] = [1., 2., 3.].map(|x| {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(class);
+        u.physical_model.location.m[0][3] = x;
+        u.physical_model.scale = 0.5;
+        world.units_mut().insert(u, false)
+    });
+    let goal = world.goals_mut().alloc(2, false, 0);
+    world
+        .goals_mut()
+        .set_kind_state(goal.to_raw(), GoalKind::AttackUnit(EeCombatAttackGoal { target: part, ..Default::default() }));
+    world.units_mut().get_mut(middle).unwrap().complex.mPreviousPart = Some(head);
+    let cx = &mut world.units_mut().get_mut(tail).unwrap().complex;
+    cx.mOwner = Some(head);
+    cx.mPreviousPart = Some(middle);
+    cx.mInitialContactLocation = Ge3DPoint::new(5., 6., 7.);
+    cx.mGoalState = Some(goal);
+    let read = Projectile::read(&world, shot);
+    assert_eq!((read.owner, read.target), (owner, Some(part)));
+    assert_eq!((read.position.x, read.goal, read.scale), (3., Ge3DPoint::new(5., 6., 7.), 0.5));
+    assert_eq!(first_part_in(&world, shot), owner);
+    world.units_mut().remove(head);
+    world.goals_mut().remove(goal);
+    assert_eq!(first_part_in(&world, shot), part);
+    let stale = Projectile::read(&world, shot);
+    assert_eq!((stale.owner, stale.target), (0, None));
+}

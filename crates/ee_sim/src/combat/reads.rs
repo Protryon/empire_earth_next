@@ -90,7 +90,9 @@ pub trait QueryHost: QueryReads {
         None
     }
     fn complex_unit(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn previous_part(&mut self, object: u64) -> u64;
+    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64;
     fn goal_target(&mut self, object: u64) -> u64;
     fn unit_player(&mut self, object: u64) -> u64;
@@ -118,6 +120,25 @@ pub trait QueryHost: QueryReads {
     }
 }
 
+/// A broken link ends the walk at the last live part.
+fn first_part_in(world: &crate::World, mut unit: u64) -> u64 {
+    while let Some(previous) = world
+        .units()
+        .get_by_handle(unit)
+        .and_then(|u| u.complex.mPreviousPart)
+        .and_then(|id| world.units().handle_of(id))
+    {
+        unit = previous;
+    }
+    unit
+}
+
+#[cfg(not(test))]
+fn first_part<H: QueryHost>(h: &mut H, unit: u64) -> u64 {
+    h.action_session().inspect(|w| first_part_in(w, unit))
+}
+
+#[cfg(test)]
 /// The first part of a part chain (`while (mPreviousPart) ...`).
 fn first_part<H: QueryHost>(h: &mut H, mut unit: EeCombatHandle) -> EeCombatHandle {
     loop {
@@ -147,23 +168,61 @@ fn hits<H: QueryHost>(h: &mut H, candidate: EeCombatHandle, line: &Ge3DLine, seg
     h.intersects(candidate, line, segment, lod, health)
 }
 
+/// The impact walk tests geometry and unit records without mutating the
+/// launcher until a hit has been selected.
+#[derive(Default)]
+struct Projectile {
+    position: Ge3DPoint,
+    goal: Ge3DPoint,
+    scale: f32,
+    owner: u64,
+    target: Option<u64>,
+}
+impl Projectile {
+    fn read(world: &crate::World, unit: u64) -> Self {
+        let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return Self::default() };
+        let [x, y, z] = u.location_in(world);
+        let position = Ge3DPoint { x, y, z };
+        let [x, y, z] = u.contact_location();
+        let goal = Ge3DPoint { x, y, z };
+        let attack = u.class_in(world).is_some() && u.goal_in(world).is_some_and(|g| g.0 == 2);
+        Self {
+            position,
+            goal,
+            scale: u.model_scale_in(world),
+            owner: world.units().handle_of_opt(u.owner_id()),
+            target: attack.then(|| super::cg_query::shot_target_in(world, unit)),
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn impact_unit<H: QueryHost>(h: &mut H, unit: u64) -> u64 {
+    let shot = Projectile {
+        position: h.position(unit),
+        goal: Ge3DPoint { x: h.contact_x(unit), y: h.contact_y(unit), z: h.contact_z(unit) },
+        scale: h.model_scale(unit),
+        owner: h.unit_owner(unit),
+        target: h.has_attack_goal(unit).then(|| h.goal_target(unit)),
+    };
+    impact(h, unit, shot)
+}
+
 /// `EEUnitClass::FindImpactUnit(unit)`: the unit a shot hits, its attack target first, then its region's units in
 /// storage order (walls, enemies); a hit on a fire-high set unit that is not the target makes the launcher fire high.
-pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHandle {
-    let position = h.position(unit);
-    let goal = Ge3DPoint { x: h.contact_x(unit), y: h.contact_y(unit), z: h.contact_z(unit) };
+fn impact<H: QueryHost>(h: &mut H, unit: u64, shot: Projectile) -> u64 {
+    let Projectile { position, goal, scale, owner, target } = shot;
+    let attack = target.is_some();
+    let goal_target = target.unwrap_or(0);
     let direction = GeVector { x: goal.x - position.x, y: goal.y - position.y, z: goal.z - position.z };
-    let scale = h.model_scale(unit);
     let segment = direction.magnitude_squared() > scale * scale;
     let line = Ge3DLine { start: position, direction };
-    let attack = h.has_attack_goal(unit);
-    let goal_target = if attack { h.goal_target(unit) } else { 0 };
     let mut result: EeCombatHandle = 0;
     if attack && goal_target != 0 {
         let target = h.complex_unit(goal_target);
         if target != 0 && h.has_model(target) {
             // `GETransformation::DistanceSquaredTo` of the two locations: their translations only
-            let (from, to) = (h.position(unit), h.position(target));
+            let (from, to) = (position, h.position(target));
             let (dz, dy, dx) = (from.z - to.z, from.y - to.y, from.x - to.x);
             let distance = dx * dx + dy * dy + dz * dz;
             let reach = h.stats_scale(unit) + h.stats_scale(target);
@@ -187,14 +246,13 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
         while i < region.len() && result == 0 {
             let candidate = region[i];
             i += 1;
-            if !h.class_targetable(candidate, false) || candidate == h.unit_owner(unit) {
+            if !h.class_targetable(candidate, false) || candidate == owner {
                 continue;
             }
             let flags = h.class_flags(candidate);
-            if (flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0 && {
-                let owner = h.unit_owner(unit);
-                h.class_flags(owner) & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0
-            }) || !h.has_model(candidate)
+            if (flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0
+                && h.class_flags(owner) & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0)
+                || !h.has_model(candidate)
             {
                 continue;
             }
@@ -205,8 +263,7 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
                 }
                 // the target's first part (none without an attack goal or a complex target)
                 let goal_carrier = if attack {
-                    let target = h.goal_target(unit);
-                    match h.complex_unit(target) {
+                    match h.complex_unit(goal_target) {
                         0 => 0,
                         carrier => first_part(h, carrier),
                     }
@@ -214,10 +271,7 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
                     0
                 };
                 let carrier = first_part(h, candidate);
-                if goal_carrier != carrier && {
-                    let owner = h.unit_owner(unit);
-                    h.fire_over_walls(owner) && h.firing_high(owner)
-                } {
+                if goal_carrier != carrier && h.fire_over_walls(owner) && h.firing_high(owner) {
                     continue;
                 }
             } else {
@@ -250,12 +304,14 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
             }
         }
     }
-    if result != 0 && attack {
-        let owner = h.unit_owner(unit);
-        if owner != 0 && result != h.goal_target(unit) && h.in_unit_set(result, SET_FIRE_HIGH) && !h.firing_high(owner)
-        {
-            h.mark_firing_high(owner);
-        }
+    if result != 0
+        && attack
+        && owner != 0
+        && result != goal_target
+        && h.in_unit_set(result, SET_FIRE_HIGH)
+        && !h.firing_high(owner)
+    {
+        h.mark_firing_high(owner);
     }
     result
 }
@@ -600,9 +656,11 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         })
         .unwrap_or_else(|| self.host.complex_unit(object))
     }
+    #[cfg(test)]
     fn previous_part(&mut self, object: u64) -> u64 {
         self.host.previous_part(object)
     }
+    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.host.unit_owner(object)
     }
@@ -707,27 +765,9 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().complex_unit(object)
     }
-    #[cfg(not(test))]
-    fn previous_part(&mut self, object: u64) -> u64 {
-        self.owner.inspect(|w| {
-            UnitView::from_world_handle(w, object)
-                .and_then(|u| u.previous_part_id())
-                .and_then(|id| w.units().handle_of(id))
-                .unwrap_or(0)
-        })
-    }
     #[cfg(test)]
     fn previous_part(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().previous_part(object)
-    }
-    #[cfg(not(test))]
-    fn unit_owner(&mut self, object: u64) -> u64 {
-        self.owner.inspect(|w| {
-            UnitView::from_world_handle(w, object)
-                .and_then(|u| u.owner_id())
-                .and_then(|id| w.units().handle_of(id))
-                .unwrap_or(0)
-        })
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -848,7 +888,14 @@ impl QueryHost for EeCombatQueryHost<'_> {
 
 /// `FindImpactUnit` of `unit` (an `EEUnit*`): the unit hit, 0 for none.
 pub fn host_impact_unit(unit: u64, host: &mut EeCombatQueryHost) -> u64 {
-    impact_unit(&mut Stored::new(host), unit)
+    let mut h = Stored::new(host);
+    #[cfg(not(test))]
+    {
+        let shot = h.read_records(|w| Projectile::read(w, unit));
+        impact(&mut h, unit, shot)
+    }
+    #[cfg(test)]
+    impact_unit(&mut h, unit)
 }
 
 /// `IsInReach` of `unit` on `target`.

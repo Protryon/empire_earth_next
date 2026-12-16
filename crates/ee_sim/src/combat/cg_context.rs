@@ -33,35 +33,6 @@ pub(crate) fn moves_freely_for(owner: &dyn GameWorld, object: u64) -> Option<boo
     owner.inspect(|w| super::retaliation::Behavior::read(w, w.units().get_by_handle(object)?).map(|b| b.moves_freely))
 }
 
-pub(super) fn damage_inputs(
-    owner: &dyn GameWorld,
-    source: u64,
-    target: u64,
-    factors: Option<(i32, i32)>,
-    i: &mut crate::combat::EeCombatDamageIn,
-) {
-    if let Some((ammo, _)) = factors {
-        i.attack_factor = crate::combat::captured::attack_factor_for(owner, source, target, Some(ammo));
-    }
-    owner.inspect(|world| {
-        let data = &world.data;
-        if let Some((_, weapon)) = factors {
-            let column = UnitView::from_world_handle(world, target)
-                .and_then(|u| u.class_in(world))
-                .map_or(0, |class| class.unit_class().fields.mWeapon);
-            i.weapon_factor = data.hit_factors[column as usize][weapon as usize];
-        }
-        let rules = &data.rules.combat;
-        i.minimum_damage = rules.minimum_damage as i32;
-        i.fanatic_factor = data.rule_float(&rules.fanatic_factor);
-        i.elevation_step = rules.elevation_step;
-        i.ally_factor = rules.ally_factor;
-        i.herd_ally_factor = rules.herd_ally_factor;
-        i.trample_damage = rules.trample_damage as i32;
-        i.trample_threshold = rules.trample_threshold;
-    });
-}
-
 pub(super) fn goal_location(owner: &dyn GameWorld, goal: u64) -> ee_base::math::types::Ge3DPoint {
     let mut p = [0.; 3];
     crate::units::goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut p, true);

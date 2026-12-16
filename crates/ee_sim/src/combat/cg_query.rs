@@ -183,7 +183,7 @@ pub fn faces_point<F: Facing + ?Sized>(f: &mut F, class: u64, unit: u64, x: f32,
 }
 
 /// `EECombatShotTarget(unit)`: the attack goal's target (0 without an attack-unit goal).
-fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
+pub(super) fn shot_target_in(world: &crate::World, unit: u64) -> u64 {
     let Some(goal) = world.units().get_by_handle(unit).and_then(|u| u.complex.mGoalState) else { return 0 };
     if world.goals().get(goal).is_some_and(|g| g.kind == GOAL_ATTACK_UNIT) {
         super::goal_objects::GoalRecord::in_world(world, goal.to_raw()).attack().target
