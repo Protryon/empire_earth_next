@@ -40,7 +40,9 @@ pub trait DockTerrain {
     fn facing(&mut self, x: i32, y: i32) -> usize;
 }
 
-pub trait DockPlacement: DockTerrain {
+pub trait DockPlacement {
+    type Map<'w>: DockTerrain;
+    fn scan<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R;
     fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
 }
 
@@ -214,91 +216,77 @@ pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, an
 /// `EEIsSpaceDockSiteOpen(x, y, player)`: whether a space dock fits at (x, y): its inner tiles placeable, its border
 /// on the map with at least two land tiles, its inner land and space fitting a dock.
 pub fn space_dock_site_open<H: DockPlacement + ?Sized>(h: &mut H, x: i32, y: i32, player: u64) -> bool {
-    let mut ok = true;
-    let mut blocking: i32 = 0;
+    enum Scan {
+        Closed,
+        Check([i32; 2], bool),
+        Done(bool),
+    }
+
+    let mut blocking = 0;
     let mut inner = 0u16;
     let left = trunc(x as f32 - 1.5);
     let bottom = trunc(y as f32 - 1.5);
     let right = trunc(x as f32 + 1.5);
     let top = trunc(y as f32 + 1.5);
     let point = [x as f32, y as f32, 0.0];
-    let mut tx = left;
-    while tx <= right && ok {
-        let mut ty = bottom;
-        while ty <= top && ok {
-            let t = h.dock_tile(tx, ty);
-            if tx == left || ty == bottom || tx == right || ty == top {
-                match t {
-                    Some(DockTile { kind, edge: false, .. }) => {
-                        if h.land(kind) {
-                            blocking += 1;
-                        }
+    let mut tiles = (left..=right).flat_map(|tx| (bottom..=top).map(move |ty| [tx, ty]));
+    // Keep only the walk position across placement. The next tile and
+    // the final shoreline test must observe any changes made by can_place.
+    loop {
+        let next = h.scan(|terrain| {
+            for [tx, ty] in tiles.by_ref() {
+                let Some(tile) = terrain.dock_tile(tx, ty) else { return Scan::Closed };
+                if tx == left || ty == bottom || tx == right || ty == top {
+                    if tile.edge {
+                        return Scan::Closed;
                     }
-                    _ => ok = false,
-                }
-            } else {
-                let placeable = match t {
-                    Some(t) => {
-                        let p = h.can_place(t.free_camera, player, [tx, ty], point);
-                        if h.land(t.kind) {
-                            inner = inner.wrapping_add(1);
-                        }
-                        p
+                    if terrain.land(tile.kind) {
+                        blocking += 1;
                     }
-                    None => false,
-                };
-                if !placeable {
-                    ok = false;
+                } else {
+                    if terrain.land(tile.kind) {
+                        inner = inner.wrapping_add(1);
+                    }
+                    return Scan::Check([tx, ty], tile.free_camera);
                 }
             }
-            ty += 1;
-        }
-        tx += 1;
-    }
-    if ok {
-        if inner == 3 {
-            let mut found = false;
-            let mut fx = left + 1;
-            let mut fy = bottom + 1;
-            while fx < right && !found {
-                fy = bottom + 1;
-                while fy < top && !found {
-                    if h.terrain(fx, fy) == Some(TERRAIN_SPACE) {
-                        found = true;
-                    }
-                    fy += 1;
-                }
-                fx += 1;
-            }
-            if count_tiles_around(h, fx - 1, fy - 1, false) < 5 {
-                ok = false;
-            }
-        } else if inner == 2 {
-            // two blocking tiles inside: accepted as is
-        } else if inner == 1 {
-            let mut most = 0u16;
-            for cx in left + 1..right {
-                for cy in bottom + 1..top {
-                    if h.terrain(cx, cy) != Some(TERRAIN_SPACE) {
-                        continue;
-                    }
-                    let n = count_tiles_around(h, cx, cy, true);
-                    if n > most {
-                        most = n;
-                    }
+            Scan::Done(dock_pattern(terrain, [left, bottom], [right, top], inner) && blocking >= 2)
+        });
+        match next {
+            Scan::Closed => return false,
+            Scan::Done(ok) => return ok,
+            Scan::Check(tile, free_camera) => {
+                if !h.can_place(free_camera, player, tile, point) {
+                    return false;
                 }
             }
-            if most < 5 {
-                ok = false;
-            }
-        } else {
-            ok = false;
         }
     }
-    if blocking < 2 {
-        ok = false;
+}
+
+fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]: [i32; 2], inner: u16) -> bool {
+    match inner {
+        3 => {
+            let mut inner_tiles = (left + 1..right).flat_map(|x| (bottom + 1..top).map(move |y| [x, y]));
+            // With no space tile the original walk checks its final position.
+            let [x, y] =
+                inner_tiles.find(|&[x, y]| h.terrain(x, y) == Some(TERRAIN_SPACE)).unwrap_or([right - 1, top - 1]);
+            count_tiles_around(h, x, y, false) >= 5
+        }
+        2 => true,
+        1 => {
+            let mut most = 0;
+            for x in left + 1..right {
+                for y in bottom + 1..top {
+                    if h.terrain(x, y) == Some(TERRAIN_SPACE) {
+                        most = most.max(count_tiles_around(h, x, y, true));
+                    }
+                }
+            }
+            most >= 5
+        }
+        _ => false,
     }
-    ok
 }
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
@@ -409,22 +397,24 @@ pub mod game {
 
     pub(crate) struct Dock<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-    impl DockTerrain for Dock<'_> {
+    impl DockTerrain for &crate::World {
         fn dock_tile(&mut self, x: i32, y: i32) -> Option<DockTile> {
-            self.0.inspect(|w| {
-                let (kind, edge) = dock_tile(w.map()?, x, y)?;
-                Some(DockTile { kind, edge, free_camera: w.shared.camera.free() })
-            })
+            let (kind, edge) = dock_tile(self.map()?, x, y)?;
+            Some(DockTile { kind, edge, free_camera: self.shared.camera.free() })
         }
         fn land(&mut self, terrain: i64) -> bool {
             crate::astar::continent_grid::is_land(terrain as i32)
         }
         fn facing(&mut self, x: i32, y: i32) -> usize {
-            crate::units::ucn_noted::dock_facing(self.0, x, y) as usize
+            crate::units::ucn_noted::dock_facing_in(self, x, y) as usize
         }
     }
 
     impl DockPlacement for Dock<'_> {
+        type Map<'w> = &'w crate::World;
+        fn scan<R>(&mut self, read: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
+            crate::units::uu_cases::read_records_in(self.0, |view| read(&mut view.0))
+        }
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             crate::units::uu_adapt::can_place_at(
                 self.0,
@@ -526,6 +516,8 @@ mod tests {
 
     #[derive(Default)]
     struct Mock {
+        scans: usize,
+        erase_next: bool,
         tiles: BTreeMap<(i64, i64), i64>,
         facing: usize,
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
@@ -545,9 +537,17 @@ mod tests {
         }
     }
     impl DockPlacement for Mock {
+        type Map<'w> = Mock;
+        fn scan<R>(&mut self, read: impl FnOnce(&mut Mock) -> R) -> R {
+            self.scans += 1;
+            read(self)
+        }
         fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
             assert!(!free_camera);
             self.placed.push((player, tile, point));
+            if self.erase_next {
+                self.tiles.remove(&(4, 5));
+            }
             true
         }
     }
@@ -607,6 +607,15 @@ mod tests {
     }
 
     #[test]
+    fn dock_scan_rechecks_the_next_tile_after_each_placement() {
+        let mut h = grid(|x, _| if x == 5 { TERRAIN_SPACE } else { 1 });
+        h.erase_next = true;
+        assert!(!space_dock_site_open(&mut h, 5, 5, 9));
+        assert_eq!(h.placed, [(9, [4, 4], [5., 5., 0.])]);
+        assert_eq!(h.scans, 2);
+    }
+
+    #[test]
     fn a_site_needs_land_on_its_border() {
         // all space: no blocking border tile
         let mut h = grid(|_, _| TERRAIN_SPACE);
@@ -624,6 +633,7 @@ mod tests {
         // a space inner tile's 3 x 3 has at least five land tiles
         assert!(space_dock_site_open(&mut h, 5, 5, 9));
         assert_eq!(h.placed.len(), 4);
+        assert_eq!(h.scans, 5);
         assert_eq!(h.placed[0], (9, [4, 4], [5., 5., 0.]));
     }
 

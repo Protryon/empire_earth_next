@@ -452,18 +452,22 @@ fn building_query<R: Into<i64> + Copy>(
     result
 }
 
-pub fn dock_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::DockFacing, |world, n| {
-        n.i(i64::from(x)).i(i64::from(y));
-        super::cls_building::dock_facing(world, x as u32, y as u32)
-    })
+pub(super) fn dock_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
+    let mut n = note(world, CaptureTag::DockFacing);
+    n.i(i64::from(x)).i(i64::from(y));
+    let result = super::cls_building::dock_facing(world, x as u32, y as u32);
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
-pub fn navy_yard_facing(owner: &dyn GameWorld, x: i32, y: i32) -> i32 {
-    building_query(owner, CaptureTag::NavyYardFacing, |world, n| {
-        n.i(i64::from(x)).i(i64::from(y));
-        super::cls_building::navy_yard_facing(world, x as u32, y as u32)
-    })
+pub(super) fn navy_yard_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
+    let mut n = note(world, CaptureTag::NavyYardFacing);
+    n.i(i64::from(x)).i(i64::from(y));
+    let result = super::cls_building::navy_yard_facing(world, x as u32, y as u32);
+    n.i(i64::from(result));
+    n.commit();
+    result
 }
 
 fn quarter(world: &crate::World, n: &mut Note, [x, y]: [i32; 2]) -> i32 {
