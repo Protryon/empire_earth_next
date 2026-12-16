@@ -3,7 +3,10 @@
 //! Never hold the publication lock across a renderer or filesystem callback.
 
 use ee_base::fs::{spec::EeFsSpec, status};
-use ee_render::ge::texobj::{self, EeGeTextureDescription, EeGeTextureManager};
+use ee_render::ge::{
+    texobj::{EeGeTextureDescription, EeGeTextureManager},
+    texobj_tex,
+};
 use std::{
     ffi::{c_void, CStr},
     ptr,
@@ -28,9 +31,8 @@ impl Manager {
         let _path = super::startup::DATA_PATH_ACCESS.lock().unwrap();
         // SAFETY: the address is stable for the lifetime of the manager and
         // GE takes its own reference to the startup path, if present.
-        let renderer = unsafe {
-            ee_render::ge::game_hosts::ee_ge_game_texman_new(manager.address(), super::globals::get!(gDataPath))
-        };
+        let renderer =
+            ee_render::ge::game_hosts::ee_ge_game_texman_new(manager.address(), super::globals::get!(gDataPath));
         manager.slot.store(renderer, Ordering::Release);
         manager
     }
@@ -60,43 +62,42 @@ impl Manager {
             }
             Update::Clear | Update::Filter(_) | Update::Dump(_) => None,
         };
-        let manager = self.slot.load(Ordering::Acquire);
         // SAFETY: this borrow retains the owner, whose slot is never replaced.
         // Calls that mutate the cache or change its path are serialized.
-        // File names and descriptions remain borrowed through each call.
-        unsafe {
-            match update {
-                Update::Dump(file) => {
-                    texobj::ee_ge_texman_dump(manager, ptr::from_mut(file).cast());
-                    status::OK
+        let manager = unsafe { &mut *self.slot.load(Ordering::Acquire) };
+        let code = |result: Result<(), i32>| result.err().unwrap_or(texobj_tex::OK);
+        match update {
+            Update::Dump(file) => {
+                manager.dump(ptr::from_mut(file) as usize);
+                status::OK
+            }
+            Update::Clear => code(manager.remove_all()),
+            Update::Refresh => code(manager.refresh_all()),
+            Update::Filter(mode) => {
+                manager.update_mip_filter(mode);
+                status::OK
+            }
+            Update::Path => {
+                manager.set_path(super::globals::get!(gDataPath) as usize);
+                status::OK
+            }
+            Update::Load(name, desc, texture) => {
+                *texture = manager.load(name.to_bytes(), desc).unwrap_or(0) as *mut c_void;
+                status::OK
+            }
+            Update::Reload(name, desc) => code(manager.reload(name.to_bytes(), desc)),
+            Update::Find(name, spec) => {
+                let path = manager.texture_path();
+                if path.is_null() {
+                    return status::NOT_FOUND;
                 }
-                Update::Clear => texobj::ee_ge_texman_remove_all(manager),
-                Update::Refresh => texobj::ee_ge_texman_refresh_all(manager),
-                Update::Filter(mode) => {
-                    texobj::ee_ge_texman_update_mip_filter(manager, mode);
-                    status::OK
-                }
-                Update::Path => {
-                    texobj::ee_ge_texman_set_path(manager, super::globals::get!(gDataPath));
-                    status::OK
-                }
-                Update::Load(name, desc, texture) => {
-                    *texture = texobj::ee_ge_texman_load(manager, name.as_ptr(), desc);
-                    status::OK
-                }
-                Update::Reload(name, desc) => texobj::ee_ge_texman_reload(manager, name.as_ptr(), desc),
-                Update::Find(name, spec) => {
-                    let path = (*manager).texture_path();
-                    if path.is_null() {
-                        return status::NOT_FOUND;
+                // SAFETY: the manager retains its path while it is installed
+                match unsafe { ee_base::fs::path_obj::path_find_file_status(path, name) } {
+                    Ok(found) => {
+                        *spec = found.into_raw();
+                        status::OK
                     }
-                    match ee_base::fs::path_obj::path_find_file_status(path, name) {
-                        Ok(found) => {
-                            *spec = found.into_raw();
-                            status::OK
-                        }
-                        Err(status) => status,
-                    }
+                    Err(status) => status,
                 }
             }
         }
@@ -113,7 +114,7 @@ impl Drop for Manager {
         if !renderer.is_null() {
             // SAFETY: only the last owner frees the renderer, while its slot
             // is still alive for the cache's release callbacks.
-            unsafe { texobj::ee_ge_texman_free(renderer) };
+            unsafe { drop(Box::from_raw(renderer)) };
         }
     }
 }
