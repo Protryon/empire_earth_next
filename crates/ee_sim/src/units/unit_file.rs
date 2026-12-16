@@ -88,16 +88,6 @@ impl SaveRecords<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ResumeAction(u32);
-impl RecordQuery for ResumeAction {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        let class = u.class_in(world)?;
-        saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
-    }
-}
 impl RecordQuery for RetainedLink {
     type Value = Option<u64>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
@@ -247,14 +237,8 @@ impl Restore for Context<'_> {
 }
 
 impl Loader for Context<'_> {
-    fn launcher_class(&mut self, index: u32) {
-        RecordEdit::LauncherClass(index).commit_in(self.owner, self.unit);
-    }
-    fn scale(&mut self, saved: f32) {
-        RecordEdit::Scale { saved, source: self.source }.commit_in(self.owner, self.unit);
-    }
-    fn start_action(&mut self, action: u32) {
-        if let Some(value) = ResumeAction(action).live_in(self.owner, self.unit) {
+    fn restore_pose(&mut self, pose: SavedPose) {
+        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source)) {
             crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value);
         }
     }
