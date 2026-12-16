@@ -531,9 +531,8 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
         // Sight updates can change the image list. Keep the original tile,
         // but resolve the dying unit and its owner again after the update.
-        use dm_body::DmHost;
         let mut manager = dm_body::game::Game::for_owner(self.owner);
-        let reveal = manager.read(|world| {
+        let reveal = self.owner.inspect(|world| {
             let u = rec::unit_in(world, unit)?;
             if u.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT || !u.complex.mIsFoundation {
                 return None;

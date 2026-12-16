@@ -68,6 +68,25 @@ fn clear_unloads_before_reset_and_preserves_the_transform() {
     release_model_in(&owner, dop, record.mModel, |_| panic!("already cleared"));
 }
 #[test]
+fn second_clear_uses_the_link_installed_by_the_unload() {
+    use crate::units::player_objects::UnitPtrHandle;
+    let cell = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+    let owner: &dyn GameWorld = &cell;
+    let dop = view(owner);
+    let unit = owner.update(|world| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).1);
+    configure(owner, dop, |image| {
+        image.base.mIsComplex = true;
+        image.complex.mModel = GraphicObjectHandle::from_raw(73);
+    });
+    let (media, complex) = release_model_in(owner, dop, GraphicObjectHandle::from_raw(73), |_| {
+        configure(owner, dop, |image| image.base.mUnit = UnitPtrHandle::from_raw(unit as usize));
+    });
+    assert!(complex);
+    assert_eq!(media.unit, unit);
+    assert!(image(owner, dop).complex.mModel.is_null());
+}
+
+#[test]
 fn simple_images_do_not_consume_a_model_index() {
     let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
     let dop = view(&owner);
