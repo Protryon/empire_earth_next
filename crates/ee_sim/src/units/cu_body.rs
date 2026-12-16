@@ -322,7 +322,8 @@ pub trait UnitActions {
 
     fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
     fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
-    fn start_fanaticism(&mut self, unit: u64);
+    /// Set the expiry and return the hit point cost from the same world entry.
+    fn start_fanaticism(&mut self, unit: u64) -> f32;
     fn initialize_collision(&mut self, unit: u64, class: u64);
 
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
@@ -345,7 +346,7 @@ pub trait UnitActions {
     fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
     #[cfg(test)]
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
-    fn fanaticism_cost(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);

@@ -615,18 +615,31 @@ pub mod game {
     use crate::units::uc_body::game::Game;
     use crate::units::{audio, cu_body, host_fwd, rec};
 
-    #[derive(Clone, Copy)]
-    struct RemovalSource;
-    impl crate::units::cu_records::RecordQuery for RemovalSource {
-        type Value = (Option<i64>, u32, Arc<crate::world::game_hooks::SharedWorld>);
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    struct RemovalSource {
+        epoch: Option<i32>,
+        id: u32,
+        data: Arc<ee_data::tables::SimulationData>,
+        assets: Arc<crate::world::game_hooks::SharedWorld>,
+    }
+
+    impl RemovalSource {
+        fn read(world: &crate::World, unit: u64) -> Self {
             let view = crate::world::UnitView::from_world_handle(world, unit);
             let epoch = view
                 .as_ref()
                 .and_then(|u| u.player_in(world))
                 .and_then(|p| p.player().objects.mTechnologies)
-                .map(|id| world.tech().tree_fields(id).mCurrentEpoch as i64);
-            (epoch, view.map_or(0, |u| u.id()), world.shared.clone())
+                .map(|id| world.tech().tree_fields(id).mCurrentEpoch);
+            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.clone() }
+        }
+
+        /// A missing tree uses epoch zero for audio, but does not play that epoch's effects.
+        fn sound(&self, select: impl FnOnce(&ee_data::generated::rules_gen::EpochMedia) -> i32) -> audio::Cue {
+            let epoch = self.data.rules.epoch(self.epoch.unwrap_or_default());
+            let id = select(epoch.unwrap_or(&Default::default()));
+            let catalog = self.assets.sounds.clone();
+            let handle = catalog.handle(id as u32) as u64;
+            audio::Cue { catalog, handle }
         }
     }
 
@@ -654,26 +667,14 @@ pub mod game {
             crate::units::tech_cases::research_unit_in(self.records.owner, unit, technology);
         }
         fn removal_media(&mut self, unit: u64) -> RemovalMedia {
-            use crate::units::cu_records::RecordQuery;
-            let (epoch, _, assets) = RemovalSource.live_in(self.records.owner, unit);
-            let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, false)) as u64;
-            let sound = audio::Cue { catalog: assets.sounds.clone(), handle };
-            let media = epoch
-                .and_then(|epoch| {
-                    let epochs = &crate::tech::civ::rules().epochs;
-                    epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned()
-                })
-                .unwrap_or_default();
-            RemovalMedia { sound, media, effects: EffectSource::from_session(&assets) }
+            let source = self.records.owner.inspect(|world| RemovalSource::read(world, unit));
+            let sound = source.sound(|media| media.removal_sound);
+            let media = source.epoch.and_then(|epoch| source.data.rules.epoch(epoch)).cloned().unwrap_or_default();
+            RemovalMedia { sound, media, effects: EffectSource::from_session(&source.assets) }
         }
         fn thunder_sound(&self, unit: u64, every: u32) -> Option<audio::Cue> {
-            use crate::units::cu_records::RecordQuery;
-            let (epoch, id, assets) = RemovalSource.live_in(self.records.owner, unit);
-            if !thunder_due(id, every) {
-                return None;
-            }
-            let handle = assets.sounds.handle(host_fwd::epoch_sound(epoch.unwrap_or_default() as i32, true)) as u64;
-            Some(audio::Cue { catalog: assets.sounds.clone(), handle })
+            let source = self.records.owner.inspect(|world| RemovalSource::read(world, unit));
+            thunder_due(source.id, every).then(|| source.sound(|media| media.removal_thunder))
         }
         fn place_effect(&mut self, effects: &EffectSource, id: u32, [x, y, z]: [f32; 3]) {
             use crate::world::effects::{EffectPlace, EffectRequest};

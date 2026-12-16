@@ -430,22 +430,50 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     unit.complex.mReloadTimer = 1;
     let (key, handle) = world.units_mut().insert(unit, false);
-    assert!(Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, || panic!(
+    assert!(Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| panic!(
         "early table read"
     ))
     .is_none());
     world.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
     let first =
-        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, || (0.5, 1.5)).unwrap();
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| (0.5, 1.5)).unwrap();
     assert_eq!(first.time, 1250);
     Change::ReloadTimer { owner: first.owner, timer: 1001 }.apply(&mut world, handle);
     let second =
-        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, || panic!("cached")).unwrap();
+        Reload::prepare(UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, |_| panic!("cached"))
+            .unwrap();
     assert_eq!(second.time, 1502);
     world.units_mut().remove(key);
     let (replacement, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     Change::ReloadTimer { owner: second.owner, timer: 888 }.apply(&mut world, next);
     assert_eq!(world.units().get(replacement).unwrap().complex.mReloadTimer, 0);
+}
+
+#[test]
+fn reload_limits_come_from_the_acting_world() {
+    use crate::combat::world::ReloadSource;
+    use crate::units::step::UnitStep;
+    use ee_data::{tables::SimulationData, world_constants::EEWorldConstant};
+
+    fn world_with_limits(min: f32, max: f32) -> crate::World {
+        let row = EEWorldConstant::kWorldReloadTimeRandomRange as usize;
+        let mut data = SimulationData::default();
+        data.world_entries.resize(row + 1, Default::default());
+        data.world_entries[row].mFloatValue = min;
+        data.world_entries[row].mFloatValue2 = max;
+        let mut world = crate::World::new();
+        world.install_data(std::sync::Arc::new(data));
+        world
+    }
+
+    let mut first = world_with_limits(0.5, 1.5);
+    let mut second = world_with_limits(0.75, 1.25);
+    let read = |world: &mut crate::World| {
+        Reload::prepare(UnitStep::new(world, U, false), ReloadSource::Goal(100), Reload::range).unwrap().limits
+    };
+    assert_eq!(read(&mut first), (0.5, 1.5));
+    assert_eq!(read(&mut second), (0.75, 1.25));
+    assert_eq!(read(&mut first), (0.5, 1.5));
 }
 
 #[test]
@@ -464,7 +492,7 @@ fn the_reload_range_is_read_once() {
         Reload::prepare(
             crate::units::step::UnitStep::new(&mut world, U, false),
             crate::combat::world::ReloadSource::Goal(100),
-            || h.reload_range(U),
+            |_| h.reload_range(U),
         )
         .unwrap()
         .draw(&mut h, U);

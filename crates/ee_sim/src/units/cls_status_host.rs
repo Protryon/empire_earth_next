@@ -69,7 +69,9 @@ impl StatusHost for ClsGame<'_> {
         }
     }
     fn camouflage_timing(&mut self) -> f32 {
-        crate::units::host_fwd::world_float(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32)
+        self.owner.inspect(|world| {
+            world.data.entry(ee_data::world_constants::EEWorldConstant::kWorldCamouflageTiming as u32).mFloatValue
+        })
     }
     fn position(&mut self, obj: u64) -> [f32; 3] {
         self.queries.position(obj)
@@ -164,8 +166,8 @@ pub fn ee_units_st_camouflage_in(owner: &dyn crate::world::game_hooks::GameWorld
 
 /// `EEUnitClass::RegeneratePower(unit)`.
 pub fn ee_units_st_power_in(owner: &dyn crate::world::game_hooks::GameWorld, class: u64, unit: u64) {
-    let interval = i64::from(crate::tech::civ::rules().combat.power_regeneration_interval);
     UnitStep::for_owner(owner, unit, |frame| {
+        let interval = i64::from(frame.world.data.rules.combat.power_regeneration_interval);
         let clock = clock_in(crate::world::WorldView::from_world(frame.world).expect("the world"));
         frame.power(class, clock, interval);
     });

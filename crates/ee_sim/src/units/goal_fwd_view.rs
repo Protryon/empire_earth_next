@@ -114,8 +114,7 @@ pub(crate) fn goal_fwd(
                 .inspect(|w| crate::units::player::with_player_in(w, a, |pl| pl.objects.mActiveGroup.raw() as i64))
                 .unwrap_or(0),
             GoalOp::HighTechTools => {
-                let epoch = world_owner.inspect(|world| crate::units::host_fwd::unit_epoch(world, a));
-                i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
+                i64::from(world_owner.inspect(|world| crate::units::host_fwd::high_tech_tools(world, a)))
             }
             GoalOp::PostUnloadClass => {
                 crate::units::host_fwd::unit_media(world_owner, a, false, true);

@@ -779,8 +779,9 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn set_height_at_point(&mut self, unit: u64, p: [f32; 3]) {
         self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.]);
     }
-    fn start_fanaticism(&mut self, unit: u64) {
+    fn start_fanaticism(&mut self, unit: u64) -> f32 {
         self.record(Trace::StartFanaticism, unit, 0, 0, 0, &mut [0.; 4]);
+        f32::from_bits(self.record(Trace::FanaticismCost, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
     fn initialize_collision(&mut self, unit: u64, class: u64) {
         self.record(Trace::InitializeCollision, unit, class, 0, 0, &mut [0.; 4]);
@@ -841,9 +842,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64 {
         self.record(Trace::ContinentById, unit, 0, i64::from(continent), 0, &mut [0.0; 4]) as u64
-    }
-    fn fanaticism_cost(&mut self, unit: u64) -> f32 {
-        f32::from_bits(self.record(Trace::FanaticismCost, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
     fn reload_range(&mut self, unit: u64) -> (f32, f32) {
         (

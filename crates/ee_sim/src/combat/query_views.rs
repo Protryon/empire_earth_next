@@ -487,8 +487,7 @@ mod live {
     }
 
     pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
-        let epoch = inspect(h, |world| crate::units::host_fwd::unit_epoch(world, object));
-        crate::units::host_fwd::epoch_high_tech_tools(epoch)
+        inspect(h, |world| crate::units::host_fwd::high_tech_tools(world, object))
     }
 
     pub(super) fn sparks_effect(h: &Host<'_>, object: u64) -> bool {
