@@ -81,15 +81,6 @@ pub fn captured<R: Copy>(
     r
 }
 
-/// Scenario object lists contain unsigned saved ids, including high player slots.
-fn replace_ids(ids: &mut [u32], old: i32, new: i32) {
-    for id in ids {
-        if *id == old as u32 {
-            *id = new as u32;
-        }
-    }
-}
-
 #[cfg(not(test))]
 pub use game::*;
 
@@ -468,19 +459,6 @@ pub mod game {
             if let Some(id) = self.element(lists::ScenarioElementKind::Pending, index) {
                 ee_scenario_en_effect_execute::<G>(self.scene, elem_ptr(id), false);
             }
-        }
-        fn object_count(&mut self) -> usize {
-            self.len(lists::ScenarioElementKind::Objects)
-        }
-        fn replace_object_unit(&mut self, index: usize, old: i32, new: i32) {
-            self.scene.owner().update(|world| {
-                let store = world.scenario_mut();
-                let id =
-                    store.manager(self.manager).expect("live manager").lists.list(lists::ScenarioElementKind::Objects)
-                        [index];
-                let object = store.element_mut(id).and_then(|e| e.as_object_mut()).expect("live object");
-                replace_ids(object.mUnits.as_mut_slice(), old, new);
-            });
         }
         fn message_voiced(&mut self, index: usize) -> bool {
             self.scene.owner().update(|world| {
@@ -1541,15 +1519,6 @@ mod tests {
     #[test]
     fn trigger_numbers() {
         assert_eq!(crate::scenario::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END, 0);
-    }
-
-    #[test]
-    fn replace_ids_changes_every_match() {
-        let mut v = [3, 5, 3, 7, 0xff000012u32];
-        replace_ids(&mut v, 3, 9);
-        assert_eq!(v, [9, 5, 9, 7, 0xff000012]);
-        replace_ids(&mut v, 0xff000012u32 as i32, -1);
-        assert_eq!(v, [9, 5, 9, 7, u32::MAX]);
     }
 
     #[test]

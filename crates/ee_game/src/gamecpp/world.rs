@@ -189,11 +189,6 @@ mod rts {
         world::set_num_players_direct(w, n);
     }
 
-    /// `RTSPlayer::RemoveKilledUnits`.
-    pub fn remove_killed(pl: P) {
-        ee_sim::units::player_roster::remove_killed_units(crate::sim_world::cell(), pl as u64);
-    }
-
     /// `EEPlayer::ReleasePendingUnits`.
     pub fn release_pending(owner: &crate::sim_world::WorldCell, pl: P) {
         ee_sim::units::player_units::release_pending_units(owner, pl as u64);
@@ -212,16 +207,12 @@ mod rts {
     pub fn set_num_players(_: P, _: u32) {
         panic!("no host in the tests")
     }
-    pub fn remove_killed(_: P) {
-        panic!("no host in the tests")
-    }
     pub fn release_pending(_: &crate::sim_world::WorldCell, _: P) {
         panic!("no host in the tests")
     }
 }
 
 use rts::release_pending as rts_release_pending;
-pub(crate) use rts::remove_killed as rts_remove_killed;
 
 fn progress(step: usize) {
     crate::screens::ui_objects::ui_set_load_progress(PROGRESS[step - 16]);

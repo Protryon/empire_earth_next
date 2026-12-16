@@ -280,6 +280,20 @@ impl ScenarioStore {
         self.managers.insert(ScenarioManager::new())
     }
 
+    /// Update every occurrence of the saved unit ID in this manager's objects.
+    /// No callbacks occur during this pass.
+    pub(crate) fn replace_unit(&mut self, manager: ScenarioManagerId, old: u32, new: u32) {
+        let Some(manager) = self.managers.get(manager) else { return };
+        for &id in manager.lists.list(ScenarioElementKind::Objects) {
+            let object = self.elements.get_mut(id).and_then(ScenarioElement::as_object_mut).expect("live object");
+            for unit in object.mUnits.as_mut_slice() {
+                if *unit == old {
+                    *unit = new;
+                }
+            }
+        }
+    }
+
     pub fn remove_manager(&mut self, id: ScenarioManagerId) {
         if let Some(mut m) = self.managers.remove(id) {
             for list in &mut m.lists.lists {

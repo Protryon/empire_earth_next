@@ -38,8 +38,6 @@ pub trait Cinematic: ManagerState {
     fn letterbox_in(&mut self);
     fn pending_count(&mut self) -> usize;
     fn execute_pending(&mut self, index: usize);
-    fn object_count(&mut self) -> usize;
-    fn replace_object_unit(&mut self, index: usize, old: i32, new: i32);
     fn message_voiced(&mut self, index: usize) -> bool;
     fn post_dialog(&mut self, index: usize);
     fn message_scroll(&mut self, index: usize) -> Option<i32>;
@@ -151,14 +149,6 @@ pub fn unload_media<H: Media>(h: &mut H, prepare: bool) {
     }
     if prepare {
         h.media_clear();
-    }
-}
-
-/// `EEScenarioManager::ReplaceUnit`: a unit id replaced in every object.
-pub fn replace_unit<H: Cinematic>(h: &mut H, old: i32, new: i32) {
-    let count = h.object_count();
-    for i in 0..count {
-        h.replace_object_unit(i, old, new);
     }
 }
 

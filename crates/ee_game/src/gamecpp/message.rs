@@ -1010,9 +1010,7 @@ pub fn msg_world_act(
             format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player as P)]);
             chat_game_line(text.0);
         }
-        WorldCommand::Flush => {
-            crate::physics::flush_with_camera(&shared.camera);
-        }
+        WorldCommand::Flush => ee_sim::app::active::flush_world(owner),
     }
 }
 
