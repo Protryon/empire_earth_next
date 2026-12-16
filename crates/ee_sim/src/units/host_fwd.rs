@@ -407,14 +407,6 @@ pub(super) fn unit_media(owner: &dyn crate::world::game_hooks::GameWorld, unit: 
     }
 }
 
-/// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
-pub(crate) fn is_edge_tile(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> bool {
-    let Some(m) = crate::units::rec::MapSource::Active(0).read(owner, |_, m| m.rts) else {
-        return false;
-    };
-    crate::terrain::ground::is_edge_tile(&m, x, y)
-}
-
 /// Placement reads the player's upgrade for the class's actual unit type.
 /// Missing classes fall back to sound slot zero but never supply a scale.
 pub(super) struct PlacementUpgrade {

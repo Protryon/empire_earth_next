@@ -539,10 +539,6 @@ pub(super) fn standing_units(
 }
 
 /// `EEIsTileUnblocked` (50).
-pub fn is_tile_unblocked_in(owner: &dyn GameWorld, (player, tile): (u64, u64), unit_class: i32) -> bool {
-    owner.inspect(|world| is_tile_unblocked_in_world(world, (player, tile), unit_class))
-}
-
 pub(crate) fn is_tile_unblocked_in_world(world: &crate::World, (player, tile): (u64, u64), unit_class: i32) -> bool {
     let (occupancy, player_id, session) = standing_tile(world, super::rec::TileSource::Handle(tile), player);
     let r = uu::is_tile_unblocked(&mut super::uu_cases::View(world), player, unit_class, occupancy);
