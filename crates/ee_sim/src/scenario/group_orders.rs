@@ -408,6 +408,7 @@ mod tests {
         let b = crate::ids::PlayerId::new(2).unwrap();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let record = world.units_mut().get_mut(id).unwrap();
+        record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let saved = 0x0100_0007;
         record.rts.mUnitID = saved;
         record.rts.mPlayer = Some(a);

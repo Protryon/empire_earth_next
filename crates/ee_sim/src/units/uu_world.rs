@@ -614,7 +614,7 @@ impl SiteTiles {
         match self {
             Self::Footprint(tiles) => tiles.next(),
             Self::Square { columns, rows, y } => {
-                if columns.is_empty() || rows.is_empty() {
+                if columns.start >= columns.end || rows.start >= rows.end {
                     return None;
                 }
                 let at = [columns.start, *y];

@@ -753,6 +753,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let slot = crate::ids::ClassId::new(1);
     world.unit_classes_mut().insert(slot, class);
     let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(plane, true);
