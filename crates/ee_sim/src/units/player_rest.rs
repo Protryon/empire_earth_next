@@ -1171,9 +1171,7 @@ pub mod game {
             crate::units::player_lists::player_op_in(self.0, p, list, op)
         }
         fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-            self.0
-                .inspect(|world| crate::units::player_lists::with_player_lists_in(world, p, |l| l[list].clone()))
-                .expect("live player for mLists")
+            crate::units::player_lists::list_snapshot(self.0, p, list).expect("live player for mLists")
         }
         fn pg_dereference(&mut self, group: u64) {
             game_dereference(self.0, group)
