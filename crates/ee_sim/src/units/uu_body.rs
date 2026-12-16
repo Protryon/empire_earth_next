@@ -1181,6 +1181,17 @@ pub mod game {
             }
         }
 
+        fn query_unit<R>(
+            &self,
+            query: crate::units::player_units::UnitQuery,
+            read: impl FnOnce(&crate::World, u64) -> R,
+        ) -> Option<R> {
+            match self.owner {
+                Some(owner) => owner.inspect(|w| query.read_in(w, read)),
+                None => query.read(read),
+            }
+        }
+
         fn edit_world<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
             match self.owner {
                 Some(owner) => owner.update(change),
@@ -1269,8 +1280,8 @@ pub mod game {
                 .unwrap_or_default()
         }
         fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource> {
-            let mut source = crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| {
+            let mut source = self
+                .query_unit(crate::units::player_units::UnitQuery::Unit(unit), |world, handle| {
                     let owner = world.units().get_by_handle(handle)?.rts.mPlayer?;
                     let player = world.player(owner)?;
                     let tables = &world.tech().civ;
@@ -1297,7 +1308,8 @@ pub mod game {
                 }
                 Acquisition::Upgrade(upgrade) => {
                     let (category, level) = split_upgrade(upgrade);
-                    let name = civ::upgrade_info(category, level).map_or_else(Vec::new, |info| {
+                    let info = self.inspect_world(|world| world.tech().civ_tables().upgrade_info(category, level));
+                    let name = info.map_or_else(Vec::new, |info| {
                         upgrade_text(
                             info.level.mValue,
                             resource(info.name_id),
@@ -1567,8 +1579,8 @@ pub mod game {
         }
         fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite) {
             use crate::units::{player_units::UnitQuery, uu_search};
-            let (publication, (target, [x, y], radius, goal)) = UnitQuery::Unit(unit)
-                .read(|world, handle| {
+            let (publication, (target, [x, y], radius, goal)) = self
+                .query_unit(UnitQuery::Unit(unit), |world, handle| {
                     (Some(crate::units::uu_search::game::SearchSource::read(world)), site.search(world, handle, target))
                 })
                 .unwrap_or_default();
@@ -1585,8 +1597,7 @@ pub mod game {
             );
         }
         fn target_site(&self, unit: u64) -> TargetSite {
-            crate::units::player_units::UnitQuery::Unit(unit)
-                .read(TargetSite::read)
+            self.query_unit(crate::units::player_units::UnitQuery::Unit(unit), TargetSite::read)
                 .unwrap_or(TargetSite::Single([0; 2]))
         }
         fn can_target_part(&mut self, unit: u64, part: u64) -> bool {
@@ -1596,15 +1607,13 @@ pub mod game {
         }
         fn attack_goal(&self, unit: u64) -> u64 {
             use crate::units::{goal_obj, player_units::UnitQuery};
-            UnitQuery::Unit(unit)
-                .read(|w, handle| {
-                    let goal = w.units().get_by_handle(handle)?.complex.mActiveGoal?.to_raw();
-                    (goal_obj::goal_kind_at_in(w, goal as usize)
-                        == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
-                        .then_some(goal)
-                })
-                .flatten()
-                .unwrap_or(0)
+            self.query_unit(UnitQuery::Unit(unit), |w, handle| {
+                let goal = w.units().get_by_handle(handle)?.complex.mActiveGoal?.to_raw();
+                (goal_obj::goal_kind_at_in(w, goal as usize) == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
+                    .then_some(goal)
+            })
+            .flatten()
+            .unwrap_or(0)
         }
         fn placement(&self, unit: u64) -> Placement {
             self.inspect_world(|w| Placement::read(w, unit))
@@ -1637,7 +1646,7 @@ pub mod game {
 
         fn visibility(&self, unit: u64, player: u64) -> u32 {
             use crate::units::player::PlayerQuery;
-            crate::units::host_fwd::Visibility(unit).query(player)
+            self.inspect_world(|w| crate::units::host_fwd::Visibility(unit).query_in(w, player))
         }
 
         fn calamity_cast(&self, unit: u64) -> Option<Cast> {
@@ -1653,11 +1662,20 @@ pub mod game {
 
         fn resource_neighbors(&mut self, unit: u64) -> Option<(Vec<u64>, f32)> {
             let mut tiles = Vec::new();
-            if !crate::units::uu_ffi::resource_spots_if(unit, &mut tiles, |world| !world.shared.shutting_down()) {
+            use crate::units::uu_ffi;
+            let enabled = |world: &crate::World| !world.shared.shutting_down();
+            let found = match self.owner {
+                Some(owner) => uu_ffi::resource_spots_if_in(owner, unit, &mut tiles, enabled),
+                None => uu_ffi::resource_spots_if(unit, &mut tiles, enabled),
+            };
+            if !found {
                 return None;
             }
             let mut units = Vec::new();
-            let stream = crate::units::uu_ffi::units_on(&tiles, &mut units);
+            let stream = match self.owner {
+                Some(owner) => uu_ffi::units_on_in(owner, &tiles, &mut units),
+                None => uu_ffi::units_on(&tiles, &mut units),
+            };
             // The random draw is required even when the list is empty.
             let random = stream.generate();
             Some((units, random))
@@ -1665,7 +1683,7 @@ pub mod game {
 
         fn waiting_resource(&mut self, unit: u64) -> Option<(u64, u64)> {
             use crate::units::{gather, goal_obj, player_units::UnitQuery, script};
-            UnitQuery::Unit(unit).read(|w, handle| {
+            self.query_unit(UnitQuery::Unit(unit), |w, handle| {
                 let u = w.units().get_by_handle(handle)?;
                 let complex = w.units().get(u.unit.mComplexUnit?)?;
                 const WAIT_FOR_OPEN_POSITION: u32 = 4026;
@@ -1682,15 +1700,21 @@ pub mod game {
 
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
-            Producers(class).query(player)
+            self.inspect_world(|w| Producers(class).query_in(w, player))
         }
 
         fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool {
-            let Some(pid) = crate::units::player::with_player(player, |pl| pl.raw_id() as i32) else {
+            let Some(pid) =
+                self.inspect_world(|w| crate::units::player::with_player_in(w, player, |pl| pl.raw_id() as i32))
+            else {
                 units.clear();
                 return false;
             };
-            crate::units::uu_ffi::player_units_of_type(unit_type as i32, pid, units) > 0
+            let count = match self.owner {
+                Some(owner) => crate::units::uu_ffi::player_units_of_type_in(owner, unit_type as i32, pid, units),
+                None => crate::units::uu_ffi::player_units_of_type(unit_type as i32, pid, units),
+            };
+            count > 0
         }
 
         fn replace_research(&mut self, unit: u64, [old, new]: [i32; 2]) {
@@ -1721,11 +1745,14 @@ pub mod game {
         }
 
         fn clear_garrison(&mut self, unit: u64) {
-            crate::units::uu_cases::clear_garrison(unit);
+            match self.owner {
+                Some(owner) => crate::units::uu_cases::clear_garrison_in(owner, unit),
+                None => crate::units::uu_cases::clear_garrison(unit),
+            }
         }
         fn damage_pair(&self, transfer: DamageTransfer) -> Option<DamageEffect> {
-            let (source, target, effects, provider) = crate::units::player_units::UnitQuery::Unit(transfer.unit)
-                .read(|world, _| {
+            let (source, target, effects, provider) =
+                self.query_unit(crate::units::player_units::UnitQuery::Unit(transfer.unit), |world, _| {
                     let class = |key| {
                         world
                             .units()
@@ -1766,18 +1793,19 @@ pub mod game {
             })
         }
         fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
-            crate::units::player_units::UnitQuery::Next { player, previous }
-                .read(|w, unit| (unit != 0).then(|| (unit, complex_in(w, unit))))
-                .flatten()
+            self.query_unit(crate::units::player_units::UnitQuery::Next { player, previous }, |w, unit| {
+                (unit != 0).then(|| (unit, complex_in(w, unit)))
+            })
+            .flatten()
         }
 
         fn pending_complex(&mut self, player: u64, index: usize) -> Option<u64> {
-            crate::units::player_units::UnitQuery::Pending { player, index }.read(complex_in)
+            self.query_unit(crate::units::player_units::UnitQuery::Pending { player, index }, complex_in)
         }
 
         fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
             use crate::units::uu_cases::Updates;
-            self.lifecycle.upgrade_max_hp(upgrade, factor)
+            self.upgrade_max_hp(upgrade, factor)
         }
 
         fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
@@ -1828,10 +1856,17 @@ pub mod game {
             tile: [i32; 2],
             scale: f32,
         ) -> u64 {
-            crate::units::uu_search::game::ee_units_sr_search_target(unit, [left, top, right, bottom], tile, scale)
+            let area = [left, top, right, bottom];
+            match self.owner {
+                Some(owner) => crate::units::uu_search::game::search_target_in(owner, unit, area, tile, scale),
+                None => crate::units::uu_search::game::ee_units_sr_search_target(unit, area, tile, scale),
+            }
         }
         fn search_list(&mut self, unit: u64, [x, y]: [i32; 2]) -> u64 {
-            crate::units::uu_search::game::ee_units_sr_search_along_list(unit, x, y, 1.)
+            match self.owner {
+                Some(owner) => crate::units::uu_search::game::search_along_list_in(owner, unit, [x, y], 1.),
+                None => crate::units::uu_search::game::ee_units_sr_search_along_list(unit, x, y, 1.),
+            }
         }
     }
 

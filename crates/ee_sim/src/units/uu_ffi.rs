@@ -328,11 +328,6 @@ pub fn tile_unit_of_type_in(owner: &dyn GameWorld, [x, y]: Tile, unit_type: u32)
     r
 }
 
-/// `EEGetTileUnitOfType` (39).
-pub fn ee_units_uu_tile_unit_of_type(x: i32, y: i32, unit_type: u32) -> u64 {
-    tile_unit_of_type_in(&crate::astar::world_view::RegisteredWorld, [x, y], unit_type)
-}
-
 /// `EEGetPlayerUnitsOfType` (40): appended to `units`; their number.
 pub fn player_units_of_type_in(owner: &dyn GameWorld, unit_type: i32, index: i32, units: &mut Vec<u64>) -> i32 {
     let before = units.len();
@@ -1016,10 +1011,6 @@ pub fn unit_radius_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 {
     r
 }
 
-pub fn unit_radius(unit: u64, other: u64) -> f32 {
-    unit_radius_in(&crate::astar::world_view::RegisteredWorld, unit, other)
-}
-
 pub fn angle_from_north(from: [f32; 3], to: [f32; 3]) -> f32 {
     let n = Note::begin(56);
     n.p(from).p(to);
@@ -1059,11 +1050,6 @@ pub fn footprint_visible_in(owner: &dyn GameWorld, unit: u64, player: u64) -> bo
     let r = uu_world::footprint_visible(&mut Game, record, map, player);
     n.b(r);
     r
-}
-
-/// `EEIsFootprintVisibleTo` (62).
-pub fn ee_units_uu_footprint_visible(unit: u64, player: u64) -> u8 {
-    u8::from(footprint_visible_in(&crate::astar::world_view::RegisteredWorld, unit, player))
 }
 
 /// `EEGetEscapePoint` (18) (`io` left alone without attackers).
@@ -1359,11 +1345,6 @@ pub fn distance_squared_in(owner: &dyn GameWorld, unit: u64, other: u64) -> f32 
             .map(|handle| UnitView::from_world_handle(reader.0, handle).map_or([0.0; 3], |u| u.location_in(reader.0)))
     });
     Ge2DPoint { x: a[0], y: a[1] }.distance_to_squared(Ge2DPoint { x: b[0], y: b[1] })
-}
-
-/// `EEGetDistanceSquared`: the squared ground distance between two complex units.
-pub fn ee_units_uu_distance_squared(unit: u64, other: u64) -> f32 {
-    distance_squared_in(&crate::astar::world_view::RegisteredWorld, unit, other)
 }
 
 /// `EEGetLeadUnitID`: the id of the player's viewed unit, else its selected group's first unit, else -1.
