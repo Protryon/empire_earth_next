@@ -150,6 +150,80 @@ impl AreaMap for Geography<'_, '_> {
     }
 }
 
+/// One area's cache and capture metadata, bound to the same generation.
+/// The retained view supplies geometry and the capture's manager index.
+pub(super) struct AreaCache<'a, 'view> {
+    world: &'a mut crate::World,
+    view: Option<crate::world::WorldView<'view>>,
+    id: crate::ids::ScenarioElementId,
+}
+
+impl<'a, 'view> AreaCache<'a, 'view> {
+    pub(super) fn new(
+        world: &'a mut crate::World,
+        view: Option<crate::world::WorldView<'view>>,
+        id: crate::ids::ScenarioElementId,
+    ) -> Self {
+        Self { world, view, id }
+    }
+
+    pub(super) fn center(&mut self) -> Point {
+        let mut record =
+            self.world.scenario().element(self.id).and_then(|e| e.as_area()).expect("live area").mFields.record();
+        let point = center_tile(&mut Geography::new(self.world, self.view), &mut record);
+        let area = self.world.scenario_mut().element_mut(self.id).and_then(|e| e.as_area_mut()).expect("live area");
+        area.mFields.mCenterTile.mX = record.center_x;
+        area.mFields.mCenterTile.mY = record.center_y;
+        point
+    }
+
+    /// Refresh an empty cache or one unread for 3000 ticks. Every read
+    /// restarts the timer and returns a snapshot for the caller.
+    pub(super) fn refresh_tiles(&mut self) -> (Vec<Point>, u32) {
+        use super::area_fields::EeScenarioAreaPoint;
+        use crate::world::unit_arrays::VecMember;
+        let world = &mut *self.world;
+        let id = self.id;
+        let tick = crate::world::view::WorldView::from_world(world)
+            .and_then(|w| w.physics())
+            .map_or(0, |p| p.mCurrentTick as u32);
+        let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
+        let count = area.mTiles.len();
+        let stale = if area.mFields.tiles_stale(count, tick) {
+            area.mTiles.clear();
+            Some(area.mFields.record())
+        } else {
+            None
+        };
+        // Geometry reads only borrowed terrain and town data. End the
+        // mutable element borrow during the walk, keeping the same world.
+        let rebuilt = stale.map(|record| {
+            tiles(&mut Geography::new(world, self.view), &record)
+                .into_iter()
+                .map(|(x, y)| EeScenarioAreaPoint { mX: x, mY: y })
+                .collect::<Vec<_>>()
+        });
+        let area = world.scenario_mut().element_mut(id).and_then(|e| e.as_area_mut()).expect("live area");
+        if let Some(tiles) = rebuilt {
+            area.mTiles.with(|v| v.extend_from_slice(&tiles));
+        }
+        area.mFields.mTilesTime = tick;
+        let tiles_xy: Vec<_> = area.mTiles.as_slice().iter().map(|p| (p.mX, p.mY)).collect();
+
+        (tiles_xy, tick)
+    }
+
+    pub(super) fn capture(
+        &self,
+        scope: super::sm_capture::CaptureScope,
+        result: super::sm_capture::AreaResult,
+    ) -> Option<crate::app::capture_record::Record> {
+        let lists =
+            super::store::ScenarioLists::new(self.world.scenario(), super::world_views::published_manager(self.view));
+        super::sm_capture::area(scope, &lists, self.id, result)
+    }
+}
+
 /// The anchor's "no area" coordinate.
 const EE_SCENARIO_K_NO_AREA: i32 = -10000;
 
@@ -359,6 +433,31 @@ mod tests {
         fn town_tiles(&self, a: i32, b: i32) -> Vec<Point> {
             vec![(a, b)]
         }
+    }
+
+    #[test]
+    fn cache_refresh_and_capture_share_the_borrowed_area() {
+        use crate::scenario::{
+            lists::ScenarioElementKind::Areas,
+            sm_capture::{AreaResult, CaptureScope},
+            world_views::ScenarioEdit,
+        };
+        let mut world = crate::World::new();
+        assert!(ScenarioEdit::new(&mut world, None).area(0).is_none());
+        let id = world.scenario_mut().new_element(Areas);
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.mSelectMode = 2;
+        fields.set_anchor(3, 7);
+        let mut cache = AreaCache::new(&mut world, None, id);
+        assert_eq!(cache.center(), (3, 7));
+        assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
+        assert!(cache.capture(CaptureScope::Object, AreaResult::Center(3, 7)).is_none());
+        assert!(cache.capture(CaptureScope::Scenario, AreaResult::Center(3, 7)).is_some());
+        let fields = &mut world.scenario_mut().element_mut(id).unwrap().as_area_mut().unwrap().mFields;
+        fields.set_anchor(9, 4);
+        let mut cache = AreaCache::new(&mut world, None, id);
+        assert_eq!(cache.center(), (9, 4));
+        assert_eq!(cache.refresh_tiles(), (vec![(3, 7)], 0));
     }
 
     #[test]

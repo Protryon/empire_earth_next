@@ -86,6 +86,29 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         Some((self.world.scenario_mut(), id))
     }
 
+    pub(super) fn area(self, index: u32) -> Option<super::area::AreaCache<'a, 'view>> {
+        let id = super::area::area_id(self.world, index)?;
+        Some(super::area::AreaCache::new(self.world, self.view, id))
+    }
+
+    pub(super) fn group_member(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        members: &super::group_orders::Members<'_>,
+        index: usize,
+    ) -> Option<u64> {
+        members.next_member(self.world, state, index)
+    }
+
+    pub(super) fn patrol(
+        self,
+        state: &mut super::run_state::EeScenarioRunState,
+        phase: super::group_orders::PatrolPhase,
+        destination: [f32; 2],
+    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+        phase.advance(self.world, state, destination)
+    }
+
     pub(super) fn transition(self, manager: crate::ids::ScenarioManagerId) -> super::cinematic::Transition<'a, 'view> {
         super::cinematic::Transition::new(self.world, manager, self.view)
     }

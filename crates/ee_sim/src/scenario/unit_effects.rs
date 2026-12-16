@@ -222,7 +222,7 @@ mod live {
 
     fn stance_group<G: ScenarioGame>(host: &mut EeScenarioHost<'_, G>, id: u32) {
         let state = host.ctx.run_state_mut().expect("effect run");
-        assemble_group(host.scene.owner(), state, Members::Stance(id));
+        assemble_group(host.scene, state, Members::Stance(id));
         host.group_keep_mobile();
     }
 

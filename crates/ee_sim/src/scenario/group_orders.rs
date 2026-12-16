@@ -38,7 +38,12 @@ fn queue_group(world: &mut crate::World, player: u64, group: group_obj::G) {
 }
 
 impl Members<'_> {
-    fn next_member(&self, world: &mut crate::World, state: &mut EeScenarioRunState, index: usize) -> Option<u64> {
+    pub(super) fn next_member(
+        &self,
+        world: &mut crate::World,
+        state: &mut EeScenarioRunState,
+        index: usize,
+    ) -> Option<u64> {
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
         use crate::world::group::GroupKind;
@@ -78,23 +83,19 @@ impl Members<'_> {
 }
 
 #[cfg(not(test))]
-pub(super) fn assemble_group(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    state: &mut EeScenarioRunState,
-    members: Members<'_>,
-) {
+pub(super) fn assemble_group(scene: views::ScenarioContext<'_>, state: &mut EeScenarioRunState, members: Members<'_>) {
     let count = match members {
         Members::Task { units, .. } => units.len().max(1),
         Members::Stance(_) => 2,
     };
-    let mut groups = go::GameGroups::for_owner(owner);
+    let mut groups = go::GameGroups::for_owner(scene.owner());
     for index in 0..count {
-        let Some(unit) = owner.update(|world| members.next_member(world, state, index)) else { break };
+        let Some(unit) = scene.edit(|edit| edit.group_member(state, &members, index)) else { break };
         group_obj::add_member(&mut groups, state.mGroup, unit, true);
     }
 }
 
-enum PatrolPhase {
+pub(super) enum PatrolPhase {
     Begin { require_on_map: bool },
     Destination,
     Register,
@@ -103,7 +104,7 @@ enum PatrolPhase {
 impl PatrolPhase {
     /// Each point can run unit logic. Re-read the route after each addition
     /// and resolve the leader again when registering the completed patrol.
-    fn advance(
+    pub(super) fn advance(
         self,
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
@@ -250,7 +251,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
     fn task_group(&mut self, player: u32, units: &[i64], service_idle_aircraft: bool) {
         let player = self.scene.player(player as usize).unwrap_or_default();
         let state = self.ctx.run_state_mut().expect("effect run");
-        assemble_group(self.scene.owner(), state, Members::Task { player, units, service_idle_aircraft });
+        assemble_group(self.scene, state, Members::Task { player, units, service_idle_aircraft });
     }
     fn group_can_gather(&mut self, target: u32) -> bool {
         let group = self.ctx.run_state_mut().expect("effect run").mGroup;
@@ -334,7 +335,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
         let state = self.ctx.run_state_mut().expect("effect run");
         let owner = self.scene.owner();
         let mut phase = PatrolPhase::Begin { require_on_map };
-        while let Some((route, point, next)) = owner.update(|world| phase.advance(world, state, [x, y])) {
+        while let Some((route, point, next)) = self.scene.edit(|edit| edit.patrol(state, phase, [x, y])) {
             crate::units::patrol_group::game_add_point(owner, route, point[0], point[1], player);
             phase = next;
         }
@@ -428,7 +429,10 @@ mod tests {
         let mut state = EeScenarioRunState::default();
         let ids = [i64::from(saved), i64::from(saved)];
         let tasks = Members::Task { player: world.player_handle(a), units: &ids, service_idle_aircraft: true };
-        assert_eq!(tasks.next_member(&mut world, &mut state, 0), Some(unit));
+        assert_eq!(
+            crate::scenario::world_views::ScenarioEdit::new(&mut world, None).group_member(&mut state, &tasks, 0),
+            Some(unit)
+        );
         let task = state.mGroup as u64;
         assert_eq!(world.player(a).unwrap().group_lists.as_ref().unwrap().pending, [task]);
         world.player_mut(a).unwrap().buckets[7].count = 0;
@@ -472,7 +476,7 @@ mod tests {
         });
         let target = [10.75, 2.25];
         let step = |phase: PatrolPhase, state: &mut EeScenarioRunState| {
-            session.update(|world| phase.advance(world, state, target))
+            session.scene().edit(|edit| edit.patrol(state, phase, target))
         };
         let (route, at, next) = step(PatrolPhase::Begin { require_on_map: true }, &mut state).unwrap();
         assert_eq!(at, [4., 6.]);
