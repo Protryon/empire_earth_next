@@ -313,3 +313,14 @@ impl Schedule {
         self.cursor.restore(saved, self.players.len())
     }
 }
+
+#[test]
+fn restore_keeps_the_loaded_roster_and_only_accepts_a_valid_cursor() {
+    let mut world = crate::World::new();
+    world.ai_schedule.players.push(7);
+    let saved = SavedSchedule { next_player: 0, next_time: 4200 };
+    world.ai_schedule.restore(saved).unwrap();
+    assert!(world.ai_schedule.restore(SavedSchedule { next_player: 1, next_time: 99 }).is_err());
+    assert_eq!(snapshot(&world), saved);
+    assert_eq!(world.ai_schedule.players, [7]);
+}
