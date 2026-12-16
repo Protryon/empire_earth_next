@@ -227,11 +227,53 @@ trait Phase {
     fn advance(&mut self, t: &mut Traffic<'_, impl PlaneRecords>) -> ControlFlow<Action, Self::Output>;
 }
 
+/// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (None for no control).
+pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::AtcId> {
+    let kind: i32 = u.class()?.unit_class().fields.mAirTrafficType;
+    let atc = u.player()?.player().objects.mAirTraffic;
+    usize::try_from(kind as i64 - 1).ok().and_then(|i| atc.get(i).copied()).flatten()
+}
+
+enum Controller {
+    Known(AtcRef),
+    Aircraft(u64),
+}
+
+impl From<AtcRef> for Controller {
+    fn from(control: AtcRef) -> Self {
+        Self::Known(control)
+    }
+}
+
+impl Controller {
+    /// Select once with the first queue edit. Releasing a plane may change
+    /// its home before resuming, but the pending item belongs to this queue.
+    fn resolve(&mut self, world: &crate::World) -> Option<AtcRef> {
+        match *self {
+            Self::Known(control) => Some(control),
+            Self::Aircraft(plane) => {
+                let aircraft = crate::world::UnitView::from_world_handle(world, plane)?;
+                let control = AtcRef(air_traffic(&aircraft)?);
+                *self = Self::Known(control);
+                Some(control)
+            }
+        }
+    }
+}
+
 /// A cursor holds only values across calls. A callback may change the next
 /// queue item, airport or available capacity before the cursor resumes.
-fn run<P: Phase>(owner: &dyn GameWorld, control: AtcRef, mut phase: P) -> P::Output {
+fn run<P: Phase>(owner: &dyn GameWorld, control: impl Into<Controller>, mut phase: P) -> P::Output
+where
+    P::Output: Default,
+{
+    let mut source = control.into();
     loop {
-        match owner.update(|world| phase.advance(&mut Traffic { world, control, planes: &mut Planes })) {
+        let work = owner.update(|world| {
+            let Some(control) = source.resolve(world) else { return Continue(P::Output::default()) };
+            phase.advance(&mut Traffic { world, control, planes: &mut Planes })
+        });
+        match work {
             Continue(result) => return result,
             Break(action) => action.deliver(owner),
         }
@@ -1086,8 +1128,9 @@ pub(super) fn register_plane_weight(world: &mut crate::World, unit: u64) {
         add_cargo_weight(world, AtcRef(id), weight);
     }
 }
-pub fn host_remove_cargo_weight(owner: &dyn GameWorld, p: AtcId, unit: Unit) {
-    owner.update(|world| Traffic { world, control: AtcRef(p), planes: &mut Planes }.remove_weight(unit));
+#[cfg(not(test))]
+pub(super) fn remove_cargo_weight(world: &mut crate::World, p: AtcId, unit: Unit) {
+    Traffic { world, control: AtcRef(p), planes: &mut Planes }.remove_weight(unit);
 }
 /// Register an airport while its controller and unit generation are still borrowed.
 /// Taking a reference and accounting for capacity cannot dispatch unit callbacks.
@@ -1100,8 +1143,10 @@ pub fn host_queue_request(owner: &dyn GameWorld, p: AtcId, airport: Unit, unit: 
 pub(super) fn airport_room(world: &crate::World, p: AtcId, airport: Unit) -> i32 {
     free_cargo_weight(world, AtcRef(p), &Planes, airport)
 }
-pub fn host_remove_from_takeoff_queues(owner: &dyn GameWorld, p: AtcId, unit: Unit) -> bool {
-    run(owner, AtcRef(p), Departures { mode: Cancel::First(unit), pending: None })
+#[cfg(not(test))]
+pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64) {
+    let unit = super::host_fwd::p(aircraft);
+    run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None });
 }
 pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
     run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, kind }, pending: None })

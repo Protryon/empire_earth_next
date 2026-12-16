@@ -941,9 +941,6 @@ pub trait EscapeHost: PlacementHost {
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
 pub fn find_safe_location<H: EscapeHost + ?Sized>(h: &mut H, unit: u64) {
-    if !h.computer_controlled(unit) {
-        return;
-    }
     let Some(point) = h.escape_point(unit) else {
         return;
     };
@@ -1052,8 +1049,7 @@ pub mod game {
 
     impl EscapeHost for crate::units::uc_body::game::SessionGame<'_> {
         fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]> {
-            let mut point = [0.0f32; 2];
-            crate::units::uu_ffi::escape_point_in(self.records.owner, unit, &mut point).then_some(point)
+            crate::units::uu_ffi::computer_escape_point(self.records.owner, unit)
         }
     }
 

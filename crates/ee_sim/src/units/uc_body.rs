@@ -791,13 +791,6 @@ pub trait UcHost {
                 .is_some_and(|c| c.fields.mIsWall)
         })
     }
-    fn computer_controlled(&mut self, unit: u64) -> bool {
-        self.action_owner().inspect(|world| {
-            crate::world::UnitView::from_world_handle(world, unit)
-                .and_then(|u| u.player())
-                .is_some_and(|p| p.computer_player_handle() != 0)
-        })
-    }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         #[cfg(not(test))]
         crate::units::uck_dispatch::game::launch_projectile(self.action_owner(), class, unit, location);
@@ -1199,9 +1192,14 @@ pub trait UcHost {
         panic!("unexpected action change for class {class} unit {unit}");
     }
     fn unit_action_changed(&mut self, unit: u64) {
-        let class = self.class_of_unit(unit);
-        if class != 0 {
-            self.class_action_changed(class, unit);
+        #[cfg(not(test))]
+        crate::units::uck_kinds::game::current_action(self.action_owner(), unit, true);
+        #[cfg(test)]
+        {
+            let class = self.class_of_unit(unit);
+            if class != 0 {
+                self.class_action_changed(class, unit);
+            }
         }
     }
     fn human_owner(&mut self, unit: u64) -> bool {
