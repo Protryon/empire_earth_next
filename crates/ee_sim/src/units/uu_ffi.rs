@@ -758,8 +758,12 @@ pub fn ee_units_uu_find_placement(
 }
 
 /// `EEGetNearestFootprintTile`: the squared distance and the tile.
-pub fn nearest_footprint_tile(unit: u64, point: [f32; 3]) -> (f32, [i32; 2]) {
-    uu::nearest_footprint_tile(&mut Game, unit, point)
+pub(super) fn nearest_footprint_tile_in(owner: &dyn GameWorld, unit: u64, point: [f32; 3]) -> (f32, Tile) {
+    super::uu_cases::read_records_in(owner, |reader| {
+        let record = reader.record(unit);
+        let map = super::rec::MapSource::Published.select(reader.0);
+        uu::nearest_footprint_tile_from(record, point, |x, y| map.expect("terrain map").terrain.mesh_z(x, y))
+    })
 }
 
 /// `EETurnAway` (32).

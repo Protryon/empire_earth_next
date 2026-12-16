@@ -371,8 +371,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
 
     fn footprint_distance(&mut self, id: i32, (x, y): (i32, i32)) -> f32 {
         let unit = self.scene.saved_unit(id, |_, unit| unit);
-        let (mut tx, mut ty) = (0, 0);
-        crate::units::uu_adapt::ee_units_uu_footprint_distance(unit, x, y, &mut tx, &mut ty)
+        crate::units::uu_adapt::footprint_distance_in(self.scene.owner(), unit, x, y)
     }
 
     fn nearest_tile(&mut self, id: i32, other: i32) -> (i32, i32) {
