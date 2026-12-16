@@ -33,11 +33,6 @@ struct Mock {
     moved: Vec<(u64, [i32; 2])>,
     waypoint: Option<f32>,
     heights: Vec<(u64, f32)>,
-    hp_upgrade: (i32, i32),
-    links: BTreeMap<u64, (u64, u64)>,
-    pending: Vec<u64>,
-    pending_reads: usize,
-    walked: Vec<u64>,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
     effects: Vec<(u64, GraphicEffectHandle)>,
@@ -360,23 +355,6 @@ impl UbHost for Mock {
     fn replace_research(&mut self, unit: u64, change: [i32; 2]) {
         self.replaced.push((unit, change));
     }
-    fn next_complex_link(&mut self, player: u64, previous: u64) -> Option<(u64, u64)> {
-        self.walked.push(player);
-        self.links.get(&previous).copied()
-    }
-    fn pending_complex(&mut self, _player: u64, index: usize) -> Option<u64> {
-        self.pending_reads += 1;
-        self.pending.get(index).copied()
-    }
-    fn raise_max_hp(&mut self, upgrade: u64, factor: f32) -> Option<f32> {
-        assert_eq!(upgrade, 60);
-        raise_max_hp(self.hp_upgrade.0, &mut self.hp_upgrade.1, factor)
-    }
-    fn upgradeable_hp(&self, unit: u64, unit_type: u32) -> Option<i32> {
-        let hp = self.health(unit).current;
-        (self.unit_class(unit).kind as u32 == unit_type && hp > 0).then_some(hp)
-    }
-
     fn unload_last(&mut self, container: u64) -> Option<u64> {
         assert_eq!(container, UNIT);
         self.cargo.pop()
@@ -674,12 +652,25 @@ fn recompute_area_effects_skips_the_pending_list() {
     GeneratedEffects.read(&world, player);
 }
 
+fn health_world() -> (crate::World, u64) {
+    use crate::ids::ClassId;
+    use crate::world::{unit_class_upgrade::UnitClassUpgrade, UnitClass};
+    let mut world = crate::World::new();
+    let class = ClassId::new(4);
+    let mut row = UnitClass::new();
+    row.fields.mUnitType = 3;
+    row.fields.mHitPoints = 100;
+    world.unit_classes_mut().insert(class, row);
+    let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
+    world.upgrade_mut(upgrade).unwrap().fields.mMaxHitPoints = 200;
+    (world, upgrade)
+}
+
 #[test]
-fn the_hit_point_upgrade_scales_the_upgrade_then_the_units() {
-    let mut h = Mock { hp_upgrade: (100, 200), ..Default::default() };
-    upgrade_hit_points(&mut h, 60, 3, 0.5, 0);
-    assert_eq!(h.hp_upgrade.1, 250);
-    assert!(h.walked.is_empty());
+fn the_hit_point_upgrade_changes_the_maximum_even_without_a_player() {
+    let (mut world, upgrade) = health_world();
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, 0).is_none());
+    assert_eq!(world.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 250);
 }
 
 #[test]
@@ -694,35 +685,41 @@ fn upgrade_uses_the_unrounded_ratio_and_skips_absent_base() {
 }
 
 #[test]
-fn the_hit_point_upgrade_scales_the_players_complex_units_of_the_type() {
-    // ratio (100 * 0.5 + 200) / 200 = 1.25: unit 1 (complex, of the type, 8 hit points) becomes 10; unit 2 is not complex
-    let mut h = Mock {
-        hp_upgrade: (100, 200),
-        links: BTreeMap::from([(0, (1, 1)), (1, (2, 0))]),
-        pending: vec![0, 7],
-        ..Default::default()
-    }
-    .with_unit_class(7, CLASS)
-    .with_health(7, |v| v.current = 4)
-    .with_unit_class(1, CLASS)
-    .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-    .with_health(1, |v| v.current = 8);
-    upgrade_hit_points(&mut h, 60, 3, 0.5, PLAYER);
-    assert_eq!(h.hits, [(1, 10), (7, 5)]);
-    assert_eq!(h.pending_reads, 3);
-}
-
-#[test]
-fn the_functor_scales_a_living_unit_of_its_type() {
-    let mut h = Mock::default()
-        .with_unit_class(UNIT, CLASS)
-        .with_class(ClassSummary { handle: CLASS, kind: 3, ..Default::default() })
-        .with_health(UNIT, |v| v.current = 3);
-    hit_point_apply(&mut h, 4, 1.5, UNIT);
-    assert!(h.hits.is_empty(), "another type");
-    hit_point_apply(&mut h, 3, 1.5, UNIT);
-    // lrintf(4.5) = 4
-    assert_eq!(h.hits, [(UNIT, 4)]);
+fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
+    use crate::ids::ClassId;
+    use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};
+    use crate::units::player_objects::UnitPtrHandle;
+    use crate::world::{Player, Unit};
+    let (mut world, upgrade) = health_world();
+    let mut insert = |hp, class, foundation| {
+        let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mUnitClass = Some(ClassId::new(class));
+        u.unit.mComplexUnit = Some(id);
+        u.unit.mHitPoints = hp;
+        u.complex.mIsFoundation = foundation;
+        (id, handle)
+    };
+    let (first, head) = insert(8, 4, false);
+    let (second, _) = insert(2, 4, false);
+    let (dead, a) = insert(0, 4, false);
+    let (site, b) = insert(8, 4, true);
+    let (other, c) = insert(8, 5, false);
+    let (pending, d) = insert(4, 4, false);
+    world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    let mut player = Box::new(Player::new());
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
+    player.lists = Some(lists);
+    let player = world.register_unplaced_player(player);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    upgrade_hit_points(&owner, upgrade, 3, 0.5, player);
+    let world = owner.0.into_inner().unwrap();
+    let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
+    // Head is intentionally also pending. Round each visit independently.
+    assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
 }
 
 #[test]

@@ -234,13 +234,7 @@ impl CivHost for Session<'_> {
         if let Some((player, upgrade)) = self.read(player, |_, p| {
             Some((p.as_handle(), p.objects.upgrades.get(unit as i32 as usize).copied().unwrap_or(0)))
         }) {
-            crate::units::uu_body::upgrade_hit_points(
-                &mut crate::units::uu_body::game::host(self.owner),
-                upgrade,
-                i64::from(unit as i32),
-                value,
-                player,
-            );
+            crate::units::uu_body::upgrade_hit_points(self.owner, upgrade, i64::from(unit as i32), value, player);
         }
     }
     fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
