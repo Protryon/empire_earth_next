@@ -1781,9 +1781,15 @@ impl TechHost for TreeWalk<'_> {
     fn on_researched(&mut self, id: i32) {
         #[cfg(not(test))]
         {
-            let player = self.owner.inspect(|world| crate::tech::tree_objects::tree_owner_in(world, self.t.0));
+            use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+            let (player, kind) = self.read_store(|_, world| {
+                let player = crate::tech::tree_objects::tree_owner_in(world, self.t.0);
+                (player, kind_of(world, player))
+            });
             if player != 0 {
-                crate::units::player_kind::epoch_reached(self.owner, player, id);
+                if kind == EeUnitsPlayerKindTag::Computer {
+                    crate::cp::player_game::epoch_reached_in(self.owner, player, id);
+                }
                 crate::units::player_stats::series(player, 0x13).raise(self.owner, 1);
             }
         }
