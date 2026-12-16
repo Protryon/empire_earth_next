@@ -139,9 +139,6 @@ impl HerdHost for World {
     fn set_graze(&mut self, u: u64, t: u32) {
         self.units.get_mut(&u).unwrap().graze_time = t
     }
-    fn set_growth(&mut self, u: u64, growth: f32) {
-        self.units.get_mut(&u).unwrap().growth = growth
-    }
     fn draw(&mut self) -> f32 {
         self.generate
     }
@@ -242,15 +239,6 @@ impl HerdTickHost for World {
         self.graze_retries += 1;
         EeHerdPoint::new(10 + self.graze_retries, 10)
     }
-    fn finish_growth(&mut self, u: u64, t: u32) -> u64 {
-        let u = self.units.get_mut(&u).unwrap();
-        u.grow_time = t;
-        if u.growth >= 1. {
-            u.holder
-        } else {
-            0
-        }
-    }
     fn formation(&mut self, plan: Formation, ids: &[u32]) -> (Vec<u64>, Vec<Slot>) {
         let units = if matches!(plan, Formation::MoveTo { .. }) { Vec::new() } else { self.resolve_members(ids) };
         let center = match plan {
@@ -262,10 +250,6 @@ impl HerdTickHost for World {
         let slots =
             self.slots.iter().map(|&[x, y, z, heading]| Slot { position: Ge3DPoint { x, y, z }, heading }).collect();
         (units, slots)
-    }
-    fn release_holder(&mut self, u: u64, holder: u64) {
-        assert_eq!(self.units[&u].holder, holder);
-        self.units.get_mut(&u).unwrap().holder = 0
     }
     fn next_grazing(&mut self, walk: &mut GrazingWalk, fields: &EeHerdFields) -> Option<Grazing> {
         walk.check = None;
