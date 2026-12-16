@@ -13,7 +13,7 @@ impl<G: super::entry::ScenarioGame> ObjectEffects for super::host::EeScenarioHos
     }
 
     fn pick_object_class(&mut self, index: u32) -> Option<u32> {
-        u32::try_from(super::entry::pick_object_type::<G>(self.scene, index)).ok()
+        u32::try_from(super::entry::pick_object_type(self.scene, index)).ok()
     }
 }
 

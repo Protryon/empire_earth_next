@@ -794,13 +794,7 @@ pub(super) fn read_from(
     use ScenarioRead::*;
     match op {
         ClassTileSize(_) if scene.view.is_none() => Some(0),
-        ObjectExists(_)
-        | ObjectSelectOnMap(_)
-        | ObjectSelectedByCheck(_)
-        | ObjectFirstUnitType(_)
-        | UnitClassType(_)
-        | UnitPlayer(_)
-        | UnitCommand(_)
+        ObjectExists(_) | ObjectSelectedByCheck(_) | UnitClassType(_) | UnitPlayer(_) | UnitCommand(_)
             if scene.view.is_none() =>
         {
             None
@@ -818,9 +812,7 @@ pub(super) fn read_from(
         | UnitSetCount
         | UnitSetHas(..)
         | ObjectExists(_)
-        | ObjectSelectOnMap(_)
         | ObjectSelectedByCheck(_)
-        | ObjectFirstUnitType(_)
         | UnitClassType(_)
         | UnitPlayer(_)
         | UnitCommand(_)
@@ -862,13 +854,9 @@ impl ScenarioRecords<'_> {
             UnitAttribute(unit, attribute, percent) => {
                 i64::from(self.saved(unit as u32).attribute(attribute as u32, percent != 0))
             }
-            ObjectExists(_)
-            | ObjectSelectOnMap(_)
-            | ObjectSelectedByCheck(_)
-            | ObjectFirstUnitType(_)
-            | UnitClassType(_)
-            | UnitPlayer(_)
-            | UnitCommand(_) => read_records(self, self.view?, op),
+            ObjectExists(_) | ObjectSelectedByCheck(_) | UnitClassType(_) | UnitPlayer(_) | UnitCommand(_) => {
+                read_records(self, self.view?, op)
+            }
             _ => return self.catalog().query(op),
         })
     }
@@ -913,55 +901,59 @@ fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64>
     }
 }
 
-/// Resolve object metadata and the first unit's player bucket from the same
-/// generation. A missing parent unit returns -1, a missing class returns 0.
+impl ScenarioRecords<'_> {
+    /// PickUnitType follows filters in the installed manager but tests
+    /// parent presence and resolves map units against the retained view.
+    pub(super) fn class_pick(
+        &self,
+        current: &super::store::ScenarioLists<'_>,
+        mut index: u32,
+    ) -> super::object::ClassPick {
+        use super::object::{ClassPick, EeScenarioObjectFilter};
+        let published = self.lists();
+        for _ in 0..=published.list(super::lists::ScenarioElementKind::Objects).len() {
+            let fields = &current.object(index as usize).expect("live object").mFields;
+            let filter = EeScenarioObjectFilter::from(fields);
+            let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
+                return ClassPick::filtered(&mut self.catalog(), filter);
+            };
+            if parent.mFields.mIsSelectOnMap {
+                return ClassPick::Fixed(self.first_unit_type(parent));
+            }
+            index = filter.parent;
+        }
+        // A cycle in malformed input cannot resolve to a class.
+        ClassPick::Fixed(-1)
+    }
+
+    fn first_unit_type(&self, object: &super::elements::EESMObject) -> i32 {
+        let Some(id) = super::read_compose::first_unit_id(Some(object)) else { return -1 };
+        let handle = crate::units::uu_cases::world_unit_in_view(self.world, self.view.expect("live world"), id);
+        if handle == 0 {
+            return -1;
+        }
+        UnitView::from_world_handle(self.world, handle)
+            .and_then(|unit| unit.class_in(self.world))
+            .map_or(0, |class| class.unit_type() as i32)
+    }
+}
+
 fn read_records(records: &ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
     let world = records.world;
     let id = match op {
-        ScenarioRead::ObjectExists(a)
-        | ScenarioRead::ObjectSelectOnMap(a)
-        | ScenarioRead::ObjectSelectedByCheck(a)
-        | ScenarioRead::ObjectFirstUnitType(a) => {
-            let lists = records.lists();
-            let object = lists.object(a as u32 as usize);
-            match op {
-                ScenarioRead::ObjectExists(_) => return i64::from(object.is_some()),
-                ScenarioRead::ObjectSelectOnMap(_) => {
-                    return i64::from(object.is_some_and(|o| o.mFields.mIsSelectOnMap))
-                }
-                ScenarioRead::ObjectSelectedByCheck(_) => {
-                    return object.map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
-                }
-                _ => match super::read_compose::first_unit_id(object) {
-                    Some(id) => id,
-                    None => return -1,
-                },
-            }
+        ScenarioRead::ObjectExists(a) => return i64::from(records.lists().object(a as u32 as usize).is_some()),
+        ScenarioRead::ObjectSelectedByCheck(a) => {
+            return records.lists().object(a as u32 as usize).map_or(0, |o| i64::from(o.mFields.mSelectedByCheck))
         }
         ScenarioRead::UnitClassType(a) | ScenarioRead::UnitPlayer(a) | ScenarioRead::UnitCommand(a) => a as u32,
         _ => unreachable!("not an arena read"),
     };
-    let parent = matches!(op, ScenarioRead::ObjectFirstUnitType(_));
     let handle = crate::units::uu_cases::world_unit_in_view(world, w, id);
-    if parent && handle == 0 {
-        return -1;
-    }
     let Some(u) = UnitView::from_world_handle(world, handle) else { return 0 };
     match op {
         ScenarioRead::UnitPlayer(_) => u.player_in(world).map_or(0, |p| p.id() as i64),
         ScenarioRead::UnitCommand(_) => u.complex_unit_in(world).map_or(0, |c| c.command_type() as i64),
-        _ => {
-            u.class_in(world).map_or(
-                0,
-                |class| {
-                    if parent {
-                        class.unit_type() as i32 as i64
-                    } else {
-                        class.unit_type() as i64
-                    }
-                },
-            )
-        }
+        _ => u.class_in(world).map_or(0, |class| class.unit_type() as i64),
     }
 }
 

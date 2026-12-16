@@ -375,15 +375,9 @@ pub mod game {
     }
 
     /// `EESMObject::PickUnitType`.
-    pub(crate) fn pick_object_type<G: ScenarioGame>(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
-        let filter = scene.records(|records| {
-            let lists = records.current_lists();
-            let fields = &lists.object(index as usize).expect("live object").mFields;
-            crate::scenario::object::EeScenarioObjectFilter::from(fields)
-        });
-        let mut ctx = EeScenarioHostContext::default();
-        let mut h = host::<G>(&mut ctx, scene);
-        crate::scenario::object::pick_unit_type(&mut h, &filter) as i32
+    pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32) -> i32 {
+        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index));
+        pick.choose(scene.random)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).

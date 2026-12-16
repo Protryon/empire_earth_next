@@ -34,8 +34,6 @@ pub enum ScenarioRead {
     UnitSetCount,
     UnitSetHas(i32, i32),
     ObjectExists(i32),
-    ObjectSelectOnMap(i32),
-    ObjectFirstUnitType(i32),
     ObjectPick(i32),
     CaptureSeed,
     PlayerId(i32),
@@ -89,12 +87,6 @@ impl<G: super::entry::ScenarioGame> EffectHost for EeScenarioHost<'_, G> {}
 impl<T: Host> EffectHost for T {}
 
 pub trait Host {
-    fn eligible_classes(&mut self, family: u32) -> Vec<i32>
-    where
-        Self: Sized,
-    {
-        super::object::eligible_classes(self, family)
-    }
     fn technology_available(&mut self, _player: i32, _technology: i32) -> bool {
         panic!("unexpected technology query")
     }
@@ -219,11 +211,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn object_unit(&mut self, id: i32) -> Option<ObjectUnit> {
         self.scene.records(|records| records.saved(id as u32).object_unit())
-    }
-
-    fn eligible_classes(&mut self, family: u32) -> Vec<i32> {
-        // Object-parent recursion and RNG both run outside this borrow.
-        self.scene.records(|records| super::object::eligible_classes(&mut records.catalog(), family))
     }
 
     fn map_size(&mut self) -> (i32, i32) {
