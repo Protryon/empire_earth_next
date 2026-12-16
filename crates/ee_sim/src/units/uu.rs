@@ -1376,6 +1376,11 @@ pub fn pick_wall_pieces<H: UuHost + ?Sized>(h: &mut H, map: u64, tiles: &[Tile])
     h.read_placement(|reader| wall_pieces_in(reader, map, tiles))
 }
 
+/// Choose pieces in the map borrow that filtered the wall line.
+pub(crate) fn pick_wall_pieces_in(world: &crate::World, map: u64, tiles: &[Tile]) -> Vec<i32> {
+    wall_pieces_in(&mut super::uu_cases::View(world), map, tiles)
+}
+
 fn wall_pieces_in(h: &mut dyn PlacementReader, map: u64, tiles: &[Tile]) -> Vec<i32> {
     let count = tiles.len();
     let mut out = vec![0; count];

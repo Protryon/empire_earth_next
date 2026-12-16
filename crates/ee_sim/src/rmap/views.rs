@@ -125,6 +125,7 @@ pub(super) struct Occupant {
     pub complex: usize,
     pub player: usize,
     pub ai_kind: i32,
+    pub animation: i32,
 }
 
 /// An occupied tile is never a free wall site, even if the first unit has
@@ -135,6 +136,11 @@ pub(super) fn wall_site(world: &crate::World, map: usize, x: i64, y: i64) -> Opt
     let occupied = tile.units().first().map(|&handle| {
         let Some(u) = world.units().get_by_handle(handle as u64) else { return Occupant::default() };
         Occupant {
+            animation: u
+                .unit
+                .mComplexUnit
+                .and_then(|id| world.units().get(id))
+                .map_or(0, |u| u.complex.mAnimation as i32),
             complex: world.units().handle_of_opt(u.unit.mComplexUnit) as usize,
             player: rec::player_handle_in(world, u.rts.mPlayer) as usize,
             ai_kind: u.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mAIKind as i32),

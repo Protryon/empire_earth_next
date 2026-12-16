@@ -70,12 +70,6 @@ impl MapGame for RmapWorld<'_> {
     fn debug_out(&self, line: &str) {
         ee_base::error::debug_out_str(line);
     }
-    fn is_edge_tile(&self, tile: [i32; 2]) -> bool {
-        let [x, y] = tile;
-        let r = super::map::rts(self.map);
-        let sum = x.wrapping_add(y);
-        sum == r.mL195608 || y.wrapping_sub(x) == r.mL195610 || sum == r.mL19560C || x.wrapping_sub(y) == r.mL195610
-    }
     fn paint_terrain(&self, tile: [i32; 2], texture: i32) {
         mx::ee_gamecpp_mx_paint(self.owner, std::ptr::with_exposed_provenance_mut(self.map), tile[0], tile[1], texture);
     }
@@ -85,9 +79,6 @@ impl MapGame for RmapWorld<'_> {
     fn update_cliffs(&self) {
         let size = super::map::rts(self.map).mSize;
         mx::ee_gamecpp_mx_update_cliffs(self.owner, std::ptr::with_exposed_provenance_mut(self.map), 0, size, 0, size);
-    }
-    fn tile_unit(&self) -> f32 {
-        super::map::rts(self.map).mF1955F4
     }
     fn terrain(&self, texture: i32) -> Option<EeRmapGameTerrainInfo> {
         let p = db_media::terrain_get(texture);
@@ -102,30 +93,6 @@ impl MapGame for RmapWorld<'_> {
     fn terrain_unit_class(&self, texture: i32, index: u32) -> i32 {
         rec::at_head_mut::<EeGameTerrain>(db_media::terrain_get(texture), 0).members.mUnitClasses[index as usize] as i32
     }
-    fn mesh_z(&self, x: u32, y: u32) -> f32 {
-        super::rast::terrain_of_mut(self.map).z(x, y)
-    }
-    fn mesh_set_z(&self, x: u32, y: u32, z: f32) {
-        super::rast::terrain_of_mut(self.map).set_z(x, y, z);
-    }
-    fn mesh_valid_point(&self, x: u32, y: u32) -> bool {
-        super::rast::terrain_of_mut(self.map).is_valid_point(x, y)
-    }
-    fn mesh_valid_tile(&self, x: u32, y: u32) -> bool {
-        super::rast::terrain_of_mut(self.map).is_valid_tile(x, y)
-    }
-    fn mesh_set_water_color_set(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).set_water_color_set(x, y);
-    }
-    fn mesh_vertex_normal(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).compute_vertex_normal(x, y);
-    }
-    fn mesh_set_is_water(&self, x: u32, y: u32, is_water: bool) {
-        super::rast::terrain_of_mut(self.map).set_is_water(x, y, is_water);
-    }
-    fn mesh_shorelines(&self, x: u32, y: u32) {
-        super::rast::terrain_of_mut(self.map).compute_shorelines(x, y);
-    }
     fn max_starting_citizens(&self, player: usize) -> i32 {
         if player == 0 {
             0
@@ -136,9 +103,6 @@ impl MapGame for RmapWorld<'_> {
     fn enemies(&self, player: usize, other: usize) -> bool {
         let id = if other == 0 { 0 } else { super::message::prts(other).mPlayerID };
         player != 0 && super::message::psaved(player).mEnemies.get(id as usize).copied().unwrap_or(0) != 0
-    }
-    fn animation(&self, unit: usize) -> i32 {
-        rec::cx(unit).mAnimation as i32
     }
     fn script(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.read_input(&[name, b".rmv"].concat())
