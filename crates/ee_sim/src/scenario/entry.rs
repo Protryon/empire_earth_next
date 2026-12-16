@@ -262,10 +262,9 @@ pub mod game {
         }
     }
     impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
-        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
+        fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
             let id = elem_id(self.ctx.host().object);
-            self.scene
-                .records(|records| records.current_lists().object_by_id(id).map(|o| o.mFields).unwrap_or_default())
+            self.scene.records(|records| records.object_selection(id, member))
         }
 
         fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
