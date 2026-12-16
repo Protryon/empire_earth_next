@@ -366,10 +366,20 @@ const RESOURCE_STONE: i32 = 4;
 const RESOURCE_GOLD: i32 = 5;
 const RESOURCE_IRON: i32 = 6;
 
-/// The gathering's world calls (the FFI adapter; the tests' mock).
+/// Initial records for a gathering decision. A hit or animation callback
+/// invalidates these observations, so subsequent steps reread the resource.
+#[derive(Default)]
+pub struct Harvest {
+    pub(super) worker_category: i32,
+    pub(super) animation: i32,
+    pub(super) category: i32,
+    pub(super) hit_points: i32,
+    pub(super) resource_type: i32,
+    pub(super) unit_type: i32,
+}
+
 pub trait GatheringHost: WorldHost + GatherHost {
-    /// the unit's `mAnimation`
-    fn animation(&mut self, unit: u64) -> i64;
+    fn harvest(&mut self, unit: u64, resource: u64) -> Harvest;
     /// the resource's `TakeHit(unit, UMFloatToLong(unit's attack), 0, 1)`
     fn take_hit(&mut self, resource: u64, unit: u64);
     /// one unit taken: the resource's `DepleteResource(1)`, the unit's `AddResourceAmount(1)`, `SetLastResource`
@@ -448,9 +458,8 @@ fn on_land(category: i32) -> bool {
 /// 0x622ae2 `BeginGathering`: the animation for the resource (hunt, farm, chop, mine; with high-tech tools the fire
 /// effect released, a mining beam for ore), the resource type, facing it, the work timer, the gatherer stopped
 pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
-    let u = h.build_unit(unit);
-    let r = h.build_unit(resource);
-    if u.category == CATEGORY_NAVAL_CITIZEN {
+    let r = h.harvest(unit, resource);
+    if r.worker_category == CATEGORY_NAVAL_CITIZEN {
         h.set_animation(unit, 0xb);
     } else if on_land(r.category) {
         h.set_animation(unit, if r.hit_points > 0 { 0xb } else { 0xa });
@@ -473,7 +482,7 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
             _ => {}
         }
     }
-    h.adopt_resource(unit, r.resource_type, (u.category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
+    h.adopt_resource(unit, r.resource_type, (r.worker_category != CATEGORY_NAVAL_CITIZEN).then_some(resource));
     h.work_timer(unit, resource);
     h.drop_path(unit);
     h.reset_active_path(unit, None);
@@ -483,8 +492,8 @@ pub fn begin_gathering(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
 /// 0x62410b `Work`: one gathering tick: a living resource but a farm is hit with the gatherer's attack, else one unit
 /// of it is taken; the animation follows; a tree regrows; the work timer restarts
 pub fn gather_work(h: &mut dyn GatheringHost, unit: u64, resource: u64) {
-    let state = h.animation(unit);
-    let r = h.build_unit(resource);
+    let r = h.harvest(unit, resource);
+    let state = i64::from(r.animation);
     if r.hit_points != 0 && r.unit_type != UNIT_TYPE_FARM {
         h.take_hit(resource, unit);
         let r = h.build_unit(resource);
@@ -537,8 +546,17 @@ mod gathering_tests {
     use crate::units::build::tests::{World, P};
 
     impl GatheringHost for World {
-        fn animation(&mut self, unit: u64) -> i64 {
-            i64::from(self.unit(unit).animation)
+        fn harvest(&mut self, unit: u64, resource: u64) -> Harvest {
+            let worker = *self.unit(unit);
+            let r = self.unit(resource);
+            Harvest {
+                worker_category: worker.category,
+                animation: worker.animation,
+                category: r.category,
+                hit_points: r.hit_points,
+                resource_type: r.resource_type,
+                unit_type: r.unit_type,
+            }
         }
         fn take_hit(&mut self, resource: u64, unit: u64) {
             self.log.push(format!("hit {resource:x} {unit:x}"));
