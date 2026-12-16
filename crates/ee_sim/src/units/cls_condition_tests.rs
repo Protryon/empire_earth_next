@@ -316,9 +316,9 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn unit_behavior(&mut self, _unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
+    fn permits(&mut self, unit: u64, rule: OrderRule) -> bool {
         self.log.push((Trace::Behavior, 0));
-        self.behavior
+        rule.allows(self.behavior, || queued(self, unit))
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         let key = (Trace::DropLocation, unit, 0, 0);
@@ -347,7 +347,11 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool {
+    fn attack_nearby(&mut self, unit: u64, class: u64, request: NearbyRequest) -> bool {
+        if request.check_targeting && !self.permits(unit, OrderRule::Target) {
+            return false;
+        }
+        let goal = request.goal;
         let key = (Trace::AttackNearby, unit, class, goal as i64);
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
