@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use wgpu::*;
 
-use crate::gx::gx::{self, BlitDraw, DrawCall, ReadBack, RingKind};
-use crate::gx::gx::{INDEX_RING_SIZE, UNIFORM_BINDING, UNIFORM_RING_SIZE, VERTEX_RING_SIZE};
+use crate::gx::gx::{self, BlitDraw, ReadBack};
+use crate::gx::gx::{UNIFORM_BINDING, UNIFORM_RING_SIZE};
 use crate::gx::keys::{self, BlitMode, SamplerDesc};
 use crate::gx::plat::gx_log;
 use crate::gx::shaders;
@@ -58,7 +58,6 @@ const WHITE: [u8; 4] = [255, 255, 255, 255];
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum PipelineId {
-    Fixed(u32),
     Blit(BlitMode, TextureFormat, bool),
 }
 
@@ -72,12 +71,9 @@ struct GpuSurface {
 
 struct Core {
     gpu: Gpu,
-    vertex_ring: Buffer,
-    index_ring: Buffer,
     uniform_ring: Buffer,
     layout: BindGroupLayout,
     pipeline_layout: PipelineLayout,
-    shaders: [ShaderModule; 2],
     blit_shader: ShaderModule,
     pipelines: HashMap<PipelineId, RenderPipeline>,
     samplers: HashMap<u32, Sampler>,
@@ -223,66 +219,10 @@ impl WgpuBackend {
             return found.clone();
         }
         let pipeline = match id {
-            PipelineId::Fixed(key) => self.create_fixed_pipeline(key),
             PipelineId::Blit(mode, format, depth) => self.create_blit_pipeline(mode, format, depth),
         };
         self.core.as_mut().unwrap().pipelines.insert(id, pipeline.clone());
         pipeline
-    }
-
-    fn create_fixed_pipeline(&self, key: u32) -> RenderPipeline {
-        let core = self.core();
-        let desc = keys::pipeline_desc(key);
-        let attributes = [
-            VertexAttribute { format: VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-            VertexAttribute { format: VertexFormat::Float32x3, offset: 12, shader_location: 1 },
-            VertexAttribute { format: VertexFormat::Unorm8x4, offset: 24, shader_location: 2 }, // the ARGB dword (swizzled)
-            VertexAttribute { format: VertexFormat::Float32x2, offset: 28, shader_location: 3 },
-        ];
-        let buffers =
-            [VertexBufferLayout { array_stride: 36, step_mode: VertexStepMode::Vertex, attributes: &attributes }];
-        let module = &core.shaders[usize::from(desc.flat)];
-        let targets = [Some(ColorTargetState {
-            format: TextureFormat::Bgra8Unorm,
-            blend: desc.blend,
-            write_mask: ColorWrites::ALL,
-        })];
-        core.gpu.device.create_render_pipeline(&RenderPipelineDescriptor {
-            label: None,
-            layout: Some(&core.pipeline_layout),
-            vertex: VertexState {
-                module,
-                entry_point: Some("vertex_main"),
-                compilation_options: Default::default(),
-                buffers: &buffers,
-            },
-            // Direct3D culls by screen winding: CCW culls counter-clockwise triangles, CW clockwise ones
-            primitive: PrimitiveState {
-                topology: desc.topology,
-                strip_index_format: None,
-                front_face: FrontFace::Ccw,
-                cull_mode: desc.cull,
-                unclipped_depth: false,
-                polygon_mode: PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: desc.depth.then_some(DepthStencilState {
-                format: TextureFormat::Depth32Float,
-                depth_write_enabled: desc.z_write,
-                depth_compare: desc.z_compare,
-                stencil: StencilState::default(),
-                bias: DepthBiasState::default(),
-            }),
-            multisample: MultisampleState::default(),
-            fragment: Some(FragmentState {
-                module,
-                entry_point: Some("fragment_main"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview: None,
-            cache: None,
-        })
     }
 
     fn create_blit_pipeline(&self, mode: BlitMode, format: TextureFormat, depth: bool) -> RenderPipeline {
@@ -345,8 +285,6 @@ impl crate::gx::gx::Backend for WgpuBackend {
     fn start(&mut self, config: &GpuConfig) -> Result<AdapterInfo, GpuError> {
         let gpu = Gpu::new(config, gx_log)?;
         let (device, queue) = (&gpu.device, &gpu.queue);
-        let vertex_ring = create_ring(device, VERTEX_RING_SIZE, BufferUsages::VERTEX);
-        let index_ring = create_ring(device, INDEX_RING_SIZE, BufferUsages::INDEX);
         let uniform_ring = create_ring(device, UNIFORM_RING_SIZE, BufferUsages::UNIFORM);
         let layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: None,
@@ -384,10 +322,6 @@ impl crate::gx::gx::Backend for WgpuBackend {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let shaders = [
-            create_shader(device, &shaders::fixed_function_shader(false)),
-            create_shader(device, &shaders::fixed_function_shader(true)),
-        ];
         let blit_shader = create_shader(device, shaders::BLIT_SHADER);
         let white = device.create_texture(&TextureDescriptor {
             label: None,
@@ -409,12 +343,9 @@ impl crate::gx::gx::Backend for WgpuBackend {
         let info = gpu.info();
         self.core = Some(Core {
             gpu,
-            vertex_ring,
-            index_ring,
             uniform_ring,
             layout,
             pipeline_layout,
-            shaders,
             blit_shader,
             pipelines: HashMap::new(),
             samplers: HashMap::new(),
@@ -471,14 +402,9 @@ impl crate::gx::gx::Backend for WgpuBackend {
         }
     }
 
-    fn write_ring(&mut self, ring: RingKind, offset: u64, data: &[u8]) {
+    fn write_uniforms(&mut self, offset: u64, data: &[u8]) {
         let core = self.core();
-        let buffer = match ring {
-            RingKind::Vertex => &core.vertex_ring,
-            RingKind::Index => &core.index_ring,
-            RingKind::Uniform => &core.uniform_ring,
-        };
-        core.gpu.queue.write_buffer(buffer, offset, data);
+        core.gpu.queue.write_buffer(&core.uniform_ring, offset, data);
     }
 
     fn upload_level(&mut self, top: SurfaceId, mip: u32, width: u32, height: u32, bgra: &[u8]) {
@@ -610,24 +536,6 @@ impl crate::gx::gx::Backend for WgpuBackend {
         pass.draw(0..6, 0..1);
     }
 
-    fn draw(&mut self, draw: &DrawCall) {
-        let group = self.group(draw.texture, draw.sampler_key);
-        self.set_pipeline(PipelineId::Fixed(draw.pipeline_key));
-        let core = self.core.as_ref().expect("wgpu started");
-        let pass = self.pass.as_mut().expect("an open pass");
-        let [x, y, w, h, min_z, max_z] = draw.viewport;
-        pass.set_viewport(x, y, w, h, min_z, max_z);
-        pass.set_scissor_rect(0, 0, draw.scissor.0, draw.scissor.1);
-        pass.set_bind_group(0, &group, &[draw.uniform_offset]);
-        pass.set_vertex_buffer(0, core.vertex_ring.slice(draw.vertex_offset..draw.vertex_offset + draw.vertex_bytes));
-        if let Some((offset, bytes, count)) = draw.index {
-            pass.set_index_buffer(core.index_ring.slice(offset..offset + bytes), IndexFormat::Uint16);
-            pass.draw_indexed(0..count, 0, 0..1);
-        } else {
-            pass.draw(0..draw.vertex_count, 0..1);
-        }
-    }
-
     fn overlay(&mut self, target: SurfaceId, logical: (u32, u32), draw: &mut dyn FnMut(&gx::OverlayTarget<'_>)) {
         let Some(core) = self.core.as_ref() else { return };
         let Some(slot) = self.surfaces.get(target) else { return };
@@ -694,7 +602,6 @@ pub(crate) fn device_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests {
     use super::*;
     use crate::gx::abi::*;
-    use crate::gx::device;
     use crate::gx::directdraw::{self, DirectDraw};
     use crate::gx::fake::{FakePlatform, PlatformBase};
     use crate::gx::gx::{Backend as _, Gx};
@@ -751,33 +658,6 @@ mod tests {
     }
 
     /// The fixed-function pipeline on the device: an unlit triangle covering the target, fill colour from the vertices.
-    #[test]
-    fn device_draw_runs_the_fixed_function_shader() {
-        let _device = device_lock();
-        let Some(mut gx) = try_start() else { return };
-        let dd = DirectDraw::new(&DisplayInfo::default());
-        let id = target(&mut gx, &dd, 16, 16);
-        let mut dev = directdraw::create_device(&mut gx, id);
-        dev.set_render_state(GXRS_LIGHTING as u32, 0);
-        dev.set_render_state(GXRS_CULLMODE as u32, 1);
-        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_DISABLE));
-        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 3);
-        let positions = [(-1.0f32, -1.0f32), (3.0, -1.0), (-1.0, 3.0)];
-        for (i, (x, y)) in positions.iter().enumerate() {
-            let v = &mut vb.vertices[i * 36..][..36];
-            v[0..4].copy_from_slice(&x.to_le_bytes());
-            v[4..8].copy_from_slice(&y.to_le_bytes());
-            v[8..12].copy_from_slice(&0.5f32.to_le_bytes());
-            v[24..28].copy_from_slice(&0xff00_ff00u32.to_le_bytes());
-        }
-        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 3, None), GX_OK);
-        gx.submit();
-        let pixels = lock_read(&mut gx, id);
-        assert!(pixels.iter().all(|p| *p & 0x00ff_ffff == 0x0000_ff00), "{:x}", pixels[0]);
-        device::destroy_device(&mut gx, &mut dev);
-    }
-
-    /// Blit with a colour key on the device: the keyed texel keeps the destination's pixels.
     #[test]
     fn device_keyed_blit_discards_the_key() {
         let _device = device_lock();
@@ -883,156 +763,6 @@ mod tests {
         assert!(status.is_queue_empty(), "GPU still busy after the last submission");
         assert_eq!(gx.backend.live().bind_groups, base.bind_groups);
         assert_eq!(gx.backend.live().textures, base.textures);
-    }
-
-    fn near_rgb(a: u32, b: u32, tol: u8) -> bool {
-        (0..24)
-            .step_by(8)
-            .all(|shift| (((a >> shift) & 0xff) as i32 - ((b >> shift) & 0xff) as i32).abs() <= i32::from(tol))
-    }
-
-    fn pixel_projection(w: f32, h: f32) -> GxMatrix {
-        let mut p = GxMatrix::identity();
-        p.m[0] = 2.0 / w;
-        p.m[12] = -1.0;
-        p.m[5] = -2.0 / h;
-        p.m[13] = 1.0;
-        p
-    }
-
-    fn write_std_vertex(
-        vb: &mut device::VertexBuffer,
-        idx: u8,
-        pos: [f32; 3],
-        norm: [f32; 3],
-        color: u32,
-        uv: [f32; 2],
-    ) {
-        let v = &mut vb.vertices[idx as usize * 36..][..36];
-        v[0..4].copy_from_slice(&pos[0].to_le_bytes());
-        v[4..8].copy_from_slice(&pos[1].to_le_bytes());
-        v[8..12].copy_from_slice(&pos[2].to_le_bytes());
-        v[12..16].copy_from_slice(&norm[0].to_le_bytes());
-        v[16..20].copy_from_slice(&norm[1].to_le_bytes());
-        v[20..24].copy_from_slice(&norm[2].to_le_bytes());
-        v[24..28].copy_from_slice(&color.to_le_bytes());
-        v[28..32].copy_from_slice(&uv[0].to_le_bytes());
-        v[32..36].copy_from_slice(&uv[1].to_le_bytes());
-    }
-
-    /// Textured, vertex-coloured 2D quad with pixel-centre projection (ported from `tools/gx_test`).
-    #[test]
-    fn device_textured_vertex_colored_quad_and_pixel_centres() {
-        let _device = device_lock();
-        let Some(mut gx) = try_start() else { return };
-        let dd = DirectDraw::new(&DisplayInfo::default());
-        let id = target(&mut gx, &dd, 64, 64);
-        let fill = [0x33 as f32 / 255.0, 0x66 as f32 / 255.0, 0x99 as f32 / 255.0, 1.0];
-        gx.blit(id, &Rect::new(0, 0, 64, 64), None, None, BlitMode::Fill, Some(fill), 0.0, false);
-
-        let tex_desc = GxSurfaceDesc {
-            dwFlags: (GXSD_WIDTH | GXSD_HEIGHT) as _,
-            dwWidth: 16,
-            dwHeight: 16,
-            ddsCaps: GxSCaps { dwCaps: GXSCAPS_TEXTURE as _, dwCaps2: 0 },
-            ..Default::default()
-        };
-        let tex = directdraw::create_surface(&mut gx, &dd, &tex_desc).unwrap();
-        gx.for_cpu_write(tex);
-        for y in 0..16 {
-            for x in 0..16 {
-                gx.m(tex).write_pixel(x, y, 0xff00_ff00);
-            }
-        }
-
-        let mut dev = directdraw::create_device(&mut gx, id);
-        dev.set_transform(GXTS_WORLD, &GxMatrix::identity());
-        dev.set_transform(GXTS_VIEW, &GxMatrix::identity());
-        dev.set_transform(GXTS_PROJECTION, &pixel_projection(64.0, 64.0));
-        dev.set_render_state(GXRS_LIGHTING as u32, 0);
-        dev.set_render_state(GXRS_ZENABLE as u32, 0);
-        dev.set_render_state(GXRS_CULLMODE as u32, 1); // GXCULL_NONE
-        device::set_texture(&mut gx, &mut dev, 0, Some(tex));
-        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_MODULATE));
-        dev.set_stage_state(0, GXTSS_COLORARG1 as u32, u64::from(GXTA_TEXTURE));
-        dev.set_stage_state(0, GXTSS_COLORARG2 as u32, 0); // GXTA_DIFFUSE
-
-        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 4);
-        let q = [[40.0f32, 40.0], [60.0, 40.0], [40.0, 60.0], [60.0, 60.0]];
-        for (i, xy) in q.iter().enumerate() {
-            write_std_vertex(
-                &mut vb,
-                i as u8,
-                [xy[0], xy[1], 0.5],
-                [0.0, 0.0, -1.0],
-                0xff80_80ff,
-                [(i & 1) as f32, (i >> 1) as f32],
-            );
-        }
-        let indices = [0u16, 1, 2, 2, 1, 3];
-        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
-        gx.submit();
-
-        let pixels = lock_read(&mut gx, id);
-        let at = |x: usize, y: usize| pixels[y * 64 + x] & 0x00ff_ffff;
-        assert!(near_rgb(at(50, 50), 0x008000, 2), "quad got {:06x}", at(50, 50));
-        assert_eq!(at(39, 50), 0x336699, "left of quad edge");
-        assert_ne!(at(40, 50), 0x336699, "on quad left edge");
-        device::destroy_device(&mut gx, &mut dev);
-    }
-
-    /// Depth buffer keeps the near quad when a far quad is drawn after it (ported from `tools/gx_test`).
-    #[test]
-    fn device_depth_test_keeps_near_quad() {
-        let _device = device_lock();
-        let Some(mut gx) = try_start() else { return };
-        let dd = DirectDraw::new(&DisplayInfo::default());
-        let id = target(&mut gx, &dd, 64, 64);
-        let z_desc = GxSurfaceDesc {
-            dwFlags: (GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
-            dwWidth: 64,
-            dwHeight: 64,
-            ddsCaps: GxSCaps { dwCaps: GXSCAPS_ZBUFFER as _, dwCaps2: 0 },
-            ddpfPixelFormat: GxPixelFormat { dwFlags: GXPF_ZBUFFER as _, dwRGBBitCount: 32, ..Default::default() },
-            ..Default::default()
-        };
-        let z = directdraw::create_surface(&mut gx, &dd, &z_desc).unwrap();
-        assert_eq!(gx.add_attached(id, z), GX_OK);
-
-        let mut dev = directdraw::create_device(&mut gx, id);
-        dev.set_transform(GXTS_WORLD, &GxMatrix::identity());
-        dev.set_transform(GXTS_VIEW, &GxMatrix::identity());
-        dev.set_transform(GXTS_PROJECTION, &pixel_projection(64.0, 64.0));
-        dev.set_render_state(GXRS_LIGHTING as u32, 0);
-        dev.set_render_state(GXRS_CULLMODE as u32, 1); // GXCULL_NONE
-        dev.set_render_state(GXRS_ZENABLE as u32, 1);
-        dev.set_render_state(GXRS_ZWRITEENABLE as u32, 1);
-        dev.set_render_state(GXRS_ZFUNC as u32, u64::from(GXCMP_LESSEQUAL));
-        dev.set_stage_state(0, GXTSS_COLOROP as u32, u64::from(GXTOP_DISABLE));
-        assert_eq!(device::clear(&mut gx, &mut dev, None, GXCLEAR_ZBUFFER, 0, 1.0), GX_OK);
-
-        let mut vb = device::VertexBuffer::new(GXFVF_XYZ | GXFVF_NORMAL | GXFVF_DIFFUSE | GXFVF_TEX1, 8);
-        let q = [[2.0f32, 40.0], [22.0, 40.0], [2.0, 60.0], [22.0, 60.0]];
-        for (k, (depth, color)) in [(0.2f32, 0xffff_0000u32), (0.8, 0xff00_00ff)].into_iter().enumerate() {
-            for (i, xy) in q.iter().enumerate() {
-                write_std_vertex(
-                    &mut vb,
-                    (k * 4 + i) as u8,
-                    [xy[0], xy[1], depth],
-                    [0.0, 0.0, -1.0],
-                    color,
-                    [0.0, 0.0],
-                );
-            }
-        }
-        let indices = [0u16, 1, 2, 2, 1, 3];
-        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 0, 4, Some(&indices)), GX_OK);
-        assert_eq!(device::draw(&mut gx, &mut dev, GXPT_TRIANGLELIST, Some(&vb), 4, 4, Some(&indices)), GX_OK);
-        gx.submit();
-
-        let pixels = lock_read(&mut gx, id);
-        assert_eq!(pixels[50 * 64 + 10] & 0x00ff_ffff, 0x00ff_0000);
-        device::destroy_device(&mut gx, &mut dev);
     }
 
     #[test]

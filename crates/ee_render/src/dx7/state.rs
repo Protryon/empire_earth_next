@@ -5,14 +5,6 @@
 
 use core::ffi::c_void;
 
-/// The GX device's state calls (`dx7::gx::RawDevice`). Nothing sets device state any more; kept for the GX
-/// bridge until GX goes (R4).
-pub trait Device {
-    fn set_render_state(&mut self, state: u32, value: u32) -> i32;
-    fn set_stage_state(&mut self, stage: u32, state: u32, value: u32) -> i32;
-    fn set_texture(&mut self, stage: u32, surface: *mut c_void) -> i32;
-}
-
 /// `GXVIEWPORT`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[allow(non_snake_case)]
