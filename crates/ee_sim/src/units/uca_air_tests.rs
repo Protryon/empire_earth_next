@@ -11,7 +11,6 @@ enum Event {
     Explore,
     Step,
     Map([i32; 2]),
-    TileHeight([i32; 2], [f32; 3]),
     Traffic,
     Remove,
     Load,
@@ -147,10 +146,6 @@ impl UcaRust for Flight {
     }
     fn landing_point(&mut self, _: u64, target: &mut [f32; 3]) {
         self.events.push(Landing(*target));
-    }
-    fn terrain_height(&mut self, xy: [i32; 2], point: [f32; 3]) -> f32 {
-        self.events.push(TileHeight(xy, point));
-        -2.
     }
     fn approach_carrier(&mut self, _: u64, _: u64, _: bool) {
         unreachable!()
@@ -310,13 +305,6 @@ fn an_attack_on_a_simple_unit_flies_to_its_footprint_centre() {
     let mut h = Flight { kind: K::kGoalAttackUnit as u8, target: 30, size: 2, tile: [10, 20], ..Default::default() };
     fly_to_goal(&mut h, 1, 2, [0.; 3]);
     assert_eq!(h.events, [Landing([11., 21., 0.]), Path([11., 21., 0.], true)]);
-}
-
-#[test]
-fn ground_height_is_never_below_sea_level() {
-    let mut h = Flight::default();
-    assert_eq!(ground_height(&mut h, 1, [-1.5, 2.5, 0.]), 0.);
-    assert_eq!(h.events, [TileHeight([-2, 2], [-1.5, 2.5, 0.])]);
 }
 
 #[test]
