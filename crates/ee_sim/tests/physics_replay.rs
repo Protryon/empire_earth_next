@@ -1,12 +1,15 @@
 //! Replay a small, fixed scenario through the same tick phases as ee_game.
 //! The connected driver consumes batches immediately. The standalone driver
 //! drains the World at tick boundaries, without a game, renderer or device.
+use ee_base::random::RandomStream;
+use ee_data::tables::{EeDataWorldEntry, SimulationData};
+use ee_data::world_constants::EEWorldConstant;
 use ee_sim::ids::{ClassId, PlayerId, TechNodeId};
 use ee_sim::tech::calamity_class::EE_CALAMITY_FUNCTOR_FIRE;
 use ee_sim::tech::contagion_functor::{Cast, ContagionFunctor, EeContagionFunctorFields};
 use ee_sim::tech::pricing::PreparedCost;
 use ee_sim::units::physics_save::{self, EeUnitsPhysicsSaved, PhysicsSave};
-use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick};
+use ee_sim::units::physics_tick::{CivNotice, CivTimer, PhysicsTick, Weather};
 use ee_sim::units::save_prim::{Primitive, SaveIo};
 use ee_sim::units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_kind};
 use ee_sim::world::effect_store::EffectStore;
@@ -28,6 +31,9 @@ struct Driver {
     passengers: [u64; 2],
     technology: TechNodeId,
     effects: EffectStore,
+    time_of_day: f32,
+    yaw: f32,
+    next_environment: u32,
 }
 
 impl GameWorld for Driver {
@@ -53,6 +59,8 @@ enum Event {
 struct Frame {
     clock: EeUnitsPhysicsSaved,
     civ: CivTimer,
+    weather: Weather,
+    heal_ms: f32,
     resources_due: bool,
     area_due: bool,
     shift_due: bool,
@@ -65,9 +73,16 @@ struct Frame {
 impl Driver {
     fn new(seed: u32) -> Self {
         let mut world = World::new();
+        let mut world_entries =
+            vec![EeDataWorldEntry::default(); EEWorldConstant::kWorldWonderHealEpochStep as usize + 1];
+        world_entries[EEWorldConstant::kWorldWonderHealEpochStep as usize].mLongValue = 3;
+        world_entries[EEWorldConstant::kWorldWonderHealAmount as usize].mLongValue = 10;
+        world.install_data(SimulationData { world_entries, ..Default::default() }.into());
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 1;
+        pl.fields.mHealsUnits = true;
+        pl.saved.mHealTimer = 10_000.;
         pl.lists = Some(Box::default());
         pl.group_lists = Some(Default::default());
         let player = pl.as_handle();
@@ -112,22 +127,39 @@ impl Driver {
             s.mGameClock = 238_000.;
             s.mTicksToProcess = TICKS;
             s.mCivTimerRuns = true;
+            s.mTimeOfDayRuns = true;
+            s.mTimeOfDayStep = -0.002;
             s.mResourceTimerPending = true;
         });
         shared.clock.publish();
-        Self { store: WorldStore::new(world), delivered: Mutex::default(), player, passengers, technology, effects }
+        Self {
+            store: WorldStore::new(world),
+            delivered: Mutex::default(),
+            player,
+            passengers,
+            technology,
+            effects,
+            time_of_day: 0.999,
+            yaw: 0.,
+            next_environment: 239_000,
+        }
     }
 
-    fn step(&self, connected: bool) -> Frame {
-        let owner: &dyn GameWorld = if connected { self } else { &self.store };
+    fn step(&mut self, connected: bool) -> Frame {
+        let owner: &dyn GameWorld = if connected { &*self } else { &self.store };
         let shared = self.store.shared();
         let n = shared.clock.saved().mNumTicksDone + 1;
         let start = n * 1000;
         let tick = PhysicsTick::begin(owner, start).unwrap();
         let civ = tick.civilization(true, true, true);
         let resources_due = tick.resource_timer_due(264);
+        // Enable storms after one overdue step. A fixed seven-second
+        // interval puts the following deadline just beyond the checkpoint.
+        let deadline = (n > 1).then_some(self.next_environment);
+        let weather = tick.advance_weather(self.time_of_day, self.yaw, deadline);
         let area_due = tick.advance_paths();
         let shift_due = tick.shift_check_due();
+        tick.update_units(None, 16).unwrap();
         let income = shared.random.generate_int(10, 20);
         player_kind::add_resource(owner, self.player, 2, income);
         if area_due {
@@ -150,6 +182,11 @@ impl Driver {
             }
         }
         tick.finish(start + 9);
+        self.time_of_day = weather.daylight.unwrap_or(self.time_of_day);
+        self.yaw = weather.yaw;
+        if let Some(time) = weather.environment_ms {
+            self.next_environment = time + 7000;
+        }
 
         let queued = self.store.update(World::take_outputs);
         let records = if connected {
@@ -175,6 +212,8 @@ impl Driver {
         self.store.inspect(|world| Frame {
             clock: shared.clock.saved(),
             civ,
+            weather,
+            heal_ms: world.player_by_handle(self.player).unwrap().saved.mHealTimer,
             resources_due,
             area_due,
             shift_due,
@@ -194,6 +233,10 @@ impl Driver {
         // Fixture-specific payload. The production clock codec above omits
         // shift polling debt, so checkpoint at a complete polling interval.
         assert_eq!(frame.clock.mShiftModeClock, 0.);
+        archive.write_float(self.time_of_day);
+        archive.write_float(self.yaw);
+        archive.write_ulong(self.next_environment);
+        archive.write_float(frame.heal_ms);
         archive.write_long(frame.stock);
         archive.write_ulong(self.effects.last_handle());
         for (hp, deletable, handle) in frame.passengers {
@@ -210,9 +253,14 @@ impl Driver {
         assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
         driver.store.shared().clock.update(|s| *s = clock);
         driver.store.shared().random.set_seed(archive.seed);
+        archive.read_float(&mut driver.time_of_day);
+        archive.read_float(&mut driver.yaw);
+        archive.read_ulong(&mut driver.next_environment);
         let mut last = 0;
         driver.store.update(|world| {
-            archive.read_long(&mut world.player_by_handle_mut(driver.player).unwrap().saved.mResourceCaps[2]);
+            let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
+            archive.read_float(&mut saved.mHealTimer);
+            archive.read_long(&mut saved.mResourceCaps[2]);
             archive.read_ulong(&mut last);
             for passenger in driver.passengers {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
@@ -263,9 +311,12 @@ impl SaveIo for Archive {
 
 #[test]
 fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
-    let connected = Driver::new(123);
+    let mut connected = Driver::new(123);
     let mut standalone = Driver::new(123);
-    let unrelated = Driver::new(456);
+    let mut unrelated = Driver::new(456);
+    let draws = RandomStream::default();
+    draws.set_seed(123);
+    let mut yaw = 0.;
     let mut stock = 0;
     for n in 1..=TICKS {
         let expected = connected.step(true);
@@ -274,6 +325,14 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         let actual = standalone.step(false);
         assert_eq!(actual, expected, "tick {n}");
         assert_eq!(actual.clock.mNumTicksDone, n);
+        assert_eq!(actual.heal_ms, 10_000. - (n % 10) as f32 * 1000.);
+        assert_eq!(actual.weather.environment_ms, (n % 7 == 2).then_some(238_000 + n * 1000));
+        if n == 1 {
+            assert_eq!(actual.weather.daylight, None);
+            assert_ne!(actual.weather.wind, other.weather.wind);
+        } else if n == 2 {
+            assert_eq!(actual.weather.daylight, Some(0.));
+        }
         assert_eq!(actual.area_due, n.is_multiple_of(2));
         assert_eq!(actual.shift_due, n.is_multiple_of(4));
         assert_eq!(actual.resources_due, n == 26);
@@ -283,8 +342,15 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
             _ => None,
         };
         assert_eq!(actual.civ.notice, notice);
-        assert!((10..=20).contains(&(actual.stock - stock + if actual.area_due { 12 } else { 0 })));
-        stock = actual.stock;
+        // Preserve the previous host's draw order independently of both drivers.
+        let tick_draw = ee_base::math::um::lrintf(draws.generate());
+        assert_eq!(actual.clock.mTickRandom, tick_draw);
+        let (angle, wind) = actual.clock.advance_wind(yaw, &draws);
+        assert_eq!((actual.weather.yaw, actual.weather.wind), (angle, wind));
+        yaw = angle;
+        stock += draws.generate_int(10, 20) - if actual.area_due { 12 } else { 0 };
+        assert_eq!(actual.stock, stock);
+        assert_eq!(actual.seed, draws.seed());
         if n == 24 {
             assert_eq!(actual.events, [Event::Ignite(0, EffectHandle(5)), Event::Ignite(1, EffectHandle(6))]);
             standalone = Driver::restore(standalone.checkpoint(&actual));
