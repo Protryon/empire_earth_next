@@ -766,17 +766,23 @@ pub fn transfer_allies(world: &mut crate::World, players: &[u64], old: u64, new:
     }
 }
 
-/// Storm setup draws once for a nonempty town list and never for an empty one.
-pub fn random_town(world: &crate::World, player: u64, random: &ee_base::random::RandomStream) -> u64 {
-    with_player_lists_in(world, player, |lists| {
-        let towns = &lists[PlayerList::Towns];
-        if towns.is_empty() {
+/// The ordered town slots at storm setup. Release the player before the
+/// random observer runs, then query the selected area's current terrain.
+pub struct StormTowns(Vec<u64>);
+
+impl StormTowns {
+    pub fn read(world: &crate::World, player: u64) -> Self {
+        with_player_lists_in(world, player, |lists| Self(lists[PlayerList::Towns].clone()))
+            .expect("live player for mLists")
+    }
+
+    pub fn draw(self, random: &ee_base::random::RandomStream) -> u64 {
+        if self.0.is_empty() {
             return 0;
         }
-        let slot = random.generate_int(0, towns.len() as i32 - 1) as u32 as usize;
-        towns.get(slot).copied().unwrap_or(0)
-    })
-    .expect("live player for mLists")
+        let slot = random.generate_int(0, self.0.len() as i32 - 1) as u32 as usize;
+        self.0.get(slot).copied().unwrap_or(0)
+    }
 }
 
 /// The unit ID written by the player archive in `world`.

@@ -33,6 +33,8 @@ struct World {
     hull: Vec<(i64, i64)>,
     media: BTreeMap<u64, i64>,
     off_map: bool,
+    graze_checks: Option<Vec<i32>>,
+    graze_retries: i32,
     loading: bool,
     height: f32,
     formation_center: [f32; 3],
@@ -154,12 +156,10 @@ impl HerdHost for World {
     }
     fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
         let u = self.units[&unit];
-        (u.holder == 0).then_some((0, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
+        let area = if self.graze_checks.is_some() { 77 } else { 0 };
+        (u.holder == 0).then_some((area, EeHerdPoint::new(u.tile_x, u.tile_y), 1))
     }
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
-        None
-    }
-    fn map_edge_point(&mut self) -> Option<EeHerdPoint> {
         None
     }
     fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
@@ -188,8 +188,10 @@ impl HerdHost for World {
     fn units_in_rect(&mut self, _: EeHerdRect, _: u16, _: bool, _: bool) -> Vec<u64> {
         vec![]
     }
-    fn stand(&mut self, _: u64, _: i32, _: i32, _: &[u32]) -> bool {
-        false
+    fn stand(&mut self, _: u64, x: i32, _: i32, _: &[u32]) -> bool {
+        let Some(checks) = &mut self.graze_checks else { return false };
+        checks.push(x);
+        checks.len() == 15
     }
     fn media(&mut self, media: u64, load: bool) {
         *self.media.entry(media).or_default() += if load { 1 } else { -1 };
@@ -234,11 +236,11 @@ impl HerdHost for World {
         }
         vec![Candidate { handle: HERD + 1, animal_id: 4, animal: ANIMAL + 1, continent: 0 }]
     }
-    fn exit_state(&mut self, _: u64) -> ExitState {
+    fn exit_state(&mut self, _: u64) -> ExitState<Option<EeHerdPoint>> {
         if self.off_map {
             ExitState::Outside
         } else {
-            ExitState::NeedsGoal
+            ExitState::NeedsGoal(None)
         }
     }
     fn exit_corner(&mut self, point: EeHerdPoint) -> EeHerdPoint {
@@ -274,7 +276,8 @@ impl HerdHost for World {
 
 impl HerdTickHost for World {
     fn area_point(&mut self, _: u64) -> EeHerdPoint {
-        EeHerdPoint::default()
+        self.graze_retries += 1;
+        EeHerdPoint::new(10 + self.graze_retries, 10)
     }
     fn finish_growth(&mut self, u: u64, t: u32) -> u64 {
         let u = self.units.get_mut(&u).unwrap();
@@ -487,6 +490,18 @@ fn a_shuffle_draws_once_a_position_from_the_second() {
     assert_eq!(&w.asked[..3], &[(0, 1), (0, 2), (0, 3)]);
     assert!(w.units.values().all(|u| u.graze_time == 0));
     assert_eq!((f.mState, f.mNextUpdateTime), (0, 6000));
+    free(&f);
+}
+
+#[test]
+fn grazing_tries_the_initial_sample_before_fourteen_more_draws() {
+    let mut w = World::new();
+    w.unit(0x100, 11, 10, 10, 40);
+    let mut f = herd_of(&mut w, &[0x100]);
+    w.graze_checks = Some(Vec::new());
+    Herd::new(&mut w, &mut f).graze(0x100, 5000);
+    assert_eq!(w.graze_checks.unwrap(), (10..25).collect::<Vec<_>>());
+    assert_eq!(w.graze_retries, 14);
     free(&f);
 }
 
