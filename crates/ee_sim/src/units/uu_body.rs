@@ -1255,17 +1255,93 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
     Some(ratio)
 }
 
-/// Raise the maximum before visiting live and pending units. The only
-/// external work in this walk is a selected unit's icon-bar notification.
-pub fn upgrade_hit_points(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    upgrade: u64,
-    unit_type: i64,
-    factor: f32,
-    player: u64,
-) {
-    if let Some(post) = owner.update(|w| HealthUpgrade::begin(w, upgrade, unit_type, factor, player)) {
-        post.apply(owner);
+pub(super) struct WonderHealth {
+    pub set: i32,
+    pub next: usize,
+}
+
+impl super::player::PlayerQuery for &mut WonderHealth {
+    type Output = Option<(u64, i64, f32)>;
+    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+        use super::player::WonderFactors;
+        use super::player_upgrades::{UpgradeAt, UpgradeLink};
+        use super::player_views::InSet;
+        while let Some(kind) = UpgradeAt(self.next).read(world, player) {
+            let slot = self.next;
+            self.next += 1;
+            if let Some(ty) = kind.filter(|&ty| InSet(self.set, ty).read(world, player)) {
+                let (factor, bonus) = WonderFactors(ty).read(world, player);
+                let (up, kind) = UpgradeLink(slot).read(world, player);
+                return Some((up, kind.map_or(0, |id| i64::from(id.raw())), (factor + 1.) * bonus));
+            }
+        }
+        None
+    }
+}
+
+/// Read the next applicable upgrade only after the previous roster walk
+/// and any selected-unit notifications it generated have finished.
+enum HealthBatch {
+    Initial {
+        player: u64,
+        next: usize,
+    },
+    #[cfg(not(test))]
+    Wonder {
+        player: u64,
+        scan: WonderHealth,
+        add: bool,
+    },
+    Finished,
+}
+
+impl HealthBatch {
+    fn advance(&mut self, world: &mut crate::World) -> Option<HealthUpgrade> {
+        loop {
+            let (player, upgrade, unit_type, factor) = match self {
+                Self::Initial { player, next } => {
+                    let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
+                    *next = item.index + 1;
+                    (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
+                }
+                #[cfg(not(test))]
+                Self::Wonder { player, scan, add } => {
+                    use super::player::PlayerQuery;
+                    let (upgrade, unit_type, amount) = scan.read(world, *player)?;
+                    (*player, upgrade, unit_type, if *add { amount } else { -amount })
+                }
+                Self::Finished => return None,
+            };
+            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, player) {
+                return Some(post);
+            }
+        }
+    }
+
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, mut post: Option<HealthUpgrade>) {
+        loop {
+            let pending = post.map(|post| {
+                if let Some(ui) = post.ui.ui.current() {
+                    ui.icon_bar_once();
+                }
+                post.walk
+            });
+            post = owner.update(|world| pending.and_then(|walk| walk.advance(world)).or_else(|| self.advance(world)));
+            if post.is_none() {
+                return;
+            }
+        }
+    }
+}
+
+pub fn initialize_hit_points(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+    HealthBatch::Initial { player, next: 0 }.run(owner, None)
+}
+
+#[cfg(not(test))]
+impl WonderHealth {
+    pub(super) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, add: bool) {
+        HealthBatch::Wonder { player, scan: self, add }.run(owner, None)
     }
 }
 
@@ -1300,14 +1376,8 @@ impl HealthUpgrade {
         HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
     }
 
-    pub(crate) fn apply(mut self, owner: &dyn crate::world::game_hooks::GameWorld) {
-        loop {
-            if let Some(ui) = self.ui.ui.current() {
-                ui.icon_bar_once();
-            }
-            let Some(next) = owner.update(|w| self.walk.advance(w)) else { return };
-            self = next;
-        }
+    pub(crate) fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        HealthBatch::Finished.run(owner, Some(self));
     }
 }
 

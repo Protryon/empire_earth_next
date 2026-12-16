@@ -10,13 +10,6 @@ use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::{records as rec, P};
 
-/// ee_sim's exports that are absent from its test build
-/// cbindgen:ignore
-#[cfg(test)]
-pub(crate) fn upgrade_hit_points(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: i64, _: f32, _: P) {
-    unreachable!("upgrade_hit_points: no game in the tests")
-}
-
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -89,18 +82,6 @@ pub(crate) fn dump_textures_and_models(file: P) {
         }
         file.write_stream(&ee_render::model_cache::cache().dump_text());
     });
-}
-
-/// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
-#[cfg(not(test))]
-pub(crate) fn upgrade_hit_points(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    upgrade: P,
-    unit_type: i64,
-    factor: f32,
-    player: P,
-) {
-    ee_sim::units::uu_body::upgrade_hit_points(owner, upgrade as u64, unit_type as i32 as i64, factor, player as u64);
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
