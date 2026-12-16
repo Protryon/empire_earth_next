@@ -763,35 +763,25 @@ pub(crate) struct PlaceTileCheck {
 
 /// `EECanPlaceUnitOnTile` (49): safe Rust entry point returning `(ok, blockers_flag)`.
 pub(crate) fn can_place_unit_on_tile_in(owner: &dyn GameWorld, req: PlaceTileCheck) -> (bool, Option<bool>) {
-    let (site, player_id, unit_id, session) = super::uu_cases::read_records_in(owner, |reader| {
+    super::uu_cases::read_records_in(owner, |reader| {
         let session = Session::from_world(reader.0);
-        (
-            uu_place::PlacementSite::read(reader, req.unit_type, req.tile),
-            session.player_id(reader.0, req.player),
-            session.unit_id(reader.0, req.unit),
-            session,
-        )
-    });
-    let n = Note::for_session(49, Some(session));
-    n.i(player_id)
-        .i(unit_id)
-        .i(req.unit_type.into())
-        .i(req.tile[0].into())
-        .i(req.tile[1].into())
-        .i(u8::from(req.skip_player_checks).into());
-    n.i(i64::from(req.ignore_owner));
-    let mut f = None;
-    let ok = uu_place::check_site(
-        &mut Scoped(owner),
-        req.player,
-        req.unit,
-        site,
-        req.skip_player_checks,
-        req.ignore_owner,
-        &mut f,
-    );
-    n.b(ok);
-    (ok, f)
+        let site = uu_place::PlacementSite::read(reader, req.unit_type, req.tile);
+        let player_id = session.player_id(reader.0, req.player);
+        let unit_id = session.unit_id(reader.0, req.unit);
+        let n = Note::for_session(49, Some(session));
+        n.i(player_id)
+            .i(unit_id)
+            .i(req.unit_type.into())
+            .i(req.tile[0].into())
+            .i(req.tile[1].into())
+            .i(u8::from(req.skip_player_checks).into());
+        n.i(i64::from(req.ignore_owner));
+        let mut f = None;
+        let ok =
+            uu_place::check_site(reader, req.player, req.unit, site, req.skip_player_checks, req.ignore_owner, &mut f);
+        n.b(ok);
+        (ok, f)
+    })
 }
 
 /// Check a new building without an existing unit or blocker flag.
@@ -811,16 +801,15 @@ pub(crate) fn block_takes_in(
     [x, y]: Tile,
     [width, height]: [i32; 2],
 ) -> bool {
-    let (player_id, session) = owner.inspect(|world| {
-        let session = Session::from_world(world);
-        (session.player_id(world, player), session)
-    });
-    let n = Note::for_session(13, Some(session));
-    // Each caller checks ownership. Keep the ignore-owner word in UUTL.
-    n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
-    let r = uu_place::block_takes(&mut Scoped(owner), player, unit_type, x, y, width, height, false);
-    n.b(r);
-    r
+    super::uu_cases::read_records_in(owner, |reader| {
+        let session = Session::from_world(reader.0);
+        let player_id = session.player_id(reader.0, player);
+        let n = Note::for_session(13, Some(session));
+        n.i(player_id).i(unit_type.into()).i(x.into()).i(y.into()).i(width.into()).i(height.into()).b(false);
+        let r = uu_place::block_takes(reader, player, unit_type, [x, y], [width, height], false);
+        n.b(r);
+        r
+    })
 }
 
 /// `EEGetDockShipPlacement` (9): `m` (a `GETransformation`'s matrix) gets the place and yaw.

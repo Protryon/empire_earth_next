@@ -141,6 +141,7 @@ struct MockUnit {
 struct Mock {
     reads: usize,
     scans: usize,
+    selection: Option<(u64, u8)>,
     block_once: Option<(i32, i32)>,
     parts: Vec<u64>,
     tiles: BTreeMap<(i32, i32), (i32, f32, Vec<u64>)>,
@@ -224,6 +225,24 @@ impl SearchTerrain for Mock {
     }
     fn linked(&mut self, _a: u64, _b: u64) -> bool {
         false
+    }
+    fn build_continent(&mut self, [x, y]: Tile) -> u16 {
+        self.continent_id(x, y)
+    }
+    fn build_region(&mut self, id: u16) -> u64 {
+        self.continent_by_id(id)
+    }
+    fn selected_region(&mut self, _player: u64) -> Option<(u64, u8)> {
+        self.selection
+    }
+    fn citizen_flags(&mut self, _player: u64) -> i32 {
+        1
+    }
+    fn surface(&mut self, tile: u64) -> i32 {
+        self.tile_terrain(tile)
+    }
+    fn flat_site(&mut self, [x, y]: Tile) -> bool {
+        self.is_tile_flat(x, y)
     }
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
         self.continent_at(x, y)
@@ -421,20 +440,8 @@ impl UuHost for Mock {
     fn tile_visible_to(&mut self, _tile: u64, _player: u64) -> bool {
         true
     }
-    fn selection_continent(&mut self, _player: u64) -> Option<u16> {
-        None
-    }
-    fn citizen_passability(&mut self, _player: u64) -> i32 {
-        1
-    }
     fn saves_visibility(&mut self, _player: u64) -> bool {
         false
-    }
-    fn continent_category_by_id(&mut self, id: u16) -> Option<u8> {
-        (id != 0).then_some(1)
-    }
-    fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
-        a == b
     }
     fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
         crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
@@ -784,8 +791,16 @@ fn a_site_takes_a_unit_on_free_land_with_neighbours() {
     m.add(5, 5, 92, 2, |_| {});
     assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 5, 5, false, false, &mut flag));
     assert_eq!(flag, Some(true));
-    assert!(block_takes(&mut m, 1, 90, 1, 1, 3, 2, false));
-    assert!(!block_takes(&mut m, 1, 90, 3, 3, 2, 2, false));
+    let before = m.scans;
+    assert!(m.search_terrain(|r| block_takes(r, 1, 90, [1, 1], [3, 2], false)));
+    assert_eq!(m.scans, before + 1);
+    assert!(!m.search_terrain(|r| block_takes(r, 1, 90, [3, 3], [2, 2], false)));
+    assert_eq!(m.scans, before + 2);
+    m.selection = Some((2, 1));
+    assert!(!can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, false, false, &mut flag));
+    assert_eq!(flag, Some(true)); // a rejected placement leaves the output untouched
+    assert!(can_place_unit_on_tile(&mut m, 1, 0, 90, 3, 3, true, false, &mut flag));
+    assert_eq!(flag, Some(false));
 }
 
 #[test]
