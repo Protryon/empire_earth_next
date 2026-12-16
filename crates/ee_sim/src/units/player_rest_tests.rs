@@ -21,9 +21,6 @@ enum Call {
     PathStart,
     TileEmpty,
     MeshValid,
-    DropPath,
-    StartIdle,
-    ActionChanged,
     TechApplySaved,
     UnloadClassMedia,
     KillKilled,
@@ -62,7 +59,6 @@ struct World {
     refs: Vec<(char, u64)>,
     complex: bool,
     on_tile: bool,
-    moves: Vec<(u64, [f32; 3])>,
     rect_units: Vec<u64>,
     ring: Vec<[i32; 2]>,
 }
@@ -133,7 +129,7 @@ impl UnitRemoval for World {
     }
 }
 
-impl FootprintHost for World {
+impl FootprintRecords for World {
     fn advance_outside(&mut self, unit: u64, _: [f32; 4]) -> Option<[f32; 3]> {
         self.observe(Waypoints, unit, 0, 0);
         if self.waypoint_unit != Some(unit) {
@@ -151,27 +147,15 @@ impl FootprintHost for World {
         self.observe(MeshValid, 0, x as i64, y as i64);
         Some(self.valid_mesh_x == Some(x))
     }
-    fn drop_path(&mut self, unit: u64) {
-        self.observe(DropPath, unit, 0, 0);
-    }
-    fn start_idle(&mut self, unit: u64) {
-        self.observe(StartIdle, unit, 0, 0);
-    }
-    fn action_changed(&mut self, unit: u64) {
-        self.observe(ActionChanged, unit, 0, 0);
-    }
     fn footprint(&mut self, building: u64) -> Option<Footprint> {
         let (x, y) = self.tile(building);
         self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
-        Some(Footprint { x, y, size: 2, recording: Default::default() })
+        Some(Footprint { x, y, size: 2 })
     }
     fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
         (u != 0 && u != building && u != 0x66).then_some(u)
     }
-    fn move_unit_to(&mut self, unit: u64, target: FootprintTarget) {
-        self.moves.push((unit, target.point(1.0, |x, y| x + y)));
-    }
-    fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
+    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
         self.refs.push(('r', bounds[2] as u64));
         units.extend_from_slice(&self.rect_units);
     }
@@ -537,14 +521,31 @@ fn a_footprint_is_cleared_onto_waypoints_or_the_free_ring() {
         ..Default::default()
     };
     // the building's tile is (3, 4) (World::tile)
-    clear_footprint(&mut w, 0x40);
+    let mut scan = Clearance::begin(&mut w, 0x40).unwrap();
+    let mut moves = Vec::new();
+    while let Some((unit, target)) = scan.next(&mut w) {
+        moves.push((unit, target.point(1.0, |x, y| x + y), matches!(target, FootprintTarget::Ring { .. })));
+    }
     assert_eq!(w.refs[0], ('r', 4), "the rectangle's right: 3 + 2 - 1");
     // The waypoint keeps its z. The two valid ring tiles sample the mesh at their centers.
-    assert_eq!(w.moves, vec![(0x70, [0.0; 3]), (0x71, [5.5, 4.5, 10.0]), (0x71, [5.5, 5.5, 11.0])]);
-    assert_eq!(w.calls.iter().filter(|c| c.0 == StartIdle).count(), 2);
+    assert_eq!(moves, vec![(0x70, [0.0; 3], false), (0x71, [5.5, 4.5, 10.0], true), (0x71, [5.5, 5.5, 11.0], true)]);
     // the ring sorted by the distance to the building's top right (4, 4): (5, 4) before (5, 5)
     let moved: Vec<i64> = w.calls.iter().filter(|c| c.0 == MeshValid).map(|c| c.3).collect();
     assert_eq!(moved, vec![4, 5]);
+}
+
+#[test]
+fn clearance_rechecks_occupancy_after_each_move_without_restarting_the_ring() {
+    let mut w = World { rect_units: vec![0x71], ring: vec![[5, 5], [5, 4]], tiles_empty: true, ..Default::default() };
+    let mut scan = Clearance::begin(&mut w, 0x40).unwrap();
+    let (unit, target) = scan.next(&mut w).unwrap();
+    assert_eq!(unit, 0x71);
+    assert_eq!(target.point(8.0, |_, _| panic!("invalid mesh")), [5.5, 4.5, 8.0]);
+    w.tiles_empty = false;
+    assert!(scan.next(&mut w).is_none());
+    assert_eq!(w.refs, vec![('r', 4), ('b', 0)]);
+    let checked: Vec<_> = w.calls.iter().filter(|c| c.0 == TileEmpty).map(|c| c.3).collect();
+    assert_eq!(checked, vec![4, 5]);
 }
 
 #[test]

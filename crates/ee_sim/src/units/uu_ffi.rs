@@ -279,6 +279,15 @@ pub fn units_on_tile_in(owner: &dyn GameWorld, [x, y]: Tile) -> (i32, Vec<u64>) 
 pub fn units_in_rectangle(
     owner: &dyn GameWorld,
     recording: &crate::app::capture::Recording,
+    bounds: [f32; 4],
+    units: &mut Vec<u64>,
+) -> i32 {
+    super::uu_cases::read_records_in(owner, |reader| units_in_rectangle_in(reader, recording, bounds, units))
+}
+
+pub(super) fn units_in_rectangle_in(
+    reader: &mut super::uu_cases::View<'_>,
+    recording: &crate::app::capture::Recording,
     [left, top, right, bottom]: [f32; 4],
     units: &mut Vec<u64>,
 ) -> i32 {
@@ -292,11 +301,9 @@ pub fn units_in_rectangle(
         }
     }
     // Sorting large occupants can change the prefix, so sample both lists.
-    let (prefix, count, result) = super::uu_cases::read_records_in(owner, |reader| {
-        let prefix = session.unit_ids(reader.0, units);
-        let count = uu::units_on_tiles_in(reader, &tiles, units);
-        (prefix, count, session.unit_ids(reader.0, units))
-    });
+    let prefix = session.unit_ids(reader.0, units);
+    let count = uu::units_on_tiles_in(reader, &tiles, units);
+    let result = session.unit_ids(reader.0, units);
     let n = Note::for_session(38, Some(session));
     n.f(left).f(top).f(right).f(bottom).ids(prefix.into_iter()).i(count.into()).ids(result.into_iter());
     count
