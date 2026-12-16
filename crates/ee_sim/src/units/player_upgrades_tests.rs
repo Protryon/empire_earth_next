@@ -182,10 +182,12 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     unit.rts.mPlayer = Some(pid);
     unit.unit.mUnitClass = Some(source_id);
     unit.unit.mComplexUnit = Some(uid);
-    let production = Production { source: handle, made: 4 }.read(&world, 0);
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let production = source.resolve(&world).production(4);
     let node = UnitTechnology(handle).read(&world, 0);
     world.units_mut().remove(uid);
-    assert_eq!(production, Some((class, handle, made)));
+    assert_eq!(production, Some(Production { producer_class: class, producer: handle, product_class: made }));
+    assert_eq!(source.resolve(&world).production(4), None);
     assert_eq!(node, Some((None, 1025)));
 }
 
