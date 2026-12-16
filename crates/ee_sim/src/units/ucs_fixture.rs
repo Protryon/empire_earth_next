@@ -11,13 +11,11 @@ pub enum Event {
     Decal,
     Place,
     Goal,
-    Detail,
 }
 
 #[derive(Default)]
 pub struct Shots {
     pub events: Vec<Event>,
-    pub trail: u64,
     pub drop_target: u64,
     pub cargo: u64,
     pub tiles: Vec<u64>,
@@ -31,21 +29,6 @@ impl ShotHost for Mock {
     ) -> (bool, f32) {
         self.shots.events.push(Event::Pitch([input.to_x, input.to_y, input.to_z]));
         (true, 0.)
-    }
-    type Emission = u64;
-    fn trail(&mut self, _: u64, unit: u64) -> super::ProjectileTrail<Self::Emission> {
-        use crate::units::uc_body::UcHost;
-        if !self.living(unit) {
-            super::ProjectileTrail::Dead
-        } else if self.shots.trail != 0 && self.unit_velocity(unit) != 0. {
-            super::ProjectileTrail::Moving(self.shots.trail)
-        } else {
-            super::ProjectileTrail::None
-        }
-    }
-    fn detailed(&mut self, _: u64) -> bool {
-        self.shots.events.push(Event::Detail);
-        true
     }
     fn find_drop(&mut self, _: u64) -> (u64, [f32; 3]) {
         (self.shots.drop_target, [0.; 3])

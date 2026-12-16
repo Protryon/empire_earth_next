@@ -60,28 +60,23 @@ fn a_missile_waits_its_launch_delay() {
 }
 
 #[test]
-fn only_live_moving_projectiles_consult_the_trail_detail() {
-    let mut h = Mock::default().with_life(&[true, false]).with_velocity(0.5);
-    h.shots.trail = 1;
-    projectile_effects(&mut h, 1, 2);
-    projectile_effects(&mut h, 1, 2);
-    assert_eq!(h.life_reads, [2, 2]);
-    assert_eq!(h.velocity_reads, [2]);
-    assert_eq!(h.shots.events, [Event::Detail]);
-    assert_eq!(h.trail_reads, [2]);
-}
-
-#[test]
-fn a_still_projectile_leaves_no_trail() {
-    let mut h = Mock::default().with_life(&[true]);
-    h.shots.trail = 1;
-    projectile_effects(&mut h, 1, 2);
-    assert!(h.trail_reads.is_empty());
-    assert!(!h.shots.events.contains(&Event::Detail));
+fn dead_projectiles_suppress_both_effects_but_still_ones_keep_the_ripple_step() {
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    unit.unit.mHitPoints = 0;
+    assert!(ProjectileEffects::read(&world, &unit, &class).is_none());
+    unit.unit.mHitPoints = 1;
+    unit.complex.mVelocity = 0.5;
+    assert!(ProjectileEffects::read(&world, &unit, &class).unwrap().trail.is_none());
+    class.links.mTrailEffect = GraphicEffectHandle::from_raw(1);
+    unit.complex.mVelocity = 0.;
+    let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
+    assert!(step.trail.is_none());
     let mut h = Mock::default();
-    projectile_effects(&mut h, 1, 2);
-    assert!(h.ops().is_empty());
-    assert_eq!(h.life_reads, [2]);
+    step.emit(&mut h, 1, 2);
+    assert!(h.trail_reads.is_empty());
 }
 
 #[test]
@@ -175,12 +170,28 @@ fn missing_launcher_does_not_hide_a_live_units_transform() {
 
 #[test]
 fn a_moving_projectile_checks_detail_and_emits_its_linked_trail_once() {
-    let mut h = Mock::default().with_life(&[true]);
-    h.velocity = -1.;
-    h.shots.trail = 7;
-    projectile_effects(&mut h, 1, 2);
-    assert_eq!(h.velocity_reads, [2]);
-    assert_eq!(h.shots.events, [Event::Detail]);
+    use crate::world::graphic_effects::EffectRow;
+    use crate::world::unit_class_fields::GraphicEffectHandle;
+    let world = crate::World::new();
+    let effects = &world.shared.graphic_effects;
+    effects.replace(vec![Some(EffectRow {
+        fields: ee_data::tables::EeDataGraphicEffectFields { mDetailLevel: 2, ..Default::default() },
+        object: 0,
+        linked: [0; 3],
+    })]);
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    unit.unit.mHitPoints = 1;
+    unit.complex.mVelocity = -1.;
+    class.links.mTrailEffect = GraphicEffectHandle::from_raw(effects.get(0));
+    let mut h = Mock::default();
+    effects.set_detail(1);
+    ProjectileEffects::read(&world, &unit, &class).unwrap().emit(&mut h, 1, 2);
+    assert!(h.trail_reads.is_empty());
+    let step = ProjectileEffects::read(&world, &unit, &class).unwrap();
+    effects.set_detail(2);
+    step.emit(&mut h, 1, 2);
+    assert_eq!(h.trail_reads, [2]);
     assert_eq!(h.trail_emissions, [(1, 2, 0)]);
 }
 

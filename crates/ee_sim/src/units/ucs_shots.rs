@@ -139,14 +139,6 @@ fn projectile_input(
     (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
 }
 
-/// Only the liveness check can suppress both effects. Ripple eligibility
-/// is checked again after a possible trail emission.
-pub(crate) enum ProjectileTrail<E> {
-    Dead,
-    None,
-    Moving(E),
-}
-
 pub(crate) trait ShotHost: PlacementHost {
     fn resolve_arc(
         &mut self,
@@ -158,9 +150,6 @@ pub(crate) trait ShotHost: PlacementHost {
             self.edit_unit(unit, edit);
         }
     }
-    type Emission;
-    fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission>;
-    fn detailed(&mut self, effect: Self::Emission) -> bool;
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn first_cargo(&mut self, unit: u64) -> u64;
     fn unload(&mut self, unit: u64, cargo: u64);
@@ -223,20 +212,35 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
     (direction, um_arctan2(-direction.x, direction.y))
 }
 
-/// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
-/// allows them.
-pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    match h.trail(class, unit) {
-        ProjectileTrail::Dead => return,
-        ProjectileTrail::Moving(trail) => {
-            if h.detailed(trail) {
-                update_trail(h, class, unit);
-            }
+/// A dead projectile suppresses both effects. A stationary one can still
+/// make ripples. Check detail only after releasing the class records.
+pub(super) struct ProjectileEffects {
+    trail: Option<super::uc_view::ClassEffect>,
+}
+
+impl ProjectileEffects {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if unit.unit.mHitPoints <= 0 {
+            return None;
         }
-        ProjectileTrail::None => {}
+        let trail = class.links.mTrailEffect;
+        let trail = (!trail.is_null() && unit.complex.mVelocity != 0.)
+            .then(|| super::uc_view::ClassEffect::new(world, trail.raw() as u64));
+        Some(Self { trail })
     }
-    if let Some(step) = h.ripple_step(class, unit, true) {
-        step.advance(h, class, unit);
+
+    pub(super) fn emit(self, h: &mut (impl UnitActionHost + ?Sized), class: u64, unit: u64) {
+        if self.trail.is_some_and(|link| link.detailed()) {
+            update_trail(h, class, unit);
+        }
+        // A trail emission may have changed the unit or its ripple timer.
+        if let Some(step) = h.ripple_step(class, unit, true) {
+            step.advance(h, class, unit);
+        }
     }
 }
 
@@ -353,22 +357,6 @@ mod game {
                     edit.apply_in(step.world, unit);
                 }
             });
-        }
-        type Emission = crate::units::uc_view::ClassEffect;
-        fn trail(&mut self, class: u64, unit: u64) -> ProjectileTrail<Self::Emission> {
-            let inputs = crate::units::unit_queries::UnitQueries { class, unit };
-            inputs.inspect_target_for(self.records.owner, |target| {
-                let Some(u) = target.unit().filter(|u| u.unit.mHitPoints > 0) else { return ProjectileTrail::Dead };
-                let Some(ctx) = target.dispatch() else { return ProjectileTrail::None };
-                let effect = ctx.class.links.mTrailEffect.raw() as u64;
-                if effect == 0 || u.complex.mVelocity == 0. {
-                    return ProjectileTrail::None;
-                }
-                ProjectileTrail::Moving(Self::Emission::new(ctx.world, effect))
-            })
-        }
-        fn detailed(&mut self, effect: Self::Emission) -> bool {
-            effect.detailed()
         }
         fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
             let mut at = [0.; 3];
