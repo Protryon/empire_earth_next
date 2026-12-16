@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 72, 2026-12-16. Code checkpoint `1b09c89aa2`. Fetch `origin/rust`
+Round 73, 2026-12-16. Code checkpoint `02690965ae`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -69,6 +69,7 @@ removed from the count before measuring round 65.
 | 70 (`09e69662b7`) | 0 | 0 | 0 | 0 | 0 |
 | 71 (`e66cfef0d4`) | 0 | 0 | 0 | 0 | 0 |
 | 72 (`1b09c89aa2`) | 0 | 0 | 0 | 0 | 0 |
+| 73 (`02690965ae`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -244,6 +245,41 @@ capture records the stream seed in EFST. Save files do not serialize it.
 Interleaving sessions with identical IDs exercises isolation independently
 of the single-session capture comparisons.
 
+## Round 73 game callbacks and first-tick restoration
+
+The simulation emits typed commands for technology media, epoch titles,
+scenario sounds, player alerts, calamity starts and AI requests. The game
+handles them after releasing the World borrow. Research bookkeeping and
+AI notifications run in the simulation. Calamity starts validate the class
+generation. Alert channels distinguish different occupants of a player slot.
+
+The [game inbox](../../crates/ee_game/src/ai_host.rs) owns live AI requests.
+Acceptance still comes back synchronously. Completed responses enter the
+simulation before AI scripts run. A reply that arrives during a turn waits
+for another turn. Replay needs identical replies at identical ticks. Tests
+cover cancellation, stale responses and distinct sessions. The live network
+endpoint was not exercised.
+
+[First-tick restoration](../../crates/ee_sim/src/world/load_queue.rs) stores
+typed world, area, terrain and dump records for the game. Clock, technology
+restrictions, computer players and ghost cleanup use simulation-owned work.
+A saved graph search retains the referenced group and its key. Production
+callers cannot put a game closure in either queue. Internal simulation
+fixups still run in restore and resolve order. Log and capture destinations
+are concrete file or stream handles in production.
+
+Terrain colour generation uses the shared fractal implementation directly.
+The comparison covered 98,304 samples across six seeds with identical bits.
+The game owns terrain render resources for each session. Two legacy effect
+queries still use the game's published map.
+
+The production globals scan reports zero mutable state at static scope.
+The explicit `GameWorld` interface still permits game code on reads and
+writes. Immediate effect results, contagion, graphics and audio resources
+remain dependencies. A standalone host that discards outputs cannot assume
+gameplay equivalence. Check physics randomness, unit retention and farm
+collision when moving effect work into the simulation.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -304,6 +340,20 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 73 evidence.** The Rust gate passed with 8,641 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
 
 **Round 72 evidence.** The Rust gate passed with 8,634 tests and eight
 ignored. All 15 standalone tests passed. Both Linux builds, Linux and
