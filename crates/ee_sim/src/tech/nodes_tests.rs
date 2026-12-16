@@ -45,6 +45,7 @@ pub(in crate::tech) struct World {
     file: VecDeque<i32>,
     fail_read: Option<usize>,
     unresearch_after_count: Option<i32>,
+    delay_on_trigger: Option<(TechNodeId, i32)>,
     reads: usize,
     effects: BTreeMap<i32, Vec<[i32; 3]>>,
     local: bool,
@@ -60,6 +61,7 @@ impl World {
             tf.mEndEpoch = 2;
             tf.mEpochsBeforeWonders = 1;
         });
+        store::with_mut(|s| s.epochs.count = 3);
         let mut w = World {
             tree,
             epochs: Vec::new(),
@@ -68,6 +70,7 @@ impl World {
             file: VecDeque::new(),
             fail_read: None,
             unresearch_after_count: None,
+            delay_on_trigger: None,
             reads: 0,
             effects: BTreeMap::new(),
             local: false,
@@ -95,6 +98,7 @@ impl World {
             });
             w.nodes[epoch as usize].insert(id, p);
         }
+        w.publish();
         w
     }
     fn publish(&self) {
@@ -107,7 +111,6 @@ impl World {
         store::with_tree_mut(self.tree, |t| t.epochs_mut().clone_from(&self.epochs));
     }
     fn checksum(&self) -> TreeChecksum {
-        self.publish();
         store::with(|s, _| s.tree_checksum(self.tree))
     }
     fn t(&self) -> Tree {
@@ -154,30 +157,6 @@ impl TreeRecords for World {
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
         store::with_mut(f)
-    }
-
-    fn epochs(&mut self) -> i32 {
-        self.epochs.len() as i32
-    }
-    fn epoch_count(&mut self) -> i32 {
-        3
-    }
-    fn epoch(&mut self, index: i32) -> TechNodeId {
-        self.epochs[index as usize]
-    }
-    fn node(&mut self, id: i32) -> Option<TechNodeId> {
-        if (0..3).contains(&id) {
-            Some(self.epochs[id as usize])
-        } else {
-            self.nodes.iter().find_map(|m| m.get(&id).copied())
-        }
-    }
-    fn epoch_of(&mut self, id: i32) -> i32 {
-        if (0..3).contains(&id) {
-            id
-        } else {
-            self.nodes.iter().position(|m| m.contains_key(&id)).map_or(-1, |e| e as i32)
-        }
     }
 }
 impl TechHost for World {
@@ -251,34 +230,50 @@ impl TechHost for World {
         crate::scenario::event::EeScenarioEvEffect { mKind, mUnitClass, mTechnology, ..Default::default() }
     }
     fn trigger(&mut self, event: i32, id: i32, _unit: Option<crate::ids::UnitId>) {
+        if let Some((node, delay)) = self.delay_on_trigger.take() {
+            self.update_node(node, |fields| {
+                assert!(fields.mIsResearched);
+                fields.mResearchDelay = delay;
+            });
+        }
         self.log.push(format!("trigger {event} {id}"))
     }
-    fn update_interface(&mut self, changed: bool) {
-        self.log.push(format!("ui {}", i32::from(changed)))
+    fn refresh(&mut self, change: TechRefresh) {
+        if let TechRefresh::Title(id) = change {
+            self.log.push(format!("show epoch {id}"));
+            return;
+        }
+        if change == TechRefresh::Prerequisite {
+            self.log.push("research count".into());
+        }
+        self.log.push(format!("ui {}", i32::from(change == TechRefresh::CurrentEpoch)))
     }
     fn on_researched(&mut self, id: i32) {
         self.log.push(format!("researched {id}"))
     }
-    fn count_research(&mut self) {
-        self.log.push("research count".into())
+    fn progress(&mut self, change: EpochProgress) -> bool {
+        if !self.update_tree(|f| change.apply(f)) {
+            return false;
+        }
+        match change {
+            EpochProgress::Researched => self.log.push("epoch count".into()),
+            EpochProgress::Set(0) => (),
+            EpochProgress::Set(epoch) | EpochProgress::Reset { start: epoch, .. } => {
+                self.log.push(format!("epoch stat {epoch}"))
+            }
+        }
+        true
     }
-    fn count_epoch(&mut self) {
-        self.log.push("epoch count".into())
-    }
-    fn set_epoch_stat(&mut self, epoch: i32) {
-        self.log.push(format!("epoch stat {epoch}"))
-    }
-    fn unload_unit_media(&mut self, class: i32) {
-        self.log.push(format!("unload {class}"))
+    fn unload_obsolete_media(&mut self, node: TechNodeId) -> bool {
+        let class = self.node_data(node).mUnitClass;
+        if class != 77 || !self.node_fields(node).mIsUnitMediaLoaded {
+            return false;
+        }
+        self.log.push(format!("unload {class}"));
+        true
     }
     fn is_local(&mut self) -> bool {
         self.local
-    }
-    fn show_epoch_name(&mut self, id: i32) {
-        self.log.push(format!("show epoch {id}"))
-    }
-    fn needs_unit_media(&mut self, node: TechNodeId) -> bool {
-        self.node_data(node).mUnitClass == 77
     }
     fn media(&mut self, _player: usize, kind: Media, id: i32, load: bool) {
         self.media_log.push((kind, id, load));
@@ -437,6 +432,19 @@ fn obsolete_nodes_unload_their_media_unless_kept() {
 }
 
 #[test]
+fn cyclic_editor_prerequisites_are_visited_once_per_change() {
+    let mut host = World::new(&[(0, 1000, [1001, 0, 0, 0]), (1, 1001, [1000, 0, 0, 0]), (1, 2000, [0; 4])]);
+    let first = host.find(1000);
+    let second = host.find(1001);
+    for value in [true, false] {
+        node_set_editor_obsoleted(&mut host, first, value, true);
+        assert_eq!(host.node_fields(first).mScenEditorObsoleted, value);
+        assert_eq!(host.node_fields(second).mScenEditorObsoleted, value);
+        assert!(!host.node_fields(host.find(2000)).mScenEditorObsoleted);
+    }
+}
+
+#[test]
 fn the_editor_flag_recurses_both_ways() {
     let mut w =
         World::new(&[(0, 1000, [0; 4]), (0, 1001, [1000, 0, 0, 0]), (0, 1002, [0, 0, 0, 1001]), (1, 2000, [0; 4])]);
@@ -452,7 +460,6 @@ fn the_editor_flag_recurses_both_ways() {
     // without recursion only the node
     node_set_editor_obsoleted(&mut w, a, true, false);
     assert!(w.rec(1000).f.mScenEditorObsoleted && !w.rec(1001).f.mScenEditorObsoleted);
-    w.publish();
     store::with(|store, _| {
         assert!(store.node_depends_on(w.tree, c, 1000));
         assert!(!store.node_depends_on(w.tree, c, 2000));
@@ -468,7 +475,6 @@ fn a_saved_tree_loads_and_applies_back() {
     w.rec(2000).f.mScenEditorObsoleted = true;
     w.rec(1001).f.mIsObsolete = true;
     w.rec(1).f.mCurrentSOL = 1;
-    w.publish();
     assert_eq!(tree_save(&mut w, t), 0);
     // epochs, wonders, 4 ids (1000 researched, 1001 obsolete, 2000 editor, epoch 0 researched)
     let words: Vec<i32> = w.file.iter().copied().collect();
@@ -505,7 +511,6 @@ fn saving_keeps_selected_ids_but_rereads_flags_after_file_callbacks() {
     let tree = w.t();
     w.rec(1000).f.mIsResearched = true;
     w.unresearch_after_count = Some(1000);
-    w.publish();
     assert_eq!(tree_save(&mut w, tree), 0);
     let header: Vec<_> = w.file.iter().take(7).copied().collect();
     assert_eq!(header, [3, 1, 1, 1000, 0, 0, 0]);
@@ -580,6 +585,19 @@ fn epochs_set_advance_and_nodes_wait_for_their_delay() {
 }
 
 #[test]
+fn research_commits_before_events_and_counts_down_the_delay_left_by_the_event() {
+    let mut host = game();
+    let node = host.find(1000);
+    host.update_node(node, |fields| fields.mIsAvailable = true);
+    host.delay_on_trigger = Some((node, 6));
+    assert_eq!(node_research(&mut host, node, None), tree::RESULT_RESEARCHED);
+    assert_eq!(host.node_fields(node).mResearchDelay, 5);
+    assert_eq!(node_research(&mut host, node, None), tree::RESULT_REFUSED);
+    assert_eq!(host.node_fields(node).mResearchDelay, 4);
+    assert_eq!(host.logged("trigger"), ["trigger 1005 1000"]);
+}
+
+#[test]
 fn a_research_delay_counts_down_and_kinds_research_with_their_epoch() {
     let mut w = game();
     let n = w.nodes[0][&1000];
@@ -646,15 +664,7 @@ fn the_media_table_files_effects_by_unit_type() {
         class.fields.mUnitType = unit_type;
         world.unit_classes_mut().insert(crate::ids::ClassId::new(slot), class);
     }
-    let epochs = w.epochs.clone();
-    w.with_tree_mut(|t| {
-        t.mStartEpoch = 1;
-        t.epochs_mut().extend(epochs);
-    });
-    let catalog = store::with_mut(|s| std::mem::take(&mut s.epochs));
-    for (id, epoch) in [(1000, 0), (1001, 0), (2000, 1)] {
-        store::with_mut(|s| s.register_node_epoch(id, epoch));
-    }
+    w.with_tree_mut(|t| t.mStartEpoch = 1);
     w.rec(2000).d.mUnitClass = 6;
     w.rec(1000).d.mResearchedEvent = 1;
     w.rec(1001).d.mResearchedEvent = 2;
@@ -694,7 +704,6 @@ fn the_media_table_files_effects_by_unit_type() {
     // Rebuilding appends to existing media lists without clearing unrelated upgrades.
     table.get_mut(&50).unwrap().technology = 999;
     apply_class_effects(&mut table, effects(w.tree));
-    store::with_mut(|s| s.epochs = catalog);
     assert_eq!(table[&50].techs[0], [1000, 1001, 1000, 1001]);
     assert_eq!(table[&50].technology, 999);
 }
@@ -1238,7 +1247,7 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
     let tree = owner.update(|world| world.tech_mut().new_tree());
     let mut walk = TreeWalk::in_owner(owner, tree);
     walk.media(7, Media::Class, 14, true);
-    walk.show_epoch_name(2);
+    walk.refresh(TechRefresh::Title(2));
     walk.media(7, Media::ClassButtons, 14, false);
     owner.update(|world| {
         assert_eq!(world.tech().tree_fields(tree).mEpochNameID, world.tech().epoch_title_id(2));
