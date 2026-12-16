@@ -423,6 +423,33 @@ impl<'a> ScenarioRecords<'a> {
         units.iter().map(|&id| placement_source(self.world, view, id, mode)).collect()
     }
 
+    /// Resolve the active part and its complex unit without passing the
+    /// arena through to order handlers.
+    pub(super) fn complex(&self, source: impl Into<ScenarioUnit>) -> Option<(u64, &'a crate::world::Unit)> {
+        let (handle, id) = source.into().complex_in(self.world)?;
+        self.world.units().get(id).map(|unit| (handle, unit))
+    }
+
+    pub(super) fn complex_handle(&self, id: u32) -> u64 {
+        self.complex(ScenarioUnit::PlayerBucket(id)).map_or(0, |(handle, _)| handle)
+    }
+
+    /// Decide whether to reuse a load goal against the same generation of
+    /// the container that will receive a replacement.
+    pub(super) fn load_target(&self, source: ScenarioUnit) -> (u64, Option<(u8, crate::ids::GoalId)>) {
+        let Some((handle, unit)) = self.complex(source) else { return (0, None) };
+        let goal = unit.complex.mGoalState.and_then(|id| self.world.goals().get(id).map(|goal| (goal.kind, id)));
+        (handle, goal)
+    }
+
+    pub(super) fn group_slot(&self, group: crate::units::group_obj::G, index: u32) -> super::group_orders::GroupSlot {
+        super::group_orders::GroupSlot::read(self.world, group, index)
+    }
+
+    pub(super) fn member_id(&self, handle: u64) -> u32 {
+        self.world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID)
+    }
+
     pub(super) fn geography(&self) -> super::area::Geography<'a, 'a> {
         super::area::Geography::new(self.world, self.view)
     }
@@ -647,18 +674,6 @@ impl<'w> ScenarioContext<'w> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn complex<R>(
-        self,
-        source: impl Into<ScenarioUnit>,
-        inspect: impl FnOnce(&crate::World, u64, &crate::world::unit::Unit) -> R,
-    ) -> Option<R> {
-        self.owner().inspect(|world| {
-            let (handle, id) = source.into().complex_in(world)?;
-            world.units().get(id).map(|unit| inspect(world, handle, unit))
-        })
-    }
-
-    #[cfg(not(test))]
     pub(super) fn edit_complex(self, source: impl Into<ScenarioUnit>, edit: super::unit_effects::ComplexEdit) {
         self.owner().update(|world| {
             let part = source.into().handle(world);
@@ -668,7 +683,7 @@ impl<'w> ScenarioContext<'w> {
 
     #[cfg(not(test))]
     pub(super) fn complex_unit(self, id: u32) -> u64 {
-        self.complex(ScenarioUnit::PlayerBucket(id), |_, handle, _| handle).unwrap_or_default()
+        self.records(|records| records.complex_handle(id))
     }
 
     pub(super) fn for_object(self) -> Self {

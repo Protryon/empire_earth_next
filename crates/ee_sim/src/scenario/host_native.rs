@@ -160,10 +160,12 @@ impl ChangeHost for LiveChange<'_> {
         notification.deliver(self.scene.owner());
     }
     fn pause(&mut self, paused: bool) {
-        let (c, anim, frame) = self
-            .scene
-            .complex(self.unit, |_, c, u| (c, u.complex.mAnimation as i64, u.physical_model.frame as i64))
-            .unwrap_or_default();
+        let (c, anim, frame) = self.scene.records(|records| {
+            records
+                .complex(self.unit)
+                .map(|(handle, unit)| (handle, unit.complex.mAnimation as i64, unit.physical_model.frame as i64))
+                .unwrap_or_default()
+        });
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
             c,

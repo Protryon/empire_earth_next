@@ -186,11 +186,8 @@ mod live {
 
     impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
         fn can_heal(&mut self, healer: u32, target: u32) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_can_heal(
-                self.scene.owner(),
-                self.scene.complex_unit(healer),
-                self.scene.complex_unit(target),
-            ) != 0
+            let [healer, target] = self.scene.records(|records| [healer, target].map(|id| records.complex_handle(id)));
+            crate::units::uu_fill::game::ee_units_lf_can_heal(self.scene.owner(), healer, target) != 0
         }
         fn order_heal(&mut self, healer: u32, target: u32) {
             let target_unit = self.scene.complex_unit(target);
@@ -212,17 +209,11 @@ mod live {
         }
         fn load_unit_id(&mut self, index: usize) -> u32 {
             let handle = self.ctx.run_state_mut().expect("effect run").lists().load[index];
-            self.scene.owner().inspect(|world| world.units().get_by_handle(handle).map_or(u32::MAX, |u| u.rts.mUnitID))
+            self.scene.records(|records| records.member_id(handle))
         }
         fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
             let owner = self.scene.owner();
-            let current = self
-                .scene
-                .complex(PlayerBucket(target), |world, _, u| {
-                    let key = u.complex.mGoalState?;
-                    Some((world.goals().get(key)?.kind, key))
-                })
-                .flatten();
+            let (container, current) = self.scene.records(|records| records.load_target(PlayerBucket(target)));
             if let Some(key) = matching_goal(kind, current) {
                 let goal = key.to_raw();
                 let state = self.ctx.run_state_mut().expect("effect run");
@@ -232,7 +223,6 @@ mod live {
                 }
                 return false;
             }
-            let container = self.scene.complex_unit(target);
             let mut load = std::mem::take(&mut self.ctx.run_state_mut().expect("effect run").lists().load);
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load);
             let state = self.ctx.run_state_mut().expect("effect run");

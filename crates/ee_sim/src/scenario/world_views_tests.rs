@@ -116,6 +116,18 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
         assert_eq!(unit.class_in(world).unwrap().category(), 6);
         assert_eq!(complex.goal_in(world).unwrap().0, 11);
     });
+    fixture_scene(None).records(|records| {
+        let soldier = f.soldier_addr as u64;
+        let (container, goal) = records.load_target(soldier.into());
+        assert_eq!(container, soldier);
+        assert_eq!(goal.map(|(kind, id)| (kind, id.to_raw())), Some((11, f.goal)));
+        assert_eq!(records.member_id(container), SOLDIER as u32);
+        assert_eq!(records.member_id(0), u32::MAX);
+        assert_eq!(records.complex_handle(u32::MAX), 0);
+        assert_eq!(records.load_target(ScenarioUnit::Handle(0)), (0, None));
+        let slot = records.group_slot(std::ptr::null_mut(), 0);
+        assert_eq!((slot.count, slot.id), (0, None));
+    });
     let transform = read_world(|w| unit_transform(w, f.soldier_addr as u64)).unwrap();
     assert_eq!(transform.m[1][3], 20.0);
     assert_eq!(transform.m[2][3], 30.0);

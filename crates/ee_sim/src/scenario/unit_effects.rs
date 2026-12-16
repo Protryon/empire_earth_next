@@ -322,7 +322,9 @@ mod live {
         }
         fn turn_goal(&mut self, id: u32, yaw: f32) {
             self.clear_goals(id, 0);
-            if let Some(loc) = self.scene.complex(PlayerBucket(id), |_, _, u| u.physical_model.location) {
+            if let Some(loc) =
+                self.scene.records(|records| records.complex(PlayerBucket(id)).map(|(_, u)| u.physical_model.location))
+            {
                 self.ctx.run_state_mut().expect("effect run").mUnitGoal =
                     crate::units::goal_calls::goal_new_location_in(
                         self.scene.owner(),
