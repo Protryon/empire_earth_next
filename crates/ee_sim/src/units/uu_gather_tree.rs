@@ -75,6 +75,9 @@ enum Decision {
 impl Walk {
     fn start(map: &mut impl GatherMap, unit: u64, resource: u64) -> Option<(Self, Probe)> {
         let Route { forest, start, target } = route(map, unit, resource)?;
+        if start == target {
+            return None;
+        }
         let mut walk = Self {
             forest,
             tiles: ee_base::math::u2d::line_tiles(start, target, 1.).into_iter(),
