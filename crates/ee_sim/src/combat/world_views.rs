@@ -1,8 +1,6 @@
 //! Short-lived record borrows for combat, with owned effect requests sent after reads finish.
 use super::world::Obstruction;
 use crate::world::effects::{EffectPlace, EffectRequest};
-#[cfg(not(test))]
-use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 use ee_base::math::types::Ge3DPoint;
 
@@ -27,12 +25,7 @@ impl<'w> crate::units::step::UnitStep<'w> {
 
 /// `EE_COMBAT_XA_APPLY_HIT`, `EE_COMBAT_XA_AREA_DAMAGE` (ee/EECombatGoals.h)
 #[cfg(not(test))]
-const XA_APPLY_HIT: u32 = 3;
-#[cfg(not(test))]
-pub(super) fn capture_hit(owner: &dyn GameWorld, unit: u64, target: u64) {
-    use crate::combat::capture_units::game::capture_x_action_for;
-    capture_x_action_for(owner, unit, (XA_APPLY_HIT, 0), |_| target);
-}
+pub(super) const XA_APPLY_HIT: u32 = 3;
 #[cfg(not(test))]
 const XA_AREA_DAMAGE: u32 = 4;
 
