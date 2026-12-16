@@ -116,10 +116,9 @@ pub(crate) mod fakes {
         dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete,
         ee_soundcpp_find_file, ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference,
         ee_soundcpp_path_reference, ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set,
-        load_spim, module_is_valid, module_unload, next_module, read_plat_file, ts_event_clear, ts_event_free,
+        load_spim, module_is_valid, module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free,
         ts_event_new, ts_event_set, ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free,
         ts_section_leave, ts_section_new, ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
-        PlatSleep,
     };
 }
 
@@ -216,8 +215,7 @@ pub(crate) fn ts_thread_set_name(th: usize, name: &str) {
 }
 
 // ---- the platform, the engine's leaves
-#[allow(non_snake_case)]
-pub(crate) fn PlatSleep(ms: u32) {
+pub(crate) fn sleep(ms: u32) {
     t(format!("sleep{ms}"));
 }
 #[allow(non_snake_case)]

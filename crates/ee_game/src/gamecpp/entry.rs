@@ -192,7 +192,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     ee_base::util::system::register_shutdown(empty_shutdown);
-    ee_base::time::ee_time_get();
+    ee_base::time::current_time();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
     // the same on every platform. The data files below are what still have to match.
@@ -218,7 +218,7 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
         }
     })
     .expect("the data path is made at startup");
-    ee_base::time::ee_time_get();
+    ee_base::time::current_time();
     crate::gamecpp::globals::set!(gBinaryChecksum, checksum);
     let version = core::ptr::addr_of!(gobj::gGameVersion) as usize;
     if let Some(text) = wstr::c_string(version) {
@@ -390,7 +390,7 @@ fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
             manager.set_in_editor(false);
         }
         // kMessageStartLoading {1, TMGetTime()} to the local input
-        let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);
+        let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
         super::net::global().local_input(message, 0xff);
     } else {
@@ -435,7 +435,7 @@ pub fn ee_gamecpp_entry_parse_command_line(
 #[cfg(not(test))]
 mod run_sys {
 
-    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
+    pub(crate) use ee_base::plat_core::path::enter_data_root;
     pub(crate) use ee_base::plat_winit::{set_app_name, start_window_system, stop_window_system};
 }
 
@@ -453,7 +453,7 @@ mod run_sys {
     pub fn stop_window_system() {
         panic!("no platform in the tests")
     }
-    pub fn PlatPathEnterDataRoot() -> i32 {
+    pub fn enter_data_root() -> std::io::Result<()> {
         panic!("no platform in the tests")
     }
 }
@@ -489,7 +489,7 @@ fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::Ga
     let mut text = line.as_bytes().to_vec();
     text.push(b'\n');
     let text = CString::new(text).unwrap_or_default();
-    ee_base::plat_core::message::PlatDebugOutput(&text);
+    ee_base::plat_core::message::debug_output(&text);
     let mut stderr = std::io::stderr();
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
@@ -562,7 +562,7 @@ pub fn run(command_line: &str) -> i32 {
             crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
         }
         let mut splash = super::start_screen::StartScreen::new(instance as usize);
-        let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
+        let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
         // the simulation: any number of copies at once
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
@@ -572,17 +572,15 @@ pub fn run(command_line: &str) -> i32 {
             super::window_pump::install();
             let com = com_initialize();
             crate::gamecpp::gameops_direct::verify(0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600], &[]);
-            ee_base::util::fp::ee_util_fp_set_precision(
-                ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32,
-            );
+            ee_base::util::fp::set_precision(ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
             super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
-            ee_base::error::ee_error_initialize();
+            ee_base::error::initialize();
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
-            PlatPathEnterDataRoot();
+            let _ = enter_data_root();
             session.ai.configure_modules(crate::cp_engine::lua_modules());
             let empty = ee_base::ustring::UString::with_capacity(0);
             let (mut volume, mut directory) = (startup_path(false), startup_path(true));
@@ -694,7 +692,7 @@ pub fn EECreateInstanceMutex() -> bool {
     #[cfg(unix)]
     {
         let name = instance_mutex_name_of_environment();
-        ee_base::plat_core::message::PlatSystemSingleInstance(&name) != 0
+        ee_base::plat_core::message::single_instance(&name)
     }
 }
 

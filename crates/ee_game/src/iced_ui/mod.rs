@@ -72,7 +72,7 @@ pub(crate) use runtime::release_graphics_runtime;
 use std::collections::BTreeSet;
 
 use crate::screens::{world_form::Slot, world_stack, world_stack::Handle as Cpp};
-use ee_base::plat_ui::event::{PlatKeyData, PlatMouseData, PlatTextData};
+use ee_base::plat_ui::event::{KeyData, MouseData, TextData};
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
 
@@ -1381,7 +1381,7 @@ fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event
 /// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
 /// Mouse buttons and the wheel by [`takes_mouse`]; keys, text (and the IME's composition) and the window's focus by
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
-pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &PlatTextData) -> bool {
+pub fn offer(event_type: u32, key: &KeyData, mouse: &MouseData, text: &TextData) -> bool {
     use ee_iced::events::{self, KeyInput, TextInput};
     // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
     // button's own modifier snapshot when the key was pressed before the HUD opened.

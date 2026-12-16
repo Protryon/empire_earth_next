@@ -43,7 +43,8 @@ pub mod png;
 pub mod random;
 // the one-statement C++ shims' trait maker (cpp_shims!) and their recording fake
 pub mod render_ids;
-pub mod shim;
+/// Test seams for moved bodies: a trait of their calls, its live implementation and a recording fake (`seam!`).
+pub mod seam;
 /// The sparse point set (`U2DSparseArrayPointContainer`; was ee_sim::astar's sparse.rs).
 pub mod sparse;
 /// The language's string ids by name (the whole table; ee/EEStringIDs.h keeps the C++'s).

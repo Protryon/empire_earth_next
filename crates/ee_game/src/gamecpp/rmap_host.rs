@@ -53,7 +53,7 @@ impl RmapWorld<'_> {
             .or_insert_with(|| {
                 let mut path = self.directory.clone();
                 path.extend_from_slice(name);
-                ee_base::plat_sys::file::safe::read_text(&path)
+                ee_base::plat_sys::game_file::read_text(&path).ok()
             })
             .clone()
     }
@@ -61,9 +61,9 @@ impl RmapWorld<'_> {
 
 impl MapGame for RmapWorld<'_> {
     fn start_profile(&self, label: &'static str) -> Box<dyn FnOnce()> {
-        let start = ee_base::time::ee_time_get();
+        let start = ee_base::time::current_time();
         Box::new(move || {
-            let elapsed = ee_base::time::ee_time_get().wrapping_sub(start) as f32 * 0.001;
+            let elapsed = ee_base::time::current_time().wrapping_sub(start) as f32 * 0.001;
             ee_base::error::debug_out_str(&format!("{label} completed in {:6.2} s\n", elapsed as f64));
         })
     }
@@ -200,7 +200,7 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
             let mut path = file.0.volume.bytes().to_vec();
             path.extend_from_slice(file.0.directory.bytes());
             path.extend_from_slice(file.0.file.bytes());
-            let script = ee_base::plat_sys::file::safe::read_text(&path);
+            let script = ee_base::plat_sys::game_file::read_text(&path).ok();
             if let Some(g) = script.and_then(|text| script_generator(file.0.file.bytes(), &text)) {
                 let module = g.module.split(|&c| c == 0).next().unwrap_or_default();
                 if module == b"Default" {

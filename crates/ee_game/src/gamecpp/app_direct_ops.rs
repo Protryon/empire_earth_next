@@ -117,8 +117,7 @@ mod imp {
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
 
-        pub(crate) use ee_base::plat_core::message::PlatMessageShow;
-        pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
+        pub(crate) use ee_base::plat_core::message::show_message;
         pub(crate) use ee_base::plat_winit::primary_display_logical_size;
         pub(crate) use ee_render::gx::ffi::gx_game_size;
     }
@@ -198,18 +197,14 @@ mod imp {
                     .unwrap_or_default();
                     let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");
-                    (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64
+                    (ee_base::plat_core::string::compare_ignore_case(owned.as_bytes(), other.to_bytes()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
                     // The platform dialog can process nested UI events that change either string.
                     let text = wstr::c_string(text_h);
                     let title = wstr::c_string(title_h);
                     // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                    sys::PlatMessageShow(
-                        text.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        title.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        1 | 4 | 8,
-                    );
+                    sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
@@ -237,8 +232,7 @@ mod imp {
                     path.extend_from_slice(startup(true).bytes());
                     path.extend_from_slice(b"data\\data");
                     path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
-                    path.push(0);
-                    (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
+                    ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
                 }
 
                 AppCmd::MousePointerPostSurface => {

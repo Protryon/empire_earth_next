@@ -10,8 +10,7 @@ use winit::window::{CursorGrabMode, CursorIcon};
 use super::on_main;
 use super::window::{GameWindow, WindowError};
 use crate::plat_ui::event::{
-    PlatInputEvent, PlatMouseData, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_MOVE, PLAT_EVENT_MOUSE_UP,
-    PLAT_EVENT_MOUSE_WHEEL,
+    InputEvent, MouseData, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_MOVE, PLAT_EVENT_MOUSE_UP, PLAT_EVENT_MOUSE_WHEEL,
 };
 
 type Point = PhysicalPosition<i32>;
@@ -79,8 +78,8 @@ impl Mouse {
         (id as u32, slot.map_or(1, |last| u32::from(last.count)))
     }
 
-    fn data(&self, modifiers: u32) -> PlatMouseData {
-        PlatMouseData {
+    fn data(&self, modifiers: u32) -> MouseData {
+        MouseData {
             x: self.position.x,
             y: self.position.y,
             delta_x: 0,
@@ -92,18 +91,18 @@ impl Mouse {
         }
     }
 
-    fn button_input(&mut self, button: MouseButton, state: ElementState, modifiers: u32) -> (u32, PlatMouseData) {
+    fn button_input(&mut self, button: MouseButton, state: ElementState, modifiers: u32) -> (u32, MouseData) {
         let down = state == ElementState::Pressed;
         let mut data = self.data(modifiers);
         (data.button, data.clicks) = self.button(button, down, Instant::now());
         (if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data)
     }
 
-    pub(super) fn event(&mut self, event: &WindowEvent, modifiers: u32) -> Vec<PlatInputEvent> {
+    pub(super) fn event(&mut self, event: &WindowEvent, modifiers: u32) -> Vec<InputEvent> {
         packet(self.window_input(event, modifiers))
     }
 
-    fn window_input(&mut self, event: &WindowEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
+    fn window_input(&mut self, event: &WindowEvent, modifiers: u32) -> Option<(u32, MouseData)> {
         if let Some(x11) = &mut self.x11 {
             match *event {
                 WindowEvent::CursorLeft { .. } => x11.outside = true,
@@ -166,11 +165,11 @@ impl Mouse {
         None
     }
 
-    pub(super) fn device(&mut self, event: &DeviceEvent, modifiers: u32) -> Vec<PlatInputEvent> {
+    pub(super) fn device(&mut self, event: &DeviceEvent, modifiers: u32) -> Vec<InputEvent> {
         packet(self.device_input(event, modifiers))
     }
 
-    fn device_input(&mut self, event: &DeviceEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
+    fn device_input(&mut self, event: &DeviceEvent, modifiers: u32) -> Option<(u32, MouseData)> {
         if self.unfocused {
             return None;
         }
@@ -223,9 +222,9 @@ impl Mouse {
     }
 }
 
-fn packet(input: Option<(u32, PlatMouseData)>) -> Vec<PlatInputEvent> {
+fn packet(input: Option<(u32, MouseData)>) -> Vec<InputEvent> {
     let Some((event_type, mouse)) = input else { return Vec::new() };
-    let mut out = PlatInputEvent::zeroed();
+    let mut out = InputEvent::zeroed();
     out.event_type = event_type;
     out.data = mouse.into();
     vec![out]
@@ -326,7 +325,7 @@ mod tests {
     use super::*;
     use winit::event::{DeviceId, TouchPhase};
 
-    fn read(input: Option<(u32, PlatMouseData)>, kind: u32) -> PlatMouseData {
+    fn read(input: Option<(u32, MouseData)>, kind: u32) -> MouseData {
         let (event_type, data) = input.unwrap();
         assert_eq!(event_type, kind);
         data

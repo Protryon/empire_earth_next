@@ -446,9 +446,9 @@ mod ffi {
                 std::ffi::CString::new(std::mem::take(&mut self.last_error).replace('\0', " ")).unwrap_or_default();
             unsafe {
                 (self.error)(message.as_ptr());
-                ee_base::error::ee_error_record_native(ee_base::plat_sys::thread::last_error());
+                ee_base::error::record_native_error(ee_base::plat_sys::thread::last_error());
             }
-            ee_base::error::ee_error_native();
+            ee_base::error::native_error();
         }
         fn shown(&mut self) {
             plat::show_cursor(false);

@@ -18,16 +18,16 @@ const IDS_PLAYER_IS_VICTORIOUS: i64 = 31815;
 /// Borrow the output only for each append phase. Walking the technology
 /// tree can re-enter the host between phases.
 pub trait ChecksumTarget {
-    fn target(&mut self) -> &mut ee_base::error::checksum::EeErrorChecksum;
+    fn target(&mut self) -> &mut ee_base::error::checksum::ErrorChecksum;
 }
 
-impl ChecksumTarget for ee_base::error::checksum::EeErrorChecksum {
+impl ChecksumTarget for ee_base::error::checksum::ErrorChecksum {
     fn target(&mut self) -> &mut Self {
         self
     }
 }
 
-use ee_base::error::checksum::EeErrorChecksum;
+use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::spec::MemoryFile;
 
 /// Retain the session while clearing each occupant. Placement callbacks can
@@ -161,7 +161,7 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum);
+    fn rts_checksum(&mut self, player: u64, out: &mut ErrorChecksum);
     fn tech_checksum(&mut self, player: u64) -> u32;
     fn loaded_media(&mut self, player: u64, start: usize) -> Option<LoadedClass>;
     fn load_media(&mut self, player: u64, media: LoadedClass);
@@ -1307,7 +1307,7 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn rts_checksum(&mut self, player: u64, out: &mut EeErrorChecksum) {
+        fn rts_checksum(&mut self, player: u64, out: &mut ErrorChecksum) {
             self.0.inspect(|w| {
                 crate::units::player::with_player_in(w, crate::units::player::PlayerLookup::SlotOf(player), |p| {
                     crate::units::player_units::checksum(p, out)

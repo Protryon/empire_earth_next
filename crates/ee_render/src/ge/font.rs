@@ -1,7 +1,7 @@
 //! GEText measures native text for layout. GEFontBitmap atlas packing and glyph drawing remain only for replays.
 //!
-//! Text is UTF-8 (decision D6). The character stepping and decoding are the platform's (`PlatMbsNInc`,
-//! `PlatUtf8Decode`, `PlatCp1252ByteOf`, `ee_plat_core`), reached through `TextOps` so this crate keeps no platform
+//! Text is UTF-8 (decision D6). The character stepping and decoding are the platform's (`skip_chars`,
+//! `decode_char`, `cp1252_byte_of`, ee_base `plat_core::string`), reached through `TextOps` so this crate keeps no platform
 //! dependency (the random map gate links it with its own platform stubs).
 
 use std::ffi::c_int;
@@ -23,11 +23,11 @@ pub const GE_TEXT_MEASURE_CHUNK: u32 = 256;
 
 /// The platform's text stepping, over NUL-terminated byte slices (each slice ends at or after its terminator).
 pub trait TextOps {
-    /// `PlatUtf8Decode`: the character at the start of `text` and its byte count (0 at the terminator).
+    /// `decode_char`: the character at the start of `text` and its byte count (0 at the terminator).
     fn decode(&self, text: &[u8]) -> (u32, usize);
-    /// `PlatMbsNInc`: the byte offset `characters` characters on (stopping at the terminator).
+    /// `skip_chars`: the byte offset `characters` characters on (stopping at the terminator).
     fn next_chars(&self, text: &[u8], characters: usize) -> usize;
-    /// `PlatCp1252ByteOf`: the character's Windows-1252 byte, -1 when the code page has none.
+    /// `cp1252_byte_of`: the character's Windows-1252 byte, -1 when the code page has none.
     fn cp1252_byte_of(&self, character: u32) -> c_int;
 }
 
@@ -221,23 +221,19 @@ pub fn draw_plan(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use ee_base::plat_core::string::{PlatCp1252ByteOf, PlatMbsNInc, PlatUtf8Decode};
+    use ee_base::plat_core::string::{cp1252_byte_of, decode_char, skip_chars};
 
     /// The platform's own functions (the ones the game passes in).
     pub(crate) struct Plat;
     impl TextOps for Plat {
         fn decode(&self, text: &[u8]) -> (u32, usize) {
-            let mut n = 0u32;
-            // SAFETY: the slice holds its terminator
-            let c = unsafe { PlatUtf8Decode(text.as_ptr().cast(), &mut n) };
-            (c, n as usize)
+            decode_char(text)
         }
         fn next_chars(&self, text: &[u8], characters: usize) -> usize {
-            // SAFETY: the slice holds its terminator
-            unsafe { PlatMbsNInc(text.as_ptr(), characters).offset_from(text.as_ptr()) as usize }
+            skip_chars(text, characters)
         }
         fn cp1252_byte_of(&self, character: u32) -> c_int {
-            PlatCp1252ByteOf(character)
+            cp1252_byte_of(character).map_or(-1, c_int::from)
         }
     }
 

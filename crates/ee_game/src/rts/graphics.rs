@@ -136,7 +136,7 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
                 return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
             }
         }
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
@@ -167,7 +167,7 @@ pub struct EeRtsGraphicsFields {
     pub mRenderObjectCount: usize,
 }
 
-ee_base::cpp_shims! {
+ee_base::seam! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = rust::fields;
     fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
@@ -674,14 +674,14 @@ impl GraphicsPlat for Plat {
         }
     }
     fn fp_precision24(&mut self) {
-        ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        ee_base::util::fp::set_precision(FP_PRECISION_24);
     }
     fn fp_check24(&mut self) {
-        if ee_base::util::ee_util_fp_precision() != FP_PRECISION_24 {
-            ee_base::util::ee_util_fp_set_precision(FP_PRECISION_24);
+        if ee_base::util::fp::precision() != FP_PRECISION_24 {
+            ee_base::util::fp::set_precision(FP_PRECISION_24);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -717,13 +717,13 @@ pub unsafe fn ee_rtsgcpp_main(graphics: *mut c_void) -> u32 {
         #[cfg(windows)]
         Sleep(1);
         #[cfg(not(windows))]
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
     0
 }
 
 #[cfg(not(test))]
-use ee_base::shim::ShimFfi as Ffi;
+use ee_base::seam::Live as Ffi;
 
 /// `EEGraphics::EEGraphics`: RTSGraphics' construction, then the game's (gamecpp render_to.rs).
 #[cfg(not(test))]
@@ -801,7 +801,7 @@ pub fn set_surface_direct(graphics: usize, surface: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+    use ee_base::seam::Fake;
 
     fn record() -> Box<EeRtsGraphicsFields> {
         Box::new(EeRtsGraphicsFields {
@@ -820,8 +820,8 @@ mod tests {
         })
     }
 
-    fn fake(f: &mut EeRtsGraphicsFields) -> ShimFake {
-        let mut c = ShimFake::default();
+    fn fake(f: &mut EeRtsGraphicsFields) -> Fake {
+        let mut c = Fake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
         c.answer("rasterizer", &[0x70; 64]);
         c.answer("surface", &[0x80; 64]);

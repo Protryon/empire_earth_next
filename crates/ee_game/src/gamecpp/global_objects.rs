@@ -276,7 +276,7 @@ struct GameStateM {
     fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
     /// (an `ESChecksum`: its Rust set)
-    mChecksum: *mut ee_base::error::checksum::EeErrorChecksum,
+    mChecksum: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
 /// `EEWorld` (ee/EEWorld.h): its two records, the reserved chain slot, the two options, the camera control and voting.
@@ -606,7 +606,7 @@ pub(crate) unsafe fn init_globals(
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
     init_game_options(epochs, &mut (*st).mGameOptions);
-    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
+    (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
     crate::gamecpp::ambient_io::init_game();

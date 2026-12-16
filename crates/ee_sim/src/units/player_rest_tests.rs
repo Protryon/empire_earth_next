@@ -324,7 +324,7 @@ impl RemovedUnitOrders for World {
 }
 
 impl RestHost for World {
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+    fn rts_checksum(&mut self, _: u64, out: &mut ErrorChecksum) {
         out.add(b"RTSPlayer", 1);
     }
     fn tech_checksum(&mut self, _: u64) -> u32 {
@@ -444,7 +444,7 @@ fn the_checksum_sums_the_resources_and_population_unsigned() {
     let s = w.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
     s.mResourceCaps = [1, 2, 3, 4, 5, 6, -1];
     s.mPopulationCount = 10;
-    let mut checksum = EeErrorChecksum::new(true);
+    let mut checksum = ErrorChecksum::new(true);
     super::checksum(&mut w, 1, &mut checksum);
     let entries = checksum.entries.iter().map(|e| (e.description.as_slice(), e.checksum)).collect::<Vec<_>>();
     assert_eq!(entries, [(b"RTSPlayer".as_slice(), 1), (b"EETechTree".as_slice(), 2), (b"EEPlayer".as_slice(), 30)]);

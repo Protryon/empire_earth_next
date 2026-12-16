@@ -94,7 +94,7 @@ fn get_string(id: i32, w: *mut CppWide) -> i32 {
         return ESError::kErrorNativeError as i32;
     }
     let Some(text) = resource_string_for_get(id as u16) else {
-        ee_base::error::ee_error_record_native(1814);
+        ee_base::error::record_native_error(1814);
         return ESError::kErrorNativeError as i32;
     };
     ref_mut(w).assign_bytes(&text);

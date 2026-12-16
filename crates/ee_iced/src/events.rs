@@ -107,7 +107,7 @@ fn virtual_key(vk: u32) -> Option<Key> {
     Some(Key::Named(named))
 }
 
-/// Fields of a platform key event (`PlatKeyData` + `event_type`).
+/// Fields of a platform key event (`KeyData` + `event_type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyInput {
     pub event_type: u32,
@@ -116,7 +116,7 @@ pub struct KeyInput {
     pub repeat: bool,
 }
 
-/// Fields of a platform text / IME event (`PlatTextData` + `event_type`).
+/// Fields of a platform text / IME event (`TextData` + `event_type`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextInput<'a> {
     pub event_type: u32,
@@ -160,7 +160,7 @@ pub fn key_event(input: KeyInput) -> Option<Event> {
 }
 
 /// A platform text / IME event (`PLAT_EVENT_TEXT`, `PLAT_EVENT_TEXT_EDITING`) as an iced [`input_method::Event`].
-/// `input.bytes` is a NUL-terminated UTF-8 buffer (as in `PlatTextData::text`).
+/// `input.bytes` is a NUL-terminated UTF-8 buffer (as in `TextData::text`).
 pub fn text_event(input: TextInput<'_>) -> Option<Event> {
     let end = input.bytes.iter().position(|&b| b == 0).unwrap_or(input.bytes.len());
     let text = String::from_utf8_lossy(&input.bytes[..end]).into_owned();

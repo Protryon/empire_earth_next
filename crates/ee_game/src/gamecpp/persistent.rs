@@ -144,7 +144,7 @@ struct CameraChunk {
 #[repr(C)]
 struct ChecksumChunk {
     tag: i32,
-    rust: *mut ee_base::error::checksum::EeErrorChecksum,
+    rust: *mut ee_base::error::checksum::ErrorChecksum,
 }
 
 /// `EEPTPRestorable<T>`: a chunk holding a restorable game object (the map, scenario, effects, environment; player/
@@ -206,12 +206,12 @@ pub fn new_multiplayer() -> P {
 
 /// `new EEPChecksum(verbose)`: an empty checksum chunk.
 pub fn new_checksum(verbose: bool) -> P {
-    let rust = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(verbose)));
+    let rust = Box::into_raw(Box::new(ee_base::error::checksum::ErrorChecksum::new(verbose)));
     Box::into_raw(Box::new(ChecksumChunk { tag: PS_TAG_CHECKSUM as i32, rust })) as P
 }
 
 /// A checksum chunk's set (`static_cast<ESChecksum*>(chunk)->mRust`).
-pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::EeErrorChecksum {
+pub fn checksum_rust(p: P) -> *mut ee_base::error::checksum::ErrorChecksum {
     super::records::at_head_mut::<ChecksumChunk>(p, 0).rust
 }
 
@@ -495,7 +495,7 @@ pub(crate) fn delete_handle(p: P) {
         PS_TAG_CHECKSUM => {
             let chunk = super::take_boxed::<ChecksumChunk>(p);
             if !chunk.rust.is_null() {
-                drop(super::take_boxed::<ee_base::error::checksum::EeErrorChecksum>(chunk.rust as P));
+                drop(super::take_boxed::<ee_base::error::checksum::ErrorChecksum>(chunk.rust as P));
             }
         }
         PS_TAG_SEED => drop(super::take_boxed::<SeedChunk>(p)),

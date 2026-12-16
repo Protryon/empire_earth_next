@@ -20,7 +20,7 @@ struct Platform {
     frequency: Cell<i64>,
     ticks: Cell<i64>,
     ms: Cell<u32>,
-    local: Cell<plat::PlatDateTime>,
+    local: Cell<plat::DateTime>,
     next_id: Cell<u32>,
     stop_ok: Cell<bool>,
     out: RefCell<Vec<String>>,
@@ -83,8 +83,8 @@ struct Replay {
     p: Platform,
     state: TimeState,
     pinned: i64,
-    polls: [EeTimePoll; 3],
-    timer: Option<EeTimeTimer>,
+    polls: [TimePoll; 3],
+    timer: Option<Timer>,
 }
 
 impl Replay {
@@ -93,7 +93,7 @@ impl Replay {
             p: Platform::default(),
             state: TimeState::new(),
             pinned: -1,
-            polls: [EeTimePoll::default(); 3],
+            polls: [TimePoll::default(); 3],
             timer: None,
         }
     }
@@ -149,7 +149,7 @@ impl Replay {
             }
             "local" => {
                 let v: Vec<u16> = (1..9).map(|k| n(k) as u16).collect();
-                p.local.set(plat::PlatDateTime {
+                p.local.set(plat::DateTime {
                     year: v[0],
                     month: v[1],
                     day_of_week: v[2],
@@ -174,12 +174,12 @@ impl Replay {
             "micro" => self.out(format!("= {}", self.state.micro_time(&self.p))),
             "pin" => self.pinned = f[1].parse().unwrap(),
             "tod" => {
-                let t = EeTimeOfDay::from_local(&p.local.get());
+                let t = TimeOfDay::from_local(&p.local.get());
                 self.out(format!("= {} {} {} {} {} {}", t.mMonth, t.mDay, t.mYear, t.mHour, t.mMinute, t.mSecond));
             }
             "new" => {
                 let k = i();
-                self.polls[k] = EeTimePoll::new(&self.state, &self.p, n(2) as u32, n(3) as u32, n(4) != 0);
+                self.polls[k] = TimePoll::new(&self.state, &self.p, n(2) as u32, n(3) as u32, n(4) != 0);
                 self.dump_poll(k);
             }
             "start" | "stop" | "pause" | "resume" | "poll" | "left" | "paused" | "running" | "setd" => {
@@ -224,14 +224,14 @@ impl Replay {
                 if f[0] == "end" {
                     return;
                 }
-                self.timer = Some(EeTimeTimer::new(n(1) as u32, n(2) as u32, n(3) != 0));
+                self.timer = Some(Timer::new(n(1) as u32, n(2) as u32, n(3) != 0));
                 self.dump_timer();
             }
             _ => {
                 let t = self.timer.as_ref().unwrap();
                 let result = match f[0] {
                     "tcb" => {
-                        let cb: EeTimeCallback = match n(1) {
+                        let cb: TimerCallback = match n(1) {
                             1 => Some(callback_a),
                             2 => Some(callback_b),
                             _ => None,

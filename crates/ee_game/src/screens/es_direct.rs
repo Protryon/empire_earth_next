@@ -155,7 +155,7 @@ pub fn gv_comms() -> bool {
 
 /// `EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime()`.
 pub fn lobby_start_time_now() {
-    slots::LOBBY_START_TIME.store(ee_base::time::ee_time_get(), Ordering::Relaxed)
+    slots::LOBBY_START_TIME.store(ee_base::time::current_time(), Ordering::Relaxed)
 }
 
 // ---- the saved main game form (0x563144, gSavedMainGameForm: only the screens read it)
@@ -1368,7 +1368,7 @@ fn send_guaranteed(kind: M, values: &[V]) {
 
 /// `TMGetTime()`.
 fn now() -> V<'static> {
-    V::integer(i64::from(ee_base::time::ee_time_get()))
+    V::integer(i64::from(ee_base::time::current_time()))
 }
 
 /// `gPhysics->mGameTime`.

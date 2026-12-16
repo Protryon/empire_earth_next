@@ -53,13 +53,13 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// Populates `checksum_handle` (a `*mut *mut EeErrorChecksum`) with `gWorld.Checksum` + UI random seed.
+/// Populates `checksum_handle` (a `*mut *mut ErrorChecksum`) with `gWorld.Checksum` + UI random seed.
 pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
     {
         crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
         let seed = super::records::user_interface().seed();
-        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(checksum_handle, 0);
+        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(checksum_handle, 0);
         super::records::ref_mut(c).add(b"EEWorld", seed);
     }
     #[cfg(test)]
@@ -83,18 +83,18 @@ pub fn ee_gamecpp_report_load_failure(message: &CStr, lock: bool, checksum: *mut
     let mut text = message.to_bytes().to_vec();
     let expected = checksum as P;
     if expected != 0 {
-        // SAFETY: live expected checksum (`*mut *mut EeErrorChecksum`)
-        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(
+        // SAFETY: live expected checksum (`*mut *mut ErrorChecksum`)
+        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(
             *super::records::at_head_mut::<usize>(expected as usize, 0),
             0,
         );
         let verbose = expected_ref.verbose;
-        let mut state = ee_base::error::checksum::EeErrorChecksum::new(verbose);
-        let mut state_ptr: *mut ee_base::error::checksum::EeErrorChecksum = &mut state;
+        let mut state = ee_base::error::checksum::ErrorChecksum::new(verbose);
+        let mut state_ptr: *mut ee_base::error::checksum::ErrorChecksum = &mut state;
         if lock {
             super::world_read_lock(true);
         }
-        world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::EeErrorChecksum as P);
+        world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::ErrorChecksum as P);
         if lock {
             super::world_read_lock(false);
         }

@@ -84,23 +84,23 @@ impl Host {
 /// The operation's arguments are as `EeGeObjOp` describes.
 #[cfg(not(test))]
 unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<isize> {
-    use ee_base::plat_ui::font::{PlatFont, PlatFontCreate, PlatFontDestroy, PlatFontGetMetrics, PlatFontMetrics};
+    use ee_base::plat_ui::font::Font;
     use ee_base::plat_winit::GameWindow;
     Some(match op {
         EeGeObjOp::PlatFontCreate => {
-            let flag = |bit: isize| ((b >> bit) & 1) as std::ffi::c_int;
-            let face = obj as *const std::ffi::c_char;
-            PlatFontCreate(face, a as i32, flag(0), flag(1), flag(2), flag(3)) as isize
+            let flag = |bit: isize| (b >> bit) & 1 != 0;
+            let face =
+                if obj == 0 { &[][..] } else { std::ffi::CStr::from_ptr(obj as *const std::ffi::c_char).to_bytes() };
+            Font::new(face, a as i32, flag(0), flag(1), flag(2), flag(3))
+                .map_or(0, |font| Box::into_raw(Box::new(font)) as isize)
         }
         EeGeObjOp::PlatFontDestroy => {
-            PlatFontDestroy(obj as *mut PlatFont);
+            if obj != 0 {
+                drop(Box::from_raw(obj as *mut Font));
+            }
             0
         }
-        EeGeObjOp::PlatFontHeight => {
-            let mut metrics: PlatFontMetrics = std::mem::zeroed();
-            PlatFontGetMetrics(obj as *const PlatFont, &mut metrics);
-            metrics.height as isize
-        }
+        EeGeObjOp::PlatFontHeight => (*(obj as *const Font)).metrics().height as isize,
         EeGeObjOp::TextOps => crate::ge::font_ffi::platform_text_ops() as isize,
         EeGeObjOp::PlatWindowDestroy => {
             if let Some(window) = GameWindow::from_raw(obj) {

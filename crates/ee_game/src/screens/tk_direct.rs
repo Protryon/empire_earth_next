@@ -106,16 +106,16 @@ pub(crate) fn set_locale_all(name: EeScreensShimText) {
 /// `kFPPrecision53`.
 const FP_PRECISION_53: u32 = 0x10000;
 pub(crate) fn fpu_set_precision_53() {
-    ee_base::util::fp::ee_util_fp_set_precision(FP_PRECISION_53);
+    ee_base::util::fp::set_precision(FP_PRECISION_53);
 }
 pub(crate) fn fpu_precision_is_53() -> bool {
-    ee_base::util::fp::ee_util_fp_precision() == FP_PRECISION_53
+    ee_base::util::fp::precision() == FP_PRECISION_53
 }
 pub(crate) fn fpu_rounding_mode() -> u32 {
-    ee_base::util::fp::ee_util_fp_rounding() as u32
+    ee_base::util::fp::rounding() as u32
 }
 pub(crate) fn fpu_set_rounding_mode(mode: u32) {
-    ee_base::util::fp::ee_util_fp_set_rounding(mode);
+    ee_base::util::fp::set_rounding(mode);
 }
 
 /// Refresh the stored client origin before a pointer update.

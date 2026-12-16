@@ -661,7 +661,7 @@ mod live {
                 (EE_SCREENS_SB_OP_SHOW_CANCEL, _) => {
                     hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
                 }
-                (EE_SCREENS_SB_OP_TIME, _) => return ee_base::time::ee_time_get() as i64,
+                (EE_SCREENS_SB_OP_TIME, _) => return ee_base::time::current_time() as i64,
                 (EE_SCREENS_SB_OP_LAST_ERROR, _) => return i64::from(*self.last_error),
                 (EE_SCREENS_SB_OP_SET_LAST_ERROR, _) => *self.last_error = a as u32,
                 // The command panel's base buttons have no release sound. The widget owns its press.

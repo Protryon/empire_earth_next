@@ -312,15 +312,15 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
     let Some(loader) = dispatch.queue.current() else { return };
     receive(&loader.thread);
     loader.created.set();
-    fp::ee_util_fp_set_precision(FP_PRECISION_53);
+    fp::set_precision(FP_PRECISION_53);
     while !state().quit {
         loop {
             let (result, message, parameter1, parameter2) = receive(&loader.thread);
-            if fp::ee_util_fp_precision() != FP_PRECISION_53 {
-                fp::ee_util_fp_set_precision(FP_PRECISION_53);
+            if fp::precision() != FP_PRECISION_53 {
+                fp::set_precision(FP_PRECISION_53);
             }
-            if fp::ee_util_fp_rounding() != 0 {
-                fp::ee_util_fp_set_rounding(0);
+            if fp::rounding() != 0 {
+                fp::set_rounding(0);
             }
             if result == 0 {
                 if state().queueing {
@@ -329,7 +329,7 @@ fn ee_preload_main(dispatch: Dispatch<'_>) {
                     handle_message(dispatch, message, parameter1, parameter2);
                 }
             }
-            ee_base::plat_core::time::PlatSleep(1);
+            ee_base::plat_core::time::sleep(1);
             if result != 0 {
                 break;
             }

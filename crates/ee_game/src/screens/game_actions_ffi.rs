@@ -679,7 +679,7 @@ fn direct_case(
             0
         }
         EE_SCREENS_GAH_N_SLEEP => {
-            ee_base::plat_core::time::PlatSleep(i[1] as u32);
+            ee_base::plat_core::time::sleep(i[1] as u32);
             0
         }
         EE_SCREENS_GAH_N_RUN_OWED => {

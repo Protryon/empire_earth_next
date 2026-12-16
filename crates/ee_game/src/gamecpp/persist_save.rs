@@ -433,7 +433,7 @@ fn mute(loading: bool, quiet: bool) -> i64 {
     MUSIC_VOLUME.store(volume(true).to_bits(), Ordering::Relaxed);
     set_volume(false, 0.0);
     set_volume(true, 0.0);
-    ee_base::plat_core::time::PlatSleep(0x282);
+    ee_base::plat_core::time::sleep(0x282);
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
         return 0;
     }
@@ -833,13 +833,13 @@ fn restore_persistents(owner: &'static crate::sim_world::WorldCell, st: P, tags:
         match super::persistent::tag_of(item) as i64 {
             PS_TAG_CHECKSUM => {
                 // `st->mChecksum = *chunk` (ESChecksum's operator=)
-                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(
+                let dst = *super::records::at_head_mut::<*mut ee_base::error::checksum::ErrorChecksum>(
                     st,
                     super::global_objects::STATE_CHECKSUM,
                 );
                 let src = super::persistent::checksum_rust(c);
                 if !std::ptr::eq(dst, src) {
-                    super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(dst as P, 0)
+                    super::records::at_head_mut::<ee_base::error::checksum::ErrorChecksum>(dst as P, 0)
                         .clone_from(super::records::at_head_mut(src as P, 0));
                 }
             }
@@ -1046,8 +1046,8 @@ fn delete_text_twin(s: &ee_base::fs::spec::EeFsSpec) {
     #[cfg(not(test))]
     if let Some(path) = path {
         let name = std::ffi::CStr::from_bytes_until_nul(&path).expect("text_twin_path appends NUL");
-        if !ee_base::plat_sys::file::safe::delete_file(name) {
-            ee_base::error::ee_error_record_native(ee_base::plat_sys::thread::last_error());
+        if let Err(error) = ee_base::plat_sys::game_file::delete_file(name.to_bytes()) {
+            ee_base::error::record_native_error(error.raw_os_error().unwrap_or(0) as u32);
         }
     }
     #[cfg(test)]

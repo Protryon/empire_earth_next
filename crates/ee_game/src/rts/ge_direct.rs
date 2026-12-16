@@ -347,9 +347,9 @@ pub(crate) fn graphics_thread_name_str() -> &'static str {
         global_ustring_ref(core::ptr::addr_of!(crate::gamecpp::global_objects::gGraphicsThreadName).cast()).bytes();
     core::str::from_utf8(bytes).unwrap_or("")
 }
-/// `gPlatSimMode != 0`.
+/// `SIM_MODE != 0`.
 pub fn sim_mode() -> bool {
-    ee_base::plat_core::sim::gPlatSimMode.get() != 0
+    ee_base::plat_core::sim::SIM_MODE.get() != 0
 }
 
 // ---- the input system, the display and the window (their Rust objects)

@@ -1,9 +1,8 @@
 //! Saved games in the LAN room. Keep the exact native filename behind each display name.
 
 use super::{DialogEntry, DialogOwner, LobbyDialog, LobbyDialogKind, DIALOG_STACK};
-use ee_base::plat_sys::constants::{PlatFileResult, PlatFindData, PLAT_ATTR_DIRECTORY, PLAT_MAX_PATH};
-use ee_base::plat_sys::file::imp::{find_close, find_first, find_next};
-use std::ffi::{CStr, CString};
+use ee_base::plat_sys::game_file::{self, ATTR_DIRECTORY};
+use std::ffi::CString;
 use std::sync::Arc;
 
 struct Save {
@@ -20,34 +19,23 @@ pub(super) struct SavedGames {
 /// Use the game's platform search so its Windows paths and matching rules also work on Linux.
 fn list(dir: &[u8]) -> Vec<Arc<Save>> {
     let mut rows = Vec::new();
-    let Ok(pattern) = CString::new([dir, b"*.ees"].concat()) else { return rows };
-    let mut data = PlatFindData { mName: [0; PLAT_MAX_PATH], mAttributes: 0 };
-    let search = find_first(&pattern, &mut data);
-    if search.is_null() {
-        return rows;
-    }
-    loop {
-        if let Ok(file) = CStr::from_bytes_until_nul(&data.mName) {
-            let bytes = file.to_bytes();
-            if data.mAttributes & PLAT_ATTR_DIRECTORY == 0
-                && bytes.len() > 4
-                && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".ees")
-                && !bytes.iter().any(|b| matches!(b, b'/' | b'\\'))
-            {
-                let stem = &bytes[..bytes.len() - 4];
-                let name = std::str::from_utf8(stem)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|_| ee_won_net::plaintext::from_cp1252(stem));
-                if let Ok(path) = CString::new([dir, bytes].concat()) {
-                    rows.push(Arc::new(Save { name, path }));
-                }
+    let Ok(entries) = game_file::find(&[dir, b"*.ees"].concat()) else { return rows };
+    for entry in entries {
+        let bytes = entry.name.as_slice();
+        if entry.attributes & ATTR_DIRECTORY == 0
+            && bytes.len() > 4
+            && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".ees")
+            && !bytes.iter().any(|b| matches!(b, b'/' | b'\\' | 0))
+        {
+            let stem = &bytes[..bytes.len() - 4];
+            let name = std::str::from_utf8(stem)
+                .map(str::to_owned)
+                .unwrap_or_else(|_| ee_won_net::plaintext::from_cp1252(stem));
+            if let Ok(path) = CString::new([dir, bytes].concat()) {
+                rows.push(Arc::new(Save { name, path }));
             }
         }
-        if find_next(search, &mut data) != PlatFileResult::Ok {
-            break;
-        }
     }
-    find_close(search);
     rows
 }
 

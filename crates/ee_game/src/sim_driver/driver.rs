@@ -512,8 +512,8 @@ impl Driver {
     fn game_path_to_native(path: &str) -> String {
         #[cfg(unix)]
         {
-            if let Some(bytes) = ee_base::plat_core::path::resolve_path(path.as_bytes()) {
-                return String::from_utf8_lossy(&bytes).into_owned();
+            if let Ok(native) = ee_base::plat_core::path::native_path(path.as_bytes()) {
+                return native.to_string_lossy().into_owned();
             }
         }
         path.to_owned()

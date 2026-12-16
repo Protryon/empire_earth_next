@@ -7,13 +7,13 @@ use std::sync::OnceLock;
 
 #[cfg(not(test))]
 use ee_base::plat_ui::event::PLAT_EVENT_WAKE;
-use ee_base::plat_ui::event::{PlatInputEvent, PLAT_EVENT_TEXT};
+use ee_base::plat_ui::event::{InputEvent, PLAT_EVENT_TEXT};
 
 #[cfg(not(test))]
 use ee_base::plat_winit::poll_event;
 
 /// The log line of an event (the C++'s `"EE-WINDOW-EVENT %u (key %u/%u, text '%s') ui %d window %lux%lu\n"`).
-pub fn log_line(event: &PlatInputEvent, ui: bool, width: u64, height: u64) -> String {
+pub fn log_line(event: &InputEvent, ui: bool, width: u64, height: u64) -> String {
     let key = event.data.key();
     let text = if event.event_type == PLAT_EVENT_TEXT {
         let payload = event.data.text();
@@ -123,16 +123,15 @@ mod tests {
 
     #[test]
     fn the_log_line_is_the_cs_format() {
-        let mut e = PlatInputEvent::zeroed();
+        let mut e = InputEvent::zeroed();
         e.event_type = 3;
-        e.data =
-            ee_base::plat_ui::event::PlatKeyData { scan_code: 30, virtual_key: 65, modifiers: 0, repeat: 0 }.into();
+        e.data = ee_base::plat_ui::event::KeyData { scan_code: 30, virtual_key: 65, modifiers: 0, repeat: 0 }.into();
         assert_eq!(log_line(&e, true, 1024, 768), "EE-WINDOW-EVENT 3 (key 30/65, text '') ui 1 window 1024x768\n");
-        let mut t = PlatInputEvent::zeroed();
+        let mut t = InputEvent::zeroed();
         t.event_type = PLAT_EVENT_TEXT;
         let mut text = [0u8; 64];
         text[..2].copy_from_slice(b"hi");
-        t.data = ee_base::plat_ui::event::PlatTextData { text, cursor: 0, length: 2 }.into();
+        t.data = ee_base::plat_ui::event::TextData { text, cursor: 0, length: 2 }.into();
         assert!(log_line(&t, false, 0, 0).contains("text 'hi') ui 0 window 0x0"));
     }
 }

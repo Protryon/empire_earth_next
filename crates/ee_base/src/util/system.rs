@@ -79,7 +79,7 @@ pub fn shutdown_in_progress() -> bool {
 
 /// The system's language id (a Win32 LANGID).
 pub fn os_language() -> u16 {
-    crate::plat_core::message::PlatSystemLanguageId()
+    crate::plat_core::message::system_language_id()
 }
 
 #[cfg(test)]

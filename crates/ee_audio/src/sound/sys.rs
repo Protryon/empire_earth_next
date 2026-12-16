@@ -17,7 +17,7 @@ pub(crate) const WAIT_FAILED: i32 = -2;
 pub use ee_base::fs::spec::read_plat_file;
 
 #[cfg(not(test))]
-pub use ee_base::plat_core::time::PlatSleep;
+pub use ee_base::plat_core::time::sleep;
 
 #[cfg(not(test))]
 #[allow(non_snake_case)]
@@ -162,13 +162,13 @@ pub fn ee_soundcpp_verify(expression: &str, line: u32) {
 /// `UMSetFloatingPointPrecision(kFPPrecision53)`.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_precision53() {
-    ee_base::util::ee_util_fp_set_precision(0x10000);
+    ee_base::util::fp::set_precision(0x10000);
 }
 
 /// The scavenger loop's checks: 53-bit precision and round-to-nearest, set again when they differ.
 #[cfg(not(test))]
 pub fn ee_soundcpp_fp_check() {
-    ee_base::util::ee_util_fp_check();
+    ee_base::util::fp::check();
 }
 
 #[cfg(test)]
@@ -179,9 +179,9 @@ pub(crate) use crate::sound::golden_objects::fakes::{
     dm_segment_get_repeats, dm_segment_release, dm_segment_set_repeats, ee_soundcpp_file_delete, ee_soundcpp_find_file,
     ee_soundcpp_fp_check, ee_soundcpp_fp_precision53, ee_soundcpp_path_dereference, ee_soundcpp_path_reference,
     ee_soundcpp_verify, ee_util_register_shutdown, first_module, general_midi_set, load_spim, module_is_valid,
-    module_unload, next_module, read_plat_file, ts_event_clear, ts_event_free, ts_event_new, ts_event_set,
+    module_unload, next_module, read_plat_file, sleep, ts_event_clear, ts_event_free, ts_event_new, ts_event_set,
     ts_event_wait, ts_event_wait_any, ts_section_enter, ts_section_free, ts_section_leave, ts_section_new,
-    ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError, PlatSleep,
+    ts_thread_free, ts_thread_set_name, ts_thread_spawn, PlatGetLastError,
 };
 
 /// Calls `ee_soundcpp_verify` when `ok` is false (`ESVERIFY_AT(expression, line)`).

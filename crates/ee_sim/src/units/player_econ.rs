@@ -323,7 +323,7 @@ pub mod game {
         fn reason_text(&mut self, text: &mut UWideString, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {
                 let Some(bytes) = ee_base::util::strings::resource_string_for_get(rejection as u16) else {
-                    ee_base::error::ee_error_record_native(1814);
+                    ee_base::error::record_native_error(1814);
                     return -1;
                 };
                 Some(bytes)

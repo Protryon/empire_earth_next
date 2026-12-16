@@ -48,7 +48,7 @@ impl UpgradeHost for Call<'_> {
             }
             EE_SCREENS_UP_OP_OUT_LENGTH => i64::from(reason.length()),
             EE_SCREENS_UP_OP_REFUSAL_INTERVAL => super::uit_lobby::upx_refusal_interval(0, 0, 0),
-            EE_SCREENS_UP_OP_TIME => ee_base::time::ee_time_get() as i64,
+            EE_SCREENS_UP_OP_TIME => ee_base::time::current_time() as i64,
             EE_SCREENS_UP_OP_CHAT => {
                 super::tk_direct::chat_line(reason.bytes());
                 0

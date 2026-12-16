@@ -89,10 +89,10 @@ fn read_whole_file(spec: P) -> Option<Vec<u8>> {
     ok.then_some(data)
 }
 
-/// `PlatMessageShow(title, text, PLAT_MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
+/// `show_message(title, text, MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
 /// or rules document that cannot be served (the game stops at the verification).
 fn stop(title: &CStr, text: &CStr, line: u32) {
-    super::plat_message_show(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
+    super::message_show(title, text, DX_MESSAGE_ERROR);
     ee_base::error::verify_bytes(DX_FILE.to_bytes(), line, text.to_bytes());
 }
 

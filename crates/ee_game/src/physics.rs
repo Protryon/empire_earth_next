@@ -30,7 +30,7 @@ const CIV_TIMER_FIRST_WARNING: u32 = 240_000;
 use ee_base::math::transform::RotationOrder;
 #[cfg(test)]
 use ee_base::math::types::{GeTransformation, GeVector};
-use ee_base::time::{ee_time_get, EeTimeOfDay};
+use ee_base::time::{current_time, TimeOfDay};
 use ee_sim::units::group_host::GameGroups;
 use ee_sim::units::group_obj::{GroupHost, PlayerGroups};
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
@@ -447,7 +447,7 @@ fn send_auto_save(name: &[u8]) {
         V::integer(0),
         V::integer(1),
         V::integer(cts),
-        V::integer(ee_time_get() as i64),
+        V::integer(current_time() as i64),
         V::integer(1),
         V::integer(0),
         V::string(name),
@@ -498,11 +498,11 @@ macro_rules! set {
 }
 
 fn time() -> u32 {
-    ee_time_get()
+    current_time()
 }
 
-fn time_of_day() -> EeTimeOfDay {
-    EeTimeOfDay::from_local(&ee_base::plat_core::time::local_time())
+fn time_of_day() -> TimeOfDay {
+    TimeOfDay::from_local(&ee_base::plat_core::time::local_time())
 }
 
 const MESSAGE_PHYSICS_TICK: i64 = 0x28;
@@ -1088,7 +1088,7 @@ fn effect_manager() -> *mut ee_render::gfx::ffi_manager::EeGfxEffectManager {
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
 fn tick(p: P, frame: PhysicsFrame<'_>) {
-    object(p).shared.clock.set_presentation_ms(ee_base::time::ee_time_get());
+    object(p).shared.clock.set_presentation_ms(ee_base::time::current_time());
     if object(p).shared.recording.active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
         let ticks = get!(p, mNumTicksDone) as u32;

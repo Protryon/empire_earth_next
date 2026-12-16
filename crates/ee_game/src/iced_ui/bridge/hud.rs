@@ -110,7 +110,7 @@ impl hud::HudHost for LiveHudHost<'_> {
     fn chat_line(&mut self, control: u32) -> Option<hud::ChatLine> {
         let slot = super::super::hud_model::chat::slot(control)?;
         let line = &self.model.chat.lines[slot];
-        (line.expires > ee_base::plat_core::time::PlatTimeMilliseconds64()).then(|| line.clone())
+        (line.expires > ee_base::plat_core::time::milliseconds64()).then(|| line.clone())
     }
 
     fn improvement_help(&mut self, ctl: &hud::ControlDef) -> Option<String> {

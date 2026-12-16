@@ -137,8 +137,8 @@ impl Native {
         Some(Self { kind, display, window })
     }
 
-    fn export(self) -> PlatNativeWindow {
-        PlatNativeWindow {
+    fn export(self) -> NativeWindow {
+        NativeWindow {
             kind: self.kind,
             display: ptr::with_exposed_provenance_mut(self.display),
             window: ptr::with_exposed_provenance_mut(self.window),
@@ -437,7 +437,7 @@ impl GameWindow {
     }
 
     /// The renderer borrows these handles for the lifetime of the window.
-    pub fn native(self) -> Option<PlatNativeWindow> {
+    pub fn native(self) -> Option<NativeWindow> {
         snapshot().as_ref().and_then(|info| info.native).map(Native::export)
     }
 }
@@ -527,10 +527,10 @@ mod tests {
 
     #[test]
     fn headless_client_tracks_size_without_a_display_or_event_loop() {
-        use crate::plat_core::sim::{gPlatSimMode, SIM_DISPLAY_SIZE};
+        use crate::plat_core::sim::{SIM_DISPLAY_SIZE, SIM_MODE};
 
         let _guard = crate::plat_core::test_globals();
-        gPlatSimMode.set(1);
+        SIM_MODE.set(1);
         let window =
             GameWindow::create("", None, (800, 600), WindowOptions { hidden: true, ..Default::default() }).unwrap();
         assert_eq!(GameWindow::current(), Some(window));
@@ -558,6 +558,6 @@ mod tests {
         assert_eq!(GameWindow::current(), Some(next));
         next.destroy();
         assert!(GameWindow::current().is_none());
-        gPlatSimMode.set(0);
+        SIM_MODE.set(0);
     }
 }

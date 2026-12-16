@@ -10,7 +10,7 @@ use ee_base::ts::Event;
 #[test]
 fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {
     let (a, b) = (Event::new(false), Event::new(false));
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(100, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(100, 1));
     let start = Instant::now();
     assert!(!a.wait_timeout(5_000)); // 50 real ms
     let real = start.elapsed();
@@ -24,9 +24,9 @@ fn finite_timeouts_last_one_factor_th_and_events_still_end_them() {
     assert!(a.wait_timeout(0), "a zero timeout polls as always");
     assert!(!a.wait_timeout(0));
     // a factor below 1 makes timeouts longer
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 2), 1);
+    assert_eq!(ee_base::plat_core::time::set_time_factor(1, 2), true);
     let start = Instant::now();
     assert!(!a.wait_timeout(30));
     assert!(start.elapsed() >= Duration::from_millis(50), "{:?}", start.elapsed());
-    assert_eq!(ee_base::plat_core::time::PlatSimSetTimeFactor(1, 1), 1);
+    assert!(ee_base::plat_core::time::set_time_factor(1, 1));
 }

@@ -3,22 +3,16 @@
 //! entry, and `--smoke-test` (CI: the window system, a window, the renderer's wgpu device and 30 presented frames
 //! read back, then whether the data root holds the game's data), and the POSIX entry point itself ([`run`]).
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
-/// The data root's text (`PlatPathGetDataRoot`) and whether it holds the game's data (a `Data\Db` folder).
+/// The data root's text and whether it holds the game's data (a `Data\Db` folder).
 fn data_present() -> (bool, String) {
-    let mut root = [0u8; 260];
-    // SAFETY: a PLAT_MAX_PATH buffer and NUL-ended path
-    #[allow(unused_unsafe)]
-    unsafe {
-        if sys::PlatPathGetDataRoot(root.as_mut_ptr().cast(), root.len() as u32) == 0 {
-            return (false, String::new());
-        }
-        let root = CStr::from_bytes_until_nul(&root).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-        let db = CString::new(format!("{root}Data\\Db")).unwrap_or_default();
-        let attributes = sys::PlatPathGetAttributes(db.as_ptr());
-        (attributes != 0xFFFF_FFFF && attributes & 0x10 != 0, root)
-    }
+    let Ok(root) = sys::data_root() else {
+        return (false, String::new());
+    };
+    let root = String::from_utf8_lossy(&root).into_owned();
+    let present = sys::is_directory(format!("{root}Data\\Db").as_bytes());
+    (present, root)
 }
 
 /// cbindgen:ignore
@@ -26,10 +20,9 @@ fn data_present() -> (bool, String) {
 mod sys {
 
     // the platform's (ee_base) and the renderer's (ee_render gx ffi.rs) C entry points
-    pub(crate) use ee_base::plat_core::path::PlatPathEnterDataRoot;
-    pub(crate) use ee_base::plat_core::path::PlatPathGetDataRoot;
-    pub(crate) use ee_base::plat_core::time::PlatSleep;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
+    pub(crate) use ee_base::plat_core::path::{data_root, enter_data_root};
+    pub(crate) use ee_base::plat_core::time::sleep;
+    pub(crate) use ee_base::plat_sys::game_file::is_directory;
     pub(crate) use ee_base::plat_winit::{
         poll_event, set_app_name, start_window_system, stop_window_system, GameWindow, WindowOptions,
     };
@@ -47,16 +40,14 @@ mod sys {
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod sys {
-    use std::ffi::{c_char, c_int};
-
-    pub fn PlatPathGetAttributes(_: *const c_char) -> u32 {
-        0xFFFF_FFFF
+    pub fn is_directory(_: &[u8]) -> bool {
+        false
     }
-    pub fn PlatPathGetDataRoot(_: *mut c_char, _: u32) -> u32 {
-        0
+    pub fn data_root() -> std::io::Result<Vec<u8>> {
+        Err(std::io::ErrorKind::NotFound.into())
     }
-    pub fn PlatPathEnterDataRoot() -> c_int {
-        0
+    pub fn enter_data_root() -> std::io::Result<()> {
+        Err(std::io::ErrorKind::NotFound.into())
     }
 }
 
@@ -73,7 +64,7 @@ pub fn missing_data_text(root: &str) -> String {
 fn message(text: &str) {
     let title = c"Empire Earth";
     let text = CString::new(text.replace('\0', "")).unwrap_or_default();
-    super::plat_message_show(title.as_ptr(), text.as_ptr(), 0x10);
+    super::message_show(title, &text, 0x10);
 }
 
 /// EE-SIM's arguments: the count to skip before EESimMain's (1 for `--sim`, 0 for an executable named `ee-sim*`),
@@ -126,7 +117,7 @@ pub fn posix_start(args: &[String]) -> Result<String, i32> {
         message(&missing_data_text(&root));
         return Err(3);
     }
-    if sys::PlatPathEnterDataRoot() == 0 {
+    if sys::enter_data_root().is_err() {
         message("The game's data directory could not be entered (EE_DATA_ROOT).");
         return Err(1);
     }
@@ -153,7 +144,7 @@ pub fn run(args: &[String]) -> i32 {
         Err(code) => return code,
     };
     let result = super::entry::run(&line);
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
+    if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
         crate::sim_driver::ffi::ee_sim_driver_game_ended(result); // (does not return)
     }
     result
@@ -242,7 +233,7 @@ fn smoke_test() -> i32 {
             let all = Rect::whole(640, 480);
             gx::gx_surface_blt(primary, &all, back, std::ptr::null(), 0, std::ptr::null()); // presents into the window
             while plat::poll_event().is_some() {}
-            plat::PlatSleep(16);
+            plat::sleep(16);
         }
         gx::gx_surface_release(back);
         gx::gx_surface_release(primary);

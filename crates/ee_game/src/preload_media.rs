@@ -962,7 +962,7 @@ pub fn load_music(file: P) -> i32 {
     let size = ee_data::tables::ee_data_music_record_size();
     let mut record = vec![0u8; size];
     let mut next = MusicCatalog::default();
-    music_random().seed = ee_base::time::ee_time_get();
+    music_random().seed = ee_base::time::current_time();
     let mut result = read_new_music(&mut record);
     if result != 0 {
         let mut songs = Vec::new();
@@ -994,7 +994,7 @@ pub fn load_music(file: P) -> i32 {
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
 
 fn lock_sleep() {
-    ee_base::plat_core::time::PlatSleep(1);
+    ee_base::plat_core::time::sleep(1);
 }
 
 /// The first user loads the sample. Return 9 if it has no name or fails to load.

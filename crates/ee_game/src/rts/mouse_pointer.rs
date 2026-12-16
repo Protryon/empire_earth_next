@@ -107,18 +107,18 @@ pub fn main_loop(me: &Pointer) -> u32 {
     if let Some(ev) = &me.created {
         ev.set();
     }
-    ee_base::util::ee_util_fp_set_precision(0x10000);
+    ee_base::util::fp::set_precision(0x10000);
     // published by the creator before the thread started
     let Some(thread) = me.thread.get() else {
         return 0;
     };
     while !me.quit.load(Ordering::Acquire) {
         let taken = thread.receive(&ee_base::ts::SCHEDULER);
-        if ee_base::util::ee_util_fp_precision() != 0x10000 {
-            ee_base::util::ee_util_fp_set_precision(0x10000);
+        if ee_base::util::fp::precision() != 0x10000 {
+            ee_base::util::fp::set_precision(0x10000);
         }
-        if ee_base::util::ee_util_fp_rounding() != 0 {
-            ee_base::util::ee_util_fp_set_rounding(0);
+        if ee_base::util::fp::rounding() != 0 {
+            ee_base::util::fp::set_rounding(0);
         }
         if let Ok(m) = taken {
             handle_message(me, m.message, m.first);
@@ -139,7 +139,7 @@ pub fn main_loop(me: &Pointer) -> u32 {
                 gd::mouse_end_frame(me.mouse);
             }
         }
-        ee_base::plat_core::time::PlatSleep(0x19);
+        ee_base::plat_core::time::sleep(0x19);
     }
     if let Some(ev) = &me.done {
         ev.set();

@@ -132,11 +132,11 @@ static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync
 
 fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
     let Some(text) = ee_base::util::strings::resource_string(resource) else {
-        ee_base::error::ee_error_record_native(1814);
+        ee_base::error::record_native_error(1814);
         return 0;
     };
     let face = text.as_bytes();
-    ee_base::plat_ui::font::create_font(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
+    ee_base::plat_ui::font::Font::new(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
 }
 
 #[cfg(not(test))]
@@ -270,7 +270,7 @@ fn pause_graphics() {
     super::globals::graphics_post_pause();
     let mut started = crate::rts::graphics::is_paused();
     while !started {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
         started = crate::rts::graphics::is_paused();
     }
 }
@@ -279,17 +279,17 @@ fn pause_graphics() {
 fn stop_physics_timer() {
     super::msg_direct::physics_post(0x402);
     while crate::gamecpp::records::g_physics_rts().timer_running() {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
 }
 
 /// EESetThreadFloatingPoint: the calling thread's FPU at 53-bit precision and round to nearest.
 pub fn ee_gamecpp_startup_thread_fp() {
-    if fp::ee_util_fp_precision() != PRECISION_53 {
-        fp::ee_util_fp_set_precision(PRECISION_53);
+    if fp::precision() != PRECISION_53 {
+        fp::set_precision(PRECISION_53);
     }
-    if fp::ee_util_fp_rounding() != 0 {
-        fp::ee_util_fp_set_rounding(0);
+    if fp::rounding() != 0 {
+        fp::set_rounding(0);
     }
 }
 
@@ -369,7 +369,7 @@ pub fn ee_gamecpp_startup_part1(
     register_shutdown(super::entry::release_instance_mutex);
     ee_base::ts::initialize();
     ee_gamecpp_startup_thread_fp();
-    let r = i64::from(ee_base::time::ee_time_system_initialize());
+    let r = i64::from(ee_base::time::system_initialize());
     verify(r == KESE_OK, 810);
     ee_gamecpp_startup_thread_fp();
     let initialized = ee_gamecpp_startup_display();
@@ -776,7 +776,7 @@ pub fn ee_gamecpp_startup_shutdown_threads(preload: &ee_sim::world::preload::Pre
     super::comm_delete(false);
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
-        ee_base::plat_core::time::PlatSleep(1);
+        ee_base::plat_core::time::sleep(1);
     }
     pause_graphics();
     let physics = crate::gamecpp::globals::get!(gPhysics);
@@ -826,7 +826,7 @@ pub fn ee_gamecpp_startup_change_screen(
         [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
     };
     let old_end = window_end(&origin);
-    let precision = fp::ee_util_fp_precision();
+    let precision = fp::precision();
     let mut had_pointer = false;
     if crate::gamecpp::globals::have!(gMousePointer) {
         had_pointer = true;
@@ -884,9 +884,9 @@ pub fn ee_gamecpp_startup_change_screen(
     if crate::gamecpp::globals::have!(gMousePointer) {
         super::app_direct_ops::mouse_pointer_post_surface();
     }
-    fp::ee_util_fp_set_precision(precision);
-    if fp::ee_util_fp_rounding() != 0 {
-        fp::ee_util_fp_set_rounding(0);
+    fp::set_precision(precision);
+    if fp::rounding() != 0 {
+        fp::set_rounding(0);
     }
 }
 

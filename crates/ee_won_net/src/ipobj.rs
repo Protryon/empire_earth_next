@@ -1,4 +1,4 @@
-//! WONSocket's `IPAddr` as a Rust value (round 14): the `PlatSockAddrIn`, the validity, the remember-host flag and
+//! WONSocket's `IPAddr` as a Rust value (round 14): the `SockAddrIn`, the validity, the remember-host flag and
 //! the remembered host text, and every step of `IPAddr.cpp` (the constructors' and setters' parses and lookups, the
 //! text forms, the order, the local host). The C++ `IPAddr` is a handle with copy semantics: its copy constructor
 //! clones the value, its assignment copies it, its destructor frees it, so every copy site (maps, messages, the
@@ -9,7 +9,7 @@
 use std::ffi::c_char;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
-use ee_base::plat_sys::constants::{PlatSockAddrIn, PLAT_AF_INET};
+use ee_base::plat_sys::constants::{SockAddrIn, PLAT_AF_INET};
 
 use crate::ipaddr::{self, Addr};
 use crate::servctx::EeWonAddr;
@@ -18,7 +18,7 @@ use crate::servctx::EeWonAddr;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeWonIpAddr {
     /// `mAddr` (+0x14): family, network-order port and address, zero padding
-    pub sa: PlatSockAddrIn,
+    pub sa: SockAddrIn,
     /// `mIsValid` (+0x24)
     pub valid: bool,
     /// `mRememberHostString` (+0x00)
@@ -30,8 +30,8 @@ pub struct EeWonIpAddr {
 /// `IPAddr::mLocalHost`: the chosen local interface, host order (0: none).
 static LOCAL_HOST: AtomicI32 = AtomicI32::new(0);
 
-fn sockaddr(a: Addr) -> PlatSockAddrIn {
-    PlatSockAddrIn { mFamily: PLAT_AF_INET, mPort: a.port, mAddress: a.address, mZero: [0; 8] }
+fn sockaddr(a: Addr) -> SockAddrIn {
+    SockAddrIn { mFamily: PLAT_AF_INET, mPort: a.port, mAddress: a.address, mZero: [0; 8] }
 }
 
 impl EeWonIpAddr {
@@ -42,7 +42,7 @@ impl EeWonIpAddr {
     /// `Fn2B2660`: a dotted address or a host name (looked up) and a host-order port; on failure the address is
     /// zero and invalid (the host text kept); on success the host is remembered when asked, else forgotten.
     pub fn set_resolve(&mut self, host: &[u8], port: u16) -> bool {
-        self.sa = PlatSockAddrIn::default();
+        self.sa = SockAddrIn::default();
         self.valid = false;
         let Some(a) = ipaddr::resolve(host, port) else {
             return false;
@@ -86,8 +86,8 @@ impl EeWonIpAddr {
         self.valid = true;
     }
 
-    /// `Fn2B2B00`: a `PlatSockAddrIn` as it is; the host forgotten.
-    pub fn set_sockaddr(&mut self, sa: PlatSockAddrIn) {
+    /// `Fn2B2B00`: a `SockAddrIn` as it is; the host forgotten.
+    pub fn set_sockaddr(&mut self, sa: SockAddrIn) {
         self.sa = sa;
         self.host.clear();
         self.valid = true;
@@ -350,7 +350,7 @@ pub unsafe fn ee_won_ipaddr_to_raw(a: *const EeWonIpAddr) -> EeWonAddr {
     let v = ip!(a);
     let mut sockaddr = [0u8; 16];
     // SAFETY: a 16-byte repr(C) sockaddr
-    sockaddr.copy_from_slice(unsafe { std::slice::from_raw_parts((&v.sa as *const PlatSockAddrIn).cast::<u8>(), 16) });
+    sockaddr.copy_from_slice(unsafe { std::slice::from_raw_parts((&v.sa as *const SockAddrIn).cast::<u8>(), 16) });
     EeWonAddr {
         sockaddr,
         valid: v.valid,
@@ -368,7 +368,7 @@ pub unsafe fn ee_won_ipaddr_from_raw(a: *mut EeWonIpAddr, raw: *const EeWonAddr)
     let r = unsafe { &*raw };
     let v = ip_mut!(a);
     // SAFETY: 16 bytes into a repr(C) sockaddr
-    v.sa = unsafe { std::ptr::read_unaligned(r.sockaddr.as_ptr() as *const PlatSockAddrIn) };
+    v.sa = unsafe { std::ptr::read_unaligned(r.sockaddr.as_ptr() as *const SockAddrIn) };
     v.valid = r.valid;
     v.remember_host = r.remember_host;
     // SAFETY: the caller's host bytes

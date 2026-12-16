@@ -282,7 +282,7 @@ mod round13 {
         pressed(UiKeyPress::Shift)
     }
     pub(crate) fn sleep(milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds)
+        ee_base::plat_core::time::sleep(milliseconds)
     }
     /// `ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight)`.
     pub(crate) fn menu_width() -> u32 {

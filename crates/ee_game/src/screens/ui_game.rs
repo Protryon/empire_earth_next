@@ -126,7 +126,7 @@ pub const EE_SCREENS_UG_OP_UPDATE_INTERFACE: u32 = 52;
 pub const EE_SCREENS_UG_OP_FREE_CAMERA: u32 = 53;
 /// `TMGetTime()`.
 pub const EE_SCREENS_UG_OP_TIME: u32 = 54;
-/// `gPlatSimRun`.
+/// `SIM_RUN`.
 pub const EE_SCREENS_UG_OP_SIM_RUN: u32 = 56;
 
 /// Player calls (EE_SCREENS_UG_OP_PLAYER's b): there is player a; its `RegisterHerds()`, `AssignHerds()`; its
