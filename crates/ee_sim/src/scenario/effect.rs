@@ -698,8 +698,8 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) {
         let id = unit_at(h, e.mObject, i);
         use super::unit_effects::Stance;
         match e.mStance {
-            2 | 3 => h.set_stance(id as u32, Stance::Lock(e.mStance == 2)),
-            5..=10 => h.set_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
+            2 | 3 => h.set_unit_stance(id as u32, Stance::Lock(e.mStance == 2)),
+            5..=10 => h.set_unit_stance(id as u32, Stance::Behavior((e.mStance - 5) as usize)),
             _ if !alive_complex(h, id) => continue,
             0 => {
                 h.explore(id as u32);

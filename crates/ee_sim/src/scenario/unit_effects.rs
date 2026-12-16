@@ -63,7 +63,7 @@ pub trait UnitEffects {
     fn rename_class(&mut self, player: i32, class: u32);
     fn refresh_panel(&mut self);
     fn explore(&mut self, id: u32);
-    fn set_stance(&mut self, id: u32, stance: Stance);
+    fn set_unit_stance(&mut self, id: u32, stance: Stance);
     fn patrol_town(&mut self, id: u32);
     fn change_unit_attribute(&mut self, id: Option<u32>, change: AttributeChange);
 }
@@ -120,7 +120,7 @@ impl<T: super::host::Host> UnitEffects for T {
     fn explore(&mut self, id: u32) {
         self.record(Trace::StanceExplore, &[i64::from(id)]);
     }
-    fn set_stance(&mut self, id: u32, stance: Stance) {
+    fn set_unit_stance(&mut self, id: u32, stance: Stance) {
         if !self.effect_unit(id).is_some_and(|u| u.alive_complex()) {
             return;
         }
@@ -366,7 +366,7 @@ mod live {
             state.mGroupGoal = crate::units::goal_calls::explore_in(self.scene.owner(), true);
             plan_group(self.scene.owner(), state, crate::units::group::EE_ACTION_FIND_UNEXPLORED_AREA);
         }
-        fn set_stance(&mut self, id: u32, stance: Stance) {
+        fn set_unit_stance(&mut self, id: u32, stance: Stance) {
             if self.scene.view.is_none() || (matches!(stance, Stance::Behavior(_)) && self.ctx.run_mut().is_none()) {
                 return;
             }
