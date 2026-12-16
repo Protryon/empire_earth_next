@@ -151,6 +151,6 @@ fn combat_callbacks_keep_the_unit_goal_session() {
     let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
     let host = TableHost(&table, owner);
     let unit_host = host.unit_host();
-    let nested = crate::units::rust_goal::GoalHost::world_owner(&unit_host).unwrap();
+    let nested = crate::units::rust_goal::GoalHost::world_owner(&unit_host);
     assert!(std::ptr::eq(owner, nested));
 }
