@@ -1299,8 +1299,10 @@ impl ExploreHost for OpHost<'_> {
     }
     fn ring_tiles(&mut self, (x, y): (i32, i32), ring: i32, random: &ee_base::random::RandomStream) -> Vec<(i32, i32)> {
         // EEGetSquareRingTiles (noted), then EEAIRandomShuffle over the physics' draws
-        let mut tiles: Vec<(i32, i32)> =
-            crate::units::uu_direct::square_ring_tiles(x, y, ring).into_iter().map(|t| (t[0], t[1])).collect();
+        let mut tiles: Vec<(i32, i32)> = crate::units::uu_direct::square_ring_tiles(self.owner, x, y, ring)
+            .into_iter()
+            .map(|t| (t[0], t[1]))
+            .collect();
         crate::units::uu_direct::ai_random_shuffle(&mut tiles, |lo, hi| random.generate_int(lo, hi));
         tiles
     }
@@ -2688,10 +2690,16 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::place_on_tile(self.owner, unit, class, [x, y])
     }
     fn side_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::square_ring(x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
+        crate::units::uu_direct::square_ring(self.owner, x, y, size, size, true)
+            .into_iter()
+            .map(|t| (t[0], t[1]))
+            .collect()
     }
     fn corner_tiles(&mut self, x: i32, y: i32, size: i32) -> Vec<(i32, i32)> {
-        crate::units::uu_direct::ring_corners(0, x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
+        crate::units::uu_direct::ring_corners(self.owner, 0, x, y, size, size, true)
+            .into_iter()
+            .map(|t| (t[0], t[1]))
+            .collect()
     }
     fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
         crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles(self.owner)
