@@ -28,6 +28,8 @@ pub fn ee_units_statistics_file(
 }
 
 pub(super) enum Section {
+    Active,
+    Group(u32),
     Air(u32),
     Statistics,
     Civilization,
@@ -35,45 +37,16 @@ pub(super) enum Section {
     Events,
 }
 
-pub(super) enum External {
-    Rts,
-    Active,
-    Group(u32),
-}
-
-/// Unit and group transfers may re-enter the simulation.
-pub(super) fn transfer_external(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    p: u64,
-    file: SaveFile,
-    section: External,
-    save: bool,
-) -> i32 {
-    let f = ee_base::fs::FileHandle::from_raw(file.file);
-    if p == 0 || f.is_null() {
-        return 0;
-    }
-    match section {
-        External::Rts => {
-            if save {
-                ee_units_rts_player_save(owner, p, file);
-            } else {
-                ee_units_rts_player_load(owner, p, file);
-            }
-            0
-        }
-        External::Active | External::Group(_) => {
-            let g = owner.inspect(|w| {
-                let pl = w.player_by_handle(p).expect("group owner");
-                if let External::Group(i) = section {
-                    pl.objects.mGroups[i as usize].cast()
-                } else {
-                    pl.objects.mActiveGroup.cast()
-                }
-            });
-            crate::units::group_host::ee_units_group_file(owner, g, save, f)
+/// RTS unit transfers enter the simulation to load and repair each unit.
+pub(super) fn transfer_rts(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, file: SaveFile, save: bool) -> i32 {
+    if p != 0 && !ee_base::fs::FileHandle::from_raw(file.file).is_null() {
+        if save {
+            ee_units_rts_player_save(owner, p, file);
+        } else {
+            ee_units_rts_player_load(owner, p, file);
         }
     }
+    0
 }
 
 /// These records use only file primitives and the borrowed World.
@@ -83,6 +56,20 @@ pub(super) fn transfer(w: &mut crate::World, p: u64, file: SaveFile, section: Se
         return 0;
     }
     match section {
+        Section::Active | Section::Group(_) => {
+            let pl = w.player_by_handle(p).expect("group owner");
+            let group = if let Section::Group(i) = section {
+                pl.objects.mGroups[i as usize].cast()
+            } else {
+                pl.objects.mActiveGroup.cast()
+            };
+            let mut file = super::player_save::SaveCtx::of(f);
+            if save {
+                super::group_obj::save(w, w, group, &mut file)
+            } else {
+                super::group_obj::load(w, group, &mut file)
+            }
+        }
         Section::Air(index) => {
             if save {
                 use super::player::PlayerQuery;

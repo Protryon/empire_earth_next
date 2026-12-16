@@ -1552,11 +1552,11 @@ fn closest_corner(c: &Cluster, p: (i64, i64)) -> (i64, i64) {
 
 /// `Load(major, minor, file)` (virtual): the formation kind (8 keeps it) and the unit ids (`RepairPointers` makes
 /// them units); a selection then its saved group's index. The first read error.
-pub fn load<F: SaveIo + ?Sized>(h: &impl GroupHost, g: G, file: &mut F) -> i32 {
+pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: G, file: &mut F) -> i32 {
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        set_formation_in(h, raw_of(g), FormationSource::New(kind as i32));
+        GroupSetup::Assign { group: raw_of(g), source: FormationSource::New(kind as i32) }.apply_in(world);
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1565,26 +1565,19 @@ pub fn load<F: SaveIo + ?Sized>(h: &impl GroupHost, g: G, file: &mut F) -> i32 {
         while i < count && result == OK {
             let mut id: u32 = 0;
             result = file.read_ulong(&mut id);
-            apply_group_mutation(h, LoadMember(g, id));
+            // A short read still stores the partially decoded member.
+            live_group(world, g).units.push(u64::from(id));
             i += 1;
         }
     }
-    if h.inspect(|world, _| group_in(world, g).kind) != GroupKind::Selected || result != OK {
+    if group_in(world, g).kind != GroupKind::Selected || result != OK {
         return result;
     }
     let mut index: u32 = 0;
     result = file.read_ulong(&mut index);
-    set_saved_group_in(h, raw_of(g), index as u32 as i32 as isize as usize as u64);
+    SelectionChange { group: raw_of(g), saved: Some(index as i32 as isize as usize as u64), ..Default::default() }
+        .apply_in(world);
     result
-}
-
-struct LoadMember(G, u32);
-
-impl PlayerMutation for LoadMember {
-    type Output = ();
-    fn apply_in(self, world: &mut World) {
-        live_group(world, self.0).units.push(self.1 as u64);
-    }
 }
 
 struct TakeMemberIds(G);
@@ -1606,31 +1599,23 @@ fn saved_formation_kind(world: &World, formation: u64) -> u32 {
 
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
 /// its saved group's index (the last hot-key slot holding it, -1 for none). The first write error.
-pub fn save<H: GroupHost, F: SaveIo + ?Sized>(h: &mut H, g: G, file: &mut F) -> i32 {
-    let (kind, units) = h.inspect(|world, _| {
-        let group = world.groups().get_raw(raw_of(g)).expect("live group handle");
-        (saved_formation_kind(world, group.formation), group.units.clone())
-    });
-    let mut result = file.write_ulong(kind);
-    if result != OK {
-        return result;
+pub(super) fn save<F: SaveIo + ?Sized>(world: &World, records: &impl GroupRecords, g: G, file: &mut F) -> i32 {
+    let group = group_in(world, g);
+    let mut result = file.write_ulong(saved_formation_kind(world, group.formation));
+    if result == OK {
+        result = file.write_ulong(group.units.len() as u32);
     }
-    result = file.write_ulong(units.len() as u32);
-    if result != OK {
-        return result;
-    }
-    for &u in &units {
+    for &unit in &group.units {
         if result != OK {
-            break;
+            return result;
         }
-        result = file.write_ulong(h.unit(u).id as u32);
+        result = file.write_ulong(records.snapshot(unit).id as u32);
     }
-    let saved = h.inspect(|world, records| {
-        let gr = world.groups().get_raw(raw_of(g)).expect("live group handle");
-        (gr.kind == GroupKind::Selected && result == OK)
-            .then(|| records.player_group_slots(gr.player).saved_index(gr.saved_group))
-    });
-    saved.map_or(result, |index| file.write_ulong(index))
+    if group.kind == GroupKind::Selected && result == OK {
+        let index = records.player_group_slots(group.player).saved_index(group.saved_group);
+        result = file.write_ulong(index);
+    }
+    result
 }
 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
