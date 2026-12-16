@@ -682,8 +682,22 @@ pub(crate) fn unit_notice(me: CpHandle, ev_kind: i32, unit: u64) -> impl PlayerM
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
-pub(crate) fn taken_notice(me: CpHandle, unit: u64) -> impl PlayerMutation<Output = ()> {
-    Notification::To(me, Event::Unit(unit, Notice::Taken))
+pub(crate) struct TakenNotice {
+    pub player: CpHandle,
+    pub unit: u64,
+    pub trace: bool,
+}
+
+impl PlayerMutation for TakenNotice {
+    type Output = Option<crate::ai::next_game::trace::DeathLine>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        Notification::To(self.player, Event::Unit(self.unit, Notice::Taken)).apply_in(world);
+        if self.trace {
+            crate::ai::next_game::trace::unit_lost(world, self.player, self.unit)
+        } else {
+            None
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

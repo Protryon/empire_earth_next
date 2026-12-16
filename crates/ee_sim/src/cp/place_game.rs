@@ -582,12 +582,6 @@ impl PlayerHost for Game<'_> {
     fn behavior_float(&mut self, i: i32) -> f32 {
         self.ctx.session.data().cp_behavior(i as usize).mFloatValue
     }
-    fn base_population_limit(&mut self) -> i32 {
-        super::player_world::base_population_limit(self.owner, self.ctx.player)
-    }
-    fn is_deathmatch(&mut self) -> bool {
-        super::player_game::is_deathmatch(&self.ctx.game_options())
-    }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         self.ctx.session.switches().cheat_on(self.ctx().player_id as u64, self.ctx.lobby_options().mDifficulty, cheat)
     }
@@ -600,14 +594,24 @@ impl PlayerHost for Game<'_> {
         })
         .flatten()
     }
-    fn human_players(&mut self, roster: super::events::HumanRoster) -> super::events::PopulationPolicy {
+    fn population_policy(&mut self) -> super::events::PopulationPolicy {
         use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
-        self.select(Owner::Player(self.ctx.player), |w, owner| {
-            roster.resolve(
-                &owner.computer().expect("computer player").fields,
-                |player| (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team)),
+        let player = self.ctx.player_id;
+        let deathmatch = super::player_game::is_deathmatch(&self.ctx.game_options());
+        self.select(Owner::Player(self.ctx.player), |w, p| {
+            super::events::PopulationPolicy::resolve(
+                &p.computer().expect("computer player").fields,
+                crate::units::player_econ::base_population_limit(w, p),
+                deathmatch,
+                || (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team)),
                 || super::place_world::human_players_in(w, super::player_game::player_count(w)),
             )
+        })
+        .expect("registered player")
+    }
+    fn human_players(&mut self) -> Vec<u64> {
+        self.select(Owner::Player(self.ctx.player), |w, _| {
+            super::place_world::human_players_in(w, super::player_game::player_count(w))
         })
         .expect("registered player")
     }

@@ -7,29 +7,17 @@ use crate::units::rust_goal::GoalAction;
 
 use crate::ai::CpHandle;
 use crate::astar::cm::EeAStarCmTable;
-use crate::cp::player_game::{self as pl, ctx_of_in};
+use crate::cp::player_game::ctx_of_in;
 use crate::cp::{place_game as pg, player_world as pw};
 
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-
-/// Population / drop-off queries on a computer player.
-#[derive(Clone, Copy)]
-pub(super) enum PopQuery {
-    TotalNoPending,
-    Limit,
-    TotalWithPending,
-    BaseLimit,
-    Cap,
-    DropOffDistance,
-}
 
 /// Which unit handle to read from a goal.
 #[derive(Clone, Copy)]
 pub(super) enum GoalTargetKind {
     Gather,
     Attack,
-    Build,
 }
 
 pub(super) fn area_hull(world: &crate::World, player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
@@ -94,18 +82,6 @@ impl<'w> Forests<'w> {
     }
 }
 
-pub(super) fn population(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, query: PopQuery) -> i64 {
-    let ctx = ctx_of_in(owner, me.0);
-    match query {
-        PopQuery::TotalNoPending => pw::total_population(owner, me.0, true, false),
-        PopQuery::Limit => pl::population_limit_in(owner, me.0) as i64,
-        PopQuery::TotalWithPending => pw::total_population(owner, me.0, true, true),
-        PopQuery::BaseLimit => i64::from(pw::base_population_limit(owner, me.0)),
-        PopQuery::Cap => ctx.read_fields_in(owner, |f| f.mPopulationCap as i64),
-        PopQuery::DropOffDistance => ctx.read_fields_in(owner, |f| f.mDropOffDistance as i64),
-    }
-}
-
 pub(super) fn rc_center(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, k: usize) -> [i32; 2] {
     let mut tile = [0i32; 2];
     pg::center_get_center_at(owner, &ctx_of_in(owner, me.0), k, &mut tile);
@@ -118,7 +94,6 @@ pub(super) fn goal_unit(owner: &dyn crate::world::game_hooks::GameWorld, goal: u
     }
     let what = match target {
         GoalTargetKind::Gather => GoalAction::GatherFields,
-        GoalTargetKind::Build => GoalAction::BuildFields,
         GoalTargetKind::Attack => unreachable!(),
     };
     let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();

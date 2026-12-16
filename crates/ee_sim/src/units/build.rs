@@ -111,6 +111,15 @@ impl Build {
     }
 }
 
+pub(crate) fn active_target_in<'w>(
+    world: &'w crate::World,
+    worker: &crate::world::UnitView<'_>,
+) -> Option<crate::world::UnitView<'w>> {
+    let goal = world.goals().get(worker.active_goal_id()?)?;
+    let (GOAL_BUILD_REPAIR, GoalKind::Build(build)) = (goal.kind, &goal.state) else { return None };
+    crate::world::UnitView::from_world_handle(world, build.target())
+}
+
 pub fn technology_in(world: &crate::World, goal: u64) -> i32 {
     state_in(world, goal).technology
 }
@@ -1711,6 +1720,13 @@ pub(crate) mod tests {
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0).to_raw();
         let b = Build { target: Held::Object(target), repair: true, ..Build::empty() };
         world.goals_mut().set_kind_state(goal, GoalKind::Build(b));
+        let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
+        assert!(active_target_in(&world, &worker_view).is_none());
+        world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = crate::ids::GoalId::from_raw(goal);
+        let worker_view = crate::world::UnitView::from_world_id(&world, worker_id).unwrap();
+        assert_eq!(active_target_in(&world, &worker_view).unwrap().handle(), target);
+        assert!(active_target_in(&crate::World::new(), &worker_view).is_none());
+        world.units_mut().get_mut(worker_id).unwrap().complex.mActiveGoal = None;
         let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
