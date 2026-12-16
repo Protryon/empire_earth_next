@@ -510,24 +510,14 @@ pub struct UnitSound {
     pub sound: u64,
 }
 
-/// Resolve the published player slot and class before loading buttons.
-/// Keep the publication token, not a map reference or world borrow, so
-/// later ground queries see map changes made by creation callbacks.
+/// Placement owns its inputs. Terrain edits resolve the published map again
+/// after any slope capture or creation callback.
 #[derive(Default)]
 pub struct PlacementWorld {
-    publication: Option<crate::world::WorldRead<'static>>,
+    pub(super) map: u64,
     pub player: u64,
     pub land_building: bool,
-}
-
-impl PlacementWorld {
-    pub(super) fn map(&self) -> u64 {
-        self.publication
-            .as_ref()
-            .and_then(|token| token.view())
-            .and_then(|world| world.map())
-            .map_or(0, |map| map.handle())
-    }
+    pub(super) profile: super::uc_create::ClassProfile,
 }
 
 struct PlacementForClass(u64);
@@ -535,11 +525,15 @@ struct PlacementForClass(u64);
 impl super::player::PlayerQuery for PlacementForClass {
     type Output = PlacementWorld;
     fn read(self, world: &crate::World, player: u64) -> PlacementWorld {
-        let token = crate::world::view::WorldPublication::from_world(world).read();
-        // A pending class need not occupy a registered slot yet.
-        let land_building = super::rec::class_view(&token, self.0)
-            .is_some_and(|class| super::cls_dispatch::is_land_building(class.category() as usize));
-        PlacementWorld { publication: Some(token), player, land_building }
+        // A pending class can suppress button checks. Construction itself
+        // still needs a registered profile, as does the class media lookup.
+        let land_building = world
+            .unit_classes()
+            .by_handle_or_pending(self.0)
+            .is_some_and(|c| super::cls_dispatch::is_land_building(c.fields.mCategory as usize));
+        let profile = super::uc_create::ClassProfile::in_world(world, self.0).unwrap_or_default();
+        let map = crate::world::WorldView::from_world(world).and_then(|w| w.map()).map_or(0, |map| map.handle());
+        PlacementWorld { map, player, land_building, profile }
     }
 }
 
@@ -552,8 +546,14 @@ fn placement_keeps_the_resolved_player_and_pending_class() {
     let placement = PlacementForClass(pending).read(&world, 71);
     assert_eq!(placement.player, 71);
     assert!(placement.land_building);
-    assert_eq!(placement.map(), 0);
-    assert!(!PlacementForClass(0).read(&world, 0).land_building);
+    assert_eq!(placement.map, 0);
+    assert_eq!(placement.profile.handle, 0);
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 2;
+    let snapshot = PlacementForClass(handle).read(&world, 71);
+    world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 1;
+    assert_eq!(snapshot.profile.category, 2);
+    assert_eq!(PlacementForClass(handle).read(&world, 71).profile.category, 1);
 }
 
 /// The passenger count is fixed after the timer capture. The occupants are
@@ -643,15 +643,14 @@ pub trait UcHost {
     }
     #[cfg(not(test))]
     fn cold_enough_for_breath(&mut self, unit: u64, environment: &crate::world::environment::Environment) -> bool;
-    fn animation_state(&mut self, unit: u64) -> u32 {
-        self.session_owner()
-            .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.complex.mAnimation))
-            .unwrap_or_default()
-    }
-    fn animation_paused(&mut self, unit: u64) -> bool {
-        self.session_owner()
-            .and_then(|owner| crate::units::rec::with_unit_in(owner, unit, |u| u.complex.mIsAnimationPaused))
-            .unwrap_or_default()
+    /// The animation state, pause flag and frame must come from one model tick.
+    fn animation_progress(&mut self, unit: u64) -> (u32, bool, u32) {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
+            target
+                .unit()
+                .map(|u| (u.complex.mAnimation, u.complex.mIsAnimationPaused, u.physical_model.frame))
+                .unwrap_or_default()
+        })
     }
     fn set_model_frame(&mut self, unit: u64, frame: u32) {
         #[cfg(not(test))]
@@ -724,53 +723,53 @@ pub trait UcHost {
     fn shot(&mut self, class: u64, unit: u64) -> super::uc_create::Shot {
         panic!("unexpected shot {class} {unit}")
     }
-    fn weapon_tag(&mut self, unit: u64) -> u32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mWeaponTagPoint).unwrap_or_default()
-    }
-    fn turret_yaw(&mut self, unit: u64, index: usize) -> f32 {
-        crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mTurretAngles[index])
-            .unwrap_or_default()
-    }
-    fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        self.action_owner()
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit)?.stats().map(|stats| stats.scale()))
-            .unwrap_or_default()
-    }
-
-    /// Read turret stats and the owning simulation's step together.
-    fn turret_motion(&mut self, unit: u64) -> (f32, f32, f32) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
-            let (scale, rate) = target.stats().map_or((0., 0.), |u| (u.mScale, u.mTurretMaxAngularVelocity));
-            let seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
-            (scale, rate, seconds)
-        })
-    }
-    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+    fn turn_mounts(&mut self, unit: u64, input: super::turret::EeUnitsTurretsIn) {
         #[cfg(not(test))]
         {
-            let model = crate::units::host_fwd::unit_model_state(
-                self.session_owner().expect("unit model requires the tick session"),
-                unit,
-            );
+            let mut input = input;
+            let model =
+                super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
+                    let u = target.unit()?;
+                    input.alive = u.unit.mHitPoints > 0;
+                    if !input.aim && !input.alive {
+                        return None;
+                    }
+                    if let Some(stats) = target.stats() {
+                        input.scale = stats.mScale;
+                        input.turn_rate = stats.mTurretMaxAngularVelocity;
+                    }
+                    input.tick_seconds = target.world.shared.clock.snapshot().map_or(0., |p| p.mTickSeconds);
+                    input.location = u.physical_model.location.m;
+                    Some(super::host_fwd::UnitModel::linked(target.world, Some(u)))
+                });
+            let Some(model) = model else { return };
+            // Geometry locks are outside World. Re-read the angles only after
+            // resolving the parts and apply the resulting turns together.
             let graphics = &model.assets.graphics;
-            (0..graphics.turret_count(model.handle))
+            let mut parts: Vec<_> = (0..graphics.turret_count(model.handle))
                 .map(|index| {
-                    let mut part = crate::units::turret::EeUnitsTurretPart::default();
+                    let mut part = super::turret::EeUnitsTurretPart::default();
                     if let Some(geometry) = graphics.turret(model.handle, index) {
                         part.position = geometry.position;
                         part.transform = geometry.transform;
                     }
-                    part.angle = self.turret_yaw(unit, index);
                     part
                 })
-                .collect()
+                .collect();
+            if !parts.is_empty() {
+                super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+                    step.turn_mounts(&input, &mut parts)
+                });
+            }
         }
         #[cfg(test)]
-        panic!("unexpected turret read for unit {unit}")
+        {
+            panic!("unexpected turret motion for {unit}: {input:?}");
+        }
     }
     fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
-        let frame = self.animation_frame(unit);
-        (self.animation_state(unit) == index && advanced && !self.animation_paused(unit)).then_some(frame)
+        let (state, paused, frame) = self.animation_progress(unit);
+        (state == index && advanced && !paused).then_some(frame)
     }
     fn attack_animation(&mut self, unit: u64) -> crate::units::animate::EeUnitsAnimateIn {
         let mut frames = crate::units::animate::EeUnitsAnimateIn::default();
@@ -783,11 +782,14 @@ pub trait UcHost {
         frames
     }
 
-    fn unit_is_wall(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mIsWall).unwrap_or_default()
-    }
-    fn unit_can_fly(&mut self, unit: u64) -> bool {
-        crate::units::rec::with_unit_class_in(self.action_owner(), unit, |_, c| c.fields.mCanFly).unwrap_or_default()
+    /// The wall check follows the physics edit, before the animation callback.
+    fn begin_dying_animation(&mut self, unit: u64) -> bool {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+            UnitEdit::PhysicsAction(2).apply_in(step.world, step.handle);
+            !super::rec::unit_and_class_in(step.world, step.handle)
+                .and_then(|(_, c)| c)
+                .is_some_and(|c| c.fields.mIsWall)
+        })
     }
     fn computer_controlled(&mut self, unit: u64) -> bool {
         self.action_owner().inspect(|world| {
@@ -802,20 +804,33 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected launch {class} {unit} {location:?}");
     }
-    fn flight_height(&mut self, unit: u64) -> f32 {
-        self.action_owner()
-            .inspect(|world| crate::world::UnitView::from_world_handle(world, unit).map(|v| v.height()))
-            .unwrap_or_default()
+    /// Resolve the current tile and height after the path release.
+    fn tile_centre(&mut self, unit: u64) -> [f32; 3] {
+        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.action_owner(), |target| {
+            let Some(u) = target.unit() else { return [0.5, 0.5, 0.] };
+            let z = if u.unit.mUnitClass.and_then(|id| target.world.class(id)).is_some_and(|c| c.fields.mCanFly) {
+                u.complex.mHeight
+            } else {
+                super::rec::TileSource::Unit(unit).in_world(target.world).map_or(0., |t| t.height())
+            };
+            [u.rts.mTileX as f32 + 0.5, u.rts.mTileY as f32 + 0.5, z]
+        })
     }
-    fn restore_health(&mut self, unit: u64) {
+    fn initialize_health(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        if let Some(panel) =
-            super::step::UnitStep::for_owner(self.action_owner(), unit, |step| restore_health_in(step.world, unit))
-        {
+        if let Some(panel) = super::step::UnitStep::for_owner(self.action_owner(), unit, |step| {
+            UnitEdit::HealDelayFrom(class).apply_in(step.world, step.handle);
+            restore_health_in(step.world, step.handle)
+        }) {
             super::host_fwd::post_424(&panel);
         }
         #[cfg(test)]
-        panic!("unexpected health restoration for {unit}");
+        panic!("unexpected health restoration for {class} {unit}");
+    }
+    /// Re-read the unit after selection notification. A failed stat lookup
+    /// on the velocity edit must not prevent loading the class defaults.
+    fn initialize_loadout(&mut self, class: u64, unit: u64) {
+        super::step::UnitStep::for_owner(self.action_owner(), unit, |step| step.initialize_loadout(class))
     }
     fn closest_launch_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
         #[cfg(not(test))]
@@ -983,22 +998,12 @@ pub trait UcHost {
     fn play_death_sound(&mut self, sound: crate::units::audio::Cue, parameters: [f32; 3]) {
         sound.play(self.action_owner(), crate::units::audio::Playback::Spatial(parameters));
     }
+    #[cfg(test)]
     fn building_disabled(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_in(self.action_owner(), unit, |u| u.complex.mIsDisabled).unwrap_or(false)
     }
+    #[cfg(test)]
     fn continue_production(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        if crate::units::rec::with_unit_in(self.action_owner(), unit, |u| {
-            u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty()
-        })
-        .unwrap_or(false)
-        {
-            crate::units::cu_body::start_production(
-                &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-                unit,
-            );
-        }
-        #[cfg(test)]
         panic!("unexpected production queue {unit}")
     }
     fn is_land_building(&mut self, class: u64) -> bool {
@@ -1652,6 +1657,14 @@ pub fn heal<H: UnitActionHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
     }
 }
 
+impl super::step::UnitStep<'_> {
+    fn initialize_loadout(self, class: u64) {
+        for edit in [UnitEdit::RememberMaxHitPoints, UnitEdit::Velocity(0.), UnitEdit::LoadoutFrom(class)] {
+            edit.apply_in(self.world, self.handle);
+        }
+    }
+}
+
 /// Resolve maximum health and the resulting activation and selection in
 /// one edit. The caller notifies the selected panel after this borrow.
 fn restore_health_in(
@@ -1692,8 +1705,34 @@ pub trait TickHost: UnitActionHost {
     fn advance_effects(&mut self, class: u64, unit: u64);
 }
 
+/// The timer and its linked parts share a tick. No animation or queue
+/// callback can interleave with propagation of this single time value.
+fn copy_rot_time(world: &mut crate::World, unit: u64, time: i32) {
+    let mut next = world.units().get_by_handle(unit).and_then(|u| u.complex.mNextPart);
+    while let Some(id) = next {
+        let Some(part) = world.units_mut().get_mut(id) else { break };
+        part.complex.mRottingAwayTime = time;
+        next = part.complex.mNextPart;
+    }
+}
+
 /// Only building updates finish queued production.
 pub trait BuildingHost: TickHost {
+    #[cfg(not(test))]
+    fn finish_building_tick(&mut self, unit: u64);
+    #[cfg(test)]
+    fn finish_building_tick(&mut self, unit: u64) {
+        if self.unit_command(unit) == ACTION_UNIT_ROTTING {
+            let time = self.advance_rot(unit);
+            let mut linked = self.next_part(unit);
+            while linked != 0 {
+                self.edit_unit(linked, UnitEdit::RottingTime(time));
+                linked = self.next_part(linked);
+            }
+        }
+        self.continue_production(unit);
+    }
+
     fn complete_research(&mut self, unit: u64) -> Option<u64>;
     #[cfg(not(test))]
     fn production_tick(&mut self, unit: u64) -> ProductionTick;
@@ -1741,15 +1780,7 @@ pub fn update_building<H: BuildingHost + ?Sized>(h: &mut H, class: u64, unit: u6
     h.advance_orbitals(unit);
     h.advance_camouflage(class, unit);
     h.advance_effects(class, unit);
-    if h.unit_command(unit) == ACTION_UNIT_ROTTING {
-        let time = h.advance_rot(unit);
-        let mut linked = h.next_part(unit);
-        while linked != 0 {
-            h.edit_unit(linked, UnitEdit::RottingTime(time));
-            linked = h.next_part(linked);
-        }
-    }
-    h.continue_production(unit);
+    h.finish_building_tick(unit);
     crate::units::uc_anim::heal_garrison(h, class, unit);
 }
 
@@ -1915,24 +1946,36 @@ pub(crate) mod game {
         }
         fn placement_world(&mut self, class: u64, slot: usize) -> PlacementWorld {
             use crate::units::player::PlayerQuery;
-            self.placement_owner()
-                .inspect(|w| PlacementForClass(class).query_in(w, crate::units::player_units::Roster::Slot(slot)))
+            self.records.records(|world| {
+                let placement =
+                    PlacementForClass(class).query_in(world, crate::units::player_units::Roster::Slot(slot));
+                if !placement.land_building && placement.profile.handle != 0 && !world.shared.camera.free() {
+                    crate::units::player_rest::media_check(
+                        world,
+                        placement.player,
+                        placement.profile.unit_type as i32,
+                        true,
+                    );
+                }
+                placement
+            })
         }
         fn level_ground(&mut self, class: u64, map: u64, xy: [i32; 2], height: &mut f32) {
-            let owner = self.placement_owner();
-            let mesh = if map == 0 {
-                owner.inspect(|w| crate::units::rec::MapSource::Published.select(w).map_or(0, |m| m.as_handle()))
-            } else {
-                map
-            };
-            crate::units::cls_level_host::ee_units_lv_level_ground(
-                owner,
-                class,
-                mesh,
-                xy[0] as u32 as u64,
-                xy[1] as u32 as u64,
-                height,
-            );
+            self.records.records(|world| {
+                let mesh = if map == 0 {
+                    crate::units::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())
+                } else {
+                    map
+                };
+                crate::units::cls_level::level_ground(
+                    world,
+                    class,
+                    mesh,
+                    xy[0] as u32 as u64,
+                    xy[1] as u32 as u64,
+                    height,
+                );
+            });
         }
         fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
             let to = (i64::from(xy[0]), i64::from(xy[1]));
@@ -1958,6 +2001,27 @@ pub(crate) mod game {
     }
 
     impl BuildingHost for SessionGame<'_> {
+        fn finish_building_tick(&mut self, unit: u64) {
+            let resume = self.records.records(|world| {
+                if crate::world::UnitView::from_world_handle(world, unit)
+                    .is_some_and(|v| v.command_type() == ACTION_UNIT_ROTTING)
+                {
+                    let time = crate::units::ucp_people::game::rotting_time(world, unit);
+                    copy_rot_time(world, unit, time);
+                }
+                world
+                    .units()
+                    .get_by_handle(unit)
+                    .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
+            });
+            if resume {
+                crate::units::cu_body::start_production(
+                    &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+                    unit,
+                );
+            }
+        }
+
         fn complete_research(&mut self, unit: u64) -> Option<u64> {
             crate::units::tech_cases::complete_research_in(self.records.owner, unit)
         }
@@ -2076,16 +2140,6 @@ pub(crate) mod game {
             EditTarget::Direct(unit).edit(&mut self.records, edit);
         }
 
-        fn advancing_attack_frame(&mut self, unit: u64, index: u32, advanced: bool) -> Option<u32> {
-            let (frame, state, paused) = self
-                .records
-                .records(|world| {
-                    crate::units::rec::unit_in(world, unit)
-                        .map(|u| (u.physical_model.frame, u.complex.mAnimation, u.complex.mIsAnimationPaused))
-                })
-                .unwrap_or_default();
-            (state == index && advanced && !paused).then_some(frame)
-        }
         fn ripple_points(&mut self, unit: u64) -> usize {
             let model = crate::units::host_fwd::unit_model_state(
                 self.session_owner().expect("unit model requires the tick session"),

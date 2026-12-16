@@ -191,14 +191,15 @@ impl CreationEvent {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation)
             }
             Self::Runways { unit, player, foundation } => {
-                let owner = records.owner;
-                if let Some(id) = owner.inspect(|w| w.player_by_handle(player).map(|p| p.raw_id())) {
-                    crate::units::cls_level_host::ee_units_lv_create_runways(
-                        owner,
-                        class,
-                        unit,
-                        id as i32 as i64,
-                        u8::from(foundation),
+                let plan = records.records(|world| {
+                    let player = world.player_by_handle(player)?.raw_id() as i32;
+                    Some((crate::units::cls_level::prepare_runways(world, class, unit), player))
+                });
+                if let Some((plan, player)) = plan {
+                    plan.create(
+                        &mut crate::units::cls_host::ClsGame::new(records.owner),
+                        i64::from(player),
+                        foundation,
                     );
                 }
             }
@@ -254,12 +255,32 @@ impl TagChain {
     }
 }
 
+/// Turret geometry can be refreshed during model access. Read the transform,
+/// upgrade and angle together after selecting the part.
+pub struct TurretLaunch {
+    pub tag: u32,
+    pub location: GeTransformation,
+    pub scale: f32,
+    pub yaw: f32,
+    pub trace: FormulaTrace,
+}
+
+impl TurretLaunch {
+    fn read(world: &crate::World, unit: u64, part: usize) -> (GeTransformation, f32, f32) {
+        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let Some(u) = target.unit() else { return (GeTransformation::IDENTITY, 0., 0.) };
+        (u.physical_model.location, target.stats().map_or(0., |s| s.mScale), u.complex.mTurretAngles[part])
+    }
+}
+
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcHost {
     /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
     fn weapon_points(&mut self, unit: u64) -> (Option<usize>, FormulaTrace);
     /// Select the weapon's turret and retain its model points for the following launch.
-    fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)>;
+    fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch>;
+    fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64;
+    fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32);
     fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
@@ -339,11 +360,11 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
             ground = h.project_ground(map, ground);
             h.ground_location(class, &mut ground);
             set_position(&mut t, ground);
-            if !is_building_category(h.class_profile(class).category) {
-                orient(h, class, &mut t, map, heading);
+            if !is_building_category(kind.category) {
+                orient(h, kind, &mut t, map, heading);
             }
         }
-        let goal_count = h.class_profile(class).goal_queues;
+        let goal_count = if kind.pitch || kind.roll { h.class_profile(class).goal_queues } else { kind.goal_queues };
         if map != 0 {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
             h.level_ground(class, map, [x as i32, y as i32], &mut f[0]);
@@ -361,11 +382,16 @@ pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
 }
 
 /// A unit's yaw `heading` with the terrain's pitch and roll where the class follows them; the pitch and roll
-fn orient<H: UcHost + ?Sized>(h: &mut H, class: u64, t: &mut GeTransformation, map: u64, heading: f32) -> (f32, f32) {
+fn orient<H: UcHost + ?Sized>(
+    h: &mut H,
+    kind: ClassProfile,
+    t: &mut GeTransformation,
+    map: u64,
+    heading: f32,
+) -> (f32, f32) {
     let mut pitch = 0.0f32;
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-    let kind = h.class_profile(class);
     if kind.pitch {
         pitch = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
     }
@@ -394,19 +420,13 @@ fn add_created<H: PlacementHost + ?Sized>(
     }
     h.created(class, CreationEvent::UnitMedia { unit, foundation });
     h.created(class, CreationEvent::Pending { player, unit, place_after: Some(creator) });
-    if h.class_profile(class).unit_type == UNIT_TYPE_AIRPORT {
+    let mut profile = h.class_profile(class);
+    if profile.unit_type == UNIT_TYPE_AIRPORT {
         h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
+        profile = h.class_profile(class);
     }
-    let profile = h.class_profile(class);
     if profile.attached_effect != 0 {
         h.attach_effect(unit, profile.attached_effect, keep);
-    }
-}
-
-/// The buttons a mobile unit's class preloads
-fn check_buttons<H: PlacementHost + ?Sized>(h: &mut H, class: u64, placement: &PlacementWorld) {
-    if !placement.land_building {
-        h.created(class, CreationEvent::ClassMedia { player: placement.player, buttons: true });
     }
 }
 
@@ -424,19 +444,18 @@ pub fn base_create_unit_at<H: PlacementHost + ?Sized>(
     let mut complex = 0u64;
     let placement = h.placement_world(class, player_id as usize);
     let player = placement.player;
-    check_buttons(h, class, &placement);
     let unit;
-    let kind = h.class_profile(class);
+    let kind = placement.profile;
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
         unit = h.allocate_unit(class, player, Placement::Tile([x, y]));
         h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
-        let id = h.class_profile(class).goal_queues;
+        let id = kind.goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        let map = placement.map();
+        let map = placement.map;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
         h.level_ground(class, map, [x, y], &mut f[0]);
         t.m[2][3] = f[0];
@@ -466,34 +485,31 @@ pub fn base_create_unit<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let placement = h.placement_world(class, player_id as usize);
     let player = placement.player;
-    let map = placement.map();
+    let map = placement.map;
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    check_buttons(h, class, &placement);
     let unit;
-    let kind = h.class_profile(class);
+    let kind = placement.profile;
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
         let mut t = GeTransformation::IDENTITY;
         let mut ground = point;
-        let world_map = placement.map();
-        ground = h.project_ground(world_map, ground);
+        ground = h.project_ground(map, ground);
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
-        if !is_building_category(h.class_profile(class).category) {
-            (pitch, roll) = orient(h, class, &mut t, map, YAW_PI);
+        if !is_building_category(kind.category) {
+            (pitch, roll) = orient(h, kind, &mut t, map, YAW_PI);
         }
-        let goal_count = h.class_profile(class).goal_queues;
+        let goal_count = if kind.pitch || kind.roll { h.class_profile(class).goal_queues } else { kind.goal_queues };
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        let world_map = placement.map();
-        h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
+        h.level_ground(class, 0, [x as i32, y as i32], &mut f[0]);
         t.m[2][3] = f[0];
         complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
@@ -701,12 +717,7 @@ fn arm_shot<H: UcHost + ?Sized>(
     };
     let complex = h.complex_handle(shot);
     h.assign_unit_goal(complex, goal);
-    let velocity = h.unit_velocity(unit);
-    let complex = h.complex_handle(shot);
-    h.edit_unit(complex, UnitEdit::Velocity(velocity));
-    let here = h.physical_position(unit);
-    let complex = h.complex_handle(shot);
-    h.edit_unit(complex, UnitEdit::Height(here[2]));
+    let complex = h.inherit_motion(unit, shot);
     h.launch_projectile(shot_class, complex, location);
 }
 
@@ -756,6 +767,18 @@ pub enum SpecialShot {
 }
 
 impl super::step::UnitStep<'_> {
+    /// Goal assignment may have changed either unit. No callbacks intervene
+    /// between copying the launcher's speed and its current height.
+    fn inherit_motion(self, shot: u64) -> u64 {
+        let complex = super::rec::complex_handle_in(self.world, shot);
+        let velocity = self.key.and_then(|id| self.world.units().get(id)).map_or(0., |u| u.complex.mVelocity);
+        UnitEdit::Velocity(velocity).apply_in(self.world, complex);
+        let height =
+            self.key.and_then(|id| self.world.units().get(id)).map_or(0., |u| u.physical_model.location.m[2][3]);
+        UnitEdit::Height(height).apply_in(self.world, complex);
+        complex
+    }
+
     pub(super) fn shot(self, class: u64) -> Shot {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
@@ -846,8 +869,7 @@ pub fn launch_shot<H: PlacementHost + UcCreateRust + ?Sized>(
         h.move_unit_to(cargo, [x as i32, y as i32]);
     }
     if created == 0 {
-        let projectile = h.projectile_class(class);
-        let id = h.unit_player_id(unit) as i32;
+        let (projectile, id) = h.projectile_spawn(class, unit);
         created = h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
         shot_class = h.projectile_class(class);
     }
@@ -870,21 +892,17 @@ pub fn launch_from_turret<H: PlacementHost + UcCreateRust + ?Sized>(
     location: [f32; 3],
 ) {
     let mut input = EeCombatLaunchIn::default();
-    let index = h.weapon_tag(unit);
-    let Some((part, trace)) = h.turret_part(unit) else {
+    let Some(TurretLaunch { tag: index, location: here, scale, yaw, trace }) = h.turret_launch(unit) else {
         launch_shot(h, class, unit, target, location, 0);
         return;
     };
     input.kind = LAUNCH_KIND_TURRET;
-    let mut here = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut here.m);
     input.location = flatten(&here);
-    input.scale = h.unit_stats_scale(unit);
-    input.yaw = h.turret_yaw(unit, part as usize);
+    input.scale = scale;
+    input.yaw = yaw;
     let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT, trace);
     let t = unflatten(&out.launch);
-    let projectile = h.projectile_class(class);
-    let id = h.unit_player_id(unit) as i32;
+    let (projectile, id) = h.projectile_spawn(class, unit);
     let shot = h.spawn_at(projectile, Some(unit), t.m, id);
     let projectile = h.projectile_class(class);
     arm_shot(h, class, unit, shot, projectile, target, location);
@@ -906,8 +924,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             h.play_death_sound(cue, params);
         }
     }
-    h.edit_unit(unit, UnitEdit::PhysicsAction(2));
-    if !h.unit_is_wall(unit) {
+    if h.begin_dying_animation(unit) {
         h.play_animation(unit, 4);
     }
     h.edit_unit(unit, UnitEdit::DisableCommands);
@@ -939,9 +956,8 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
     if h.current_goal(unit) == 0 {
         h.edit_unit(unit, UnitEdit::PhysicsAction(0));
         h.drop_unit_path(unit);
-        let [x, y] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
-        let z = if h.unit_can_fly(unit) { h.flight_height(unit) } else { h.unit_ground_height(unit) };
-        let goal = h.new_location([x, y, z]);
+        let point = h.tile_centre(unit);
+        let goal = h.new_location(point);
         h.assign_unit_goal(unit, goal);
     } else {
         let [tx, ty] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
@@ -966,11 +982,8 @@ pub fn move_to_tile_centre<H: PlacementHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.edit_unit(unit, UnitEdit::HealDelayFrom(class));
-    h.restore_health(unit);
-    h.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
-    h.edit_unit(unit, UnitEdit::Velocity(0.));
-    h.edit_unit(unit, UnitEdit::LoadoutFrom(class));
+    h.initialize_health(class, unit);
+    h.initialize_loadout(class, unit);
     h.start_unit_action(unit, ACTION_IDLE);
     h.class_action_changed(class, unit);
 }
@@ -997,7 +1010,19 @@ pub mod game {
             self.tags = part.points;
             (part.tag_count.map(|_| self.tags.len()), FormulaTrace::for_session(&model.assets))
         }
-        fn turret_part(&mut self, unit: u64) -> Option<(u32, FormulaTrace)> {
+        fn inherit_motion(&mut self, unit: u64, shot: u64) -> u64 {
+            self.records.records(|world| crate::units::step::UnitStep::for_tick(world, unit).inherit_motion(shot))
+        }
+        fn projectile_spawn(&mut self, class: u64, unit: u64) -> (u64, i32) {
+            self.records.records(|world| {
+                let projectile = ClassProfile::in_world(world, class).map_or(0, |profile| profile.projectile);
+                let player = crate::world::UnitView::from_world_handle(world, unit)
+                    .and_then(|u| u.player_in(world))
+                    .map_or(0, |p| p.id() as i32);
+                (projectile, player)
+            })
+        }
+        fn turret_launch(&mut self, unit: u64) -> Option<TurretLaunch> {
             let model = crate::units::host_fwd::unit_model_state(self.records.owner, unit);
             let part = model.assets.graphics.part(
                 model.handle,
@@ -1006,7 +1031,15 @@ pub mod game {
             );
             let turret = part.turret_for(model.weapon_tag);
             self.tags = part.points;
-            turret.map(|p| (p, FormulaTrace::for_session(&model.assets)))
+            let part = turret?;
+            let (location, scale, yaw) = self.records.records(|world| TurretLaunch::read(world, unit, part as usize));
+            Some(TurretLaunch {
+                tag: model.weapon_tag as u32,
+                location,
+                scale,
+                yaw,
+                trace: FormulaTrace::for_session(&model.assets),
+            })
         }
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
             self.tag_chain_at(unit, index)
