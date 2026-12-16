@@ -26,7 +26,7 @@ mod direct {
     use crate::dx7::rastobj::{ee_dx7r_deactivate, EeDx7Rasterizer};
     use crate::ge::rastobj::{ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
 
-    use ee_base::plat_ui::font::PlatFontRegisterBuiltIn;
+    use ee_base::plat_ui::font::register_builtin_fonts;
 
     /// `GERasterizer`'s members (lle/GERasterizer.h, field for field).
     #[repr(C)]
@@ -41,15 +41,11 @@ mod direct {
     }
 
     pub fn fonts_register_builtin() -> bool {
-        PlatFontRegisterBuiltIn() != 0
+        register_builtin_fonts()
     }
 
     pub fn fonts_missing() {
-        ee_base::error::verify(
-            "Graphics Engine.cpp",
-            0,
-            "PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)",
-        );
+        ee_base::error::verify("Graphics Engine.cpp", 0, "register_builtin_fonts() (the fonts built into the program)");
     }
 
     pub fn tnl_rasterizer() -> *mut c_void {

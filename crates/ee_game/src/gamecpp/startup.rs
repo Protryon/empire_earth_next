@@ -134,7 +134,7 @@ fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
         return 0;
     };
     let face = text.as_bytes();
-    ee_base::plat_ui::font::create_font(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
+    ee_base::plat_ui::font::Font::new(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
 }
 
 #[cfg(not(test))]

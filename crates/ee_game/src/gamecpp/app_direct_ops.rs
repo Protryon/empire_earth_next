@@ -197,7 +197,7 @@ mod imp {
                         .unwrap_or_default();
                     let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
                     let other = other.as_deref().unwrap_or(c"");
-                    (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64
+                    (ee_base::plat_core::string::compare_ignore_case(owned.as_bytes(), other.to_bytes()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
                     // The platform dialog can process nested UI events that change either string.

@@ -18,17 +18,6 @@ pub mod utf8;
 
 /// Copies between C strings and the game's byte strings.
 pub(crate) mod c_text {
-    use std::ffi::{c_char, CStr};
-
-    /// The bytes of a C string, without its terminator; empty for NULL.
-    pub(crate) unsafe fn bytes<'a>(text: *const c_char) -> &'a [u8] {
-        if text.is_null() {
-            &[]
-        } else {
-            CStr::from_ptr(text).to_bytes()
-        }
-    }
-
     /// `text` and a terminator, cut at its first NUL (a C string cannot go further).
     #[cfg(any(test, unix))]
     pub(crate) fn terminated(text: &[u8]) -> Vec<u8> {

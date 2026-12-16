@@ -19,7 +19,7 @@
 
 use std::fmt::Write;
 
-use ee_base::plat_core::string::{PlatCp1252ToUtf8, PlatMbsLen};
+use ee_base::plat_core::string::char_count;
 use ee_base::plat_core::utf8;
 
 use crate::ge::bitmap::stretched_coords;
@@ -147,7 +147,7 @@ impl Replay {
     fn extent(&mut self, font: &Option<Font>, text: &[u8], extent: &mut GeRectangle) {
         let Some(f) = font.clone() else { return };
         let zt = z(text);
-        let characters = PlatMbsLen(&zt) as u32;
+        let characters = char_count(&zt) as u32;
         let log = &mut self.log;
         *extent = text_extent(&zt, characters, f.height, &Plat, |s| fake_measure(log, &f, s));
     }
@@ -221,8 +221,7 @@ impl Replay {
         let size = (256 >> drop, 256 >> drop, drop);
         let mut extent = GeRectangle::default();
         for character in u32::from(font.first)..=u32::from(font.last) {
-            let mut cell = [0u8; 8];
-            PlatCp1252ToUtf8(&[character as u8], 1, Some(&mut cell));
+            let cell = utf8::from_cp1252(&[character as u8]);
             let text = cell.split(|&c| c == 0).next().unwrap_or_default();
             self.extent(&Some(font.clone()), text, &mut extent);
             let (rect, new_texture) = packer.place(extent.right - extent.left, extent.bottom - extent.top);
