@@ -463,9 +463,9 @@ fn part(ctx: &PwCtx<'_>, load: bool, which: WorldPart, town_areas: bool) -> i64 
         }
         WorldPart::TileTypes => {
             if load {
-                return load_tile_types(file, ctx.fixups());
+                return load_tile_types(ctx.owner(), file, ctx.fixups());
             }
-            save_tile_types(file);
+            save_tile_types(ctx.owner(), file);
             0
         }
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
@@ -614,10 +614,10 @@ impl WorldHost for PwCtx<'_> {
         schedule::queue_restore(saved, self.fixups());
     }
     fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
-        TileLists::capture(map() as u64, saved)
+        TileLists::capture(self.owner(), map() as u64, saved)
     }
     fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
-        TileLists::apply(map() as u64, changes);
+        TileLists::apply(self.owner(), map() as u64, changes);
     }
     fn region_order(&self) -> Vec<u32> {
         let m = map();
@@ -825,8 +825,8 @@ fn load_tech_allowed(file: Pf, fixups: &LoadQueue) -> i64 {
 }
 
 /// Take the map snapshot before any writes to the file.
-fn save_tile_types(file: Pf) -> i64 {
-    let (size, runs) = terrain_runs(map() as u64);
+fn save_tile_types(owner: &crate::sim_world::WorldCell, file: Pf) -> i64 {
+    let (size, runs) = terrain_runs(owner, map() as u64);
     let mut r = file.write_long(size);
     for (count, kind) in runs {
         if r != PF_OK {
@@ -840,7 +840,7 @@ fn save_tile_types(file: Pf) -> i64 {
     r
 }
 
-fn load_tile_types(file: Pf, fixups: &LoadQueue) -> i64 {
+fn load_tile_types(owner: &'static crate::sim_world::WorldCell, file: Pf, fixups: &LoadQueue) -> i64 {
     let mut size: i32 = 0;
     let mut r = file.read_long(&mut size);
     if r != PF_OK {
@@ -868,8 +868,8 @@ fn load_tile_types(file: Pf, fixups: &LoadQueue) -> i64 {
     if r != PF_OK {
         return r;
     }
-    restore_terrain(map() as u64, &types);
-    fixups.after_load(LoadPhase::Restore, Box::new(move || restore_terrain(map() as u64, &types)));
+    restore_terrain(owner, map() as u64, &types);
+    fixups.after_load(LoadPhase::Restore, Box::new(move || restore_terrain(owner, map() as u64, &types)));
     PF_OK
 }
 

@@ -2694,7 +2694,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
         crate::units::uu_direct::ring_corners(0, x, y, size, size, true).into_iter().map(|t| (t[0], t[1])).collect()
     }
     fn map_tile_units(&mut self, x: i32, y: i32) -> Option<Vec<u64>> {
-        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles()
+        crate::units::rec::TileSource::Published(x.into(), y.into()).unit_handles(self.owner)
     }
     fn passable_by(&mut self, unit: u64, by: u64) -> bool {
         crate::units::uu_direct::with_game(|g| g.passable_by(unit, by))

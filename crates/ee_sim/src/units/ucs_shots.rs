@@ -343,7 +343,7 @@ mod game {
             launch_shot(self, class, unit, target, at, cargo);
         }
         fn tile(&mut self, unit: u64) -> u64 {
-            rec::TileSource::Unit(unit).handle()
+            rec::TileSource::Unit(unit).handle(self.records.owner)
         }
         fn footprint(&mut self, unit: u64) -> Footprint {
             rec::with_unit_and_class_in(self.records.owner, unit, |world, u, c| {

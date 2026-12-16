@@ -438,7 +438,7 @@ pub(crate) fn goal_fwd(
             GoalOp::TileVisible => {
                 i64::from(world_owner.inspect(|world| crate::units::tile_sight::VisibleTile(b).for_owner(world, a)))
             }
-            GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map()),
+            GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map(world_owner)),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
                 let (tx, ty) = read_unit(world_owner, b, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));

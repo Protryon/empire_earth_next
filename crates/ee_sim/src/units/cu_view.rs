@@ -236,7 +236,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
-        rec::MapSource::terrain(0).read(|_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
+        rec::MapSource::terrain(0).read(self.owner, |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
     fn in_space(&mut self, unit: u64) -> bool {
         Query::InSpace.live_in(self.owner, unit) != 0
@@ -267,7 +267,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         self.owner.update(|w| UnitEdit::ClearCollisionCount.apply_in(w, unit));
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
-        crate::terrain::ground::project(0, point)[2]
+        crate::terrain::ground::project(self.owner, 0, point)[2]
     }
     fn has_queued_build(&mut self, unit: u64) -> bool {
         rec::with_unit_in(self.owner, unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
@@ -505,7 +505,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
         U(unit).command_type()
     }
     fn unit_tile(&mut self, unit: u64) -> u64 {
-        rec::TileSource::Unit(unit).handle()
+        rec::TileSource::Unit(unit).handle(self.world_owner())
     }
     fn goal_queue_count(&mut self, unit: u64) -> usize {
         goals::unit_queues(unit).len()
@@ -679,7 +679,9 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     }
     fn water_level(&mut self, unit: u64) -> Option<i8> {
         rec::TileSource::Unit(unit)
-            .read(|tile| crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value()))
+            .read(self.world_owner(), |tile| {
+                crate::units::cu_misc::water_or_space(tile.terrain_type()).then(|| tile.ai_value())
+            })
             .flatten()
     }
     fn complex_unit(&mut self, _unit: u64, other: u64) -> u64 {

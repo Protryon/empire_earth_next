@@ -119,7 +119,7 @@ impl TrHost for ClsGame<'_> {
         self.queries.tile_visible_to(tile, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
-        point(rec::MapSource::Active(0).read(|_, m| m.tile_location(x, y)).flatten().unwrap_or_default())
+        point(rec::MapSource::Active(0).read(self.owner, |_, m| m.tile_location(x, y)).flatten().unwrap_or_default())
     }
     fn continent_id(&mut self, x: i32, y: i32) -> u16 {
         self.queries.continent_id(x, y)

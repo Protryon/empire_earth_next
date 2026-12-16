@@ -298,10 +298,10 @@ mod live {
         }
         s.reset_ground();
         if pitch {
-            s.mPitch = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Pitch);
+            s.mPitch = terrain_tilt(scene.owner(), rec::MapSource::Active(0), &s.mGround, SlopeAxis::Pitch);
         }
         if roll {
-            s.mRoll = terrain_tilt(rec::MapSource::Active(0), &s.mGround, SlopeAxis::Roll);
+            s.mRoll = terrain_tilt(scene.owner(), rec::MapSource::Active(0), &s.mGround, SlopeAxis::Roll);
         }
         let (cx, unit_id, container) = scene
             .complex(handle, |world, cx, u| {

@@ -481,12 +481,12 @@ pub mod game {
         create_resolved(owner, class.into(), creator, site, player, found)
             .expect("matrix placement resolves missing classes as base units")
     }
-    pub fn ground_location(class: u64, point: &mut [f32; 3]) {
-        if let Some((category, ty, cruise)) = crate::units::rec::with_class(class, |c| {
-            let f = &c.unit_class().fields;
-            (f.mCategory, f.mUnitType, f.mCruiseAltitude)
-        }) {
-            project_ground(category, ty, cruise, point, crate::terrain::ground::mesh_z);
+    pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
+        if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
+            let f = &c.fields;
+            project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {
+                crate::units::rec::MapSource::Published.select(world).expect("terrain map").terrain.mesh_z(x, y)
+            });
         }
     }
 

@@ -336,7 +336,9 @@ struct PassHost<'a> {
 
 impl GameHost for PassHost<'_> {
     fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
-        views::tile(self.world.map, x as i64, y as i64)
+        self.world
+            .owner
+            .inspect(|w| views::tile(w, self.world.map, x as i64, y as i64))
             .map(|tile| EeRmapGameTile { terrain_type: tile.terrain_type, height: tile.height })
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
@@ -377,7 +379,7 @@ impl GameHost for PassHost<'_> {
     }
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
         if self.world.map != 0 {
-            crate::units::rec::MapSource::Active(self.world.map as u64).edit(|map| {
+            crate::units::rec::MapSource::Active(self.world.map as u64).edit(self.world.owner, |map| {
                 if let Some(tile) = map.tile_mut(x as i64, y as i64) {
                     tile.set_height(height);
                 }
@@ -1033,7 +1035,7 @@ impl RandomMap {
             [p.x, p.y]
         });
         let characteristics = complete.then_some(self.sc.map_characteristics as u32);
-        let location = views::start_location(world.map, position, characteristics);
+        let location = world.owner.update(|w| views::start_location(w, world.map, position, characteristics));
         // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
         // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
         // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
@@ -1269,15 +1271,25 @@ mod tests {
 
     #[test]
     fn editor_generation_reads_its_installed_map_but_edits_only_the_active_map() {
-        use crate::world::game_hooks::with_world_mut;
-
-        let fixture = crate::world::view_tests::fixture();
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let mut arena = crate::World::new();
+        arena.unit_classes_mut().insert(crate::ids::ClassId::new(0), crate::world::UnitClass::new());
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 2;
+        map.rts.mL195610 = 7;
+        map.rts.mL195614 = 8;
+        map.reserve_tiles(1);
+        map.reset_grid(4);
+        let (i, _) = map.take_next_tile(1.0).unwrap();
+        map.set_grid_slot(1, 1, Some(i));
+        let installed = arena.install_map(map) as usize;
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
         let mut host = PassHost {
             world: World {
-                owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+                owner,
                 game: &TestGame { hostile: false },
                 players: &[],
-                map: fixture.map_addr,
+                map: installed,
                 start_epoch: 0,
                 set_carbon: |_| {},
                 progress: |_| {},
@@ -1286,23 +1298,21 @@ mod tests {
             recording: None,
             water_points: &mut Vec::new(),
         };
-        let other = with_world_mut(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
+        let other = owner.update(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
         let mut generator = RandomMap::default();
         generator.terrain_names.push((b"Space".to_vec(), 17));
-        let grid = crate::units::rec::MapWrite::BindGenerator {
-            installed: fixture.map_addr as u64,
-            generator: &mut generator,
-        }
-        .edit(|m| views::dimensions(m))
-        .unwrap();
+        let grid =
+            crate::units::rec::MapWrite::BindGenerator { installed: installed as u64, generator: &mut generator }
+                .edit(owner, |m| views::dimensions(m))
+                .unwrap();
         assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
         assert_eq!(generator.space_terrain, 17);
         assert_eq!(generator.classes.len(), 1);
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 1.0);
-        assert_eq!(views::start_location(fixture.map_addr, None, Some(17)), [1.5, 1.5, 1.0]);
-        assert_eq!(views::start_location(fixture.map_addr, None, None), [1.5, 1.5, 1.0]);
-        let removed = with_world_mut(|w| w.remove_map(other)).unwrap();
+        assert_eq!(owner.update(|w| views::start_location(w, installed, None, Some(17))), [1.5, 1.5, 1.0]);
+        assert_eq!(owner.update(|w| views::start_location(w, installed, None, None)), [1.5, 1.5, 1.0]);
+        let removed = owner.update(|w| w.remove_map(other)).unwrap();
         assert_eq!(removed.fields.mMapCharacteristics, 17);
         host.set_tile_height(1, 1, 7.5);
         assert_eq!(host.tile(1, 1).unwrap().height, 7.5);

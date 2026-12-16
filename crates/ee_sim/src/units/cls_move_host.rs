@@ -93,7 +93,7 @@ impl MoveHost for ClsGame<'_> {
         out
     }
     fn closest_tile_height(&mut self, p: Ge3DPoint) -> Option<f32> {
-        let tile = crate::terrain::ground::closest_tile([p.x, p.y, p.z]).0;
+        let tile = crate::terrain::ground::closest_tile(self.owner, [p.x, p.y, p.z]).0;
         (tile != 0).then(|| self.queries.tile_height(tile))
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
@@ -310,7 +310,7 @@ impl MoveHost for ClsGame<'_> {
     fn find_bounded_path(&mut self, unit: u64, kind: i32, to: Tile) -> Vec<Ge3DPoint> {
         // FindBoundedPath(unit, the map, kind, its tile, to, path, 50) (pm_entry.rs, its PMRQ record)
         let from = tile_of(self.owner, unit);
-        let map = crate::units::rec::MapSource::Active(0).read(|_, m| m.as_handle()).unwrap_or(0);
+        let map = crate::units::rec::MapSource::Active(0).read(self.owner, |_, m| m.as_handle()).unwrap_or(0);
         // SAFETY: as above
         let (_, path) = {
             crate::astar::pm_entry::find_bounded_path(

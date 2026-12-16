@@ -239,7 +239,7 @@ mod game {
     };
     impl ImpactReads for SessionGame<'_> {
         fn ground_z(&mut self, p: [f32; 3]) -> f32 {
-            crate::terrain::ground::project(0, p)[2]
+            crate::terrain::ground::project(self.records.owner, 0, p)[2]
         }
         fn tile_height(&mut self, unit: u64) -> f32 {
             crate::world::RecordRead::scope(|t| Some(rec::unit_view(t, unit)?.tile()?.height())).unwrap_or_default()

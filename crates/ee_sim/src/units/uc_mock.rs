@@ -724,10 +724,10 @@ impl UcHost for Mock {
     fn passenger_count(&self, _: u64) -> u32 {
         self.passengers
     }
-    fn ground_height(&self, _: u64) -> f32 {
+    fn ground_height(&mut self, _: u64) -> f32 {
         self.elevation
     }
-    fn unit_ground_height(&self, _: u64) -> f32 {
+    fn unit_ground_height(&mut self, _: u64) -> f32 {
         self.elevation
     }
     fn set_land_planet(&mut self, unit: u64) {

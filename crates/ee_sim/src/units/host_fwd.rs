@@ -43,13 +43,6 @@ pub(crate) fn active_tile_in(world: &crate::World, tile: u64) -> Option<&crate::
     map.tile_by_array_index(index as usize)
 }
 
-/// Runs `f` on the [`crate::world::map::Tile`] identified by `tile`, if present.
-pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(&crate::world::map::Tile) -> R) -> Option<R> {
-    crate::units::rec::MapSource::Active(0)
-        .read(|_, m| m.array_index_of_handle(tile).and_then(|idx| m.tile_by_array_index(idx as usize)).map(f))
-        .flatten()
-}
-
 /// Copies the [`crate::world::stats_fields::EeUnitsUnitClassUpgradeFields`] of `unit`'s stats.
 pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnitsUnitClassUpgradeFields {
     crate::world::RecordRead::scope(|t| {
@@ -106,8 +99,8 @@ pub fn player_class_media(player: u64, unit_type: i32, media_op: crate::units::u
 use crate::units::upgrade_media::game::unit_class_media;
 
 /// `gWorld.mMap->mTerrainMesh->GetIsSpaceMap()`
-pub(crate) fn is_space_map() -> bool {
-    crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.is_space_map()).unwrap_or(false)
+pub(crate) fn is_space_map(owner: &dyn crate::world::game_hooks::GameWorld) -> bool {
+    crate::units::rec::MapSource::terrain(0).read(owner, |_, m| m.terrain.is_space_map()).unwrap_or(false)
 }
 
 /// `ee_gamecpp_player_add_event(&player->mEvents, player, x, y, from, kind, text, false)`
@@ -471,8 +464,8 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
 }
 
 /// `EEMap::IsEdgeTile(x, y)` of the world's map (the record's edge sums)
-pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
-    let Some(m) = crate::units::rec::MapSource::Active(0).read(|_, m| m.rts) else {
+pub(crate) fn is_edge_tile(owner: &dyn crate::world::game_hooks::GameWorld, x: i32, y: i32) -> bool {
+    let Some(m) = crate::units::rec::MapSource::Active(0).read(owner, |_, m| m.rts) else {
         return false;
     };
     crate::terrain::ground::is_edge_tile(&m, x, y)
@@ -965,7 +958,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         })
     }
     fn is_space_map(&mut self, _unit: u64) -> bool {
-        is_space_map()
+        is_space_map(crate::units::cu_body::CuHost::world_owner(self))
     }
     fn add_event(&mut self, unit: u64, event: i32) {
         crate::units::player_events::UnitAlert::Text(event)

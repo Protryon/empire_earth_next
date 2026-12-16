@@ -196,14 +196,6 @@ pub(super) fn published_map(token: &WorldRead) -> Option<crate::world::MapView<'
     token.view()?.map()
 }
 
-/// Safe view of a live tile handle (returns `None` when `tile == 0`).
-pub(crate) fn tile_view<'t>(t: &'t RecordRead, tile: u64) -> Option<crate::world::TileView<'t>> {
-    // SAFETY: simulation thread holds the world; handle is 0 or a live tile
-    {
-        crate::world::TileView::of(t, tile)
-    }
-}
-
 /// Safe view of a live player handle (returns `None` when `player == 0`).
 pub(crate) fn player_view<'t>(t: &'t RecordRead, player: u64) -> Option<crate::world::PlayerView<'t>> {
     // SAFETY: simulation thread holds the world; handle is 0 or a live player
@@ -233,11 +225,6 @@ pub(crate) fn stats_view<'t>(t: &'t RecordRead, stats: u64) -> Option<crate::wor
     }
 }
 
-/// Runs `f` on a live `TileView` (returns `None` when `tile == 0`).
-pub(crate) fn with_tile<R>(tile: u64, f: impl FnOnce(crate::world::TileView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| tile_view(t, tile).map(f))
-}
-
 /// Raw handles can refer to an editor map. Coordinate queries use the
 /// published RTS map, while a unit's stored tile uses the active map.
 #[derive(Clone, Copy)]
@@ -264,21 +251,31 @@ impl TileSource {
         }
     }
 
-    pub(super) fn read<R>(self, f: impl FnOnce(&crate::world::Tile) -> R) -> Option<R> {
-        self.source().read(|world, map| self.resolve(world, map).map(f))?
+    pub(super) fn in_world(self, world: &crate::World) -> Option<&crate::world::Tile> {
+        self.resolve(world, self.source().select(world)?)
+    }
+
+    pub(super) fn read<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        f: impl FnOnce(&crate::world::Tile) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| self.in_world(world).map(f))
     }
 
     /// Movement and placement compare identity across calls that can move the unit.
-    pub(super) fn handle(self) -> u64 {
-        self.read(crate::world::Tile::as_handle).unwrap_or(0)
+    pub(super) fn handle(self, owner: &dyn crate::world::game_hooks::GameWorld) -> u64 {
+        self.read(owner, crate::world::Tile::as_handle).unwrap_or(0)
     }
 
     /// Preserve one position per entry, including null and stale handles.
-    pub(super) fn unit_handles(self) -> Option<Vec<u64>> {
-        self.source().read(|world, map| {
-            let tile = self.resolve(world, map)?;
-            Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
-        })?
+    pub(super) fn unit_handles(self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<Vec<u64>> {
+        owner.inspect(|world| self.unit_handles_in(world))
+    }
+
+    pub(super) fn unit_handles_in(self, world: &crate::World) -> Option<Vec<u64>> {
+        let tile = self.in_world(world)?;
+        Some(crate::world::TileView::from_tile(tile).units_in(world).map(|u| u.map_or(0, |u| u.handle())).collect())
     }
 }
 
@@ -338,12 +335,20 @@ impl MapSource {
         }
     }
 
-    pub(crate) fn read<R>(self, f: impl FnOnce(&crate::World, &crate::world::Map) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world(|world| self.select(world).map(|map| f(world, map)))
+    pub(crate) fn read<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        f: impl FnOnce(&crate::World, &crate::world::Map) -> R,
+    ) -> Option<R> {
+        owner.inspect(|world| self.select(world).map(|map| f(world, map)))
     }
 
-    pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
-        MapWrite::Plain(self).edit(f)
+    pub(crate) fn edit<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        f: impl FnOnce(&mut crate::world::Map) -> R,
+    ) -> Option<R> {
+        MapWrite::Plain(self).edit(owner, f)
     }
 }
 
@@ -387,8 +392,12 @@ impl MapWrite<'_> {
         self.target(world).map(f)
     }
 
-    pub(crate) fn edit<R>(self, f: impl FnOnce(&mut crate::world::Map) -> R) -> Option<R> {
-        crate::world::game_hooks::with_world_mut(|world| self.edit_in(world, f))
+    pub(crate) fn edit<R>(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        f: impl FnOnce(&mut crate::world::Map) -> R,
+    ) -> Option<R> {
+        owner.update(|world| self.edit_in(world, f))
     }
 }
 
@@ -478,6 +487,37 @@ mod terrain_tests {
         assert_eq!(resolve(&world), Some(3.0));
         world.units_mut().remove(id);
         assert_eq!(resolve(&world), None);
+    }
+
+    #[test]
+    fn map_and_tile_reads_and_edits_stay_with_their_owner() {
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let a: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let b: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let install = |owner: &dyn GameWorld, height| {
+            owner.update(|world| {
+                let mut map = Box::new(crate::world::Map::new(1.0));
+                map.rts.mSize = 1;
+                map.reserve_tiles(1);
+                map.reset_grid(1);
+                let (idx, tile) = map.take_next_tile(height).unwrap();
+                map.set_grid_slot(0, 0, Some(idx));
+                (world.install_map(map), tile)
+            })
+        };
+        let (map, tile) = install(a, 2.0);
+        let (_, other) = install(b, 8.0);
+        let src = TileSource::Handle(tile);
+        assert_eq!(src.handle(a), tile);
+        assert_eq!(src.handle(b), 0);
+        assert_eq!(src.unit_handles(a), Some(vec![]));
+        assert_eq!(src.unit_handles(b), None);
+        let source = MapSource::Installed(map);
+        assert!(source.read(b, |_, _| ()).is_none());
+        assert!(source.edit(b, |_| panic!("wrong session")).is_none());
+        source.edit(a, |m| m.tile_mut(0, 0).unwrap().set_height(4.0)).unwrap();
+        assert_eq!(src.read(a, |t| t.height()), Some(4.0));
+        assert_eq!(TileSource::Handle(other).read(b, |t| t.height()), Some(8.0));
     }
 
     #[test]
