@@ -258,22 +258,6 @@ pub(super) trait RecordUpdate: Sized {
     fn commit_in(self, owner: &dyn crate::world::game_hooks::GameWorld, target: u64) -> Self::Output {
         owner.update(|world| self.apply(world, target))
     }
-    fn commit_for(self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, target: u64) -> Self::Output {
-        self.commit_bound(owner, target).1
-    }
-    /// Return the owner alongside a prepared callback. A queue mutation
-    /// releases the borrow before its goal is invoked.
-    fn commit_bound(
-        self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-        target: u64,
-    ) -> (&dyn crate::world::game_hooks::GameWorld, Self::Output) {
-        let owner = owner.unwrap_or(&crate::astar::world_view::RegisteredWorld);
-        (owner, self.commit_in(owner, target))
-    }
-    fn commit(self, target: u64) -> Self::Output {
-        self.commit_for(None, target)
-    }
 }
 
 /// Read the pending ID, find its owning player's route and transfer the

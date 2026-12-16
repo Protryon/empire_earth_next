@@ -823,7 +823,7 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
     let (owner, dst) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let (other, src) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     for id in [owner, other] {
-        goals::resize_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+        goals::grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
     }
     let source = w.units_mut().get_mut(other).unwrap();
     source.owned_goal_queue_mut(0).unwrap().goals = vec![goal, 0];
@@ -852,7 +852,7 @@ fn copied_goals_recheck_queue_bounds_after_callbacks_and_retain_each_live_link()
 fn reset_defers_held_units_until_the_last_queue_destructor() {
     let mut w = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
-    crate::units::goals::resize_unit_goal_queues(&mut u, 1);
+    crate::units::goals::grow_unit_goal_queues(&mut u, 1);
     let (owner, _) = w.units_mut().insert(u, true);
     let (held, _) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     let u = w.units_mut().get_mut(owner).unwrap();

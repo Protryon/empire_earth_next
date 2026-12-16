@@ -319,7 +319,12 @@ pub(crate) mod game {
         let out = goals::condition(kind, &mut record, &mut ctx);
         if out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT {
             let new = crate::units::goal_calls::attack(false, unit, ctx.impact, false);
-            crate::units::goals::ee_units_unit_set_goal(unit, new, false, 0);
+            crate::units::goals::unit_set_goal_in(
+                owner,
+                unit,
+                crate::units::goals::QueueEntry { index: 0, goal: new },
+                false,
+            );
         }
         if let Some(recording) = recording {
             crate::combat::capture_fold::capture_condition(&recording, &record, &out);

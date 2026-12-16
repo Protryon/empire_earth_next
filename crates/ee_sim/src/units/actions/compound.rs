@@ -171,13 +171,7 @@ impl ActionReads<'_> {
                         group_movement: false,
                     },
                 );
-                crate::units::goals::set_goal(
-                    unit,
-                    goal,
-                    queue,
-                    0,
-                    &mut crate::units::goals::ScopedGoals(Some(self.owner)),
-                );
+                crate::units::goals::set_goal(unit, goal, queue, 0, &mut crate::units::goals::ScopedGoals(self.owner));
             }
         }
     }
@@ -266,7 +260,7 @@ impl ActionReads<'_> {
                 goal,
                 queue,
                 0,
-                &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+                &mut crate::units::goals::ScopedGoals(self.owner),
             );
         }
     }
@@ -291,7 +285,7 @@ impl ActionReads<'_> {
                     goal,
                     false,
                     0,
-                    &mut crate::units::goals::ScopedGoals(Some(self.owner)),
+                    &mut crate::units::goals::ScopedGoals(self.owner),
                 );
             }
         }

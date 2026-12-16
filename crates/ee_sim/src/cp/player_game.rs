@@ -810,7 +810,13 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
     let cargo = || uid.and_then(|id| cp.read_unit(id, |_, u| u.cargo_len())).unwrap_or(0);
     match goal {
         (g, Some(ops::GOAL_LOAD_TRANSPORT)) => {
-            if crate::units::goal_obj::invoke(g, crate::units::rust_goal::GoalAction::LoadUnitCount, (0, 0)) as u32 == 0
+            if crate::units::goal_obj::invoke_in(
+                cp.owner,
+                g,
+                crate::units::rust_goal::GoalAction::LoadUnitCount,
+                (0, 0),
+            ) as u32
+                == 0
             {
                 return;
             }
@@ -872,17 +878,26 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
             if cargo() > 0 && detached {
                 // GetUnloadTransport(&x, &y): the goal's own fields
                 let mut gio = crate::units::rust_goal::EeUnitsGoalIo::default();
-                crate::units::goal_obj::invoke_io(
+                crate::units::goal_obj::invoke_io_in(
+                    cp.owner,
                     g,
                     crate::units::rust_goal::GoalAction::UnloadFields,
                     (0, 0),
                     &mut gio,
                 );
-                let new = crate::units::goal_calls::unload(true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
-                if crate::units::goal_obj::invoke(new, crate::units::rust_goal::GoalAction::UnloadCanUnload, (0, 0))
-                    != 0
+                let new = crate::units::goal_calls::unload_in(cp.owner, true, unit, [gio.i[0] as i32, gio.i[1] as i32]);
+                if crate::units::goal_obj::invoke_in(
+                    cp.owner,
+                    new,
+                    crate::units::rust_goal::GoalAction::UnloadCanUnload,
+                    (0, 0),
+                ) != 0
                 {
-                    crate::units::goals::ee_units_unit_queue_goal(unit, new, 0);
+                    crate::units::goals::unit_queue_goal_in(
+                        cp.owner,
+                        unit,
+                        crate::units::goals::QueueEntry { index: 0, goal: new },
+                    );
                 }
             }
         }
@@ -941,8 +956,16 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
     let found =
         crate::units::uu_ffi::dock_ship_placement_in(cp.owner, point, (class, sorted[0].handle), (false, true), &mut m);
     if found {
-        let goal = crate::units::goal_calls::ee_units_goal_new_location(
-            false, m[0][3], m[1][3], m[2][3], true, false, 0.0, false, 0,
+        let goal = crate::units::goal_calls::goal_new_location_in(
+            cp.owner,
+            false,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [m[0][3], m[1][3], m[2][3]],
+                forced_move: true,
+                should_face: false,
+                yaw: 0.0,
+                ..Default::default()
+            },
         );
         let queued = crate::units::goals::append_and_set_owner_in(
             cp.owner,

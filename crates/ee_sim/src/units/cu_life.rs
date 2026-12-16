@@ -1227,12 +1227,12 @@ impl QueueCleanup {
                 Self::Done => return,
                 Self::Removed(queues) => {
                     for mut queue in queues {
-                        queue.clear_owned(&mut crate::units::goals::Goals);
+                        queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
                     }
                     return;
                 }
                 Self::Excess(mut queue, count) => {
-                    queue.clear_owned(&mut crate::units::goals::Goals);
+                    queue.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
                     if count == 0 && !reset {
                         return;
                     }
@@ -1275,7 +1275,7 @@ impl LifeUpdate {
             if len < current {
                 return QueueCleanup::pop(unit, current - len);
             }
-            crate::units::goals::resize_unit_goal_queues(unit, len);
+            crate::units::goals::grow_unit_goal_queues(unit, len);
         }
         QueueCleanup::Done
     }

@@ -66,7 +66,7 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, kind: u8,
         save_unit(owner, &mut ctx, u, depth, &input)
     };
     if let Some(mut spare) = ctx.spare {
-        spare.clear_owned(&mut crate::units::goals::Goals);
+        spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
     }
     r
 }

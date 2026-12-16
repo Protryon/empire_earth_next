@@ -175,10 +175,10 @@ mod game {
                         set = true;
                     } else {
                         goals::add_goal_in(owner, unit, goals::QueueEntry { index: 0, goal: g }, 1);
-                        goals::refresh_both_for(Some(owner), unit);
+                        goals::refresh_both_for(owner, unit);
                     }
                 }
-                goals::refresh_both_for(Some(owner), unit);
+                goals::refresh_both_for(owner, unit);
                 if set {
                     wp::prepare_to_move_in(owner, unit);
                 }

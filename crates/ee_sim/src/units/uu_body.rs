@@ -1611,7 +1611,7 @@ pub mod game {
         }
 
         fn drop_unsuited_goals(&mut self, unit: u64) {
-            crate::units::goals::drop_unsuited_goals(unit, 0, &mut crate::units::goals::ScopedGoals(Some(self.owner)));
+            crate::units::goals::drop_unsuited_goals(unit, 0, &mut crate::units::goals::ScopedGoals(self.owner));
         }
         fn remove(&mut self, unit: u64, reason: Removal) {
             crate::units::unit_calls::game::kill_for(

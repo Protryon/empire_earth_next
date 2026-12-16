@@ -1688,7 +1688,7 @@ mod tests {
         // a citizen in a container with two queued goals keeps them when it idles (its queue 0)
         use crate::units::{goals, rec};
         let mut citizen = Box::new(crate::world::unit::Unit::new(true));
-        goals::resize_unit_goal_queues(&mut citizen, 1);
+        goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2]);
         let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));
         let record = EeUnitRecord {
