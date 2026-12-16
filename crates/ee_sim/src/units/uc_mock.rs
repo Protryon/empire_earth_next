@@ -899,7 +899,7 @@ impl UcRust for Mock {
     ) -> bool {
         unreachable!("no body here docks")
     }
-    fn can_stand_on(&mut self, _x: i32, _y: i32, _unit: u64) -> bool {
+    fn can_stand_on(&mut self, _tile: [i32; 2], _unit: u64) -> bool {
         unreachable!("no body here tests standing")
     }
 }

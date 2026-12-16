@@ -655,29 +655,28 @@ pub enum AirportQueue {
 }
 
 /// Position in the requested queue at the plane's home airport, or -1.
-pub fn queue_position<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit, queue: AirportQueue) -> i32 {
-    UnitStep::for_owner(
-        &crate::astar::world_view::RegisteredWorld,
-        unit as u64,
-        |UnitStep { world, handle, .. }| {
-            let a = p.control(world);
-            let unit = handle as Unit;
-            let home = h.home_base(world, unit);
-            for slot in &a.slots {
-                if slot.airport_ptr() != home {
-                    continue;
-                }
-                let q = match queue {
-                    AirportQueue::Takeoff => &slot.takeoff,
-                    AirportQueue::Landing => &slot.landing,
-                };
-                if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
-                    return i as i32;
-                }
-            }
-            -1
-        },
-    )
+pub fn queue_position(
+    world: &crate::World,
+    p: AtcRef,
+    h: &(impl PlaneRecords + ?Sized),
+    unit: Unit,
+    queue: AirportQueue,
+) -> i32 {
+    let a = p.control(world);
+    let home = h.home_base(world, unit);
+    for slot in &a.slots {
+        if slot.airport_ptr() != home {
+            continue;
+        }
+        let q = match queue {
+            AirportQueue::Takeoff => &slot.takeoff,
+            AirportQueue::Landing => &slot.landing,
+        };
+        if let Some(i) = q.iter().position(|item| item.unit_ptr() == unit) {
+            return i as i32;
+        }
+    }
+    -1
 }
 
 /// `IsTakeOffDone` (0x54f6e9): outside the airport and, for air traffic type 1, at 5% of the cruise altitude above
@@ -1050,8 +1049,13 @@ pub fn host_remove_from_takeoff_queues(p: AtcId, unit: Unit) -> bool {
 pub fn host_clear_airport_queue(p: AtcId, airport: Unit, kind: i32) -> bool {
     clear_airport_queue(AtcRef(p), &mut Live, airport, kind)
 }
-pub fn host_queue_position(p: AtcId, unit: Unit, queue: AirportQueue) -> i32 {
-    queue_position(AtcRef(p), &mut Live, unit, queue)
+pub fn host_queue_position(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: AtcId,
+    unit: Unit,
+    queue: AirportQueue,
+) -> i32 {
+    owner.inspect(|world| queue_position(world, AtcRef(p), &Live, unit, queue))
 }
 pub fn host_remove_plane(p: AtcId, airport: Unit, unit: Unit) {
     remove_plane(AtcRef(p), &mut Live, airport, unit);

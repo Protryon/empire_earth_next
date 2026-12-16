@@ -251,7 +251,7 @@ impl UcRust for Mock {
         self.docks.push(facing_only);
         self.placed
     }
-    fn can_stand_on(&mut self, x: i32, y: i32, _unit: u64) -> bool {
+    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
         self.standable.contains(&(x, y))
     }
 }
