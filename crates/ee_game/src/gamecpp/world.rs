@@ -273,8 +273,6 @@ fn load_unit_media(owner: &crate::sim_world::WorldCell, pl: P, button_player_of_
 /// The ctor's members (the world layout registered first; the ghost lock made; the statistics reset).
 pub fn ee_gamecpp_world_init(w: *mut c_void) {
     let w = w as P;
-    #[cfg(not(test))]
-    super::unit_objs::world_record_bases_check();
     super::fx_world::register_gfx_layout();
     wf(w).mWindYaw = 0.0;
     wf(w).mEffectManager = core::ptr::null_mut();

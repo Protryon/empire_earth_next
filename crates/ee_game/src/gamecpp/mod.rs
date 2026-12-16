@@ -694,7 +694,7 @@ pub(crate) fn player_class_media(
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
+    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
 }
 
 /// Quits the data preloading thread.
@@ -1058,7 +1058,7 @@ pub(crate) fn goal_cast(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: 
 }
 
 /// Reads a location goal's 3D point (`ee_sim::units::rust_goal::GoalAction::Location`).
-pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> ee_base::records::Ge3DPoint {
+pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, goal: P) -> ee_base::math::types::Ge3DPoint {
     let mut pt = [0.0f32; 3];
     ee_sim::units::goal_calls::goal_point_in(
         owner,
@@ -1068,7 +1068,7 @@ pub(crate) fn goal_location(owner: &dyn ee_sim::world::game_hooks::GameWorld, go
         &mut pt,
         true,
     );
-    ee_base::records::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
+    ee_base::math::types::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
 }
 
 /// A packed snapshot of a locked 32-bit GE surface.
