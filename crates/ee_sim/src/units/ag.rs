@@ -339,12 +339,13 @@ impl FormationPlace {
 
 /// Commands may run callbacks. Always finish a planning read before issuing one.
 pub trait AgHost {
-    type Records: AgRecords;
-    fn read_plan<R>(&self, phase: impl FnOnce(&Self::Records) -> R) -> R;
+    /// Remove a departing member before returning its split route. Range checks
+    /// instead leave the member in place until the callbacks have run.
+    fn next_departure(&mut self, walk: &mut FilterWalk, groups: &mut SplitGroups) -> Option<(u64, Departure)>;
+    fn advance_plan(&mut self, plan: &mut Plan);
     /// `RemoveUnit(u)` (the virtual)
     fn remove(&mut self, g: u64, u: u64);
     fn finish(&mut self, g: u64);
-    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]);
     fn request_all_paths(&mut self, g: u64);
     fn request_paths(&mut self, g: u64, units: &[u64]);
     /// `EESendGroupCommand(g, target, mPlayer->GetPlayerID(), command, 0)`
@@ -392,7 +393,6 @@ pub trait AgHost {
     fn seen_by(&mut self, target: u64, player: u64) -> bool;
     /// `EECanPriestConvert(u, target)`
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool;
-    fn reference(&mut self, u: u64);
     fn dereference(&mut self, u: u64);
     /// `U2DRectangle<float>(left, top, right, bottom).GetClosestPoint(p)`
     fn rect_closest(&mut self, bounds: Rect, p: [f32; 2]) -> [f32; 2];
@@ -537,15 +537,15 @@ fn mobile(s: &EeUnitsAgUnit) -> bool {
     s.commandable != 0 && s.hit_points > 0 && (s.max_velocity != 0.0 || s.unit_type == UNIT_TYPE_AIRPORT)
 }
 
-enum Departure {
+pub enum Departure {
     Remove,
     Split(u64, SplitRoute),
     CheckRange { target: u64, player: u64, convert: Option<u64>, slow: bool },
     HoldAttacker,
 }
 
-struct FilterWalk {
-    group: u64,
+pub struct FilterWalk {
+    pub(super) group: u64,
     filter: Filter,
     index: u32,
     target: Option<EeUnitsAgUnit>,
@@ -553,7 +553,7 @@ struct FilterWalk {
 }
 
 impl FilterWalk {
-    fn next(&mut self, r: &impl AgRecords, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
+    pub(super) fn next(&mut self, r: &impl AgRecords, groups: &mut SplitGroups) -> Option<(u64, Departure)> {
         // Snapshot class and complex identity before the first removal.
         if let Filter::AroundUnit(target) | Filter::Resource(target) = self.filter {
             self.target.get_or_insert_with(|| r.unit(target));
@@ -655,16 +655,11 @@ impl FilterWalk {
 fn filter_members<H: AgHost + ?Sized>(h: &mut H, group: u64, filter: Filter) -> SplitGroups {
     let mut groups = SplitGroups::new(group);
     let mut walk = FilterWalk { group, filter, index: 0, target: None, checking_range: false };
-    while let Some((unit, call)) = h.read_plan(|r| walk.next(r, &mut groups)) {
+    while let Some((unit, call)) = h.next_departure(&mut walk, &mut groups) {
         match call {
-            Departure::Remove => h.remove(walk.group, unit),
-            Departure::Split(member, route) => {
-                h.remove(walk.group, unit);
-                h.join_split(&mut groups, member, route);
-            }
+            Departure::Remove => {}
+            Departure::Split(member, route) => h.join_split(&mut groups, member, route),
             Departure::HoldAttacker => {
-                h.reference(unit);
-                h.remove(walk.group, unit);
                 h.join_split(&mut groups, unit, SplitRoute::Attacker);
                 h.dereference(unit);
             }
@@ -1065,23 +1060,52 @@ impl Orders {
     }
 }
 
+/// Carry only decisions and the original scan bounds across callbacks.
+pub struct Plan {
+    pub(super) group: u64,
+    orders: Option<Orders>,
+    resume: Option<AfterCheck>,
+    pending: Option<(u64, MemberOrder)>,
+    pub(super) location: Option<[f32; 3]>,
+}
+
+impl Plan {
+    pub(super) fn new(group: u64) -> Self {
+        Self { group, orders: None, resume: None, pending: None, location: None }
+    }
+
+    /// Prepare the next command or request a formation goal location. The
+    /// caller publishes the unload flag before resolving the location.
+    pub(super) fn advance(&mut self, r: &impl AgRecords) -> Option<(u64, bool)> {
+        let orders = self.orders.get_or_insert_with(|| Orders::begin(r, self.group));
+        if let GroupTask::Formation { unload } = orders.task {
+            if unload {
+                orders.state.moves_together = 1;
+            }
+            return Some((orders.state.goal, unload));
+        }
+        self.pending = self.resume.take().and_then(|check| check.resolve(r, orders.state)).or_else(|| orders.next(r));
+        None
+    }
+}
+
 /// `Plan`: hands the group's goal to its units by the group's action.
 pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
+    let mut cursor = Plan::new(g);
+    h.advance_plan(&mut cursor);
+    plan_from(h, cursor);
+}
+
+pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan) {
     let mut healing = false;
     let mut flag = false;
-    let mut cursor = None;
-    let mut resume: Option<AfterCheck> = None;
-    let (task, goal) = loop {
-        let (gs, task, pending, last) = h.read_plan(|r| {
-            let orders = cursor.get_or_insert_with(|| Orders::begin(r, g));
-            let pending = resume.take().and_then(|check| check.resolve(r, orders.state)).or_else(|| orders.next(r));
-            (orders.state, orders.task, pending, orders.remaining.is_empty())
-        });
-        let goal = gs.goal;
-        let queued = gs.queued != 0;
-        let Some((u, order)) = pending else {
-            break (task, goal);
-        };
+    let g = cursor.group;
+    let orders = cursor.orders.as_ref().expect("started plan");
+    let gs = orders.state;
+    let task = orders.task;
+    let goal = gs.goal;
+    let queued = gs.queued != 0;
+    while let Some((u, order)) = cursor.pending.take() {
         match order {
             MemberOrder::DropOff { storage, order } => match order {
                 DropOff::Queue => {
@@ -1106,7 +1130,7 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
             },
             MemberOrder::Gather { resource, tile: (x, y), current_goal } => {
                 if h.can_get_to(u, x, y) {
-                    resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal });
+                    cursor.resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal });
                 } else {
                     let point = [x as f32, y as f32, 0.0];
                     let l = h.new_location(NewLocation::plain(point, true));
@@ -1142,7 +1166,7 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                     h.act(u, ACTION_PREPARE_TO_MOVE);
                 }
             }
-            MemberOrder::Attack { behind, plan } => resume = issue_attack(h, &gs, (u, behind, plan), &mut flag),
+            MemberOrder::Attack { behind, plan } => cursor.resume = issue_attack(h, &gs, (u, behind, plan), &mut flag),
             MemberOrder::Heal { location, commandable, mobile } => {
                 if commandable && h.suits(goal, u) {
                     let c = h.clone_goal(goal);
@@ -1185,17 +1209,18 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: u64) {
                 h.act(u, ACTION_GET_NEXT_PATROL_POINT);
             }
         }
-        if last && resume.is_none() {
-            break (task, goal);
+        if cursor.resume.is_none() && cursor.orders.as_ref().expect("started plan").remaining.is_empty() {
+            break;
         }
-    };
+        h.advance_plan(&mut cursor);
+    }
     match task {
         GroupTask::Disband => h.finish(g),
         GroupTask::Heal { patient, .. } => {
             h.send_command(g, patient, if healing { AG_COMMAND_HEAL } else { AG_COMMAND_MOVE })
         }
         GroupTask::AttackUnit(_) => h.clear_attacker(goal),
-        GroupTask::Formation { unload } => lay_out_formation(h, g, unload),
+        GroupTask::Formation { .. } => lay_out_formation(h, g, gs, cursor.location.expect("formation location")),
         _ => {}
     }
 }
@@ -1300,8 +1325,7 @@ fn issue_attack<H: AgHost + ?Sized>(
 
 /// `LayOutFormation`: arranges the formation on the goal, gives every unit a move or unload goal at its slot and
 /// requests the paths.
-fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, unload: bool) {
-    let (gs, location) = h.formation_goal(g, unload);
+fn lay_out_formation<H: AgHost + ?Sized>(h: &mut H, g: u64, gs: EeUnitsAgGroup, location: [f32; 3]) {
     let queued = gs.queued != 0;
     let goal = gs.goal;
     let kind = gs.goal_kind;

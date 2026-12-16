@@ -1108,20 +1108,50 @@ impl RemoveMember {
     pub(super) fn publish_flags(&self, world: &mut World, flags: i32) {
         live_group(world, self.group).kind_flags = flags;
     }
+
+    fn prepare(world: &World, records: &impl GroupRecords, group: G, unit: u64, active: bool) -> Self {
+        let slot = group_in(world, group)
+            .units
+            .iter()
+            .position(|&u| u == unit)
+            .map(|index| (index, records.snapshot(unit).unit_type));
+        Self { group, unit, slot, active }
+    }
+
+    /// The planner can hold an active member and resolve its slot during
+    /// filtering. Saved groups may refresh a button before the slot lookup.
+    pub(super) fn hold_active(world: &mut World, group: G, unit: u64) -> Option<Self> {
+        if group_in(world, group).kind != GroupKind::Active {
+            return None;
+        }
+        super::step::UnitStep::for_tick(world, unit).retain();
+        Some(Self::prepare(world, world, group, unit, true))
+    }
+
+    pub(super) fn finish(self, h: &mut impl GroupHost) {
+        let Self { group: g, unit, active, .. } = self;
+        if self.slot.is_some() {
+            h.dereference_unit(unit);
+        } else if !active {
+            return;
+        }
+        let old = h.finish_removal(self);
+        if active {
+            if old != 0 {
+                dereference(h, old as G);
+            }
+            if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
+                h.path_cancel(path);
+                release_request(h, path);
+            }
+            h.dereference_unit(unit);
+        }
+    }
 }
 
 /// Saved-button callbacks can change membership. Resolve the slot after the notification.
-fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, active: bool) -> u64 {
-    let slot = h.inspect(|world, records| {
-        let index = group_in(world, g).units.iter().position(|&u| u == unit)?;
-        Some((index, records.snapshot(unit).unit_type))
-    });
-    if slot.is_some() {
-        h.dereference_unit(unit);
-    } else if !active {
-        return 0;
-    }
-    h.finish_removal(RemoveMember { group: g, unit, slot, active })
+fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, active: bool) {
+    h.inspect(|world, records| RemoveMember::prepare(world, records, g, unit, active)).finish(h)
 }
 
 /// `RemoveUnit(unit)` (virtual): a hot-key group refreshes its button first when the unit was its first; a selection
@@ -1151,15 +1181,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
         }
         GroupKind::Active => {
             h.reference_unit(unit);
-            let old = base_remove_unit(h, g, unit, true);
-            if old != 0 {
-                dereference(h, old as G);
-            }
-            if let Some(path) = h.change_membership(unit, Membership::Remove(raw_of(g))).filter(|&path| path != 0) {
-                h.path_cancel(path);
-                release_request(h, path);
-            }
-            h.dereference_unit(unit);
+            base_remove_unit(h, g, unit, true);
         }
     }
 }
