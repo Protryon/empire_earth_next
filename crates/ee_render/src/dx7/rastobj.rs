@@ -120,7 +120,8 @@ mod objects {
 
     /// `surface->AttachSurface(attached)`.
     pub(super) unsafe fn surface_attach(s: H, attached: H) -> i32 {
-        EeDx7Surface::attach(surface(s), &mut RawGx, &mut RawHost, attached) as i32
+        let other = &*surface(attached);
+        (*surface(s)).attach_surface(&mut RawGx, &mut RawHost, other) as i32
     }
 
     /// `surface->Reference()`.

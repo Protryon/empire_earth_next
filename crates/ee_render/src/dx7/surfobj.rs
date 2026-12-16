@@ -6,7 +6,7 @@
 //! [`crate::dx7::scrobj`]).
 //!
 //! No reference to an object lives across a host call: a dereference may delete a surface (its destructor runs
-//! [`EeDx7Surface::destroy`]), so each method works on the raw pointer and copies out what it needs first.
+//! [`EeDx7Surface::delete`]), so each method works on the raw pointer and copies out what it needs first.
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::cell::Cell;
@@ -154,7 +154,7 @@ impl Objects {
         if cfg!(test) {
             self.call(EeDx7ObjOp::SurfaceAllocatedSize, surface, 0, 0) as u32
         } else {
-            EeDx7Surface::allocated_size(self.surface_object(surface))
+            (*self.surface_object(surface)).size_in_bytes()
         }
     }
 
@@ -447,23 +447,6 @@ impl EeDx7Surface {
         }
     }
 
-    /// [`Self::delete`] by pointer (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` was made by [`Self::create`] and is not used again.
-    pub unsafe fn destroy<G: Gx>(p: *mut Self, gx: &mut G) {
-        (*Box::from_raw(p)).delete(gx);
-    }
-
-    /// [`Self::attach_surface`] by pointer and handle (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live; `surface` is a live `DX7Surface` other than `p`'s.
-    pub unsafe fn attach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, surface: H) -> i32 {
-        let other = &*Self::object_of(p, surface);
-        sf(p).attach_surface(gx, host, other)
-    }
-
     /// The first attached surface, or null for an empty chain.
     #[cfg(not(test))]
     pub(crate) fn first_attached(&self) -> H {
@@ -543,55 +526,6 @@ impl EeDx7Surface {
         })
     }
 
-    /// [`Self::fill`] by pointer (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn clear<G: Gx, O: Host>(
-        p: *mut Self,
-        gx: &mut G,
-        host: &mut O,
-        rect: Option<GeRectangle>,
-        color: [f32; 3],
-        alpha: f32,
-    ) -> i32 {
-        (*p).fill(gx, host, rect, color, alpha)
-    }
-
-    /// [`Self::blit_to`] by pointer and handle (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`.
-    pub unsafe fn copy_to<G: Gx, O: Host>(
-        p: *mut Self,
-        gx: &mut G,
-        host: &mut O,
-        target: H,
-        source: GeRectangle,
-        destination: GeRectangle,
-        transparent: bool,
-    ) -> i32 {
-        let target = &*Self::object_of(p, target);
-        (*p).blit_to(gx, host, target, source, destination, transparent)
-    }
-
-    /// [`Self::filter_to`] by pointer and handle (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`.
-    pub unsafe fn copy_with_filter<G: Gx, O: Host>(
-        p: *mut Self,
-        gx: &mut G,
-        host: &mut O,
-        target: H,
-        source: GeRectangle,
-        destination: GeRectangle,
-    ) -> i32 {
-        let t = Self::object_of(p, target);
-        let other = if t == p { None } else { Some(sf(t)) };
-        sf(p).filter_to(gx, host, other, source, destination)
-    }
-
     /// `Copy16BitWithFilter`/`Copy32BitWithFilter` from `source` into `target` (`None`: the source itself, as a
     /// copy within one surface): locks both, copies, unlocks; returns the source's `Unlock` result (a failed target
     /// lock is not reported). Reads outside a locked image are 0 and writes outside it are dropped (out of bounds in
@@ -650,25 +584,9 @@ impl EeDx7Surface {
         Cell::from_mut(bytes).as_slice_of_cells()
     }
 
-    /// [`Self::detach_surface`] by pointer (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live; `index` is one of its attached surfaces.
-    pub unsafe fn detach<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: usize) -> i32 {
-        sf(p).detach_surface(gx, host, index)
-    }
-
     /// `Flip`.
     pub fn flip<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, wait: bool) -> i32 {
         surface::flip(gx, host, self.surface(), wait)
-    }
-
-    /// [`Self::size_in_bytes`] by pointer (the replays' and tests' callers).
-    ///
-    /// # Safety
-    /// `p` is live.
-    pub unsafe fn allocated_size(p: *mut Self) -> u32 {
-        (*p).size_in_bytes()
     }
 
     /// `Lock`: records the memory address and row pitch.

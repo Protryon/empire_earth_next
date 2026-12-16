@@ -499,7 +499,7 @@ fn dereference(h: H) {
     trace(format!("surface {serial} deref -> {}", unsafe { (*s).refs } - 1));
     unsafe { (*s).refs -= 1 };
     if unsafe { (*s).refs } == 0 {
-        unsafe { EeDx7Surface::destroy((*s).object, &mut ReplayGx) };
+        unsafe { Box::from_raw((*s).object) }.delete(&mut ReplayGx);
         trace(format!("surface delete {serial}"));
         w(|w| {
             w.surfaces.remove(&serial);
@@ -587,7 +587,7 @@ unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
             dereference(obj);
             0
         }
-        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { EeDx7Surface::allocated_size((*surface(obj)).object) as isize },
+        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { (*(*surface(obj)).object).size_in_bytes() as isize },
         EeDx7ObjOp::SurfaceMetrics => {
             let s = surface(obj);
             let d = unsafe { (*(*s).object).desc };
@@ -687,7 +687,7 @@ fn dump_surface(h: H) {
     let o = unsafe { &*obj(h) };
     let d = o.desc;
     let scale = if o.gx.is_null() { 1.0 } else { w(|w| w.gx[g(o.gx) - 1].scale) };
-    let size = unsafe { EeDx7Surface::allocated_size(obj(h)) };
+    let size = unsafe { (*obj(h)).size_in_bytes() };
     trace(format!(
         "surface {} refs {} type {} fmt {} vol {} depth {} w {} h {} desc {} {} {} {} 3d {} tr {} na {} bpr {} mem {} text {} \
          parent {} gx {} scale {:08x} color {:08x} {:08x} {:08x} size {size} attached {}",
@@ -858,7 +858,7 @@ fn surface_op(s: H) {
         0 => {
             let o = any_surface();
             if o != s && unsafe { (*obj(o)).attached.is_empty() } {
-                let res = unsafe { EeDx7Surface::attach(obj(s), gx, host, o) };
+                let res = unsafe { (*obj(s)).attach_surface(gx, host, &*obj(o)) };
                 trace(format!("attach {} {} -> {res}", surface_serial(s), surface_serial(o)));
             }
         }
@@ -866,14 +866,14 @@ fn surface_op(s: H) {
             let n = unsafe { (*obj(s)).attached.len() };
             if n > 0 {
                 let i = (r() as usize) % n;
-                let res = unsafe { EeDx7Surface::detach(obj(s), gx, host, i) };
+                let res = unsafe { (*obj(s)).detach_surface(gx, host, i) };
                 trace(format!("detach {} {i} -> {res}", surface_serial(s)));
             }
         }
         2 => {
             if colorable(s) {
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, None, c, alpha) };
+                let res = unsafe { (*obj(s)).fill(gx, host, None, c, alpha) };
                 trace(format!("clear {} -> {res}", surface_serial(s)));
             }
         }
@@ -881,7 +881,7 @@ fn surface_op(s: H) {
             if colorable(s) {
                 let a = rect(s);
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, Some(a), c, alpha) };
+                let res = unsafe { (*obj(s)).fill(gx, host, Some(a), c, alpha) };
                 trace(format!("clear rect {} -> {res}", surface_serial(s)));
             }
         }
@@ -890,7 +890,7 @@ fn surface_op(s: H) {
             let a = rect(s);
             let b = rect(t);
             let transparent = r() % 2 != 0;
-            let res = unsafe { EeDx7Surface::copy_to(obj(s), gx, host, t, a, b, transparent) };
+            let res = unsafe { (*obj(s)).blit_to(gx, host, &*obj(t), a, b, transparent) };
             trace(format!("copy {} {} -> {res}", surface_serial(s), surface_serial(t)));
         }
         5 => {
@@ -899,7 +899,9 @@ fn surface_op(s: H) {
             if colorable(s) && colorable(t) && sized(s) && sized(t) && (ds == 16 || ds == 32) && ds == dt {
                 let a = rect(s);
                 let b = rect(t);
-                let res = unsafe { EeDx7Surface::copy_with_filter(obj(s), gx, host, t, a, b) };
+                let (from, to) = (obj(s), obj(t));
+                // SAFETY: the two live surfaces, borrowed for the copy (the same one: no second borrow)
+                let res = unsafe { (*from).filter_to(gx, host, (to != from).then(|| &mut *to), a, b) };
                 trace(format!(
                     "filter {} {} -> {res} pixels {:016x}",
                     surface_serial(s),
@@ -953,7 +955,7 @@ fn surface_op(s: H) {
             trace(format!("logical {}", surface_serial(s)));
         }
         _ => {
-            let size = unsafe { EeDx7Surface::allocated_size(obj(s)) };
+            let size = unsafe { (*obj(s)).size_in_bytes() };
             trace(format!("size {} {size}", surface_serial(s)));
         }
     }
