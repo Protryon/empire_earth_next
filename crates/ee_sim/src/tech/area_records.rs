@@ -581,7 +581,13 @@ impl AreaRecords {
     /// The media load precedes installing the owner. Reference the live unit
     /// before resolving its player, matching CreateAreaEffect.
     #[cfg(not(test))]
-    pub fn create(&self, index: u32, owner: Option<AreaOwnerHandle>, variant: usize) -> Option<AreaEffectHandle> {
+    pub fn create(
+        &self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        index: u32,
+        owner: Option<AreaOwnerHandle>,
+        variant: usize,
+    ) -> Option<AreaEffectHandle> {
         let effect = self.construct(
             index,
             || ee_data::tables::game_variant(variant).expect("active world game variant").mMoraleBonus,
@@ -589,8 +595,12 @@ impl AreaRecords {
         )?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
-            crate::units::cu_fwd_view::unit_reference(u.raw() as u64);
-            let id = crate::units::unit_geom::with_unit(u.raw() as u64, |v| v.player().map_or(0, |p| p.id() as i32))
+            crate::units::cu_fwd_view::unit_reference_in(session, u.raw() as u64);
+            let id = session
+                .inspect(|w| {
+                    crate::world::UnitView::from_world_handle(w, u.raw() as u64)
+                        .and_then(|v| v.player().map(|p| p.id() as i32))
+                })
                 .unwrap_or(0);
             self.effects.update(effect.raw(), |r| r.fields.mPlayer = id);
         }

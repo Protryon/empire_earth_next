@@ -290,8 +290,12 @@ pub(crate) fn with_class<R>(class_obj: u64, f: impl FnOnce(crate::world::view::C
 }
 
 /// Runs `f` on a live `GroupView` (returns `None` when `group == 0`).
-pub(crate) fn with_group<R>(group: u64, f: impl FnOnce(crate::world::GroupView<'_>) -> R) -> Option<R> {
-    RecordRead::scope(|t| group_view(t, group).map(f))
+pub(crate) fn with_group<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    f: impl FnOnce(crate::world::GroupView<'_>) -> R,
+) -> Option<R> {
+    RecordRead::scope_for(owner, |t| group_view(t, group).map(f))
 }
 
 /// Runs `f` on a live `StatsView` (returns `None` when `stats == 0`).

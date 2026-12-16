@@ -71,11 +71,6 @@ pub fn distance_squared_to(complex: &UnitView, other: &UnitView) -> f32 {
     distance_squared_y_first([a[0], a[1]], [b[0], b[1]])
 }
 
-/// The view of a unit handle the C++ handed in, for `f` (None for 0).
-pub fn with_unit<R>(unit: u64, f: impl FnOnce(&UnitView) -> R) -> Option<R> {
-    crate::world::RecordRead::scope(|token| crate::units::rec::unit_view(token, unit).map(|u| f(&u)))
-}
-
 /// `GetLineOfSight()`: the stats' sight and the unit's own.
 pub fn line_of_sight(u: &UnitView) -> f32 {
     let base: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mLineOfSight);

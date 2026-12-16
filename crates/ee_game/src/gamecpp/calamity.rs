@@ -1168,8 +1168,10 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
                 Some((cx, ee_sim::world::view::game_variant_id(world)))
             })
             .unwrap_or_default();
-        let area_effect =
-            r.areas.create(0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant).expect("live area effect");
+        let area_effect = r
+            .areas
+            .create(r.owner, 0x2e, ee_sim::ids::AreaOwnerHandle::from_raw(cx), variant)
+            .expect("live area effect");
         crate::gamecpp::gameops_direct::cx_area_effects_add(r.owner, r.areas, cx, area_effect);
         r.areas.release(area_effect);
         super::records::cal_links(c).mTargetLocation = unit_position(cx);

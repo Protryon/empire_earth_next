@@ -593,9 +593,9 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
 }
 
 /// Extend the owned goal queue at the current simulation time.
-fn queue_add_time(cx: P, i: i64, ms: i32) {
-    use ee_sim::units::goals::{change_timer, TimerUpdate};
-    assert!(change_timer(cx as u64, i as usize, TimerUpdate::Extend { delay: ms }), "live goal queue");
+fn queue_add_time(owner: &dyn ee_sim::world::game_hooks::GameWorld, cx: P, i: i64, ms: i32) {
+    use ee_sim::units::goals::{change_timer_in, TimerUpdate};
+    assert!(change_timer_in(owner, cx as u64, i as usize, TimerUpdate::Extend { delay: ms }), "live goal queue");
 }
 
 /// An unload goal's `GetUnloadTransport()`.
@@ -1206,7 +1206,7 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
         }
         UnitCommand::RallyTime { queue } => {
             if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
-                queue_add_time(u, queue, 60000);
+                queue_add_time(owner, u, queue, 60000);
             }
         }
         UnitCommand::Behavior { index } => {
@@ -1247,7 +1247,7 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
             unit_queue_goal_in(owner, u as u64, QueueEntry { goal, index: 0 });
             let copy = ee_sim::units::goal_obj::clone_goal_in(owner, goal);
             unit_queue_goal_in(owner, u as u64, QueueEntry { goal: copy, index: 1 });
-            queue_add_time(u, 1, 1000);
+            queue_add_time(owner, u, 1, 1000);
         }
         UnitCommand::Pack { class, player_id } => {
             let new = replace_unit(owner, u, player_id, class as P);

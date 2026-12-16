@@ -41,8 +41,12 @@ pub(crate) fn class_read<R: Default>(class_obj: u64, f: impl FnOnce(ClassView<'_
 }
 
 /// `f` on a live `GroupView` (default when 0).
-fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
-    crate::units::rec::with_group(group, f).unwrap_or_default()
+fn group_read<R: Default>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    group: u64,
+    f: impl FnOnce(GroupView<'_>) -> R,
+) -> R {
+    crate::units::rec::with_group(owner, group, f).unwrap_or_default()
 }
 
 /// Searches and world updates borrow the caller's game session. In particular,
@@ -157,7 +161,7 @@ impl UuHost for Session<'_> {
     }
     fn can_move_on_terrain(&mut self, class_obj: u64, unit: u64, terrain: i32) -> bool {
         class_read(class_obj, |c| {
-            RecordRead::scope(|t| {
+            RecordRead::scope_for(self.0, |t| {
                 let stats = unit_view(t, unit).and_then(|u| u.stats());
                 crate::units::cls_answers::can_move_on_terrain(
                     &c.unit_class().fields,
@@ -169,7 +173,7 @@ impl UuHost for Session<'_> {
     }
     fn passable_flags(&mut self, class_obj: u64, unit: u64) -> i32 {
         class_read(class_obj, |c| {
-            RecordRead::scope(|t| {
+            RecordRead::scope_for(self.0, |t| {
                 let stats = unit_view(t, unit).and_then(|u| u.stats());
                 crate::units::cls_answers::passable_flags(
                     &c.unit_class().fields,
@@ -250,7 +254,7 @@ impl UuHost for Session<'_> {
         self.manager(|w, _| crate::units::player_units::Roster::Slot(index as usize).handles_in(w, false))
     }
     fn part(&mut self, complex: u64, next: bool) -> u64 {
-        RecordRead::scope(|t| {
+        RecordRead::scope_for(self.0, |t| {
             unit_view(t, complex).map_or(0, |u| if next { u.next_part_handle() } else { u.previous_part_handle() })
         })
     }
@@ -258,7 +262,9 @@ impl UuHost for Session<'_> {
         crate::units::ucn_noted::facing_quarter(self.0, x, y)
     }
     fn location(&mut self, complex: u64) -> GeTransformation {
-        GeTransformation { m: RecordRead::scope(|t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default() }
+        GeTransformation {
+            m: RecordRead::scope_for(self.0, |t| unit_view(t, complex).map(|u| u.transform())).unwrap_or_default(),
+        }
     }
     fn set_animation(&mut self, complex: u64, animation: i32) {
         crate::units::cu_body::set_animation(
@@ -286,7 +292,7 @@ impl UuHost for Session<'_> {
     }
     fn group_units(&mut self, player: u64) -> i32 {
         let g = player_read(player, |p| p.active_group_handle());
-        group_read(g, |g| g.len() as i32)
+        group_read(self.0, g, |g| g.len() as i32)
     }
     fn group_continent(&mut self, player: u64) -> u16 {
         // SAFETY: a live player
@@ -328,10 +334,10 @@ impl UuHost for Session<'_> {
         .expect("naval path requires a published region table")
     }
     fn goal_kind(&mut self, unit: u64) -> i32 {
-        RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
+        RecordRead::scope_for(self.0, |t| unit_view(t, unit).and_then(|u| u.goal()).map_or(-1, |g| i32::from(g.0)))
     }
     fn stats_range(&mut self, unit: u64) -> f32 {
-        RecordRead::scope(|t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
+        RecordRead::scope_for(self.0, |t| unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()))
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(complex, x, y)
