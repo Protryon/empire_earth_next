@@ -132,7 +132,7 @@ fn a_failed_activation_clears_the_active_rasterizer() {
     let q = Box::into_raw(rasterizer(0x11));
     // SAFETY: the rasterizers just made, not borrowed
     unsafe {
-        ee_ge_rast_set_active(0x99 as *mut c_void);
+        set_active(0x99 as *mut c_void);
         ACTIVATION.with(|a| a.set(9));
         assert_eq!(EeGeRasterizer::activate(p), 9);
         assert!(active().is_null());

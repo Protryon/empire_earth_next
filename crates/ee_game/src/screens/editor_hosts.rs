@@ -136,7 +136,7 @@ pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     0
 }
 
-/// The game window's width (`height` false) or height as a float (`ee_ge_win_size`).
+/// The game window's width (`height` false) or height as a float (`GameWindow::size`).
 fn window_size(height: bool) -> f32 {
     if height {
         crate::screens::obj_direct::gb_window_height()

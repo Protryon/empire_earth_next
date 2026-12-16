@@ -215,14 +215,31 @@ pub struct GameManagerHost;
 #[cfg(not(test))]
 mod game_host {
     use super::*;
-    use crate::ge::cppobj;
+    use crate::ge::cppobj::{self, Shared, TextureShell};
     use crate::ge::texobj_tex::EeGeTexture;
     use ee_base::png::PngTexture;
-    use ee_base::ts::{ee_ts_section_enter, ee_ts_section_free, ee_ts_section_leave, ee_ts_section_new, EeTsSection};
+    use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection, PlatHost};
 
-    // SAFETY (every method): the handles are live objects of the kinds the methods name (the trait's contract).
+    // The handles are live objects of the kinds the methods name (the trait's contract): these make their typed
+    // handles.
+
+    fn shell(texture: usize) -> TextureShell {
+        // SAFETY: a live texture (the trait's contract)
+        unsafe { TextureShell::from_handle(texture) }.expect("a texture")
+    }
+
     fn tex<'a>(texture: usize) -> &'a mut EeGeTexture {
-        unsafe { &mut *cppobj::counted::<EeGeTexture>(texture) }
+        shell(texture).get()
+    }
+
+    fn path(path: usize) -> Shared {
+        // SAFETY: the manager's live, referenced path (the trait's contract)
+        unsafe { Shared::from_handle(path) }.expect("a path")
+    }
+
+    fn lock<'a>(lock: usize) -> &'a EeTsSection {
+        // SAFETY: the lock `lock_create` made, live until `lock_destroy`
+        unsafe { &*(lock as *const EeTsSection) }
     }
 
     impl ManagerHost for GameManagerHost {
@@ -232,17 +249,17 @@ mod game_host {
         fn lock_destroy(&self, lock: usize) {
             unsafe { ee_ts_section_free(lock as *mut EeTsSection) }
         }
-        fn lock_enter(&self, lock: usize) {
-            unsafe { ee_ts_section_enter(lock as *const EeTsSection) }
+        fn lock_enter(&self, l: usize) {
+            lock(l).enter(&PlatHost);
         }
-        fn lock_leave(&self, lock: usize) {
-            unsafe { ee_ts_section_leave(lock as *const EeTsSection) }
+        fn lock_leave(&self, l: usize) {
+            lock(l).leave(&PlatHost);
         }
-        fn path_reference(&self, path: usize) {
-            unsafe { cppobj::reference(path) }
+        fn path_reference(&self, p: usize) {
+            path(p).reference();
         }
-        fn path_release(&self, path: usize) {
-            unsafe { cppobj::release(path) }
+        fn path_release(&self, p: usize) {
+            path(p).release();
         }
         fn dump_text(&self, file: usize, text: &[u8]) {
             unsafe { managers::write_dump(file, text) }
@@ -265,16 +282,16 @@ mod game_host {
             unsafe { cppobj::made::texture_make_on_surface(surface as *mut c_void, manager as *mut c_void) as usize }
         }
         fn texture_reference_count(&self, texture: usize) -> u32 {
-            unsafe { cppobj::reference_count(texture) }
+            shell(texture).shared().count()
         }
         fn texture_reference(&self, texture: usize) {
-            unsafe { cppobj::reference(texture) }
+            shell(texture).shared().reference();
         }
         fn texture_release(&self, texture: usize) {
-            unsafe { cppobj::release(texture) }
+            shell(texture).shared().release();
         }
         fn texture_dereference(&self, texture: usize) {
-            unsafe { EeGeTexture::dereference(cppobj::counted(texture)) }
+            shell(texture).dereference();
         }
         fn texture_load(&self, texture: usize, load: TextureLoad<'_>, screen: usize) -> i32 {
             match tex(texture).load(
@@ -730,14 +747,6 @@ impl Drop for EeGeTextureManager {
         }
         self.host.lock_destroy(self.lock);
     }
-}
-
-/// `SetScreen(screen)` of the manager the DX7 plug-in reaches through its `GETextureManager*`.
-///
-/// # Safety
-/// `p` is a live manager, not borrowed.
-pub unsafe fn ee_ge_texman_set_screen(p: *mut EeGeTextureManager, screen: *mut c_void) {
-    (*p).set_screen(screen as usize)
 }
 
 #[cfg(test)]

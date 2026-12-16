@@ -1,53 +1,39 @@
 //! The graphics thread's and the mouse's calls on the GE objects, answered in Rust (LLE/UI round 12; were
 //! EEGraphics.cpp's `ee_rtsgcpp_*`, `ee_rtsmcpp_*` and `ee_rtsmpcpp_*` shims, one statement each). Every one of those
-//! objects forwards to its Rust object: a `GESurface` is `cppobj::CppSurface` (its `EeDx7Surface` and logical
-//! members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
-//! asserts them), a `GEScreen` `cppobj::CppScreen`; the C++ inline member each shim called is the statement here.
+//! objects forwards to its Rust object: a `GESurface` is reached as a `cppobj::SurfaceShell` (its `EeDx7Surface` and
+//! logical members), a `GERasterizer` its `EeGeRasterizer` and `EeDx7Rasterizer` (`mRust`, `mDX7`: User Interface.cpp
+//! asserts them), a `GEScreen` a `cppobj::ScreenShell`; the C++ inline member each shim called is the statement here.
 
 use core::ffi::{c_char, c_void};
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::dx7::surfobj::EeDx7Surface;
-use ee_render::ge::cppobj::{CppScreen, CppSurface};
+use ee_render::ge::cppobj::{ScreenShell, SurfaceShell};
 
 use crate::gamecpp::records;
 use ee_base::math::types::GeRectangle;
 
-/// The caller holds the counted GE reference throughout this operation.
-/// Check its common header before interpreting any surface-specific fields.
-fn check_surface(surface: usize) {
-    assert_ne!(surface, 0, "missing GE surface");
-    let header = records::ref_of(surface as *const ee_render::ge::cppobj::CppCounted);
-    assert_eq!(header.kind, ee_base::util::refcount::EeRefKind::GeSurfaceRust as usize);
-    assert!(!header.rust.is_null(), "uninitialized GE surface");
-}
-
-/// Shared reads never borrow a surface mutably or export its borrow to the caller.
-fn read_surface<R>(surface: usize, read: impl FnOnce(&CppSurface, &EeDx7Surface) -> R) -> R {
-    check_surface(surface);
-    let owner = records::ref_of(surface as *const CppSurface);
-    read(owner, records::ref_of(owner.counted.rust.cast()))
-}
-
-fn update_surface<R>(surface: usize, update: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
-    check_surface(surface);
-    let object = records::ref_of(surface as *const CppSurface).counted.rust;
-    update(records::ref_mut(object.cast()))
+/// The surface a caller holds a counted GE reference to throughout the operation, its common header checked before
+/// any surface-specific field is read.
+fn surface_shell(surface: usize) -> SurfaceShell {
+    // SAFETY: 0 or a live `GESurface*` the caller holds referenced for the call
+    let shell = unsafe { SurfaceShell::from_handle(surface) }.expect("missing GE surface");
+    assert_eq!(shell.shared().kind(), ee_base::util::refcount::EeRefKind::GeSurfaceRust as usize);
+    assert!(shell.shared().has_object(), "uninitialized GE surface");
+    shell
 }
 
 pub(crate) fn desc(surface: usize) -> SurfaceDescription {
-    read_surface(surface, |_, object| object.desc)
+    surface_shell(surface).surface().desc
 }
 
 pub(crate) fn surface_lock(surface: usize, lock: bool) {
-    update_surface(surface, |object| {
-        if lock {
-            object.lock(&mut RawGx, &mut RawHost);
-        } else {
-            object.unlock(&mut RawGx, &mut RawHost);
-        }
-    });
+    let object = surface_shell(surface).surface();
+    if lock {
+        object.lock(&mut RawGx, &mut RawHost);
+    } else {
+        object.unlock(&mut RawGx, &mut RawHost);
+    }
 }
 
 /// Select an existing rasterizer screen without handing out a mutable reference
@@ -109,32 +95,29 @@ pub fn raster_create_surface(
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
-    update_surface(surface, EeDx7Surface::text_unlock);
+    surface_shell(surface).surface().text_unlock();
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift, false))
+    surface_shell(surface).logical_size(false)
 }
 /// `GetHeight()` (logical).
 pub fn surf_height(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift, true))
+    surface_shell(surface).logical_size(true)
 }
 pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
-    read_surface(surface, |_, object| object.locked_pixels32())
+    surface_shell(surface).surface().locked_pixels32()
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    read_surface(from, |_, source_object| {
-        read_surface(to, |_, target| {
-            source_object.blit_to(&mut RawGx, &mut RawHost, target, source, destination, false)
-        })
-    })
+    surface_shell(from).copy_to(surface_shell(to), source, destination)
 }
 
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
 pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
     *slot = core::ptr::null_mut();
-    let owner = crate::gamecpp::records::ref_of(screen as *const CppScreen);
+    // SAFETY: the live `GEScreen*` the caller holds
+    let owner = unsafe { ScreenShell::from_handle(screen) }.expect("a GE screen").get();
     owner.dx7.as_deref().expect("screen initialized").create_surface(&mut RawGx, &mut RawHost, description, slot)
 }
 
@@ -202,9 +185,7 @@ pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
         return 9;
     }
     file.with_file(|f| {
-        update_surface(surface, |object| ee_render::openformats::surface_file::load_surface_png(object, f))
-            .err()
-            .unwrap_or(0)
+        ee_render::openformats::surface_file::load_surface_png(surface_shell(surface).surface(), f).err().unwrap_or(0)
     })
 }
 
@@ -219,7 +200,7 @@ pub(crate) fn save_capture(
         use ee_render::openformats::surface_file::{save_screenshot, ScreenshotFormat};
         let format = if jpeg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
         // a screenshot that cannot be written is skipped, as the original's
-        let _ = update_surface(capture.surface(), |object| save_screenshot(object, file, format));
+        let _ = save_screenshot(surface_shell(capture.surface()).surface(), file, format);
     }
 }
 
