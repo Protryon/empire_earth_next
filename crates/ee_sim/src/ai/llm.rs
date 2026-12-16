@@ -1,15 +1,15 @@
 //! The AI's language model prompt/request/response queue (`EECPNextLLM.cpp` before the port; Age of AI's `voice/llm.c`;
 //! `docs/progress/c2-tokio-plan.md` C2.6): the optional model on the LAN speaks for the AI.
 //!
-//! A Lua request emits an owned output. The game confirms dispatch before the Lua call returns,
-//! then supplies the network result as input to a later AI tick. A network worker cannot mutate
+//! Session inputs determine whether a Lua request can start. The request is an owned output.
+//! The driver supplies the result as input to a later AI tick. A network worker cannot mutate
 //! the simulation or change what a second poll sees within the same turn.
 //!
 //! A request answers its own player's slot, so AIs never read each other's lines. The sequence a request returns is
 //! the one before it was taken (it starts at 1), so `poll(before)` reads that request's answer or a later one and
 //! nothing older; the answer's own sequence is greater, so the next poll skips it.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Mutex;
 
 /// Only one request can be in flight per world. Map changes restart the sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,7 +171,7 @@ pub(super) fn request(
 ) -> u64 {
     let (before, request) = {
         let Ok(mut state) = session.llm.state.lock() else { return 0 };
-        if !state.enabled || state.url.is_empty() || state.in_flight.is_some() {
+        if !state.enabled || state.url.is_empty() || state.in_flight.is_some() || !session.inputs().llm_available {
             return 0;
         }
         let body =
@@ -189,18 +189,10 @@ pub(super) fn request(
         };
         (before, req)
     };
-    let id = request.id;
-    // No client lock spans the output. A standalone owner can leave the receipt unanswered.
-    let accepted = Arc::new(OnceLock::new());
-    owner.update(|world| world.request_llm(request, accepted.clone()));
-    if accepted.get() == Some(&true) {
-        return before;
-    }
-    let mut state = session.llm.state.lock().unwrap_or_else(|e| e.into_inner());
-    if state.in_flight == Some(id) {
-        state.in_flight = None;
-    }
-    0
+    // No client lock spans output delivery. Admission and the returned sequence
+    // are already fixed even if the driver consumes the request on a later tick.
+    owner.update(|world| world.request_llm(request));
+    before
 }
 
 /// `EECPNextLLMPoll`: the player's answer to a request after `since` (0: the latest): the answer and its sequence, or
@@ -281,32 +273,21 @@ fn json_escape(out: &mut Vec<u8>, text: &[u8]) {
 mod tests {
     use super::*;
 
-    use crate::world::game_hooks::GameWorld;
+    use crate::world::game_hooks::WorldStore;
     use crate::world::outputs::Output;
 
-    #[derive(Default)]
-    struct Host {
-        world: Mutex<crate::World>,
-        requests: Mutex<Vec<LlmRequest>>,
-        accept: bool,
+    fn online() -> (WorldStore, std::sync::Arc<crate::ai::Session>) {
+        let owner = WorldStore::default();
+        let session = owner.inspect(|world| world.ai_session().clone());
+        session.configure(crate::ai::Inputs { llm_available: true, ..Default::default() });
+        (owner, session)
     }
 
-    impl GameWorld for Host {
-        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            f(&self.world.try_lock().unwrap());
-        }
-
-        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            let mut world = self.world.try_lock().unwrap();
-            f(&mut world);
-            let outputs = world.take_outputs().unwrap();
-            drop(world);
-            for output in outputs {
-                let Output::Llm { request, accepted } = output else { panic!("unexpected output") };
-                self.requests.lock().unwrap().push(request);
-                accepted.set(self.accept).unwrap();
-            }
-        }
+    fn take_request(owner: &WorldStore) -> LlmRequest {
+        let mut outputs = owner.update(crate::World::take_outputs).unwrap();
+        assert_eq!(outputs.len(), 1);
+        let Output::Llm(request) = outputs.pop().unwrap() else { panic!("unexpected output") };
+        request
     }
 
     fn enable(session: &crate::ai::Session) {
@@ -338,27 +319,44 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_or_rejected_requests_do_not_leave_the_client_busy() {
-        let session = crate::ai::Session::default();
-        let mut host = Host::default();
+    fn unavailable_or_disabled_requests_do_not_emit_or_leave_the_client_busy() {
+        let offline = WorldStore::default();
+        let unavailable = offline.inspect(|world| world.ai_session().clone());
+        enable(&unavailable);
+        assert_eq!(request(&offline, &unavailable, 1, None, b"offline"), 0);
+        assert!(offline.update(crate::World::take_outputs).is_none());
+        assert!(unavailable.llm.state.lock().unwrap().in_flight.is_none());
+
+        let (host, session) = online();
         assert_eq!(request(&host, &session, 1, None, b"disabled"), 0);
-        assert!(host.requests.lock().unwrap().is_empty());
+        assert!(host.update(crate::World::take_outputs).is_none());
         enable(&session);
-        assert_eq!(request(&crate::world::game_hooks::TestOwner::default(), &session, 1, None, b"offline"), 0);
-        assert_eq!(request(&host, &session, 1, None, b"rejected"), 0);
-        host.accept = true;
-        assert_ne!(request(&host, &session, 1, None, b"accepted"), 0);
+        assert_eq!(request(&host, &session, 1, None, b"accepted"), 1);
+        assert_eq!(take_request(&host).id.seq, 2);
+    }
+
+    #[test]
+    fn cancelled_request_releases_the_slot_only_at_the_next_input() {
+        let (host, session) = online();
+        enable(&session);
+        assert_eq!(request(&host, &session, 1, None, b"first"), 1);
+        let id = take_request(&host).id;
+        assert_eq!(request(&host, &session, 2, None, b"busy"), 0);
+        session.llm.complete(LlmResponse { id, answer: Vec::new() });
+        assert_eq!(poll(&session, 1, 1), None);
+        assert_eq!(seq(&session, 1), 2);
+        assert_eq!(request(&host, &session, 2, None, b"next"), 2);
+        assert_eq!(take_request(&host).id.player, 2);
     }
 
     #[test]
     fn requests_and_explicit_replies_keep_player_and_sequence_order() {
-        let session = crate::ai::Session::default();
-        let host = Host { accept: true, ..Host::default() };
+        let (host, session) = online();
         enable(&session);
         let before = request(&host, &session, 2, Some(b"sys"), b"prompt");
         assert_eq!(before, 1);
         assert_eq!(request(&host, &session, 3, None, b"busy"), 0);
-        let req = host.requests.lock().unwrap().pop().unwrap();
+        let req = take_request(&host);
         assert_eq!(req.id.player, 2);
         assert_eq!(req.id.seq, 2);
         assert_eq!(req.url, "http://localhost:1234/v1/chat/completions");
@@ -373,7 +371,7 @@ mod tests {
         assert_eq!(seq(&session, 2), 2);
         assert_eq!(poll(&session, 3, 0), None);
         assert_eq!(request(&host, &session, 2, None, b"next"), 2);
-        let second = host.requests.lock().unwrap().pop().unwrap().id;
+        let second = take_request(&host).id;
         session.llm.complete(LlmResponse { id: second, answer: b"newer".to_vec() });
         session.llm.complete(LlmResponse { id: req.id, answer: b"older".to_vec() });
         assert_eq!(poll(&session, 2, 0), Some((b"newer".to_vec(), 3)));
@@ -381,15 +379,14 @@ mod tests {
 
     #[test]
     fn a_late_response_cannot_unblock_or_answer_a_new_game() {
-        let session = crate::ai::Session::default();
-        let host = Host { accept: true, ..Host::default() };
+        let (host, session) = online();
         enable(&session);
         assert_eq!(request(&host, &session, 1, None, b"first"), 1);
-        let old = host.requests.lock().unwrap().pop().unwrap().id;
+        let old = take_request(&host).id;
         session.clear();
         enable(&session);
         assert_eq!(request(&host, &session, 1, None, b"second"), 1);
-        let fresh = host.requests.lock().unwrap().pop().unwrap().id;
+        let fresh = take_request(&host).id;
         session.llm.complete(LlmResponse { id: old, answer: b"old".to_vec() });
         assert_eq!(poll(&session, 1, 0), None);
         assert_eq!(request(&host, &session, 1, None, b"third"), 0);

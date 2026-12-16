@@ -587,13 +587,9 @@ impl WorldCell {
         for output in batch.outputs {
             match output {
                 #[cfg(not(test))]
-                Output::Llm { request, accepted } => {
-                    accepted.set(self.llm.dispatch(request)).expect("one LLM dispatch per request");
-                }
+                Output::Llm(request) => self.llm.dispatch(request),
                 #[cfg(test)]
-                Output::Llm { accepted, .. } => {
-                    accepted.set(false).unwrap();
-                }
+                Output::Llm(_) => {}
                 #[cfg(not(test))]
                 Output::Effect { request, reply } => {
                     use ee_render::gfx::{effect_reads::EffectScope, sim_effects::RenderEffects};
