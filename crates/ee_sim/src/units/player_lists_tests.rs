@@ -246,7 +246,7 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         world.take_player_by_addr(player as usize).unwrap();
     });
     assert_eq!(center_x(1), None);
-    assert_eq!(active_group(owner, player).raw(), 0);
+    assert_eq!(owner.inspect(|world| active_group(world, player)).raw(), 0);
 }
 
 #[test]
@@ -272,4 +272,57 @@ fn area_snapshot_keeps_patrol_point_order_and_null_or_stale_groups() {
     let stale = Areas.read(&world, player);
     assert_eq!(stale.patrols.len(), 1);
     assert!(stale.patrols[0].points.is_empty());
+}
+
+#[test]
+fn list_edits_retain_additions_and_pause_replacements_for_the_outgoing_destructor() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = player.as_handle();
+    world.set_player(slot, player);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mPlayer = Some(slot);
+    let (a, old) = world.units_mut().insert(unit, false);
+    let (b, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    for edit in [
+        ListEdit::RegisterSite(old),
+        ListEdit::RegisterSite(old),
+        ListEdit::OffMap(owner, OffMapOp::Add { unit: old, x: 1, y: 2, time: 3 }),
+    ] {
+        let mut changes = Vec::new();
+        edit.apply(&mut world, &mut changes);
+        let mut changes = changes.into_iter();
+        retain_prefix(&mut world, &mut changes);
+        assert!(changes.as_slice().is_empty());
+    }
+    assert_eq!(set_reason_in(&mut world, old, -7), Some(()));
+    assert_eq!(world.units().holders(a), Some(3));
+    let mut changes = Vec::new();
+    let edit = ListEdit::Entry(owner.into(), PlayerList::Sites, ListOp::Replace(old, new));
+    assert_eq!(edit.apply(&mut world, &mut changes), 1);
+    let mut changes = changes.into_iter();
+    retain_prefix(&mut world, &mut changes);
+    assert_eq!(world.units().holders(b), Some(1));
+    assert_eq!(changes.next(), Some(RefChange::Release(ListReference::Unit(old))));
+    world.units_mut().release_holder(a);
+    retain_prefix(&mut world, &mut changes);
+    assert_eq!(world.units().holders(b), Some(2));
+}
+
+#[test]
+fn stranded_restore_keeps_order_and_retains_only_new_members() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let (a, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (b, second) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    append_stranded(&mut world, owner, vec![second]);
+    append_stranded(&mut world, owner, vec![first, second, first]);
+    let lists = world.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
+    assert_eq!(lists[PlayerList::Stranded], [second, first]);
+    assert_eq!(world.units().holders(a), Some(2));
+    assert_eq!(world.units().holders(b), Some(2));
 }

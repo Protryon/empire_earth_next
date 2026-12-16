@@ -54,7 +54,6 @@ const ACTION_CHECK_RANGE: i64 = 2013;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
-#[cfg(not(test))]
 const MOVEMENT_AIR: i64 = 1;
 const TECH_WALL_SPACE: i64 = 15013;
 const TECH_GATE_SPACE: i64 = 15014;
@@ -470,13 +469,6 @@ pub enum Removal {
     Replaced,
 }
 
-/// Target searches release the profile read before walking the candidate lists.
-pub trait TargetSearchHost {
-    fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch>;
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64;
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
-}
-
 /// The recorder and source identity captured together before a utility
 /// can mutate its inputs. The stream is entered after releasing the read.
 pub struct UtilityInput {
@@ -509,6 +501,7 @@ pub struct UtilityResult {
 /// Unit facts for one creation or replacement decision. Only values can
 /// leave this borrow, so a copy or payment callback always gets fresh inputs.
 pub trait SiteData {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn target_site(&self, unit: u64) -> TargetSite;
     fn tech_available(&self, player: u64, technology: i64) -> bool;
     fn attack_goal(&self, unit: u64) -> u64;
@@ -528,6 +521,19 @@ pub trait SiteData {
 }
 
 impl SiteData for crate::World {
+    fn calamity_cast(&self, unit: u64) -> Option<Cast> {
+        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
+        let (target, technology) = match goal.record.map(|record| &record.state) {
+            Some(crate::world::GoalKind::Calamity(cast))
+                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
+            {
+                (cast.goal_location_in(self), cast.technology())
+            }
+            _ => ([0.; 3], 0),
+        };
+        let caster = super::tech_cases::Caster::read_in(self, unit, technology)?;
+        Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
+    }
     fn target_site(&self, unit: u64) -> TargetSite {
         TargetSite::read(self, unit)
     }
@@ -661,7 +667,6 @@ pub trait UbHost {
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn search_near_old(&mut self, unit: u64, target: u64, site: TargetSite);
     fn can_target_part(&mut self, unit: u64, part_and_class: (u64, u64)) -> bool;
-    fn calamity_cast(&self, unit: u64) -> Option<Cast>;
     fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2]);
@@ -1130,12 +1135,13 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let (note, source_id) = h.read_site(|r| r.utility_input(unit)).begin(UtilityOperation::PriestDestination);
+    let (input, cast) = h.read_site(|r| (r.utility_input(unit), r.calamity_cast(unit)));
+    let (note, source_id) = input.begin(UtilityOperation::PriestDestination);
     note.i(source_id);
     if note.on() {
         note.p(*out);
     }
-    if let Some(Cast { target, origin, range }) = h.calamity_cast(unit) {
+    if let Some(Cast { target, origin, range }) = cast {
         let mut direction =
             ee_base::math::types::GeVector::new(origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
         direction.normalize();
@@ -1147,41 +1153,58 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     }
 }
 
-trait TileHost {
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
-    fn tile_destination(&mut self, unit: u64, point: [f32; 3], requested: [i32; 2])
-        -> (UtilityInput, Option<[i32; 2]>);
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]);
-    fn waypoint_height(&self, unit: u64) -> Option<f32>;
-    fn set_height(&mut self, unit: u64, height: f32);
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
+/// An ordinary transform updates contacts before committing its model.
+/// A snapped move writes the model first and may need movement callbacks.
+enum TileMove {
+    Transform,
+    Snap(Option<super::eu_body::MoveOrigin>),
 }
 
-/// Move to the requested transform or snap an off-map position to its closest tile.
-/// The returned coordinates include the correction.
-fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
-    let requested = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-    let (input, correction) = h.tile_destination(unit, point, requested);
-    let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
-    if note.on() {
-        note.m(matrix);
+struct TileUpdate {
+    note: Note<'static>,
+    tile: [i32; 2],
+}
+
+impl TileUpdate {
+    fn prepare(step: super::step::UnitStep<'_>, matrix: &[[f32; 4]; 4]) -> (Self, TileMove) {
+        use crate::units::rec::MapSource;
+        let world = step.world;
+        let unit = step.handle;
+        let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
+        let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
+        let session = crate::units::uu_note::Session::from_world(world);
+        let input = UtilityInput { id: session.unit_id(world, unit), session };
+        let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
+        let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile);
+        if note.on() {
+            note.m(matrix).i(source_id);
+        }
+        if on_map {
+            return (Self { note, tile }, TileMove::Transform);
+        }
+        let map = MapSource::terrain(0).select(world).expect("terrain map");
+        let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
+        let _ = super::uc_body::UnitEdit::Transform(*matrix).apply_in(world, unit);
+        let origin = super::eu_body::begin_move(world, unit, (x.into(), y.into()), true);
+        (Self { note, tile: [x, y] }, TileMove::Snap(origin))
     }
-    note.i(source_id);
-    let tile = correction.unwrap_or(requested);
-    if correction.is_none() {
-        h.set_transform(unit, matrix, true);
-    } else {
-        h.set_transform(unit, matrix, false);
-        h.move_to(unit, tile);
-        if let Some(height) = h.waypoint_height(unit) {
-            h.set_height(unit, height);
+
+    /// A move can change the unit's class and replace the waypoint list.
+    fn flight_waypoint(world: &crate::World, unit: u64) -> Option<(u64, [f32; 3])> {
+        let u = super::rec::unit_in(world, unit)?;
+        let c = world.class(u.unit.mUnitClass?)?;
+        if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
+            return None;
+        }
+        Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
+    }
+
+    fn capture_result(&self, world: &crate::World, unit: u64) {
+        if self.note.on() {
+            let matrix = super::rec::unit_in(world, unit).map(|u| u.physical_model.location.m).unwrap_or_default();
+            self.note.i(self.tile[0].into()).i(self.tile[1].into()).m(&matrix);
         }
     }
-    if note.on() {
-        note.i(tile[0].into()).i(tile[1].into()).m(&h.location_matrix(unit));
-    }
-    tile
 }
 
 /// Check candidate commands and goals after the tile capture and random draw.
@@ -1329,13 +1352,6 @@ impl HealthWalk {
 
 /// Mark the live roster only. No host callbacks run during this walk, so the
 /// same arena supplies the next link, complex part and effect table.
-pub fn recompute_area_effects(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    use super::player::PlayerQuery;
-    if player != 0 {
-        owner.inspect(|w| GeneratedEffects.read(w, player));
-    }
-}
-
 pub(crate) struct GeneratedEffects;
 impl super::player::PlayerQuery for GeneratedEffects {
     type Output = ();
@@ -1415,25 +1431,14 @@ pub(super) fn linked_graphic(
 
 /// `EEFindTargetNear(unit, x, y, scale)`: the best target around the tile when the influence table shows enemies
 /// within the unit's reach (anti-air ammunition always searches).
-pub fn find_target_near<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
-    search(h, unit, Some(tile), scale)
+#[cfg(not(test))]
+pub(crate) fn find_target_near(h: &mut game::Search<'_>, unit: u64, tile: [i32; 2], scale: f32) -> u64 {
+    h.execute(unit, Some(tile), scale, false)
 }
 
-pub fn find_nearby_target<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
-    search(h, unit, None, 1.)
-}
-
-fn search<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> u64 {
-    let plan = h.target_search(unit, tile, scale);
-    search_prepared(h, unit, plan)
-}
-
-fn search_prepared<H: TargetSearchHost + ?Sized>(h: &mut H, unit: u64, plan: Option<TargetSearch>) -> u64 {
-    match plan {
-        Some(TargetSearch::AlongList(at)) => h.search_list(unit, at),
-        Some(TargetSearch::Regions { tile, area, scale }) => h.search_regions(unit, area, tile, scale),
-        None => 0,
-    }
+#[cfg(not(test))]
+pub(crate) fn find_nearby_target(h: &mut game::Search<'_>, unit: u64) -> u64 {
+    h.execute(unit, None, 1., false)
 }
 
 #[cfg(not(test))]
@@ -1515,64 +1520,36 @@ pub mod game {
         helicopter_priest_destination(&mut Game::for_owner(owner), unit, out);
     }
 
-    impl TileHost for crate::units::eu_more::OwnedGame<'_> {
-        fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-            crate::units::rec::with_unit_in(self.owner, unit, |u| u.physical_model.location.m).unwrap_or_default()
-        }
-        fn tile_destination(
-            &mut self,
-            unit: u64,
-            point: [f32; 3],
-            [x, y]: [i32; 2],
-        ) -> (UtilityInput, Option<[i32; 2]>) {
-            use crate::units::rec::MapSource;
-            self.owner.inspect(|world| {
-                let session = crate::units::uu_note::Session::from_world(world);
-                let input = UtilityInput { id: session.unit_id(world, unit), session };
-                let on_map = MapSource::Active(0).select(world).is_some_and(|m| m.tile(x.into(), y.into()).is_some());
-                let correction = (!on_map).then(|| {
-                    let map = MapSource::terrain(0).select(world).expect("terrain map");
-                    let (_, x, y) = crate::terrain::ground::closest_tile_in(map, point);
-                    [x, y]
-                });
-                (input, correction)
-            })
-        }
-        fn move_to(&mut self, unit: u64, [x, y]: [i32; 2]) {
-            let tile = (x.into(), y.into());
-            crate::units::eu_body::game::move_to_in(self.owner, unit, tile, true);
-        }
-        fn waypoint_height(&self, unit: u64) -> Option<f32> {
-            let (class, [x, y, z]) = self.owner.inspect(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
-                    return None;
-                }
-                Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
-            })?;
-            Some(crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, x, y, z))
-        }
-        fn set_height(&mut self, unit: u64, height: f32) {
-            self.owner.update(|world| crate::units::eu_more::record::UnitEdit::Height(height).apply_in(world, unit));
-        }
-        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-            if update_tiles {
+    pub fn update_tile(owner: &dyn GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
+        use crate::units::step::UnitStep;
+        let (update, movement) = UnitStep::for_owner(owner, unit, |step| TileUpdate::prepare(step, matrix));
+        match movement {
+            TileMove::Transform => {
                 crate::units::u12a_small::set_transformation(
-                    &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                    &mut crate::units::cu_body::game::Game::for_owner(owner),
                     unit,
                     matrix,
                     true,
                 );
-            } else {
-                use crate::units::uc_body::{EditTarget, UnitEdit};
-                EditTarget::Direct(unit).edit(self, UnitEdit::Transform(*matrix));
+                if update.note.on() {
+                    crate::units::uu_cases::read_records_in(owner, |reader| update.capture_result(reader.0, unit));
+                }
+            }
+            TileMove::Snap(origin) => {
+                if let Some(origin) = origin {
+                    let [x, y] = update.tile;
+                    crate::units::eu_body::game::finish_move(owner, unit, origin, (x.into(), y.into()));
+                }
+                UnitStep::for_owner(owner, unit, |step| {
+                    if let Some((class, point)) = TileUpdate::flight_waypoint(step.world, unit) {
+                        let height = crate::units::ucn_noted::height_at_in(step.world, class, unit, point);
+                        crate::units::eu_more::record::UnitEdit::Height(height).apply_in(step.world, unit);
+                    }
+                    update.capture_result(step.world, unit);
+                });
             }
         }
-    }
-
-    pub fn update_tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
+        update.tile
     }
 
     impl ConstructionHost for Game<'_> {
@@ -1684,21 +1661,9 @@ pub mod game {
     /// Transfer only the garrison above the receiving class's initial count,
     /// then empty the source after the receiver has applied its capacity limit.
     pub(crate) fn take_over_load(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, other: u64) {
-        use crate::units::{cu_body, cu_cargo, rec};
-        let (amount, population) = rec::with_unit_and_class_in(owner, unit, |w, _, class| {
-            let (count, pop) =
-                rec::unit_in(w, other).map_or((0, 0), |u| (u.complex.mGarrisonCount, u.complex.mGarrisonPopulation));
-            let initial = class.map_or(0, |c| c.fields.mInitialGarrisonCount);
-            (count - initial, pop)
-        })
-        .unwrap_or_default();
-        cu_cargo::add_garrison(
-            &mut cu_body::game::Game::for_owner(owner),
-            unit,
-            i64::from(amount),
-            i64::from(population),
-        );
-        crate::units::uu_cases::clear_garrison_in(owner, other);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::units::cu_cargo::take_over_load(step, other)
+        });
     }
 
     fn board(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, cargo: u64, conversion: bool) {
@@ -1889,27 +1854,6 @@ pub mod game {
             !uck_dispatch::game::part_left_out(self.owner, class, part)
                 && !cu_small::is_target_ignored(&mut game, unit, part, false)
         }
-        fn calamity_cast(&self, unit: u64) -> Option<Cast> {
-            use crate::units::{goal_calls, rust_goal::GoalAction, tech_cases};
-            let owner = self.owner;
-            let goal = super::super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(owner, |target| {
-                let goal = target.current_goal();
-                if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) {
-                    goal.handle
-                } else {
-                    0
-                }
-            });
-            let mut target = [0.; 3];
-            goal_calls::goal_point_in(owner, GoalAction::Location, goal, 0, &mut target, true);
-            let tech_cases::Caster { origin, class, .. } = {
-                let tech = goal_calls::calamity_type_in(owner, goal);
-                owner.inspect(|w| tech_cases::Caster::read_in(w, unit, tech))?
-            };
-            let range = class.map_or(0, |row| row.range as u32);
-            Some(Cast { target, origin, range })
-        }
-
         fn production_classes(&self, player: u64, class: u64) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
             self.inspect_world(|w| Producers(class).query_in(w, player))
@@ -1970,43 +1914,26 @@ pub mod game {
 
     impl Search<'_> {
         pub(crate) fn exploration_target(&mut self, unit: u64) -> u64 {
-            let plan = self.prepare(unit, None, 1., true);
-            search_prepared(self, unit, plan)
+            self.execute(unit, None, 1., true)
         }
-        fn prepare(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> Option<TargetSearch> {
-            self.0.inspect(|world| {
+
+        pub(super) fn execute(&self, unit: u64, tile: Option<[i32; 2]>, scale: f32, require_other: bool) -> u64 {
+            let prepared = self.0.inspect(|world| {
                 if require_other && world.units().len() <= 1 {
                     return None;
                 }
-                let u = crate::units::rec::unit_in(world, unit)?;
-                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
+                let (u, class) = crate::units::rec::unit_and_class_in(world, unit)?;
+                let plan = TargetProfile::read(world, u, class).search(tile, scale, |player, area| {
                     let Some((table, size)) =
                         crate::world::WorldView::from_world(world).and_then(|w| w.influence_table())
                     else {
                         return false;
                     };
                     influence_rect(area, size).is_some_and(|rect| table.sum_others_value(player, rect) > 0)
-                })
-            })
-        }
-    }
-    impl TargetSearchHost for Search<'_> {
-        fn target_search(&mut self, unit: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-            self.prepare(unit, tile, scale, false)
-        }
-        fn search_regions(
-            &mut self,
-            unit: u64,
-            [bottom, left, right, top]: [i32; 4],
-            tile: [i32; 2],
-            scale: f32,
-        ) -> u64 {
-            let area = [left, top, right, bottom];
-            crate::units::uu_search::game::search_target_in(self.0, unit, area, tile, scale)
-        }
-        fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-            crate::units::uu_search::game::search_along_list_in(self.0, unit, tile, 1.)
+                })?;
+                Some(crate::units::uu_search::game::PreparedSearch::read(world, u, class, plan))
+            });
+            prepared.map_or(0, |search| search.run(self.0, unit))
         }
     }
 

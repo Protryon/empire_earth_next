@@ -445,6 +445,42 @@ pub mod game {
             .unwrap_or(false)
     }
 
+    fn within_range(w: &crate::World, herd: u64, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
+        let id = crate::astar::world_view::RegisteredManager::in_world(w)
+            .record()
+            .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
+        if id != continent && continent != 0 {
+            return false;
+        }
+        let point = EeHullPoint::new(x, y);
+        let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
+        within_radius([x, y], radius_squared, inside, || {
+            crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
+        })
+    }
+
+    /// A placed animal has already passed the roster's eligibility check.
+    /// Read the unit once for the entire candidate walk.
+    pub(crate) fn placed_animal(world: &crate::World, unit: u64) -> Option<EeHerdUnit> {
+        if !world.units().get_by_handle(unit).is_some_and(|u| is_placed_animal(world, u)) {
+            return None;
+        }
+        crate::cp::read_unit_in(world, unit, |w, u| {
+            let mut record = EeHerdUnit::default();
+            unit_record(w, u, &mut record);
+            record
+        })
+    }
+
+    pub(crate) fn can_join(world: &crate::World, herd: u64, u: &EeHerdUnit) -> bool {
+        let Some(fields) = world.areas().herd_fields(herd) else { return false };
+        if !fields.has_room_for(u) {
+            return false;
+        }
+        objects::area_ref_in(world.areas(), world.towns(), herd).is_none_or(|a| a.tiles.set.size() == 0)
+            || within_range(world, herd, [u.tile_x, u.tile_y], fields.mContinent, fields.mRadiusSquared)
+    }
+
     pub(crate) struct Game<T> {
         pub(crate) tick: T,
         pub(crate) assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
@@ -683,21 +719,8 @@ pub mod game {
                 objects::area_ref_in(w.areas(), w.towns(), self.herd).map_or(0, |a| i64::from(a.tiles.set.size()))
             })
         }
-        fn within_range(&mut self, [x, y]: [i32; 2], continent: u16, radius_squared: i32) -> bool {
-            let herd = self.herd;
-            self.tick.inspect_world(|w| {
-                let id = crate::astar::world_view::RegisteredManager::in_world(w)
-                    .record()
-                    .map_or(0, |r| r.continent_id_at_in(w, TilePoint { x, y }));
-                if id != continent && continent != 0 {
-                    return false;
-                }
-                let point = EeHullPoint::new(x, y);
-                let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
-                within_radius([x, y], radius_squared, inside, || {
-                    crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()
-                })
-            })
+        fn within_range(&mut self, tile: [i32; 2], continent: u16, radius_squared: i32) -> bool {
+            self.tick.inspect_world(|w| within_range(w, self.herd, tile, continent, radius_squared))
         }
         fn nearest_prey(&mut self, hunter: u64, herds: &[u64]) -> Vec<u64> {
             let (members, measurements) =

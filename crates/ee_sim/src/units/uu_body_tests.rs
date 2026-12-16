@@ -28,21 +28,12 @@ struct Mock {
     placements: BTreeMap<u64, Placement>,
     players: BTreeMap<i64, u64>,
     local: u64,
-    on_map: bool,
-    checked: Vec<[i32; 2]>,
-    moved: Vec<(u64, [i32; 2])>,
-    waypoint: Option<f32>,
-    heights: Vec<(u64, f32)>,
     cargo: Vec<u64>,
     emptied: Vec<u64>,
     effects: Vec<(u64, GraphicEffectHandle)>,
     classes: BTreeMap<u64, ClassSummary>,
     class_ids: BTreeMap<i64, u64>,
     unit_classes: BTreeMap<u64, u64>,
-    profile: TargetProfile,
-    influence: Vec<(u32, [i32; 4])>,
-    region_search: Option<(u64, [i32; 4], [i32; 2], f32)>,
-    list_search: Option<(u64, [i32; 2])>,
     source: Purchases,
     recipient: Purchases,
     grants: Vec<(u64, u32, usize)>,
@@ -54,8 +45,6 @@ struct Mock {
     rebuilt: Vec<u64>,
     children: Vec<(u64, u64)>,
     replanted: Vec<(u64, usize)>,
-    applied: Vec<(u64, [[f32; 4]; 4], bool)>,
-    closest: Vec<[f32; 3]>,
     log: Vec<Event>,
     vitals: BTreeMap<u64, Health>,
     hits: Vec<(u64, i32)>,
@@ -154,55 +143,11 @@ impl ConstructionHost for Mock {
     }
 }
 
-impl TargetSearchHost for Mock {
-    fn target_search(&mut self, _: u64, tile: Option<[i32; 2]>, scale: f32) -> Option<TargetSearch> {
-        self.profile.search(tile, scale, |player, area| {
-            self.influence.push((player, area));
-            true
-        })
-    }
-    fn search_regions(&mut self, unit: u64, area: [i32; 4], tile: [i32; 2], scale: f32) -> u64 {
-        self.region_search = Some((unit, area, tile, scale));
-        99
-    }
-    fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64 {
-        self.list_search = Some((unit, tile));
-        88
-    }
-}
-
-impl TileHost for Mock {
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-        self.applied.iter().rev().find(|entry| entry.0 == unit).map_or([[0.0; 4]; 4], |entry| entry.1)
-    }
-
-    fn tile_destination(
-        &mut self,
-        unit: u64,
-        point: [f32; 3],
-        requested: [i32; 2],
-    ) -> (UtilityInput, Option<[i32; 2]>) {
-        self.checked.push(requested);
-        let correction = (!self.on_map).then(|| {
-            self.closest.push(point);
-            [0, 3]
-        });
-        (SiteData::utility_input(self, unit), correction)
-    }
-    fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
-        self.moved.push((unit, tile));
-    }
-    fn waypoint_height(&self, _unit: u64) -> Option<f32> {
-        self.waypoint
-    }
-    fn set_height(&mut self, unit: u64, height: f32) {
-        self.heights.push((unit, height));
-    }
-    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
-        self.applied.push((unit, *matrix, update_tiles));
-    }
-}
 impl SiteData for Mock {
+    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
+        self.cast
+    }
+
     fn target_site(&self, unit: u64) -> TargetSite {
         let site = self.placement(unit);
         if site.previous == 0 && site.next == 0 {
@@ -339,10 +284,6 @@ impl UbHost for Mock {
 
     fn can_target_part(&mut self, _unit: u64, (part, _): (u64, u64)) -> bool {
         !self.excluded.contains(&part)
-    }
-
-    fn calamity_cast(&self, _unit: u64) -> Option<Cast> {
-        self.cast
     }
 
     fn production_classes(&self, _player: u64, class: u64) -> (i32, Vec<u32>) {
@@ -572,27 +513,23 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
 
 #[test]
 fn find_target_near_searches_the_ceiling_radius_when_enemies_are_near() {
-    let mut h = Mock {
-        profile: TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() },
-        ..Default::default()
-    };
-    assert_eq!(find_target_near(&mut h, UNIT, [10, 20], 1.), 99);
-    assert_eq!(h.influence, [(7, [23, 7, 13, 17])]);
-    assert_eq!(h.region_search, Some((UNIT, [23, 7, 13, 17], [10, 20], 1.)));
+    let profile = TargetProfile { range: 2.2, sight: 1.5, player_id: 7, attacks: true, ..Default::default() };
+    let plan = profile.search(Some([10, 20]), 1., |player, area| {
+        assert_eq!((player, area), (7, [23, 7, 13, 17]));
+        true
+    });
+    assert_eq!(plan, Some(TargetSearch::Regions { tile: [10, 20], area: [23, 7, 13, 17], scale: 1. }));
+    assert_eq!(profile.search(Some([10, 20]), 1., |_, _| false), None);
 }
 
 #[test]
 fn a_unit_without_attack_searches_nothing() {
-    let mut h = Mock::default();
-    h.profile.range = 2.;
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 1], 1.), 0);
-    assert!(h.influence.is_empty());
-    assert!(h.region_search.is_none());
+    let profile = TargetProfile { range: 2., ..Default::default() };
+    assert_eq!(profile.search(Some([1, 1]), 1., |_, _| panic!("no influence lookup")), None);
 }
 
 #[test]
 fn anti_air_search_uses_the_list_only_for_nearby_queries() {
-    let mut h = Mock::default();
     let mut class = crate::world::UnitClass::new();
     class.fields.mAmmoType = AMMO_ANTI_AIR as i32;
     class.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
@@ -600,39 +537,69 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
     u.rts.mTileX = 10;
     u.rts.mTileY = 20;
     u.complex.mSight = 2.;
-    h.profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
-    assert_eq!(find_nearby_target(&mut h, UNIT), 88);
-    assert_eq!(h.list_search, Some((UNIT, [10, 20])));
-    assert_eq!(find_target_near(&mut h, UNIT, [1, 2], 1.), 99);
-    assert_eq!(h.region_search, Some((UNIT, [2, 1, 1, 2], [1, 2], 1.)));
-    assert!(h.influence.is_empty());
+    let profile = TargetProfile::read(&crate::World::new(), &u, Some(&class));
+    assert_eq!(profile.search(None, 1., |_, _| panic!("no influence lookup")), Some(TargetSearch::AlongList([10, 20])));
+    assert_eq!(
+        profile.search(Some([1, 2]), 1., |_, _| panic!("no influence lookup")),
+        Some(TargetSearch::Regions { tile: [1, 2], area: [2, 1, 1, 2], scale: 1. })
+    );
 }
 
 #[test]
-fn update_unit_tile_snaps_an_off_map_unit_and_follows_its_waypoint_height() {
-    let mut h = Mock { waypoint: Some(4.), ..Default::default() };
-    let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
-    matrix[0][3] = -1.5;
-    matrix[1][3] = 2.5;
-    matrix[2][3] = 7.0;
-    assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [0, 3]);
-    assert_eq!(h.checked, [[-2, 2]]);
-    assert_eq!(h.closest, [[-1.5, 2.5, 7.0]]);
-    assert_eq!(h.applied, [(UNIT, matrix, false)]);
-    assert_eq!(h.moved, [(UNIT, [0, 3])]);
-    assert_eq!(h.heights, [(UNIT, 4.)]);
-}
-
-#[test]
-fn update_unit_tile_moves_a_unit_on_the_map() {
-    let mut h = Mock { on_map: true, ..Default::default() };
+fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint() {
+    use crate::units::step::UnitStep;
+    use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.reserve_tiles(64);
+    map.reset_grid(64);
+    for x in 0..8 {
+        for y in 0..8 {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = world.install_map(map) as *mut _;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    let class = crate::ids::ClassId::new(4);
+    let mut aircraft = crate::world::UnitClass::new();
+    aircraft.fields.mDomains = MOVEMENT_AIR as _;
+    let class_handle = world.unit_classes_mut().insert(class, aircraft);
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.unit.mUnitClass = Some(class);
+    u.rts.mTileX = 6;
+    u.rts.mTileY = 6;
+    let original = u.physical_model.location.m;
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = 1.5;
     matrix[1][3] = 2.5;
-    assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [1, 2]);
-    assert_eq!(h.checked, [[1, 2]]);
-    assert_eq!(h.applied, [(UNIT, matrix, true)]);
-    assert!(h.closest.is_empty());
+    matrix[2][3] = 7.;
+    {
+        let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+        assert_eq!(update.tile, [1, 2]);
+        assert!(matches!(movement, TileMove::Transform));
+        assert_eq!(world.units().get(id).unwrap().physical_model.location.m, original);
+    }
+    matrix[0][3] = -1.5;
+    let (update, movement) = TileUpdate::prepare(UnitStep::for_tick(&mut world, unit), &matrix);
+    assert_eq!(update.tile, [x, y]);
+    assert!(matches!(movement, TileMove::Snap(Some(_))));
+    assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
+    let point = [4., 5., 6.];
+    let mut list = EeUnitsWaypoints::default();
+    list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
+    world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), Some((class_handle, point)));
+    world.class_mut(class).unwrap().fields.mDomains = 0;
+    assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
+    update.capture_result(&world, unit);
 }
 
 #[test]
@@ -862,6 +829,7 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
     h.cast = Some(Cast { target: [2., 4., 7.], origin: [2., -14., 7.], range: 10 });
     helicopter_priest_destination(&mut h, UNIT, &mut out);
     assert_eq!(out, [2., -5., 7.]);
+    assert_eq!(h.site_reads.get(), 2);
 }
 
 #[test]

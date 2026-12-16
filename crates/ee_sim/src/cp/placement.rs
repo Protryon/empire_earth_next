@@ -2,8 +2,8 @@
 //! tiles, `CanBuildAt`, `FindSite` and every finder, `IsNearAirportEnd`, `HasBuilderFor`, `UnitAdded`, the epoch's
 //! classes, `EECPCountOwn` and the Lua verbs' `EECPNextPlaceSearch` with its searches.
 //!
-//! The class's own data (the dock and space site tiles, the classes seen) is Rust's ([`EeCpPlacement`], which the C++
-//! object owns); the town centre tile stays the C++ member other files read (`mTownCenterTile`, through the host).
+//! The computer player owns the town tile, site lists and classes seen. Searches may
+//! keep an immutable snapshot while the host visits other parts of the world.
 //! Every body is the original's statements in order: the same host calls (their TEST ONLY notes), the same f32
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
@@ -90,8 +90,8 @@ pub(crate) mod names {
 }
 pub(crate) use names::*;
 
-/// The class's own data (the C++ object owns it: `EECPPlacement::mRust`).
-#[derive(Debug, Default)]
+/// The placement's site lists and classes seen.
+#[derive(Clone, Debug, Default)]
 pub struct EeCpPlacement {
     /// `CollectSiteTiles(2)`'s tiles, `CollectSiteTiles(4)`'s
     pub water_sites: Vec<Tile>,
@@ -319,45 +319,6 @@ pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement) -> i32 {
     s.space_sites.clear();
     collect_site_tiles(h, s, 4);
     0
-}
-
-/// `Reset`: no town centre tile, no class seen.
-pub fn reset<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement) {
-    h.set_town([CP_NO_TILE, CP_NO_TILE]);
-    s.types_seen.clear();
-}
-
-/// `UnitAdded`: the first unit of a class that is not a land building sets the town centre tile while there is none.
-pub fn unit_added<H: PlaceHost + ?Sized>(h: &mut H, s: &mut EeCpPlacement, unit: u64) {
-    if unit == 0 {
-        return;
-    }
-    let i = h.unit(unit);
-    if i.has_class == 0 || i.hit_points <= 0 {
-        return;
-    }
-    if i.category == CP_CATEGORY_PROJECTILE
-        || i.category == CP_CATEGORY_BOMB
-        || i.category == CP_CATEGORY_MISSILE
-        || i.unit_type == CP_TYPE_PATH_POINT
-    {
-        return;
-    }
-    if !s.types_seen.insert(i.unit_type) {
-        return;
-    }
-    let town = h.town();
-    if town[0] == CP_NO_TILE && town[1] == CP_NO_TILE && i.land_building == 0 && !on_water(h, i.tile) {
-        h.set_town(i.tile);
-    }
-}
-
-/// A unit on deep or shallow water (a boat, a transport) never sets the town-centre tile: a nomad start's
-/// transport at sea must not poison the town's tile before its citizens land.
-fn on_water<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    const DEEP_WATER: i32 = 1;
-    const SHALLOW_WATER: i32 = 10;
-    h.has_map() && h.tile_terrain(t).is_some_and(|terrain| terrain == DEEP_WATER || terrain == SHALLOW_WATER)
 }
 
 // ---- CanBuildAt
@@ -1572,12 +1533,6 @@ pub fn next_place_search<H: PlaceHost + ?Sized>(
     r
 }
 
-/// `SetTownCenter`: the unit's tile is the town centre tile.
-pub fn set_town_center<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) {
-    let t = h.unit(unit).tile;
-    h.set_town(t);
-}
-
 /// TEST ONLY (PLCE): the data's digest: the water sites' count and FNV-1a 64 (low, high words), the space sites' the
 /// same, whether the tiles were collected, the classes seen's count.
 pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
@@ -1600,31 +1555,52 @@ pub fn placement_digest(p: &EeCpPlacement) -> [u32; 8] {
     out
 }
 
-/// `EECPPlacement` (ee/EECPPlacement.h, a view of this record; the original's build manager, of which only the town
-/// centre tile, the player and the Rust placement are left): made by `Init`, freed by the destructor.
-#[derive(Debug)]
+/// Player-owned placement. Only shared with readers through immutable snapshots.
+#[derive(Clone, Debug)]
 pub struct EeCpPlacementObj {
-    /// `mTownCenterTile` (-10000, -10000: none)
-    pub town: [std::sync::atomic::AtomicI32; 2],
-    /// `mPlayer` (the `EEComputerPlayer*`)
+    pub town: Tile,
     pub player: u64,
-    /// `mRust`: the site tiles and the classes seen (place_game.rs)
-    pub rust: std::sync::Mutex<EeCpPlacement>,
+    pub rust: EeCpPlacement,
 }
 
 impl EeCpPlacementObj {
     pub fn new(player: u64) -> Self {
-        Self {
-            town: [std::sync::atomic::AtomicI32::new(CP_NO_TILE), std::sync::atomic::AtomicI32::new(CP_NO_TILE)],
-            player,
-            rust: std::sync::Mutex::new(EeCpPlacement::default()),
-        }
+        Self { town: [CP_NO_TILE; 2], player, rust: EeCpPlacement::default() }
     }
 
-    pub fn town_tile(&self) -> [i32; 2] {
-        [
-            self.town[0].load(std::sync::atomic::Ordering::Relaxed),
-            self.town[1].load(std::sync::atomic::Ordering::Relaxed),
-        ]
+    pub fn town_tile(&self) -> Tile {
+        self.town
+    }
+
+    pub fn reset(&mut self) {
+        self.town = [CP_NO_TILE; 2];
+        self.rust.types_seen.clear();
+    }
+
+    /// A failed shore lookup does not clear a previous collection flag.
+    /// Rebuilding the site lists must leave the seen classes intact.
+    pub fn restore_sites(&mut self, sites: EeCpPlacement) {
+        self.rust.water_sites = sites.water_sites;
+        self.rust.space_sites = sites.space_sites;
+        self.rust.site_tiles_collected |= sites.site_tiles_collected;
+    }
+
+    /// Record the first live unit of each class. A transport starting at
+    /// sea counts as seen but cannot establish the town before landing.
+    pub fn unit_added(&mut self, i: super::place_host::EeCpUnitInfo, terrain: Option<i32>) {
+        if i.has_class == 0
+            || i.hit_points <= 0
+            || matches!(i.category, CP_CATEGORY_PROJECTILE | CP_CATEGORY_BOMB | CP_CATEGORY_MISSILE)
+            || i.unit_type == CP_TYPE_PATH_POINT
+            || !self.rust.types_seen.insert(i.unit_type)
+        {
+            return;
+        }
+        if self.town == [CP_NO_TILE; 2]
+            && i.land_building == 0
+            && !matches!(terrain, Some(CP_TERRAIN_DEEP_WATER | CP_TERRAIN_SHALLOW_WATER))
+        {
+            self.town = i.tile;
+        }
     }
 }

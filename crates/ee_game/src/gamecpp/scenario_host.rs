@@ -229,13 +229,11 @@ pub(crate) fn update_manager(
     loop {
         let (work, capture) =
             owner.update(std::panic::Location::caller(), |world| host.advance_round(world, &mut schedule));
-        if let Some(records) = capture {
-            records.publish(&shared.recording);
-        }
+        capture.publish(&shared.recording);
         match work {
             Work::Dialog => present_dialog(owner, view, manager),
             Work::Camera => move_camera_to_start(owner, manager),
-            Work::Trigger(trigger) => host.evaluate_trigger(trigger),
+            Work::Trigger(trigger) => host.evaluate_trigger(&mut schedule, trigger),
             Work::Timed(effect, cinematic) => host.execute_timed(effect, cinematic),
             Work::Idle | Work::CompletedRound => break,
         }

@@ -286,16 +286,7 @@ fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource
 
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
-#[cfg(not(test))]
-pub fn repair(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, apply: bool) -> bool {
-    let (result, diagnostic) = owner.update(|world| repair_in(world, p, apply));
-    if let Some(text) = diagnostic {
-        ee_base::error::debug_out(text.as_bytes());
-    }
-    result
-}
-
-fn repair_in(world: &mut crate::World, p: u64, apply: bool) -> (bool, Option<String>) {
+pub(super) fn repair_in(world: &mut crate::World, p: u64, apply: bool) -> (bool, Option<String>) {
     let Some(RepairSource { player, towns }) = prepare(world, p, apply) else { return (false, None) };
     let mut host = super::town_split::TownRepair::new(world, p);
     let result = if apply {

@@ -360,8 +360,9 @@ impl crate::units::uc_body::PlacementHost for Mock {
         self.allocations.push((class, player, placement));
         self.new_unit
     }
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) {
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2]) -> u64 {
         self.moves.push((unit, xy));
+        self.class_by_unit.get(&unit).copied().unwrap_or_default()
     }
     fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));

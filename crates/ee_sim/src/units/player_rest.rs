@@ -72,36 +72,14 @@ pub trait FootprintHost {
 
 /// Player lists and their linked town, route and unit records.
 pub trait ListHost {
-    fn register_area(&mut self, area: u64);
-    fn unload_media(&mut self, index: usize);
     /// the player's lists (player_lists.rs): one operation
     fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
-    /// the player's list `list`'s entries
-    fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-        (0..self.list_len(p, list)).map(|i| self.list_at(p, list, i)).collect()
-    }
-    /// the player's `mTowns`, `mHerds`, `mAllies` (null entries kept)
-    fn towns(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Towns)
-    }
-    fn herds(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Herds)
-    }
-    fn allies(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, PlayerList::Allies)
-    }
-    /// the player's list `list`: length, entry, push, cleared
+    /// the player's list `list`: length and entry
     fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
     }
     fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(p, list, ListOp::At(i))
-    }
-    fn list_add(&mut self, p: u64, list: PlayerList, v: u64) {
-        self.list_op(p, list, ListOp::Add(v));
-    }
-    fn list_clear(&mut self, p: u64, list: PlayerList) {
-        self.list_op(p, list, ListOp::Clear(false));
     }
     fn pg_dereference(&mut self, g: u64);
 }
@@ -152,9 +130,6 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass>;
-    fn load_media(&mut self, media: LoadedClass);
-    fn change_wonders(&mut self, player: u64, change: WonderChange);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
 }
 
@@ -229,17 +204,6 @@ pub fn checksum(world: &crate::World, player: u64, out: &mut ErrorChecksum) -> P
     PlayerChecksum { tree, sum: sum.wrapping_add(saved.mPopulationCount as u32) }
 }
 
-/// `RegisterTowns` (kind 0) and `RegisterHerds` (1): each area, the last first, under a new serial.
-pub fn register<H: ListHost + ?Sized>(h: &mut H, p: u64, kind: i64) {
-    let areas = if kind == 0 { h.towns(p) } else { h.herds(p) };
-    for &area in areas.iter().rev() {
-        if area == 0 {
-            continue;
-        }
-        h.register_area(area);
-    }
-}
-
 /// `UnitRemoved(unit)`: a complex unit's goal queues cleared.
 pub fn unit_removed<H: RemovedUnitOrders + ?Sized>(h: &mut H, unit: u64) {
     if unit == 0 || !h.is_complex(unit) {
@@ -294,24 +258,57 @@ pub fn finish_units_load<H: UnitLoader + ?Sized>(h: &mut H, p: u64, major: i32, 
     }
 }
 
-/// `LoadAllClassMedia`: each class with media loads its class media and is recorded for the unload.
-pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
-    let mut previous = None;
-    while let Some(media) = h.loaded_media(p, previous) {
-        h.load_media(media);
-        previous = Some(media);
-    }
+/// Editor media is applied outside the world borrow. Resolve the next class
+/// from the live table after each operation, even during unload.
+pub struct EditorClassMedia {
+    player: u64,
+    cursor: MediaCursor,
 }
 
-/// `UnloadAllClassMedia`: the recorded classes' class media unloaded, the record emptied.
-pub fn unload_all_class_media<H: ListHost + ?Sized>(h: &mut H, p: u64) {
-    let mut i = 0;
-    while i < h.list_len(p, PlayerList::SoundClasses) {
-        let unit_type = h.list_at(p, PlayerList::SoundClasses, i);
-        h.unload_media(unit_type as usize);
-        i += 1;
+enum MediaCursor {
+    Load(Option<LoadedClass>),
+    Unload(usize),
+    Done,
+}
+
+impl EditorClassMedia {
+    pub fn load(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Load(None) }
     }
-    h.list_clear(p, PlayerList::SoundClasses);
+    pub fn unload(player: u64) -> Self {
+        Self { player, cursor: MediaCursor::Unload(0) }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<super::uc_media::ClassMediaWork> {
+        use super::uc_media::ClassSource;
+        loop {
+            let source = match std::mem::replace(&mut self.cursor, MediaCursor::Done) {
+                MediaCursor::Load(previous) => {
+                    // Record the last load's unit type only after its callback.
+                    let next = super::player_upgrades::next_loaded_media(world, self.player, previous)?;
+                    self.cursor = MediaCursor::Load(Some(next));
+                    ClassSource::Handle(next.class)
+                }
+                MediaCursor::Unload(index) => {
+                    let lists = world
+                        .player_by_handle_mut(self.player)
+                        .and_then(|p| p.lists.as_deref_mut())
+                        .expect("live player for mLists");
+                    let slots = &mut lists[PlayerList::SoundClasses];
+                    let Some(&slot) = slots.get(index) else {
+                        slots.clear();
+                        return None;
+                    };
+                    self.cursor = MediaCursor::Unload(index + 1);
+                    ClassSource::Slot(slot as usize)
+                }
+                MediaCursor::Done => return None,
+            };
+            if let Some(work) = source.snapshot(world) {
+                return Some(work);
+            }
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -372,13 +369,14 @@ pub(super) fn town_needing_refresh(world: &mut crate::World, player: u64, index:
 /// Normal refresh skips computer players, but save repair must visit their
 /// towns too. Both use the initial length and reread each slot after callbacks.
 #[derive(Clone, Copy)]
-pub(super) enum TownRefresh {
+pub enum TownRefresh {
     Normal,
+    Assigned,
     Repair { adopt: bool },
 }
 
 impl TownRefresh {
-    fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
+    pub(super) fn next(self, world: &mut crate::World, player: u64, remaining: &mut Option<usize>) -> Option<u64> {
         if remaining.is_none() {
             let pl = world.player_by_handle(player)?;
             if matches!(self, Self::Normal) && pl.kind.mKind == super::player_kind::EeUnitsPlayerKindTag::Computer {
@@ -395,14 +393,6 @@ impl TownRefresh {
             }
         }
         None
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn run(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-        let mut remaining = None;
-        while let Some(town) = owner.update(|world| self.next(world, player, &mut remaining)) {
-            super::player_native::refresh_town_in(owner, town);
-        }
     }
 }
 
@@ -435,11 +425,6 @@ impl WonderChange {
     }
 }
 
-/// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
-pub fn reset_wonder_timers<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.change_wonders(p, WonderChange::Restart { other });
-}
-
 /// `SetAllResources(value)`: resources 2..6.
 pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
     world.player_by_handle_mut(player).expect("resource owner").saved.mResourceCaps[2..7].fill(value);
@@ -447,17 +432,13 @@ pub fn set_all_resources(world: &mut crate::World, player: u64, value: i32) {
 
 pub trait UnitRemoval {
     fn remove_from_tile(&mut self, unit: u64);
-    fn remove_from_region_if_placed(&mut self, unit: u64) -> bool;
-    fn remove_influence(&mut self, unit: u64);
-    fn influence(&mut self, u: u64) -> i32;
+    fn remove_from_region_if_placed(&mut self, unit: u64);
 }
 
 /// `RemovingUnit(unit)`: off its tile; when on one, out of its region and the influence table.
 pub fn removing_unit<H: UnitRemoval + ?Sized>(h: &mut H, unit: u64) {
     h.remove_from_tile(unit);
-    if h.remove_from_region_if_placed(unit) && h.influence(unit) != 0 {
-        h.remove_influence(unit);
-    }
+    h.remove_from_region_if_placed(unit);
 }
 
 /// Silent results are stored immediately. Keep an owned name across
@@ -1105,22 +1086,19 @@ pub mod game {
             let class = crate::units::cu_fwd_view::class_for(self.0, unit);
             crate::units::uck_dispatch::game::tile_membership(self.0, class, unit, false);
         }
-        fn remove_from_region_if_placed(&mut self, unit: u64) -> bool {
+        fn remove_from_region_if_placed(&mut self, unit: u64) {
             let Some(class) = rec::with_unit_and_class_in(self.0, unit, |_, unit, class| {
                 unit.rts.mTileNode.map(|_| class.map_or(0, crate::world::UnitClass::as_handle))
             })
             .flatten() else {
-                return false;
+                return;
             };
-            crate::units::uck_dispatch::game::region_membership(self.0, class, unit, false);
-            true
-        }
-        fn remove_influence(&mut self, unit: u64) {
-            crate::units::host_fwd::update_influence_in(self.0, unit, crate::cp::influence::InfluenceChange::Remove);
-        }
-        fn influence(&mut self, unit: u64) -> i32 {
-            rec::with_unit_and_class_in(self.0, unit, |_, _, class| class.map_or(0, |c| c.fields.mInfluence))
-                .unwrap_or(0)
+            crate::units::uck_dispatch::game::region_membership(
+                self.0,
+                class,
+                unit,
+                crate::cp::influence::InfluenceChange::Remove,
+            );
         }
     }
 
@@ -1134,7 +1112,7 @@ pub mod game {
         fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
             // The original occupancy check used the published map. The movement
             // check additionally requires that map to be the active one.
-            let (valid, record, tile, recording) = self.0.inspect(|w| {
+            self.0.inspect(|w| {
                 super::super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
                     let map = crate::world::WorldView::from_world(world)?.map()?;
                     let tile = map.tile(x.into(), y.into())?;
@@ -1143,17 +1121,11 @@ pub mod game {
                     }
                     let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
                     let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                    let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
-                    Some((
-                        valid,
-                        record,
-                        if active { tile.handle() } else { 0 },
-                        crate::units::uu_note::Session::from_world(world),
-                    ))
+                    let tile = if active { tile.handle() } else { 0 };
+                    crate::units::uu_ffi::stand_check(&mut crate::units::uu_cases::View(world), [x, y], unit, tile)
+                        .then_some(valid)
                 })
-            })??;
-            // Terrain movement and capture can both re-enter the simulation.
-            crate::units::uu_ffi::stand_check(self.0, recording, [x, y], unit, record, tile).then_some(valid)
+            })?
         }
         fn drop_path(&mut self, unit: u64) {
             crate::units::step::UnitStep::for_owner(self.0, unit, |mut step| step.drop_path());
@@ -1238,17 +1210,8 @@ pub mod game {
 
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
-        fn register_area(&mut self, area: u64) {
-            crate::astar::cm_passes::register_player_area_in(self.0, area);
-        }
-        fn unload_media(&mut self, index: usize) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Slot(index), false);
-        }
         fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op_in(self.0, p, list, op)
-        }
-        fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
-            crate::units::player_lists::list_snapshot(self.0, p, list).expect("live player for mLists")
         }
         fn pg_dereference(&mut self, group: u64) {
             game_dereference(self.0, group)
@@ -1303,15 +1266,6 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn loaded_media(&mut self, player: u64, previous: Option<LoadedClass>) -> Option<LoadedClass> {
-            self.0.update(|w| crate::units::player_upgrades::next_loaded_media(w, player, previous))
-        }
-        fn load_media(&mut self, media: LoadedClass) {
-            crate::units::uc_media::class_media(self.0, crate::units::uc_media::ClassSource::Handle(media.class), true);
-        }
-        fn change_wonders(&mut self, player: u64, change: WonderChange) {
-            self.0.update(|w| change.update(w, player));
-        }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill_for(self.0, unit, killed, false, false);

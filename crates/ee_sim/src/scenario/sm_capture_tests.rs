@@ -10,7 +10,6 @@ use crate::scenario::fields::{
 #[derive(Default)]
 struct Table {
     committed: Vec<Record>,
-    session: CaptureSession,
 
     manager: u64,
     seed: u32,
@@ -71,19 +70,12 @@ impl CaptureFiles for Files {
 }
 
 impl CaptureWorld for Table {
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        crate::scenario::world_views::fixture_scene(None).owner()
-    }
     fn commit(&mut self, record: Record) {
         self.committed.push(record);
     }
 
-    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R {
-        f(&mut self.session)
-    }
-
     type Files = Files;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
         (crate::scenario::world_views::fixture_scene(None).owner(), &mut self.files)
     }
 
@@ -114,7 +106,7 @@ impl CaptureWorld for Table {
 }
 
 fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
-    let (owner, files) = w.files();
+    let (owner, files) = w.source();
     let record = owner.update(|world| round_save_in(world, files, manager, version));
     w.commit(record);
 }
@@ -185,9 +177,9 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
 fn interleaved_worlds_keep_separate_record_streams() {
     let mut first = Table::default();
     let mut second = Table::default();
-    players(&mut first, 1, false, 2, None, 11);
-    players(&mut second, 1, false, 2, None, 22);
-    players(&mut first, 1, false, 2, None, 33);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 11);
+    players(&mut second, CaptureScope::Scenario, 1, false, 2, None, 22);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 33);
     assert_eq!(first.committed.len(), 2);
     assert_eq!(second.committed.len(), 1);
     assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
@@ -196,11 +188,23 @@ fn interleaved_worlds_keep_separate_record_streams() {
 }
 
 #[test]
+fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
+    let mut table = Table { seed: 9, ..Default::default() };
+    let id = ScenarioElementId::from_parts(3, 1);
+    placement(&mut table, id, 41, false, true, [3.5, -1.0], 7);
+    placement(&mut table, id, 41, true, true, [3.5, -1.0], 2);
+    for (record, flags, seed) in [(&table.committed[0], 2, 7), (&table.committed[1], 3, 2)] {
+        assert_eq!(record.tag, u32::from_le_bytes(*b"SMFP"));
+        assert_eq!(words(record), [u32::MAX, 41, flags, 3.5f32.to_bits(), (-1.0f32).to_bits(), seed, 9]);
+    }
+}
+
+#[test]
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
-    players(&mut w, 1, false, 2, None, 17);
-    players(&mut w, 1, false, 2, Some(&[]), 17);
-    players(&mut w, 1, false, 2, Some(&[3, -1, 2]), 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, None, 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[]), 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[3, -1, 2]), 17);
     let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
@@ -216,28 +220,31 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mOwner: 4, mIsDynamic: true, ..Default::default() };
     });
-    let o = oid.to_raw();
 
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![7, 8]);
     let mid = store::new_manager(owner);
     let [a, b] = std::array::from_fn(|_| store::new_element(owner, ScenarioElementKind::Objects));
     store::with_manager_mut(owner, mid, |m| m.lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]));
     w.manager = mid.to_raw();
-    let before = object_begin(&mut w, o);
+    let scene = crate::scenario::world_views::fixture_scene(None);
+    let before = store::with_object(owner, oid, |o| object_before(&o.mUnits.items, w.seed)).unwrap();
+    let parent = scene.for_object();
+    let nested = parent.for_object();
     let mut hash = FNV_BASIS;
     for id in [7u32, 8] {
         hash = fnv(hash, &id.to_le_bytes());
     }
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
-    players(&mut w, 1, true, 2, None, 0);
+    players(&mut w, nested.capture_scope, 1, true, 2, None, 0);
+    players(&mut w, parent.capture_scope, 1, true, 2, None, 0);
     owner.inspect(|world| {
         let lists = ScenarioLists::new(world.scenario(), Some(mid));
-        assert!(area(&w.session, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
+        assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
     });
     store::with_object_mut(owner, oid, |o| o.mUnits.items = vec![9]);
-    object_end(&mut w, o, true, true, &before);
+    object_end(&mut w, oid, true, true, &before);
     store::remove_manager(owner, mid);
-    players(&mut w, 1, true, 2, None, 0);
+    players(&mut w, scene.capture_scope, 1, true, 2, None, 0);
     let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));
@@ -336,19 +343,22 @@ fn every_120th_round_records_the_saves_too() {
     let mut world = crate::World::new();
     let mut files = Files::default();
     let mid = world.scenario_mut().new_manager();
-    world.scenario_mut().capture_mut().rounds = 118;
+    for _ in 0..118 {
+        world.scenario_mut().next_capture_round();
+    }
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
     let first = round_in(&mut world, &mut files, mid, None, None, (0, 0));
     world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
-    let second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
+    let mut second = round_in(&mut world, &mut files, mid, None, None, (0, 0));
     world.scenario_mut().remove_manager(mid);
+    second.trigger = Some(Record::payload(tag(b"SMTE")));
     let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
     assert_eq!(words(&records[0])[0], 2.5f32.to_bits());
-    assert_eq!(words(&records[2])[0], 3.5f32.to_bits());
-    assert_eq!(words(&records[2])[2] & 1, 1);
+    assert_eq!(words(&records[3])[0], 3.5f32.to_bits());
+    assert_eq!(words(&records[3])[2] & 1, 1);
     let tags: Vec<u32> = records.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
-    assert_eq!(tags, vec![up, sv, up]);
+    assert_eq!(tags, vec![up, u32::from_le_bytes(*b"SMTE"), sv, up]);
 }
 
 // Scenario records are loaded by element ID from the store.
@@ -383,16 +393,16 @@ fn the_condition_record_is_read_in_the_store_by_id() {
 #[test]
 fn the_trigger_record_is_read_in_the_store_by_id() {
     let owner = crate::scenario::world_views::fixture_scene(None).owner();
-    let mut w = Table::default();
     let tid = crate::scenario::store::new_element(owner, crate::scenario::lists::ScenarioElementKind::Triggers);
     crate::scenario::store::with_trigger_mut(owner, tid, |t| {
         t.mFields = EeScenarioTriggerFields { mID: 23, mIsOn: true, mConditionStartTime: 900, ..Default::default() };
     });
     let before = owner.inspect(|world| trigger_before_in(world.scenario(), tid));
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
-    trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
+    let capture = TriggerCapture { id: tid, before, time: 0., seed: 3 };
+    let record = owner.inspect(|world| capture.record(world.scenario(), None, false, 5));
     crate::scenario::store::remove_element(owner, tid);
-    assert_eq!(words(&w.committed[0])[0], 23);
+    assert_eq!(words(&record), [23, 1, 900, 0, 0, 0, 1, 1, 1, 900, 3, 5]);
     // a trigger gone from the store reads as the empty record
     assert_eq!(owner.inspect(|world| trigger_before_in(world.scenario(), tid)), EeScenarioCapTriggerBefore::default());
 }
@@ -405,8 +415,8 @@ fn the_object_record_is_read_in_the_store_by_id() {
     crate::scenario::store::with_object_mut(owner, oid, |o| {
         o.mFields = EeScenarioObjectFields { mL64: 12, mOwner: 3, ..Default::default() };
     });
-    let before = object_begin(&mut w, oid.to_raw());
-    object_end(&mut w, oid.to_raw(), false, false, &before);
+    let before = object_before(&[], w.seed);
+    object_end(&mut w, oid, false, false, &before);
     crate::scenario::store::remove_element(owner, oid);
     assert_eq!(words(&w.committed[0])[1..3], [12, 3]);
 }
@@ -426,24 +436,12 @@ fn the_effect_record_is_read_in_the_store_by_id() {
 }
 
 #[test]
-fn nested_evaluations_and_rounds_are_local_to_the_world() {
+fn capture_rounds_are_local_to_the_world() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    let a = first.scenario_mut().capture_mut();
-    let b = second.scenario_mut().capture_mut();
-    a.begin_object();
-    a.begin_object();
-    a.end_object();
-    assert!(a.in_object());
-    assert!(!b.in_object());
-    std::thread::scope(|scope| {
-        scope.spawn(|| assert!(!a.in_object())).join().unwrap();
-    });
-    a.end_object();
-    assert!(!a.in_object());
-    assert_eq!(a.next_round(), 1);
-    assert_eq!(a.next_round(), 2);
-    assert_eq!(b.next_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 2);
+    assert_eq!(second.scenario_mut().next_capture_round(), 1);
 }
 
 #[test]
@@ -509,7 +507,8 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         }));
     });
     let mut w = Table { seed: 13, ..Default::default() };
-    let identity = w.owner().inspect(|world| UnitIdentity::read(world, unit));
+    let identity =
+        crate::scenario::world_views::fixture_scene(None).owner().inspect(|world| UnitIdentity::read(world, unit));
     unit_change(&mut w, ChangeTarget::Unit(identity), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0));
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
@@ -651,7 +650,7 @@ fn area_capture_keeps_the_query_fields_and_hash_order() {
         (AreaResult::Tiles { time: 9, count: 4, hash: 0x0102030405060708 }, [9, 0, 4, 0, 0x05060708, 0x01020304]),
     ];
     for (kind, (query, expected)) in queries.into_iter().enumerate() {
-        let record = area(store.capture(), &lists, id, query).unwrap();
+        let record = area(CaptureScope::Scenario, &lists, id, query).unwrap();
         assert_eq!(record.tag, tag(b"SMAR"));
         let payload = words(&record);
         assert_eq!(&payload[..2], &[kind as u32, 0]);

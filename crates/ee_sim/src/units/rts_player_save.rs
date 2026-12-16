@@ -28,7 +28,9 @@ trait PlayerRecordIo {
     fn shade(&mut self, player: &mut Player);
     fn load_name(&mut self, player: &mut Player) -> i32;
     fn save_name(&mut self, player: &Player) -> i32;
-    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32;
+    fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32>;
+    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32);
+    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64);
     fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32;
     fn add_pending(&mut self, owner: &dyn GameWorld, player: u64);
 }
@@ -68,26 +70,133 @@ fn load_header(h: &mut impl PlayerRecordIo, player: &mut Player, major: u32, min
     result
 }
 
-/// The bucket loop and pending-unit application may replace the player.
-fn load_buckets(h: &mut impl PlayerRecordIo, owner: &dyn GameWorld, player: u64) -> i32 {
-    let mut unit_count = 0;
-    let mut result = OK;
-    for _ in 0..BUCKETS {
-        result = h.read_ulong(&mut unit_count);
-        if result == OK {
-            for _ in 0..unit_count {
-                result = h.load_unit(owner, player);
-                if result != OK {
-                    break;
-                }
-            }
-        }
+/// A skipped path point has no complexity bit or nested record. Before
+/// 0.223 all entries have a body and the saved flag is absent.
+fn unit_header(h: &mut impl PlayerRecordIo, major: u32, minor: u32) -> Result<Option<(u32, bool)>, i32> {
+    let mut ty = 0;
+    let result = h.read_ulong(&mut ty);
+    if result != OK {
+        return Err(result);
+    }
+    if !(major == 0 && minor < 0xdf) {
+        let mut saved = true;
+        let result = h.read_bool(&mut saved);
         if result != OK {
-            break;
+            return Err(result);
+        }
+        if !saved {
+            return Ok(None);
         }
     }
-    h.add_pending(owner, player);
-    result
+    let mut complex = false;
+    let result = h.read_bool(&mut complex);
+    if result != OK {
+        return Err(result);
+    }
+    Ok(Some((ty, complex)))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UnitPlan {
+    Class(u64),
+    StandIn { complex: bool },
+}
+
+impl UnitPlan {
+    fn select(world: &crate::World, ty: u32, complex: bool) -> Self {
+        use super::player::PlayerQuery;
+        let slot = super::player_upgrades::SlotAt(ty as usize).read(world, 0);
+        if super::player_save::class_fits(slot.details, complex) {
+            Self::Class(slot.handle)
+        } else {
+            Self::StandIn { complex }
+        }
+    }
+
+    /// Re-resolve the transferred unit even on a short read. A stand-in's
+    /// saved ID must be recorded before repair can reenter the simulation.
+    fn finish(self, world: &mut crate::World, player: u64, unit: u64) -> Option<u64> {
+        let loaded = world.units().get_by_handle(unit);
+        match self {
+            Self::Class(_) => {
+                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                    super::player_units::queue_kill_in(world, player, unit, true);
+                }
+                None
+            }
+            Self::StandIn { .. } => {
+                let id = loaded.map_or(0, |u| u.rts.mUnitID);
+                let lists = world
+                    .player_by_handle_mut(player)
+                    .and_then(|p| p.lists.as_deref_mut())
+                    .expect("live player for mLists");
+                lists[super::player_lists::PlayerList::LoadedIds].push(u64::from(id));
+                Some(unit)
+            }
+        }
+    }
+}
+
+enum LoadAction {
+    Unit(UnitPlan),
+    Repair(u64),
+    AddPending,
+    Done(i32),
+}
+
+struct RosterLoad {
+    version: Option<(u32, u32)>,
+    buckets: u32,
+    remaining: u32,
+    count: u32,
+    loaded: Option<(UnitPlan, u64)>,
+    pending_added: bool,
+    result: i32,
+}
+
+impl RosterLoad {
+    /// Consume consecutive scalar data in the current borrow. Only nested
+    /// unit operations and pending registration need a callback boundary.
+    fn advance(&mut self, world: &mut crate::World, player: u64, stream: &mut impl PlayerRecordIo) -> LoadAction {
+        if let Some((major, minor)) = self.version.take() {
+            let result = load_header(stream, world.player_by_handle_mut(player).expect("loading player"), major, minor);
+            if result != OK {
+                return LoadAction::Done(result);
+            }
+        }
+        if self.pending_added {
+            if self.result != OK {
+                return LoadAction::Done(self.result);
+            }
+            let mut missing = false;
+            let observer = world.player_by_handle_mut(player).map_or(&mut missing, |pl| &mut pl.rts.mObserverMode);
+            return LoadAction::Done(stream.read_bool(observer));
+        }
+        if let Some((plan, unit)) = self.loaded.take() {
+            if let Some(stand_in) = plan.finish(world, player, unit) {
+                return LoadAction::Repair(stand_in);
+            }
+        }
+        while self.result == OK {
+            if self.remaining == 0 {
+                if self.buckets == 0 {
+                    break;
+                }
+                self.buckets -= 1;
+                self.result = stream.read_ulong(&mut self.count);
+                self.remaining = self.count;
+                continue;
+            }
+            self.remaining -= 1;
+            match stream.unit_header() {
+                Ok(Some((ty, complex))) => return LoadAction::Unit(UnitPlan::select(world, ty, complex)),
+                Ok(None) => continue,
+                Err(code) => self.result = code,
+            }
+        }
+        self.pending_added = true;
+        LoadAction::AddPending
+    }
 }
 
 fn save_header(h: &mut impl PlayerRecordIo, player: &Player) -> i32 {
@@ -239,8 +348,34 @@ impl PlayerRecordIo for PlayerRecord {
     fn save_name(&mut self, player: &Player) -> i32 {
         player.names.mName.save(&mut self.stream())
     }
-    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32 {
-        crate::units::player_save::load_player_unit(owner, player, self.0)
+    fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32> {
+        let file = self.0;
+        unit_header(self, file.major, file.minor)
+    }
+    fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32) {
+        let unit = match plan {
+            UnitPlan::Class(class) => {
+                let off = (-10000i32 as u32) as f32 + 0.5;
+                super::uc_create::create_at_point(
+                    &mut super::uc_body::game::Game::for_owner(owner),
+                    class,
+                    player,
+                    [off, off, 0.0],
+                    -10000,
+                    -10000,
+                    0,
+                    std::f32::consts::PI,
+                )
+            }
+            UnitPlan::StandIn { complex: true } => super::u12a_small::game::create_unit(owner),
+            UnitPlan::StandIn { complex: false } => super::eu_more::game::new_unit(owner),
+        };
+        (unit, super::unit_file::transfer_unit(owner, true, unit, self.0))
+    }
+    fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
+        super::unit_calls::game::repair_pointers(owner, unit, self.0.major, self.0.minor);
+        super::unit_calls::game::clear(owner, unit);
+        super::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
     fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
         crate::units::player_save::save_player_unit(owner, player, self.0, unit)
@@ -259,26 +394,28 @@ pub(super) fn ee_units_rts_player_load(
     load_player(owner, player, &mut PlayerRecord(file), (file.major, file.minor))
 }
 
-fn load_player(
-    owner: &dyn GameWorld,
-    player: u64,
-    stream: &mut impl PlayerRecordIo,
-    (major, minor): (u32, u32),
-) -> i32 {
-    let result =
-        owner.update(|w| load_header(stream, w.player_by_handle_mut(player).expect("loading player"), major, minor));
-    if result != OK {
-        return result;
+fn load_player(owner: &dyn GameWorld, player: u64, stream: &mut impl PlayerRecordIo, version: (u32, u32)) -> i32 {
+    let mut roster = RosterLoad {
+        version: Some(version),
+        buckets: BUCKETS,
+        remaining: 0,
+        count: 0,
+        loaded: None,
+        pending_added: false,
+        result: OK,
+    };
+    loop {
+        match owner.update(|world| roster.advance(world, player, stream)) {
+            LoadAction::Unit(plan) => {
+                let (unit, result) = stream.load_unit(owner, player, plan);
+                roster.loaded = Some((plan, unit));
+                roster.result = result;
+            }
+            LoadAction::Repair(unit) => stream.repair_stand_in(owner, unit),
+            LoadAction::AddPending => stream.add_pending(owner, player),
+            LoadAction::Done(result) => return result,
+        }
     }
-    let result = load_buckets(stream, owner, player);
-    if result != OK {
-        return result;
-    }
-    owner.update(|w| {
-        let mut missing = false;
-        let observer = w.player_by_handle_mut(player).map_or(&mut missing, |pl| &mut pl.rts.mObserverMode);
-        stream.read_bool(observer)
-    })
 }
 
 #[cfg(not(test))]
@@ -321,6 +458,7 @@ mod tests {
         Shade,
         LoadUnit,
         SaveUnit,
+        Repair,
         AddPending,
     }
     use std::collections::VecDeque;
@@ -347,6 +485,7 @@ mod tests {
         let class = crate::ids::ClassId::new(5);
         let mut cls = crate::world::unit_class::UnitClass::new();
         cls.fields.mUnitType = 5;
+        cls.fields.mIsComplex = 0;
         world.unit_classes_mut().insert(class, cls);
         let mut pl = Box::new(Player::new());
         pl.rts = fields;
@@ -418,6 +557,7 @@ mod tests {
         fail_unit: Option<u64>,
         relink: bool,
         fail_name: bool,
+        stand_in: bool,
         loaded_units: u32,
         fail_read: Option<usize>,
         reads: usize,
@@ -476,11 +616,28 @@ mod tests {
                 OK
             }
         }
-        fn load_unit(&mut self, owner: &dyn GameWorld, player: u64) -> i32 {
-            owner.inspect(|w| assert!(w.player_by_handle(player).is_some()));
+        fn unit_header(&mut self) -> Result<Option<(u32, bool)>, i32> {
+            Ok(Some((5, self.stand_in)))
+        }
+        fn load_unit(&mut self, owner: &dyn GameWorld, player: u64, plan: UnitPlan) -> (u64, i32) {
+            let unit = owner.update(|world| {
+                assert!(world.player_by_handle(player).is_some());
+                let mut u = Box::new(crate::world::Unit::new(self.stand_in));
+                if self.stand_in {
+                    assert_eq!(plan, UnitPlan::StandIn { complex: true });
+                    u.rts.mUnitID = 45;
+                } else {
+                    assert!(matches!(plan, UnitPlan::Class(_)));
+                }
+                world.units_mut().insert(u, false).1
+            });
             self.log.push(LoadUnit);
             self.loaded_units += 1;
-            OK
+            (unit, if self.stand_in { 7 } else { OK })
+        }
+        fn repair_stand_in(&mut self, owner: &dyn GameWorld, unit: u64) {
+            owner.inspect(|world| assert_eq!(world.units().get_by_handle(unit).unwrap().rts.mUnitID, 45));
+            self.log.push(Repair);
         }
         fn save_unit(&mut self, owner: &dyn GameWorld, player: u64, unit: SavedUnit) -> i32 {
             self.log.push(SaveUnit);
@@ -525,6 +682,37 @@ mod tests {
             mSaveVisMap: true,
             mObserverMode: true,
         }
+    }
+
+    #[test]
+    fn unit_headers_consume_the_saved_flag_only_from_0_223() {
+        let mut file = File { data: VecDeque::from([(42, 0), (0, 1), (0, 1)]), ..Default::default() };
+        assert_eq!(unit_header(&mut file, 0, 0xe0), Ok(Some((42, true))));
+        file.data = VecDeque::from([(42, 0), (0, 0), (0, 1)]);
+        assert_eq!(unit_header(&mut file, 0, 0xe0), Ok(None));
+        assert_eq!(file.data.len(), 1);
+        file.data = VecDeque::from([(42, 0), (0, 0)]);
+        assert_eq!(unit_header(&mut file, 0, 0xde), Ok(Some((42, false))));
+        file.data = VecDeque::from([(42, 0)]);
+        assert_eq!(unit_header(&mut file, 0, 0xe0), Err(3));
+    }
+
+    #[test]
+    fn a_partial_stand_in_is_recorded_and_repaired_before_pending_units() {
+        use crate::units::player_lists::PlayerList;
+        let mut f = File { stand_in: true, ..Default::default() };
+        save(&mut f, &sample());
+        f.log.clear();
+        let (owner, player, _) = roster(Default::default(), 0);
+        let session: &dyn GameWorld = &owner;
+        session.update(|world| world.player_by_handle_mut(player).unwrap().lists = Some(Box::default()));
+        assert_eq!(load_player(session, player, &mut f, (0, 0x118)), 7);
+        assert!(f.log.ends_with(&[LoadUnit, Repair, AddPending]));
+        session.inspect(|world| {
+            let pl = world.player_by_handle(player).unwrap();
+            assert_eq!(pl.lists.as_deref().unwrap()[PlayerList::LoadedIds], [45]);
+            assert!(!pl.rts.mObserverMode);
+        });
     }
 
     #[test]

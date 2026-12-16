@@ -299,7 +299,7 @@ fn receiving_a_ground_route_appends_in_reverse_without_the_starting_tile() {
     unit.waypoints = Some(Box::default());
     let (id, handle) = world.units_mut().insert(unit, false);
     let mut path = vec![[5.5, 3.5, 0.], [4.5, 3.5, 0.], [3.1, 2.5, 0.]];
-    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_route(&mut path, false), Adjustment::Appended);
+    assert_eq!(UnitStep::for_tick(&mut world, handle).begin_waypoint_route(&mut path, false), Adjustment::Appended);
     let list = world.units().get(id).unwrap().waypoints.as_deref().unwrap();
     assert_eq!(list.locations(), vec![path[1], path[0]]);
 }
@@ -335,5 +335,27 @@ fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
             world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(replacement);
             world.goals_mut().remove(original);
         }
+    }
+}
+
+#[test]
+fn naval_adjustment_and_route_installation_share_the_waypoint_edit() {
+    for smooth in [false, true] {
+        let mut world = crate::World::new();
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mCategory = 4;
+        let id = crate::ids::ClassId::new(4);
+        world.unit_classes_mut().insert(id, class);
+        let mut ship = Box::new(crate::world::Unit::new(true));
+        ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        ship.rts.mTileX = 3;
+        ship.rts.mTileY = 2;
+        ship.unit.mUnitClass = Some(id);
+        ship.waypoints = Some(Box::default());
+        let (key, unit) = world.units_mut().insert(ship, false);
+        let mut path = vec![[7.5, 4.5, 0.], [4.5, 3.5, 0.], [3.5, 2.5, 0.]];
+        assert_eq!(UnitStep::for_tick(&mut world, unit).begin_waypoint_route(&mut path, smooth), Adjustment::Appended);
+        let list = world.units().get(key).unwrap().waypoints.as_deref().unwrap();
+        assert_eq!(list.locations(), [path[1], path[0]]);
     }
 }

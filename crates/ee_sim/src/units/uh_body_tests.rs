@@ -8,7 +8,6 @@ enum Trace {
     AddPatrolGroup,
     CActionChanged,
     CStartAction,
-    CanCastAt,
     ClearReload,
     Complex,
     CreateAt,
@@ -109,9 +108,11 @@ impl UhHost for Mock {
         self.created = Some(transform);
         self.record(Trace::CreateAt, 0, 0, unit_type.into(), player.into()) as u64
     }
-    fn pg_new(&mut self, player: u64) -> (u64, u32) {
+    fn pg_new_with_point(&mut self, player: u64, at: [i32; 2]) -> u64 {
         self.rust.push("new");
-        (70, self.record(Trace::PlayerId, player, 0, 0, 0) as u32)
+        let id = self.record(Trace::PlayerId, player, 0, 0, 0) as u32;
+        self.pg_add_point(70, at[0] as f32, at[1] as f32, id);
+        70
     }
     fn pg_add_point(&mut self, _group: u64, _x: f32, _y: f32, _player: u32) {
         self.rust.push("add");
@@ -372,10 +373,6 @@ fn calamities_and_ghosts() {
     assert!(h.rust.is_empty());
     assert_eq!(calamity_of(&mut h, 9, 3), (51, 6, true));
     assert_eq!(h.rust, ["node_calamity"]);
-    let mut h = Mock::default();
-    calamity_can_cast_at(&mut h, 51, 1, -1, 2, NONE);
-    let cast = h.asked(Trace::CanCastAt)[0];
-    assert_eq!((cast.3 as u32 as i32, (cast.3 >> 32) as i32, cast.4), (-1, 2, i64::from(NONE)));
     assert_eq!(map_height(&mut Mock::default().float(Trace::MapHeight, 3.5), 1.0, 2.0), 3.5);
 }
 
@@ -408,9 +405,6 @@ impl UnitProperties for Mock {
     fn read_orders<R>(&mut self, read: impl FnOnce(Self::Records<'_>) -> R) -> R {
         self.reads += 1;
         read(self)
-    }
-    fn set_shift_queued(&mut self, unit: u32) {
-        self.record(Trace::SetShiftQueued, unit as u64, 0, 0, 0);
     }
 }
 
@@ -473,6 +467,7 @@ impl UnitOrders for Mock {
     }
     fn add_build_target(&mut self, id: u32, target: u32) {
         self.record(Trace::AddBuildTarget, id as u64, target as u64, 0, 0);
+        self.record(Trace::SetShiftQueued, id as u64, 0, 0, 0);
     }
     fn order_repair(&mut self, id: u32, target: u32) {
         self.record(Trace::OrderRepair, id as u64, target as u64, 0, 0);
@@ -531,15 +526,6 @@ impl PlacementServices for Mock {
         if sound != 0 {
             self.record(Trace::PlaySound, 0, sound, 0, 0);
         }
-    }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
-        self.record(
-            Trace::CanCastAt,
-            unit.into(),
-            class,
-            i64::from(point[0] as u32) | (i64::from(point[1] as u32) << 32),
-            target.into(),
-        ) as i32
     }
 }
 

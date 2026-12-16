@@ -50,11 +50,12 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
     }
 
     pub(crate) fn release_generation(&self, unit: u64, key: crate::ids::UnitId) {
-        release_checked(self, unit, Holder::Generation(key), |_, _| ());
+        release_checked(self, unit, Some(key), |_, _| ());
     }
 
-    pub fn effect_unit_by_id(&self, id: u32) -> u64 {
-        self.inspect(|world| crate::units::uu_cases::world_unit_in(world, id))
+    /// Hold the generation found in the saved player's bucket before releasing the world.
+    pub fn restore_effect_unit(&self, id: u32) -> (u64, Option<crate::ids::UnitId>) {
+        UnitStep::for_owner(self, super::step::StepUnit::Saved(id), |mut step| (step.handle, step.retain()))
     }
 }
 
@@ -66,34 +67,20 @@ pub(crate) fn release_and_read_in<R>(
     unit: u64,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    release_checked(owner, unit, Holder::Direct, inspect)
-}
-
-enum Holder {
-    Direct,
-    Generation(crate::ids::UnitId),
-    Camera(u32),
+    release_checked(owner, unit, None, inspect)
 }
 
 fn release_checked<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    holder: Holder,
+    generation: Option<crate::ids::UnitId>,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
 ) -> Option<R> {
-    let (unit, release) = UnitStep::for_owner(owner, unit, |step| {
-        let step = match holder {
-            Holder::Generation(key) if step.key != Some(key) => return None,
-            Holder::Direct | Holder::Generation(_) => step,
-            Holder::Camera(id) => {
-                // Camera release reads its slot again. Resolve the ID it
-                // actually released and decrement that holder together.
-                step.key?;
-                let held = super::ffi::UnitLookup::Live.resolve_in(step.world, id) as u64;
-                UnitStep::for_tick(step.world, held)
-            }
-        };
-        Some((step.handle, step.release(inspect)?))
+    let release = UnitStep::for_owner(owner, unit, |step| {
+        if generation.is_some_and(|key| step.key != Some(key)) {
+            return None;
+        }
+        step.release(inspect)
     })?;
     finish_release(owner, unit, release)
 }
@@ -491,8 +478,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             return false;
         };
         if !same_region {
-            game::region_membership(self.owner, class, unit, false);
-            crate::units::host_fwd::update_influence_in(self.owner, unit, crate::cp::influence::InfluenceChange::Leave);
+            game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave);
         }
         let current_class = if same_region { class } else { class_for(self.owner, unit) };
         game::tile_membership(self.owner, current_class, unit, false);
@@ -503,9 +489,9 @@ impl Relocation for OwnedLiveUnit<'_> {
         let unit = self.unit;
         game::tile_membership(self.owner, class_for(self.owner, unit), unit, true);
         if !same_region {
-            game::region_membership(self.owner, class_for(self.owner, unit), unit, true);
-            crate::units::host_fwd::update_influence_in(
+            game::region_membership(
                 self.owner,
+                class_for(self.owner, unit),
                 unit,
                 crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             );
@@ -521,35 +507,25 @@ fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<cr
 }
 
 impl OwnedLiveUnit<'_> {
-    fn death_sound(&mut self) {
+    fn death_sound(&mut self, link: u64, class: u64) {
         use crate::units::audio::{self, Playback};
         let unit = self.unit;
-        // Effect delivery can reenter gameplay. Resolve the sound afterwards.
-        let (link, class) =
-            self.owner.inspect(|w| (audio::UnitCue::Death.resolve(w, unit).handle, rec::unit_class_handle_in(w, unit)));
-        if link != 0 {
-            let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
-            crate::units::uck_dispatch::game::ee_units_uck_sound(
-                self.owner,
-                p(class),
-                p(unit),
-                p(link),
-                &mut volume,
-                &mut pan,
-                &mut pitch,
-            );
-            // Parameter lookup can invoke class behavior, so read the sound again.
-            audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
-        }
+        let (mut volume, mut pan, mut pitch) = (0.0, 0.0, 0.0);
+        crate::units::uck_dispatch::game::ee_units_uck_sound(
+            self.owner,
+            p(class),
+            p(unit),
+            p(link),
+            &mut volume,
+            &mut pan,
+            &mut pitch,
+        );
+        // Parameter lookup can invoke class behavior, so read the sound again.
+        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial([volume, pan, pitch]));
     }
 }
 
 impl UnitLife for OwnedLiveUnit<'_> {
-    fn set_points(&mut self, points: i64) {
-        if let Some(owner) = self.owner.update(|world| set_points_in(world, self.unit, points)) {
-            crate::units::host_fwd::post_424(&owner);
-        }
-    }
     fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
         let unit = self.unit;
@@ -591,18 +567,21 @@ impl UnitLife for OwnedLiveUnit<'_> {
     }
     fn mark_dead(&mut self, killed: bool) -> bool {
         let unit = self.unit;
-        let phase = UnitStep::for_owner(self.owner, unit, |mut step| {
+        let mut phase = UnitStep::for_owner(self.owner, unit, |mut step| {
             let phase = step.mark_dead(killed);
-            if let DeathPhase::Play { effect: Some(effect) } = &phase {
+            if let DeathPhase::Effect(effect) = &phase {
                 step.world.emit_effect(crate::units::host_fwd::unit_request(unit, *effect, false));
             }
             phase
         });
-        let (complex, sight) = match phase {
-            DeathPhase::Ready { complex, sight } => (complex, sight),
-            DeathPhase::Play { .. } => {
-                self.death_sound();
-                (false, UnitStep::for_owner(self.owner, unit, |mut step| step.finish_death()))
+        let (complex, sight) = loop {
+            match phase {
+                DeathPhase::Effect(_) => phase = UnitStep::for_owner(self.owner, unit, |mut step| step.death_sound()),
+                DeathPhase::Sound { link, class } => {
+                    self.death_sound(link, class);
+                    break (false, UnitStep::for_owner(self.owner, unit, |mut step| step.finish_death()));
+                }
+                DeathPhase::Ready { complex, sight } => break (complex, sight),
             }
         };
         if let Some((x, y)) = sight {
@@ -635,18 +614,10 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
     }
     fn release_camera(&mut self) {
-        for slot in 0..2 {
-            // Recheck the next slot after release, which can retire the unit.
-            let selected = self.owner.inspect(|world| {
-                rec::unit_in(world, self.unit)?;
-                let id = world.shared.camera.unit(slot);
-                (super::ffi::UnitLookup::Live.resolve_in(world, id) as u64 == self.unit).then(|| world.shared.clone())
-            });
-            if let Some(owner) = selected {
-                owner.camera.release(slot, |id| {
-                    release_checked(self.owner, self.unit, Holder::Camera(id), |_, _| ());
-                });
-            }
+        let mut slots = 0..2;
+        while let Some(pending) = UnitStep::for_owner(self.owner, self.unit, |step| step.release_camera(&mut slots)) {
+            finish_release(self.owner, pending.unit, pending.release);
+            pending.session.camera.finish_release(pending.slot, pending.id);
         }
     }
     fn taken(&mut self, keep: bool) {

@@ -79,17 +79,12 @@ pub trait CaptureFiles {
 
 /// The world as the records read it.
 pub trait CaptureWorld {
-    /// Unit and player snapshots must belong to the world being recorded.
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     type Files: CaptureFiles;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
+    /// Snapshots and saved bytes always use the same world and serializer.
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Self::Files);
 
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record);
-
-    /// The capture counters are borrowed only while adjusting them. The
-    /// actual reads and saves can call back into the simulation.
-    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R;
 
     fn seed(&mut self) -> u32;
     fn scene(&mut self) -> CaptureScene;
@@ -116,36 +111,13 @@ pub struct EeScenarioCapTriggerBefore {
     pub mStart: u32,
 }
 
-/// Capture cadence belongs to the world. A nested object evaluation
-/// suppresses player and area records only on the evaluating thread.
-#[derive(Debug, Default)]
-pub struct CaptureSession {
-    rounds: u32,
-    object_depth: std::collections::HashMap<std::thread::ThreadId, usize>,
-}
-
-impl CaptureSession {
-    fn begin_object(&mut self) {
-        *self.object_depth.entry(std::thread::current().id()).or_default() += 1;
-    }
-
-    fn end_object(&mut self) {
-        let id = std::thread::current().id();
-        let depth = self.object_depth.get_mut(&id).expect("paired scenario object capture");
-        *depth -= 1;
-        if *depth == 0 {
-            self.object_depth.remove(&id);
-        }
-    }
-
-    fn in_object(&self) -> bool {
-        self.object_depth.contains_key(&std::thread::current().id())
-    }
-
-    fn next_round(&mut self) -> u32 {
-        self.rounds = self.rounds.wrapping_add(1);
-        self.rounds
-    }
+/// Choices and area queries inside an object evaluation are covered by
+/// SMOB. Nested evaluations inherit this scope from the scenario call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum CaptureScope {
+    #[default]
+    Scenario,
+    Object,
 }
 
 const fn tag(name: &[u8; 4]) -> u32 {
@@ -188,12 +160,22 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn manager(&mut self) -> u64 {
         self.w.scene().manager
     }
+    /// Complete a read-only phase from a single generation of the world
+    /// and its manager. The clock, checksums and sink run outside this borrow.
+    fn snapshot(&mut self, manager: u64, write: impl FnOnce(&mut Record, &crate::World, &ScenarioLists<'_>)) {
+        let (owner, _) = self.w.source();
+        owner.inspect(|world| {
+            let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
+            write(&mut self.r, world, &lists);
+        });
+    }
+
     fn serialize<T>(
         &mut self,
         version: EeScenarioCapVersion,
         write: impl FnOnce(&mut Archive<'_, W::Files>) -> T,
     ) -> T {
-        let (owner, files) = self.w.files();
+        let (owner, files) = self.w.source();
         owner.update(|world| write(&mut Archive { world, files, version, record: &mut self.r }))
     }
 }
@@ -265,12 +247,9 @@ impl<F: CaptureFiles> Archive<'_, F> {
 /// runs only after releasing the lists. Saves and checksums can re-enter
 /// the simulation, so their records have separate phases below.
 fn emit(w: &mut impl CaptureWorld, name: &[u8; 4], manager: u64, write: impl FnOnce(&mut Record, &ScenarioLists<'_>)) {
-    let mut record = Record::payload(tag(name));
-    w.owner().inspect(|world| {
-        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(manager));
-        write(&mut record, &lists);
-    });
-    w.commit(record);
+    let mut record = R::new(w, name);
+    record.snapshot(manager, |r, _, lists| write(r, lists));
+    record.commit();
 }
 
 fn index_of(lists: &ScenarioLists<'_>, kind: ScenarioElementKind, raw: u64) -> i32 {
@@ -328,19 +307,32 @@ pub(crate) fn trigger_before_in(
     EeScenarioCapTriggerBefore { mIsOn: t.mIsOn, mHasFired: t.mHasFired, mStart: t.mConditionStartTime }
 }
 
-/// SMTE: a trigger's Evaluate.
-pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapTriggerBefore, time: f32, seed: u32) {
-    let scene = w.scene();
-    let now = w.seed();
-    emit(w, b"SMTE", scene.manager, |r, lists| {
-        let trigger = ScenarioElementId::from_raw(trigger).and_then(|id| lists.by_id(id)?.as_trigger());
+/// Only pre-evaluation inputs cross the condition callbacks.
+pub(super) struct TriggerCapture {
+    pub id: ScenarioElementId,
+    pub before: EeScenarioCapTriggerBefore,
+    pub time: f32,
+    pub seed: u32,
+}
+
+impl TriggerCapture {
+    pub(super) fn record(
+        self,
+        store: &store::ScenarioStore,
+        manager: Option<ScenarioManagerId>,
+        cinematic: bool,
+        now: u32,
+    ) -> Record {
+        let Self { id, before, time, seed } = self;
+        let lists = ScenarioLists::new(store, manager);
+        let mut r = Record::payload(tag(b"SMTE"));
+        let trigger = lists.by_id(id).and_then(|e| e.as_trigger());
         let t = trigger.map(|t| t.mFields).unwrap_or_default();
         r.u32(t.mID as u32);
         r.u32(b(before.mIsOn) | (b(before.mHasFired) << 1));
         r.u32(before.mStart as u32);
         r.f32(time);
         r.u32(t.mConditionDuration as u32);
-        let cinematic = scene.cinematic;
         r.u32(b(t.mIsLooping) | (b(t.mIsInCinematic) << 1) | (b(cinematic) << 2));
 
         let (conditions, effects) =
@@ -351,10 +343,11 @@ pub fn trigger<W: CaptureWorld>(w: &mut W, trigger: u64, before: &EeScenarioCapT
         r.u32(t.mConditionStartTime as u32);
         r.u32(seed);
         r.u32(now);
-        if scene.manager != 0 {
-            timed(r, lists.manager());
+        if manager.is_some() {
+            timed(&mut r, lists.manager());
         }
-    });
+        r
+    }
 }
 
 /// Hash IDs in place before releasing the object.
@@ -362,30 +355,25 @@ fn object_units(ids: &[u32]) -> (u32, u64) {
     (ids.len() as u32, ids.iter().fold(FNV_BASIS, |hash, id| fnv(hash, &id.to_le_bytes())))
 }
 
-/// SMOB's state before an object's Evaluate (and the depth that keeps SMCP and SMAR out).
-pub fn object_begin<W: CaptureWorld>(w: &mut W, object: u64) -> EeScenarioCapObjectBefore {
-    let (count, hash) = ScenarioElementId::from_raw(object)
-        .and_then(|id| store::with_object(w.owner(), id, |o| object_units(&o.mUnits.items)))
-        .unwrap_or((0, FNV_BASIS));
-    let seed = w.seed();
-    w.session(CaptureSession::begin_object);
+/// SMOB's state before an object's Evaluate.
+pub(super) fn object_before(units: &[u32], seed: u32) -> EeScenarioCapObjectBefore {
+    let (count, hash) = object_units(units);
     EeScenarioCapObjectBefore { mCount: count, mHash: hash, mSeed: seed }
 }
 
 /// SMOB: an object's Evaluate.
 pub fn object_end<W: CaptureWorld>(
     w: &mut W,
-    object: u64,
+    object: ScenarioElementId,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    w.session(CaptureSession::end_object);
     let manager = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMOB", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
-        let object = ScenarioElementId::from_raw(object).and_then(|id| lists.object_by_id(id));
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
+        let object = lists.object_by_id(object);
         let o = object.map(|o| o.mFields).unwrap_or_default();
         for v in [
             o.mL64,
@@ -427,8 +415,16 @@ pub fn object_end<W: CaptureWorld>(
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
-pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    if w.session(|session| session.in_object()) {
+pub(super) fn players<W: CaptureWorld>(
+    w: &mut W,
+    scope: CaptureScope,
+    kind: i32,
+    single: bool,
+    result: i32,
+    players: Option<&[i32]>,
+    seed: u32,
+) {
+    if scope == CaptureScope::Object {
         return;
     }
     let mut r = R::new(w, b"SMCP");
@@ -461,12 +457,12 @@ pub(super) enum AreaResult {
 /// SMAR belongs to the same world generation as the query. Return its
 /// bytes to the caller for delivery after releasing the terrain and area.
 pub(super) fn area(
-    session: &CaptureSession,
+    scope: CaptureScope,
     lists: &ScenarioLists<'_>,
     id: ScenarioElementId,
     result: AreaResult,
 ) -> Option<Record> {
-    if session.in_object() {
+    if scope == CaptureScope::Object {
         return None;
     }
     let (kind, values, hash) = match result {
@@ -635,11 +631,10 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     // Collect only the published handles before borrowing the live records.
     let players: Vec<_> = (0..r.w.scene().players).map(|p| r.w.player(p)).collect();
     // the manager, the world and the camera
-    r.w.owner().inspect(|world| {
-        let lists = ScenarioLists::new(world.scenario(), ScenarioManagerId::from_raw(m));
-        effect_units(&mut r.r, world, &lists, &e);
-        effect_players(&mut r.r, world, &players);
-        effect_manager(&mut r.r, &lists);
+    r.snapshot(m, |record, world, lists| {
+        effect_units(record, world, lists, &e);
+        effect_players(record, world, &players);
+        effect_manager(record, lists);
     });
     let clock = r.w.clock();
     r.f32(clock.time);
@@ -728,10 +723,12 @@ pub(super) fn loaded_in(
     record
 }
 
-/// The optional manager save precedes the round record on the wire.
+/// A final trigger record precedes the optional manager save and round record.
+#[derive(Default)]
 pub struct RoundRecords {
+    pub(super) trigger: Option<Record>,
     save: Option<Record>,
-    round: Record,
+    round: Option<Record>,
 }
 
 impl RoundRecords {
@@ -742,7 +739,7 @@ impl RoundRecords {
     }
 
     fn into_records(self) -> impl Iterator<Item = Record> {
-        self.save.into_iter().chain(std::iter::once(self.round))
+        self.trigger.into_iter().chain(self.save).chain(self.round)
     }
 }
 
@@ -769,7 +766,7 @@ pub(super) fn round_in(
     random: Option<&ee_base::random::RandomStream>,
     version: EeScenarioCapVersion,
 ) -> RoundRecords {
-    let rounds = world.scenario_mut().capture_mut().next_round();
+    let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
     let cinematic = view.is_some_and(|view| view.in_cinematic());
     let now = random.map_or(0, ee_base::random::RandomStream::seed);
@@ -791,7 +788,7 @@ pub(super) fn round_in(
     round.u32(manager.map_or(0, |m| m.messages.items.len() as u32));
     round.i32(f.mGameResult as i32);
     round.u32(now);
-    RoundRecords { save, round }
+    RoundRecords { trigger: None, save, round: Some(round) }
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).
@@ -840,21 +837,19 @@ pub fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32)
 }
 
 /// SMFP: a placement.
-#[allow(clippy::too_many_arguments)]
 pub fn placement<W: CaptureWorld>(
     w: &mut W,
-    object: u64,
+    object: ScenarioElementId,
     unit_type: u32,
     random: bool,
     result: bool,
-    x: f32,
-    y: f32,
+    [x, y]: [f32; 2],
     seed: u32,
 ) {
     let manager = w.scene().manager;
     let now = w.seed();
     emit(w, b"SMFP", manager, |r, lists| {
-        r.i32(index_of(lists, ScenarioElementKind::Objects, object));
+        r.i32(index_of(lists, ScenarioElementKind::Objects, object.to_raw()));
         r.u32(unit_type as u32);
         r.u32(b(random) | (b(result) << 1));
         r.f32(x);

@@ -154,7 +154,7 @@ fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) ->
 
 /// The value is computed before any removal callbacks run. Keep only the
 /// list handles that need their sight reinstated after the upgrade changes.
-struct SightChange {
+pub(super) struct SightChange {
     upgrade: u64,
     first: u64,
     class: u64,
@@ -239,18 +239,18 @@ impl ClassTarget {
 }
 
 #[derive(Default)]
-struct ClassRecord {
+pub(super) struct ClassRecord {
     id: i32,
     unit_type: Option<u32>,
     fields: Option<Upgrade>,
 }
 
-enum SightAction {
+pub(super) enum SightAction {
     Hide(u64, SightChange),
     Restore(Vec<u64>),
 }
 
-enum Phase {
+pub(super) enum Phase {
     Start,
     Removing(SightChange),
     Restored,
@@ -277,7 +277,7 @@ impl Phase {
     /// Apply, queue and snapshot an ordinary change in one borrow. Sight callbacks
     /// may edit the live list or replace the player's upgrade. The original upgrade
     /// receives the computed value, while the queue and capture see the restored world.
-    fn advance(
+    pub(super) fn advance(
         self,
         world: &mut crate::World,
         player: Option<(u64, i32)>,
@@ -323,12 +323,7 @@ impl<G: crate::scenario::entry::ScenarioGame> ClassEffects for crate::scenario::
         let owner = self.scene.owner();
         let mut record = seed.map(|_| ClassRecord::default());
         let mut phase = Phase::Start;
-        while let Some(action) = owner.update(|world| {
-            let player =
-                self.scene.view.and_then(|view| view.player(slot as usize)).map(|p| (p.handle(), p.id() as i32));
-            let manager = crate::scenario::entry::current_manager_in(world);
-            phase.advance(world, player, manager, ty, change, record.as_mut())
-        }) {
+        while let Some(action) = self.scene.edit(|edit| edit.change_class(slot, ty, change, phase, record.as_mut())) {
             phase = action.resume(|unit, on| crate::units::unit_calls::game::sight_here_in(owner, unit, on));
         }
         if let Some((seed, record)) = seed.zip(record) {

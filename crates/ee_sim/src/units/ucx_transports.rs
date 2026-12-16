@@ -46,7 +46,7 @@ pub trait TransportCargo: UcRust {
 pub trait UcxRust: UcHost {
     fn unload_now(&mut self, unit: u64, cargo: u64);
     fn height_at(&mut self, class: u64, unit: u64, at: [f32; 3]) -> f32;
-    fn total_population(&self, unit: u64) -> i32;
+    fn population_with_cargo(&mut self, unit: u64, cargo: u64) -> i32;
     fn clear_built(&mut self, unit: u64);
 }
 
@@ -199,10 +199,7 @@ pub fn fortress_has_room<H: UcxRust + ?Sized>(
     cargo: u64,
     limit: impl FnOnce(&mut H, u64) -> i32,
 ) -> bool {
-    let cargo_class = h.class_of_unit(cargo);
-    let total = h.total_population(unit);
-    let cost = h.class_profile(cargo_class).weight;
-    total.wrapping_add(cost) <= limit(h, unit)
+    h.population_with_cargo(unit, cargo) <= limit(h, unit)
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
@@ -301,15 +298,18 @@ pub(crate) mod game {
         fn unload_now(&mut self, unit: u64, cargo: u64) {
             cu_cargo::unload_cargo_now(&mut cu_body::game::Game::for_owner(self.records.owner), unit, cargo);
         }
-        fn height_at(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        fn height_at(&mut self, class: u64, unit: u64, point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
-        fn total_population(&self, unit: u64) -> i32 {
-            let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
-                .inspect_target_for(self.records.owner, |t| {
-                    rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer))
-                });
-            crate::cp::player_world::total_population(self.records.owner, player, false, false) as i32
+        fn population_with_cargo(&mut self, unit: u64, cargo: u64) -> i32 {
+            let (player, weight) = self.map_records(|world| {
+                let player = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+                let weight = rec::unit_and_class_in(world, cargo).and_then(|(_, c)| c).map_or(0, |c| c.fields.mWeight);
+                (player, weight)
+            });
+            // Keep the player's economy capture ahead of the limit query.
+            let total = crate::cp::player_world::total_population(self.records.owner, player, false, false) as i32;
+            total.wrapping_add(weight)
         }
         fn clear_built(&mut self, unit: u64) {
             cu_body::game::clear_built(self.records.owner, unit)

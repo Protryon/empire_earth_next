@@ -87,17 +87,8 @@ mod live {
         u
     }
 
-    /// Runs `f` on a live player's group lists in `owner`.
-    pub(crate) fn with_lists_in<R>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
-        f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R,
-    ) -> R {
-        owner
-            .update(|world| {
-                crate::units::player::with_player_mut_in(world, player, |pl| pl.group_lists.as_mut().map(f)).flatten()
-            })
-            .expect("live player for group lists")
+    fn lists_mut(world: &mut crate::World, player: u64) -> &mut EeUnitsPlayerGroups {
+        world.player_by_handle_mut(player).and_then(|p| p.group_lists.as_mut()).expect("live player for group lists")
     }
 
     impl go::GroupRecords for crate::World {
@@ -278,7 +269,7 @@ mod live {
             });
         }
         fn change_membership(&mut self, unit: u64, change: go::Membership) -> Option<u64> {
-            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.change_membership(change))
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |mut step| step.change_membership(change))
         }
         fn path_request(&mut self, player_id: u32, from: (i64, i64), to: (i64, i64), flags: &[u8; 17]) -> u64 {
             // `RequestPath(player, from, to, flags, 1, -1, NULL, 0)` (the flags' player 0)
@@ -316,13 +307,19 @@ mod live {
             }
         }
         fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).clear())
+            self.update_world(|w| lists_mut(w, player).get_mut(list).clear())
         }
         fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.erase_first(list, group))
+            self.update_world(|w| lists_mut(w, player).erase_first(list, group))
         }
         fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
-            with_lists_in(self.world_owner(), player, |l| l.get_mut(list).push(group))
+            self.update_world(|w| lists_mut(w, player).get_mut(list).push(group))
+        }
+        fn publish_finished(&mut self, group: G) {
+            self.update_world(|world| {
+                let player = go::finish_in(world, group);
+                lists_mut(world, player).finished.push(go::raw_of(group));
+            });
         }
         fn goal_location(&mut self, goal: u64) -> [f32; 3] {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -409,15 +406,11 @@ mod live {
             crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(), player);
         }
         fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-            self.world_owner().update(|world| {
-                crate::units::player::with_player_mut_in(world, player, |p| {
-                    p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
-                });
-            });
+            crate::units::step::UnitStep::for_owner(self.world_owner(), unit, |step| step.install_view(player));
         }
-        fn try_acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) -> Option<u64> {
+        fn acknowledge(&mut self, player: u64, speaker: crate::units::selection::Speaker) {
             use ee_data::world_constants::EEWorldConstant;
-            self.world_owner().update(|world| {
+            self.update_world(|world| {
                 let (active, last) = crate::units::player::with_player_in(world, player, |p| {
                     (
                         p.objects.mActiveGroup.raw() as u64,
@@ -433,13 +426,18 @@ mod live {
                     0
                 };
                 if !crate::units::selection::acknowledgement_due(last, change, now, delay) {
-                    return None;
+                    return;
                 }
                 crate::units::player::with_player_mut_in(world, player, |p| {
                     p.fields.mLastAcknowledgedGroup = change;
                     p.fields.mLastAcknowledgementTime = now as i32;
                 });
-                Some(speaker.resolve(world))
+                let unit = speaker.resolve(world);
+                crate::units::upgrade_media::GroupCue::Command {
+                    unit,
+                    cue: crate::units::selection::Sound::Acknowledgement,
+                }
+                .queue_in(world, player);
             })
         }
         fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
@@ -454,18 +452,42 @@ mod live {
             player: u64,
             cursor: &mut crate::units::selection::UpgradeCursor,
         ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-            let owner = self.world_owner();
-            crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle, slot, value| {
-                crate::units::upgrade_media::game::set_slot(owner, handle, slot, value)
-            })
+            let next =
+                self.update_world(|world| crate::units::uc_rest::PreparedUpgrade::next(world, player, cursor))?;
+            let before = next.before;
+            let Some(media) = next.media else {
+                return Some((before, before));
+            };
+            for (slot, value) in media {
+                crate::units::upgrade_media::game::set_slot(self.world_owner(), next.handle, slot, value as u64);
+            }
+            Some((before, self.update_world(|world| next.finish(world))))
         }
-        fn set_hit_points(&mut self, unit: u64, value: i32) {
-            crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));
-        }
-        fn rescale_flight_time(&mut self, complex: u64, old: i32, new: i32) {
-            self.world_owner().update(|world| {
-                crate::units::step::UnitStep::for_tick(world, complex).rescale_flight_time(old, new);
-            });
+        fn upgrade_member(
+            &mut self,
+            unit: u64,
+            before: crate::units::selection::UpgradeValues,
+            after: crate::units::selection::UpgradeValues,
+        ) -> Option<u64> {
+            use crate::units::{selection::MemberUpgrade, step::UnitStep};
+            // Without a hit-point callback the class match and flight update
+            // use the same unit generation.
+            let plan = self.update_world(|world| {
+                let plan = MemberUpgrade::plan(world, unit, before, after)?;
+                if plan.hit_points.is_none() && plan.complex != 0 && before.flight != after.flight {
+                    UnitStep::for_tick(world, plan.complex).rescale_flight_time(before.flight, after.flight);
+                }
+                Some(plan)
+            })?;
+            if let Some(hp) = plan.hit_points {
+                crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(hp));
+                if plan.complex != 0 && before.flight != after.flight {
+                    UnitStep::for_owner(self.world_owner(), plan.complex, |step| {
+                        step.rescale_flight_time(before.flight, after.flight)
+                    });
+                }
+            }
+            (plan.complex != 0).then_some(plan.complex)
         }
         fn make_area_effects(&mut self, complex: u64) {
             crate::units::cu_world::make_area_effects(
@@ -674,6 +696,41 @@ mod tests {
                 Err(std::sync::TryLockError::WouldBlock) => panic!("no nested group_host world borrow"),
             }
         }
+    }
+
+    #[test]
+    fn split_admission_creates_before_validation_and_releases_the_previous_group() {
+        let cell = IsolatedOwner::new();
+        let owner: &dyn GameWorld = &cell;
+        let (parent, unit, id) = owner.update(|world| {
+            let class = ClassId::new(1);
+            let mut cls = UnitClass::new();
+            cls.fields.mUnitType = 10;
+            world.unit_classes_mut().insert(class, cls);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mIsValid = true;
+            unit.unit.mHitPoints = 0;
+            unit.unit.mUnitClass = Some(class);
+            let (id, unit) = world.units_mut().insert(unit, true);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let parent = group_obj::new_in(world, GroupKind::Active, 0, 0);
+            (parent, unit, id)
+        });
+        let split = group_obj::join_split(owner, (parent as u64, 0), unit);
+        owner.update(|world| {
+            assert!(world.groups().get_raw(split).unwrap().units.is_empty());
+            world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 10;
+        });
+        group_obj::unit_set_active_group(&mut GameGroups::for_owner(owner), unit, parent);
+        assert_eq!(group_obj::join_split(owner, (parent as u64, split), unit), split);
+        owner.inspect(|world| {
+            assert_eq!(group_obj::references(world, parent), 1);
+            let group = world.groups().get_raw(split).unwrap();
+            assert_eq!(group.references, 2);
+            assert_eq!(group.units, [unit]);
+            assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, GroupId::from_raw(split));
+        });
     }
 
     #[test]

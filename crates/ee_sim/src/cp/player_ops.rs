@@ -9,6 +9,24 @@
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
+/// Keep the original epoch order across callbacks. A callback may edit
+/// the remaining node kinds, so cache only the next matching node.
+pub(super) struct EpochMedia(std::vec::IntoIter<crate::ids::TechNodeId>);
+
+impl EpochMedia {
+    pub fn new(nodes: Vec<crate::ids::TechNodeId>) -> Self {
+        Self(nodes.into_iter())
+    }
+
+    pub fn has_remaining(&self) -> bool {
+        !self.0.as_slice().is_empty()
+    }
+
+    pub fn next_in(&mut self, store: &crate::tech::store::TechStore) -> Option<crate::tech::node_media::NodeMedia> {
+        self.0.find_map(|node| crate::tech::node_media::NodeMedia::for_kind(store, node, 7))
+    }
+}
+
 /// Tick deadlines share the same player snapshot. A regroup can run
 /// callbacks, so finish reads the current fields again after regrouping.
 pub(super) struct TickTimers {
@@ -527,6 +545,28 @@ pub(crate) fn tile_distance(from: (i32, i32), to: (i32, i32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epoch_media_checks_remaining_kinds_only_after_a_matching_callback() {
+        let mut world = crate::World::new();
+        let store = world.tech_mut();
+        let mut node = |kind| {
+            let n = store.new_node(false);
+            let data = store.new_data();
+            store.fields_mut(n).mData = Some(data);
+            store.data_mut(data).unwrap().fields.mKind = kind;
+            n
+        };
+        let nodes = [node(1), node(7), node(7), node(2)];
+        let mut walk = super::EpochMedia::new(nodes.to_vec());
+        assert!(walk.next_in(store).is_some());
+        assert_eq!(walk.0.as_slice(), &nodes[2..]);
+        store.node_data_mut(nodes[2]).unwrap().fields.mKind = 1;
+        store.node_data_mut(nodes[3]).unwrap().fields.mKind = 7;
+        assert!(walk.next_in(store).is_some());
+        assert!(!walk.has_remaining());
+        assert!(walk.next_in(store).is_none());
+    }
 
     #[test]
     fn first_turn_grants_the_bonus_before_strategy_and_handles_wraparound() {

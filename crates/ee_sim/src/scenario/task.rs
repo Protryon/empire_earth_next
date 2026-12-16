@@ -37,7 +37,7 @@ fn taskable(u: &EffectUnit) -> bool {
 }
 
 /// A unit on a map tile, or an aircraft in a container.
-fn on_map_or_carried(u: &EffectUnit) -> bool {
+pub(super) fn on_map_or_carried(u: &EffectUnit) -> bool {
     let (x, y) = u.tile;
     (i64::from(x) != OFF && i64::from(y) != OFF) || (flies(i64::from(u.category)) && u.container.is_some())
 }
@@ -335,12 +335,8 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) 
                 continue;
             }
             h.prepare_task_unit(id as u32);
-            if unset {
-                h.take_off_map(id as u32);
-            } else if on_map_or_carried(&unit(h, id)) {
+            if h.assign_area(id as u32, unset) {
                 moving.push(id);
-            } else {
-                h.place_in_area(id as u32);
             }
         }
         let per = by_player(h, &moving);

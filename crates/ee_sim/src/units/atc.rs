@@ -237,6 +237,7 @@ pub(crate) fn air_traffic(u: &crate::world::UnitView<'_>) -> Option<crate::ids::
 enum Controller {
     Known(AtcRef),
     Aircraft(u64),
+    Airport { unit: u64, traffic: Option<i64> },
 }
 
 impl From<AtcRef> for Controller {
@@ -249,35 +250,64 @@ impl Controller {
     /// Select once with the first queue edit. Releasing a plane may change
     /// its home before resuming, but the pending item belongs to this queue.
     fn resolve(&mut self, world: &crate::World) -> Option<AtcRef> {
-        match *self {
-            Self::Known(control) => Some(control),
+        let control = match *self {
+            Self::Known(control) => return Some(control),
             Self::Aircraft(plane) => {
                 let aircraft = crate::world::UnitView::from_world_handle(world, plane)?;
-                let control = AtcRef(air_traffic(&aircraft)?);
-                *self = Self::Known(control);
-                Some(control)
+                AtcRef(air_traffic(&aircraft)?)
+            }
+            Self::Airport { unit, traffic } => {
+                let record = world.units().get_by_handle(unit)?;
+                let kind = match traffic {
+                    Some(kind) => kind,
+                    None => i64::from(world.class(record.unit.mUnitClass?)?.fields.mAirTrafficType),
+                };
+                AtcRef(controller(world, record, kind)?)
+            }
+        };
+        *self = Self::Known(control);
+        Some(control)
+    }
+}
+
+/// A callback can change the queue, the airport, or a later controller.
+/// Resume the same cursor only after releasing the borrow for delivery.
+trait TrafficJob {
+    type Output;
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action, Self::Output>;
+
+    fn drive(&mut self, owner: &dyn GameWorld) -> Self::Output {
+        loop {
+            match owner.update(|world| self.advance(world)) {
+                Continue(result) => return result,
+                Break(action) => action.deliver(owner),
             }
         }
     }
 }
 
-/// A cursor holds only values across calls. A callback may change the next
-/// queue item, airport or available capacity before the cursor resumes.
-fn run<P: Phase>(owner: &dyn GameWorld, control: impl Into<Controller>, mut phase: P) -> P::Output
+struct OneController<P> {
+    source: Controller,
+    phase: P,
+}
+
+impl<P: Phase> TrafficJob for OneController<P>
 where
     P::Output: Default,
 {
-    let mut source = control.into();
-    loop {
-        let work = owner.update(|world| {
-            let Some(control) = source.resolve(world) else { return Continue(P::Output::default()) };
-            phase.advance(&mut Traffic { world, control, planes: &mut Planes })
-        });
-        match work {
-            Continue(result) => return result,
-            Break(action) => action.deliver(owner),
-        }
+    type Output = P::Output;
+
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action, P::Output> {
+        let Some(control) = self.source.resolve(world) else { return Continue(P::Output::default()) };
+        self.phase.advance(&mut Traffic { world, control, planes: &mut Planes })
     }
+}
+
+fn run<P: Phase>(owner: &dyn GameWorld, control: impl Into<Controller>, phase: P) -> P::Output
+where
+    P::Output: Default,
+{
+    OneController { source: control.into(), phase }.drive(owner)
 }
 
 impl Action {
@@ -294,32 +324,38 @@ impl Action {
 /// controller from the current player only after finishing this one.
 struct PlayerTraffic<P> {
     player: super::player::PlayerLookup,
+    phases: [P; super::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC],
     index: usize,
-    active: Option<(AtcRef, P)>,
+    active: Option<AtcRef>,
 }
 
-impl<P: Phase<Output = ()>> PlayerTraffic<P> {
-    fn advance(&mut self, world: &mut crate::World, create: impl Fn() -> P) -> ControlFlow<Action> {
-        loop {
-            if let Some((control, phase)) = &mut self.active {
-                phase.advance(&mut Traffic { world, control: *control, planes: &mut Planes })?;
+impl<P> PlayerTraffic<P> {
+    fn new(
+        player: super::player::PlayerLookup,
+        phases: [P; super::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC],
+    ) -> Self {
+        Self { player, phases, index: 0, active: None }
+    }
+}
+
+impl<P: Phase<Output = ()>> TrafficJob for PlayerTraffic<P> {
+    type Output = ();
+
+    fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Action> {
+        while let Some(phase) = self.phases.get_mut(self.index) {
+            if self.active.is_none() {
+                self.active =
+                    super::player::with_player_in(world, self.player, |pl| pl.objects.mAirTraffic[self.index])
+                        .flatten()
+                        .map(AtcRef);
+            }
+            if let Some(control) = self.active {
+                phase.advance(&mut Traffic { world, control, planes: &mut Planes })?;
                 self.active = None;
             }
-            if self.index == super::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
-                return Continue(());
-            }
-            let id =
-                super::player::with_player_in(world, self.player, |pl| pl.objects.mAirTraffic[self.index]).flatten();
             self.index += 1;
-            self.active = id.map(|id| (AtcRef(id), create()));
         }
-    }
-
-    fn run(owner: &dyn GameWorld, player: super::player::PlayerLookup, create: impl Fn() -> P) {
-        let mut traffic = Self { player, index: 0, active: None };
-        while let Break(action) = owner.update(|world| traffic.advance(world, &create)) {
-            action.deliver(owner);
-        }
+        Continue(())
     }
 }
 
@@ -503,11 +539,33 @@ impl Phase for Request {
     }
 }
 
+/// Unit goal queues select which idle aircraft lose takeoff clearance.
+#[derive(Clone, Copy)]
+pub(super) enum DepartureFilter {
+    All,
+    Fighters,
+    Bombers,
+    AtomicBombers,
+    None,
+}
+
+impl From<i32> for DepartureFilter {
+    fn from(index: i32) -> Self {
+        match index {
+            0 => Self::All,
+            1 => Self::Fighters,
+            2 => Self::Bombers,
+            3 => Self::AtomicBombers,
+            _ => Self::None,
+        }
+    }
+}
+
 /// Takeoff cancellation revokes clearance before release. Clearing an idle
 /// departure also clears the passenger that is still leaving after release.
 enum Cancel {
     First(Unit),
-    Idle { airport: Unit, kind: i32 },
+    Idle { airport: Unit, filter: DepartureFilter },
 }
 struct Departures {
     mode: Cancel,
@@ -544,13 +602,15 @@ impl Phase for Departures {
         };
         let mut i = start;
         while let Some(unit) = t.item(s, true, i) {
-            if let Cancel::Idle { kind, .. } = self.mode {
-                let matched = match kind {
-                    0 => true,
-                    1 => matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER),
-                    2 => t.planes.family(t.world, unit) == FAMILY_BOMBER,
-                    3 => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
-                    _ => false,
+            if let Cancel::Idle { filter, .. } = self.mode {
+                let matched = match filter {
+                    DepartureFilter::All => true,
+                    DepartureFilter::Fighters => {
+                        matches!(t.planes.family(t.world, unit), FAMILY_AIRCRAFT | FAMILY_SPACE_FIGHTER)
+                    }
+                    DepartureFilter::Bombers => t.planes.family(t.world, unit) == FAMILY_BOMBER,
+                    DepartureFilter::AtomicBombers => t.planes.family(t.world, unit) == FAMILY_ATOMIC_BOMBER,
+                    DepartureFilter::None => false,
                 };
                 if !matched || t.planes.command_type(t.world, unit) != ACTION_IDLE {
                     i += 1;
@@ -565,69 +625,19 @@ impl Phase for Departures {
     }
 }
 
-/// Preserve the sink's ability to reenter after each line. Resolve empty
-/// queues and advance to the next airport in the same read.
-#[derive(Default)]
-struct Dump {
-    slot: usize,
-    index: usize,
-    queue: Option<AirportQueue>,
-    cargo: bool,
-}
-enum Report {
-    Cargo { max: i32, used: i32 },
-    Line(String),
-}
-impl Dump {
-    fn next(&mut self, world: &crate::World, p: AtcRef, planes: &impl PlaneRecords) -> Option<Report> {
-        let a = p.control(world);
-        if !self.cargo {
-            self.cargo = true;
-            return Some(Report::Cargo { max: a.max_cargo, used: a.used_cargo });
-        }
-        loop {
-            let s = self.slot;
-            let slot = a.slots.get(s)?;
-            let (q, name) = match self.queue {
-                None => {
-                    self.queue = Some(AirportQueue::Landing);
-                    let id = planes.unit_id(world, slot.airport_ptr());
-                    return Some(Report::Line(format!(
-                        "EEAirTrafficControl::DumpOOSInformation - The Airport {s} ID is #{id:08x}\n"
-                    )));
-                }
-                Some(AirportQueue::Landing) => (&slot.landing, "Landing"),
-                Some(AirportQueue::Takeoff) => (&slot.takeoff, "Takeoff"),
-            };
-            let i = self.index;
-            if let Some(item) = q.get(i) {
-                self.index += 1;
+/// Snapshot the queues alongside the groups. No file I/O runs under the borrow.
+fn dump(world: &crate::World, p: AtcRef, planes: &impl PlaneRecords, lines: &mut Vec<String>) {
+    let a = p.control(world);
+    lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The max cargo weight is {}\n", a.max_cargo));
+    lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The used cargo weight is {}\n", a.used_cargo));
+    for (s, slot) in a.slots.iter().enumerate() {
+        let id = planes.unit_id(world, slot.airport_ptr());
+        lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The Airport {s} ID is #{id:08x}\n"));
+        for (name, queue) in [("Landing", &slot.landing), ("Takeoff", &slot.takeoff)] {
+            for (i, item) in queue.iter().enumerate() {
                 let id = planes.unit_id(world, item.unit_ptr());
-                return Some(Report::Line(format!(
-                    "EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",
-                    item.kind as i32
-                )));
+                lines.push(format!("EEAirTrafficControl::DumpOOSInformation - The {name} Request {i} has a unit ID of #{id:08x} with a request of {}\n",item.kind as i32));
             }
-            self.index = 0;
-            if matches!(self.queue, Some(AirportQueue::Landing)) {
-                self.queue = Some(AirportQueue::Takeoff);
-            } else {
-                self.queue = None;
-                self.slot += 1;
-            }
-        }
-    }
-}
-
-fn dump(owner: &dyn GameWorld, p: AtcRef, planes: &impl PlaneRecords, mut line: impl FnMut(String)) {
-    let mut cursor = Dump::default();
-    while let Some(text) = owner.inspect(|w| cursor.next(w, p, planes)) {
-        match text {
-            Report::Cargo { max, used } => {
-                line(format!("EEAirTrafficControl::DumpOOSInformation - The max cargo weight is {max}\n"));
-                line(format!("EEAirTrafficControl::DumpOOSInformation - The used cargo weight is {used}\n"));
-            }
-            Report::Line(text) => line(text),
         }
     }
 }
@@ -1148,8 +1158,28 @@ pub(super) fn cancel_takeoff(owner: &dyn GameWorld, aircraft: u64) {
     let unit = super::host_fwd::p(aircraft);
     run(owner, Controller::Aircraft(aircraft), Departures { mode: Cancel::First(unit), pending: None });
 }
+#[cfg(not(test))]
+pub(super) fn clear_airport_queue(owner: &dyn GameWorld, unit: u64, filter: DepartureFilter) {
+    let airport = super::host_fwd::p(unit);
+    run(
+        owner,
+        Controller::Airport { unit, traffic: None },
+        Departures { mode: Cancel::Idle { airport, filter }, pending: None },
+    );
+}
+
+#[cfg(not(test))]
+pub(super) fn remove_airport(owner: &dyn GameWorld, unit: u64, traffic: i64) {
+    let airport = super::host_fwd::p(unit);
+    run(
+        owner,
+        Controller::Airport { unit, traffic: Some(traffic) },
+        Airports { remove: Some(airport), ..Default::default() },
+    );
+}
+
 pub fn host_clear_airport_queue(owner: &dyn GameWorld, p: AtcId, airport: Unit, kind: i32) -> bool {
-    run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, kind }, pending: None })
+    run(owner, AtcRef(p), Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
 }
 pub(super) fn request_queued(world: &crate::World, p: AtcId, plane: Unit) -> bool {
     let control = AtcRef(p);
@@ -1170,7 +1200,7 @@ pub(super) fn nearest_airport(world: &crate::World, p: AtcId, unit: Unit) -> Uni
     find_nearest_airport(world, AtcRef(p), &Planes, unit)
 }
 pub(super) fn update_player(owner: &dyn GameWorld, player: u64) {
-    PlayerTraffic::run(owner, super::player::PlayerLookup::SlotOf(player), Airports::default);
+    PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(player), Default::default()).drive(owner);
 }
 
 // ---- external C ABI entry points
@@ -1179,13 +1209,20 @@ pub(super) fn update_player(owner: &dyn GameWorld, player: u64) {
 pub fn ee_units_atc_remove_airport(owner: &dyn GameWorld, p: AtcId, airport: Unit) {
     run(owner, AtcRef(p), Airports { remove: Some(airport), ..Default::default() });
 }
-/// Stream each line to the caller's out-of-sync log.
-pub fn ee_units_atc_dump(owner: &dyn GameWorld, p: AtcId, line: impl FnMut(String)) {
-    dump(owner, AtcRef(p), &Planes, line);
+/// Air traffic in the player's out-of-sync report, in controller slot order.
+pub fn dump_player(world: &crate::World, player: u64) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(p) = world.player_by_handle(player) {
+        for control in p.objects.mAirTraffic.into_iter().flatten() {
+            dump(world, AtcRef(control), &Planes, &mut lines);
+        }
+    }
+    lines
 }
 /// `ReplaceUnits`: (old, new) pairs (the physics' `EEPUnitSwap`s)
 pub(super) fn replace_player_units(owner: &dyn GameWorld, player: u64, swaps: &[(u64, u64)]) {
-    PlayerTraffic::run(owner, player.into(), || Swaps { remaining: swaps, sweep: None });
+    let phases = std::array::from_fn(|_| Swaps { remaining: swaps, sweep: None });
+    PlayerTraffic::new(player.into(), phases).drive(owner);
 }
 
 impl EeUnitsAtc {

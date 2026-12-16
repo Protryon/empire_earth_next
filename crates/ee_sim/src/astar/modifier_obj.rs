@@ -166,28 +166,29 @@ pub fn handle_of(m: Option<&Modifier>) -> u64 {
 }
 
 /// Clone a counted modifier by its handle. Null and stale handles have no owner.
-pub(crate) fn lookup(owner: &dyn GameWorld, handle: u64) -> Option<Modifier> {
-    if handle == 0 {
-        return None;
-    }
+#[cfg(test)]
+fn lookup(owner: &dyn GameWorld, handle: u64) -> Option<Modifier> {
     owner.inspect(|world| lookup_in(world, handle))
 }
 
-fn lookup_in(world: &crate::World, handle: u64) -> Option<Modifier> {
+pub(super) fn lookup_in(world: &crate::World, handle: u64) -> Option<Modifier> {
+    if handle == 0 {
+        return None;
+    }
     world.path_modifiers.0.lock().unwrap().get(&handle).and_then(Weak::upgrade)
 }
 
 /// Route planners depend only on their immutable kind and influence weights.
 /// The search owns these values independently of the tile modifier's goal links.
-pub(crate) fn graph_planner(owner: &dyn GameWorld, handle: u64) -> Option<Kind> {
-    lookup(owner, handle).map(|m| m.kind)
+pub(super) fn graph_planner(world: &crate::World, handle: u64) -> Option<Kind> {
+    lookup_in(world, handle).map(|m| m.kind)
 }
 
 // ---- the tile modifiers (the path searches: path_search.rs)
 
 /// The machine type's modifier over `goal`, none for a type without one.
-pub(crate) fn new_for_machine(
-    owner: &dyn GameWorld,
+pub(super) fn new_for_machine(
+    world: &crate::World,
     machine_type: i64,
     bounded: bool,
     goal: &GoalRef,
@@ -199,7 +200,7 @@ pub(crate) fn new_for_machine(
         (MACHINE_SPACE, true) => Kind::BoundedSpace,
         _ => return None,
     };
-    let m = new(owner, kind);
+    let m = register(world, kind);
     *m.goal.lock().unwrap() = Some(goal.clone());
     if bounded {
         *m.bounded_goal.lock().unwrap() = Some(goal.clone());

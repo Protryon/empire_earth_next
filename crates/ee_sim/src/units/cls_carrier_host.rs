@@ -97,17 +97,22 @@ impl CarrierHost for ClsGame<'_> {
         }
         self.home_base(unit)
     }
-    fn next_waypoint_at(&mut self, unit: u64) -> Option<Ge3DPoint> {
-        crate::units::cls_air::ConditionHost::next_flight_point(self, unit)
-    }
     fn holding_base(&mut self, home: u64) -> ([i32; 2], Arc<RandomStream>) {
         super::unit_queries::UnitQueries { unit: home, class: 0 }.inspect_target_for(self.owner, |target| {
             let tile = target.unit().map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
             (tile, target.world.shared.random.clone())
         })
     }
-    fn height_at(&mut self, class: u64, unit: u64, p: Ge3DPoint) -> f32 {
-        crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class, unit, p.x, p.y, p.z)
+    fn finish_holding(&mut self, class: u64, unit: u64) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let Some(plane) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) else { return };
+            plane.complex.mIsCommandable = false;
+            let Some(point) = plane.waypoints.as_deref().and_then(|path| path.front()).map(|wp| wp.location) else {
+                return;
+            };
+            let value = super::ucn_noted::height_at_in(step.world, class, unit, point);
+            super::uc_body::UnitEdit::Height(value).apply_in(step.world, unit);
+        });
     }
     fn circling_map(&mut self, unit: u64) -> cr::CircleInput {
         super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(self.owner, |target| {

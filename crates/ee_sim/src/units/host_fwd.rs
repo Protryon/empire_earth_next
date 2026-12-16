@@ -199,7 +199,9 @@ pub(crate) fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, unit: u
 
 /// Scan until the next minimap callback. The unit can change during that
 /// callback, so only carry the next effect index across the boundary.
-fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Option<usize> {
+fn restore_cloaks(step: UnitStep<'_>, mut index: usize) -> Option<(usize, crate::app::minimap::live::UnitDot)> {
+    let unit = step.handle;
+    let world = step.world;
     use crate::units::rec;
     loop {
         let (record, class) = rec::unit_and_class_in(world, unit)?;
@@ -234,7 +236,10 @@ fn restore_cloaks(world: &mut crate::World, unit: u64, mut index: usize) -> Opti
         let cloakable = class.is_some_and(|c| c.fields.mIsCloakable);
         crate::units::player_rest::CloakChange::Cloakable(cloakable).apply_in(world.units_mut(), unit);
         if show {
-            return Some(index);
+            let record = world.units().get_by_handle(unit)?;
+            if let Some(dot) = crate::app::minimap::live::UnitDot::read(world, record) {
+                return Some((index, dot));
+            }
         }
     }
 }
@@ -381,15 +386,7 @@ pub fn place_farm(
 }
 
 /// Mutate only after the influence lookup releases the World and table view.
-pub(super) fn update_influence_in(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    change: crate::cp::influence::InfluenceChange,
-) {
-    apply_influence(owner.inspect(|world| change.prepare_in(world, unit)));
-}
-
-fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
+pub(super) fn apply_influence(prepared: Option<(usize, crate::cp::influence::UnitInfluence)>) {
     use crate::world::unit_arrays::mut_at;
     if let Some((table, movement)) = prepared {
         // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
@@ -457,29 +454,20 @@ pub(super) fn placement_upgrade(world: &crate::World, player: i64, phase: Placem
 
 impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::UhGame<'_> {
     fn finish_placement(&mut self, source: crate::units::uh_body::Creation, player: i64) {
-        let cue = self
-            .0
-            .update(|w| {
-                if let crate::units::uh_body::Creation::Unit { handle, .. } = source {
-                    crate::units::uc_body::ready_placed_unit(w, handle);
-                }
-                placement_upgrade(w, player, Placement::Finish(source))
-            })
-            .creation_sound
-            .expect("live player");
-        if cue.handle != 0 {
-            cue.play(self.0, Playback::DefaultVolume);
-        }
-    }
-    fn can_cast_at(&mut self, unit: u32, class: u64, point: [i32; 2], target: u32) -> i32 {
-        use crate::units::ffi::UnitLookup;
-        self.0.inspect(|world| {
-            // Resolve both IDs through the reload-aware registry, including
-            // its sentinel handling for an absent caster or target.
-            let [caster, target] = [unit, target].map(|id| world.unit_ids.resolve(id, UnitLookup::Live) as u64);
-            crate::tech::calamity_cast_world::Cast::prepare(world, [class, caster, target])
-                .map_or(1, |cast| cast.check(&[0.; 3], point.map(|v| v as u32), true))
-        })
+        use crate::units::uh_body::Creation;
+        let unit = match source {
+            Creation::Unit { handle, .. } | Creation::Building(handle) => handle,
+        };
+        UnitStep::for_owner(self.0, unit, |step| {
+            let world = step.world;
+            if matches!(source, Creation::Unit { .. }) {
+                crate::units::uc_body::ready_placed_unit(world, unit);
+            }
+            let cue = placement_upgrade(world, player, Placement::Finish(source)).creation_sound.expect("live player");
+            if cue.handle != 0 {
+                cue.queue(world, Playback::DefaultVolume);
+            }
+        });
     }
 }
 
@@ -506,27 +494,19 @@ pub(super) fn deposit_resource(
     owner: &dyn crate::world::game_hooks::GameWorld,
     container: u64,
     carrier: u64,
-    amount: i32,
-    carried: i32,
-    near: bool,
-    bonus: f32,
+    credit: super::uu_world::DepositCredit,
 ) {
-    let (player, res_type, stream) = owner.inspect(|world| {
-        let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
-        let player = super::player_units::Roster::OwnerOf(container).resolve(target.world);
-        (player, target.unit().map_or(0, |u| u.unit.mResourceType), target.world.shared.recording.utilities.existing())
-    });
-    super::uu_note::event(stream, [amount, i32::from(near), 3]);
-    crate::units::player_kind::add_resource(owner, player, res_type as i32, amount);
-    // The resource change can trigger gameplay. Resolve trace settings and
-    // both current records together only after that action has returned.
-    let traced = owner.inspect(|world| {
+    let traced = UnitStep::for_owner(owner, carrier, |step| {
+        let world = step.world;
+        let (player, res_type) = credit.credit(world, container, carrier);
         let enabled = crate::units::player::with_player_in(world, player, |pl| {
             pl.is_computer()
                 && crate::ai::personality::trace_on(pl.ai_session())
                 && pl.ai_session().switches().experiment(u64::from(pl.raw_id()), "deposits")
-        })?;
+        })
+        .unwrap_or(false);
         if !enabled {
+            credit.finish(world, container, carrier);
             return None;
         }
         let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(world);
@@ -535,13 +515,16 @@ pub(super) fn deposit_resource(
         let store = crate::units::rec::unit_in(world, container);
         let now = world.shared.clock.snapshot().map_or(0, |p| p.mGameTime);
         Some((
+            player,
+            res_type,
             unit.map_or(0, |u| u.rts.mUnitID),
             class.map_or(0, |c| c.fields.mUnitType),
             store.map_or(0, |u| u.rts.mUnitID),
             now,
         ))
     });
-    if let Some((b_id, b_cls, a_id, now)) = traced {
+    if let Some((player, res_type, b_id, b_cls, a_id, now)) = traced {
+        let super::uu_world::DepositCredit { carried, amount, bonus, .. } = credit;
         let msg = format!(
             "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
             b_id,
@@ -554,6 +537,8 @@ pub(super) fn deposit_resource(
             i64::from(now),
         );
         crate::ai::trace_line::trace_out(crate::ai::CpHandle::from_ptr(p(player)), None, b"deposit", msg.as_bytes());
+        // The AI trace samples stock before statistics and load clearing.
+        UnitStep::for_owner(owner, carrier, |step| credit.finish(step.world, container, carrier));
     }
 }
 
@@ -562,21 +547,13 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled);
     }
     fn dereference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        if let Some(id) = audio.current {
-            audio::release(self.world_owner(), id);
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.release_sound_ref());
     }
     fn reference_sound(&mut self, unit: u64) {
-        let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
-        if let Some(id) = audio.current {
-            audio::retain(self.world_owner(), id);
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.retain_sound());
     }
     fn stop_sound(&mut self, unit: u64, unless_looping: bool) {
-        if let Some(id) = audio::PlaybackSource.live_in(self.world_owner(), unit).current {
-            audio::voice(self.world_owner(), id, audio::VoiceAction::Stop { unless_looping });
-        }
+        UnitStep::for_owner(self.world_owner(), unit, |step| step.stop_sound(unless_looping));
     }
     fn play_frame_sound(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
         let audio = audio::PlaybackSource.live_in(self.world_owner(), unit);
@@ -587,8 +564,8 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn detach_affecting_effects(&mut self, unit: u64) {
         let owner = self.world_owner();
         let mut index = 0;
-        while let Some(next) = owner.update(|world| restore_cloaks(world, unit, index)) {
-            move_unit(owner, unit, Movement::Show);
+        while let Some((next, dot)) = UnitStep::for_owner(owner, unit, |step| restore_cloaks(step, index)) {
+            dot.apply(Movement::Show);
             index = next;
         }
     }
@@ -614,31 +591,16 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         }
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::ignore_target(h, unit, target),
-        );
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::combat::world::ignore_target(step.world, step.handle, target)
+        });
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        crate::combat::cg_context::with_stored_query_for(
-            crate::units::cu_body::CuHost::world_owner(self),
-            unit,
-            0,
-            |h| crate::combat::world::is_target_ignored(h, unit, target, check_location),
-        )
-    }
-    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
-        use crate::combat::cg_query::{cgq_capture_ignored, EE_COMBAT_XR_IS_IGNORED};
-        cgq_capture_ignored(
-            crate::units::cu_body::CuHost::world_owner(self),
-            EE_COMBAT_XR_IS_IGNORED,
-            unit,
-            target,
-            i32::from(ignored),
-            u32::from(check_location),
-        );
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
+        crate::units::step::UnitStep::for_owner(owner, unit, |step| {
+            crate::combat::world::is_target_ignored(step.world, step.handle, target, check_location)
+        })
     }
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
@@ -727,18 +689,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         );
     }
     fn goal_checksum(&mut self, unit: u64, slot: (usize, usize)) -> i32 {
-        let (queue, index) = slot;
-        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, queue, |q| {
-            q.goal(index)
-        })
-        .flatten()
-        .unwrap_or(0);
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            g,
-            crate::units::rust_goal::GoalAction::Checksum,
-            (0, 0),
-        ) as i32
+        let owner = self.world_owner();
+        super::goal_obj::GoalCall::queued(owner, unit, slot, super::rust_goal::GoalAction::Checksum)
+            .invoke_in(owner, (0, 0)) as i32
     }
     fn move_sight_circle(&mut self, unit: u64, path: &mut [f32; 4]) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);
@@ -907,16 +860,6 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn post_load_technology(&mut self, unit: u64, technology: i64) {
         UnitMedia::LoadTechnology(technology as i32).post(crate::units::cu_body::CuHost::world_owner(self), unit);
     }
-    fn capture_ignore(&mut self, unit: u64, target: u64) {
-        crate::combat::cg_query::cgq_capture_ignored(
-            crate::units::cu_body::CuHost::world_owner(self),
-            crate::combat::cg_query::EE_COMBAT_XR_IGNORE,
-            unit,
-            target,
-            0,
-            0,
-        );
-    }
     fn add_event(&mut self, unit: u64, event: i32) {
         crate::units::player_events::UnitAlert::Text(event)
             .post(crate::units::cu_body::CuHost::world_owner(self), unit);
@@ -968,30 +911,14 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         );
     }
     fn abandon_goal(&mut self, unit: u64, index: usize) {
-        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, 0, |q| {
-            q.goal(index)
-        })
-        .flatten()
-        .unwrap_or(0);
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            g,
-            crate::units::rust_goal::GoalAction::Abandon,
-            (unit, 0),
-        );
+        let owner = self.world_owner();
+        super::goal_obj::GoalCall::queued(owner, unit, (0, index), super::rust_goal::GoalAction::Abandon)
+            .invoke_in(owner, (unit, 0));
     }
     fn queue_abandon_front(&mut self, unit: u64, index: usize) {
-        let g = crate::units::goals::with_queue(crate::units::cu_body::CuHost::world_owner(self), unit, index, |q| {
-            q.goal(0)
-        })
-        .flatten()
-        .unwrap_or(0);
-        invoke_in(
-            crate::units::cu_body::CuHost::world_owner(self),
-            g,
-            crate::units::rust_goal::GoalAction::Abandon,
-            (unit, 0),
-        );
+        let owner = self.world_owner();
+        super::goal_obj::GoalCall::queued(owner, unit, (index, 0), super::rust_goal::GoalAction::Abandon)
+            .invoke_in(owner, (unit, 0));
     }
     fn sight_ready(&mut self, unit: u64) -> bool {
         crate::units::uu_cases::sight_ready_in(crate::units::cu_body::CuHost::world_owner(self), unit) != 0

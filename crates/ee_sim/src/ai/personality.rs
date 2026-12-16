@@ -69,11 +69,30 @@ pub struct Settings<'a> {
     data: std::sync::Arc<ee_data::tables::SimulationData>,
 }
 
+/// Configuration warnings can be reported after a controller edit releases the World.
+#[derive(Default)]
+pub(crate) struct Warnings(Vec<String>);
+
+impl Warnings {
+    pub(crate) fn report(self) {
+        #[cfg(not(test))]
+        for warning in self.0 {
+            super::next_game::debug_out(&CString::new(warning).unwrap_or_default());
+        }
+    }
+}
+
 impl super::Session {
     /// Resolve configured names once after database startup. Emit warnings only after initialization.
     pub fn switches(&self) -> Settings<'_> {
+        let mut warnings = Warnings::default();
+        let settings = self.resolve_switches(&mut warnings);
+        warnings.report();
+        settings
+    }
+
+    pub(crate) fn resolve_switches(&self, warnings: &mut Warnings) -> Settings<'_> {
         let data = self.data();
-        let mut warnings = Vec::new();
         let switches = self.switches.get_or_init(|| {
             let inputs = self.inputs();
             switches::parse(
@@ -82,13 +101,9 @@ impl super::Session {
                 inputs.cheats.as_deref(),
                 inputs.experiments.as_deref(),
                 &mut |name| find(&data.rules.ai_personalities, name),
-                &mut |line| warnings.push(line),
+                &mut |line| warnings.0.push(line),
             )
         });
-        #[cfg(not(test))]
-        for warning in warnings {
-            super::next_game::debug_out(&CString::new(warning).unwrap_or_default());
-        }
         Settings { switches, data }
     }
 }
@@ -337,6 +352,18 @@ mod tests {
         let r = rules(3, vec![0]);
         assert_eq!(find(&r, "p1"), 1);
         assert_eq!(find(&r, "nope"), -1);
+    }
+
+    #[test]
+    fn controller_warnings_are_owned_and_emitted_only_on_first_resolution() {
+        let session = crate::ai::Session::default();
+        session.configure(crate::ai::Inputs { personalities: Some("missing0,missing1".into()), ..Default::default() });
+        let mut warnings = Warnings::default();
+        session.resolve_switches(&mut warnings);
+        session.resolve_switches(&mut warnings);
+        assert_eq!(warnings.0.len(), 2);
+        assert!(warnings.0[0].contains("missing0"));
+        assert!(warnings.0[1].contains("missing1"));
     }
 
     #[test]

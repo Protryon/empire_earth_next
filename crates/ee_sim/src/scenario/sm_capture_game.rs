@@ -6,11 +6,7 @@
 // c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
-use crate::scenario::sm_capture::{
-    self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapTriggerBefore, EeScenarioCapVersion,
-};
+use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
 
 use super::world_views::ScenarioContext;
 use crate::scenario::entry::ScenarioGame;
@@ -56,21 +52,14 @@ impl sm_capture::CaptureFiles for Files {
 }
 
 impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
-    fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
-        self.scene.owner()
-    }
     fn commit(&mut self, record: crate::app::capture_record::Record) {
         if let Some(owner) = self.scene.recording {
             owner.commit(record.tag, &record.data);
         }
     }
 
-    fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
-        self.scene.owner().update(|world| f(world.scenario_mut().capture_mut()))
-    }
-
     type Files = Files;
-    fn files(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
+    fn source(&mut self) -> (&dyn crate::world::game_hooks::GameWorld, &mut Files) {
         (self.scene.owner(), &mut self.files)
     }
 
@@ -103,13 +92,6 @@ impl<G: ScenarioGame> CaptureWorld for Game<'_, G> {
     }
 }
 
-fn h(p: *const c_void) -> u64 {
-    p as usize as u64
-}
-
-// SAFETY (every function below): the C++ hooks pass live objects of the documented classes, on the simulation
-// thread, while the capture records.
-
 /// SMCE for the condition selected before evaluation.
 pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
@@ -120,34 +102,15 @@ pub(crate) fn ee_scenario_cap_condition<G: ScenarioGame>(
     sm_capture::condition(&mut Game::<G>::new(scene), condition.to_raw(), result, seed);
 }
 
-/// SMTE.
-pub(crate) fn ee_scenario_cap_trigger<G: ScenarioGame>(
-    trigger: crate::ids::ScenarioElementId,
-    before: &EeScenarioCapTriggerBefore,
-    scene: ScenarioContext<'_>,
-    time: f32,
-    seed: u32,
-) {
-    sm_capture::trigger(&mut Game::<G>::new(scene), trigger.to_raw(), before, time, seed);
-}
-
-/// SMOB's state before (`object` an `EESMObject*`).
-pub(crate) fn ee_scenario_cap_object_begin<G: ScenarioGame>(
-    scene: ScenarioContext<'_>,
-    object: *const c_void,
-) -> EeScenarioCapObjectBefore {
-    sm_capture::object_begin(&mut Game::<G>::new(scene), h(object))
-}
-
 /// SMOB.
 pub(crate) fn ee_scenario_cap_object_end<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    object: *const c_void,
+    object: crate::ids::ScenarioElementId,
     include_dead: bool,
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    sm_capture::object_end(&mut Game::<G>::new(scene), h(object), include_dead, result, before);
+    sm_capture::object_end(&mut Game::<G>::new(scene), object, include_dead, result, before);
 }
 
 /// SMCP. The caller owns the optional list throughout capture.
@@ -159,7 +122,7 @@ pub(crate) fn ee_scenario_cap_players<G: ScenarioGame>(
     players: Option<&[i32]>,
     seed: u32,
 ) {
-    sm_capture::players(&mut Game::<G>::new(scene), kind, single, result, players, seed);
+    sm_capture::players(&mut Game::<G>::new(scene), scene.capture_scope, kind, single, result, players, seed);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.
@@ -196,17 +159,17 @@ pub(crate) fn ee_scenario_cap_tokens<G: ScenarioGame>(
     sm_capture::tokens(&mut Game::<G>::new(scene), text, result, seed);
 }
 
-/// SMFP (`object` an `EESMObject*`).
+/// SMFP.
 pub(crate) fn ee_scenario_cap_placement<G: ScenarioGame>(
     scene: ScenarioContext<'_>,
-    object: *const c_void,
+    object: crate::ids::ScenarioElementId,
     unit_type: u32,
     random: bool,
     result: bool,
-    [x, y]: [f32; 2],
+    position: [f32; 2],
     seed: u32,
 ) {
-    sm_capture::placement(&mut Game::<G>::new(scene), h(object), unit_type, random, result, x, y, seed);
+    sm_capture::placement(&mut Game::<G>::new(scene), object, unit_type, random, result, position, seed);
 }
 
 /// Capture against the same published scenario as the operation itself.

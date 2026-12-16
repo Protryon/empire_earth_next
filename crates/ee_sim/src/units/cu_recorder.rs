@@ -592,12 +592,12 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn ignore_target(&mut self, unit: u64, target: u64) {
         self.record(Trace::IgnoreTarget, unit, target, 0, 0, &mut [0.0; 4]);
+        self.record(Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.0; 4]);
     }
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool {
-        self.record(Trace::TargetIgnored, unit, target, i64::from(check_location), 0, &mut [0.0; 4]) != 0
-    }
-    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool) {
+        let ignored = self.record(Trace::TargetIgnored, unit, target, i64::from(check_location), 0, &mut [0.0; 4]) != 0;
         self.record(Trace::CaptureIgnored, unit, target, i64::from(ignored), i64::from(check_location), &mut [0.0; 4]);
+        ignored
     }
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool {
         let (x, y) = tile;
@@ -782,9 +782,6 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 0, 0, &mut [0.0; 4]) as u32),
             f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 1, 0, &mut [0.0; 4]) as u32),
         )
-    }
-    fn capture_ignore(&mut self, unit: u64, target: u64) {
-        self.record(Trace::CaptureIgnore, unit, target, 0, 0, &mut [0.0; 4]);
     }
     fn other_planet(&mut self, unit: u64, destination: crate::units::cu_world::PlanetDestination) -> bool {
         use crate::units::cu_world::PlanetDestination;

@@ -477,34 +477,28 @@ fn save_to_final<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields) {
 
 /// Snapshot scalar records before the first write. Look up related records
 /// as they are reached in the stream.
-pub(super) fn save_unit(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    writer: &mut impl Writer,
-    unit_handle: u64,
-    depth: i32,
-    inp: &EeUnitsUnitSaveIn,
-) -> i32 {
-    let (rts_val, unit_val, complex_val) = owner
-        .inspect(|w| {
-            crate::units::rec::unit_in(w, unit_handle)
-                .map(|u| (u.rts, (depth >= 1).then_some(u.unit), (depth >= 2).then(|| u.complex.clone())))
-        })
-        .expect("live unit");
-    let host = writer;
-    let rts_ref = &rts_val;
-    let unit_ref = unit_val.as_ref();
-    let complex_ref = complex_val.as_ref();
-    let Some(unit_ref) = unit_ref else {
-        return rts_save(host, rts_ref, inp);
-    };
-    let r = unit_save(host, rts_ref, unit_ref, inp);
-    if r != 0 {
-        return r;
+pub(super) struct UnitSnapshot {
+    rts: EeUnitsRtsUnitFields,
+    unit: Option<EeUnitsUnitFields>,
+    complex: Option<EeUnitsComplexUnitFields>,
+}
+
+impl UnitSnapshot {
+    pub(super) fn capture(u: &crate::world::Unit) -> Self {
+        let depth = u.rts.mObjectKind.mValue;
+        Self { rts: u.rts, unit: (depth >= 1).then_some(u.unit), complex: (depth >= 2).then(|| u.complex.clone()) }
     }
-    let Some(complex_ref) = complex_ref else {
-        return r;
-    };
-    complex_save_rest(host, complex_ref, inp)
+
+    pub(super) fn write(&self, host: &mut impl Writer, inp: &EeUnitsUnitSaveIn) -> i32 {
+        let Some(unit) = &self.unit else {
+            return rts_save(host, &self.rts, inp);
+        };
+        let r = unit_save(host, &self.rts, unit, inp);
+        if r != 0 {
+            return r;
+        }
+        self.complex.as_ref().map_or(r, |cx| complex_save_rest(host, cx, inp))
+    }
 }
 
 #[cfg(test)]

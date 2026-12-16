@@ -55,8 +55,11 @@ fn scaffolding_model(owner: &crate::sim_world::WorldCell, class: P, player: usiz
     let Some(scaffolding) = super::records::uc_links(class).mScaffoldingClass else {
         return 0;
     };
-    let upgrade = super::records::player_upgrade(owner, super::records::g_player(player), u32::from(scaffolding.raw()));
-    super::records::stats_links(upgrade).mModel.raw()
+    owner.inspect(std::panic::Location::caller(), |world| {
+        let Some(owner) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.player(player)) else { return 0 };
+        let upgrade = ee_sim::units::player_upgrades::at(world, owner.handle(), usize::from(scaffolding.raw()));
+        world.upgrade(upgrade).map_or(0, |u| u.links.mModel.raw())
+    })
 }
 
 /// A render unit of the pool by its address (`unit_at`).
@@ -1236,10 +1239,13 @@ fn fill_doppelganger_unit(
 fn fill_ghost_records(owner: &crate::sim_world::WorldCell, session: &ee_sim::world::game_hooks::SharedWorld) {
     let mut record = EeGfxListGhost::default();
     let _guard = session.ghost_units.section.lock();
-    for obj in ee_sim::app::ghosts::draw_records(owner, &session.ghost_units) {
+    let mut cursor = None;
+    while let Some(obj) = owner.inspect(std::panic::Location::caller(), |world| {
+        cursor.get_or_insert_with(|| session.ghost_units.draw_cursor(world)).next_in(world)
+    }) {
         let g = &obj.fields;
         let class = obj.class.handle as P;
-        let upgrade = super::records::player_upgrade(owner, g.mPlayer.raw(), obj.class.kind as u32);
+        let upgrade = obj.upgrade as P;
         let source = super::records::stats_links(upgrade).mModel.raw();
         record.unit.head.source = source as u64;
         super::media_load(source, true);

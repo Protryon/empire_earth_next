@@ -79,16 +79,6 @@ pub fn remove_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
     with_herd_in(owner, herd, |h| h.remove_unit(unit))
 }
 
-/// `HasUnit` in `owner`.
-pub fn has_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64) -> bool {
-    with_herd_in(owner, herd, |h| h.has_unit(unit))
-}
-
-/// `CanTake` in `owner`.
-pub fn can_take_in(owner: &dyn GameWorld, herd: u64, unit: u64, check_range: bool) -> bool {
-    with_herd_in(owner, herd, |h| h.can_take(unit, check_range))
-}
-
 /// `Update`.
 pub(crate) fn update(
     owner: &dyn crate::world::game_hooks::GameWorld,

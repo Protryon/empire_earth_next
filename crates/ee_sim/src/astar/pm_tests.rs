@@ -695,15 +695,17 @@ impl crate::astar::path_search::Bounded for Fake {
     fn bounded_unit(&mut self, _: u64) {
         self.calls += 1;
     }
-    fn bounded_endpoints(&mut self, _: Tile, _: Tile) {
+    fn bounded_window(&mut self, _: [Tile; 2], budget: crate::astar::path_search::BoundedBudget) -> i32 {
+        use crate::astar::path_search::BoundedBudget;
         self.calls += 1;
+        match budget {
+            BoundedBudget::Short(revs) => revs,
+            BoundedBudget::Find { requested, .. } if requested > 0 => requested.min(200) as i32,
+            BoundedBudget::Find { .. } => 0,
+        }
     }
     fn bounded_limit(&mut self, _: i32) {
         self.calls += 1;
-    }
-    fn bounded_max(&mut self) -> i32 {
-        self.calls += 1;
-        0
     }
     fn set_bounds(&mut self, _: &EePathBounds) {
         self.calls += 1;
@@ -752,7 +754,10 @@ impl crate::astar::path_search::Bounded for Fake {
 }
 
 impl crate::astar::pm_host::PathUnits for Fake {
-    fn path_unit_id(&mut self, unit: u64) -> u32 {
+    fn path_unit_id(&mut self, unit: u64, retain: bool) -> u32 {
+        if retain {
+            self.unit_reference(unit, true);
+        }
         self.calls += 1;
         (unit - UNIT) as u32
     }
@@ -810,12 +815,8 @@ impl crate::astar::pm_host::PathUnits for Fake {
         if graph != GraphAttempt::Skipped && unit != 0 && !self.waypoints.is_empty() {
             return None;
         }
-        let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit) };
+        let id = if unit == 0 { EE_PATH_NO_UNIT } else { self.path_unit_id(unit, false) };
         Some(TileRequest { to, kind: 1, history: Some((id, self.time as u32)) })
-    }
-    fn path_budget(&mut self, _: u64, _: Tile, _: Tile) -> i32 {
-        self.calls += 1;
-        crate::astar::path_splice::path_revs(10, true, true)
     }
     fn drop_path(&mut self, _: u64) {
         self.calls += 1;
@@ -892,7 +893,7 @@ impl crate::astar::path_search::TileMachines for Fake {
         self.calls += 1;
         let m = self.machines.get_mut(&h).unwrap();
         m.rev_limit = limit.into();
-        m.max_revs = max_revs.into();
+        m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
     }
     fn save_tile(&mut self, _: u64, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
         self.calls += 1;
@@ -904,37 +905,38 @@ impl crate::astar::path_search::TileMachines for Fake {
     }
 }
 impl crate::astar::graph_search::GraphMachines for Fake {
-    fn new_graph(&mut self, _: i32, _: i32) -> u64 {
+    fn new_graph(&mut self, kind: i32, _: i32) -> u64 {
         self.calls += 1;
-        self.machine(true)
+        let h = self.machine(true);
+        self.machines.get_mut(&h).unwrap().kind = kind.into();
+        h
     }
     fn delete_graph(&mut self, h: u64) {
         self.calls += 1;
         self.machines.get_mut(&h).unwrap().deleted = true;
     }
-    fn graph_count(&mut self, _: u64) -> i64 {
+    fn reuse_graph(&mut self, h: u64, spec: GraphSpec) -> bool {
         self.calls += 1;
-        10
+        if spec.count != 10 {
+            return false;
+        }
+        self.machines.get_mut(&h).unwrap().kind = spec.kind.into();
+        true
     }
-    fn set_graph_kind(&mut self, h: u64, kind: i64) {
+    fn run_graph(&mut self, h: u64, complete: bool) -> (bool, i64) {
         self.calls += 1;
-        self.machines.get_mut(&h).unwrap().kind = kind;
+        if complete {
+            self.machines.get_mut(&h).unwrap().rev_limit = -1;
+        }
+        let running = self.run(h, Event::GraphRun);
+        (running, self.progress(h).0)
     }
-    fn run_graph(&mut self, h: u64) -> bool {
+    fn grow_graph_limit(&mut self, h: u64) {
         self.calls += 1;
-        self.run(h, Event::GraphRun)
-    }
-    fn graph_progress(&mut self, h: u64) -> (i64, bool) {
-        self.calls += 1;
-        self.progress(h)
-    }
-    fn graph_limit(&mut self, h: u64) -> i32 {
-        self.calls += 1;
-        self.machines[&h].rev_limit as i32
-    }
-    fn set_graph_limit(&mut self, h: u64, limit: i32) {
-        self.calls += 1;
-        self.machines.get_mut(&h).unwrap().rev_limit = limit.into();
+        let m = self.machines.get_mut(&h).unwrap();
+        if (m.rev_limit as u32) < STEP_BUDGET as u32 {
+            m.rev_limit += 1;
+        }
     }
     fn reset_graph(&mut self, h: u64) {
         self.calls += 1;
@@ -952,13 +954,10 @@ impl crate::astar::graph_search::GraphMachines for Fake {
         }
         args.tiles
     }
-    fn graph_budget(&mut self, _: u64, _: [Tile; 2]) -> (i32, bool, u32) {
+    fn set_graph_budget(&mut self, h: u64, _: [Tile; 2], requested: i64, _: &PathRecord) {
         self.calls += 1;
-        (10, true, EE_PATH_NO_UNIT)
-    }
-    fn graph_max_revs(&mut self, h: u64, revs: i32) {
-        self.calls += 1;
-        self.machines.get_mut(&h).unwrap().max_revs = revs.into();
+        self.machines.get_mut(&h).unwrap().max_revs =
+            if requested > 0 { requested } else { crate::astar::path_splice::graph_revs(10, true, false).into() };
     }
     fn apply_graph(&mut self, _: u64, _: GraphTarget) -> bool {
         self.calls += 1;

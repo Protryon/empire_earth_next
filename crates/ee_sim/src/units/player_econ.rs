@@ -14,6 +14,31 @@ use crate::units::player::{Player, PlayerHost, Rejection};
 
 use ee_base::ustring::UWideString;
 
+/// The base limit is independent of the computer player's difficulty cap.
+/// Apply both bonuses with the same wrapping arithmetic as the saved fields.
+pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
+    let fields = &player.fields;
+    let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+    let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
+    bonus.wrapping_add(limit as i32)
+}
+
+#[test]
+fn base_population_uses_the_published_limit_and_both_bonuses() {
+    use crate::world::WorldView;
+    let mut world = crate::World::new();
+    let mut p = crate::world::Player::new();
+    p.fields.mShareBonus = 3;
+    p.fields.mPopulationLimitBonus = 4;
+    assert_eq!(base_population_limit(&world, &p), 7);
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    header.rts.mPlayerPopulationLimit = 123;
+    crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert_eq!(base_population_limit(&world, &p), 130);
+    p.fields.mPopulationLimitBonus = i32::MAX;
+    assert_eq!(base_population_limit(&world, &p), i32::MAX.wrapping_add(126));
+}
+
 /// Stable PLEC trace identifiers. They never select the operation to run.
 #[derive(Clone, Copy)]
 enum Trace {
@@ -337,19 +362,8 @@ pub mod game {
         }
         /// The computer player's cap may override the base limit.
         pub fn population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-            let p = self.player as u64;
-            if super::super::player_kind::is_computer(owner, p) {
-                return crate::cp::player_game::population_limit_in(owner, p);
-            }
-            self.base_population_limit(owner)
-        }
-        pub(crate) fn base_population_limit(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> i32 {
-            owner.inspect(|world| {
-                let fields = &world.player_by_handle(self.player as u64).expect("live player").fields;
-                let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
-                let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-                bonus.wrapping_add(limit as i32)
-            })
+            use crate::cp::player_game::{population_limit_in, PopulationSeat};
+            population_limit_in(owner, PopulationSeat::Player(self.player as u64))
         }
         pub fn can_afford(
             &self,
@@ -382,10 +396,8 @@ pub mod game {
 
 #[cfg(not(test))]
 pub(super) fn unit_population_limit(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> i32 {
-    let player = owner.inspect(|world| {
-        super::rec::player_handle_in(world, super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer))
-    });
-    super::player::refs_of(owner, player).map_or(0, |refs| refs.population_limit(owner))
+    use crate::cp::player_game::{population_limit_in, PopulationSeat};
+    population_limit_in(owner, PopulationSeat::Unit(unit))
 }
 
 #[cfg(test)]

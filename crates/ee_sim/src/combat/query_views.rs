@@ -151,7 +151,6 @@ query_reads! {
         Passable passable(object:u64) -> bool;
         UnitSet in_unit_set(object:u64, set:i32) -> bool;
         Scale model_scale(object:u64) -> f32;
-        SidePart side_part(object:u64) -> bool;
         PathAttempts path_attempts(object:u64) -> u32;
         CanReachUnit can_reach_unit(object:u64) -> bool;
         AttackReachable attack_reachable(object:u64) -> bool;
@@ -234,7 +233,7 @@ mod tests {
 mod live {
     use super::EeCombatQueryHost;
     use crate::combat::cg_query::*;
-    use crate::combat::world_views::{read_unit_for, stats_in};
+    use crate::combat::world_views::stats_in;
     use crate::world::UnitView;
     type Host<'a> = EeCombatQueryHost<'a>;
 
@@ -247,7 +246,7 @@ mod live {
         h.ctx.map(|ctx| ctx.borrow().unit)
     }
     pub(super) fn has_model(h: &Host<'_>, object: u64) -> bool {
-        crate::combat::world_views::read_unit_for(h.owner, object, |u| {
+        crate::units::rec::with_unit_in(h.owner, object, |u| {
             u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()
         })
         .unwrap_or(false)
@@ -281,10 +280,6 @@ mod live {
 
     pub(super) fn model_scale(h: &Host<'_>, object: u64) -> f32 {
         inspect(h, |w| UnitView::from_world_handle(w, object).map_or(0., |u| u.model_scale_in(w)))
-    }
-
-    pub(super) fn side_part(h: &Host<'_>, object: u64) -> bool {
-        crate::combat::cg_context::side_part_for(h.owner, object).unwrap_or(false)
     }
 
     pub(super) fn path_attempts(h: &Host<'_>, _object: u64) -> u32 {
@@ -415,7 +410,7 @@ mod live {
     }
 
     pub(super) fn ignored_count(h: &Host<'_>, object: u64) -> u32 {
-        read_unit_for(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
+        crate::units::rec::with_unit_in(h.owner, object, |u| u.complex.mIgnoredTargets.len() as u32).unwrap_or(0)
     }
 
     pub(super) fn class_max_velocity(h: &Host<'_>, object: u64) -> f32 {

@@ -48,21 +48,8 @@ impl MoveHost for ClsGame<'_> {
         self.queries.unit(obj)
     }
     fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(mv::Route<'_>) -> R) -> R {
-        super::unit_queries::UnitQueries { unit, class }.inspect_link_for(self.owner, |world, u| {
-            let origin = u.map_or([0.; 3], |u| {
-                let t = &u.physical_model.location;
-                [t.x(), t.y(), t.z()]
-            });
-            read(mv::Route {
-                path: u.and_then(|u| u.waypoints.as_deref()),
-                origin,
-                domains: world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mDomains),
-                unit_domains: u
-                    .and_then(|u| u.unit.mUnitClass)
-                    .and_then(|id| world.class(id))
-                    .map_or(0, |c| c.fields.mDomains),
-            })
-        })
+        super::unit_queries::UnitQueries { unit, class }
+            .inspect_link_for(self.owner, |world, u| read(mv::Route::read(world, class, u)))
     }
     fn melee_approach(&mut self, unit: u64, attack: u64) -> Option<(f32, bool)> {
         rec::with_unit_and_class_in(self.owner, unit, |world, u, cls| {
@@ -202,8 +189,8 @@ impl MoveHost for ClsGame<'_> {
         }
         self.edit_cx(unit, |cx| cx.mLastAttacker = None);
     }
-    fn goal_base(&mut self, goal: u64) -> crate::units::goal_obj::GoalBaseSnapshot {
-        self.owner.inspect(|w| goal_obj::goal_base_in(w, goal)).unwrap_or_default()
+    fn begin_route(&mut self, (class, unit): (u64, u64), attack: u64) -> (i32, Option<Ge3DPoint>) {
+        super::step::UnitStep::for_owner(self.owner, unit, |step| step.begin_route(class, attack))
     }
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
@@ -230,7 +217,8 @@ impl MoveHost for ClsGame<'_> {
         point(p)
     }
     fn sidestep(&mut self, attack: u64, change: crate::combat::goal_attack::Sidestep) {
-        self.owner.update(|w| change.apply_in(w, attack));
+        use goal_obj::GoalMutation;
+        (attack, change).commit_for(self.owner);
     }
     fn retarget_candidate(&mut self, attack: u64, goal: u64) -> Option<u64> {
         super::uu_cases::read_records_in(self.owner, |view| mv::retarget_candidate(view.0, attack, goal))
@@ -386,16 +374,9 @@ impl MoveHost for ClsGame<'_> {
         );
         drop(modifier);
     }
-    fn flee_goal(&mut self, unit: u64, to: [f32; 2], keep: bool) {
-        let goal = crate::units::goal_calls::goal_new_location_in(
-            self.owner,
-            true,
-            crate::units::location::EeUnitsLocationGoal {
-                location: [to[0], to[1], 0.],
-                forced_move: true,
-                ..Default::default()
-            },
-        );
+    fn flee_goal(&mut self, unit: u64, to: [f32; 2], previous: u64) {
+        use goal_obj::GoalMutation;
+        let (goal, keep) = mv::FleeGoal { previous, to }.commit_for(self.owner);
         crate::units::goals::unit_set_goal_in(
             self.owner,
             unit,

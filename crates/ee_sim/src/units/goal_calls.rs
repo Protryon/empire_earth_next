@@ -150,12 +150,6 @@ pub fn set_path_attempts_in(world: &mut crate::World, goal: u64, value: i32) {
     crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_in(world.goals_mut(), goal);
 }
 
-pub fn calamity_type_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
-    let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io_in(owner, goal, GoalAction::CalamityFields, (0, 0), &mut io);
-    io.i[0] as i32
-}
-
 pub fn unload_transport_in(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
     crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadFields, (0, 0)) as u64
 }

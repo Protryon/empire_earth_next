@@ -16,14 +16,6 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
     crate::world::view::StatsView::from_world_handle(w, h)
 }
 
-pub(crate) fn read_unit_for<R>(
-    owner: &dyn GameWorld,
-    handle: u64,
-    f: impl FnOnce(&crate::world::Unit) -> R,
-) -> Option<R> {
-    owner.inspect(|w| w.units().get_by_handle(handle).map(f))
-}
-
 pub(crate) fn write_unit_for<R>(
     owner: &dyn GameWorld,
     handle: u64,

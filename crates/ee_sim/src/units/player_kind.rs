@@ -136,16 +136,6 @@ pub(crate) fn own_unit_completed(owner: &dyn crate::world::game_hooks::GameWorld
 }
 
 #[cfg(not(test))]
-pub(crate) fn own_damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, attacker: i32, amount: i32) {
-    crate::units::player_body::damage_taken(
-        &mut crate::units::group_host::GameGroups::for_owner(owner),
-        p,
-        attacker as i64,
-        amount as i64,
-    );
-}
-
-#[cfg(not(test))]
 pub(crate) fn own_clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) {
     crate::units::player_body::clear(&mut crate::units::group_host::GameGroups::for_owner(owner), p);
 }
@@ -296,13 +286,14 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 
 /// `DamageTaken(attacker, amount, unit)`.
 #[cfg(not(test))]
-pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, (attacker, amount): (i32, i32)) {
+pub(super) fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, hit: (u32, i32)) -> Option<u64> {
     use crate::units::cu_records::RecordQuery;
     let (p, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
     if kind == EeUnitsPlayerKindTag::Computer {
-        cp::damage_taken_in(owner, p, (attacker, amount), unit);
+        cp::damage_taken_in(owner, p, (hit.0 as i32, hit.1), unit);
+        None
     } else {
-        own_damage_taken(owner, p, attacker, amount);
+        Some(p)
     }
 }
 
@@ -311,13 +302,6 @@ pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, 
 pub fn epoch_media(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32, loaded: bool) {
     if is_computer(owner, player) {
         cp::epoch_media_in(owner, player, epoch, loaded);
-    }
-}
-
-#[cfg(not(test))]
-pub fn epoch_reached(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, epoch: i32) {
-    if is_computer(owner, player) {
-        cp::epoch_reached_in(owner, player, epoch);
     }
 }
 
@@ -335,8 +319,10 @@ pub fn flare_received(owner: &dyn crate::world::game_hooks::GameWorld, player: u
 }
 
 #[cfg(not(test))]
-pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    if is_computer(owner, player) {
+pub(crate) fn unit_stranded(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    use crate::units::cu_records::RecordQuery;
+    let (player, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
+    if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_stranded_in(owner, player, unit);
     }
 }
@@ -376,7 +362,8 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
 pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    super::player_rest::TownRefresh::Normal.run(owner, player);
+    use super::player_areas::Areas;
+    super::player_native::OwnedPlayerAreas { owner, player }.refresh_towns(super::player_rest::TownRefresh::Normal);
 }
 
 /// `UnitGoalDone(unit)`.

@@ -175,7 +175,7 @@ fn queue_request(p: AtcRef, w: &mut World, airport: Unit, unit: Unit, kind: i32)
     w.run(p, Request::new(airport, unit, Some(kind)))
 }
 fn clear_airport_queue(p: AtcRef, w: &mut World, airport: Unit, kind: i32) -> bool {
-    w.run(p, Departures { mode: Cancel::Idle { airport, kind }, pending: None })
+    w.run(p, Departures { mode: Cancel::Idle { airport, filter: kind.into() }, pending: None })
 }
 fn candidates(p: AtcRef, w: &World, airport: Unit) -> Vec<Candidate> {
     crate::world::game_hooks::with_world(|world| p.control(world).candidates_in(world, w, airport))
@@ -500,7 +500,7 @@ fn the_checksum_and_the_dump_read_every_entry() {
     let queues = p.with(|atc| atc.clone());
     assert_eq!(queues.checksum_with(|unit| unit.raw() as u32 + 0x1000), 24 + 3 + ids);
     let mut lines = Vec::new();
-    dump(&Fixture, p, &w, |line| lines.push(line));
+    crate::world::game_hooks::with_world(|world| dump(world, p, &w, &mut lines));
     assert_eq!(lines.len(), 7);
     assert_eq!(lines[0], "EEAirTrafficControl::DumpOOSInformation - The max cargo weight is 24\n");
     assert_eq!(lines[3], "EEAirTrafficControl::DumpOOSInformation - The Airport 1 ID is #00001002\n");
@@ -698,14 +698,15 @@ fn player_traffic_keeps_the_current_controller_and_follows_rebound_slots() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     initialize_player(&mut world, player);
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
-    let mut traffic = PlayerTraffic { player: player.into(), index: 0, active: None };
-    assert!(traffic.advance(&mut world, || Pause(false)).is_break());
-    assert_eq!(traffic.active.as_ref().map(|(control, _)| control.id()), controls[0]);
+    let mut traffic = PlayerTraffic::new(player.into(), std::array::from_fn(|_| Pause(false)));
+    assert!(traffic.advance(&mut world).is_break());
+    assert_eq!(traffic.active.map(AtcRef::id), controls[0]);
     let next = world.atcs_mut().insert(EeUnitsAtc::default());
     world.player_by_handle_mut(player).unwrap().objects.mAirTraffic = [None, None, Some(next), None];
-    assert!(traffic.advance(&mut world, || Pause(false)).is_break());
-    assert_eq!(traffic.active.as_ref().map(|(control, _)| control.id()), Some(next));
-    assert!(traffic.advance(&mut world, || Pause(false)).is_continue());
+    assert!(traffic.advance(&mut world).is_break());
+    assert_eq!(traffic.active.map(AtcRef::id), Some(next));
+    assert!(traffic.advance(&mut world).is_continue());
+    assert_eq!(traffic.phases.map(|phase| phase.0), [true, false, true, false]);
 }
 
 #[test]
@@ -757,9 +758,16 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     plane.unit.mUnitClass = Some(slot);
     plane.rts.mPlayer = Some(id);
     let (_, unit) = world.units_mut().insert(plane, true);
+    let mut queue = Controller::Airport { unit, traffic: None };
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
     let mut request = Controller::Aircraft(unit);
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
     world.class_mut(slot).unwrap().fields.mAirTrafficType = 2;
     assert_eq!(Some(request.resolve(&world).unwrap().id()), controls[0]);
     assert_eq!(Some(Controller::Aircraft(unit).resolve(&world).unwrap().id()), controls[1]);
+    assert_eq!(Some(queue.resolve(&world).unwrap().id()), controls[0]);
+    let mut remove = Controller::Airport { unit, traffic: Some(3) };
+    assert_eq!(Some(remove.resolve(&world).unwrap().id()), controls[2]);
+    let mut invalid = Controller::Airport { unit, traffic: Some(0) };
+    assert!(invalid.resolve(&world).is_none());
 }

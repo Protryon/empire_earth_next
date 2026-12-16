@@ -65,23 +65,45 @@ impl Voices {
     }
 }
 
-pub(super) fn retain(owner: &dyn GameWorld, id: SoundInstanceHandle) {
-    owner.update(|world| {
-        if let Some(voice) = world.voices.active.get_mut(&id) {
+impl super::step::UnitStep<'_> {
+    /// Resolve the unit's current sound at the point its holder changes.
+    fn sound(&self) -> Option<SoundInstanceHandle> {
+        self.world.units().get(self.key?)?.complex.mSound
+    }
+
+    pub(super) fn retain_sound(self) {
+        let Some(id) = self.sound() else { return };
+        if let Some(voice) = self.world.voices.active.get_mut(&id) {
             voice.holders += 1;
         }
-    });
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn release_sound_ref(self) {
+        if let Some(id) = self.sound() {
+            release_in(self.world, id);
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn stop_sound(self, unless_looping: bool) {
+        if let Some(id) = self.sound() {
+            self.world.request_audio(Audio::Voice { id, action: VoiceAction::Stop { unless_looping } });
+        }
+    }
+}
+
+fn release_in(world: &mut crate::World, id: SoundInstanceHandle) {
+    let Some(voice) = world.voices.active.get_mut(&id) else { return };
+    voice.holders -= 1;
+    if voice.holders == 0 {
+        world.voices.active.remove(&id);
+        world.request_audio(Audio::Voice { id, action: VoiceAction::Release });
+    }
 }
 
 pub(super) fn release(owner: &dyn GameWorld, id: SoundInstanceHandle) {
-    owner.update(|world| {
-        let Some(voice) = world.voices.active.get_mut(&id) else { return };
-        voice.holders -= 1;
-        if voice.holders == 0 {
-            world.voices.active.remove(&id);
-            world.request_audio(Audio::Voice { id, action: VoiceAction::Release });
-        }
-    });
+    owner.update(|world| release_in(world, id));
 }
 
 fn send(owner: &dyn GameWorld, request: Audio) {
@@ -146,10 +168,16 @@ impl Sounds {
         self.lookup(key).map(|(row, _)| row)
     }
 
-    pub fn play(&self, owner: &dyn GameWorld, handle: usize, playback: Playback) {
-        let Some(row) = self.record(handle) else { return };
+    fn playback(&self, handle: usize, playback: Playback) -> Option<Audio> {
+        let row = self.record(handle)?;
         let (params, looping) = playback.resolve(row.snapshot());
-        send(owner, Audio::Play { handle, params, looping, voice: None });
+        Some(Audio::Play { handle, params, looping, voice: None })
+    }
+
+    pub fn play(&self, owner: &dyn GameWorld, handle: usize, playback: Playback) {
+        if let Some(request) = self.playback(handle, playback) {
+            send(owner, request);
+        }
     }
 
     pub fn referenced(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) -> Option<SoundInstanceHandle> {
@@ -186,9 +214,17 @@ impl Playback {
 
 impl Sounds {
     pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
-        if self.record(handle).is_some() {
-            owner.update(|world| world.sound_media(handle, load, None));
+        self.try_load_media(owner, handle, load);
+    }
+
+    /// A generic media link can also name a graphic effect. Resolve sound
+    /// membership once before queuing the request in its owner.
+    pub(super) fn try_load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> bool {
+        if self.record(handle).is_none() {
+            return false;
         }
+        owner.update(|world| world.sound_media(handle, load, None));
+        true
     }
 
     pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) {
@@ -209,9 +245,16 @@ pub struct Cue {
 }
 
 impl Cue {
-    #[cfg(not(test))]
     pub(crate) fn new(world: &crate::World, handle: u64) -> Self {
         Self { handle, catalog: world.shared.sounds.clone() }
+    }
+
+    /// Enqueue a resolved cue without re-entering the owner. Delivery
+    /// starts only when the enclosing world edit has finished.
+    pub(super) fn queue(&self, world: &mut crate::World, playback: Playback) {
+        if let Some(request) = self.catalog.playback(self.handle as usize, playback) {
+            world.request_audio(request);
+        }
     }
 
     pub(crate) fn play(&self, owner: &dyn GameWorld, playback: Playback) {
@@ -226,28 +269,32 @@ impl Cue {
     }
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(crate) enum UnitCue {
     Death,
+    #[cfg(not(test))]
     Creation,
+}
+
+impl UnitCue {
+    pub(super) fn handle(self, world: &crate::World, unit: u64) -> u64 {
+        let stats = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        stats.map_or(0, |upgrade| match self {
+            Self::Death => upgrade.links.mDeathSound.raw() as u64,
+            #[cfg(not(test))]
+            Self::Creation => upgrade.links.mCreationSound.raw() as u64,
+        })
+    }
 }
 
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for UnitCue {
     type Value = Cue;
     fn resolve(self, world: &crate::World, unit: u64) -> Cue {
-        let stats = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-        Cue::new(
-            world,
-            stats.map_or(0, |upgrade| match self {
-                Self::Death => upgrade.links.mDeathSound.raw() as u64,
-                Self::Creation => upgrade.links.mCreationSound.raw() as u64,
-            }),
-        )
+        Cue::new(world, self.handle(world, unit))
     }
 }
 
@@ -322,6 +369,28 @@ mod tests {
     }
 
     #[test]
+    fn queued_cues_capture_playback_before_catalog_changes() {
+        use crate::world::outputs::Output;
+        let mut world = crate::World::new();
+        let catalog = world.shared.sounds.clone();
+        let row = install(&catalog);
+        row.set_volume(0.75);
+        let cue = Cue { handle: 7, catalog };
+        cue.queue(&mut world, Playback::DefaultVolume);
+        row.set_volume(0.25);
+        cue.queue(&mut world, Playback::Spatial([1., 0., 1.]));
+        drop(row);
+        cue.queue(&mut world, Playback::DefaultVolume);
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [
+                Output::Audio(Audio::Play { handle: 7, params: [0.75, 0., 1.], looping: false, voice: None }),
+                Output::Audio(Audio::Play { handle: 7, params: [1., 0., 1.], looping: true, voice: None }),
+            ]
+        );
+    }
+
+    #[test]
     fn logical_voices_survive_catalog_changes_and_release_only_the_last_reference() {
         use crate::world::game_hooks::WorldStore;
         use crate::world::outputs::Output;
@@ -349,7 +418,7 @@ mod tests {
         drop(row);
         let _next = install(&sounds);
         assert_ne!(snapshot().sample(), sounds.sample_id(7));
-        retain(&first, id);
+        first.update(|world| super::super::step::UnitStep::for_tick(world, a).retain_sound());
         release(&first, id);
         assert_eq!(snapshot().sample(), Some(0));
         release(&first, id);

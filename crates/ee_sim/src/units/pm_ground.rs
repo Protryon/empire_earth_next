@@ -70,7 +70,6 @@ fn land_place(
     if c.h.is_swimming(u.obj) {
         ground.z = class.cruise_altitude;
     }
-    let (mut pitch, mut roll) = (0.0f32, 0.0f32);
     if class.pitches_with_terrain == 0 && class.rolls_with_terrain == 0 {
         if moved {
             t = new;
@@ -79,12 +78,7 @@ fn land_place(
         }
     } else {
         set_position(&mut new, ground);
-        if class.pitches_with_terrain != 0 {
-            pitch = c.h.terrain_pitch(&new);
-        }
-        if class.rolls_with_terrain != 0 {
-            roll = c.h.terrain_roll(&new);
-        }
+        let (pitch, roll) = c.h.terrain_slopes(&new, class.pitches_with_terrain != 0, class.rolls_with_terrain != 0);
         ypr(&mut t, yaw, pitch, roll);
     }
     set_position(&mut t, ground);
@@ -203,13 +197,7 @@ pub(crate) fn land_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     ypr(&mut t, yaw, 0.0, 0.0);
     let class = c.h.class(u.obj);
     if class.pitches_with_terrain != 0 || class.rolls_with_terrain != 0 {
-        let (mut pitch, mut roll) = (0.0f32, 0.0f32);
-        if class.pitches_with_terrain != 0 {
-            pitch = c.h.terrain_pitch(&t);
-        }
-        if class.rolls_with_terrain != 0 {
-            roll = c.h.terrain_roll(&t);
-        }
+        let (pitch, roll) = c.h.terrain_slopes(&t, class.pitches_with_terrain != 0, class.rolls_with_terrain != 0);
         ypr(&mut t, yaw, pitch, roll);
     }
     c.h.set_transformation(u.obj, &t);
@@ -1103,7 +1091,7 @@ pub(crate) fn sea_animal_speed_mode(c: &mut Ctx, u: EeUnitsPmUnit, distance: f32
         return result;
     }
     let location = c.h.location(u.obj);
-    let mut slope = c.h.terrain_pitch(&location) * 1.909_859_3;
+    let mut slope = c.h.terrain_slopes(&location, true, false).0 * 1.909_859_3;
     if slope < 0.0 {
         slope = 0.0;
     } else if slope > 1.0 {

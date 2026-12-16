@@ -38,9 +38,10 @@ impl BuildingActions for Mock {
     fn regenerate_power(&mut self, class: u64, unit: u64) {
         self.building.power = Some((class, unit));
     }
-    fn update_healing(&mut self, class: u64, unit: u64) {
+    fn update_healing(&mut self, class: u64, unit: u64) -> bool {
         assert!(self.building.power.is_none());
         self.building.healing = Some((class, unit));
+        false
     }
 }
 impl Garrison for Mock {
@@ -134,10 +135,6 @@ impl UcbRust for Mock {
     fn turn_turrets(&mut self, _: u64) {
         self.building.turned = true;
     }
-    fn regenerates(&mut self, _: u64) -> bool {
-        false
-    }
-
     fn converting(&mut self, _: u64) -> bool {
         self.building.converting
     }

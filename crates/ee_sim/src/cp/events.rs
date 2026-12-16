@@ -54,36 +54,30 @@ pub const EE_CP_FAVORITE_SEA: i32 = 1;
 pub const EE_CP_FAVORITE_AIR: i32 = 2;
 pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 
-/// Retirement needs every human seat. Population scaling skips the roster
-/// when a rival has enough wonders or the game is a deathmatch.
-pub enum HumanRoster {
-    Retirement,
-    Population { player: u32, deathmatch: bool },
-}
-
+/// Population scaling skips the human roster when a rival has enough
+/// wonders or the game is a deathmatch. Retirement still needs every seat.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PopulationPolicy {
     KeepCap,
-    OwnLimit,
-    Humans(Vec<u64>),
+    OwnLimit(i32),
+    Humans { own: i32, players: Vec<u64> },
 }
 
-impl HumanRoster {
+impl PopulationPolicy {
     pub(super) fn resolve(
-        self,
         fields: &EeCpFields,
-        rival_has_wonders: impl FnOnce(u32) -> bool,
+        own: i32,
+        deathmatch: bool,
+        rival_has_wonders: impl FnOnce() -> bool,
         humans: impl FnOnce() -> Vec<u64>,
-    ) -> PopulationPolicy {
-        if let Self::Population { player, deathmatch } = self {
-            if fields.mIgnoreOthers {
-                return PopulationPolicy::KeepCap;
-            }
-            if rival_has_wonders(player) || deathmatch {
-                return PopulationPolicy::OwnLimit;
-            }
+    ) -> Self {
+        if fields.mIgnoreOthers {
+            Self::KeepCap
+        } else if rival_has_wonders() || deathmatch {
+            Self::OwnLimit(own)
+        } else {
+            Self::Humans { own, players: humans() }
         }
-        PopulationPolicy::Humans(humans())
     }
 }
 
@@ -93,16 +87,14 @@ pub trait PlayerHost: PlaceHost {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
     /// `gCPBehaviors[i].mFloatValue`
     fn behavior_float(&mut self, i: i32) -> f32;
-    /// `EEPlayer::GetPopulationLimit(0)`, `IsDeathmatch()`, `EECPCheatOn(player, cheat)`
-    fn base_population_limit(&mut self) -> i32;
-    fn is_deathmatch(&mut self) -> bool;
+    /// Read the base limit and roster together before querying any economy.
+    fn population_policy(&mut self) -> PopulationPolicy;
     fn cheat_on(&mut self, cheat: i32) -> bool;
     /// Loading a saved game skips unit retirement, including the cheat check.
     fn retirement_epoch(&mut self) -> Option<i32> {
         Some(self.epoch())
     }
-    /// The ignore flag, rival wonders and seats are read together. An empty roster still participates.
-    fn human_players(&mut self, roster: HumanRoster) -> PopulationPolicy;
+    fn human_players(&mut self) -> Vec<u64>;
     fn player_population(&mut self, player: u64) -> i32;
     /// The most frequent nonzero path area among all tiles.
     fn path_region(&mut self, tiles: &[Tile]) -> u16;
@@ -143,14 +135,11 @@ fn rec_mut<H: PlayerHost + ?Sized>(h: &mut H, f: impl FnOnce(&mut EeCpFields)) {
 pub fn work_out_population<H: PlayerHost + ?Sized>(h: &mut H) {
     let other_weight = h.behavior_float(CP_BEHAVIOR_POP_OTHER);
     let own_weight = h.behavior_float(CP_BEHAVIOR_POP_OWN);
-    let own = h.base_population_limit();
     let mut max = 0;
-    let deathmatch = h.is_deathmatch();
-    let player = h.player_id();
-    let cap = match h.human_players(HumanRoster::Population { player, deathmatch }) {
+    let cap = match h.population_policy() {
         PopulationPolicy::KeepCap => return,
-        PopulationPolicy::OwnLimit => own,
-        PopulationPolicy::Humans(humans) => {
+        PopulationPolicy::OwnLimit(own) => own,
+        PopulationPolicy::Humans { own, players: humans } => {
             for player in humans {
                 max = max.max(h.player_population(player).min(own));
             }
@@ -533,7 +522,7 @@ pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
     if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
         return;
     }
-    let PopulationPolicy::Humans(humans) = h.human_players(HumanRoster::Retirement) else { return };
+    let humans = h.human_players();
     if humans.is_empty() {
         return;
     }

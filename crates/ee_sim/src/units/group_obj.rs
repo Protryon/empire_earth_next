@@ -66,7 +66,7 @@ pub struct Cluster {
 /// A group handle (packed generational [`crate::ids::GroupId`]).
 pub type G = *mut EeUnitsGroup;
 
-fn raw_of(g: G) -> u64 {
+pub(super) fn raw_of(g: G) -> u64 {
     g as usize as u64
 }
 
@@ -372,7 +372,7 @@ impl Membership {
 }
 
 impl super::step::UnitStep<'_> {
-    pub(super) fn change_membership(self, change: Membership) -> Option<u64> {
+    pub(super) fn change_membership(&mut self, change: Membership) -> Option<u64> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mActiveGroup = crate::ids::GroupId::from_raw(change.link());
         }
@@ -456,6 +456,7 @@ pub trait GroupHost {
     }
     /// Append to the end of the specified list.
     fn player_groups_push(&mut self, player: u64, list: GroupList, group: u64);
+    fn publish_finished(&mut self, group: G);
     /// the goal's `GetGoalLocation`
     fn goal_location(&mut self, goal: u64) -> [f32; 3];
     /// `delete goal`
@@ -2041,6 +2042,46 @@ pub fn continent<H: GroupHost>(h: &mut H, g: G) -> u16 {
 
 // ---- the active group (EEActiveGroup)
 
+fn admissible(unit: &GroupUnit) -> bool {
+    unit.hit_points > 0 && unit.class != 0 && unit.unit_type != TYPE_NAVAL_MINE
+}
+
+/// A split always creates an active group, even for an ineligible first
+/// member. Only a prior group release needs to leave the arena.
+pub(super) fn join_split(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (parent, split): (u64, u64),
+    unit: u64,
+) -> u64 {
+    use super::step::UnitStep;
+    let (group, release) = UnitStep::for_owner(owner, unit, |mut step| {
+        let group = if split == 0 { new_split_group(step.world, parent) } else { split };
+        let member = step.world.snapshot(unit);
+        if !admissible(&member) {
+            return (group, None);
+        }
+        if member.active_group != group {
+            if member.active_group != 0 {
+                return (group, Some(member.active_group));
+            }
+            step.change_membership(Membership::Join(group));
+        }
+        step.append_member(group, &member, Append::Active);
+        (group, None)
+    });
+    if let Some(old) = release {
+        dereference(&mut super::group_host::GameGroups::for_owner(owner), old as G);
+        // The destructor may have changed the member. As in AddMember, the
+        // original admission decision stands but type and speeds are live.
+        UnitStep::for_owner(owner, unit, |mut step| {
+            step.change_membership(Membership::Join(group));
+            let member = step.world.snapshot(unit);
+            step.append_member(group, &member, Append::Active);
+        });
+    }
+    group
+}
+
 /// `EEComplexUnit::SetActiveGroup(group)`: the unit's group reference moves to `group`.
 pub fn unit_set_active_group<H: GroupHost>(h: &mut H, unit: u64, group: G) {
     let old = h.unit(unit).active_group;
@@ -2074,7 +2115,7 @@ pub fn active_group_of<H: GroupHost>(h: &mut H, player: u64, unit: u64) -> u64 {
 /// asked; the speeds recomputed.
 pub fn add_member<H: GroupHost>(h: &mut H, g: G, unit: u64, remove_old: bool) {
     let u = h.unit(unit);
-    if u.hit_points <= 0 || u.class == 0 || u.unit_type == TYPE_NAVAL_MINE {
+    if !admissible(&u) {
         return;
     }
     if remove_old {
@@ -2092,13 +2133,17 @@ pub fn clear_goal<H: GroupHost>(h: &mut H, g: G) {
     drop_goal(h, g, false);
 }
 
-fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) -> u64 {
+fn delete_current_goal<H: GroupHost>(h: &mut H, g: G) {
     let goal = h.inspect(|world, _| group_in(world, g).goal);
     if goal != 0 {
         h.delete_goal(goal);
     }
+}
+
+fn drop_goal<H: GroupHost>(h: &mut H, g: G, reset_offsets: bool) {
+    delete_current_goal(h, g);
     apply_group_mutation(h, GroupOrder { group: raw_of(g), goal: Some(0), reset_offsets, ..Default::default() })
-        .expect("live group handle")
+        .expect("live group handle");
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
@@ -2126,9 +2171,18 @@ pub(crate) fn order_goal<H: GroupHost>(h: &mut H, g: G, goal: u64, queued: bool,
 
 /// `Finish()`: the goal dropped, the group (referenced) into the player's finished groups.
 pub fn finish<H: GroupHost>(h: &mut H, g: G) {
-    let player = drop_goal(h, g, false);
-    h.player_groups_push(player, GroupList::Finished, g as u64);
-    apply_group_mutation(h, HoldGroup { group: g, finished: true });
+    delete_current_goal(h, g);
+    h.publish_finished(g);
+}
+
+/// Publish only after goal destruction returns. Clearing the link, taking
+/// the list's reference and marking completion need no further callbacks.
+pub(super) fn finish_in(world: &mut World, group: G) -> u64 {
+    let gr = live_group(world, group);
+    gr.goal = 0;
+    let player = gr.player;
+    HoldGroup { group, finished: true }.apply_in(world);
+    player
 }
 
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the

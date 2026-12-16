@@ -165,7 +165,6 @@ impl crate::World {
         self.outputs.push(Output::TechMedia { player, kind, id, load });
     }
 
-    #[cfg(not(test))]
     pub(crate) fn scenario_sound(&mut self, sound: std::num::NonZeroUsize) {
         self.outputs.push(Output::ScenarioSound(sound));
     }

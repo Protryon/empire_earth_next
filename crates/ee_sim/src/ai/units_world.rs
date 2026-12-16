@@ -91,15 +91,20 @@ impl Drop for Plce<'_> {
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
     let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
-    let epoch = i64::from(g.me.epoch_for(g.world_owner()).unwrap_or(0));
-    let r = class(epoch as i32);
+    use crate::cp::Selection;
+    let epoch = g
+        .me_ptr
+        .read_for(g.world_owner(), |world, (player, _)| crate::world::PlayerView::from_player(player).epoch_in(world))
+        .flatten()
+        .unwrap_or(0);
+    let r = class(epoch);
     scope.i(i64::from(r));
     r
 }
 
 /// `EECPNextPlaceSearch`: the Lua verbs' placement search (ee_sim::cp::placement next_place_search).
 pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
-    let ctx = crate::cp::player_game::ctx_of_in(owner, me.0);
+    let (ctx, placement) = crate::cp::player_game::search_context_in(owner, me.0);
     let scope = Plce::open(owner, &ctx.session.shared.recording, me, PLCE_NEXT_PLACE_SEARCH);
     let units: Vec<i64> = p.units.iter().map(|&u| u as i64).collect();
     scope.i(p.unit_type as i64).i(p.mode.capture_id()).i(p.x as i64).i(p.y as i64).i(p.first as i64).i(p.last as i64);
@@ -111,6 +116,7 @@ pub(super) fn place(owner: &dyn GameWorld, me: CpHandle, p: &mut more::EeAiUnits
     let found = crate::cp::place_game::next_place_search(
         owner,
         &ctx,
+        placement.as_deref(),
         p.unit_type,
         p.mode,
         p.x,

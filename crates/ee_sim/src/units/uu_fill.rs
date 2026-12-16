@@ -77,27 +77,42 @@ pub fn ballistic_pitch<H: LfHost + ?Sized>(
     from: [f32; 3],
     to: [f32; 3],
 ) -> (bool, f32) {
-    let (i, recording) = h.records(|w| {
-        let u = unit_in(w, unit);
-        let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
-        let upgrade = w.upgrade(stats);
-        let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.mProjectileClass?));
-        let high = class.is_some_and(|c| c.fields.mShootsHigh)
-            || (upgrade.is_some_and(|s| s.fields.mCanFireOverWalls)
-                && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8));
-        let input = EeCombatBallisticIn {
-            from_x: from[0],
-            from_y: from[1],
-            from_z: from[2],
-            to_x: to[0],
-            to_y: to[1],
-            to_z: to[2],
-            speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
-            acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
-            high: i32::from(high),
-        };
-        (input, h.active_capture(w))
-    });
+    let (i, recording) = h.records(|w| (ballistic_input(w, unit, stats, from, to), h.active_capture(w)));
+    resolve_ballistic(h, i, recording)
+}
+
+pub(super) fn ballistic_input(
+    w: &crate::World,
+    unit: u64,
+    stats: u64,
+    from: [f32; 3],
+    to: [f32; 3],
+) -> EeCombatBallisticIn {
+    let u = unit_in(w, unit);
+    let class = u.and_then(|u| w.class(u.unit.mUnitClass?));
+    let upgrade = w.upgrade(stats);
+    let projectile = upgrade.and_then(|s| w.class(s.class_id()?)).and_then(|c| w.class(c.links.mProjectileClass?));
+    let high = class.is_some_and(|c| c.fields.mShootsHigh)
+        || (upgrade.is_some_and(|s| s.fields.mCanFireOverWalls)
+            && u.is_some_and(|u| u.complex.mIsFiringHigh && u.complex.mAnimation == 8));
+    EeCombatBallisticIn {
+        from_x: from[0],
+        from_y: from[1],
+        from_z: from[2],
+        to_x: to[0],
+        to_y: to[1],
+        to_z: to[2],
+        speed: upgrade.map_or(0., |s| s.fields.mLaunchSpeed),
+        acceleration: projectile.map_or(0., |c| c.fields.mAcceleration),
+        high: i32::from(high),
+    }
+}
+
+pub(super) fn resolve_ballistic<H: LfHost + ?Sized>(
+    h: &mut H,
+    i: EeCombatBallisticIn,
+    recording: CombatCapture,
+) -> (bool, f32) {
     let out: EeCombatBallisticOut = ballistic(&i);
     if let Some(mut r) = recording.record(TAG_CBBP) {
         write_ballistic_in(&mut r, &i);

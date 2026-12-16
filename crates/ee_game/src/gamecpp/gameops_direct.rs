@@ -335,10 +335,6 @@ mod stubs {
         unreachable!("CxMaxVelocity: no C++ in the tests")
     }
 
-    pub(crate) fn uc_height_at_f(_: P, _: &[i64], _: &[f32]) -> f64 {
-        unreachable!("UcHeightAt: no C++ in the tests")
-    }
-
     pub(crate) fn tile_height_f(_: P, _: &[i64], _: &[f32]) -> f64 {
         unreachable!("TileHeight: no C++ in the tests")
     }
@@ -385,7 +381,6 @@ mod imp {
 
     use ee_sim::units::cu_inline::ee_units_cu_set_velocity;
 
-    use ee_sim::units::ucn_noted::ee_units_ucn_height_at_in;
     use ee_sim::units::uu_ffi::compute_sound_in;
 
     // the bodies' constants (ee_sim's, as the C++ passed them)
@@ -1320,18 +1315,6 @@ mod imp {
             Some(f64::from(stats.fields.mMaxVelocity))
         })
         .expect("live unit velocity")
-    }
-
-    /// `UcHeightAt`.
-    #[allow(unused_variables)]
-    pub(crate) fn uc_height_at_f(p: P, a: &[i64], f: &[f32]) -> f64 {
-        let (a, f) = pad(a, f);
-        {
-            {
-                let t = *at::<Ge3DPoint>(a[1]);
-                f64::from(ee_units_ucn_height_at_in(crate::sim_world::cell(), p as u64, a[0] as u64, t.x, t.y, t.z))
-            }
-        }
     }
 
     /// `TileHeight`.

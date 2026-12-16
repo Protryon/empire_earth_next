@@ -1,7 +1,6 @@
 //! Unit-class queries and updates shared by creation, movement and combat.
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
-use crate::combat::captured::FormulaTrace;
 use crate::combat::EeCombatElevationIn;
 use crate::ids::ClassId;
 use crate::units::uc_body::*;
@@ -71,7 +70,6 @@ impl ScenarioUnitCatalog {
 }
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
-const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
 const GOAL_EXPLORE: u8 = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
 const GOAL_CAST_CALAMITY: u8 = crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8;
 const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
@@ -158,26 +156,13 @@ pub trait PriestPath: UcHost {
 }
 
 /// Resolve container approach tiles and their continents in the same session.
-pub trait ContainerHost: UcHost {
+pub trait ContainerHost {
     fn target_continent(&mut self, target: u64) -> u64;
     fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
-/// Resolve the current gather goal and check its storage in the same session.
-pub trait GatherStorage: UcHost + UcRestRust {
-    fn gathering_storage(&mut self, goal: u64) -> u64;
-    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
-}
-
 pub trait UcRestRust {
-    fn elevation_input(
-        &mut self,
-        class: crate::units::rec::ClassRef,
-        unit: u64,
-        target: u64,
-    ) -> (EeCombatElevationIn, FormulaTrace);
-    fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32;
     fn sound_height(&mut self, unit: u64) -> f32;
     fn sound_source(&mut self, unit: u64) -> (u64, std::sync::Arc<crate::units::audio::Sounds>);
     fn sample_volume(&mut self, catalog: &crate::units::audio::Sounds, sound: u64) -> f32 {
@@ -248,33 +233,45 @@ pub fn helicopter_priest_created<H: PriestPath + ?Sized>(h: &mut H, class: u64, 
     h.edit_unit(unit, UnitEdit::Height(z));
 }
 
-/// Search within five lines of sight, trying reachable gather storage before the unit itself.
-/// The caller supplies the search with its borrowed exclusion list.
-pub fn find_next_resource<H: GatherStorage + ?Sized>(
-    h: &mut H,
-    _class: u64,
-    unit: u64,
-    mut search: impl FnMut(u64, i32) -> u64,
-) -> u64 {
-    let goal = h.current_goal(unit);
-    let range = lrintf(h.sight_range(unit) * 5.);
-    if goal != 0 && h.goal_type(goal) == GOAL_GATHER {
-        let storage = h.gathering_storage(goal);
-        if storage != 0 && h.accessible_storage(storage, unit) {
-            let found = search(storage, range);
+fn sight_range(world: &crate::World, unit: u64) -> f32 {
+    crate::world::UnitView::from_world_handle(world, unit)
+        .and_then(|u| Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight()))
+        .unwrap_or_default()
+}
+
+/// GatherFields returns the held resource, even though the search calls it storage.
+#[derive(Default)]
+pub(super) struct ResourceOrigin {
+    pub class: u64,
+    pub category: u32,
+    pub storage: u64,
+    pub range: i32,
+}
+
+impl ResourceOrigin {
+    pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
+        let goal = super::goal_obj::GoalLink::read(world, record.complex.mGoalState);
+        let storage =
+            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { 0 };
+        Self {
+            class: class.map_or(0, crate::world::UnitClass::as_handle),
+            category: class.map_or(0, |c| c.fields.mCategory),
+            storage,
+            range: lrintf(sight_range(world, record.as_handle()) * 5.),
+        }
+    }
+
+    /// The first search can reenter the simulation. Keep its original range
+    /// for the fallback and let the caller retain the borrowed exclusion list.
+    pub fn search(self, unit: u64, reachable: bool, mut search: impl FnMut(u64, i32) -> u64) -> u64 {
+        if reachable && self.storage != 0 {
+            let found = search(self.storage, self.range);
             if found != 0 {
                 return found;
             }
         }
+        search(unit, self.range)
     }
-    search(unit, range)
-}
-
-/// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
-/// target categories; the launcher's height for a launched shot).
-pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let (input, trace) = h.elevation_input(class.into(), unit, target);
-    h.capture_elevation(trace, &input)
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
@@ -642,7 +639,6 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     world.register_upgrade(upgrade)
 }
 
-use super::player::PlayerMutation;
 use super::selection::{UpgradeCursor, UpgradeValues};
 
 fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate::world::UnitClass>) -> UpgradeValues {
@@ -651,21 +647,17 @@ fn upgrade_values(upgrade: &crate::world::UnitClassUpgrade, base: Option<&crate:
     UpgradeValues { flight: f.mFlightTime, hit_points: f.mMaxHitPoints, kind: f.mAreaEffectTemplates[0], unit_type }
 }
 
-struct PrepareUpgrade<'a> {
-    player: u64,
-    cursor: &'a mut UpgradeCursor,
-}
-struct PreparedUpgrade {
-    before: UpgradeValues,
-    handle: crate::ids::StatsHandle,
-    media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
+/// Resolve the current upgrade before releasing the borrow for media changes.
+pub(super) struct PreparedUpgrade {
+    pub(super) before: UpgradeValues,
+    pub(super) handle: crate::ids::StatsHandle,
+    pub(super) media: Option<[(super::upgrade_media::MediaSlot, usize); 7]>,
 }
 
-impl PlayerMutation for PrepareUpgrade<'_> {
-    type Output = Option<PreparedUpgrade>;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let slots = world.player_by_handle(self.player)?.objects.upgrades.as_slice();
-        let handle = self.cursor.advance(world.unit_classes().len(), slots)?;
+impl PreparedUpgrade {
+    pub(super) fn next(world: &mut crate::World, player: u64, cursor: &mut UpgradeCursor) -> Option<Self> {
+        let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
+        let handle = cursor.advance(world.unit_classes().len(), slots)?;
         let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
             return Some(PreparedUpgrade { before: UpgradeValues::default(), handle, media: None });
         };
@@ -674,13 +666,10 @@ impl PlayerMutation for PrepareUpgrade<'_> {
         let media = base.map(|class| initial_media(u, class));
         Some(PreparedUpgrade { before, handle, media })
     }
-}
 
-struct FinishUpgrade(crate::ids::StatsHandle);
-impl PlayerMutation for FinishUpgrade {
-    type Output = UpgradeValues;
-    fn apply_in(self, world: &mut crate::World) -> Self::Output {
-        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.0.raw_u64()) else {
+    /// Re-resolve links after media callbacks, including removal of this upgrade.
+    pub(super) fn finish(self, world: &mut crate::World) -> UpgradeValues {
+        let Some((u, classes, data)) = world.upgrade_with_data_mut(self.handle.raw_u64()) else {
             return UpgradeValues::default();
         };
         let (base, projectile) = u.linked_classes(classes);
@@ -689,22 +678,6 @@ impl PlayerMutation for FinishUpgrade {
         }
         upgrade_values(u, base)
     }
-}
-
-/// Capture the old statistics before swapping media. The swaps can reenter the
-/// simulation, so resolve both links again before applying the new statistics.
-pub(crate) fn refresh_upgrade(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
-    cursor: &mut UpgradeCursor,
-    mut set_media: impl FnMut(crate::ids::StatsHandle, super::upgrade_media::MediaSlot, u64),
-) -> Option<(UpgradeValues, UpgradeValues)> {
-    let PreparedUpgrade { before, handle, media } = owner.update(|w| PrepareUpgrade { player, cursor }.apply_in(w))?;
-    let Some(media) = media else { return Some((before, before)) };
-    for (slot, value) in media {
-        set_media(handle, slot, value as u64);
-    }
-    Some((before, owner.update(|w| FinishUpgrade(handle).apply_in(w))))
 }
 
 #[cfg(not(test))]
@@ -744,8 +717,8 @@ pub mod game {
     }
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {
-        fn priest_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
-            crate::units::ucn_noted::ee_units_ucn_height_at_in(self.records.owner, class, unit, x, y, z)
+        fn priest_height(&mut self, (class, unit): (u64, u64), point: [f32; 3]) -> f32 {
+            self.map_records(|world| crate::units::ucn_noted::height_at_in(world, class, unit, point))
         }
         fn drop_point(&mut self, unit: u64) -> [f32; 3] {
             let mut at = [0.; 3];
@@ -787,55 +760,40 @@ pub mod game {
         }
     }
 
-    impl ContainerHost for crate::units::uc_body::game::SessionGame<'_> {
+    impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: u64) -> u64 {
-            self.records.owner.inspect(|world| {
-                let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
-                crate::astar::world_view::RegisteredManager::in_world(world)
-                    .record()
-                    .expect("registered continent manager")
-                    .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
-            })
+            let world = self.0;
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+            crate::astar::world_view::RegisteredManager::in_world(world)
+                .record()
+                .expect("registered continent manager")
+                .continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y })
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
-            self.map_records(|world| {
-                use crate::units::rec::MapSource;
-                let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
-                    return 0;
-                };
-                let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
-                let map = MapSource::Active(published).select(world);
-                let candidates = tiles.into_iter().rev().map(|[x, y]| {
-                    let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
-                    let tile = map.and_then(|m| m.tile(x.into(), y.into()));
-                    let usable = continent != 0
-                        && tile.is_some_and(|tile| {
-                            crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
-                                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
-                                && tile.terrain_type() != TERRAIN_CLIFF
-                        });
-                    (continent, usable)
-                });
-                choose_approach(target, candidates)
-            })
+            let world = self.0;
+            use crate::units::rec::MapSource;
+            let Some(manager) = crate::astar::world_view::RegisteredManager::in_world(world).record() else {
+                return 0;
+            };
+            let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+            let map = MapSource::Active(published).select(world);
+            let candidates = tiles.into_iter().rev().map(|[x, y]| {
+                let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
+                let tile = map.and_then(|m| m.tile(x.into(), y.into()));
+                let usable = continent != 0
+                    && tile.is_some_and(|tile| {
+                        crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
+                            == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+                            && tile.terrain_type() != TERRAIN_CLIFF
+                    });
+                (continent, usable)
+            });
+            choose_approach(target, candidates)
         }
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-            crate::units::uu_host::surrounding_tiles_of(self.records.owner, class, unit, 1)
-        }
-    }
-
-    impl GatherStorage for crate::units::uc_body::game::SessionGame<'_> {
-        fn gathering_storage(&mut self, goal: u64) -> u64 {
-            crate::units::goal_obj::invoke_in(
-                self.records.owner,
-                goal,
-                crate::units::rust_goal::GoalAction::GatherFields,
-                (0, 0),
-            ) as u64
-        }
-        fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
-            let (_, x, y) = self.records.owner.inspect(|w| crate::astar::cm_queries::unit_facts_in(w, unit));
-            crate::astar::cm_unit::can_get_to_unit(self.records.owner, storage, x, y)
+            let mut tiles = Vec::new();
+            crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
+            tiles
         }
     }
 
@@ -853,22 +811,6 @@ pub mod game {
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn elevation_input(
-            &mut self,
-            class: crate::units::rec::ClassRef,
-            unit: u64,
-            target: u64,
-        ) -> (EeCombatElevationIn, FormulaTrace) {
-            self.records.owner.inspect(|world| {
-                let site = ElevationSite::read(world, class, unit, target);
-                let input =
-                    site.input(target != 0, &world.data.rules.combat, |row| world.data.entry(row as u32).mFloatValue);
-                (input, FormulaTrace::for_session(&world.shared))
-            })
-        }
-        fn capture_elevation(&mut self, trace: FormulaTrace, input: &EeCombatElevationIn) -> f32 {
-            trace.elevation(input)
-        }
         fn sound_height(&mut self, unit: u64) -> f32 {
             self.records
                 .records(|world| Some(crate::world::UnitView::from_world_handle(world, unit)?.tile_in(world)?.height()))
@@ -886,13 +828,9 @@ pub mod game {
         }
 
         fn sight_range(&mut self, unit: u64) -> f32 {
-            self.records
-                .records(|world| {
-                    let u = crate::world::UnitView::from_world_handle(world, unit)?;
-                    Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
-                })
-                .unwrap_or_default()
+            self.map_records(|world| sight_range(world, unit))
         }
+
         fn missing_volcano(&mut self) {
             ee_base::error::verify(
                 "EEUnitClass.cpp",

@@ -14,14 +14,13 @@ enum Trace {
     StorePlayerTable,
     TechDelete,
     TechCopy,
-    UnitLoad,
     UnitSave,
-    UnitStandin,
     UpgradeDummyDelete,
     UpgradeDummyNew,
     UpgradeLoad,
     WonderPush,
     WondersClear,
+    QueuePublished,
 }
 
 /// One value in the mock file: the primitives by their overload, a C++ part's record by its name and index.
@@ -135,10 +134,17 @@ impl PlayerSaveHost for Mock {
 }
 impl PlayerArchive for Mock {
     type Records<'w> = Self;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R {
         let mut saved = self.saved;
         let result = phase(self, &mut saved);
         self.saved = saved;
+        if commit == QueueCommit::Publish {
+            self.log.push((Trace::QueuePublished, 0, 0));
+        }
         result
     }
     fn load_rts(&mut self) -> i32 {
@@ -526,6 +532,8 @@ fn each_era_stops_where_its_body_ended() {
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
+        assert_eq!(h.log.last().unwrap().0, Trace::QueuePublished);
+        assert_eq!(h.log.iter().filter(|e| e.0 == Trace::QueuePublished).count(), 1);
         assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
     }
@@ -608,12 +616,11 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     assert_eq!(h.input.len(), 13);
 }
 
-/// A unit's load and save: a file of words, the class fit, the calls made.
+/// File words and calls made during a unit transfer.
 #[derive(Default)]
 struct UnitIo {
     words: VecDeque<i64>,
     out: Vec<i64>,
-    fits: bool,
     log: Vec<(Trace, i64, u8)>,
 }
 
@@ -654,10 +661,6 @@ impl PlayerSaveHost for UnitIo {
     }
 }
 impl UnitArchive for UnitIo {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
-        self.log.push((if self.fits { Trace::UnitLoad } else { Trace::UnitStandin }, i64::from(ty), u8::from(complex)));
-        7
-    }
     fn write_unit(&mut self, _: u64) -> i32 {
         self.log.push((Trace::UnitSave, 0, 0));
         7
@@ -672,24 +675,6 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
     assert!(!class_fits(Some((TYPE_PATH_POINT, 0)), false));
     assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
 }
-#[test]
-fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag() {
-    let mut h = UnitIo { words: VecDeque::from([42, 1, 1]), fits: true, ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 7);
-    assert_eq!(h.log, [(Trace::UnitLoad, 42, 1)]);
-    // not saved: nothing more read
-    let mut h = UnitIo { words: VecDeque::from([42, 0, 1]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 0);
-    assert!(h.log.is_empty() && h.words.len() == 1);
-    // before 0.223 no flag: the kind follows the type; a class that does not fit loads a stand-in
-    let mut h = UnitIo { words: VecDeque::from([42, 0]), ..Default::default() };
-    load_unit(&mut h, 0, 0xde);
-    assert_eq!(h.log, [(Trace::UnitStandin, 42, 0)]);
-    // a short file: the read's error
-    let mut h = UnitIo { words: VecDeque::from([42]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 5);
-}
-
 #[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
     let unit = SavedUnit { handle: 1, unit_type: 5, complex: true };
@@ -724,15 +709,6 @@ fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
         }),
         5
     );
-}
-
-#[test]
-fn patrol_load_releases_the_temporary_reference_even_on_error() {
-    for status in [OK, 3] {
-        let log = std::cell::RefCell::new(Vec::new());
-        assert_eq!(finish_patrol(status, || log.borrow_mut().push("add"), || log.borrow_mut().push("release")), status);
-        assert_eq!(log.into_inner(), if status == OK { vec!["add", "release"] } else { vec!["release"] });
-    }
 }
 
 #[test]
@@ -793,7 +769,7 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(7).0 = 1.0;
     let mut queued = None;
-    let status = record_section(&mut world, player, &mut queued, |_, saved, queue| {
+    let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
         saved.mPopulationCount = 23;
         assert_eq!(queue.entry(7).0, 1.0);
         queue.entry(7).0 = 2.0;
@@ -805,10 +781,14 @@ fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
     assert_eq!(pl.fields.mQueued.entry(7).0, 1.0);
     pl.saved.mPopulationCount = 51;
     pl.fields.mQueued.entry(7).0 = 3.0;
-    record_section(&mut world, player, &mut queued, |_, saved, queue| {
+    record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
         assert_eq!(saved.mPopulationCount, 51);
         assert_eq!(queue.entry(7).0, 2.0);
+        saved.mPopulationCount = 63;
     });
+    let pl = world.player_by_handle_mut(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 63);
+    assert_eq!(pl.fields.mQueued.entry(7).0, 2.0);
 }
 
 #[test]

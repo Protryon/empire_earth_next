@@ -255,7 +255,6 @@ pub trait PlaceHost {
     fn tower_spacing(&mut self) -> f32;
     /// the placement's `mTownCenterTile`
     fn town(&mut self) -> Tile;
-    fn set_town(&mut self, tile: Tile);
     /// `mUnitClassUpgrades[class]->mRange`
     fn range(&mut self, class: i32) -> f32;
     /// Own wonders, in player-list order.

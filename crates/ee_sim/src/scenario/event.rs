@@ -318,9 +318,9 @@ pub struct ConversionWalk {
 impl ConversionWalk {
     fn next<H: EvHost + ?Sized>(&mut self, h: &mut H) -> Option<(u64, EventUnit)> {
         if self.start.is_none() && self.restore.is_none() {
-            return self.units.next().map(|unit| (unit, h.read_records(|records| records.unit_state(unit))));
+            return self.units.next().map(|unit| (unit, h.read_targets(|targets| targets.state(unit))));
         }
-        h.edit_records(|records| records.advance_conversion(self))
+        h.edit_event(|edit| edit.0.advance_conversion(self))
     }
 }
 
@@ -502,6 +502,59 @@ struct Rescale {
     new: i32,
 }
 
+/// The read side of an event can inspect its current targets without
+/// receiving an owner or mutable access to the roster. Only the cursor
+/// and owned values survive a media, capture or gameplay callback.
+pub struct EventTargets<'a, R>(&'a R);
+
+impl<'a, R: EventRoster> EventTargets<'a, R> {
+    pub(super) fn new(records: &'a R) -> Self {
+        Self(records)
+    }
+
+    fn state(self, unit: u64) -> EventUnit {
+        self.0.unit_state(unit)
+    }
+
+    fn next_group(self, groups: &mut std::ops::Range<usize>, target: GroupClass) -> Option<usize> {
+        groups.find(|&i| self.0.group_starts_with(target, i))
+    }
+
+    fn next_model(self, walk: &mut RosterWalk, class: u64, upgrade: StatsHandle) -> Option<u64> {
+        walk.next_model(self.0, class, upgrade)
+    }
+
+    fn next_rescale(
+        self,
+        roster: &mut RosterWalk,
+        walk: EeTechUnitWalk,
+        change: Rescale,
+        record_steps: bool,
+        capture: bool,
+    ) -> Option<(TargetUnit, effects::EeTechUnitStep)> {
+        roster.next_work(self.0, |unit| {
+            let step = effects::unit_step(walk, &unit.state.view, change.unit_type, change.old, change.new);
+            (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
+        })
+    }
+
+    fn next_refresh(
+        self,
+        walk: &mut RosterWalk,
+        refresh: Refresh,
+        unit_type: i32,
+        record_steps: bool,
+    ) -> Option<(TargetUnit, bool)> {
+        walk.next_work(self.0, |unit| {
+            let applies = match refresh {
+                Refresh::Sight(_) => effects::sight_applies(&unit.state.view, unit_type),
+                Refresh::Area => effects::area_effect_applies(&unit.state.view, unit_type),
+            };
+            (applies || record_steps).then_some(applies)
+        })
+    }
+}
+
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
     fn loading(&mut self) -> bool;
@@ -517,8 +570,6 @@ pub trait EventEffects {
     fn background(&mut self);
     fn model(&mut self, index: u32) -> Option<NonZeroUsize>;
     fn swap_graphic(&mut self, unit: u64, old: u64, model: NonZeroUsize);
-    fn sound(&mut self, index: i32) -> Option<NonZeroUsize>;
-    fn play(&mut self, sound: NonZeroUsize);
     fn obsolete(&mut self, target: TreeTarget<i32>);
     fn prerequisite(&mut self, target: TreeTarget<i32>, id: i32);
     fn replace_queued(&mut self, player: u64, class: u64, technology: i32);
@@ -580,8 +631,7 @@ enum EventAction {
     RefreshBackground,
     Research(TreeTarget<TechNodeId>),
     Button { change: EventButton, asset: NonZeroUsize, step: ButtonStep },
-    Sound,
-    UnitSound(EventMedia),
+    UnitSound(EventMedia, NonZeroUsize),
     Convert,
 }
 
@@ -639,9 +689,21 @@ impl EventStep {
                     _ => Action::Return(9),
                 }
             }
-            Handler::Sound => Action::Sound,
+            Handler::Sound => {
+                // Commit the command with this slot. The output sink runs
+                // after the borrow and before resolving the next effect.
+                if let Some(sound) = records.sound_handle(e.mSoundID) {
+                    records.queue_sound(sound);
+                    Action::Return(0)
+                } else {
+                    Action::Return(9)
+                }
+            }
             Handler::UnitModel => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitModel),
-            Handler::UnitSound => records.media_target(player, &e, id).map_or(Action::Return(9), Action::UnitSound),
+            Handler::UnitSound => records
+                .media_target(player, &e, id)
+                .and_then(|media| records.sound_handle(e.mSoundID).map(|sound| Action::UnitSound(media, sound)))
+                .unwrap_or(Action::Return(9)),
             Handler::ConvertUnits => Action::Convert,
         };
         PreparedStep { step: self, context, action }
@@ -654,11 +716,102 @@ struct EventKey {
     id: i32,
 }
 
+struct ConversionPlan {
+    from: u32,
+    in_set: bool,
+    conversion: effects::EeTechConversion,
+    queued: Option<(u64, i32)>,
+}
+
+/// One event operation on borrowed tables. Only owned results and capture
+/// bytes leave the operation. Later slots must resolve their targets again.
+pub struct EventMutation<'a, R>(&'a mut R);
+
+impl<'a, R: EventRoster + EventEdits> EventMutation<'a, R> {
+    pub(super) fn new(records: &'a mut R) -> Self {
+        Self(records)
+    }
+
+    fn slot(self, actor: &mut EventActor, key: EventKey, index: usize) -> (usize, Option<PreparedStep>) {
+        actor.begin_slot(self.0, key, index)
+    }
+
+    fn conversion(self, e: &EeScenarioEvEffect, p: u64, id: i32, unit: u64) -> ConversionPlan {
+        let records = self.0;
+        let to = e.mNewUnitClass as u32;
+
+        let source = if unit != 0 && p != 0 {
+            records.conversion_source(p, ConversionSource { technology: id, unit, set: e.mUnitSet as u32 })
+        } else {
+            None
+        };
+        let (from, in_set) = source.unwrap_or((e.mUnitClass as u32, false));
+        let conversion = effects::conversion(unit != 0, in_set, true, id);
+        let queued =
+            (!conversion.single).then(|| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
+
+        ConversionPlan { from, in_set, conversion, queued }
+    }
+
+    fn sight(self, upgrade: Option<StatsHandle>, base: f32, values: &EeTechEffectValues) {
+        if let Some(u) = self.0.fields(upgrade) {
+            u.mLineOfSight = effects::apply_f32(base, u.mLineOfSight, values);
+        }
+    }
+
+    /// `EETechCapturePlayer`.
+    fn capture_player(self, r: &mut Record, p: u64) {
+        let records = self.0;
+        let id = records.player_number(p);
+        Self::player_block(r, id, records.player_fields(p).as_deref());
+    }
+
+    /// Writes only to this local record. The host receives it after all borrows end.
+    fn player_block(r: &mut Record, id: u32, fields: Option<&EeUnitsPlayerFields>) {
+        r.i32(id as i32);
+        r.i32(fields.map_or(0, |f| f.mPopulationLimitBonus));
+        r.f32(fields.map_or(0., |f| f.mTributeFee));
+        r.u32(fields.map_or(0, |f| f.mBB44 as u32));
+    }
+
+    /// The player-only attributes run no callbacks, so both EVAT snapshots
+    /// describe exactly one edit to a single player record.
+    fn player_attribute(
+        self,
+        player: u64,
+        op: EeTechAttributeOp,
+        values: &EeTechEffectValues,
+        mut capture: Option<&mut Record>,
+    ) {
+        let records = self.0;
+        let id = if capture.is_some() { records.player_number(player) } else { 0 };
+        let mut fields = records.player_fields(player);
+        if let Some(call) = capture.as_deref_mut() {
+            Self::player_block(call, id, fields.as_deref());
+        }
+        if let Some(pf) = fields.as_deref_mut() {
+            match op {
+                EeTechAttributeOp::PopulationBonus => {
+                    pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, values);
+                }
+                EeTechAttributeOp::TributeFee => pf.mTributeFee = values.factor,
+                EeTechAttributeOp::PlayerFlag => pf.mBB44 = true,
+                _ => unreachable!("player attribute"),
+            }
+        }
+        if let Some(call) = capture {
+            call.u32(0);
+            call.i32(0);
+            Self::player_block(call, id, fields.as_deref());
+        }
+    }
+}
+
 /// Playback and capture share the same effect ordering.
 pub trait EvHost: EventEffects {
     type Records: EventEdits + EventRoster;
-    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R;
-    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R;
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R;
+    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R) -> R;
     /// `EESimCaptureRecord::Active()`.
     fn capturing(&mut self) -> bool;
     fn record(&self, tag: u32) -> Record;
@@ -677,6 +830,8 @@ pub trait EvHost: EventEffects {
 /// Scenario edits share one borrow of the upgrade, player, class and
 /// unit-set tables. Effects that invoke gameplay code finish this borrow first.
 pub trait EventEdits {
+    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize>;
+    fn queue_sound(&mut self, sound: NonZeroUsize);
     fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep;
     fn set_tree_media(&mut self, player: u64, media: i32);
     fn conversion_source(&self, player: u64, source: ConversionSource) -> Option<(u32, bool)>;
@@ -705,6 +860,12 @@ impl ClassTarget {
 }
 
 impl EventEdits for crate::World {
+    fn sound_handle(&self, index: i32) -> Option<NonZeroUsize> {
+        NonZeroUsize::new(self.shared.sounds.handle(index as u32))
+    }
+    fn queue_sound(&mut self, sound: NonZeroUsize) {
+        self.scenario_sound(sound);
+    }
     fn advance_button(&mut self, change: &mut EventButton) -> ButtonStep {
         if let Some(swap) = change.classes.next(self, change.node, Some(change.index)) {
             return ButtonStep::Swap(swap);
@@ -847,7 +1008,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let (count, mut step) = first;
         for i in 0..count {
             if i != 0 {
-                step = self.h.edit_records(|records| actor.begin_slot(records, key, i)).1;
+                step = self.h.edit_event(|edit| edit.slot(&mut actor, key, i)).1;
             }
             if let Some(slot) = step.take() {
                 result = self.run_effect(slot, key.id, &actor);
@@ -902,12 +1063,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
             EventAction::Research(target) => self.h.research(target),
             EventAction::Button { change, asset, step } => self.button(change, asset, step),
-            EventAction::Sound => {
-                let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
-                self.h.play(sound);
-                0
-            }
-            EventAction::UnitSound(media) => self.unit_sound(&e, media),
+            EventAction::UnitSound(media, sound) => self.unit_sound(&e, media, sound),
             EventAction::Convert => self.convert(k, &e, player_index, id, unit),
         }
     }
@@ -920,7 +1076,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 ButtonStep::Swap(swap) => swap.apply(),
                 ButtonStep::Complete(target) => break target,
             }
-            step = self.h.edit_records(|records| records.advance_button(&mut change));
+            step = self.h.edit_event(|edit| edit.0.advance_button(&mut change));
         };
         if let Some(target) = target {
             let class = target.class.handle;
@@ -930,9 +1086,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             if !self.h.loading() && p == self.h.current_player() {
                 let target = GroupClass { player: p, class };
                 let mut groups = 0..20;
-                while let Some(index) =
-                    self.h.read_records(|records| groups.find(|&i| records.group_starts_with(target, i)))
-                {
+                while let Some(index) = self.h.read_targets(|targets| targets.next_group(&mut groups, target)) {
                     self.h.refresh_group(index + 1);
                 }
             }
@@ -949,16 +1103,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             self.h.class_media(slot, MediaSlot::Model, model);
         }
         let mut walk = RosterWalk::Linked { player: p, previous: None };
-        while let Some(complex) = self.h.read_records(|records| walk.next_model(records, class, upgrade)) {
+        while let Some(complex) = self.h.read_targets(|targets| targets.next_model(&mut walk, class, upgrade)) {
             self.h.swap_graphic(complex, old, model);
         }
         0
     }
 
     /// `SetEventUnitSound`.
-    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia) -> i32 {
+    fn unit_sound(&mut self, e: &EeScenarioEvEffect, media: EventMedia, sound: NonZeroUsize) -> i32 {
         let EventMedia { target, .. } = media;
-        let Some(sound) = self.h.sound(e.mSoundID) else { return 9 };
         let slot = match e.mKind {
             0xf => MediaSlot::AcknowledgeFirst,
             0x10 => MediaSlot::Creation,
@@ -981,18 +1134,8 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut result = 0;
         // Source resolution and level copying form one edit. The queued
         // replacement may re-enter the event engine, so dispatch it afterwards.
-        let (from, in_set, conversion, queued) = self.h.edit_records(|records| {
-            let source = if unit != 0 && p != 0 {
-                records.conversion_source(p, ConversionSource { technology: id, unit, set: e.mUnitSet as u32 })
-            } else {
-                None
-            };
-            let (from, in_set) = source.unwrap_or((e.mUnitClass as u32, false));
-            let conversion = effects::conversion(unit != 0, in_set, true, id);
-            let queued =
-                (!conversion.single).then(|| records.convert_levels(ClassTarget { player: p, unit_type: from }, to));
-            (from, in_set, conversion, queued)
-        });
+        let ConversionPlan { from, in_set, conversion, queued } =
+            self.h.edit_event(|edit| edit.conversion(e, p, id, unit));
         let units = if let Some((from_class, technology)) = queued {
             self.h.replace_queued(p, from_class, technology);
             self.h.units_of_type(from as i32, index)
@@ -1056,12 +1199,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             };
             loop {
                 let record_steps = self.h.capturing();
-                let next = self.h.read_records(|records| {
-                    roster.next_work(records, |unit| {
-                        let step = effects::unit_step(walk, &unit.state.view, unit_type, old, new);
-                        (record_steps || step.applies || (capture && step.rescaled)).then_some(step)
-                    })
-                });
+                let next = self
+                    .h
+                    .read_targets(|targets| targets.next_rescale(&mut roster, walk, change, record_steps, capture));
                 let Some((TargetUnit { handle, mut state }, step)) = next else { break };
                 if !step.rescaled {
                     self.step(state, false, 0);
@@ -1070,7 +1210,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 if capture {
                     let value = if flight { state.view.flight_time } else { state.view.hit_points };
                     self.h.rescale(i32::from(flight), state.id, value, old, new, step.amount);
-                    state = self.h.read_records(|records| records.unit_state(handle));
+                    state = self.h.read_targets(|targets| targets.state(handle));
                 }
                 self.step(state, step.applies, step.value);
                 if step.applies && flight {
@@ -1083,57 +1223,12 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         }
     }
 
-    /// `EETechCapturePlayer`.
-    fn capture_player(&mut self, r: &mut Record, p: u64) {
-        if p == 0 {
-            r.i32(-1);
-            return;
+    fn capture_player(&mut self, call: &mut Record, player: u64) {
+        if player == 0 {
+            call.i32(-1);
+        } else {
+            self.h.edit_event(|edit| edit.capture_player(call, player));
         }
-        self.h.edit_records(|records| {
-            let id = records.player_number(p);
-            Self::player_block(r, id, records.player_fields(p).as_deref());
-        });
-    }
-
-    /// Writes only to this local record. The host receives it after all borrows end.
-    fn player_block(r: &mut Record, id: u32, fields: Option<&EeUnitsPlayerFields>) {
-        r.i32(id as i32);
-        r.i32(fields.map_or(0, |f| f.mPopulationLimitBonus));
-        r.f32(fields.map_or(0., |f| f.mTributeFee));
-        r.u32(fields.map_or(0, |f| f.mBB44 as u32));
-    }
-
-    /// The player-only attributes run no callbacks, so both EVAT snapshots
-    /// describe exactly one edit to a single player record.
-    fn player_attribute(
-        &mut self,
-        player: u64,
-        op: EeTechAttributeOp,
-        values: &EeTechEffectValues,
-        mut capture: Option<&mut Record>,
-    ) {
-        self.h.edit_records(|records| {
-            let id = if capture.is_some() { records.player_number(player) } else { 0 };
-            let mut fields = records.player_fields(player);
-            if let Some(call) = capture.as_deref_mut() {
-                Self::player_block(call, id, fields.as_deref());
-            }
-            if let Some(pf) = fields.as_deref_mut() {
-                match op {
-                    EeTechAttributeOp::PopulationBonus => {
-                        pf.mPopulationLimitBonus = effects::population_bonus(pf.mPopulationLimitBonus, values);
-                    }
-                    EeTechAttributeOp::TributeFee => pf.mTributeFee = values.factor,
-                    EeTechAttributeOp::PlayerFlag => pf.mBB44 = true,
-                    _ => unreachable!("player attribute"),
-                }
-            }
-            if let Some(call) = capture {
-                call.u32(0);
-                call.i32(0);
-                Self::player_block(call, id, fields.as_deref());
-            }
-        });
     }
 
     /// `ApplyEventAttribute` with its EVAT records.
@@ -1158,7 +1253,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let values = EeTechEffectValues { value: e.mValue, offset: e.mOffset, factor: e.mFactor };
         let classes = match targets {
             AttributeTargets::Player(op) => {
-                self.player_attribute(p, op, &values, capture.then_some(&mut call));
+                self.h.edit_event(|edit| edit.player_attribute(p, op, &values, capture.then_some(&mut call)));
                 if capture {
                     self.h.commit(&call);
                 }
@@ -1172,9 +1267,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         if p != 0 {
             for &class in &classes {
                 let mut rec = self.h.record(tag(b"EVAT"));
-                let follow = self.h.edit_records(|records| {
+                let follow = self.h.edit_event(|edit| {
                     apply_class(
-                        records,
+                        edit.0,
                         ClassTargetInput { class, player: p, effect: e, key: k },
                         &values,
                         &mut result,
@@ -1185,11 +1280,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     match work {
                         UnitWork::Sight(base) => {
                             self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(false));
-                            self.h.edit_records(|records| {
-                                if let Some(u) = records.fields(upgrade) {
-                                    u.mLineOfSight = effects::apply_f32(base, u.mLineOfSight, &values);
-                                }
-                            });
+                            self.h.edit_event(|edit| edit.sight(upgrade, base, &values));
                             self.refresh_units(ClassTarget { player: p, unit_type }, k, Refresh::Sight(true));
                         }
                         UnitWork::Rescale { flight, old, new } => {
@@ -1208,7 +1299,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                     }
                     if capture {
                         rec.i32(result);
-                        self.h.edit_records(|records| capture_upgrade(records, &mut rec, upgrade));
+                        self.h.edit_event(|edit| capture_upgrade(edit.0, &mut rec, upgrade));
                     }
                 }
                 if capture {
@@ -1232,15 +1323,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         let mut walk = RosterWalk::Snapshot { player: target.player, handles: None };
         loop {
             let record_steps = self.h.capturing();
-            let next = self.h.read_records(|records| {
-                walk.next_work(records, |unit| {
-                    let applies = match refresh {
-                        Refresh::Sight(_) => effects::sight_applies(&unit.state.view, unit_type),
-                        Refresh::Area => effects::area_effect_applies(&unit.state.view, unit_type),
-                    };
-                    (applies || record_steps).then_some(applies)
-                })
-            });
+            let next = self.h.read_targets(|targets| targets.next_refresh(&mut walk, refresh, unit_type, record_steps));
             let Some((TargetUnit { handle, state }, applies)) = next else { break };
             let complex = state.complex;
             self.step(state, applies, 0);
@@ -1470,7 +1553,7 @@ pub fn upgrade_bytes(f: &EeUnitsUnitClassUpgradeFields) -> Vec<u8> {
 pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, player: u64, unit: u64) -> i32 {
     let mut actor = EventActor { player_index: index, player, unit, unit_number: -1 };
     let key = EventKey { event, id };
-    let first = h.edit_records(|records| actor.begin_slot(records, key, 0));
+    let first = h.edit_event(|edit| edit.slot(&mut actor, key, 0));
     Ev { h }.trigger(key, actor, first)
 }
 
@@ -1715,49 +1798,63 @@ impl EvHost for EeScenarioEvGame<'_> {
         crate::units::uu_direct::player_units_of_type(self.scene.owner(), unit_type, index)
     }
     type Records = crate::World;
-    fn read_records<R>(&mut self, read: impl FnOnce(&Self::Records) -> R) -> R {
-        self.scene.owner().inspect(read)
+    fn read_targets<R>(&mut self, read: impl FnOnce(EventTargets<'_, Self::Records>) -> R) -> R {
+        self.scene.records(|records| read(records.event_targets()))
     }
-    fn edit_records<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R) -> R {
-        self.scene.owner().update(edit)
+    fn edit_event<R>(&mut self, edit: impl FnOnce(EventMutation<'_, Self::Records>) -> R) -> R {
+        self.scene.edit(|phase| edit(phase.event()))
     }
 }
 
-/// `EEEvent::Trigger`: runs every effect of event `event` for a player (a given player's own index wins); the last
-/// effect's result.
-#[cfg(not(test))]
-pub(crate) fn ee_scenario_ev_trigger(
-    arena: &dyn crate::world::game_hooks::GameWorld,
-    tree: crate::ids::TechTreeId,
-    event: i32,
-    id: i32,
-    unit: Option<crate::ids::UnitId>,
-) -> i32 {
-    let key = EventKey { event, id };
-    let (actor, first, owner, recording, publication) = arena.update(|world| {
+/// Snapshot the event actor and its first slot while the technology tree is
+/// borrowed. Dispatch only after publication and sound outputs can be delivered.
+pub(crate) struct PendingEvent {
+    key: EventKey,
+    actor: EventActor,
+    first: (usize, Option<PreparedStep>),
+    owner: Arc<crate::world::game_hooks::SharedWorld>,
+    publication: crate::world::view::WorldPublication,
+}
+
+impl PendingEvent {
+    pub(crate) fn prepare(
+        world: &mut crate::World,
+        tree: crate::ids::TechTreeId,
+        event: i32,
+        id: i32,
+        unit: Option<crate::ids::UnitId>,
+    ) -> Self {
+        let key = EventKey { event, id };
         let actor = EventActor::from_tree(world, tree, unit);
         let first = actor.prepare_slot(world, key, 0);
-        (
+        Self {
+            key,
             actor,
             first,
-            world.shared.clone(),
-            world.shared.recording.clone(),
-            crate::world::view::WorldPublication::from_world(world),
-        )
-    });
-    let read = publication.read_for(arena);
-    let mut host = EeScenarioEvGame {
-        scene: super::world_views::ScenarioContext {
-            owner: Some(arena),
-            view: read.view(),
-            random: Some(&owner.random),
-            recording: Some(&owner.recording),
-        },
-        owner: owner.clone(),
-        recording,
-        unit_steps: Default::default(),
-    };
-    Ev { h: &mut host }.trigger(key, actor, first)
+            owner: world.shared.clone(),
+            publication: crate::world::view::WorldPublication::from_world(world),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld) -> i32 {
+        let Self { key, actor, first, owner, publication } = self;
+        let read = publication.read_for(arena);
+        let mut host = EeScenarioEvGame {
+            scene: super::world_views::ScenarioContext {
+                owner: Some(arena),
+                view: read.view(),
+                random: Some(&owner.random),
+                recording: Some(&owner.recording),
+                calamities: Some(&owner.environment.calamities),
+                ..Default::default()
+            },
+            owner: owner.clone(),
+            recording: owner.recording.clone(),
+            unit_steps: Default::default(),
+        };
+        Ev { h: &mut host }.trigger(key, actor, first)
+    }
 }
 
 impl EvTable {

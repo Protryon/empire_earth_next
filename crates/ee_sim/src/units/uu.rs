@@ -371,9 +371,12 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
-/// Only immutable data needed during a placement walk. The virtual movement,
-/// pathing and graphics calls stay on UuHost, outside the walk.
+/// Immutable placement data, including terrain and movement masks. Callbacks
+/// that change the world stay outside the walk.
 pub trait PlacementReader {
+    fn terrain_allows(&mut self, at: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool;
+    fn water_flag(&mut self, at: Tile) -> i32;
+    fn naval_obstacle(&mut self, at: Tile) -> bool;
     fn airport_facing(&mut self, at: Tile) -> i32;
     fn sees_tile(&mut self, tile: u64, player: u64) -> bool;
     fn ground_at(&mut self, x: f32, y: f32) -> f32;
@@ -409,6 +412,29 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
+        if self.0.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y)) {
+            return false;
+        }
+        let terrain = super::rec::TileSource::Handle(tile)
+            .in_world(self.0)
+            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32);
+        let target = actor.resolve(self.0);
+        target
+            .dispatch()
+            .is_some_and(|d| super::cls_answers::can_move_on_terrain(&d.class.fields, target.stats(), terrain))
+    }
+    fn water_flag(&mut self, [x, y]: Tile) -> i32 {
+        crate::astar::world_view::ee_astar_tile_flag(self.0, x, y)
+    }
+    fn naval_obstacle(&mut self, at: Tile) -> bool {
+        let map =
+            super::rec::MapSource::Published.select(self.0).expect("naval path requires a published region table");
+        let regions = map.unit_regions_ref().expect("published unit regions");
+        super::uu_place::naval_occupied(at, regions.size(), |rx, ry| {
+            regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
+        })
+    }
     fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
         #[cfg(not(test))]
         {
@@ -531,6 +557,19 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
+        if self.is_edge_tile(x, y) {
+            return false;
+        }
+        let terrain = self.tile_terrain(tile);
+        self.can_move_on_terrain(actor.class, actor.unit, terrain)
+    }
+    fn water_flag(&mut self, [x, y]: Tile) -> i32 {
+        self.continent_tile_flag(x, y)
+    }
+    fn naval_obstacle(&mut self, [x, y]: Tile) -> bool {
+        self.naval_occupied(x, y)
+    }
     fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
         self.facing_quarter(x, y)
     }
@@ -625,17 +664,23 @@ pub(super) trait PlacementRead: UuHost {
 }
 impl<H: UuHost + ?Sized> PlacementRead for H {}
 
-pub trait SearchHost: UuHost {
-    /// `target->mUnitClass->GetSurroundingTiles(target, out, 1, false)`, through the vtable when `virtual_call`
+/// The pure part of a tile search. A blocked line may call back into the
+/// game, so the candidate scan stops before testing that line.
+pub trait SearchTerrain: PlacementReader {
     fn surrounding_tiles(&mut self, target: u64, virtual_call: bool) -> Vec<Tile>;
-
-    /// `obj->GetPosition(out)` (virtual)
-    fn position(&mut self, obj: u64) -> [f32; 3];
-    /// `EEIsLineBlocked(x1, y1, x2, y2, ...)` (its outputs dropped)
-    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
-    /// `container->GetClass()->GetContainerContinent(container, unit)` (0: none)
     fn container_continent(&mut self, container: u64, unit: u64) -> u64;
-    fn continent_number(&mut self, continent: u64) -> u16;
+    fn linked(&mut self, a: u64, b: u64) -> bool;
+    fn tile_continent(&mut self, at: Tile) -> u64;
+    fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool;
+    fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool;
+    fn unit_point(&mut self, obj: u64) -> [f32; 3];
+    fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
+}
+
+pub trait SearchHost: UuHost {
+    fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R;
+    fn position(&mut self, obj: u64) -> [f32; 3];
+    fn line_blocked(&mut self, x1: i32, y1: i32, x2: i32, y2: i32) -> bool;
 }
 
 /// The world the utilities ask (the C++ in the game: `ee_units_uu_host_*`, EEFOFindNewTargetNearOldTarget.cpp).
@@ -687,10 +732,9 @@ pub trait UuHost {
     fn continent_id(&mut self, x: i32, y: i32) -> u16;
     fn continent_by_id(&mut self, id: u16) -> u64;
     fn continent_at(&mut self, x: i32, y: i32) -> u64;
-    fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool;
+    #[cfg(test)]
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
-    fn continent_link(&mut self, row: u16, column: u16) -> bool;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
     fn tile_line(
         &mut self,
@@ -742,7 +786,8 @@ pub trait UuHost {
     fn continent_category_by_id(&mut self, id: u16) -> Option<u8>;
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
     /// The center and four corners of the ship's clearance square.
-    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture);
+    #[cfg(test)]
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.read_placement(|reader| reader.goal(unit))
@@ -1780,49 +1825,43 @@ pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
     stand_with_reservation(h, at, obj, None)
 }
 
-/// The moving-target search asks about the group's reservation but discards
-/// the result. Sample the actor in the same read, before any terrain virtuals.
+/// The moving-target search still samples the reservation first, even
+/// though it ignores the answer.
 pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
     h: &mut H,
     at: Tile,
     obj: u64,
     reservation: Option<(u64, [f32; 3])>,
 ) -> bool {
-    let (unit, t) = h.read_placement(|reader| standing_input(reader, at, obj, reservation));
-    stand_on_tile(h, at, obj, unit, t)
+    h.read_placement(|reader| {
+        if let Some((group, point)) = reservation {
+            reader.reservation(group, point);
+        }
+        can_stand_at(reader, at, obj)
+    })
 }
 
-pub(super) fn standing_input(
-    reader: &mut dyn PlacementReader,
-    at: Tile,
-    obj: u64,
-    reservation: Option<(u64, [f32; 3])>,
-) -> (UuView, u64) {
-    if let Some((group, point)) = reservation {
-        reader.reservation(group, point);
-    }
+pub(super) fn can_stand_at(reader: &mut dyn PlacementReader, at: Tile, obj: u64) -> bool {
     let unit = reader.record(obj);
     let map = reader.map_handle();
-    (unit, reader.tile_handle(map, at))
+    let tile = reader.tile_handle(map, at);
+    stand_on_tile(reader, at, obj, unit, tile)
 }
 
-pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
+pub(super) fn stand_on_tile(h: &mut dyn PlacementReader, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
     let cls = unit.class();
     if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
         return true;
     }
-    if t == 0 || h.is_edge_tile(at[0], at[1]) {
-        return false;
-    }
-    let terrain = h.tile_terrain(t);
-    if !h.can_move_on_terrain(unit.0.class_obj, obj, terrain) {
+    let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
+    if t == 0 || !h.terrain_allows(at, t, actor) {
         return false;
     }
     if unit.0.flies_over != 0 || cls.domains() & UU_MOVEMENT_SPACE != 0 {
         return true;
     }
     if cls.domains() & UU_MOVEMENT_SEA != 0 {
-        let flag = h.continent_tile_flag(at[0], at[1]);
+        let flag = h.water_flag(at);
         if flag != 0 {
             let ok = if flag < 0 { unit.water_state() == 0 } else { unit.water_state() != 3 };
             if !ok {
@@ -1830,8 +1869,9 @@ pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, u
             }
         }
     }
-    for u in units_of(h, t) {
-        if !h.passable_by(u, obj) {
+    let map = h.map_handle();
+    for u in h.occupants(map, at) {
+        if !h.passable(u, obj) {
             return false;
         }
     }
@@ -1874,12 +1914,14 @@ pub fn find_place_on_tile<H: SearchHost + ?Sized>(
     square: i32,
     out: &mut [f32; 3],
 ) -> bool {
-    let actor = h.read_placement(|reader| PlacementActor::read(reader, obj, class));
-    place_on_tile(h, actor, [x, y], size, [to_x, to_y], square, out)
+    h.search_terrain(|reader| {
+        let actor = PlacementActor::read(reader, obj, class);
+        place_on_tile(reader, actor, [x, y], size, [to_x, to_y], square, out)
+    })
 }
 
-pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
-    h: &mut H,
+pub(super) fn place_on_tile(
+    h: &mut dyn SearchTerrain,
     actor: PlacementActor,
     [x, y]: Tile,
     size: i32,
@@ -1895,7 +1937,7 @@ pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
         clamped = 1.0;
     }
     let mut units = Vec::new();
-    units_on(h, &[[to_x, to_y]], &mut units);
+    units_on_in(h, &[[to_x, to_y]], &mut units);
     let steps = sub_tile_steps(clamped, size, to_x - x, to_y - y, square != 0);
     let mut sx = steps.start_x;
     let mut sy = steps.start_y;
@@ -1909,7 +1951,7 @@ pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
         while j < units.len() && found {
             let u = units[j];
             j += 1;
-            let other = UuView(h.unit(u));
+            let other = h.record(u);
             let oc = other.class();
             if oc.unit_type() == UU_TYPE_FARM || oc.unit_type() == UU_TYPE_ROBOTIC_FARM {
                 continue;
@@ -1920,10 +1962,14 @@ pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
                 && obj != u
                 && (oc.blocks_tile() || oc.is_collidable())
             {
-                let p = h.position(u);
+                let p = h.unit_point(u);
                 let mut other_size = oc.inner();
                 if oc.is_tree() {
-                    let moves = (obj != 0 && h.can_move_on_terrain(me.map_or(0, |m| m.0.class_obj), obj, 0xe))
+                    let moves = (obj != 0
+                        && h.crosses_trees(super::unit_queries::UnitQueries {
+                            class: me.map_or(0, |m| m.0.class_obj),
+                            unit: obj,
+                        }))
                         || (class_obj != 0 && cls.terrain(0xe));
                     other_size = if moves { 0.0 } else { 1.0 };
                 }
@@ -1933,14 +1979,14 @@ pub(super) fn place_on_tile<H: SearchHost + ?Sized>(
             } else {
                 found = !oc.is_tree()
                     && (obj == u
-                        || (h.passable_by(u, obj)
+                        || (h.passable(u, obj)
                             && (!other.on_map() || !other.0.foundation)
                             && oc.unit_type() != UU_TYPE_AIRPORT_RUNWAY));
             }
         }
         if found {
             if let Some(m) = me {
-                if m.0.active_group != 0 && h.reserved(m.0.active_group, *out) {
+                if m.0.active_group != 0 && h.reservation(m.0.active_group, *out) {
                     found = false;
                 }
             }
@@ -1991,31 +2037,33 @@ pub fn tiles_around<H: SearchHost + ?Sized>(
     corners: i32,
     virtual_call: bool,
 ) -> Vec<Tile> {
+    h.search_terrain(|reader| surrounding(reader, (obj, target), [x, y], size, (range, corners), virtual_call))
+}
+
+pub(super) fn surrounding(
+    h: &mut dyn SearchTerrain,
+    (obj, target): (u64, u64),
+    [x, y]: Tile,
+    size: i32,
+    (range, corners): (i32, i32),
+    virtual_call: bool,
+) -> Vec<Tile> {
     let mut out = if target != 0 {
         h.surrounding_tiles(target, virtual_call)
     } else {
         let mut ring = Vec::new();
-        block_ring(
-            h,
-            corners,
-            x - range + 1,
-            y - range + 1,
-            size + range * 2 - 2,
-            size + range * 2 - 2,
-            &mut ring,
-            false,
-        );
+        block_ring_in(h, corners, [x - range + 1, y - range + 1], [size + range * 2 - 2; 2], &mut ring, false);
         ring
     };
-    let me = UuView(h.unit(obj));
-    let complex = UuView(h.unit(me.0.complex));
+    let me = h.record(obj);
+    let complex = h.record(me.0.complex);
     let location = complex.0.location;
     let distance = |t: &Tile| distance_squared_to_tile(location, *t);
     crate::units::msvc_sort::sort_by(&mut out, |a, b| distance(a) < distance(b));
     let first = if target == 0 {
         true
     } else {
-        let tc = UuView(h.unit(target)).class();
+        let tc = h.record(target).class();
         (!tc.is_collidable() || tc.inner() < 0.6) && !tc.is_tree() && tc.unit_type() != UU_TYPE_FARM
     };
     if first {
@@ -2055,42 +2103,38 @@ pub(super) fn pick_near<H: SearchHost + ?Sized>(
     ignore_blocked_line: bool,
     out: &mut [f32; 3],
 ) -> bool {
-    let mut continent = 0;
-    if box_.on_map() {
-        continent = h.container_continent(container, me.0.complex);
-    }
-    let mut found = false;
-    for &t in tiles {
-        if found {
-            break;
+    let mut continent = None;
+    let mut remaining = tiles.iter().copied();
+    loop {
+        let next = h.search_terrain(|reader| {
+            let continent = *continent.get_or_insert_with(|| {
+                if box_.on_map() {
+                    reader.container_continent(container, me.0.complex)
+                } else {
+                    0
+                }
+            });
+            remaining.find(|&t| {
+                let stands = me.0.complex == 0 || can_stand_at(reader, t, me.0.complex);
+                let here = reader.tile_continent(t);
+                if !stands
+                    || !(here == 0
+                        || continent == 0
+                        || continent == here
+                        || reader.connected_for(obj, [here, continent])
+                        || (me.class().domains() & UU_MOVEMENT_SEA != 0 && reader.linked(here, continent)))
+                {
+                    return false;
+                }
+                let actor = PlacementActor::read(reader, me.0.complex, 0);
+                place_on_tile(reader, actor, [box_.tile_x(), box_.tile_y()], box_.class().tile_size(), t, 0, out)
+            })
+        });
+        let Some([x, y]) = next else { return false };
+        if ignore_blocked_line || !h.line_blocked(x, y, box_.tile_x(), box_.tile_y()) {
+            return true;
         }
-        let stands = me.0.complex == 0 || can_stand_on(h, t, me.0.complex);
-        let here = h.continent_at(t[0], t[1]);
-        found = stands
-            && (here == 0
-                || continent == 0
-                || continent == here
-                || h.are_connected_for_unit(obj, here, continent)
-                || (me.class().domains() & UU_MOVEMENT_SEA != 0 && {
-                    let row = h.continent_number(here);
-                    let column = h.continent_number(continent);
-                    h.continent_link(row, column)
-                }))
-            && find_place_on_tile(
-                h,
-                me.0.complex,
-                0,
-                box_.tile_x(),
-                box_.tile_y(),
-                box_.class().tile_size(),
-                t[0],
-                t[1],
-                0,
-                out,
-            )
-            && (ignore_blocked_line || !h.line_blocked(t[0], t[1], box_.tile_x(), box_.tile_y()));
     }
-    found
 }
 
 /// `EEGetNearestFootprintTile` (0x246d8d): the tile of the unit's footprint whose centre (on the terrain mesh) is
@@ -2196,36 +2240,35 @@ pub(super) fn find_placement<H: SearchHost + ?Sized>(
         while searching && i < tiles.len() {
             let [tx, ty] = tiles[i];
             i += 1;
-            let t = h.map_tile(map, tx, ty);
-            let other = h.continent_at(tx, ty);
-            if t == 0 {
-                continue;
-            }
-            let terrain = h.tile_terrain(t);
-            if !h.can_move_on_terrain(class_obj, obj, terrain) || h.is_edge_tile(tx, ty) || continent == 0 || other == 0
-            {
-                continue;
-            }
-            if continent != other && !h.are_connected(continent, other, kind) {
-                let open = (cls.domains() & UU_MOVEMENT_SEA != 0 || linked) && {
-                    let row = h.continent_number(continent);
-                    let column = h.continent_number(other);
-                    h.continent_link(row, column)
-                };
-                if !open {
-                    continue;
+            let Some([to_x, to_y]) = h.search_terrain(|reader| {
+                let t = reader.tile_handle(map, [tx, ty]);
+                let other = reader.tile_continent([tx, ty]);
+                let actor = super::unit_queries::UnitQueries { class: class_obj, unit: obj };
+                if t == 0 || !reader.terrain_allows([tx, ty], t, actor) || continent == 0 || other == 0 {
+                    return None;
                 }
-            }
-            if !corners && rings > 1 {
-                let (to_x, to_y) = if target != 0 {
-                    let (_, at) = nearest_footprint_tile(h, target, [tx as f32 + 0.5, ty as f32 + 0.5, 0.0]);
-                    (at[0], at[1])
-                } else {
-                    (x as i32, y as i32)
-                };
-                if h.line_blocked(tx, ty, to_x, to_y) {
-                    continue;
+                if continent != other
+                    && !reader.connected([continent, other], kind)
+                    && !((cls.domains() & UU_MOVEMENT_SEA != 0 || linked) && reader.linked(continent, other))
+                {
+                    return None;
                 }
+                if !corners && rings > 1 && target != 0 {
+                    return Some(
+                        nearest_footprint_tile_from(
+                            reader.record(target),
+                            [tx as f32 + 0.5, ty as f32 + 0.5, 0.0],
+                            |x, y| reader.ground_at(x, y),
+                        )
+                        .1,
+                    );
+                }
+                Some([x as i32, y as i32])
+            }) else {
+                continue;
+            };
+            if !corners && rings > 1 && h.line_blocked(tx, ty, to_x, to_y) {
+                continue;
             }
             let (from_x, from_y) = if include_center { (tx, ty) } else { (x as i32, y as i32) };
             if find_place_on_tile(

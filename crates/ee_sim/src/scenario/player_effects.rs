@@ -21,6 +21,19 @@ pub trait PlayerEffects {
     fn set_ambient_weather(&mut self, enabled: bool);
 }
 
+fn change_trigger_in(
+    store: &mut super::store::ScenarioStore,
+    manager: crate::ids::ScenarioManagerId,
+    index: u32,
+    change: TriggerChange,
+) {
+    use super::lists::ScenarioElementKind::Triggers;
+    let id = store.manager(manager).and_then(|m| m.lists.list(Triggers).get(index as usize)).copied();
+    if let Some(trigger) = id.and_then(|id| store.element_mut(id)).and_then(|e| e.as_trigger_mut()) {
+        apply_trigger(&mut trigger.mFields, change);
+    }
+}
+
 fn apply_trigger(fields: &mut EeScenarioTriggerFields, change: TriggerChange) {
     match change {
         TriggerChange::ResetTimer => fields.mConditionStartTime = 0,
@@ -129,14 +142,10 @@ impl<G: super::entry::ScenarioGame> PlayerEffects for super::host::EeScenarioHos
     }
 
     fn change_trigger(&mut self, trigger: u32, change: TriggerChange) {
-        use super::lists::ScenarioElementKind;
-        if let Some(id) = super::entry::current_element(self.scene, ScenarioElementKind::Triggers, trigger as usize) {
-            self.scene.owner().update(|w| {
-                if let Some(t) = w.scenario_mut().element_mut(id).and_then(|e| e.as_trigger_mut()) {
-                    apply_trigger(&mut t.mFields, change);
-                }
-            });
-        }
+        self.scene.edit(|edit| {
+            let Some((store, manager)) = edit.current() else { return };
+            change_trigger_in(store, manager, trigger, change);
+        });
     }
 
     fn set_time_of_day(&mut self, hour: f32) {
@@ -279,6 +288,24 @@ mod tests {
             }
             assert_eq!(calls.into_inner(), expected);
         }
+    }
+
+    #[test]
+    fn trigger_edit_uses_the_current_list_and_skips_retired_ids() {
+        use crate::scenario::{lists::ScenarioElementKind::Triggers, store::ScenarioStore};
+        let mut store = ScenarioStore::new();
+        let first = store.new_manager();
+        let second = store.new_manager();
+        let old = store.new_element(Triggers);
+        store.manager_mut(first).unwrap().lists.list_mut(Triggers).push(old);
+        store.remove_element(old);
+        let live = store.new_element(Triggers);
+        store.manager_mut(second).unwrap().lists.list_mut(Triggers).push(live);
+        change_trigger_in(&mut store, first, 0, TriggerChange::SetFired(true));
+        change_trigger_in(&mut store, second, 1, TriggerChange::SetFired(true));
+        assert!(!store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
+        change_trigger_in(&mut store, second, 0, TriggerChange::SetFired(true));
+        assert!(store.element(live).unwrap().as_trigger().unwrap().mFields.mHasFired);
     }
 
     #[test]

@@ -297,14 +297,11 @@ pub fn part_finished<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `IgnoreTarget(target)`: the combat world's ignore, then its CBXR record.
 pub fn ignore_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.ignore_target(unit, target);
-    h.capture_ignore(unit, target);
 }
 
 /// `IsTargetIgnored(target, check location)`: the combat world's answer, recorded.
 pub fn is_target_ignored<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, check_location: bool) -> bool {
-    let result = h.target_ignored(unit, target, check_location);
-    h.capture_ignored(unit, target, result, check_location);
-    result
+    h.target_ignored(unit, target, check_location)
 }
 
 /// `CanReachUnit(target)` (`bordering` false) or `IsOnTileBorderingTarget(target)`: the combat world's answer,
@@ -348,6 +345,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
 }
 
 /// Post [`insurance_text`] to the chat log before playing the insurance cue.
+#[cfg(test)]
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
     h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));

@@ -125,6 +125,9 @@ impl ag::AgRecords for crate::World {
             _ => (0, 0),
         })
     }
+    fn has_action(&self, class: u64, action: i32) -> bool {
+        self.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(self, c, action) != 0)
+    }
     fn patrol_point(&self, goal: u64) -> u64 {
         super::patrol::order_point(self, goal)
     }
@@ -167,8 +170,23 @@ impl AgHost for AgGame<'_> {
     fn finish(&mut self, g: u64) {
         go::finish(&mut GameGroups::for_owner(self.owner), g as go::G)
     }
-    fn set_moves_together(&mut self, g: u64) {
-        self.owner.update(|w| go::GroupOrder { group: g, together: Some(true), ..Default::default() }.apply_in(w));
+    fn formation_goal(&mut self, g: u64, unload: bool) -> (EeUnitsAgGroup, [f32; 3]) {
+        use super::goal_obj::GoalCall;
+        use super::rust_goal::GoalAction;
+        let prepare = |world: &crate::World| {
+            let group = ag::AgRecords::group(world, g);
+            let call = GoalCall::from_record(group.goal, GoalAction::Location, world.goals().get_raw(group.goal));
+            (group, call)
+        };
+        let (group, call) = if unload {
+            GameGroups::for_owner(self.owner).update_world(|world| {
+                go::GroupOrder { group: g, together: Some(true), ..Default::default() }.apply_in(world);
+                prepare(world)
+            })
+        } else {
+            self.read_plan(prepare)
+        };
+        (group, call.location_for_owner(self.owner))
     }
     fn request_all_paths(&mut self, g: u64) {
         go::request_all_paths(&mut GameGroups::for_owner(self.owner), g as go::G)
@@ -181,14 +199,22 @@ impl AgHost for AgGame<'_> {
             MarkerSource::Planner { target }.send(&GameGroups::for_owner(self.owner), g, command as i32);
         }
     }
-    fn arrange(&mut self, group: u64, center: [f32; 3], facing: ag::FormationFacing) -> Option<ag::Arrangement> {
-        self.owner.update(|w| go::Arrange { group, center, facing }.apply_in(w))
+    fn arrange(
+        &mut self,
+        group: u64,
+        center: [f32; 3],
+        facing: ag::FormationFacing,
+        scan: Option<u32>,
+    ) -> Option<ag::FormationStep> {
+        GameGroups::for_owner(self.owner).update_world(|world| {
+            if let Some(held) = ag::held_aircraft(world, group, scan) {
+                return Some(held);
+            }
+            go::Arrange { group, center, facing }.apply_in(world).map(ag::FormationStep::Ready)
+        })
     }
-    fn new_group(&mut self, g: u64) -> u64 {
-        self.owner.update(|world| go::new_split_group(world, g))
-    }
-    fn add(&mut self, g: u64, u: u64) {
-        go::add(&mut GameGroups::for_owner(self.owner), g as go::G, u)
+    fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64 {
+        go::join_split(self.owner, groups, unit)
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
         go::set_formation_in(
@@ -236,10 +262,7 @@ impl AgHost for AgGame<'_> {
     }
     fn act(&mut self, u: u64, action: i32) {
         super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action));
-        let class = self.owner.inspect(|world| super::rec::unit_class_handle_in(world, u));
-        if class != 0 {
-            super::uck_kinds::game::action_changed_in(self.owner, class, u);
-        }
+        super::uck_kinds::game::current_action(self.owner, u, true);
     }
     fn squadron(&mut self, u: u64, goal: u64, flag: bool, queued: bool) {
         let mut game = ComplexUnitGame::for_owner(self.owner);
@@ -271,9 +294,6 @@ impl AgHost for AgGame<'_> {
             flag,
         )
     }
-    fn has_action(&mut self, class: u64, action: i32) -> bool {
-        super::goal_view::class_has_action(self.owner, class, action)
-    }
     fn angle_from_north(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
         // `EEGetAngleFromNorth(from, to)` (uu_ffi.rs)
         crate::units::uu_ffi::angle_from_north(self.owner, from, to)
@@ -301,18 +321,6 @@ impl AgHost for AgGame<'_> {
     }
     fn delete_goal(&mut self, goal: u64) {
         crate::units::goal_obj::delete_goal_in(self.owner, goal);
-    }
-    fn goal_location(&mut self, goal: u64) -> [f32; 3] {
-        // `goal->GetGoalLocation(point)` (ee/EEUnitGoal.h: the goal call seeded with the point)
-        let mut io = EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io_in(
-            self.owner,
-            goal,
-            crate::units::rust_goal::GoalAction::Location,
-            (0, 0),
-            &mut io,
-        );
-        [io.f[0], io.f[1], io.f[2]]
     }
     fn new_location(&mut self, l: NewLocation) -> u64 {
         // `EEUGRust::NewLocation(&point, b1c, forced, face, yaw, auto_waypoint, group_state)` (goal_calls.rs)

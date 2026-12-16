@@ -7,7 +7,13 @@ use std::ffi::c_void;
 use super::more;
 use super::*;
 
-use crate::ai::units_command::{CommandSlot, CommandStep};
+use crate::ai::units_command::{CommandSlot, CommandStep, RestoreSlot};
+use crate::netmsg::{
+    ai_units::{Action, Orders},
+    bodies::Record,
+};
+use crate::units::player_objects::SelectedGroupHandle;
+use std::ops::ControlFlow::{self, Break, Continue};
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -67,53 +73,78 @@ pub(super) fn block_takes(
     crate::units::uu_ffi::block_takes_in(owner, me64, unit_type, [x, y], [span; 2])
 }
 
-/// A command: run as it is, or under the borrowed slot (the
-/// player's own slot put back after; on the selection the selection is cleared after).
-pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
-    let owner = g.world_owner();
-    use crate::netmsg::bodies::Record;
+/// Selection, dispatch and slot restoration are one program. Continue in
+/// the same edit until a group or order actually needs a callback.
+struct Command<'a, 't> {
+    g: &'a Game<'t>,
+    selection: Option<CommandSelection>,
+    message: &'a EeAiUnitsMessage,
+    record: Record<'a>,
+    slot: Option<CommandSlot<'t>>,
+    restore: Option<RestoreSlot>,
+    orders: Orders,
+}
+
+impl Change for &mut Command<'_, '_> {
+    type Output = ControlFlow<Option<SelectedGroupHandle>, Action>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        if let Some(selection) = &mut self.selection {
+            let g = self.g;
+            if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
+                let group = crate::units::player_lists::active_group(world, g.me_ptr.0);
+                return Continue(Action::Select(group, unit));
+            }
+            self.selection = None;
+        }
+        let action = if let Some(slot) = self.slot.take() {
+            match slot.begin(world, self.message.mode, &self.record) {
+                CommandStep::Complete(group) => return Break(group),
+                CommandStep::Dispatch { sender, restore } => {
+                    self.restore = restore;
+                    self.orders.start_in(world, self.g.world, sender, self.message.kind, &self.record)
+                }
+            }
+        } else {
+            self.orders.resume_in(world)
+        };
+        if let Some(action) = action {
+            return Continue(action);
+        }
+        Break(self.restore.take().and_then(|slot| slot.restore_in(world)))
+    }
+}
+
+pub(super) fn exec(g: &Game<'_>, state: StateRef, m: &EeAiUnitsMessage, selection: Option<CommandSelection>) {
+    let owner = state.owner;
+    if selection.is_some() && !clear_group(owner, g.me.player().objects.mActiveGroup) {
+        return;
+    }
     let mut fields = m.fields();
     let record = Record::new(m.kind as u8, &mut fields);
-    // Gate placement uses the player encoded in the message and needs no slot.
     if m.mode == Execution::AsIs && matches!(m.kind, EEMessageID::kMessageBuildGate) {
         record.gate_order().apply(owner);
         return;
     }
-    use std::ops::ControlFlow::{Break, Continue};
-    let mut slot = Some(CommandSlot { roster: Some(g.world), player: g.me_ptr.0 });
-    let mut restore = None;
-    let mut orders = crate::netmsg::ai_units::Orders::default();
-    let clear = loop {
-        let step = owner.update(|world| {
-            let action = if let Some(slot) = slot.take() {
-                match slot.begin(world, m.mode, &record) {
-                    CommandStep::Complete(group) => return Break(group),
-                    CommandStep::Dispatch { sender, restore: saved } => {
-                        restore = saved;
-                        orders.start_in(world, g.world, sender, m.kind, &record)
-                    }
-                }
-            } else {
-                orders.resume_in(world)
-            };
-            if let Some(action) = action {
-                return Continue(action);
-            }
-            Break(restore.take().and_then(|slot| slot.restore_in(world)))
-        });
-        match step {
-            Continue(action) => orders.apply(owner, action),
-            Break(clear) => break clear,
-        }
+    let mut cmd = Command {
+        g,
+        selection,
+        message: m,
+        record,
+        slot: Some(CommandSlot { roster: Some(g.world), player: g.me_ptr.0 }),
+        restore: None,
+        orders: Orders::default(),
     };
-    if let Some(group) = clear {
-        clear_group(owner, group);
+    loop {
+        match state.change(&mut cmd) {
+            Continue(action) => cmd.orders.apply(owner, action),
+            Break(group) => {
+                if let Some(group) = group {
+                    clear_group(owner, group);
+                }
+                break;
+            }
+        }
     }
-}
-
-/// Snapshot just the current group before dispatch. Group updates may re-enter the game.
-pub(super) fn clear_selection(owner: &dyn crate::world::game_hooks::GameWorld, player: &PlayerView<'_>) -> bool {
-    clear_group(owner, player.player().objects.mActiveGroup)
 }
 
 fn clear_group(

@@ -10,27 +10,13 @@ const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
 const TECH_WALL_SPACE: i32 = 15013;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
-pub(super) fn class_has_action(owner: &dyn GameWorld, class: u64, action: i32) -> bool {
-    owner.inspect(|world| {
-        world.unit_classes().by_handle(class).is_some_and(|c| super::script::class_action(world, c, action) != 0)
-    })
-}
-
 #[derive(Clone, Copy)]
-enum GoalSound {
-    Spatial(i64),
-    Clock,
-    Creation,
-}
+struct GoalSound(i64);
 
 impl RecordQuery for GoalSound {
     type Value = (Cue, u64);
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let id = match self {
-            Self::Spatial(id) => id,
-            Self::Clock => SOUND_WONDER_CLOCK,
-            Self::Creation => return (super::audio::UnitCue::Creation.resolve(world, unit), 0),
-        };
+        let id = self.0;
         let class = world
             .units()
             .get_by_handle(unit)
@@ -42,7 +28,7 @@ impl RecordQuery for GoalSound {
 }
 
 pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
-    let (cue, class) = GoalSound::Spatial(id).live_in(owner, unit);
+    let (cue, class) = GoalSound(id).live_in(owner, unit);
     if cue.handle == 0 {
         return;
     }
@@ -60,25 +46,48 @@ pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64,
     let player = super::tech_cases::research_building(owner, worker, building);
     owner.update(|world| super::player_rest::media_check(world, player, target_type, true));
     super::cu_body::game::complete_building(owner, building, true, true);
-    let wall = owner.inspect(|world| {
-        crate::world::UnitView::from_world_handle(world, building)
-            .and_then(|u| u.class_in(world))
-            .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
-    });
-    if wall {
-        super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
+    // A wall callback can change the current player or building. Re-read
+    // both after it returns. Otherwise plan the sound in the same pass.
+    enum Next {
+        SpaceWall,
+        Refresh,
+        Done,
     }
-    // Spacing the wall can change the current player or the building.
-    let creation = owner.inspect(|world| {
-        let current =
-            crate::world::WorldView::from_world(world).and_then(|view| view.current_player()).map_or(0, |p| p.handle());
-        (player == current).then(|| GoalSound::Creation.resolve(world, building).0)
-    });
-    if let Some(cue) = creation.filter(|cue| cue.handle != 0) {
-        cue.play(owner, super::audio::Playback::DefaultVolume);
+    let mut check_wall = true;
+    loop {
+        let next = UnitStep::for_owner(owner, building, |step| {
+            let world = step.world;
+            if check_wall
+                && crate::world::UnitView::from_world_handle(world, building)
+                    .and_then(|u| u.class_in(world))
+                    .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
+                && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
+            {
+                return Next::SpaceWall;
+            }
+            let current = crate::world::WorldView::from_world(world)
+                .and_then(|view| view.current_player())
+                .map_or(0, |p| p.handle());
+            if player == current {
+                let cue = super::audio::UnitCue::Creation.resolve(world, building);
+                if cue.handle != 0 {
+                    cue.queue(world, super::audio::Playback::DefaultVolume);
+                    return Next::Refresh;
+                }
+            }
+            world.refresh_group();
+            Next::Done
+        });
+        match next {
+            Next::SpaceWall => {
+                super::uu_body::space_energy_wall(&mut super::uu_body::game::Game::for_owner(owner), building, false);
+                check_wall = false;
+            }
+            // Let the audio sink finish before issuing the refresh.
+            Next::Refresh => return owner.update(|world| world.refresh_group()),
+            Next::Done => return,
+        }
     }
-    owner.update(|world| world.refresh_group());
 }
 
 /// Keep pricing and the owner's optional computer modifier from the same
@@ -128,11 +137,12 @@ fn load_media(owner: &dyn GameWorld, unit: u64, target: u64) {
 
 pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u64), node: u64) {
     // Hit-point changes can alter the active technology before this phase.
-    let wonder = owner.update(|world| {
+    let clock = UnitStep::for_owner(owner, outer, |step| {
+        let world = step.world;
         let wonder =
             crate::ids::TechNodeId::from_raw(node).is_some_and(|id| super::tech_cases::node_info(world, id).1 == 4);
         if !wonder {
-            return false;
+            return None;
         }
 
         let current =
@@ -143,13 +153,10 @@ pub(super) fn foundation_started(owner: &dyn GameWorld, (outer, target): (u64, u
         if player != current {
             world.announce_wonder(outer, target);
         }
-        true
+        Some(Cue::new(world, world.shared.sounds.handle(SOUND_WONDER_CLOCK as u32) as u64))
     });
-    if wonder {
-        let (cue, _) = GoalSound::Clock.live_in(owner, outer);
-        if cue.handle != 0 {
-            cue.one_shot(owner, [1., 0., 1.]);
-        }
+    if let Some(cue) = clock.filter(|cue| cue.handle != 0) {
+        cue.one_shot(owner, [1., 0., 1.]);
     }
     load_media(owner, outer, target);
     let mut part = outer;

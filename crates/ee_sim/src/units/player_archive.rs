@@ -58,9 +58,13 @@ impl PlayerMutation for UpgradeRecord {
 
 impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
     type Records<'w> = PlayerFile<&'w mut crate::World, &'w mut EeUnitsQueued>;
-    fn records<R>(&mut self, phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R) -> R {
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+    ) -> R {
         self.owner.update(|world| {
-            record_section(world, self.player, &mut self.queued, |world, saved, queue| {
+            record_section(world, self.player, &mut self.queued, commit, |world, saved, queue| {
                 let mut records =
                     PlayerFile { owner: world, queued: queue, player: self.player, file: self.file, dummy: self.dummy };
                 let result = phase(&mut records, saved);
@@ -132,14 +136,14 @@ impl PlayerArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
         player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Clear(false));
     }
     fn load_patrol(&mut self) -> i32 {
-        let (g, result) = patrol_group::game_load(self.owner, self.file.major, self.file.minor, self.file.file as u64);
-        finish_patrol(
-            result,
-            || {
-                player_op_in(self.owner, self.player, PlayerList::Patrols, ListOp::Add(g));
-            },
-            || patrol_group::game_dereference(self.owner, g),
-        )
+        let route = patrol_group::read_route(self.owner, self.file.major, self.file.minor, self.file.file as u64);
+        match self.records(|records, _| route.publish(records.owner, records.player)) {
+            Ok(()) => OK,
+            Err((group, status)) => {
+                patrol_group::game_dereference(self.owner, group);
+                status
+            }
+        }
     }
     fn save_patrol(&mut self, patrol: PatrolSave) -> i32 {
         patrol_group::game_save(self.owner, patrol, self.file.major, self.file.minor, self.file.file as u64)
@@ -312,54 +316,6 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
 }
 
 impl UnitArchive for PlayerFile<&dyn crate::world::game_hooks::GameWorld> {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
-        use crate::units::{u12a_small, unit_calls};
-        let slot = self.owner.inspect(|w| upgrades::SlotAt(ty as usize).read(w, 0));
-        let compatible = class_fits(slot.details, complex);
-        let unit = if compatible {
-            let off = (-10000i32 as u32) as f32 + 0.5;
-            crate::units::uc_create::create_at_point(
-                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                slot.handle,
-                self.player,
-                [off, off, 0.0],
-                -10000,
-                -10000,
-                0,
-                std::f32::consts::PI,
-            )
-        } else if complex {
-            u12a_small::game::create_unit(self.owner)
-        } else {
-            crate::units::eu_more::game::new_unit(self.owner)
-        };
-        let result = crate::units::unit_file::transfer_unit(self.owner, true, unit, self.file);
-        self.owner.update(|w| {
-            // The file transfer can replace the unit. Resolve the current
-            // object once, even after an incomplete read.
-            let loaded = w.units().get_by_handle(unit);
-            if compatible {
-                if loaded.is_some_and(|u| u.rts.mIsQueuedForDelete) {
-                    crate::units::player_units::queue_kill_in(w, self.player, unit, true);
-                }
-            } else {
-                let id = loaded.map_or(0, |u| u.rts.mUnitID);
-                let lists = w
-                    .player_by_handle_mut(self.player)
-                    .and_then(|p| p.lists.as_deref_mut())
-                    .expect("live player for mLists");
-                lists[PlayerList::LoadedIds].push(u64::from(id));
-            }
-        });
-        if compatible {
-            return result;
-        }
-        // Repair and release a stand-in even when the file ended early.
-        unit_calls::game::repair_pointers(self.owner, unit, self.file.major, self.file.minor);
-        unit_calls::game::clear(self.owner, unit);
-        crate::units::cu_fwd_view::release_unit_ref_in(self.owner, unit);
-        result
-    }
     fn write_unit(&mut self, unit: u64) -> i32 {
         crate::units::unit_file::transfer_unit(self.owner, false, unit, self.file)
     }

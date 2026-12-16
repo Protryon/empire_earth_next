@@ -69,19 +69,25 @@ impl CitizenHost for Citizen {
     fn research(&mut self, _: u64, tech: i64) {
         self.completed.push(tech);
     }
-    fn removal_media(&mut self, _: u64) -> RemovalMedia {
-        RemovalMedia {
-            media: ee_data::generated::rules_gen::EpochMedia {
-                removal_effects: vec![8, 9],
-                removal_pitch_offset: -3.,
-                removal_thunder_every: 2,
-                ..Default::default()
-            },
-            sound: crate::units::audio::Cue::mock(5),
-            effects: Default::default(),
+    fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)> {
+        if self.living(unit) {
+            return None;
         }
+        Some((
+            self.world_position(unit),
+            RemovalMedia {
+                media: ee_data::generated::rules_gen::EpochMedia {
+                    removal_effects: vec![8, 9],
+                    removal_pitch_offset: -3.,
+                    removal_thunder_every: 2,
+                    ..Default::default()
+                },
+                sound: crate::units::audio::Cue::mock(5),
+                effects: Default::default(),
+            },
+        ))
     }
-    fn thunder_sound(&self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
+    fn thunder_sound(&mut self, _: u64, every: u32) -> Option<crate::units::audio::Cue> {
         thunder_due(self.base.number, every).then(|| crate::units::audio::Cue::mock(6))
     }
     fn place_effect(&mut self, _: &GraphicEffects, id: u32, _: [f32; 3]) {
@@ -93,14 +99,17 @@ impl CitizenHost for Citizen {
     fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3]) {
         self.sounds.push((sound.handle, params));
     }
-    fn advance_work(&mut self, unit: u64) -> Option<i32> {
-        advance_work_timer(self.timer, self.base.clock.ms, |value| {
+    fn advance_work(&mut self, unit: u64) -> Option<DueWork> {
+        let step = advance_work_timer(self.timer, self.base.clock.ms, |value| {
             self.timer = value;
             self.edit_unit(unit, UnitEdit::WorkTimer(value));
-        })
+        })?;
+        is_work(self.unit_command(unit)).then(|| DueWork { goal: self.current_goal(unit), step })
     }
-    fn work_timer(&self, _: u64) -> i32 {
-        self.timer
+    fn finish_work(&mut self, unit: u64, step: i32) {
+        if let Some(value) = restarted_timer(self.timer, step) {
+            self.edit_unit(unit, UnitEdit::WorkTimer(value));
+        }
     }
     fn work(&mut self, goal: u64, unit: u64) {
         assert_eq!((goal, unit), (9, 2));
@@ -157,6 +166,22 @@ fn work_timer_skips_disabled_work_and_preserves_signed_overshoot() {
         let mut update = None;
         assert_eq!(advance_work_timer(timer, tick, |next| update = Some(next)), due);
         assert_eq!(update, stored);
+    }
+}
+
+#[test]
+fn work_overshoot_cannot_erase_a_new_interval_or_start_an_idle_worker() {
+    for (action, worked) in [(ACTION_REPAIR_BUILDING, true), (0, false)] {
+        let mut h = Citizen {
+            base: Mock::default().with_ms(400).with_command(action).with_goal(9),
+            timer: 50,
+            research: TECH_NONE,
+            ..Default::default()
+        };
+        update_citizen(&mut h, 1, 2);
+        assert_eq!(h.worked, worked);
+        assert_eq!(h.base.edits.len(), if worked { 2 } else { 1 });
+        assert!(matches!(h.base.edits.last(), Some((_, 2, UnitEdit::WorkTimer(value))) if *value == i32::from(worked)));
     }
 }
 

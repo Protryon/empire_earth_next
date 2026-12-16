@@ -31,10 +31,8 @@ impl<'t> PlayerView<'t> {
         self.tech_tree_id().map(|id| TechTreeView::from_world(world, id))
     }
 
-    /// Copy the current epoch when only the session and a player record are available.
-    pub fn epoch_for(&self, owner: &dyn crate::world::game_hooks::GameWorld) -> Option<i32> {
-        let id = self.tech_tree_id()?;
-        Some(owner.inspect(|world| world.tech().tree_fields(id).mCurrentEpoch))
+    pub fn epoch_in(&self, world: &crate::World) -> Option<i32> {
+        Some(world.tech().tree_fields(self.tech_tree_id()?).mCurrentEpoch)
     }
 
     /// The computer player's record (`EeCpFields`), when this player object is a computer player.

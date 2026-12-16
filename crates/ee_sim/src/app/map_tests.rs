@@ -19,6 +19,7 @@ struct Mock {
     near: Vec<[i32; 2]>,
     sees: bool,
     disabled: bool,
+    dry_after_sight: Option<[i32; 2]>,
 }
 
 impl Mock {
@@ -37,6 +38,7 @@ impl Mock {
             near: Vec::new(),
             sees: true,
             disabled: false,
+            dry_after_sight: None,
         }
     }
     fn p(x: u32, y: u32) -> usize {
@@ -104,17 +106,19 @@ impl MapHost for Mock {
     }
 }
 impl map::SightMap for Mock {
-    fn water_tile(&mut self, [x, y]: [i32; 2]) -> Option<u64> {
-        (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
-    }
-    fn local_visibility(&mut self, _shared: bool) -> Option<bool> {
-        (!self.disabled).then_some(self.sees)
-    }
-    fn tiles_near(&mut self, _x: f32, _y: f32, _radius: f32, out: &mut Vec<[i32; 2]>) {
-        out.extend(self.near.iter().copied());
+    fn next_water(&mut self, scan: &mut map::SightScan) -> Option<(u64, [i32; 2])> {
+        scan.prepare(|_, _, _| (!self.disabled).then(|| (self.sees, self.near.clone())))?;
+        scan.next_water(|[x, y]| {
+            (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
+        })
     }
     fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool) {
         assert_eq!(tile, Self::t(x, y) as u64);
+        if let Some([tx, ty]) = self.dry_after_sight.take() {
+            self.water[Self::t(tx, ty)] = false;
+            self.sees = false;
+            self.near.clear();
+        }
         self.log.push(format!("sight {x} {y} {add} {shared}"));
     }
     fn show(&mut self, [x, y]: [i32; 2], on: bool) {
@@ -293,4 +297,13 @@ fn disabled_sight_skips_changes_and_visible_removal_balances_references() {
     }
     assert_eq!(m.log, ["sight 2 1 true false", "cell 2 1 true", "sight 2 1 false false", "cell 2 1 false"]);
     assert_eq!(m.references[&(2, 1)], 0);
+}
+
+#[test]
+fn sight_samples_visibility_and_candidates_once_but_rechecks_the_water() {
+    let mut m = Mock::new();
+    m.near = vec![[0, 0], [1, 1], [2, 2]];
+    m.dry_after_sight = Some([1, 1]);
+    map::sight(&mut m, 1., 1., 2., false, true);
+    assert_eq!(m.log, ["sight 0 0 true false", "cell 0 0 true", "sight 2 2 true false", "cell 2 2 true"]);
 }

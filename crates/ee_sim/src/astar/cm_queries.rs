@@ -174,15 +174,12 @@ pub fn is_next_to_area(world: &crate::World, r: &EeAStarCmRecord, x: i32, y: i32
 }
 
 /// `RepairPathArea(tile)`.
-pub(super) fn repair_path_area(session: super::cm_passes::RegionOwner<'_>, r: &mut EeAStarCmRecord, x: i32, y: i32) {
+pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord, tile: TilePoint) -> Query {
     let q = Query::new(r, cap::Kind::RepairPathArea);
-    q.tile(x as i64, y as i64);
-    // Publish the repaired tile and sample its digest in the same edit.
-    // Drop the query afterwards so CNTQ is committed outside the borrow.
-    session.update(|world| {
-        crate::astar::cm_repair::repair_path_area(world, r, x, y);
-        q.state_in(world, r);
-    });
+    q.tile(tile.x as i64, tile.y as i64);
+    crate::astar::cm_repair::repair_path_area(world, r, tile.x, tile.y);
+    q.state_in(world, r);
+    q
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.
@@ -220,6 +217,12 @@ impl EeAStarCmRecord {
     /// The area lookups by a tile in `world` (`GetChokePointAt`, `GetForestAt`, `GetHillAt`, `GetPathAreaAt`),
     /// with their CNTQ records: the area's handle, 0 for none.
     pub fn area_at_in(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> u64 {
+        self.area_query(world, area, pt).0
+    }
+
+    /// Return the completed query so a multi-tile pass can release its borrow
+    /// before committing the record and continue at the next tile.
+    pub(super) fn area_query(&self, world: &crate::World, area: CmArea, pt: TilePoint) -> (u64, Query) {
         let q = Query::new(
             self,
             match area {
@@ -237,7 +240,7 @@ impl EeAStarCmRecord {
             CmArea::PathArea => cm_query::path_area_at_in(world, self, pt),
         };
         q.area_in(world, result);
-        result
+        (result, q)
     }
 
     /// `GetContinentCenter(id)`: its hull's center, (0, 0) for an unknown id.

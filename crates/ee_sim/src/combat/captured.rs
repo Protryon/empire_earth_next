@@ -475,15 +475,14 @@ impl FormulaTrace {
 
 /// Search uses the attacker's class ammunition. Damage already has a
 /// weapon-specific choice and can run while player slots are still staged.
-fn attack_pair(
-    world: &crate::World,
+fn attack_pair<'w>(
+    world: &'w crate::World,
     source: u64,
-    target: u64,
+    target: &crate::world::Unit,
     ammo: Option<i32>,
-) -> Option<(i32, &crate::world::UnitClass, [u32; 2])> {
+) -> Option<(i32, &'w crate::world::UnitClass, [u32; 2])> {
     use crate::world::view::UnitView;
     let source = world.units().get_by_handle(source);
-    let target = world.units().get_by_handle(target)?;
     let class = world.class(target.unit.mUnitClass?)?;
     let kind =
         ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mAmmoType));
@@ -498,13 +497,13 @@ fn attack_pair(
     Some((kind, class, [source.map_or(0, owner), owner(target)]))
 }
 
-/// The damage formula and target search read the same attack table.
+/// Sample the attack factor and weapon column from the same target class.
 pub(super) fn attack_factor_in(
     w: &crate::World,
     source: u64,
-    target: u64,
+    target: &crate::world::Unit,
     ammo: Option<i32>,
-) -> Option<EeCombatAttackFactorIn> {
+) -> Option<(EeCombatAttackFactorIn, i32)> {
     let (kind, class, players) = attack_pair(w, source, target, ammo)?;
     let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
     if input.attackable != 0 {
@@ -528,7 +527,7 @@ pub(super) fn attack_factor_in(
             input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
         }
     }
-    Some(input)
+    Some((input, class.fields.mWeapon))
 }
 
 /// Search records the factor immediately. Damage reads the factor alongside
@@ -540,10 +539,11 @@ pub(crate) fn attack_factor_for(
     target: u64,
     ammo: Option<i32>,
 ) -> f32 {
-    let Some((input, trace)) = owner.inspect(|w| {
-        let input = attack_factor_in(w, source, target, ammo)?;
+    let Some((input, trace)) = crate::units::rec::with_world_unit_in(owner, target, |w, _, row| {
+        let (input, _) = attack_factor_in(w, source, row, ammo)?;
         Some((input, FormulaTrace::for_session(&w.shared)))
-    }) else {
+    })
+    .flatten() else {
         return 0.0;
     };
     let output = attack_factor(&input);
@@ -599,12 +599,13 @@ mod tests {
         unit.unit.mUnitClass = Some(id);
         unit.rts.mPlayer = Some(slot);
         let (_, handle) = world.units_mut().insert(unit, true);
-        let (kind, class, players) = attack_pair(&world, handle, handle, None).unwrap();
+        let row = world.units().get_by_handle(handle).unwrap();
+        let (kind, class, players) = attack_pair(&world, handle, row, None).unwrap();
         assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
-        let (kind, _, players) = attack_pair(&world, 0, handle, Some(-1)).unwrap();
+        let (kind, _, players) = attack_pair(&world, 0, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
-        assert_eq!(attack_pair(&world, 0, handle, None).unwrap().0, 0);
-        assert!(attack_pair(&world, handle, 0, None).is_none());
+        assert_eq!(attack_pair(&world, 0, row, None).unwrap().0, 0);
+        assert!(attack_pair(&world, handle, &Unit::new(true), None).is_none());
     }
 
     #[test]

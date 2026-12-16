@@ -9,8 +9,7 @@
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
 #[cfg(not(test))]
-use super::world_views::{read_unit_for, write_unit_for};
-#[cfg(not(test))]
+use super::world_views::write_unit_for;
 use crate::world::UnitView;
 use std::cell::RefCell;
 #[cfg(test)]
@@ -91,8 +90,6 @@ pub trait QueryHost: QueryReads {
     }
     fn complex_unit(&mut self, object: u64) -> u64;
     #[cfg(test)]
-    fn previous_part(&mut self, object: u64) -> u64;
-    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64;
     #[cfg(test)]
     fn goal_target(&mut self, object: u64) -> u64;
@@ -126,21 +123,12 @@ fn first_part_in(world: &crate::World, mut unit: u64) -> u64 {
     unit
 }
 
-#[cfg(not(test))]
-fn first_part<H: QueryHost>(h: &mut H, unit: u64) -> u64 {
-    h.action_session().inspect(|w| first_part_in(w, unit))
-}
-
-#[cfg(test)]
-/// The first part of a part chain (`while (mPreviousPart) ...`).
-fn first_part<H: QueryHost>(h: &mut H, mut unit: EeCombatHandle) -> EeCombatHandle {
-    loop {
-        let previous = h.previous_part(unit);
-        if previous == 0 {
-            return unit;
-        }
-        unit = previous;
-    }
+pub(crate) fn side_part_in(w: &crate::World, u: &UnitView<'_>) -> Option<bool> {
+    let g = u.complex_unit_in(w)?;
+    let (next, previous) = (g.next_part_id(), g.previous_part_id());
+    let after_next = next.and_then(|nid| UnitView::from_world_id(w, nid)?.next_part_id());
+    let middle = next.is_some() && after_next.is_none() && previous.is_some();
+    Some((next.is_none() && previous.is_some()) || middle)
 }
 
 /// A candidate's combat and upgrade fields, resolved once against the
@@ -464,19 +452,26 @@ pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
     result
 }
 
+/// Read the carrier command and record CBQR against the same goal generation.
+pub(super) fn gate_closed(world: &crate::World, unit: u64, goal: u64) -> bool {
+    let target = super::goal_objects::GoalRecord::in_world(world, goal).attack().target;
+    let result = gate_closed_in(world, target);
+    super::capture_units::capture_gate(world, [unit, target], result);
+    result
+}
+
 /// `EEUGAttackUnit::IsGateClosed(unit)`: the target is a gate's middle part whose gate is not closed (despite the
 /// name).
-pub fn gate_closed<H: QueryHost>(h: &mut H) -> bool {
-    let target = h.attack_target();
-    if h.category(target) != CATEGORY_GATE {
+fn gate_closed_in(world: &crate::World, target: u64) -> bool {
+    let Some(record) = store::unit_of_in(world, target) else { return false };
+    if record.category != CATEGORY_GATE
+        || UnitView::from_world_handle(world, target).and_then(|u| side_part_in(world, &u)).unwrap_or(false)
+    {
         return false;
     }
-    if h.side_part(target) {
-        return false;
-    }
-    let complex = h.complex_unit(target);
-    let carrier = first_part(h, complex);
-    h.command_type(carrier) != ACTION_CLOSED
+    let complex = complex_in(world, target, record.complex);
+    let carrier = first_part_in(world, complex);
+    store::unit_of_in(world, carrier).is_none_or(|r| r.command != ACTION_CLOSED)
 }
 
 /// `EEUGHealUnit::IsInRange(healer, target)`: the target's position within the healer class's heal range of the
@@ -741,10 +736,6 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         .unwrap_or_else(|| self.host.complex_unit(object))
     }
     #[cfg(test)]
-    fn previous_part(&mut self, object: u64) -> u64 {
-        self.host.previous_part(object)
-    }
-    #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
         self.host.unit_owner(object)
     }
@@ -818,15 +809,12 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn complex_unit(&mut self, object: u64) -> u64 {
-        self.owner.inspect(|w| UnitView::from_world_handle(w, object).map_or(0, |u| u.complex_unit_handle_in(w)))
+        crate::units::rec::with_unit_in(self.owner, crate::units::rec::UnitKey::ComplexOf(object), |u| u.as_handle())
+            .unwrap_or_default()
     }
     #[cfg(test)]
     fn complex_unit(&mut self, object: u64) -> u64 {
         self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().complex_unit(object)
-    }
-    #[cfg(test)]
-    fn previous_part(&mut self, object: u64) -> u64 {
-        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().previous_part(object)
     }
     #[cfg(test)]
     fn unit_owner(&mut self, object: u64) -> u64 {
@@ -846,7 +834,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
-        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
+        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn previous_on_tile(&mut self, object: u64) -> u64 {
@@ -854,7 +842,7 @@ impl QueryHost for EeCombatQueryHost<'_> {
     }
     #[cfg(not(test))]
     fn next_on_tile(&mut self, object: u64) -> u64 {
-        read_unit_for(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
+        crate::units::rec::with_unit_in(self.owner, object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
     }
     #[cfg(test)]
     fn next_on_tile(&mut self, object: u64) -> u64 {
@@ -892,8 +880,8 @@ impl QueryHost for EeCombatQueryHost<'_> {
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         #[cfg(not(test))]
         {
-            let owner = self.owner;
-            let m = owner.inspect(|w| crate::combat::cg_view::location_in(w, object));
+            let m = crate::units::rec::with_unit_in(self.owner, object, |u| u.physical_model.location.m)
+                .unwrap_or_default();
             GeTransformation { m }
         }
         #[cfg(test)]
@@ -925,11 +913,6 @@ pub fn host_in_reach(unit: u64, target: u64, host: &mut EeCombatQueryHost) -> bo
 /// `IsStillReachable` of `unit` (its attack goal is the host's).
 pub fn host_still_reachable(unit: u64, host: &mut EeCombatQueryHost) -> bool {
     still_reachable(&mut Stored::new(host), unit)
-}
-
-/// `IsGateClosed` of `unit` (its attack goal is the host's).
-pub fn host_gate_closed(host: &mut EeCombatQueryHost) -> bool {
-    gate_closed(&mut Stored::new(host))
 }
 
 /// `EEUGHealUnit::IsInRange` of `healer` on `target`.

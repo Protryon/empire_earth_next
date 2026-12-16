@@ -32,9 +32,6 @@ pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transp
 }
 
 /// Resolve the robotic farm upgrade in the session that owns the placement.
-pub(super) fn farm_type(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> u32 {
-    owner.inspect(|world| farm_type_in(world, player))
-}
 pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
     let robotic = crate::tech_tree_ids::EETechTreeTechID::kTechRoboticFarmUpgrade as i32;
     let researched = || {
@@ -47,16 +44,6 @@ pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
         Some(false) => 0x2a,
         None => 0,
     }
-}
-
-pub(super) fn farm_owner(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, class: u64) -> Option<u32> {
-    let (id, tech) = owner.inspect(|world| {
-        let id = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
-        let tech = crate::units::rec::ClassRef::Handle(class).resolve(world).map(|k| k.fields.mTechnology);
-        (id, tech)
-    });
-    let ok = crate::units::player_kind::can_produce(owner, player, (tech? as i32, 0x20, 1), false, 3, None);
-    ok.then_some(id)
 }
 
 /// `EEGetConversionCost(unit)`: the world table's conversion cost, at most the unit's power (the CBCC record's)
@@ -84,29 +71,4 @@ pub(super) fn air_sound(
 ) {
     base_sound(&mut crate::units::uc_body::game::Game::for_owner(owner), class, unit, sound, outs);
     crate::units::uu_ffi::doppler_pitch_in(owner, unit, *outs.volume, outs.pitch, false);
-}
-
-pub(super) fn ballistic(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    from: [f32; 3],
-    to: [f32; 3],
-) -> Option<(bool, f32)> {
-    let (stats, source) = crate::units::rec::with_unit_and_class_in(owner, unit, |world, u, _| {
-        let launcher = world.class(u.complex.mLauncherClass?)?;
-        let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
-        let stats = world
-            .player_by_handle(player)
-            .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
-            .copied()
-            .unwrap_or(0);
-        Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
-    })??;
-    Some(crate::units::uu_fill::ballistic_pitch(
-        &mut crate::units::uu_line::game::Game::for_owner(owner),
-        source,
-        stats,
-        from,
-        to,
-    ))
 }

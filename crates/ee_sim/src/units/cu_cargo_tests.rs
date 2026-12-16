@@ -253,6 +253,40 @@ fn aircraft_unload_assigns_the_queried_planet_before_activation() {
 }
 
 #[test]
+fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
+    use crate::units::step::StepUnit;
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let mut world = crate::World::new();
+    let (actor, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (linked, worker) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    world.units_mut().get_mut(actor).unwrap().unit.mComplexUnit = Some(linked);
+    world.unit_ids.register(10, handle as usize);
+    let mut site = |id| {
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.unit_ids.register(id, handle as usize);
+        (key, handle)
+    };
+    let (first, _) = site(11);
+    let (second, target) = site(12);
+    let holders = world.units().holders(second).unwrap();
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    for id in [11, 12, 12] {
+        UnitStep::for_owner(owner, StepUnit::Live(10), |mut step| step.queue_build(id));
+    }
+    UnitStep::for_owner(owner, worker, |mut step| {
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(first), Some(second)]);
+        assert!(queue.mHasShiftQueuedBuild);
+        assert!(step.world.units().get(actor).unwrap().complex.mCitizenBuildQueue.is_empty());
+        step.prioritize(target);
+        let queue = &step.world.units().get(linked).unwrap().complex;
+        assert_eq!(queue.mCitizenBuildQueue, [Some(second), Some(first)]);
+        assert!(!queue.mHasShiftQueuedBuild);
+        assert_eq!(step.world.units().holders(second), Some(holders + 1));
+    });
+}
+
+#[test]
 fn order_repair_puts_the_target_first() {
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
     order_repair(&mut h, 1, 9);
@@ -456,7 +490,7 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
     let (_, unit) = world.units_mut().insert(unit, true);
-    Stow::Load.apply(&mut world, unit, cargo);
+    Stow::Load { preserve_population: true }.apply(&mut world, unit, cargo);
     let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
     Stow::Garrison.apply(&mut world, unit, cargo);
@@ -527,4 +561,83 @@ fn jit_refetches_the_live_tail_and_tree_after_refunds() {
     assert_eq!(world.units().get(id).unwrap().complex.mBuildQueue.len(), 1);
     assert!(matches!(jit.advance(UnitStep::for_tick(&mut world, unit)), ControlFlow::Break(Some(_))));
     assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
+}
+
+#[test]
+fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
+    use crate::ids::{ClassId, PlayerId};
+    let mut world = crate::World::new();
+    let slot = PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.saved.mPopulationCount = 12;
+    world.set_player(slot, player);
+    let mut fortress = crate::world::UnitClass::new();
+    fortress.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryFortress as u32;
+    world.unit_classes_mut().insert(ClassId::new(1), fortress);
+    let mut troop = crate::world::UnitClass::new();
+    troop.fields.mWeight = 3;
+    world.unit_classes_mut().insert(ClassId::new(2), troop);
+    let mut passenger = Box::new(crate::world::Unit::new(true));
+    passenger.unit.mUnitClass = Some(ClassId::new(2));
+    passenger.unit.mHitPoints = 1;
+    let (id, cargo) = world.units_mut().insert(passenger, true);
+    let mut transport = Box::new(crate::world::Unit::new(true));
+    transport.unit.mUnitClass = Some(ClassId::new(1));
+    transport.rts.mPlayer = Some(slot);
+    transport.complex.mCargo.push(Some(id));
+    let (_, unit) = world.units_mut().insert(transport, true);
+    Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
+    assert!(release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert!(!release_passenger(UnitStep::for_tick(&mut world, unit), cargo));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, false));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
+    world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
+    assert_eq!(prepare_unload(UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
+}
+
+#[test]
+fn boarding_follows_the_created_objects_live_aircraft_link() {
+    let mut world = crate::World::new();
+    let (carrier, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let mut plane = Box::new(crate::world::Unit::new(true));
+    plane.unit.mHitPoints = 1;
+    let (aircraft, cargo) = world.units_mut().insert(plane, true);
+    let mut base = Box::new(crate::world::Unit::new(false));
+    base.unit.mComplexUnit = Some(aircraft);
+    let (_, created) = world.units_mut().insert(base, false);
+    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), Some(cargo));
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
+    world.units_mut().remove(aircraft);
+    assert_eq!(admit_fighter(UnitStep::for_tick(&mut world, handle), created), None);
+    assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
+}
+
+#[test]
+fn replacement_admits_only_the_excess_and_always_clears_the_source() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    let mut fields = crate::world::UnitClass::new();
+    fields.fields.mGarrisonCapacity = 3;
+    fields.fields.mInitialGarrisonCount = 1;
+    world.unit_classes_mut().insert(class, fields);
+    let mut receiver = Box::new(crate::world::Unit::new(true));
+    receiver.unit.mUnitClass = Some(class);
+    receiver.complex.mGarrisonCount = 1;
+    let (id, handle) = world.units_mut().insert(receiver, true);
+    let (source, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    for (count, pop) in [(3, 6), (2, 5)] {
+        let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
+        donor.mGarrisonCount = count;
+        donor.mGarrisonPopulation = pop;
+        take_over_load(crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        let cx = &world.units().get(id).unwrap().complex;
+        assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
+        let donor = &world.units().get(source).unwrap().complex;
+        assert_eq!((donor.mGarrisonCount, donor.mGarrisonPopulation), (0, 0));
+    }
 }

@@ -140,6 +140,8 @@ struct MockUnit {
 #[derive(Default)]
 struct Mock {
     reads: usize,
+    scans: usize,
+    block_once: Option<(i32, i32)>,
     parts: Vec<u64>,
     tiles: BTreeMap<(i32, i32), (i32, f32, Vec<u64>)>,
     units: Vec<MockUnit>,
@@ -195,22 +197,48 @@ fn tile_handle(x: i32, y: i32) -> u64 {
 }
 
 impl SearchHost for Mock {
+    fn search_terrain<R>(&mut self, read: impl FnOnce(&mut dyn SearchTerrain) -> R) -> R {
+        self.scans += 1;
+        read(self)
+    }
+    fn position(&mut self, obj: u64) -> [f32; 3] {
+        self.u(obj).position
+    }
+    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
+        if let Some(next) = self.block_once.take() {
+            self.tiles.get_mut(&next).unwrap().0 = 3;
+            return true;
+        }
+        false
+    }
+}
+
+impl SearchTerrain for Mock {
     fn surrounding_tiles(&mut self, target: u64, _virtual_call: bool) -> Vec<Tile> {
         let u = self.u(target);
         square_ring(u.rts.mTileX as i32, u.rts.mTileY as i32, 1, 1)
     }
 
-    fn position(&mut self, obj: u64) -> [f32; 3] {
-        self.u(obj).position
-    }
-    fn line_blocked(&mut self, _x1: i32, _y1: i32, _x2: i32, _y2: i32) -> bool {
-        false
-    }
     fn container_continent(&mut self, _container: u64, _unit: u64) -> u64 {
         1
     }
-    fn continent_number(&mut self, continent: u64) -> u16 {
-        continent as u16
+    fn linked(&mut self, _a: u64, _b: u64) -> bool {
+        false
+    }
+    fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
+        self.continent_at(x, y)
+    }
+    fn connected_for(&mut self, unit: u64, [a, b]: [u64; 2]) -> bool {
+        self.are_connected_for_unit(unit, a, b)
+    }
+    fn connected(&mut self, [a, b]: [u64; 2], _flags: i32) -> bool {
+        a == b
+    }
+    fn unit_point(&mut self, obj: u64) -> [f32; 3] {
+        self.position(obj)
+    }
+    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
+        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }
 
@@ -317,17 +345,11 @@ impl UuHost for Mock {
     fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
         1
     }
-    fn are_connected(&mut self, a: u64, b: u64, _flags: i32) -> bool {
-        a == b
-    }
     fn are_connected_for_unit(&mut self, _unit: u64, a: u64, b: u64) -> bool {
         a == b
     }
     fn continent_tile_flag(&mut self, _x: i32, _y: i32) -> i32 {
         0
-    }
-    fn continent_link(&mut self, _row: u16, _column: u16) -> bool {
-        false
     }
     fn tile_line(
         &mut self,
@@ -414,11 +436,8 @@ impl UuHost for Mock {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
-        (
-            crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry)))),
-            Default::default(),
-        )
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
+        crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
     fn goal_kind(&mut self, _unit: u64) -> i32 {
         -1
@@ -625,6 +644,7 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     assert!(!can_stand_on(&mut m, [3, 4], me));
     m.units[1].passable = true;
     assert!(can_stand_on(&mut m, [3, 4], me));
+    assert_eq!(m.reads, 6, "one visit per standing query, including every occupant");
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
@@ -773,7 +793,7 @@ fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     use crate::units::uu_place::naval_path;
     let mut m = Mock::with_tiles(32, 32);
     let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
-    let path: Vec<[f32; 2]> = (0..10).map(|i| [2.5 + i as f32, 2.5]).collect();
+    let path: Vec<[f32; 3]> = (0..10).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     // on one row: from the fifth point the start's row matches, so each is dropped until three are
     let kept = naval_path(&mut m, ship, &path);
     assert_eq!(kept.first(), Some(&0));
@@ -783,8 +803,9 @@ fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     m.regions.push((7 / 4, 2 / 4));
     let kept = naval_path(&mut m, ship, &path);
     assert!(kept.contains(&5));
+    assert_eq!(m.reads, 0, "no re-entry for goal, region or standing checks");
     assert!(naval_path(&mut m, ship, &[]).is_empty());
-    assert_eq!(naval_path(&mut m, ship, &[[1.0, 1.0]]), vec![0]);
+    assert_eq!(naval_path(&mut m, ship, &[[1.0, 1.0, 0.]]), vec![0]);
 }
 
 #[test]
@@ -1085,4 +1106,18 @@ fn gate_links_append_and_airport_facing_replaces_in_one_read_each() {
     footprint_tiles(&mut m, airport, &mut out);
     assert_eq!(out, [[6, 7], [6, 8], [6, 9], [6, 10]]);
     assert_eq!(m.reads, 2);
+}
+
+#[test]
+fn nearby_candidates_resume_after_a_blocked_line_on_fresh_terrain() {
+    let mut map = Mock::with_tiles(8, 8);
+    let unit = map.add(1, 1, 50, 1, |_| {});
+    let container = map.add(2, 2, 51, 1, |_| {});
+    map.block_once = Some((4, 4));
+    let mut out = [0., 0., 7.];
+    let tiles = [[0, 3], [3, 3], [4, 4], [5, 5]];
+    assert!(pick_tile_near(&mut map, &tiles, unit, container, false, &mut out));
+    assert_eq!(out, [5.25, 5.25, 7.]);
+    assert_eq!(map.scans, 2);
+    assert_eq!(map.reads, 1, "only the initial actor pair precedes the scans");
 }

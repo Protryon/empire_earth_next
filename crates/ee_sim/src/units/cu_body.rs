@@ -104,8 +104,11 @@ pub trait UnitProperties {
     fn replace_cargo_with_this(&mut self, unit: u64, replacement: (u64, u64));
     fn unit_start_action(&mut self, other: u64, action: i64);
     fn part_atc_add_airport(&mut self, parts: (u64, u64), player: u64);
+    #[cfg(test)]
     fn cargo_added(&mut self, unit: u64, cargo: u64, flag: bool);
+    #[cfg(test)]
     fn cargo_removed(&mut self, unit: u64, cargo: u64);
+    #[cfg(test)]
     fn cargo_unloaded(&mut self, unit: u64, cargo: u64);
     fn can_stand_on(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     fn move_to_tile(&mut self, unit: u64, tile: (i32, i32));
@@ -147,6 +150,7 @@ pub trait UnitProperties {
     fn copy_sound(&mut self, unit: u64, other: u64);
     fn set_animation_frame(&mut self, unit: u64, frame: i64);
     fn copy_animation_frame(&mut self, unit: u64, other: u64);
+    #[cfg(test)]
     fn patrol_remove(&mut self, unit: u64, group: u64);
     fn patrol_dereference(&mut self, unit: u64, group: u64);
 
@@ -274,7 +278,6 @@ pub trait UnitActions {
     fn create_remains_unit(&mut self, unit: u64);
     fn ignore_target(&mut self, unit: u64, target: u64);
     fn target_ignored(&mut self, unit: u64, target: u64, check_location: bool) -> bool;
-    fn capture_ignored(&mut self, unit: u64, target: u64, ignored: bool, check_location: bool);
     fn can_get_to(&mut self, unit: u64, tile: (i64, i64)) -> bool;
     #[cfg(test)]
     fn continent_id(&mut self, x: i64, y: i64) -> u16;
@@ -328,7 +331,6 @@ pub trait UnitActions {
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     #[cfg(test)]
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
-    fn capture_ignore(&mut self, unit: u64, target: u64);
     #[cfg(test)]
     fn other_planet(&mut self, unit: u64, destination: super::cu_world::PlanetDestination) -> bool;
     #[cfg(test)]
@@ -673,8 +675,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         );
     }
 
-    #[cfg(not(test))]
-    fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]);
     #[cfg(test)]
     fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
         use crate::units::cu_records::Trace;
@@ -1148,14 +1148,19 @@ pub fn invalidate<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         h.write_record(unit, Change::Field(Field::ClearBuildTargets));
         release_links(h, unit, &initial);
     }
-    let group = h.read_record(unit, Query::PatrolGroup) as u64;
-    if group != 0 {
-        h.patrol_remove(unit, group);
-        // Removal may have changed the unit's route through a callback.
-        let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
-        if remaining != 0 {
-            h.patrol_dereference(unit, remaining);
-            h.write_record(unit, Change::PatrolGroup(0));
+    #[cfg(not(test))]
+    super::patrol_group::invalidate_point(h.world_owner(), unit);
+    #[cfg(test)]
+    {
+        let group = h.read_record(unit, Query::PatrolGroup) as u64;
+        if group != 0 {
+            h.patrol_remove(unit, group);
+            // Removal may have changed the unit's route through a callback.
+            let remaining = h.read_record(unit, Query::PatrolGroup) as u64;
+            if remaining != 0 {
+                h.patrol_dereference(unit, remaining);
+                h.write_record(unit, Change::PatrolGroup(0));
+            }
         }
     }
     release_links(
@@ -1673,18 +1678,56 @@ impl NextNotice {
         })
     }
 }
+/// The colour belongs to the player whose refund triggered this notice.
+/// Re-read it for each notice, then release the world before posting chat.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+struct RefundNotice {
+    index: usize,
+    shown: i32,
+    colour: Option<[f32; 3]>,
+    #[cfg(not(test))]
+    assets: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+}
+
+#[cfg(not(test))]
+impl RefundNotice {
+    fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        if let Some(colour) = self.colour {
+            let text = super::cu_small::insurance_text(self.index as i64 + 2, i64::from(self.shown));
+            let text = text.strip_suffix(&[0]).unwrap_or(&text);
+            self.assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
+        }
+        let catalog = &self.assets.sounds;
+        let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
+        if sound != 0 {
+            let volume = catalog.volume(sound as u64);
+            catalog.one_shot(owner, sound, [volume, 0., 1.]);
+        }
+    }
+}
+
 impl RecordQuery for NextNotice {
-    type Value = Option<(usize, i32)>;
+    type Value = Option<RefundNotice>;
     fn resolve(self, w: &crate::World, _: u64) -> Self::Value {
         let totals = super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(self.player), |p| {
             p.saved.mInsuranceRefunds
         })
         .unwrap_or_default();
-        self.find(|i| totals[i])
+        let (index, shown) = self.find(|i| totals[i])?;
+        let colour = w.player_by_handle(self.player).map(|p| crate::world::PlayerView::from_player(p).color());
+        Some(RefundNotice {
+            index,
+            shown,
+            colour,
+            #[cfg(not(test))]
+            assets: w.shared.clone(),
+        })
     }
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
-        self.find(|i| read(super::cu_records::Trace::RefundTotal, self.player, i as i64) as i32)
+        let (index, shown) =
+            self.find(|i| read(super::cu_records::Trace::RefundTotal, self.player, i as i64) as i32)?;
+        Some(RefundNotice { index, shown, colour: None })
     }
 }
 
@@ -1737,9 +1780,12 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
         return;
     };
     let mut next = NextNotice { player, before: before.totals, start: 0 };
-    while let Some((index, shown)) = h.read_record(0, next) {
-        super::cu_small::insurance_chat(h, unit, player, index as i64 + 2, i64::from(shown));
-        next.start = index + 1;
+    while let Some(notice) = h.read_record(0, next) {
+        next.start = notice.index + 1;
+        #[cfg(not(test))]
+        notice.deliver(h.world_owner());
+        #[cfg(test)]
+        super::cu_small::insurance_chat(h, unit, player, notice.index as i64 + 2, i64::from(notice.shown));
     }
 }
 
@@ -1813,10 +1859,8 @@ impl Layer {
     }
 }
 
+#[cfg(test)]
 pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    #[cfg(not(test))]
-    h.world_owner().update(|world| find_contacts_in(world, unit));
-    #[cfg(test)]
     h.record(crate::units::cu_records::Trace::FindContacts, unit, 0, 0, 0, &mut [0.; 4]);
 }
 
@@ -1855,29 +1899,6 @@ pub mod game {
     impl CuHost for Game<'_> {
         fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
             self.owner
-        }
-
-        fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
-            use crate::units::player::PlayerQuery;
-            struct Recipient;
-            impl PlayerQuery for Recipient {
-                type Output = (Option<[f32; 3]>, std::sync::Arc<crate::world::game_hooks::SharedWorld>);
-                fn read(self, world: &crate::World, player: u64) -> Self::Output {
-                    let colour =
-                        world.player_by_handle(player).map(|p| crate::world::PlayerView::from_player(p).color());
-                    (colour, world.shared.clone())
-                }
-            }
-            let (colour, assets) = self.world_owner().inspect(|w| Recipient.query_in(w, player));
-            if let Some(colour) = colour {
-                assets.ui.post_chat(crate::world::ui_posts::ChatMessage::insurance(colour, text));
-            }
-            let catalog = &assets.sounds;
-            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundInsuranceCollected as u32);
-            if sound != 0 {
-                let volume = catalog.volume(sound as u64);
-                catalog.one_shot(self.world_owner(), sound, [volume, 0., 1.]);
-            }
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {

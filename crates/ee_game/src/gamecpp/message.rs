@@ -1130,23 +1130,10 @@ pub fn msg_unit_act(owner: &dyn ee_sim::world::game_hooks::GameWorld, command: U
                 0,
             );
         }
-        UnitCommand::LockGate { locked } => {
-            owner.update(|world| ee_sim::units::uc_rest::set_gate_lock(world, u as u64, locked));
-        }
         UnitCommand::RallyTime { queue } => {
             if !super::with_goal_queue(owner, u, queue as usize, |queue| queue.is_empty()) {
                 queue_add_time(owner, u, queue, 60000);
             }
-        }
-        UnitCommand::Behavior { index } => {
-            owner.update(|world| {
-                let behavior = ee_sim::world::unit_fields::behavior_id_from_index(world, index as usize);
-                let id = world.units().id_of_handle(u as u64).expect("live unit");
-                let cx = &mut world.units_mut().get_mut(id).expect("live unit").complex;
-                if cx.mBehavior != behavior {
-                    cx.mBehavior = behavior;
-                }
-            });
         }
         UnitCommand::Replant { player } => {
             ee_sim::units::uc_create::game::replant(owner, u as u64, player);

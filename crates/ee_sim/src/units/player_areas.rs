@@ -2,6 +2,7 @@
 //! from the back, applying changes in the original order, and draw from the
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
+use super::player_rest::TownRefresh;
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,107 +57,173 @@ pub(super) fn assignment_tile(tile: (i32, i32), building_x: i32, last: ee_base::
     (floor(last.x), floor(last.y))
 }
 
-/// Candidates are collected back to front. Search in roster order for the
-/// holder's herd, drawing only if no herd contains the holder.
-pub(super) fn holders_herd(candidates: &[u64], holder: u64, mut contains: impl FnMut(u64, u64) -> bool) -> Option<u64> {
-    candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder))
+/// Candidate lists are built in reverse roster order. The random stream
+/// travels with a tie so tracing a draw never holds a World borrow.
+pub enum Membership<D> {
+    Rejected,
+    Present,
+    NewHerd { animal: i32, id: u16 },
+    NewTown(u64),
+    Merge { town: u64, candidates: Vec<u64> },
+    Join(u64),
+    Draw(Vec<u64>, D),
 }
 
-/// Drawing may invoke a trace observer. Leave the membership scan first.
-pub(super) fn choose_herd(candidates: &[u64], preferred: Option<u64>, draw: impl FnOnce(i32) -> i32) -> u64 {
-    preferred.unwrap_or_else(|| {
-        let i = draw(candidates.len() as i32 - 1);
-        candidates.get(i as usize).copied().unwrap_or(0)
+pub(super) fn herd_choice<D>(
+    herds: &[u64],
+    unit: u64,
+    holder: u64,
+    mut can_take: impl FnMut(u64) -> bool,
+    mut contains: impl FnMut(u64, u64) -> bool,
+    draw: impl FnOnce() -> D,
+) -> Option<Membership<D>> {
+    let mut candidates = Vec::new();
+    for &herd in herds.iter().rev() {
+        if can_take(herd) {
+            candidates.push(herd)
+        }
+        if contains(herd, unit) {
+            return Some(Membership::Present);
+        }
+    }
+    Some(match candidates.as_slice() {
+        [] => return None,
+        [only] => Membership::Join(*only),
+        _ => match candidates.iter().rev().copied().find(|&herd| holder != 0 && contains(herd, holder)) {
+            Some(h) => Membership::Join(h),
+            None => Membership::Draw(candidates, draw()),
+        },
     })
 }
 
-/// Actions that can mutate the set of towns, herds or units must finish before
-/// a new list link is resolved. The host keeps only handles between calls.
-pub trait Areas {
-    /// Finish the read-only assignment pass before adding any units.
+/// Roster edits and decisions with no intervening draw or unit callback.
+pub trait AreaRoster {
+    type Draw;
     fn unassigned(&self, kind: AreaKind) -> Vec<u64>;
-    /// Search the current roster again after each operation that can change it.
     fn previous_area(&self, kind: AreaKind, before: usize, tile: Option<(i32, i32)>) -> Option<(usize, u64)>;
-    fn town_unit(&self, unit: u64) -> bool;
+    fn town_tile(&self, unit: u64) -> Option<(i32, i32)>;
+    fn town_accepts(&mut self, town: u64, unit: u64) -> bool;
+    fn herd_choice(&mut self, unit: u64) -> Membership<Self::Draw>;
     fn animal(&self, unit: u64) -> bool;
-    fn can_take(&self, kind: AreaKind, area: u64, unit: u64) -> bool;
     fn herd_has(&self, herd: u64, unit: u64) -> bool;
-    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
-    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
-    fn choose_herd(&mut self, unit: u64, candidates: &[u64]) -> u64;
     fn tiles(&self, area: u64) -> i32;
-    fn area_tile(&mut self, unit: u64) -> (i32, i32);
-    fn create(&mut self, kind: AreaKind, unit: u64) -> u64;
-    fn publish(&mut self, area: u64);
-    fn append(&mut self, kind: AreaKind, area: u64);
+    fn group(&self, town: u64) -> u64;
+    fn missing_patrol(&mut self, mode: TownRefresh, remaining: &mut Option<usize>) -> Option<u64>;
+    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
+
     /// Unregister first, then remove the original slot or find a merged town by handle.
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool;
+    fn take_last_or_retain(&mut self, group: u64) -> Option<u64>;
+    fn publish(&mut self, area: u64);
+    fn new_town(&mut self, unit: u64) -> u64;
+
+    fn append(&mut self, kind: AreaKind, area: u64);
+    fn towns_for(&mut self, unit: u64) -> Membership<Self::Draw> {
+        if self.town_tile(unit).is_none() {
+            return Membership::Rejected;
+        }
+        let mut towns = Vec::new();
+        let mut before = usize::MAX;
+        while let Some((index, town)) = self.previous_area(Town, before, None) {
+            before = index;
+            if self.town_accepts(town, unit) {
+                towns.push(town)
+            }
+        }
+        match towns.as_slice() {
+            [] => {
+                let town = self.new_town(unit);
+                if town == 0 {
+                    return Membership::Rejected;
+                }
+                self.publish(town);
+                Membership::NewTown(town)
+            }
+            [town] => Membership::Join(*town),
+            _ => {
+                let town = towns.iter().rev().copied().min_by_key(|&t| std::cmp::Reverse(self.tiles(t))).unwrap();
+                Membership::Merge { town, candidates: towns }
+            }
+        }
+    }
+}
+
+pub trait Areas {
+    type Draw;
+    type Records<'w>: AreaRoster<Draw = Self::Draw>;
+    fn roster<R>(&mut self, scan: impl FnOnce(&mut Self::Records<'_>) -> R) -> R;
+    fn draw(&mut self, source: Self::Draw, hi: i32) -> i32;
+    fn add(&mut self, kind: AreaKind, area: u64, unit: u64) -> bool;
+    fn remove(&mut self, kind: AreaKind, area: u64, unit: u64);
+    fn create_herd(&mut self, animal: i32, id: u16) -> u64;
     fn delete(&mut self, kind: AreaKind, area: u64);
     fn merge_members(&mut self, town: u64, old: u64);
-    fn group(&self, town: u64) -> u64;
     fn refresh(&mut self, town: u64);
-    fn last_point(&self, group: u64) -> u64;
-    fn remove_point(&mut self, group: u64, point: u64);
     fn unpatrol(&mut self, point: u64);
     fn kill(&mut self, point: u64);
     fn queue_kill(&mut self, point: u64);
-    fn retain(&mut self, group: u64);
     fn release(&mut self, group: u64);
-    fn next_patrol(&self, previous: u64) -> Option<(u64, u64)>;
     fn patrol_group(&self, goal: u64) -> u64;
     fn set_patrol(&mut self, goal: u64, group: u64);
 
-    fn new_area(&mut self, kind: AreaKind, unit: u64) -> bool {
-        let area = self.create(kind, unit);
-        if area == 0 {
-            return false;
-        }
-        self.publish(area);
-        let added = self.add(kind, area, unit);
-        if added {
-            self.append(kind, area);
-        } else {
-            self.delete(kind, area);
-        }
-        added
+    /// Rebuild serials from the end of the saved list. Registration
+    /// changes the continent tables only, leaving roster order intact.
+    fn register_areas(&mut self, kind: AreaKind) {
+        self.roster(|r| {
+            let mut before = usize::MAX;
+            while let Some((index, area)) = r.previous_area(kind, before, None) {
+                before = index;
+                if area != 0 {
+                    r.publish(area)
+                }
+            }
+        })
     }
-    fn remove_area(&mut self, kind: AreaKind, index: usize) {
-        let Some((slot, area)) = self.previous_area(kind, index + 1, None) else { return };
-        if slot != index {
+
+    fn remove_if_empty(&mut self, kind: AreaKind, index: usize, removed_from: u64) {
+        let Some(area) = self.roster(|r| {
+            if r.tiles(removed_from) != 0 {
+                return None;
+            }
+            let (slot, area) = r.previous_area(kind, index + 1, None)?;
+            if slot != index {
+                return None;
+            }
+            r.erase(kind, area, Some(index));
+            Some(area)
+        }) else {
             return;
-        }
-        self.erase(kind, area, Some(index));
+        };
         self.delete(kind, area);
     }
     fn merge(&mut self, town: u64, old: u64) -> u64 {
         self.merge_members(town, old);
-        if !self.erase(Town, old, None) {
-            return 0;
-        }
-        let group = self.group(old);
-        if group != 0 {
-            loop {
-                let point = self.last_point(group);
-                if point == 0 {
-                    break;
-                }
-                self.remove_point(group, point);
-                self.unpatrol(point);
-                self.kill(point);
-                self.queue_kill(point);
+        let Some((group, mut next)) = self.roster(|r| {
+            if !r.erase(Town, old, None) {
+                return None;
             }
-            self.retain(group);
+            let group = r.group(old);
+            let point = if group == 0 { None } else { r.take_last_or_retain(group) };
+            Some((group, point))
+        }) else {
+            return 0;
+        };
+        while let Some(point) = next {
+            self.unpatrol(point);
+            self.kill(point);
+            self.queue_kill(point);
+            next = self.roster(|r| r.take_last_or_retain(group));
         }
         self.delete(Town, old);
         group
     }
     fn repatrol(&mut self, town: u64, old: &[u64]) {
-        let group = self.group(town);
+        let group = self.roster(|r| r.group(town));
         if group == 0 {
             return;
         }
         let mut previous = 0;
-        while let Some((unit, goal)) = self.next_patrol(previous) {
+        while let Some((unit, goal)) = self.roster(|r| r.next_patrol(previous)) {
             previous = unit;
             let current = self.patrol_group(goal);
             if current != 0 && old.contains(&current) {
@@ -167,138 +234,141 @@ pub trait Areas {
             self.release(g);
         }
     }
-    fn ensure_patrol(&mut self, town: u64) {
-        if self.group(town) == 0 {
-            self.refresh(town);
-        }
-    }
-    /// `EEPlayer::AddUnitToTown`: a town building joins the only town that can take it, a new town when none can,
-    /// or the largest of several after it merged the others (their patrols' units moving to its patrol group).
     fn add_unit_to_town(&mut self, unit: u64) -> bool {
-        if !self.town_unit(unit) {
-            return false;
-        }
-        self.area_tile(unit);
-        let mut towns = Vec::new();
-        let mut before = usize::MAX;
-        while let Some((i, town)) = self.previous_area(Town, before, None) {
-            before = i;
-            if self.can_take(Town, town, unit) {
-                towns.push(town);
-            }
-        }
-        match towns.len() {
-            0 => self.new_area(Town, unit),
-            1 => self.add(Town, towns[0], unit),
-            n => {
-                let mut town = towns[n - 1];
-                let mut size = self.tiles(town);
-                for &other in towns[..n - 1].iter().rev() {
-                    let other_size = self.tiles(other);
-                    if size < other_size {
-                        town = other;
-                        size = other_size;
-                    }
-                }
-                let mut old_groups = Vec::new();
-                for &other in towns.iter().rev() {
-                    if other == town {
-                        continue;
-                    }
-                    let group = self.merge(town, other);
-                    if group != 0 {
-                        old_groups.push(group);
-                    }
-                }
-                let result = self.add(Town, town, unit);
-                if !old_groups.is_empty() {
-                    self.repatrol(town, &old_groups);
-                }
-                result
-            }
-        }
+        self.assign_members(Town, &[unit])
+    }
+    fn add_unit_to_herd(&mut self, unit: u64) -> bool {
+        self.assign_members(Herd, &[unit])
     }
 
-    /// `EEPlayer::AddUnitToHerd`: a herd animal on the map joins (unless a herd holds it already) a new herd when
-    /// none can take it, the only one that can, or of several the one holding its holder, else one at random.
-    fn add_unit_to_herd(&mut self, unit: u64) -> bool {
-        if !self.animal(unit) {
-            return false;
-        }
-        let mut herds = Vec::new();
-        let mut before = usize::MAX;
-        while let Some((i, herd)) = self.previous_area(Herd, before, None) {
-            before = i;
-            if self.can_take(Herd, herd, unit) {
-                herds.push(herd);
+    /// Traverse the snapshot in reverse. A new area is visible in the
+    /// player's list only after its first AddUnit callback succeeds.
+    /// Append it in the same borrow that chooses the next unit's destination.
+    /// Single-unit callers use the return value of their AddUnit.
+    fn assign_members(&mut self, kind: AreaKind, units: &[u64]) -> bool {
+        let mut pending = None;
+        let mut added = false;
+        for &unit in units.iter().rev() {
+            let choice = self.roster(|r| {
+                if let Some(area) = pending.take() {
+                    r.append(kind, area)
+                }
+                match kind {
+                    Town => r.towns_for(unit),
+                    Herd => r.herd_choice(unit),
+                }
+            });
+            let area = match choice {
+                Membership::Rejected => {
+                    added = false;
+                    continue;
+                }
+                Membership::Present => {
+                    added = true;
+                    continue;
+                }
+                Membership::NewTown(town) => town,
+                Membership::NewHerd { animal, id } => {
+                    // Birth and herd-size draws can reenter the simulation.
+                    let herd = self.create_herd(animal, id);
+                    if herd == 0 {
+                        added = false;
+                        continue;
+                    }
+                    self.roster(|r| r.publish(herd));
+                    herd
+                }
+                Membership::Join(area) => {
+                    added = self.add(kind, area, unit);
+                    continue;
+                }
+                Membership::Draw(candidates, source) => {
+                    let i = self.draw(source, candidates.len() as i32 - 1);
+                    let herd = candidates.get(i as usize).copied().unwrap_or(0);
+                    added = self.add(Herd, herd, unit);
+                    continue;
+                }
+                Membership::Merge { town, candidates } => {
+                    let mut old_groups = Vec::new();
+                    for &other in candidates.iter().rev() {
+                        if other == town {
+                            continue;
+                        }
+                        let group = self.merge(town, other);
+                        if group != 0 {
+                            old_groups.push(group)
+                        }
+                    }
+                    added = self.add(Town, town, unit);
+                    if !old_groups.is_empty() {
+                        self.repatrol(town, &old_groups)
+                    }
+                    continue;
+                }
+            };
+            added = self.add(kind, area, unit);
+            if added {
+                pending = Some(area)
+            } else {
+                self.delete(kind, area)
             }
-            if self.herd_has(herd, unit) {
-                return true;
-            }
         }
-        match herds.len() {
-            0 => self.new_area(Herd, unit),
-            1 => self.add(Herd, herds[0], unit),
-            _ => {
-                let herd = self.choose_herd(unit, &herds);
-                self.add(Herd, herd, unit)
-            }
+        if let Some(area) = pending {
+            self.roster(|r| r.append(kind, area))
         }
+        added
     }
 
     /// `EEPlayer::RemoveUnitFromHerd`: out of every herd holding it; a herd left without tiles is dropped.
     fn remove_unit_from_herd(&mut self, unit: u64) {
-        if !self.animal(unit) {
-            return;
-        }
         let mut before = usize::MAX;
-        while let Some((i, herd)) = self.previous_area(Herd, before, None) {
-            before = i;
-            if self.herd_has(herd, unit) {
-                self.remove(Herd, herd, unit);
-                if self.tiles(herd) == 0 {
-                    self.remove_area(Herd, i);
+        while let Some((i, herd)) = self.roster(|r| {
+            if before == usize::MAX && !r.animal(unit) {
+                return None;
+            }
+            while let Some((index, h)) = r.previous_area(Herd, before, None) {
+                before = index;
+                if r.herd_has(h, unit) {
+                    return Some((index, h));
                 }
             }
+            None
+        }) {
+            self.remove(Herd, herd, unit);
+            self.remove_if_empty(Herd, i, herd);
         }
     }
 
     /// `EEPlayer::RemoveUnitFromTown`: a town building out of every town containing its area tile; a town left
     /// without tiles is dropped.
     fn remove_unit_from_town(&mut self, unit: u64) {
-        if !self.town_unit(unit) {
-            return;
-        }
-        let tile = self.area_tile(unit);
+        let Some(tile) = self.roster(|r| r.town_tile(unit)) else { return };
         let mut before = usize::MAX;
-        while let Some((index, town)) = self.previous_area(Town, before, Some(tile)) {
+        while let Some((index, town)) = self.roster(|r| r.previous_area(Town, before, Some(tile))) {
             before = index;
             self.remove(Town, town, unit);
-            if self.tiles(town) == 0 {
-                self.remove_area(Town, index);
-            }
+            self.remove_if_empty(Town, index, town);
         }
     }
 
     /// `EEPlayer::AssignHerds`: every herd animal on the map that no herd holds, from the last, into a herd.
     fn assign_herds(&mut self) {
-        for unit in self.unassigned(Herd).into_iter().rev() {
-            self.add_unit_to_herd(unit);
-        }
+        let units = self.roster(|r| r.unassigned(Herd));
+        self.assign_members(Herd, &units);
     }
 
     /// `EEPlayer::AssignTowns`: every land building outside a container whose tile no town contains, from the last,
     /// into a town; then every town without a patrol group gets one.
     fn assign_towns(&mut self) {
-        for unit in self.unassigned(Town).into_iter().rev() {
-            self.add_unit_to_town(unit);
-        }
-        let mut before = usize::MAX;
-        while let Some((i, town)) = self.previous_area(Town, before, None) {
-            before = i;
-            if town != 0 {
-                self.ensure_patrol(town);
-            }
+        let units = self.roster(|r| r.unassigned(Town));
+        self.assign_members(Town, &units);
+        self.refresh_towns(TownRefresh::Assigned);
+    }
+
+    fn refresh_towns(&mut self, mode: TownRefresh) {
+        let mut remaining = None;
+        while let Some(town) = self.roster(|r| r.missing_patrol(mode, &mut remaining)) {
+            self.refresh(town);
         }
     }
 }

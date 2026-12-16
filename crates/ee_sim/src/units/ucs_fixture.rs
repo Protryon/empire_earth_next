@@ -37,9 +37,13 @@ pub struct Shots {
     pub has_tile: bool,
 }
 impl ShotHost for Mock {
-    fn pitch(&mut self, _: u64, _: [f32; 3], to: [f32; 3]) -> (bool, f32) {
+    fn projectile(&mut self, unit: u64, to: [f32; 3]) -> super::ProjectileLaunch {
+        use crate::units::uc_body::UcHost;
+        let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
+        self.read_transform(unit, &mut transform.m);
         self.shots.events.push(Event::Pitch(to));
-        (true, 0.)
+        let speed = self.launcher(unit).speed.unwrap_or_default();
+        super::ProjectileLaunch { transform, reached: true, angle: 0., speed }
     }
     fn launcher(&mut self, _: u64) -> crate::units::player_upgrades::Launcher {
         self.shots.events.push(Event::Launcher);

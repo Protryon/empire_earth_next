@@ -208,13 +208,24 @@ pub(super) fn set_points_in(
     unit: u64,
     points: i64,
 ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-    use crate::units::rec;
-    if i64::from(rec::unit_in(world, unit)?.unit.mHitPoints) != points {
-        crate::units::eu_more::record::UnitEdit::HitPoints(points as i32).apply_in(world, unit);
+    let key = world.units().id_of_handle(unit)?;
+    set_points_key(world, key, points)
+}
+
+fn set_points_key(
+    world: &mut crate::World,
+    key: crate::ids::UnitId,
+    points: i64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    let u = world.units_mut().get_mut(key)?;
+    if i64::from(u.unit.mHitPoints) != points {
+        u.unit.mHitPoints = points as i32;
     }
-    let (u, class) = rec::unit_and_class_in(world, unit)?;
-    if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
-        let handle = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let unit = u.as_handle();
+    let complex = u.unit.mComplexUnit;
+    let class = u.unit.mUnitClass;
+    if u.unit.mHitPoints <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mIsInactive) {
+        let handle = world.units().handle_of_opt(complex);
         if handle != 0 {
             crate::app::active_ffi::queue_unit_in(world, handle, true);
         }
@@ -248,7 +259,8 @@ impl DeathStart {
 /// Effect and audio delivery can change the class or retire the unit.
 /// Without them the resource edit and sight origin belong to the health edit.
 pub(super) enum DeathPhase {
-    Play { effect: Option<u64> },
+    Effect(u64),
+    Sound { link: u64, class: u64 },
     Ready { complex: bool, sight: Option<(u32, u32)> },
 }
 
@@ -262,9 +274,23 @@ impl super::step::UnitStep<'_> {
                 .map(|c| c.links.mDeathEffect)
                 .filter(|e| !e.is_null())
                 .map(|e| e.raw() as u64);
-            DeathPhase::Play { effect }
+            match effect {
+                Some(effect) => DeathPhase::Effect(effect),
+                None => self.death_sound(),
+            }
         } else {
             DeathPhase::Ready { complex, sight: self.finish_death() }
+        }
+    }
+
+    /// Resolve the cue after effects have been delivered. Without a sound
+    /// there is no further callback before resource and sight changes.
+    pub(super) fn death_sound(&mut self) -> DeathPhase {
+        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
+        if link == 0 {
+            DeathPhase::Ready { complex: false, sight: self.finish_death() }
+        } else {
+            DeathPhase::Sound { link, class: super::rec::unit_class_handle_in(self.world, self.handle) }
         }
     }
 
@@ -278,9 +304,41 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+pub(super) struct CameraRelease {
+    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub slot: u32,
+    pub id: u32,
+    pub unit: u64,
+    pub release: super::cu_records::Release<()>,
+}
+
+impl super::step::UnitStep<'_> {
+    /// A retained target needs no callback. A last holder must finish
+    /// destruction before clearing this slot or inspecting the next one.
+    pub(super) fn release_camera(self, slots: &mut std::ops::Range<u32>) -> Option<CameraRelease> {
+        use super::ffi::UnitLookup;
+        self.key?;
+        let world = self.world;
+        for slot in slots.by_ref() {
+            let camera = &world.shared.camera;
+            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) as u64 != self.handle {
+                continue;
+            }
+            // The camera can change independently. Drop the holder the
+            // release actually observes, which can differ from the match.
+            let id = camera.unit(slot);
+            let unit = UnitLookup::Live.resolve_in(world, id) as u64;
+            let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
+            match release {
+                None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),
+                Some(release) => return Some(CameraRelease { session: world.shared.clone(), slot, id, unit, release }),
+            }
+        }
+        None
+    }
+}
+
 pub(super) trait UnitLife {
-    /// Refresh activation and selection even if the value did not change.
-    fn set_points(&mut self, points: i64);
     /// Ignore repeat deaths before running any callbacks.
     fn begin_death(&mut self) -> bool;
     /// Set health to zero, deliver death media and restore sight. Report whether the unit is complex.
@@ -311,7 +369,7 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool) {
 
 /// The class used for gather-point capture belongs to the same source
 /// that passed the gather test. No other query intervenes.
-pub(super) fn gather_class_in(
+pub(crate) fn gather_class_in(
     world: &crate::World,
     units: (u64, u64),
     tile: (i64, i64),
@@ -432,22 +490,6 @@ pub(crate) fn area_tile_in(
     })
 }
 
-#[cfg(not(test))]
-pub(super) fn area_tile(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    land: bool,
-    range: i64,
-    complex: bool,
-) -> (i64, i64) {
-    owner.inspect(|world| {
-        let cm = crate::astar::world_view::RegisteredManager::in_world(world)
-            .record()
-            .expect("the continent manager's record is registered");
-        area_tile_in(world, cm, unit, land, range, complex)
-    })
-}
-
 /// GetNearestFootprintTile compares only edge tiles, keeping the first on ties.
 pub(super) fn nearest_footprint_tile((mx, my): (i32, i32), (tx, ty): (i32, i32), size: i32) -> (f32, i64, i64) {
     let squared = |x, y| {
@@ -503,26 +545,23 @@ fn deplete_resource(h: &mut impl UnitLife, amount: i64) {
 pub mod game {
     use super::*;
     use crate::units::cu_fwd_view::OwnedLiveUnit;
-    use crate::units::eu_more::UnitRecords;
+    use crate::units::eu_more::{Game, UnitRecords};
     use crate::world::game_hooks::GameWorld;
 
-    struct OwnedRecords<'a>(&'a dyn GameWorld);
-    impl UnitRecords for OwnedRecords<'_> {
-        fn records<R>(&mut self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
-            self.0.update(edit)
-        }
-    }
-
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool) {
-        if let Some(origin) = OwnedRecords(owner).records(|world| begin_move(world, unit, to, update)) {
+        if let Some(origin) = Game::for_owner(owner).records(|world| begin_move(world, unit, to, update)) {
             finish_move(owner, unit, origin, to);
         }
     }
     pub(crate) fn finish_move(owner: &dyn GameWorld, unit: u64, origin: MoveOrigin, to: (i64, i64)) {
-        update_move(&mut OwnedRecords(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
+        update_move(&mut Game::for_owner(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
-        OwnedLiveUnit { owner, unit }.set_points(points)
+        let ui =
+            crate::units::step::UnitStep::for_owner(owner, unit, |step| set_points_key(step.world, step.key?, points));
+        if let Some(ui) = ui {
+            crate::units::host_fwd::post_424(&ui);
+        }
     }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)
@@ -532,10 +571,6 @@ pub mod game {
     }
     pub fn run_can_gather_in(owner: &dyn GameWorld, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
         owner.inspect(|world| gather_class_in(world, units, tile, flags).is_some())
-    }
-
-    pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
-        super::area_tile(owner, unit, land, range, false)
     }
 
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {

@@ -339,6 +339,21 @@ struct TilePass<'a> {
     water_points: &'a mut Vec<Point>,
 }
 
+use crate::units::uc_create::ClassProfile;
+
+impl TilePass<'_> {
+    fn profile(&self, class: u32) -> ClassProfile {
+        crate::units::rec::ClassRef::at(class as usize)
+            .and_then(|key| ClassProfile::in_world(self.world, key))
+            .unwrap_or_default()
+    }
+
+    fn wall_piece(&self, line: &mut WallLine, player: usize, class: u32) -> Option<(Tile, i32, ClassProfile)> {
+        let (tile, corner) = line.next_site(self.world, self.map, player)?;
+        Some((tile, corner, self.profile(class)))
+    }
+}
+
 impl TileGrid for TilePass<'_> {
     fn tile(&mut self, x: u32, y: u32) -> Option<EeRmapGameTile> {
         views::tile(self.world, self.map, x.into(), y.into())
@@ -460,7 +475,13 @@ impl GameHost for PassHost<'_> {
         self.world.game.max_starting_citizens(self.world.player(player))
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
-        let u = create_unit(self.world, class, self.world.player(owner), Site::Point(x, y), heading);
+        let u = create_unit(
+            self.world,
+            self.scan(|grid| grid.profile(class)),
+            self.world.player(owner),
+            Site::Point(x, y),
+            heading,
+        );
         let complex = u.complex;
         if complex != 0 {
             self.world.complete_building(complex);
@@ -475,11 +496,30 @@ impl GameHost for PassHost<'_> {
         -1
     }
     fn create_unit_at_tile(&mut self, owner: u32, class: u32, x: i32, y: i32, heading: f32) {
-        create_unit(self.world, class, self.world.player(owner), Site::Tile(x, y), heading);
+        create_unit(
+            self.world,
+            self.scan(|grid| grid.profile(class)),
+            self.world.player(owner),
+            Site::Tile(x, y),
+            heading,
+        );
     }
     fn place_wall(&mut self, class: u32, start: Point, end: Point, player: u32) {
         let player = self.world.player(player);
-        place_wall(self.world, self.recording, class, start, end, player);
+        let world = self.world;
+        let mut line = WallLine { tiles: wall_line_tiles(self.recording, start, end), ..Default::default() };
+        // Each building can change both occupancy and the class of the next piece.
+        while let Some(([x, y], corner, profile)) = self.scan(|grid| grid.wall_piece(&mut line, player, class)) {
+            let unit = create_unit(world, profile, player, Site::Tile(x, y), 3.1415927);
+            world.complete_building(unit.complex);
+            line.placed.push([x, y]);
+            // Completion can reshape the tile, so sample its slope afterwards.
+            let raised = self.scan(|grid| {
+                grid.world.map_by_handle(grid.map as u64).map_or(0, |map| map.raised_corners(x as u32, y as u32))
+            });
+            shape_wall(world.owner, unit.complex as u64, corner, raised);
+        }
+        make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64);
     }
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>) {
         *out = wall_line_tiles(self.recording, start, end).iter().map(|t| (t[0], t[1])).collect();
@@ -509,11 +549,8 @@ impl Site {
 }
 
 #[cfg(not(test))]
-fn create_unit(world: World, class: u32, player: usize, site: Site, heading: f32) -> views::Placement {
-    use crate::units::{rec::ClassRef, uc_body::game::Game, uc_create};
-    let kind = ClassRef::at(class as usize)
-        .and_then(|c| uc_create::ClassProfile::read_for(world.owner, c))
-        .unwrap_or_default();
+fn create_unit(world: World, kind: ClassProfile, player: usize, site: Site, heading: f32) -> views::Placement {
+    use crate::units::{uc_body::game::Game, uc_create};
     let (point, tile) = site.coordinates();
     let unit = uc_create::place_pending_unit(
         &mut Game::for_owner(world.owner),
@@ -528,7 +565,7 @@ fn create_unit(world: World, class: u32, player: usize, site: Site, heading: f32
 }
 
 #[cfg(test)]
-fn create_unit(_: World, _: u32, _: usize, _: Site, _: f32) -> views::Placement {
+fn create_unit(_: World, _: ClassProfile, _: usize, _: Site, _: f32) -> views::Placement {
     unreachable!("unit placement requires the live simulation")
 }
 
@@ -593,22 +630,6 @@ impl WallLine {
         }
         None
     }
-}
-
-/// Creation, completion and shaping may all change the following sites.
-/// Read the slope only after completion, never before a building callback.
-fn place_wall(world: World, recording: Option<&Recording>, class: u32, start: Point, end: Point, player: usize) {
-    let mut line = WallLine { tiles: wall_line_tiles(recording, start, end), ..Default::default() };
-    while let Some(([x, y], corner)) = world.owner.inspect(|w| line.next_site(w, world.map, player)) {
-        let unit = create_unit(world, class, player, Site::Tile(x, y), 3.1415927);
-        world.complete_building(unit.complex);
-        line.placed.push([x, y]);
-        let raised = MapSource::Installed(world.map as u64)
-            .read(world.owner, |_, map| map.raised_corners(x as u32, y as u32))
-            .unwrap_or(0);
-        shape_wall(world.owner, unit.complex as u64, corner, raised);
-    }
-    make_wall_junctions(world.owner, &line.existing, &line.placed, player as u64, world.map as u64);
 }
 
 /// Junctions and wall shaping, including the note 76 capture, run after the map borrow.
@@ -1377,7 +1398,12 @@ mod tests {
         map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
         let handle = world.install_map(map) as usize;
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
-        assert_eq!(line.next_site(&world, handle, 0), Some(([1, 1], 0)));
+        let class = crate::ids::ClassId::new(1);
+        let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+        let mut water_points = Vec::new();
+        let grid = TilePass { world: &world, map: handle, water_points: &mut water_points };
+        let (tile, corner, profile) = grid.wall_piece(&mut line, 0, 1).unwrap();
+        assert_eq!((tile, corner, profile.handle), ([1, 1], 0, original));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
         assert_eq!(line.next_site(&world, handle, 0), None);

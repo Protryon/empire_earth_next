@@ -6,7 +6,6 @@ use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{
     audio::{self, Playback},
-    rec,
     uai_fwd_view::{self as live, p},
     ucn_noted,
 };
@@ -46,12 +45,17 @@ fn start_doors(select: impl Fn(bool) -> u64, mut start: impl FnMut(u64)) {
     }
 }
 
-/// Both the outgoing link and the original unit's owner can change on a kill.
-fn kill_chain(select: impl Fn(Option<u64>) -> Option<(u64, u64)>, mut kill: impl FnMut(u64, u64)) {
-    let mut previous = None;
-    while let Some((owner, current)) = select(previous) {
-        kill(owner, current);
-        previous = Some(current);
+/// Enqueueing sets the delete flag and appends a handle. Destructors run
+/// later, during roster cleanup. Use the original owner's queue for every
+/// part, even if a linked part has a different player.
+fn kill_chain(step: crate::units::step::UnitStep<'_>) {
+    use crate::units::player_units::{queue_kill_key, Roster};
+    let world = step.world;
+    let player = Roster::OwnerOf(step.handle).resolve(world);
+    let mut current = step.key;
+    while let Some(key) = current {
+        current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);
+        queue_kill_key(world, player, key, false);
     }
 }
 
@@ -82,7 +86,7 @@ impl Height {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    fn height_point(mut self, height: Height) -> Option<[f32; 3]> {
+    fn height_point(&mut self, height: Height) -> Option<[f32; 3]> {
         self.note_action(height.note());
         let unit = self.key.and_then(|id| self.world.units().get(id));
         match height {
@@ -195,24 +199,7 @@ impl ActionReads<'_> {
     pub(super) fn kill_unit_and_parts(&mut self) {
         self.note(ActionNote::KillUnitAndParts, 0, 0);
         #[cfg(not(test))]
-        {
-            kill_chain(
-                |previous| {
-                    self.host.inspect_link(|world, source| {
-                        let part = match previous {
-                            Some(handle) => next_part(world, world.units().get_by_handle(handle))?.as_handle(),
-                            None => self.host.unit,
-                        };
-                        Some((rec::player_handle_in(world, source.and_then(|u| u.rts.mPlayer)), part))
-                    })
-                },
-                |player, part| {
-                    self.owner.update(|world| {
-                        crate::units::player_units::queue_kill_in(world, player, part, false);
-                    });
-                },
-            );
-        }
+        crate::units::step::UnitStep::for_owner(self.owner, self.host.unit, kill_chain);
     }
     pub(super) fn start_idle(&mut self) {
         self.note(ActionNote::StartIdle, 0, 0);
@@ -352,11 +339,12 @@ impl ActionReads<'_> {
         }
         #[cfg(not(test))]
         {
-            let unit = self.host.unit;
-            if let Some([x, y, z]) = self.host.step(|step| step.height_point(height)) {
-                let value = ucn_noted::ee_units_ucn_height_at_in(self.owner, self.host.class, unit, x, y, z);
-                self.host.step(|step| step.finish_height(height, value));
-            }
+            self.host.step(|mut step| {
+                if let Some(point) = step.height_point(height) {
+                    let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
+                    step.finish_height(height, value);
+                }
+            });
         }
     }
 }
@@ -364,7 +352,6 @@ impl ActionReads<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
     fn height_action_records_before_sampling_and_preserves_signed_zero() {
@@ -427,21 +414,25 @@ mod tests {
     }
 
     #[test]
-    fn kill_follows_links_after_each_callback() {
-        let part = Cell::new((5, 2));
-        let mut killed = vec![];
-        kill_chain(
-            |previous| match previous {
-                None => Some((4, 1)),
-                Some(1) => Some(part.get()),
-                _ => None,
-            },
-            |owner, id| {
-                killed.push((owner, id));
-                part.set((6, 3));
-            },
-        );
-        assert_eq!(killed, [(4, 1), (6, 3)]);
+    fn kill_chain_queues_each_link_once_with_the_original_player() {
+        use crate::units::{player_lists::PlayerList, step::UnitStep};
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.lists = Some(Box::default());
+        world.set_player(player, owner);
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (root, a) = insert();
+        let (part, b) = insert();
+        let (tail, c) = insert();
+        let u = world.units_mut().get_mut(root).unwrap();
+        u.rts.mPlayer = Some(player);
+        u.complex.mNextPart = Some(part);
+        world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
+        kill_chain(UnitStep::for_tick(&mut world, a));
+        kill_chain(UnitStep::for_tick(&mut world, a));
+        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [a, b, c]);
+        assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 
     #[test]

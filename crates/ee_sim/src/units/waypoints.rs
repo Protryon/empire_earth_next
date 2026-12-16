@@ -513,13 +513,12 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
 enum Adjustment {
     Appended,
     SeaAnimal { class: u64, skip: usize },
-    Naval { skip: usize },
 }
 
 impl UnitStep<'_> {
-    /// Only the naval planners need a callback. Preserve the original
-    /// starting tile for them, and publish every other route immediately.
-    fn begin_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
+    /// Sea animals need a callback. Keep the original starting tile for
+    /// that branch and publish every other route during this edit.
+    fn begin_waypoint_route(mut self, path: &mut Vec<[f32; 3]>, smooth: bool) -> Adjustment {
         use crate::units::kinds::*;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
         let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
@@ -529,9 +528,8 @@ impl UnitStep<'_> {
                 return Adjustment::SeaAnimal { class: class.handle(), skip };
             }
             if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-                return Adjustment::Naval { skip };
-            }
-            if smooth
+                super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
+            } else if smooth
                 && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
                     != 0
             {
@@ -831,18 +829,11 @@ mod game {
         path: &mut Vec<[f32; 3]>,
         smooth: bool,
     ) {
-        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_route(path, smooth));
+        let adjustment = UnitStep::for_owner(owner, unit, |step| step.begin_waypoint_route(path, smooth));
         let skip = match adjustment {
             Adjustment::Appended => return,
             Adjustment::SeaAnimal { class, skip } => {
                 crate::units::ucg_sea::sea_animal_path(owner, class, unit, path);
-                skip
-            }
-            Adjustment::Naval { skip } => {
-                let kept = crate::units::uu_ffi::naval_path(owner, unit, path, smooth);
-                if smooth {
-                    *path = kept.iter().map(|&i| path[i as usize]).collect();
-                }
                 skip
             }
         };

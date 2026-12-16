@@ -477,9 +477,13 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
         map.tile_mut(x as i64, y as i64).unwrap().add_unit_raw(h);
     }
     world.install_map(map);
-    for _ in 0..2 {
-        find_contacts_in(&mut world, unit);
-    }
+    let u = world.units_mut().get_mut(actor).unwrap();
+    u.rts.mIsValid = true;
+    u.rts.mTileX = 1;
+    u.tile_node = Some(Default::default());
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_none());
+    assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
+    find_contacts_in(&mut world, unit);
     assert_eq!(world.units().get(actor).unwrap().contacts(), [b, a]);
     assert_eq!(world.units().holders(actor), Some(3));
     for id in [first, last] {
@@ -489,6 +493,11 @@ fn contacts_are_mutual_ordered_and_retained_once_per_layer() {
     for id in [hidden, other] {
         assert_eq!(world.units().holders(id), Some(1));
     }
+    // The second placement must defer rebuilding until both old holders are released.
+    assert!(crate::units::step::UnitStep::for_tick(&mut world, unit).place_and_refresh(0, 1).is_some());
+    assert!(world.units().get(actor).unwrap().contacts().is_empty());
+    assert!(world.units().get(last).unwrap().contacts().is_empty());
+    assert_eq!(world.units().get(first).unwrap().contacts(), [unit]);
 }
 
 #[test]
@@ -583,10 +592,15 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     before.credit(&mut world, handle);
     assert_eq!(world.player(key).unwrap().saved.mInsuranceRefunds, [309, 10, 0, 0, 0]);
     let mut notice = NextNotice { player: handle, before: before.totals, start: 0 };
-    assert_eq!(notice.resolve(&world, 0), Some((0, 300)));
+    let first = notice.resolve(&world, 0).unwrap();
+    assert_eq!((first.index, first.shown), (0, 300));
+    assert_eq!(first.colour, Some(crate::world::PlayerView::from_player(world.player(key).unwrap()).color()));
     notice.start = 1;
     world.player_mut(key).unwrap().saved.mInsuranceRefunds[1] = 19;
-    assert_eq!(notice.resolve(&world, 0), Some((1, 19)));
+    world.player_mut(key).unwrap().objects.mColor.red = 0.75;
+    let second = notice.resolve(&world, 0).unwrap();
+    assert_eq!((second.index, second.shown), (1, 19));
+    assert_eq!(second.colour.unwrap()[0], 0.75);
     notice.start = 2;
     assert_eq!(notice.resolve(&world, 0), None);
 }

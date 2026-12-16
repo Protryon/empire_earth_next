@@ -8,7 +8,7 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
-use crate::units::eu_more::UnitRecords;
+use crate::units::eu_more::OwnedGame;
 use crate::units::player_save::{SaveCtx, SaveFile};
 use crate::units::rec;
 use crate::units::save_prim::SaveIo;
@@ -19,13 +19,6 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 use ee_base::fs::FsFile;
 use ee_base::math::types::GeTransformation;
-
-struct OwnerRecords<'a>(&'a dyn GameWorld);
-impl UnitRecords for OwnerRecords<'_> {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.0.update(change)
-    }
-}
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
@@ -41,7 +34,10 @@ struct Context<'a> {
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
 pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
-    let kind = owner.inspect(|world| world.units().get_by_handle(u).expect("unit file").rts.mObjectKind.mValue);
+    let (kind, snapshot) = owner.inspect(|world| {
+        let record = world.units().get_by_handle(u).expect("unit file");
+        (record.rts.mObjectKind.mValue, (!load).then(|| UnitSnapshot::capture(record)))
+    });
     let depth = i32::from(kind);
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
@@ -53,10 +49,10 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: 
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let r = if load {
-        load_with(&mut ctx, &mut OwnerRecords(owner), u, depth, &input)
+    let r = if let Some(snapshot) = snapshot {
+        snapshot.write(&mut ctx, &input)
     } else {
-        save_unit(owner, &mut ctx, u, depth, &input)
+        load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input)
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
@@ -146,6 +142,19 @@ impl RecordQuery for ResumeAction {
         saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
     }
 }
+#[derive(Clone, Copy)]
+struct TurretAngles;
+
+impl RecordQuery for TurretAngles {
+    type Value = (i32, Option<Vec<f32>>);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let unit = rec::unit_in(world, unit);
+        let model = crate::units::host_fwd::UnitModel::linked(world, unit);
+        let n = model.assets.graphics.turret_count(model.handle) as i32;
+        (n, unit.map(|u| u.complex.mTurretAngles.clone()))
+    }
+}
+
 impl RecordQuery for RetainedLink {
     type Value = Option<u64>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
@@ -154,20 +163,14 @@ impl RecordQuery for RetainedLink {
 }
 
 impl Context<'_> {
-    fn query<Q: RecordQuery>(&self, query: Q) -> Q::Value {
-        self.owner.inspect(|world| query.resolve(world, self.unit))
-    }
     fn read<R>(&self, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
         self.owner.inspect(|world| rec::unit_in(world, self.unit).map(f))
     }
-    fn apply<U: RecordUpdate>(&self, update: U) -> U::Output {
-        self.owner.update(|world| update.apply(world, self.unit))
-    }
     fn collection(&mut self, collection: Collection) -> i32 {
-        self.query(collection).map_or(0, |s| s.write(self))
+        collection.live_in(self.owner, self.unit).map_or(0, |s| s.write(self))
     }
     fn release_link(&mut self, link: RetainedLink) {
-        if let Some(handle) = self.query(link) {
+        if let Some(handle) = link.live_in(self.owner, self.unit) {
             crate::units::cu_fwd_view::release_unit_ref_in(self.owner, handle);
             self.edit(match link {
                 RetainedLink::LastAttacker => UnitEdit::ClearLastAttacker,
@@ -179,19 +182,19 @@ impl Context<'_> {
 
 impl Writer for Context<'_> {
     fn id(&mut self, key: SavedId) -> i64 {
-        self.query(key).unwrap_or_default()
+        key.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn maximum(&mut self, key: Maximum) -> i64 {
-        self.query(key).unwrap_or_default()
+        key.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        self.query(SavedFloat::Scale).unwrap_or_default()
+        SavedFloat::Scale.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn collision_tile(&mut self) -> (i64, i64) {
-        self.query(CollisionTile).unwrap_or_default()
+        CollisionTile.live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn contact(&mut self, axis: usize) -> f32 {
-        self.query(SavedFloat::Contact(axis)).unwrap_or_default()
+        SavedFloat::Contact(axis).live_in(self.owner, self.unit).unwrap_or_default()
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -213,8 +216,8 @@ impl Writer for Context<'_> {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let counts = self.query(CountCitizens).unwrap_or_default();
-        dop_save::citizens(self, counts, |ctx, slot| ctx.query(CitizenAt(slot)))
+        let counts = CountCitizens.live_in(self.owner, self.unit).unwrap_or_default();
+        dop_save::citizens(self, counts, |ctx, slot| CitizenAt(slot).live_in(ctx.owner, ctx.unit))
     }
     fn save_waypoints(&mut self) -> i32 {
         let n = self.read(|u| u.waypoints.as_deref().map_or(0, |v| v.len())).unwrap_or_default();
@@ -228,12 +231,7 @@ impl Writer for Context<'_> {
     fn save_turret_angles(&mut self) -> i32 {
         // Count follows the linked model, even when the unit has spare
         // angle slots. Copy the values before the first file primitive.
-        let (n, angles) = self.owner.inspect(|world| {
-            let unit = rec::unit_in(world, self.unit);
-            let model = crate::units::host_fwd::UnitModel::linked(world, unit);
-            let n = model.assets.graphics.turret_count(model.handle) as i32;
-            (n, unit.map(|u| u.complex.mTurretAngles.clone()))
-        });
+        let (n, angles) = TurretAngles.live_in(self.owner, self.unit);
         dop_save::turrets(self, n, |i| angles.as_ref().map_or(0.0, |values| values[i]))
     }
     fn save_goal_queues(&mut self) -> i32 {
@@ -299,7 +297,7 @@ impl Writer for Context<'_> {
 }
 impl Restore for Context<'_> {
     fn edit(&mut self, edit: UnitEdit) {
-        self.apply(RecordEdit::Unit(edit));
+        RecordEdit::Unit(edit).commit_in(self.owner, self.unit);
     }
     fn turrets(&self) -> Vec<f32> {
         self.read(|u| {
@@ -315,13 +313,13 @@ impl Restore for Context<'_> {
 
 impl Loader for Context<'_> {
     fn launcher_class(&mut self, index: u32) {
-        self.apply(RecordEdit::LauncherClass(index));
+        RecordEdit::LauncherClass(index).commit_in(self.owner, self.unit);
     }
     fn scale(&mut self, saved: f32) {
-        self.apply(RecordEdit::Scale { saved, source: self.source });
+        RecordEdit::Scale { saved, source: self.source }.commit_in(self.owner, self.unit);
     }
     fn start_action(&mut self, action: u32) {
-        if let Some(value) = self.query(ResumeAction(action)) {
+        if let Some(value) = ResumeAction(action).live_in(self.owner, self.unit) {
             crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value);
         }
     }
@@ -385,12 +383,12 @@ impl Loader for Context<'_> {
     fn goal_queues(&mut self) -> i32 {
         let mut r = load_queues(self, |ctx, index| {
             let file = ctx.file.file();
-            let Some(mut q) = ctx.apply(TakeSavedQueue(index as usize)) else {
+            let Some(mut q) = TakeSavedQueue(index as usize).commit_in(ctx.owner, ctx.unit) else {
                 let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
                 return crate::units::goals::load_queue_in(ctx.owner, q, file, (ctx.major, ctx.minor));
             };
             let r = crate::units::goals::load_queue_in(ctx.owner, &mut q, file, (ctx.major, ctx.minor));
-            ctx.apply(crate::units::goals::QueueChange::Restore(index as usize, q));
+            crate::units::goals::QueueChange::Restore(index as usize, q).commit_in(ctx.owner, ctx.unit);
             r
         });
         if r == 0 {

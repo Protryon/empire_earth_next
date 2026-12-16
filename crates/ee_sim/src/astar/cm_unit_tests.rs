@@ -114,6 +114,17 @@ fn ships_and_spaceships_by_their_footprints_region() {
 }
 
 #[test]
+fn borrowed_region_checks_use_the_footprint_and_persist_a_planet_even_on_mismatch() {
+    let mut world = reach_world();
+    let tiles = [[1, 1], [0, 0]];
+    assert!(footprint_matches(&world, &tiles, (0, 1), super::super::cm_query::PATH_WATER_BODY));
+    assert!(!footprint_matches(&world, &tiles, (1, 0), super::super::cm_query::PATH_SPACE_REGION));
+    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert!(!assign_and_check(&mut world, handle, (0, 1)));
+    assert_eq!(world.units().get(id).unwrap().complex.mPlanetID, 1);
+}
+
+#[test]
 fn the_footprints_first_region() {
     assert_eq!(first_region([0, 0, 3, 4]), 3);
     assert_eq!(first_region([0, 0]), 0);

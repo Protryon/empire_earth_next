@@ -64,6 +64,8 @@ pub struct TrUnit {
 
 /// Unit and map data available together during one search.
 pub trait TransportMap {
+    /// `unit->mUnitClass->GetSurroundingTiles(unit, out, 0, false)` (the dispatcher)
+    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile>;
     /// a unit's snapshot (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64) -> TrUnit;
     /// `gWorld.mMap->GetTile(x, y)` (0: off the map), its `mTerrainType`, `IsEdgeTile`, `IsVisibleTo(player)`
@@ -115,8 +117,6 @@ pub trait TrHost {
     fn path_length(&mut self, unit: u64, tile: &mut Tile, walls: bool) -> f32;
     /// `unit->SetLocation(point, false)`
     fn set_location(&mut self, unit: u64, point: Ge3DPoint);
-    /// `unit->mUnitClass->GetSurroundingTiles(unit, out, 0, false)` (the dispatcher)
-    fn surrounding_tiles(&mut self, unit: u64) -> Vec<Tile>;
 }
 
 /// A class record's members.
@@ -482,8 +482,9 @@ pub fn can_load<H: TrHost + ?Sized>(h: &mut H, cls: Cls, transport: u64, unit: u
             if d2 * d1 <= range {
                 return true;
             }
-            let surrounding = h.surrounding_tiles(transport);
-            h.survey(|map| surrounding.contains(&Un(map.unit(unit)).tile()))
+            // Both paths have returned. Resolve the live transport class,
+            // its noted footprint and the passenger tile in one survey.
+            h.survey(|map| map.surrounding_tiles(transport).contains(&Un(map.unit(unit)).tile()))
         }
         Boarding::Shore(mut tile) => {
             if h.path_length(unit, &mut tile, false) != TR_NO_PATH {

@@ -11,10 +11,7 @@ pub trait TargetCallbacks {
     #[cfg(not(test))]
     fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool;
-    fn check_target(&mut self, unit: EeCombatHandle, skip_kind: bool) -> TargetCheck;
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    fn visible_target(&mut self, unit: EeCombatHandle) -> bool;
-    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool;
     fn ignored(&mut self, unit: EeCombatHandle) -> bool;
 }
 
@@ -44,30 +41,19 @@ impl<C: TargetCallbacks + ?Sized> TargetHost for TargetWorld<'_, '_, C> {
         self.table().region(x as u32, y as u32).map_or(0, |r| r[index as usize])
     }
     fn candidate(&mut self, unit: EeCombatHandle) -> RegionCandidate {
-        self.calls.world_owner().inspect(|w| {
-            let (u, class) = crate::units::rec::unit_and_class_in(w, unit).expect("a candidate unit");
-            RegionCandidate {
-                tile: (u.rts.mTileX, u.rts.mTileY),
-                id: u.rts.mUnitID,
-                hp: u.unit.mHitPoints,
-                multiple: class.is_some_and(|c| c.fields.mTileSize > 1),
-            }
+        crate::units::rec::with_unit_and_class_in(self.calls.world_owner(), unit, |_, u, class| RegionCandidate {
+            tile: (u.rts.mTileX, u.rts.mTileY),
+            id: u.rts.mUnitID,
+            hp: u.unit.mHitPoints,
+            multiple: class.is_some_and(|c| c.fields.mTileSize > 1),
         })
+        .expect("a candidate unit")
     }
     fn screen(&mut self, unit: EeCombatHandle, hp: i32) -> bool {
         self.calls.screen(unit, hp)
     }
-    fn check_target(&mut self, t: u64, skip_kind: bool) -> TargetCheck {
-        self.calls.check_target(t, skip_kind)
-    }
-    fn attacked_by(&mut self, t: u64) -> bool {
-        self.calls.attacked_by(t)
-    }
-    fn visible_target(&mut self, t: u64) -> bool {
-        self.calls.visible_target(t)
-    }
-    fn can_attack_class(&mut self, t: u64) -> bool {
-        self.calls.can_attack_class(t)
+    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool) -> bool {
+        self.calls.eligible(unit, skip_kind)
     }
     fn ignored(&mut self, t: u64) -> bool {
         self.calls.ignored(t)
