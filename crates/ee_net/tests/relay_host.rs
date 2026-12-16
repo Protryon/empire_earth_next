@@ -308,24 +308,30 @@ fn a_client_transfer_connect_waits_for_the_host() {
     assert!(started.elapsed() >= Duration::from_millis(250), "the connect waited for the host");
     let host = opener.join().expect("the opener");
 
-    // The host has no transfer listener: the connect is refused, the client's stream ends.
-    let mut buffer = [0u8; 8];
+    // The host's session is not made yet: the open and the bytes after it wait for its listener.
+    assert_eq!(client.send(stream, b"early bytes"), 11);
+    std::thread::sleep(Duration::from_millis(100));
+    let listener = host.open(SOCK_STREAM);
+    assert!(host.bind(listener, &SockAddr::new(33335u16.to_be(), 0)));
+    assert!(host.listen(listener, 4));
+    let accepted = host.accept(listener, None);
+    assert!(accepted > 0, "the held open is accepted");
+    let mut buffer = [0u8; 16];
     let deadline = Instant::now() + WAIT;
-    loop {
-        let n = client.recv(stream, &mut buffer);
-        if n == 0 {
-            break;
+    let n = loop {
+        let n = host.recv(accepted, &mut buffer);
+        if n > 0 {
+            break n;
         }
-        assert!(Instant::now() < deadline, "the refused stream did not end");
+        assert!(Instant::now() < deadline, "no transfer bytes at the host");
         std::thread::sleep(Duration::from_millis(10));
-    }
+    };
+    assert_eq!(&buffer[..n as usize], b"early bytes");
 
-    // The early datagram reached the host's game socket.
+    // The early datagram waited for the host's game socket too.
     let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
     assert!(host.bind(host_socket, &SockAddr::new(33334u16.to_be(), 0)));
     assert!(host.select_event(host_socket, 0, ee_net_tcp::host::EVENT_READ));
-    // (it may have arrived before the socket existed: then it went nowhere, as on a LAN; send another)
-    assert_eq!(client.send_to(game_socket, b"later", &host_game), 5);
     let mut from = SockAddr::default();
     let deadline = Instant::now() + WAIT;
     let n = loop {
@@ -336,6 +342,6 @@ fn a_client_transfer_connect_waits_for_the_host() {
         assert!(Instant::now() < deadline, "no datagram at the host");
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert!(&buffer[..n as usize] == b"early" || &buffer[..n as usize] == b"later");
+    assert_eq!(&buffer[..n as usize], b"early");
     assert_eq!(from, SockAddr::new(33334u16.to_be(), virtual_address(1)));
 }

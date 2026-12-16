@@ -179,7 +179,19 @@ struct State {
     host_joined: bool,
     /// The relay connection ended.
     closed: bool,
+    /// This side is the host ([`HOST_PEER`]).
+    is_host: bool,
+    /// The host's game socket / transfer listener has been made (a frame for one that is gone is dropped or
+    /// refused, not held).
+    game_made: bool,
+    listened: bool,
+    /// The host's frames that came before its game socket or listener: a client sends as soon as the host is on the
+    /// relay, which is before the host's session is made. Replayed, in order, when the socket or listener is made.
+    early: VecDeque<(StreamChannel, u16, Vec<u8>)>,
 }
+
+/// The most frames the host holds for a session not yet made (past it the oldest go, as datagrams would).
+const EARLY_FRAMES: usize = 4096;
 
 impl State {
     fn add(&mut self, kind: Kind) -> SocketId {
@@ -187,6 +199,71 @@ impl State {
         let id = SocketId(self.next);
         self.sockets.insert(id, Socket { non_blocking: false, event: 0, kind });
         id
+    }
+
+    /// One game or transfer frame; the sockets it touched. A refused transfer open is pushed to `refused`.
+    fn data(&mut self, channel: StreamChannel, peer: u16, bytes: Vec<u8>, refused: &mut Vec<u16>) -> Vec<SocketId> {
+        let held = match channel {
+            StreamChannel::Game => self.is_host && !self.game_made,
+            StreamChannel::Transfer => self.is_host && !self.listened,
+        };
+        if held && !self.closed {
+            if self.early.len() == EARLY_FRAMES {
+                self.early.pop_front();
+            }
+            self.early.push_back((channel, peer, bytes));
+            return Vec::new();
+        }
+        let mut touched = Vec::new();
+        match channel {
+            StreamChannel::Game => {
+                if let Some(id) = self.game {
+                    if let Some(Socket { kind: Kind::Datagram(datagram), .. }) = self.sockets.get_mut(&id) {
+                        datagram.inbox.push_back((bytes, SockAddr::new(net16(GAME_PORT), virtual_address(peer))));
+                        touched.push(id);
+                    }
+                }
+            }
+            StreamChannel::Transfer => match bytes.split_first() {
+                Some((&TAG_OPEN, _)) if self.listener.is_some() => {
+                    touched.extend(self.end_transfer(peer));
+                    let id = self.add(Kind::Stream(Stream::Connected(Connected {
+                        peer,
+                        inbox: VecDeque::new(),
+                        ended: false,
+                    })));
+                    self.transfers.insert(peer, id);
+                    let listener = self.listener.expect("checked above");
+                    if let Some(Socket { kind: Kind::Stream(Stream::Listening { pending, .. }), .. }) =
+                        self.sockets.get_mut(&listener)
+                    {
+                        pending.push_back(id);
+                    }
+                    touched.push(listener);
+                }
+                // Nothing listens (or a client heard an open): refused, the stream ends at once.
+                Some((&TAG_OPEN, _)) => refused.push(peer),
+                Some((&TAG_DATA, rest)) => {
+                    if let Some(&id) = self.transfers.get(&peer) {
+                        if let Some(stream) = self.connected_mut(id) {
+                            stream.inbox.extend(rest);
+                            touched.push(id);
+                        }
+                    }
+                }
+                Some((&TAG_CLOSE, _)) => touched.extend(self.end_transfer(peer)),
+                _ => {}
+            },
+        }
+        touched
+    }
+
+    /// Replays the held frames of `channel` (its socket or listener was just made); the sockets they touched.
+    fn replay(&mut self, channel: StreamChannel, refused: &mut Vec<u16>) -> Vec<SocketId> {
+        let (now, later): (VecDeque<_>, VecDeque<_>) =
+            std::mem::take(&mut self.early).into_iter().partition(|(held, ..)| *held == channel);
+        self.early = later;
+        now.into_iter().flat_map(|(channel, peer, bytes)| self.data(channel, peer, bytes, refused)).collect()
     }
 
     fn connected_mut(&mut self, id: SocketId) -> Option<&mut Connected> {
@@ -229,47 +306,14 @@ impl Shared {
         let mut state = self.lock();
         let mut touched = Vec::new();
         match event {
-            RelayEvent::Data { channel: StreamChannel::Game, peer, bytes } => {
-                if let Some(id) = state.game {
-                    if let Some(Socket { kind: Kind::Datagram(datagram), .. }) = state.sockets.get_mut(&id) {
-                        datagram.inbox.push_back((bytes, SockAddr::new(net16(GAME_PORT), virtual_address(peer))));
-                        touched.push(id);
-                    }
-                }
-            }
-            RelayEvent::Data { channel: StreamChannel::Transfer, peer, bytes } => match bytes.split_first() {
-                Some((&TAG_OPEN, _)) if state.listener.is_some() => {
-                    touched.extend(state.end_transfer(peer));
-                    let id = state.add(Kind::Stream(Stream::Connected(Connected {
-                        peer,
-                        inbox: VecDeque::new(),
-                        ended: false,
-                    })));
-                    state.transfers.insert(peer, id);
-                    let listener = state.listener.expect("checked above");
-                    if let Some(Socket { kind: Kind::Stream(Stream::Listening { pending, .. }), .. }) =
-                        state.sockets.get_mut(&listener)
-                    {
-                        pending.push_back(id);
-                    }
-                    touched.push(listener);
-                }
-                // Nothing listens (or a client heard an open): refused, the stream ends at once.
-                Some((&TAG_OPEN, _)) => {
+            RelayEvent::Data { channel, peer, bytes } => {
+                let mut refused = Vec::new();
+                touched.extend(state.data(channel, peer, bytes, &mut refused));
+                for peer in refused {
                     let _ =
                         out.send(Outgoing::Frame { channel: StreamChannel::Transfer, peer, bytes: vec![TAG_CLOSE] });
                 }
-                Some((&TAG_DATA, rest)) => {
-                    if let Some(&id) = state.transfers.get(&peer) {
-                        if let Some(stream) = state.connected_mut(id) {
-                            stream.inbox.extend(rest);
-                            touched.push(id);
-                        }
-                    }
-                }
-                Some((&TAG_CLOSE, _)) => touched.extend(state.end_transfer(peer)),
-                _ => {}
-            },
+            }
             RelayEvent::PeerJoined(peer) => {
                 if peer == HOST_PEER {
                     state.host_joined = true;
@@ -325,7 +369,11 @@ impl RelayHost {
         let peer = connection.peer();
         let (sender, events) = connection.split();
         let shared = Arc::new(Shared::default());
-        shared.lock().host_joined = peer == HOST_PEER;
+        {
+            let mut state = shared.lock();
+            state.host_joined = peer == HOST_PEER;
+            state.is_host = peer == HOST_PEER;
+        }
         let (out, outgoing) = mpsc::unbounded_channel();
         // The host is always "joined"; a client waits for PeerJoined(HOST_PEER).
         let (joined, joined_watch) = watch::channel(peer == HOST_PEER);
@@ -342,6 +390,13 @@ impl RelayHost {
 
     fn is_host(&self) -> bool {
         self.peer == HOST_PEER
+    }
+
+    /// Refuses the transfer opens of `peers` (nothing listens): their streams end at once.
+    fn refuse(&self, peers: Vec<u16>) {
+        for peer in peers {
+            let _ = self.out.send(Outgoing::Frame { channel: StreamChannel::Transfer, peer, bytes: vec![TAG_CLOSE] });
+        }
     }
 
     /// The host disconnects a client from the game (a kick); its transfer stream ends.
@@ -630,6 +685,15 @@ impl Host for RelayHost {
         entry.kind = Kind::Stream(Stream::Listening { port, pending: VecDeque::new() });
         if port == net16(XFER_PORT) {
             state.listener = Some(id);
+            state.listened = true;
+            let mut refused = Vec::new();
+            let touched = state.replay(StreamChannel::Transfer, &mut refused);
+            let events: Vec<usize> = touched.iter().filter_map(|id| state.sockets.get(id)?.ready_event()).collect();
+            drop(state);
+            self.refuse(refused);
+            self.shared.changed.notify_all();
+            events.into_iter().for_each(|event| signal(Some(event)));
+            return true;
         }
         true
     }
@@ -783,12 +847,19 @@ impl Host for RelayHost {
             // WSAEventSelect makes the socket non-blocking.
             entry.non_blocking = true;
         }
-        let ready = entry.ready_event();
+        let mut ready = vec![entry.ready_event()];
         if matches!(entry.kind, Kind::Datagram(_)) && mask & EVENT_READ != 0 {
             state.game = Some(id);
+            if !state.game_made {
+                state.game_made = true;
+                let touched = state.replay(StreamChannel::Game, &mut Vec::new());
+                ready = touched.iter().map(|id| state.sockets.get(id).and_then(Socket::ready_event)).collect();
+                ready.push(state.sockets.get(&id).and_then(Socket::ready_event));
+                ready.dedup();
+            }
         }
         drop(state);
-        signal(ready);
+        ready.into_iter().for_each(signal);
         true
     }
 
