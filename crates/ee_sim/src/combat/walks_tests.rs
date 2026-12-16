@@ -223,25 +223,48 @@ struct Field {
     log: Vec<String>,
 }
 
-impl AreaHost for Field {
-    fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
+impl AreaRead for Field {
+    fn occupants(&self, x: i32, y: i32) -> Vec<EeCombatHandle> {
         self.tiles.get(&(x, y)).cloned().unwrap_or_default()
     }
-    fn complex_unit(&mut self, unit: EeCombatHandle) -> EeCombatHandle {
+    fn parent(&self, unit: EeCombatHandle) -> EeCombatHandle {
         unit
     }
-    fn distance_squared(&mut self, unit: EeCombatHandle) -> f32 {
+    fn distance(&self, unit: EeCombatHandle) -> f32 {
         self.distance[&unit]
     }
-    fn targetable(&mut self, unit: EeCombatHandle) -> bool {
+    fn targetable(&self, unit: EeCombatHandle) -> bool {
         !self.untargetable.contains(&unit)
     }
-    fn same_player(&mut self, unit: EeCombatHandle) -> bool {
+    fn same_player(&self, unit: EeCombatHandle) -> bool {
         self.own.contains(&unit)
     }
-    fn hit(&mut self, unit: EeCombatHandle) {
-        self.log.push(format!("hit {unit}"));
+}
+
+fn area_victims(input: &EeCombatAreaIn, field: &mut Field) {
+    let mut scan = AreaScan::new(*input);
+    while let Some(unit) = scan.next(field) {
+        field.log.push(format!("hit {unit}"));
     }
+}
+
+#[test]
+fn splash_resumes_the_current_tile_but_reads_the_next_tile_after_damage() {
+    let mut f = Field {
+        tiles: [((0, 0), vec![1, 2]), ((0, 1), vec![3])].into_iter().collect(),
+        distance: [(1, 0.), (2, 0.), (3, 0.), (4, 0.)].into_iter().collect(),
+        own: vec![],
+        untargetable: vec![],
+        log: vec![],
+    };
+    let mut scan = AreaScan::new(EeCombatAreaIn { radius: 1., ..Default::default() });
+    assert_eq!(scan.next(&f), Some(1));
+    f.tiles.clear();
+    f.tiles.insert((0, 1), vec![1, 4]);
+    assert_eq!(scan.next(&f), Some(2));
+    assert_eq!(scan.next(&f), Some(4));
+    assert_eq!(scan.next(&f), None);
+    assert_eq!(scan.victims, [1, 2, 4]);
 }
 
 #[test]

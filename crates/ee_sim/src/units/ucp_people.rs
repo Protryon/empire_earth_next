@@ -82,8 +82,7 @@ trait CitizenHost: UcHost {
     fn finish_work(&mut self, unit: u64, step: i32);
     fn work(&mut self, goal: u64, unit: u64);
     fn fanaticism(&mut self, unit: u64);
-    fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)>;
-    fn due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
+    fn take_due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
 }
 
 fn idle_for_goal(kind: u8) -> bool {
@@ -157,6 +156,26 @@ fn restarted_timer(work: i32, step: i32) -> Option<i32> {
     (work > 0).then(|| if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 })
 }
 
+fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
+    instant || production_time.wrapping_sub(if frame == 0 { 1 } else { frame }) <= 0
+}
+
+/// The expired timer is cleared even when the node is missing or produces
+/// a unit. Effects and research callbacks run after this edit returns.
+fn take_due_research(world: &mut crate::World, unit: u64) -> Option<(i64, bool)> {
+    let source = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+    let fields = &source.unit()?.complex;
+    if i64::from(fields.mCurrentResearch) == TECH_NONE {
+        return None;
+    }
+    let frame = world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs);
+    if !research_due(fields.mProductionTime, frame, source.owner().is_some_and(|p| p.fields.mInstantBuild)) {
+        return None;
+    }
+    UnitEdit::ProductionTime(0).apply_in(world, unit)?;
+    crate::units::tech_cases::due_research(world, unit)
+}
+
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
@@ -168,17 +187,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         h.finish_work(unit, step);
     }
     h.fanaticism(unit);
-    let Some((production_time, mut frame, instant)) = h.research_step(unit) else { return };
-    if frame == 0 {
-        frame = 1;
-    }
-    let left = production_time.wrapping_sub(frame);
-    // under instant build a due research finishes at once (the original's goto)
-    if !instant && left > 0 {
-        return;
-    }
-    h.edit_unit(unit, UnitEdit::ProductionTime(0));
-    if let Some((technology, bundeswehr)) = h.due_research(unit) {
+    if let Some((technology, bundeswehr)) = h.take_due_research(unit) {
         if bundeswehr {
             play_unit_effect(h, class, unit, technology);
         }
@@ -717,23 +726,8 @@ pub mod game {
         fn fanaticism(&mut self, unit: u64) {
             crate::units::cu_life::pulse_live_colors(self.records.owner, unit);
         }
-        fn research_step(&self, unit: u64) -> Option<(i32, i32, bool)> {
-            crate::units::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
-                self.records.owner,
-                |source| {
-                    let u = source.unit()?;
-                    (i64::from(u.complex.mCurrentResearch) != TECH_NONE).then(|| {
-                        (
-                            u.complex.mProductionTime,
-                            source.world.shared.clock.snapshot().map_or(0, |p| p.mTickTimeMs),
-                            source.owner().is_some_and(|p| p.fields.mInstantBuild),
-                        )
-                    })
-                },
-            )
-        }
-        fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
-            crate::units::tech_cases::due_research(self.records.owner, unit)
+        fn take_due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
+            self.records.records(|world| take_due_research(world, unit))
         }
     }
 
