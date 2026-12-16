@@ -3039,11 +3039,12 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
 pub fn units_save(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, out: &mut Vec<u8>) {
     let snapshot = me.read_for(owner, |world, (player, objects)| {
         let s = objects.units_state(world)?;
-        let check = player
-            .ai_session()
-            .inputs()
-            .save_check
-            .then(|| (s.held.len(), s.events.len(), s.memory.len(), s.trades.len()));
+        let check = player.ai_session().inputs().save_check.then_some((
+            s.held.len(),
+            s.events.len(),
+            s.memory.len(),
+            s.trades.len(),
+        ));
         Some((s.save(), check))
     });
     let Some(Some((bytes, check))) = snapshot else {
