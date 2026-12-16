@@ -27,8 +27,7 @@ pub(super) fn play_unit_sound(owner: &dyn GameWorld, unit: u64, id: i64) {
     }
 }
 
-pub(super) fn complete_building(owner: &dyn GameWorld, (worker, building): (u64, u64), target_type: i32) {
-    let player = super::tech_cases::research_building(owner, worker, building);
+pub(super) fn complete_building(owner: &dyn GameWorld, (player, building): (u64, u64), target_type: i32) {
     super::cu_body::game::complete_researched(owner, (player, building), target_type);
     // Wall creation can change the player and class. Audio can run the
     // output sink, so refresh only after playback has returned.

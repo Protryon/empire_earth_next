@@ -70,6 +70,7 @@ struct RemovalMedia {
 
 trait CitizenHost: UcHost {
     fn prepare_research(&mut self, unit: u64) -> Option<bool>;
+    #[cfg(test)]
     fn research(&mut self, unit: u64, technology: i64);
     fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)>;
     fn thunder_sound(&mut self, unit: u64, every: u32) -> Option<crate::units::audio::Cue>;
@@ -94,6 +95,20 @@ fn thunder_due(id: u32, every: u32) -> bool {
     every != 0 && id.is_multiple_of(every)
 }
 
+fn finish_citizen<H: CitizenHost + ?Sized>(h: &mut H, unit: u64, technology: Option<i64>) {
+    #[cfg(not(test))]
+    super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }
+        .run(h.action_owner(), unit);
+    #[cfg(test)]
+    {
+        h.stop_unit_effect(unit);
+        h.edit_unit(unit, UnitEdit::ProductionTime(0));
+        if let Some(technology) = technology {
+            h.research(unit, technology);
+        }
+    }
+}
+
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
 fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, technology: i64) {
@@ -102,9 +117,7 @@ fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, 
         h.start_unit_action(unit, ACTION_IDLE);
         h.unit_action_changed(unit);
     }
-    h.stop_unit_effect(unit);
-    h.edit_unit(unit, UnitEdit::ProductionTime(0));
-    h.research(unit, technology);
+    finish_citizen(h, unit, Some(technology));
     let Some((position, RemovalMedia { sound, media, effects })) = h.removal_media(unit) else { return };
     for effect in media.removal_effects {
         h.place_effect(&effects, effect as u32, position);
@@ -191,11 +204,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if bundeswehr {
             play_unit_effect(h, class, unit, technology);
         }
-        h.stop_unit_effect(unit);
-        h.edit_unit(unit, UnitEdit::ProductionTime(0));
-        if !bundeswehr {
-            h.research(unit, technology);
-        }
+        finish_citizen(h, unit, (!bundeswehr).then_some(technology));
     }
 }
 
@@ -653,9 +662,6 @@ pub mod game {
     impl CitizenHost for crate::units::uc_body::game::SessionGame<'_> {
         fn prepare_research(&mut self, unit: u64) -> Option<bool> {
             crate::units::step::UnitStep::for_owner(self.records.owner, unit, |step| step.prepare_research())
-        }
-        fn research(&mut self, unit: u64, technology: i64) {
-            crate::units::tech_cases::research_unit_in(self.records.owner, unit, technology);
         }
         fn removal_media(&mut self, unit: u64) -> Option<([f32; 3], RemovalMedia)> {
             let (position, source) = self.map_records(|world| {

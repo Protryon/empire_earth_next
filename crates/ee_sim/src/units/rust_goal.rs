@@ -506,11 +506,16 @@ fn first_part<'a>(
     first
 }
 
+pub(super) fn work_outer_in<'a>(
+    world: &'a crate::World,
+    target: &crate::world::UnitView<'a>,
+) -> Option<crate::world::UnitView<'a>> {
+    let complex = target.complex_unit_in(world)?;
+    Some(first_part(world, complex.complex_unit_in(world)).unwrap_or(complex))
+}
+
 fn work_site_in(world: &crate::World, target: &crate::world::UnitView) -> WorkSite {
-    let Some(complex) = target.complex_unit_in(world) else {
-        return WorkSite::default();
-    };
-    let outer = first_part(world, complex.complex_unit_in(world)).unwrap_or(complex);
+    let Some(outer) = work_outer_in(world, target) else { return WorkSite::default() };
     let max_hit_points = outer.stats().map_or(0, |stats| stats.upgrade().fields.mMaxHitPoints as i32);
     let can_work = (outer.hit_points() as i32) < max_hit_points
         && !crate::world::WorldView::from_world(world).is_some_and(|view| view.in_cinematic());
@@ -1812,16 +1817,8 @@ impl BuildHost for OpHost<'_> {
             Vec::new()
         }
     }
-    fn complete_building(&mut self, worker: u64, outer: u64, target_type: i32) {
-        #[cfg(not(test))]
-        {
-            super::goal_view::complete_building(self.owner, (worker, outer), target_type);
-        }
-        #[cfg(test)]
-        {
-            let _ = (worker, outer, target_type);
-        }
-    }
+    #[cfg(test)]
+    fn complete_building(&mut self, _worker: u64, _outer: u64, _target_type: i32) {}
     fn play_effect(&mut self, unit: u64, effect: i32) {
         #[cfg(not(test))]
         {
@@ -1836,6 +1833,7 @@ impl BuildHost for OpHost<'_> {
             let _ = (unit, effect);
         }
     }
+    #[cfg(test)]
     fn finish_production(&mut self, unit: u64, goal: u64) -> bool {
         super::step::UnitStep::for_owner(self.owner, unit, |step| {
             let unit = step.goal_unit().expect("a unit handle");
@@ -1853,22 +1851,8 @@ impl BuildHost for OpHost<'_> {
             let _ = (unit, target);
         }
     }
-    fn fill_parts(&mut self, outer: u64) {
-        #[cfg(not(test))]
-        {
-            let mut current = outer;
-            while let Some((part, maximum)) = super::goal_split::next_part_health(self.owner, current) {
-                if let Some(points) = maximum {
-                    super::eu_body::game::set_hit_points_in(self.owner, part, points);
-                }
-                current = part;
-            }
-        }
-        #[cfg(test)]
-        {
-            let _ = outer;
-        }
-    }
+    #[cfg(test)]
+    fn fill_parts(&mut self, _outer: u64) {}
     fn next_free_tile(&mut self, unit: u64, target: u64) -> Option<[f32; 3]> {
         let mut p = [0.0; 3];
         crate::units::uu_direct::find_next_free_tile(self.owner, unit, target, &mut p).then_some(p)
