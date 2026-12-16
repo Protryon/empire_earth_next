@@ -202,11 +202,6 @@ pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: Te
     }
 }
 
-#[cfg(not(test))]
-pub fn unload_media(node: TechNodeId, player: usize) {
-    unload_media_in(&crate::astar::world_view::RegisteredWorld, node, player);
-}
-
 /// Tree predicates use only the selected records, including in headless worlds.
 impl store::TechStore {
     pub fn is_available(&self, n: TechNodeId) -> bool {
