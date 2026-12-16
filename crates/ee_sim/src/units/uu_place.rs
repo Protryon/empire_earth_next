@@ -6,7 +6,8 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
-    can_stand_on, tile_units_standing, units_on, units_on_tiles, PlacementRead, UuClassView, UuHost, UuView,
+    can_stand_at, tile_units_standing, units_on, units_on_tiles, PlacementRead, PlacementReader, UuClassView, UuHost,
+    UuView,
 };
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
@@ -169,10 +170,27 @@ pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(
         || count((x - 2) / size, (y + 2) / size) != 0
 }
 
+/// UUTL 1 encloses the entire smoothing walk, including every CBTL
+/// line. Close the note before publishing the adjusted waypoints.
+pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
+    use super::uu_note::{Note, Session};
+    let session = Session::from_world(world);
+    let id = session.unit_id(world, unit);
+    let n = Note::for_session(1, Some(session));
+    n.i(id).ps(path).i(i64::from(smooth));
+    if smooth {
+        let kept = naval_path(&mut super::uu_cases::View(world), unit, path);
+        *path = kept.into_iter().map(|i| path[i as usize]).collect();
+    }
+    if n.on() {
+        n.ps(path);
+    }
+}
+
 /// `EEAdjustNavalPath`'s smoothing (0x23df77): the indices of the path points kept: the first, every point the line
 /// from the last kept one would cut too close to land (or past a unit, or when chasing a target within range of the
 /// path's end, or within the first four, or after three dropped), and the last. `path` is the points' (x, y).
-pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -> Vec<u32> {
+pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3]]) -> Vec<u32> {
     let count = path.len() as i32;
     let mut kept = Vec::new();
     if count <= 0 {
@@ -184,33 +202,41 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
     let mut point: Tile = [0, 0];
     let mut skipped = 0;
     let mut skipping = false;
-    let stands = |h: &mut H, t: Tile| can_stand_on(h, t, unit);
+    let stands = |h: &mut dyn PlacementReader, t: Tile| can_stand_at(h, t, unit);
     let mut i = 1;
     while i < count - 1 {
         let keep = 'test: {
             if i <= 4 || skipped > 3 {
                 break 'test true;
             }
-            if h.read_placement(|reader| {
-                reader.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - reader.range(unit) > i as f32
-            }) {
+            if h.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - h.range(unit) > i as f32 {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
             point = [x, y];
-            let (occupied, capture) = h.naval_occupied(x, y);
-            if occupied {
+            if h.naval_obstacle([x, y]) {
                 break 'test true;
             }
             let mut blocked = false;
             if !skipping && (x == start_x || y == start_y) {
                 break 'test false;
             }
-            let line =
-                if skipping { h.tile_line(&capture, [start_x, start_y], [x, y], false, true) } else { Vec::new() };
             let current = [start_x, start_y];
-            for &step in line.iter().skip(1) {
+            let line = if skipping {
+                super::uu_line::tile_line_recorded(
+                    crate::app::capture_record::Record::commit,
+                    &h.capture(),
+                    current,
+                    [x, y],
+                    false,
+                    true,
+                )
+            } else {
+                Vec::new()
+            };
+            for (tx, ty) in line.into_iter().skip(1) {
+                let step = [tx, ty];
                 if blocked {
                     break 'test true;
                 }

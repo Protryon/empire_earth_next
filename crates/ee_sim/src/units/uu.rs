@@ -371,9 +371,12 @@ pub(super) fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
 }
 
-/// Only immutable data needed during a placement walk. The virtual movement,
-/// pathing and graphics calls stay on UuHost, outside the walk.
+/// Immutable placement data, including terrain and movement masks. Callbacks
+/// that change the world stay outside the walk.
 pub trait PlacementReader {
+    fn terrain_allows(&mut self, at: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool;
+    fn water_flag(&mut self, at: Tile) -> i32;
+    fn naval_obstacle(&mut self, at: Tile) -> bool;
     fn airport_facing(&mut self, at: Tile) -> i32;
     fn sees_tile(&mut self, tile: u64, player: u64) -> bool;
     fn ground_at(&mut self, x: f32, y: f32) -> f32;
@@ -409,6 +412,29 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
+        if self.0.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y)) {
+            return false;
+        }
+        let terrain = super::rec::TileSource::Handle(tile)
+            .in_world(self.0)
+            .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32);
+        let target = actor.resolve(self.0);
+        target
+            .dispatch()
+            .is_some_and(|d| super::cls_answers::can_move_on_terrain(&d.class.fields, target.stats(), terrain))
+    }
+    fn water_flag(&mut self, [x, y]: Tile) -> i32 {
+        crate::astar::world_view::ee_astar_tile_flag(self.0, x, y)
+    }
+    fn naval_obstacle(&mut self, at: Tile) -> bool {
+        let map =
+            super::rec::MapSource::Published.select(self.0).expect("naval path requires a published region table");
+        let regions = map.unit_regions_ref().expect("published unit regions");
+        super::uu_place::naval_occupied(at, regions.size(), |rx, ry| {
+            regions.region(rx as u32, ry as u32).map_or(-1, |v| v.len() as i32)
+        })
+    }
     fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
         #[cfg(not(test))]
         {
@@ -531,6 +557,19 @@ impl PlacementReader for super::uu_cases::View<'_> {
 
 #[cfg(test)]
 impl<H: UuHost> PlacementReader for H {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
+        if self.is_edge_tile(x, y) {
+            return false;
+        }
+        let terrain = self.tile_terrain(tile);
+        self.can_move_on_terrain(actor.class, actor.unit, terrain)
+    }
+    fn water_flag(&mut self, [x, y]: Tile) -> i32 {
+        self.continent_tile_flag(x, y)
+    }
+    fn naval_obstacle(&mut self, [x, y]: Tile) -> bool {
+        self.naval_occupied(x, y)
+    }
     fn airport_facing(&mut self, [x, y]: Tile) -> i32 {
         self.facing_quarter(x, y)
     }
@@ -689,6 +728,7 @@ pub trait UuHost {
     fn continent_at(&mut self, x: i32, y: i32) -> u64;
     fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
     fn are_connected_for_unit(&mut self, unit: u64, a: u64, b: u64) -> bool;
+    #[cfg(test)]
     fn continent_tile_flag(&mut self, x: i32, y: i32) -> i32;
     fn continent_link(&mut self, row: u16, column: u16) -> bool;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, ends, thin)` (the C++ leaf with its CBTL record)
@@ -742,7 +782,8 @@ pub trait UuHost {
     fn continent_category_by_id(&mut self, id: u16) -> Option<u8>;
     fn are_connected_by_id(&mut self, a: u16, b: u16, flags: i32) -> bool;
     /// The center and four corners of the ship's clearance square.
-    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture);
+    #[cfg(test)]
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool;
     /// a complex unit's goal's `mKind` (-1: none), `mStats->GetRange()`
     fn goal_kind(&mut self, unit: u64) -> i32 {
         self.read_placement(|reader| reader.goal(unit))
@@ -1780,49 +1821,43 @@ pub fn can_stand_on<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64) -> bool {
     stand_with_reservation(h, at, obj, None)
 }
 
-/// The moving-target search asks about the group's reservation but discards
-/// the result. Sample the actor in the same read, before any terrain virtuals.
+/// The moving-target search still samples the reservation first, even
+/// though it ignores the answer.
 pub(super) fn stand_with_reservation<H: UuHost + ?Sized>(
     h: &mut H,
     at: Tile,
     obj: u64,
     reservation: Option<(u64, [f32; 3])>,
 ) -> bool {
-    let (unit, t) = h.read_placement(|reader| standing_input(reader, at, obj, reservation));
-    stand_on_tile(h, at, obj, unit, t)
+    h.read_placement(|reader| {
+        if let Some((group, point)) = reservation {
+            reader.reservation(group, point);
+        }
+        can_stand_at(reader, at, obj)
+    })
 }
 
-pub(super) fn standing_input(
-    reader: &mut dyn PlacementReader,
-    at: Tile,
-    obj: u64,
-    reservation: Option<(u64, [f32; 3])>,
-) -> (UuView, u64) {
-    if let Some((group, point)) = reservation {
-        reader.reservation(group, point);
-    }
+pub(super) fn can_stand_at(reader: &mut dyn PlacementReader, at: Tile, obj: u64) -> bool {
     let unit = reader.record(obj);
     let map = reader.map_handle();
-    (unit, reader.tile_handle(map, at))
+    let tile = reader.tile_handle(map, at);
+    stand_on_tile(reader, at, obj, unit, tile)
 }
 
-pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
+pub(super) fn stand_on_tile(h: &mut dyn PlacementReader, at: Tile, obj: u64, unit: UuView, t: u64) -> bool {
     let cls = unit.class();
     if cls.domains() & UU_MOVEMENT_AIR != 0 && unit.0.flies_over == 0 {
         return true;
     }
-    if t == 0 || h.is_edge_tile(at[0], at[1]) {
-        return false;
-    }
-    let terrain = h.tile_terrain(t);
-    if !h.can_move_on_terrain(unit.0.class_obj, obj, terrain) {
+    let actor = super::unit_queries::UnitQueries { unit: obj, class: unit.0.class_obj };
+    if t == 0 || !h.terrain_allows(at, t, actor) {
         return false;
     }
     if unit.0.flies_over != 0 || cls.domains() & UU_MOVEMENT_SPACE != 0 {
         return true;
     }
     if cls.domains() & UU_MOVEMENT_SEA != 0 {
-        let flag = h.continent_tile_flag(at[0], at[1]);
+        let flag = h.water_flag(at);
         if flag != 0 {
             let ok = if flag < 0 { unit.water_state() == 0 } else { unit.water_state() != 3 };
             if !ok {
@@ -1830,8 +1865,9 @@ pub(super) fn stand_on_tile<H: UuHost + ?Sized>(h: &mut H, at: Tile, obj: u64, u
             }
         }
     }
-    for u in units_of(h, t) {
-        if !h.passable_by(u, obj) {
+    let map = h.map_handle();
+    for u in h.occupants(map, at) {
+        if !h.passable(u, obj) {
             return false;
         }
     }

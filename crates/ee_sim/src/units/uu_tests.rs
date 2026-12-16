@@ -414,11 +414,8 @@ impl UuHost for Mock {
     fn are_connected_by_id(&mut self, a: u16, b: u16, _flags: i32) -> bool {
         a == b
     }
-    fn naval_occupied(&mut self, x: i32, y: i32) -> (bool, crate::units::uu_line::CombatCapture) {
-        (
-            crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry)))),
-            Default::default(),
-        )
+    fn naval_occupied(&mut self, x: i32, y: i32) -> bool {
+        crate::units::uu_place::naval_occupied([x, y], 4, |rx, ry| i32::from(self.regions.contains(&(rx, ry))))
     }
     fn goal_kind(&mut self, _unit: u64) -> i32 {
         -1
@@ -625,6 +622,7 @@ fn a_unit_stands_on_free_land_and_finds_a_spot() {
     assert!(!can_stand_on(&mut m, [3, 4], me));
     m.units[1].passable = true;
     assert!(can_stand_on(&mut m, [3, 4], me));
+    assert_eq!(m.reads, 6, "one visit per standing query, including every occupant");
     let _ = other;
     // an empty tile entered from (3, 3) away: the first spot, a quarter in (the corner case (3, 3))
     let mut at = [0.0, 0.0, 7.0];
@@ -773,7 +771,7 @@ fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     use crate::units::uu_place::naval_path;
     let mut m = Mock::with_tiles(32, 32);
     let ship = m.add(1, 1, 93, 1, |c| c.mDomains = 4);
-    let path: Vec<[f32; 2]> = (0..10).map(|i| [2.5 + i as f32, 2.5]).collect();
+    let path: Vec<[f32; 3]> = (0..10).map(|i| [2.5 + i as f32, 2.5, 0.]).collect();
     // on one row: from the fifth point the start's row matches, so each is dropped until three are
     let kept = naval_path(&mut m, ship, &path);
     assert_eq!(kept.first(), Some(&0));
@@ -783,8 +781,9 @@ fn a_ship_path_keeps_its_ends_its_first_points_and_the_points_near_units() {
     m.regions.push((7 / 4, 2 / 4));
     let kept = naval_path(&mut m, ship, &path);
     assert!(kept.contains(&5));
+    assert_eq!(m.reads, 0, "no re-entry for goal, region or standing checks");
     assert!(naval_path(&mut m, ship, &[]).is_empty());
-    assert_eq!(naval_path(&mut m, ship, &[[1.0, 1.0]]), vec![0]);
+    assert_eq!(naval_path(&mut m, ship, &[[1.0, 1.0, 0.]]), vec![0]);
 }
 
 #[test]
