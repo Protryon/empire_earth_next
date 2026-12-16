@@ -202,26 +202,25 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
         } else {
             h.find_nearby_target(unit)
         };
-        if target != 0 {
-            if h.current_goal(unit) != Some((GOAL_ATTACK_UNIT, false))
+        if target != 0
+            && (h.current_goal(unit) != Some((GOAL_ATTACK_UNIT, false))
                 || !h.is_land_building(target)
-                || h.attack_of(target) != 0.0
-            {
-                let mut attack = true;
-                if h.category(unit) == CATEGORY_BUILDING_PRIEST {
-                    let other = h.as_complex(target);
-                    if other != 0 {
-                        let (allowed, shielded) = h.conversion(unit, other);
-                        attack = allowed && shielded != Some(true);
-                    }
+                || h.attack_of(target) != 0.0)
+        {
+            let mut attack = true;
+            if h.category(unit) == CATEGORY_BUILDING_PRIEST {
+                let other = h.as_complex(target);
+                if other != 0 {
+                    let (allowed, shielded) = h.conversion(unit, other);
+                    attack = allowed && shielded != Some(true);
                 }
-                if attack {
-                    let new_goal = h.new_attack(unit, target);
-                    let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
-                    h.set_goal(unit, new_goal, keep);
-                    result = true;
-                    h.notice_foreign(unit, target);
-                }
+            }
+            if attack {
+                let new_goal = h.new_attack(unit, target);
+                let keep = goal != 0 && matches!(kind, GOAL_LOCATION | GOAL_PATROL | GOAL_EXPLORE);
+                h.set_goal(unit, new_goal, keep);
+                result = true;
+                h.notice_foreign(unit, target);
             }
         }
         h.restart_search(unit);

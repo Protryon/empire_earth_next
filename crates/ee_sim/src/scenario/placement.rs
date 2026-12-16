@@ -433,7 +433,6 @@ mod tests {
                 TileQuery::NearPoint(a, b, _) => vec![(a, b), (a + 1, b)],
                 TileQuery::Side(a, b, _) => vec![(a - 1, b)],
                 TileQuery::Corner(a, b, _) => vec![(a - 1, b - 1)],
-                _ => panic!("tiles {op:?}"),
             }
         }
     }
