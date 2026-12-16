@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 95, 2026-12-16. Code checkpoint `a0f8eeecb9`. Fetch `origin/rust`
+Round 96, 2026-12-16. Code checkpoint `a632356b73`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 Read the [borrowed World pivot](ee-sim-ownership-pivot.md) before starting a new round.
@@ -97,6 +97,7 @@ removed from the count before measuring round 65.
 | 93 (`cdaf25f4a5`) | 0 | 0 | 0 | 0 | 0 |
 | 94 (`8802618f22`) | 0 | 0 | 0 | 0 | 0 |
 | 95 (`a0f8eeecb9`) | 0 | 0 | 0 | 0 | 0 |
+| 96 (`a632356b73`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -494,6 +495,7 @@ the same toolchain and target. These Linux library counts exclude tests.
 | 93 | 478 | 296 | 774 | 1,528 |
 | 94 | 446 | 287 | 733 | 1,513 |
 | 95 | 408 | 273 | 681 | 1,496 |
+| 96 | 386 | 260 | 646 | 1,476 |
 
 Use the direct sites for the next reductions. Type mentions include
 parameters, casts and fields. Removing a helper can move calls into
@@ -711,6 +713,10 @@ the chosen drop site is already the target tile. The forest walk again
 finishes without sampling that tile. Area and morale operations now
 resolve their inputs within the caller's World.
 
+## Round 96
+
+[First-tick restoration](ee-sim-ownership-pivot.md#first-tick-restoration) now stores typed fixups. Path and turret work runs between borrows in queue order. Unit AI, ghost placement, passenger clearance, trigger scheduling and linked goal repair use the supplied records through each uninterrupted phase. The linked timer test exercises two live arenas.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -771,6 +777,8 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 96 evidence.** The Linux workspace gate passed with 8,900 tests and 7 ignored. The focused suite passed 4,041 tests. Windows x64 MSVC cross-target Clippy, the source guards, release build, live tour, two-AI game, LAN, all 28 scenarios and editor passed. Seed 2 matched 221 golden digests and 106 additional Round 80 records across oracle, units, effects, scenario and groups. Reloading at 2,100 seconds reproduced 686 ticks. The longer matrix was still running at publication.
 
 **Round 95 evidence.** The release build, Linux simulation Clippy,
 Windows x64 cross-target workspace Clippy, safety checks and 4,033
