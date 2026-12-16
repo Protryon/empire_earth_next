@@ -572,7 +572,7 @@ pub fn clear_ghosts(owner: &crate::sim_world::WorldCell) {
     if owner.inspect(std::panic::Location::caller(), ee_sim::app::ghosts::count_in) != 0 {
         let session = owner.shared();
         let _guard = session.ghost_units.section.lock();
-        ee_sim::app::ghosts::clear_locked(owner);
+        super::ghost_preview::clear_locked(owner);
     }
 }
 

@@ -7,9 +7,7 @@
 use crate::ids::GhostId;
 use crate::units::ghost_body::Placement;
 use crate::units::obj_fields::{GhostKey, GhostSnapshot};
-use crate::world::game_hooks::{GameWorld, SharedWorld};
-#[cfg(test)]
-use std::panic::Location;
+use crate::world::game_hooks::SharedWorld;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -187,21 +185,21 @@ pub fn pop_in(w: &mut crate::World) -> Option<GhostId> {
 /// A ghost is registered before its first media callback and removed after
 /// its last one. Both boundaries need the current player, class and camera.
 #[derive(Clone, Copy)]
-pub(crate) enum MediaStep {
+pub enum MediaStep {
     Create { kind: usize, player: u64 },
     DestroyNext { finished: Option<GhostId> },
 }
 
 /// A callback may reenter the game. Keep the queue belonging to the same
 /// world that supplied the player and class without retaining a world borrow.
-pub(crate) struct GhostMedia {
+pub struct GhostMedia {
     pub id: GhostId,
-    pub placement: Placement,
-    pub owner: Arc<SharedWorld>,
+    pub(crate) placement: Placement,
+    pub(crate) owner: Arc<SharedWorld>,
 }
 
 impl MediaStep {
-    fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
+    pub fn prepare(self, w: &mut crate::World) -> Option<GhostMedia> {
         let mut id = match self {
             Self::Create { kind, player } => {
                 let mut obj = crate::units::obj_fields::GhostObj { preview_owned: true, ..Default::default() };
@@ -241,26 +239,6 @@ impl MediaStep {
             id = pop_in(w)?;
         }
     }
-
-    pub(crate) fn begin(self, world: &dyn GameWorld) -> Option<GhostMedia> {
-        world.update(|w| self.prepare(w))
-    }
-}
-
-/// The caller holds the preview section for this walk. End each world
-/// borrow before media callbacks, then resume from the live tail.
-/// Borrowed fixture records leave the list without media callbacks or deletion.
-pub fn clear_locked(world: &dyn GameWorld) {
-    let mut destroyed = None;
-    while let Some(GhostMedia { id, placement, owner }) =
-        (MediaStep::DestroyNext { finished: destroyed.take() }).begin(world)
-    {
-        #[cfg(not(test))]
-        crate::units::ghost_more::destroy(world, placement, &owner);
-        #[cfg(test)]
-        let _ = (placement, owner);
-        destroyed = Some(id);
-    }
 }
 
 #[cfg(test)]
@@ -268,10 +246,13 @@ mod tests {
     use super::*;
     use crate::world::game_hooks::{with_world, with_world_mut};
 
-    fn clear(owner: &dyn GameWorld) {
+    fn clear() {
         let preview = with_world(|w| w.shared.ghost_units.clone());
         let _guard = preview.section.lock();
-        clear_locked(owner);
+        let mut finished = None;
+        while let Some(media) = with_world_mut(|w| MediaStep::DestroyNext { finished }.prepare(w)) {
+            finished = Some(media.id);
+        }
     }
 
     fn count() -> usize {
@@ -281,15 +262,6 @@ mod tests {
         with_world(|w| at_in(w, index))
     }
 
-    struct Fixture;
-    impl GameWorld for Fixture {
-        fn read(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            with_world(f);
-        }
-        fn write(&self, _: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            with_world_mut(f);
-        }
-    }
     use crate::units::obj_fields::{GhostEdit, GhostObj};
 
     fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
@@ -330,7 +302,7 @@ mod tests {
         let draws = std::iter::from_fn(|| with_world(|w| records.next_in(w)));
         assert_eq!(draws.map(|g| g.fields.mTileX).collect::<Vec<_>>(), [7, 3]);
         preview.set_visible(false);
-        clear(&Fixture);
+        clear();
     }
 
     #[test]
@@ -406,7 +378,7 @@ mod tests {
         });
         assert_eq!(with_ghost_mut(publish, |_| panic!("stale handle")), None::<()>);
         assert_eq!(at(1), Some(id));
-        clear(&Fixture);
+        clear();
         with_world_mut(|w| {
             assert!(w.remove_ghost(replacement).is_some());
         });
@@ -424,7 +396,7 @@ mod tests {
         first.ghost_units.set_visible(false);
         assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
         with_ghost_mut(GhostEdit::Publish(GhostId::from_parts(1, 1).to_raw()), |_| ());
-        clear(&Fixture);
+        clear();
         assert_eq!(count(), 0);
     }
 
@@ -437,7 +409,7 @@ mod tests {
             push_in(world, borrowed);
             (owned, borrowed)
         });
-        clear(&Fixture);
+        clear();
         with_world_mut(|world| {
             assert_eq!(count_in(world), 0);
             assert!(world.ghost(owned).is_none());
@@ -517,7 +489,7 @@ mod tests {
         assert_eq!(with_world(|w| parts::<3>(w, 1)).1, [Some(b), None, None]);
         assert_eq!(with_world(|w| parts::<3>(w, usize::MAX)).1, [None; 3]);
         assert_eq!((count(), preview.visible()), (2, true));
-        clear(&Fixture);
+        clear();
         assert_eq!((count(), preview.visible()), (0, true));
         preview.set_visible(false);
         assert_eq!(count(), 0);
