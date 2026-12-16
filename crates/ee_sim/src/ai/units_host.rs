@@ -218,6 +218,13 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
             t.space_tiles = r.num_space_tiles;
             t.largest_sea = r.largest_continent_in(w, k::CATEGORY_WATER);
         }
+        let row = |i| w.data.cp_behavior(i);
+        t.epoch_advance_time_scale = row(94).mFloatValue;
+        let (f, d) = (row(124), row(125));
+        t.carrier_fighters =
+            [f.mIntValue1, f.mIntValue2, f.mFloatValue as i32, d.mIntValue1, d.mIntValue2, d.mFloatValue as i32];
+        t.population_cap_own_weight = row(93).mFloatValue;
+        t.population_cap_other_weight = row(92).mFloatValue;
     });
     let entry = crate::ai::next_game::capabilities_in(g.world_owner(), g.me_ptr);
     t.fills_garrison = entry.is_some_and(|e| e.fills_garrison);
@@ -266,22 +273,6 @@ pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
     t.prehistoric_peace = settings.prehistoric_peace_on(id);
     t.stone_peace = settings.stone_peace_on(id);
     t.naval_flee = settings.naval_flee_on(id);
-    let row = |i: usize| ee_data::tables::cp_behavior(i);
-    t.epoch_advance_time_scale = row(94).mFloatValue;
-    let (f, d) = (row(124), row(125));
-    let fighters = [
-        f.mIntValue1 as i32,
-        f.mIntValue2 as i32,
-        f.mFloatValue as i32 as i32,
-        d.mIntValue1 as i32,
-        d.mIntValue2 as i32,
-        d.mFloatValue as i32 as i32,
-    ];
-    for (slot, n) in t.carrier_fighters.iter_mut().zip(fighters) {
-        *slot = n as i32;
-    }
-    t.population_cap_own_weight = row(93).mFloatValue;
-    t.population_cap_other_weight = row(92).mFloatValue;
 }
 
 /// An area's random point (`GetTileSet().GetRandomPoint(URandom(seed))`); false for an empty area.

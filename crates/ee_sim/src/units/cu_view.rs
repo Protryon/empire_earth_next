@@ -204,7 +204,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         crate::units::uai_cond::ReadOwner.live_in(self.owner, unit)
     }
     fn default_response_range(&mut self) -> f32 {
-        ee_data::tables::cp_behavior(48).mFloatValue
+        self.owner.inspect(|world| world.data.cp_behavior(48).mFloatValue)
     }
     fn valid_tile(&mut self, x: u32, y: u32) -> bool {
         rec::MapSource::terrain(0).read(self.owner, |_, m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)

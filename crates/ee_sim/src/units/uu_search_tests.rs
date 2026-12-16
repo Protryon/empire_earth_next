@@ -130,9 +130,6 @@ impl SrHost for Mock {
         self.targetable.push((unit, class));
         true
     }
-    fn targeting_table(&mut self) -> [i32; 30] {
-        [7; 30]
-    }
     fn begin_record(&self, tag: u32) -> Option<Record> {
         Some(Record::for_recording(tag, self.capture.clone()?))
     }
@@ -163,6 +160,19 @@ fn region_candidates_require_a_live_enemy_that_is_not_disabled() {
         let mut m = Mock { candidate: Candidate { enemy, hp, disabled, ..Default::default() }, ..Default::default() };
         assert_eq!(search(&mut m, Kind::Regions, UNIT).candidate(5), expected);
     }
+}
+
+#[test]
+fn search_weights_belong_to_the_world_that_supplied_the_stats() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let unit = crate::world::Unit::new(true);
+    let weights = std::array::from_fn(|i| i as i32 - 12);
+    std::sync::Arc::make_mut(&mut first.data).targeting = Some(weights);
+    std::sync::Arc::make_mut(&mut second.data).targeting = None;
+    assert_eq!(search_stats(&first, &unit, None).table, weights);
+    assert_eq!(search_stats(&second, &unit, None).table, [0; 30]);
+    assert_eq!(search_defaults(&first).table, weights);
 }
 
 #[test]
@@ -251,6 +261,7 @@ fn search_target_records_cbst() {
     m.stats.range = 4.0;
     m.stats.melee = 1;
     m.stats.tick_random = 9;
+    m.stats.table = [7; 30];
     let stats = m.stats;
     let regions = crate::combat::regions::EeCombatUnitRegions::new(1, 16);
     let best = search_target(&mut m, UNIT, [1, 2, 3, 4], [5, 6], Some(&regions), stats, 0.5, &mut |i, r, calls| {

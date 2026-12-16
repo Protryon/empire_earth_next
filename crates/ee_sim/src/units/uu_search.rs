@@ -84,6 +84,11 @@ pub(super) fn neighbors(units: &crate::world::unit::Units, unit: u64) -> [u64; 2
     links.map_or([0, 0], |links| [links.prev as u64, links.next as u64])
 }
 
+/// Keep targeting weights with the rest of the search snapshot, even if the source unit is gone.
+fn search_defaults(world: &crate::World) -> EeCombatSearchIn {
+    EeCombatSearchIn { table: world.data.targeting.unwrap_or([0; 30]), ..Default::default() }
+}
+
 pub(super) fn search_stats(
     w: &crate::World,
     u: &crate::world::Unit,
@@ -101,7 +106,7 @@ pub(super) fn search_stats(
         over_walls: i32::from(stats.is_some_and(|s| s.fields.mCanFireOverWalls)),
         unit_x: u.rts.mTileX,
         unit_y: u.rts.mTileY,
-        ..Default::default()
+        ..search_defaults(w)
     }
 }
 
@@ -132,8 +137,6 @@ pub trait SrHost {
     fn attack_factor(&mut self, unit: u64, t: u64) -> f32;
     /// `ee_units_uu_targetable(unit, class, 1)`
     fn can_target(&mut self, unit: u64, target: u64) -> bool;
-    /// `ee_data_ai_targeting_table` (zero when not loaded)
-    fn targeting_table(&mut self) -> [i32; 30];
     /// `EESimCaptureRecord::Active()`
     fn begin_record(&self, tag: u32) -> Option<Record>;
     /// a record's `Commit()`
@@ -292,11 +295,6 @@ impl<H: SrHost + ?Sized> SearchCallbacks for Search<'_, H> {
     }
 }
 
-/// The search's inputs from the unit (`EEUUTargetSearch`'s constructor's reads; `EESearchTargetAlongList`'s locals).
-fn input<H: SrHost + ?Sized>(h: &mut H, stats: EeCombatSearchIn, [x, y]: [i32; 2], scale: f32) -> EeCombatSearchIn {
-    EeCombatSearchIn { scale, x, y, table: h.targeting_table(), ..stats }
-}
-
 fn search<H: SrHost + ?Sized>(h: &mut H, kind: Kind, unit: u64) -> Search<'_, H> {
     let record = h.begin_record(match kind {
         Kind::Regions => TAG_CBST,
@@ -336,12 +334,17 @@ pub fn search_target<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let mut i = input(h, stats, [x, y], scale);
-    i.left = area[0];
-    i.top = area[1];
-    i.right = area[2];
-    i.bottom = area[3];
-    i.region_size = regions.map_or(0, |r| r.size());
+    let i = EeCombatSearchIn {
+        x,
+        y,
+        scale,
+        left: area[0],
+        top: area[1],
+        right: area[2],
+        bottom: area[3],
+        region_size: regions.map_or(0, |r| r.size()),
+        ..stats
+    };
     let mut s = search(h, Kind::Regions, unit);
     let out = walk(&i, regions, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -375,8 +378,7 @@ pub fn search_along_list<H: SrHost + ?Sized>(
     scale: f32,
     walk: &mut Walk<'_>,
 ) -> u64 {
-    let stats = h.stats(unit);
-    let i = input(h, stats, [x, y], scale);
+    let i = EeCombatSearchIn { x, y, scale, ..h.stats(unit) };
     let mut s = search(h, Kind::AlongList, unit);
     let out = walk(&i, None, &mut s);
     let trace = std::mem::take(&mut s.trace);
@@ -551,7 +553,7 @@ pub mod game {
             let stats = self.owner.inspect(|world| {
                 recording = Some(world.shared.recording.clone());
                 let Some((source, cls)) = rec::unit_and_class_in(world, unit) else {
-                    return EeCombatSearchIn::default();
+                    return search_defaults(world);
                 };
                 search_stats(world, source, cls)
             });
@@ -689,11 +691,6 @@ pub mod game {
             // Anti-air exceptions can reacquire the world for damage factors.
             input.is_some_and(|i| crate::combat::leaves::can_target_class(&i))
         }
-        fn targeting_table(&mut self) -> [i32; 30] {
-            let mut t = [0i32; 30];
-            ee_data::tables::ee_data_ai_targeting_table(&mut t);
-            t
-        }
         fn begin_record(&self, tag: u32) -> Option<Record> {
             let owner = self.recording.as_ref()?;
             owner.active().then(|| Record::for_recording(tag, owner.clone()))
@@ -723,7 +720,7 @@ pub mod game {
                     stats.position_y = m[1][3];
                     stats
                 })
-                .unwrap_or_default();
+                .unwrap_or_else(|| search_defaults(world));
             stats.tick_random = source.publication.view().and_then(|v| v.physics()).map_or(0, |p| p.mTickRandom);
             (source, stats)
         });
