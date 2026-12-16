@@ -810,15 +810,13 @@ mod live {
     }
 
     #[cfg(not(test))]
-    pub(crate) use entry_points::notify_group;
-    #[cfg(not(test))]
     pub use entry_points::*;
 }
 
 #[cfg(not(test))]
-pub use live::*;
+pub(crate) use live::path_area_id_at_in;
 #[cfg(not(test))]
-pub(crate) use live::{notify_group, path_area_id_at_in};
+pub use live::*;
 
 #[cfg(test)]
 mod tests {

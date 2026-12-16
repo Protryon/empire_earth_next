@@ -189,6 +189,10 @@ fn with_state_g<R>(
     me.read_world(owner, |t| with_next_mut(owner, me, |s| G::new(owner, t, me).map(|g| f(&g, s))))
 }
 
+fn player_id(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle) -> u32 {
+    owner.inspect(|world| PlayerView::from_world_handle(world, me.0).map_or(0, |p| p.id()))
+}
+
 fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
     crate::ai::names_db::class_name(session, i64::from(t))
 }
@@ -1958,7 +1962,7 @@ pub(crate) fn ee_ai_next_prepare(session: &Arc<Session>, me: CpHandle, scripts: 
 }
 
 fn prepare(session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>) -> bool {
-    let id = scripts.owner.inspect(|world| PlayerView::from_world_handle(world, me.0).map_or(0, |p| p.id()));
+    let id = player_id(scripts.owner, me);
     let (need_open, ok_early) = with_next_mut(scripts.owner, me, |s| {
         if s.script.is_empty() {
             s.script = choose_script(session, id, s, scripts.catalog);

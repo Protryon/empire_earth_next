@@ -162,7 +162,7 @@ fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, refe
     if reference {
         crate::units::cu_fwd_view::add_unit_ref_in(owner, unit);
     }
-    pw::clear_goals(unit);
+    pw::clear_goals(owner, unit);
     set_goal();
     pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE);
     if reference {
