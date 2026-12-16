@@ -803,7 +803,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
     impl TechGame for RecordingGame {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
         fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, tree: TechTreeId, id: i32) {
+        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32) {
             self.researched.lock().unwrap().push((tree, id));
         }
         fn count_research(&self, _: TechTreeId) {}
@@ -817,7 +817,16 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         fn verify_failed(&self, line: i32) {
             panic!("unexpected tech verify failure at {line}");
         }
-        fn media(&self, _: &crate::tech::area_records::AreaRecords, _: usize, _: Media, _: i32, _: bool) {}
+        fn media(
+            &self,
+            _: Option<&dyn crate::world::game_hooks::GameWorld>,
+            _: &crate::tech::area_records::AreaRecords,
+            _: usize,
+            _: Media,
+            _: i32,
+            _: bool,
+        ) {
+        }
     }
 
     fn install_catalog(world: &mut crate::World, base_food: i32, civ_base_cost: i32, title: i32) {
@@ -1033,7 +1042,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
     impl TechGame for TraceGame {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {}
         fn update_interface(&self, _: TechTreeId, _: bool) {}
-        fn on_researched(&self, _: TechTreeId, id: i32) {
+        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, _: TechTreeId, id: i32) {
             self.0.lock().unwrap().push(id);
         }
         fn count_research(&self, _: TechTreeId) {}
@@ -1047,7 +1056,16 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         fn verify_failed(&self, line: i32) {
             panic!("unexpected tech verify failure at {line}");
         }
-        fn media(&self, _: &crate::tech::area_records::AreaRecords, _: usize, _: Media, _: i32, _: bool) {}
+        fn media(
+            &self,
+            _: Option<&dyn crate::world::game_hooks::GameWorld>,
+            _: &crate::tech::area_records::AreaRecords,
+            _: usize,
+            _: Media,
+            _: i32,
+            _: bool,
+        ) {
+        }
     }
 
     fn build_world(

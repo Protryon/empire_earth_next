@@ -267,27 +267,22 @@ pub fn damage_taken(p: u64, attacker: i32, amount: i32, unit: u64) {
     }
 }
 
-/// `EpochMediaLoaded(epoch)` (`loaded`) and `EpochMediaUnloaded(epoch)`: a computer player's only.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
+/// Tree walks with a session keep epoch notifications in the same world.
 #[cfg(not(test))]
-pub fn ee_units_player_epoch_media(player: *mut c_void, epoch: i32, loaded: bool) {
-    let p = player as u64;
-    if is_computer(p) {
-        cp::ee_cp_pl_epoch_media(p, epoch, loaded);
+pub fn epoch_media(owner: Option<&dyn crate::world::game_hooks::GameWorld>, player: u64, epoch: i32, loaded: bool) {
+    match owner {
+        Some(owner) if computer_in(owner, player) => cp::epoch_media_in(owner, player, epoch, loaded),
+        None if is_computer(player) => cp::ee_cp_pl_epoch_media(player, epoch, loaded),
+        _ => {}
     }
 }
 
-/// `EpochReached(epoch)`: a computer player's only.
-///
-/// # Safety
-/// As [`ee_units_player_add_resource`].
 #[cfg(not(test))]
-pub fn ee_units_player_epoch_reached(player: *mut c_void, epoch: i32) {
-    let p = player as u64;
-    if is_computer(p) {
-        cp::ee_cp_pl_epoch_reached(p, epoch);
+pub fn epoch_reached(owner: Option<&dyn crate::world::game_hooks::GameWorld>, player: u64, epoch: i32) {
+    match owner {
+        Some(owner) if computer_in(owner, player) => cp::epoch_reached_in(owner, player, epoch),
+        None if is_computer(player) => cp::ee_cp_pl_epoch_reached(player, epoch),
+        _ => {}
     }
 }
 
