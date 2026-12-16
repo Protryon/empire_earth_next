@@ -383,7 +383,7 @@ fn flush_with(owner: &dyn crate::world::game_hooks::GameWorld, check: impl FnOnc
         place_entry(owner, unit, creator);
     }
     for (unit, _) in lists.take_placements() {
-        super::cu_fwd_view::release_unit_ref(unit);
+        super::cu_fwd_view::release_unit_ref_in(owner, unit);
     }
 }
 

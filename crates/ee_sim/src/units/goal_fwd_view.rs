@@ -84,10 +84,7 @@ pub(crate) fn goal_fwd(
                     _ => (CastTarget::Global, io.i[3]),
                 };
                 let order = CastOrder { class: io.i[0] as u32, caster: io.i[1] as u32, player: player as u32, target };
-                let pending = match owner {
-                    Some(owner) => owner.inspect(|world| order.prepare(world)),
-                    None => crate::scenario::world_views::read_world(|world| order.prepare(world)),
-                };
+                let pending = world_owner.inspect(|world| order.prepare(world));
                 i64::from(pending.is_some_and(|cast| cast.execute()))
             }
             GoalOp::ResetSavedGroup => {
@@ -110,15 +107,15 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::ScaledCost => {
                 let node = crate::tech::tree_objects::from_handle(b as i64).expect("a live tech node");
-                let (pricing, computer) = GoalCost(node).live(a);
+                let (pricing, computer) = GoalCost(node).live_in(world_owner, a);
                 let cost = pricing.resource(io.i[0] as i32, 1.0);
                 i64::from(computer.map_or(cost, |scale| scale.apply(cost)))
             }
-            GoalOp::CpActiveGroup => {
-                crate::units::host_fwd::with_player(a, |pl| pl.objects.mActiveGroup.raw() as i64).unwrap_or(0)
-            }
+            GoalOp::CpActiveGroup => world_owner
+                .inspect(|w| crate::units::player::with_player_in(w, a, |pl| pl.objects.mActiveGroup.raw() as i64))
+                .unwrap_or(0),
             GoalOp::HighTechTools => {
-                let epoch = crate::units::host_fwd::unit_epoch(a);
+                let epoch = world_owner.inspect(|world| crate::units::host_fwd::unit_epoch(world, a));
                 i64::from(crate::units::host_fwd::epoch_high_tech_tools(epoch))
             }
             GoalOp::PostUnloadClass => {
@@ -190,7 +187,7 @@ pub(crate) fn goal_fwd(
                     None => {
                         let query =
                             if complex { UnitQuery::WorldComplex(a as u32) } else { UnitQuery::WorldId(a as u32) };
-                        query.read(|_, unit| unit as i64).unwrap_or_default()
+                        world_owner.inspect(|w| query.resolve(w).unwrap_or_default() as i64)
                     }
                 }
             }
@@ -268,7 +265,7 @@ pub(crate) fn goal_fwd(
                 let kind =
                     rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mUnitType as u64))
                         .unwrap_or(0);
-                let player = cu_fwd_view::owner(a);
+                let player = cu_fwd_view::owner_in(world_owner,a);
                 world_owner.update(|world| crate::units::player_rest::media_check(world, player, kind as i32, false));
                 0
             }
@@ -278,20 +275,22 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::NearestSite => crate::units::player_body::nearest_construction_site(
                 &mut crate::units::group_host::GameGroups::for_owner(world_owner),
-                cu_fwd_view::owner(a),
+                cu_fwd_view::owner_in(world_owner, a),
                 a,
             ) as i64,
             GoalOp::CanProduce => {
                 let tech = rec::with_unit_and_class_in(world_owner, b, |_, _, c| c.map_or(0, |c| c.fields.mTechnology))
                     .unwrap_or(0);
-                let owner = p(cu_fwd_view::owner(a));
+                let owner = p(cu_fwd_view::owner_in(world_owner, a));
                 let ok =
                     crate::units::player_kind::can_produce(world_owner, owner as u64, (tech, 0x20, 1), true, 3, None);
                 i64::from(ok)
             }
             // units round 21 (fork G): `EEPlayerRefs(a->mPlayer)`'s CAN_AFFORD_REPAIR of target b for unit a
             GoalOp::CanAffordRepair => {
-                let Some(refs) = crate::units::player::refs_of(cu_fwd_view::owner(a)) else { return Some(0) };
+                let Some(refs) = crate::units::player::refs_of(cu_fwd_view::owner_in(world_owner, a)) else {
+                    return Some(0);
+                };
                 i64::from(refs.economy(|e| e.can_repair((b, a), io.i[0] as u32)))
             }
             GoalOp::Pay => {
@@ -300,30 +299,25 @@ pub(crate) fn goal_fwd(
             }
             GoalOp::AddResource => {
                 let (i, n) = (io.i[0] as u32 as i32, io.i[1] as i32);
-                crate::units::player_kind::add_resource(world_owner, cu_fwd_view::owner(a), i, n);
+                crate::units::player_kind::add_resource(world_owner, cu_fwd_view::owner_in(world_owner, a), i, n);
                 0
             }
             // `ee_units_eu_take_hit(a, b, UMFloatToLong(b->mStats->mAttack), 0, 1)`
             GoalOp::TakeHit => {
                 let damage =
-                    ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live(b)) as i32 as i64;
-                crate::units::eu_hit::game::ee_units_eu_take_hit(owner, p(a), p(b), damage, 0, 1);
+                    ee_base::math::um::lrintf(crate::units::cu_records::FloatField::Attack.live_in(world_owner, b))
+                        as i64;
+                crate::units::eu_hit::game::run_take_hit(world_owner, (a, b), damage, 0, 1);
                 0
             }
             GoalOp::InWorkReach => i64::from(crate::combat::cg_query::cgq_in_work_reach(a, b)),
             GoalOp::NoticeForeignUnit => {
-                crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
+                crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner_in(world_owner, a), b);
                 0
             }
-            GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live(a),
+            GoalOp::IsHuman => crate::units::cu_records::Query::IsHuman.live_in(world_owner, a),
             GoalOp::AreaRandomPoint => {
-                let at = match owner {
-                    Some(owner) => crate::astar::cm_inline::continent_point_in(owner, a),
-                    None => crate::scenario::world_views::read_world(|w| {
-                        crate::astar::cm_inline::ContinentSample::read(w, a)
-                    })
-                    .draw(),
-                };
+                let at = crate::astar::cm_inline::continent_point_in(world_owner, a);
                 io.i[0] = at.mX as i32 as i64;
                 io.i[1] = at.mY as i32 as i64;
                 0
@@ -413,10 +407,7 @@ pub(crate) fn goal_fwd(
                 let read = |w: &crate::World| {
                     crate::astar::objects::area_ref_in(w.areas(), w.towns(), a).map(|r| r.area.hull_bounds)
                 };
-                let bounds = match owner {
-                    Some(owner) => owner.inspect(read),
-                    None => crate::scenario::world_views::read_world(read),
-                };
+                let bounds = world_owner.inspect(read);
                 bounds.map_or(0, |bounds| match op {
                     GoalOp::AreaTop => bounds.top as i64,
                     GoalOp::AreaBottom => bounds.bottom as i64,
@@ -425,11 +416,9 @@ pub(crate) fn goal_fwd(
                 })
             }
             GoalOp::ContinentAt => crate::units::host_fwd::cm().unit_continent_at(a) as i64,
-            GoalOp::TileVisible => i64::from(
-                crate::units::player_units::UnitQuery::Unit(a)
-                    .read(|world, unit| crate::units::tile_sight::VisibleTile(b).for_owner(world, unit))
-                    .unwrap_or(false),
-            ),
+            GoalOp::TileVisible => {
+                i64::from(world_owner.inspect(|world| crate::units::tile_sight::VisibleTile(b).for_owner(world, a)))
+            }
             GoalOp::SpaceMap => i64::from(crate::units::host_fwd::is_space_map()),
             // player a's event at unit b's tile, text i[0]
             GoalOp::AddEvent => {
@@ -446,7 +435,7 @@ pub(crate) fn goal_fwd(
                 0
             }
             GoalOp::RestoreTarget { complex } => {
-                crate::units::world_save::restore_goal_target(owner, a as u32, complex) as i64
+                crate::units::world_save::restore_goal_target(world_owner, a as u32, complex) as i64
             }
             _ => return None,
         })

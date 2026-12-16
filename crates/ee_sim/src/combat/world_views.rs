@@ -95,7 +95,10 @@ pub(super) fn release_attacker(owner: Option<&dyn GameWorld>, unit: u64) {
         w.units().get_by_handle(unit)?.complex.mLastAttacker.map(|id| w.units().handle_of(id).unwrap_or(0))
     });
     if let Some(previous) = previous {
-        crate::units::cu_fwd_view::unit_dereference(previous);
+        match owner {
+            Some(owner) => crate::units::cu_fwd_view::release_unit_ref_in(owner, previous),
+            None => crate::units::cu_fwd_view::unit_dereference(previous),
+        }
     }
     write_unit_for(owner, unit, |u| u.complex.mLastAttacker = None);
 }

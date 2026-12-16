@@ -477,8 +477,8 @@ mod live {
         model.assets.graphics.turret_count(model.handle) as u32
     }
 
-    pub(super) fn high_tech_tools(_: &Host<'_>, object: u64) -> bool {
-        let epoch = crate::units::host_fwd::unit_epoch(object);
+    pub(super) fn high_tech_tools(h: &Host<'_>, object: u64) -> bool {
+        let epoch = inspect(h, |world| crate::units::host_fwd::unit_epoch(world, object));
         crate::units::host_fwd::epoch_high_tech_tools(epoch)
     }
 
