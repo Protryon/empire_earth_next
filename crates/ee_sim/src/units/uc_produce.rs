@@ -454,8 +454,13 @@ pub(crate) mod game {
                 .unwrap_or_default()
         }
         fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
-            control
-                .map_or(0, |id| atc::host_free_cargo_weight(id, std::ptr::with_exposed_provenance_mut(unit as usize)))
+            control.map_or(0, |id| {
+                atc::host_free_cargo_weight(
+                    self.records.owner,
+                    id,
+                    std::ptr::with_exposed_provenance_mut(unit as usize),
+                )
+            })
         }
         fn transport_capacity(&mut self, unit: u64) -> i32 {
             rec::with_unit_and_class_in(self.records.owner, unit, |_, _, c| {

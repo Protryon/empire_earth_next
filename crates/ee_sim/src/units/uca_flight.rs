@@ -196,7 +196,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         ucn_noted::ee_units_ucn_take_off_from_carrier(self.records.owner, class, unit);
     }
     fn nearest_airport(&mut self, control: Option<AtcId>, unit: u64) -> u64 {
-        control.map_or(0, |id| atc::host_find_nearest_airport(id, p(unit)) as u64)
+        control.map_or(0, |id| atc::host_find_nearest_airport(self.records.owner, id, p(unit)) as u64)
     }
     fn home(&mut self, unit: u64) -> u64 {
         self.records
@@ -284,7 +284,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn add_weight(&mut self, unit: u64) {
         if let Some(id) = self.traffic(unit) {
-            atc::host_add_cargo_weight(id, p(unit));
+            atc::host_add_cargo_weight(self.records.owner, id, p(unit));
         }
     }
     fn transform(&mut self, unit: u64) -> GeTransformation {

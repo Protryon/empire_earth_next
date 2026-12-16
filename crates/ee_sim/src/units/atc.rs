@@ -335,12 +335,10 @@ fn release_slot<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, s: usize) {
 }
 
 /// `AddCargoWeight` (0x54e9a8).
-pub fn add_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) {
-    UnitStep::for_owner(&crate::astar::world_view::RegisteredWorld, unit as u64, |step| {
-        let weight = h.weight(step.world, step.handle as Unit);
-        let a = p.control_mut(step.world);
-        a.used_cargo = a.used_cargo.wrapping_add(weight);
-    });
+pub fn add_cargo_weight(world: &mut crate::World, p: AtcRef, h: &(impl PlaneRecords + ?Sized), unit: Unit) {
+    let weight = h.weight(world, unit);
+    let a = p.control_mut(world);
+    a.used_cargo = a.used_cargo.wrapping_add(weight);
 }
 
 /// `RemoveCargoWeight` (0x54fc39).
@@ -441,18 +439,8 @@ pub fn queue_request<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit, u
 }
 
 /// `GetFreeCargoWeight` (0x54eaf7): the airport's room, -1 when it is not listed.
-pub fn free_cargo_weight<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, airport: Unit) -> i32 {
-    UnitStep::for_owner(
-        &crate::astar::world_view::RegisteredWorld,
-        airport as u64,
-        |UnitStep { world, handle, .. }| {
-            p.control(world)
-                .slots
-                .iter()
-                .find(|s| s.airport_ptr() as u64 == handle)
-                .map_or(-1, |slot| h.slot_room(world, slot))
-        },
-    )
+pub fn free_cargo_weight(world: &crate::World, p: AtcRef, h: &(impl PlaneRecords + ?Sized), airport: Unit) -> i32 {
+    p.control(world).slots.iter().find(|s| s.airport_ptr() == airport).map_or(-1, |slot| h.slot_room(world, slot))
 }
 
 /// `RemoveFromTakeoffQueues` (0x54ec8c): the plane out of the first takeoff queue holding it, its clearance revoked.
@@ -881,20 +869,13 @@ pub fn repair_pointers<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H) -> i32 {
 
 /// `FindNearestAirport` (0x55014c): the nearest other airport with room for the plane, or null (also with the used
 /// cargo over the maximum).
-pub fn find_nearest_airport<H: AtcHost + ?Sized>(p: AtcRef, h: &mut H, unit: Unit) -> Unit {
-    UnitStep::for_owner(
-        &crate::astar::world_view::RegisteredWorld,
-        unit as u64,
-        |UnitStep { world, handle, .. }| {
-            let a = p.control(world);
-            let needed = h.weight(world, handle as Unit);
-            if a.used_cargo > a.max_cargo {
-                return None;
-            }
-            first_with_room(&a.candidates_in(world, h, handle as Unit), needed)
-        },
-    )
-    .unwrap_or_default()
+pub fn find_nearest_airport(world: &crate::World, p: AtcRef, h: &(impl PlaneRecords + ?Sized), unit: Unit) -> Unit {
+    let a = p.control(world);
+    let needed = h.weight(world, unit);
+    if a.used_cargo > a.max_cargo {
+        return std::ptr::null_mut();
+    }
+    first_with_room(&a.candidates_in(world, h, unit), needed).unwrap_or_default()
 }
 
 struct AirportAlive<'a, H: ?Sized>(SlotAt, &'a H);
@@ -1048,8 +1029,8 @@ pub(super) fn delete(player: u64, index: usize) {
 
 // ---- internal methods over the live units
 
-pub fn host_add_cargo_weight(p: AtcId, unit: Unit) {
-    add_cargo_weight(AtcRef(p), &mut Live, unit);
+pub fn host_add_cargo_weight(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, unit: Unit) {
+    owner.update(|world| add_cargo_weight(world, AtcRef(p), &Live, unit))
 }
 pub fn host_remove_cargo_weight(p: AtcId, unit: Unit) {
     remove_cargo_weight(AtcRef(p), &mut Live, unit);
@@ -1060,8 +1041,8 @@ pub fn host_add_airport(p: AtcId, airport: Unit) {
 pub fn host_queue_request(p: AtcId, airport: Unit, unit: Unit, kind: i32) -> i32 {
     queue_request(AtcRef(p), &mut Live, airport, unit, kind) as i32
 }
-pub fn host_free_cargo_weight(p: AtcId, airport: Unit) -> i32 {
-    free_cargo_weight(AtcRef(p), &mut Live, airport) as i32
+pub fn host_free_cargo_weight(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, airport: Unit) -> i32 {
+    owner.inspect(|world| free_cargo_weight(world, AtcRef(p), &Live, airport))
 }
 pub fn host_remove_from_takeoff_queues(p: AtcId, unit: Unit) -> bool {
     remove_from_takeoff_queues(AtcRef(p), &mut Live, unit)
@@ -1078,8 +1059,8 @@ pub fn host_remove_plane(p: AtcId, airport: Unit, unit: Unit) {
 pub fn host_repair_pointers(p: AtcId) -> i32 {
     repair_pointers(AtcRef(p), &mut Live) as i32
 }
-pub fn host_find_nearest_airport(p: AtcId, unit: Unit) -> Unit {
-    find_nearest_airport(AtcRef(p), &mut Live, unit)
+pub fn host_find_nearest_airport(owner: &dyn crate::world::game_hooks::GameWorld, p: AtcId, unit: Unit) -> Unit {
+    owner.inspect(|world| find_nearest_airport(world, AtcRef(p), &Live, unit))
 }
 pub fn host_update(p: AtcId) {
     update(AtcRef(p), &mut Live);
