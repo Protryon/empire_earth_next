@@ -81,68 +81,85 @@ fn queue_keeps_flags_and_duplicates_across_nested_repairs() {
     assert_eq!(queue, [entry(1, -1), entry(2, 7), entry(1, 9)]);
 }
 
-#[derive(Default)]
-struct Goals {
-    queues: Vec<Vec<u64>>,
-    append: Option<u64>,
-    log: Vec<&'static str>,
-}
-impl GoalRepair for Goals {
-    fn queues(&self) -> usize {
-        self.queues.len()
-    }
-    fn repair(&mut self, q: usize, i: usize) -> Option<(u64, i32)> {
-        let g = self.queues[q].get(i).copied()?;
-        self.log.push("repair");
-        if let Some(extra) = self.append.take() {
-            self.queues[0].push(extra);
-        }
-        Some((g, if g == Goal::kGoalPatrol as u64 { 3 } else { 0 }))
-    }
-    fn finish(&mut self, repaired: Repaired) -> bool {
-        match repaired.follow_up(repaired.goal as u8) {
-            FollowUp::RestoreAttacker => self.log.push("restore"),
-            FollowUp::Repatrol => self.log.push("repatrol"),
-            FollowUp::CheckWaypoint => return true,
-            FollowUp::ResumeBuild => self.log.push("build"),
-            FollowUp::None => {}
-        }
-        false
-    }
-    fn clear(&mut self, q: usize) {
-        self.log.push("clear");
-        self.queues[q].clear()
-    }
-    fn idle_after_failure(&mut self) {
-        assert_eq!((ACTION_IDLE, PHYSICS_ACTION_REPAIRED), (5000, 3));
-        self.log.push("idle");
-    }
-}
-
 #[test]
 fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
-    let build = Goal::kGoalBuildRepair as u64;
-    let mut goals = Goals {
-        queues: vec![vec![Goal::kGoalPatrol as u64], vec![build, Goal::kGoalLocation as u64]],
-        append: Some(build),
-        ..Default::default()
+    use crate::units::goals::EeUnitsGoalQueue;
+    use crate::world::GoalKind;
+    let mut world = crate::World::new();
+    let patrol = world.goals_mut().alloc(Goal::kGoalPatrol as u8, false, 0).to_raw();
+    let build = world.goals_mut().alloc(Goal::kGoalBuildRepair as u8, false, 0).to_raw();
+    world.goals_mut().set_kind_state(build, GoalKind::Build(crate::units::build::Build::empty()));
+    let location = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0).to_raw();
+    world.goals_mut().set_kind_state(
+        location,
+        GoalKind::Location(crate::units::location::EeUnitsLocationGoal { auto_waypoint: true, ..Default::default() }),
+    );
+    let mut u = Box::new(Unit::new(true));
+    u.unit.mUnitClass = Some(crate::ids::ClassId::new(1));
+    u.complex.mCurrentResearch = 37;
+    u.pending_load_refs_mut().patrol_group = u32::MAX;
+    for goals in [vec![patrol], vec![build, location]] {
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
+    }
+    let (key, unit) = world.units_mut().insert(u, true);
+    let mut walk = GoalRepairs::new(OLD, RepairPhase::Goals);
+    let GoalWork::Repair(goal, _call) = (&mut walk, Returned::Start).apply(&mut world, unit) else {
+        panic!("missing patrol");
     };
-    assert_eq!(repair_goals(&mut goals, OLD, true), (0, true));
-    assert_eq!(goals.log, ["repair", "repatrol", "repair", "build", "clear", "idle", "repair", "repair"]);
-    assert!(goals.queues[0].is_empty());
-    assert_eq!(goals.queues[1].len(), 2);
+    assert_eq!(goal, patrol);
+    world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(build);
+    let next = (&mut walk, Returned::Goal { goal, status: 3 }).apply(&mut world, unit);
+    assert!(matches!(next, GoalWork::Repair(g, _) if g == build));
+    let clear = (&mut walk, Returned::Goal { goal: build, status: 0 }).apply(&mut world, unit);
+    assert!(matches!(clear, GoalWork::Clear(0)));
+    let tech = crate::units::build::technology_in(&world, build);
+    let u = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(u.complex.mCurrentResearch, tech);
+    u.owned_goal_queue_mut(0).unwrap().goals.clear();
+    assert!(matches!((&mut walk, Returned::Cleared(0)).apply(&mut world, unit), GoalWork::Idle));
+    assert_eq!(ACTION_IDLE, 5000);
+    let next = (&mut walk, Returned::Idled).apply(&mut world, unit);
+    assert!(matches!(next, GoalWork::Repair(g, _) if g == build));
+    let u = world.units_mut().get_mut(key).unwrap();
+    assert_eq!(u.complex.mCurrentPhysicsAction, PHYSICS_ACTION_REPAIRED);
+    u.complex.mCurrentResearch = TECH_NONE;
+    let next = (&mut walk, Returned::Goal { goal: build, status: 0 }).apply(&mut world, unit);
+    assert!(matches!(next, GoalWork::Repair(g, _) if g == location));
+    let done = (&mut walk, Returned::Goal { goal: location, status: 0 }).apply(&mut world, unit);
+    assert!(matches!(
+        done,
+        GoalWork::Ready { missing_transport: false, references: std::ops::ControlFlow::Continue(false) }
+    ));
+    assert_eq!((walk.status, walk.auto), (0, true));
+    let u = world.units().get(key).unwrap();
+    assert_eq!(u.owned_goal_queue(0).unwrap().len(), 0);
+    assert_eq!(u.owned_goal_queue(1).unwrap().len(), 2);
 }
 
 #[test]
 fn classless_repairs_do_not_idle_or_repatrol_and_only_restore_attackers_in_old_saves() {
-    let mut goals =
-        Goals { queues: vec![vec![Goal::kGoalAttackUnit as u64, Goal::kGoalPatrol as u64]], ..Default::default() };
-    assert_eq!(repair_goals(&mut goals, OLD, false), (3, false));
-    assert_eq!(goals.log, ["repair", "restore", "repair", "clear"]);
-    goals.log.clear();
-    goals.queues[0].push(Goal::kGoalAttackUnit as u64);
-    assert_eq!(repair_goals(&mut goals, NEW, false), (0, false));
-    assert_eq!(goals.log, ["repair"]);
+    use crate::units::goals::EeUnitsGoalQueue;
+    for version in [OLD, NEW] {
+        let mut world = crate::World::new();
+        let attack = world.goals_mut().alloc(Goal::kGoalAttackUnit as u8, false, 0).to_raw();
+        let patrol = world.goals_mut().alloc(Goal::kGoalPatrol as u8, false, 0).to_raw();
+        let mut u = Box::new(Unit::new(true));
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![attack, patrol], ..Default::default() }));
+        let (key, unit) = world.units_mut().insert(u, true);
+        let mut walk = GoalRepairs::new(version, RepairPhase::Classless);
+        let first = (&mut walk, Returned::Start).apply(&mut world, unit);
+        assert!(matches!(first, GoalWork::Repair(g, _) if g == attack));
+        let next = (&mut walk, Returned::Goal { goal: attack, status: 0 }).apply(&mut world, unit);
+        assert!(matches!(next, GoalWork::Repair(g, _) if g == patrol));
+        let restored = matches!(world.goals().kind_state(attack), Some(crate::world::GoalKind::AttackUnit(a)) if a.attacker == unit);
+        assert_eq!(restored, version.major == 0);
+        // Even if the callback removes the entire queue, report its failure.
+        world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
+        let clear = (&mut walk, Returned::Goal { goal: patrol, status: 3 }).apply(&mut world, unit);
+        assert!(matches!(clear, GoalWork::Clear(0)));
+        assert!(matches!((&mut walk, Returned::Cleared(0)).apply(&mut world, unit), GoalWork::Classless));
+        assert_eq!((walk.status, walk.auto), (3, false));
+    }
 }
 
 #[test]
