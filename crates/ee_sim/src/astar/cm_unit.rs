@@ -240,16 +240,23 @@ mod game {
             Self { result, to, query }
         }
 
-        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
-            let Self { result, to, query } = self;
-            let result = match result {
+        fn resolve(self, assign: impl FnOnce(u64, (i32, i32)) -> bool) -> bool {
+            let result = match self.result {
                 ReachResult::Done(value) => value,
-                ReachResult::Planet(unit) => {
-                    UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to))
-                }
+                ReachResult::Planet(unit) => assign(unit, self.to),
             };
-            query.i(result as i64);
+            self.query.i(result as i64);
             result
+        }
+
+        pub(crate) fn finish(self, owner: &dyn GameWorld) -> bool {
+            self.resolve(|unit, to| UnitStep::for_owner(owner, unit, |step| assign_and_check(step.world, unit, to)))
+        }
+
+        /// The landing search owns a mutable world throughout. Finish each
+        /// CNTQ (including a possible planet assignment) before the next probe.
+        pub(crate) fn in_world(world: &mut crate::World, unit: u64, to: (i32, i32)) -> bool {
+            Self::read(world, unit, to).resolve(|complex, tile| assign_and_check(world, complex, tile))
         }
     }
 
