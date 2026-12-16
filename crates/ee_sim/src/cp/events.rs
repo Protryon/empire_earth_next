@@ -90,11 +90,8 @@ pub trait PlayerHost: PlaceHost {
     /// Read the base limit and roster together before querying any economy.
     fn population_policy(&mut self) -> PopulationPolicy;
     fn cheat_on(&mut self, cheat: i32) -> bool;
-    /// Loading a saved game skips unit retirement, including the cheat check.
-    fn retirement_epoch(&mut self) -> Option<i32> {
-        Some(self.layout().epoch)
-    }
-    fn human_players(&mut self) -> Vec<u64>;
+    /// Visibility and obsolescence are determined before the first kill.
+    fn retirement_targets(&mut self) -> Vec<u64>;
     fn player_population(&mut self, player: u64) -> i32;
     /// The most frequent nonzero path area among all tiles.
     fn path_region(&mut self, tiles: &[Tile]) -> u16;
@@ -113,12 +110,8 @@ pub trait PlayerHost: PlaceHost {
     fn centers_sort(&mut self, from: Tile);
     /// Enabled classes passing the favourite screener, in class-table order.
     /// Each pair is (mAIKind, mUnitType).
-    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)>;
-    /// `mFavoriteTypeHistory.push_back(make_pair(type, epoch))`
-    fn history_push(&mut self, unit_type: u32, epoch: i32);
-    /// Resolve the current complex unit and its technology before visibility callbacks.
-    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)>;
-    fn seen_by(&mut self, unit: u64, player: u64) -> bool;
+    fn favorite_candidates(&mut self, kind: i32) -> Vec<(i32, i32)>;
+    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>);
     fn kill(&mut self, unit: u64);
 }
 
@@ -377,35 +370,56 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H) {
 /// `ChooseFavorite*Type`: a random unit type of a random line (AI kind) of the epoch's favourites of the kind, then the
 /// history's entry (the type as it is when none passes).
 pub fn choose_favorite<H: PlayerHost + ?Sized>(h: &mut H, kind: i32) {
-    let epoch = h.layout().epoch;
     let mut lines: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-    for (ai_kind, unit_type) in h.favorite_candidates(kind, epoch) {
+    for (ai_kind, unit_type) in h.favorite_candidates(kind) {
         if let Some(list) = lines.get_mut(&ai_kind) {
             list.push(unit_type);
         } else if ai_kind != CP_AI_KIND_NONE {
             lines.insert(ai_kind, vec![unit_type]);
         }
     }
-    if !lines.is_empty() {
+    let chosen = if !lines.is_empty() {
         let index = h.random(lines.len() as i32 - 1);
         let line = lines.values().nth(index as usize).cloned().unwrap_or_default();
         let r = h.random(line.len() as i32 - 1);
-        let chosen = line[r as usize] as u32 as _;
-        rec_mut(h, |f| match kind {
-            EE_CP_FAVORITE_LAND => f.mFavoriteLandType = chosen,
-            EE_CP_FAVORITE_SEA => f.mFavoriteSeaType = chosen,
-            EE_CP_FAVORITE_AIR => f.mFavoriteAirType = chosen,
-            _ => f.mFavoriteSpaceType = chosen,
-        });
+        Some(line[r as usize] as u32)
+    } else {
+        None
+    };
+    h.commit_favorite(kind, chosen);
+}
+
+pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Option<u32>) -> u32 {
+    let slot = match domain {
+        EE_CP_FAVORITE_LAND => &mut fields.mFavoriteLandType,
+        EE_CP_FAVORITE_SEA => &mut fields.mFavoriteSeaType,
+        EE_CP_FAVORITE_AIR => &mut fields.mFavoriteAirType,
+        _ => &mut fields.mFavoriteSpaceType,
+    };
+    if let Some(value) = selected {
+        *slot = value;
     }
-    let favorite = rec(h, |f| match kind {
-        EE_CP_FAVORITE_LAND => f.mFavoriteLandType,
-        EE_CP_FAVORITE_SEA => f.mFavoriteSeaType,
-        EE_CP_FAVORITE_AIR => f.mFavoriteAirType,
-        _ => f.mFavoriteSpaceType,
-    });
-    let now = h.layout().epoch;
-    h.history_push(favorite as u32, now);
+    *slot
+}
+
+/// Random draws precede this commit. Sample the current epoch for history,
+/// even if the screener found no replacement for the existing favourite.
+pub(super) struct FavoriteChoice {
+    pub player: u64,
+    pub domain: i32,
+    pub selected: Option<u32>,
+}
+
+impl crate::units::player::PlayerMutation for FavoriteChoice {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let player = world.player_by_handle(self.player).expect("registered player");
+        let epoch = player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+        let player = world.player_by_handle_mut(self.player).expect("registered player");
+        let fields = &mut player.computer_mut().expect("computer player").fields;
+        let favorite = apply_favorite(fields, self.domain, self.selected);
+        fields.lists_mut().history.push((favorite, epoch));
+    }
 }
 
 /// RestoreManagers' favourites: a favourite whose class is gone is chosen again, else set to the kind's default
@@ -520,24 +534,26 @@ pub fn choose_civilization<H: PlaceHost + ?Sized>(
 /// `EECPRetireObsoleteUnits`: from the Atomic Age (WW I) on, with the retire cheat, the player's living obsolete
 /// units of the retired types that no human player sees are killed.
 pub fn retire_obsolete_units<H: PlayerHost + ?Sized>(h: &mut H) {
-    let Some(epoch) = h.retirement_epoch() else { return };
-    if !h.cheat_on(CP_CHEAT_RETIRE) || epoch < CP_EPOCH_WW1 {
-        return;
+    for unit in h.retirement_targets().into_iter().rev() {
+        h.kill(unit);
     }
-    let humans = h.human_players();
+}
+
+pub(super) fn unseen_retirements(
+    humans: &[u64],
+    candidates: impl Iterator<Item = (u64, i32)>,
+    mut seen: impl FnMut(u64, u64) -> bool,
+) -> Vec<u64> {
     if humans.is_empty() {
-        return;
+        return Vec::new();
     }
     let mut doomed = Vec::new();
-    for u in h.own_units() {
-        let Some((c, ty)) = h.obsolete_candidate(u) else { continue };
-        if CP_RETIRED_TYPES.contains(&ty) && !humans.iter().any(|&player| h.seen_by(c, player)) {
-            doomed.push(c);
+    for (unit, ty) in candidates {
+        if CP_RETIRED_TYPES.contains(&ty) && !humans.iter().any(|&player| seen(unit, player)) {
+            doomed.push(unit);
         }
     }
-    for &c in doomed.iter().rev() {
-        h.kill(c);
-    }
+    doomed
 }
 
 /// Walk the owner's roster in order. The outer unit supplies health, while

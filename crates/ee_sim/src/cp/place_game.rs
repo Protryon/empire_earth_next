@@ -565,15 +565,31 @@ impl PlayerHost for Game<'_> {
             cheat,
         )
     }
-    fn retirement_epoch(&mut self) -> Option<i32> {
-        self.cp
-            .select(Owner::Player(self.cp.me()), |w, p| {
-                if crate::world::WorldView::from_world(w).is_some_and(|v| v.loading_saved_game()) {
-                    return None;
-                }
-                Some(p.objects.mTechnologies.and_then(|id| w.tech().tree(id)).map_or(0, |tree| tree.mCurrentEpoch))
+    fn retirement_targets(&mut self) -> Vec<u64> {
+        let cp = self.cp;
+        cp.select(Owner::Player(cp.me()), |world, player| {
+            if crate::world::WorldView::from_world(world).is_some_and(|v| v.loading_saved_game()) {
+                return Vec::new();
+            }
+            let epoch =
+                player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch);
+            if !self.cheat_on(ev::CP_CHEAT_RETIRE) || epoch < ev::CP_EPOCH_WW1 {
+                return Vec::new();
+            }
+            let humans = pw::human_players_in(world, super::player_game::player_count(world));
+            let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
+                let complex = u.complex_unit_in(world)?;
+                let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+                let class = complex.class_in(world)?;
+                let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+                (world.tech().is_obsolete(node) && complex.hit_points() > 0)
+                    .then(|| (complex.handle(), class.unit_type() as i32))
+            });
+            ev::unseen_retirements(&humans, candidates, |unit, viewer| {
+                crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
             })
-            .flatten()
+        })
+        .unwrap_or_default()
     }
     fn population_policy(&mut self) -> super::events::PopulationPolicy {
         use crate::app::teams_ffi::{contains_in, count_in, has_enough_wonders_in};
@@ -588,13 +604,6 @@ impl PlayerHost for Game<'_> {
                     || (0..count_in(w)).any(|team| !contains_in(w, team, player) && has_enough_wonders_in(w, team)),
                     || super::place_world::human_players_in(w, super::player_game::player_count(w)),
                 )
-            })
-            .expect("registered player")
-    }
-    fn human_players(&mut self) -> Vec<u64> {
-        self.cp
-            .select(Owner::Player(self.cp.me()), |w, _| {
-                super::place_world::human_players_in(w, super::player_game::player_count(w))
             })
             .expect("registered player")
     }
@@ -663,26 +672,11 @@ impl PlayerHost for Game<'_> {
             }
         });
     }
-    fn favorite_candidates(&mut self, kind: i32, epoch: i32) -> Vec<(i32, i32)> {
-        super::player_game::favorite_candidates_in(self.cp, kind, epoch)
+    fn favorite_candidates(&mut self, kind: i32) -> Vec<(i32, i32)> {
+        super::player_game::favorite_candidates_in(self.cp, kind)
     }
-    fn history_push(&mut self, unit_type: u32, epoch: i32) {
-        self.cp.edit_fields(|r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
-    }
-    fn obsolete_candidate(&mut self, unit: u64) -> Option<(u64, i32)> {
-        self.cp
-            .read_unit(unit, |world, u| {
-                let complex = u.complex_unit_in(world)?;
-                let tree = complex.player_in(world)?.player().objects.mTechnologies?;
-                let class = complex.class_in(world)?;
-                let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
-                (world.tech().is_obsolete(node) && complex.hit_points() > 0)
-                    .then(|| (complex.handle(), class.unit_type() as i32))
-            })
-            .flatten()
-    }
-    fn seen_by(&mut self, unit: u64, player: u64) -> bool {
-        crate::combat::cg_query::is_seen_by_for(self.cp.owner, unit, player, true)
+    fn commit_favorite(&mut self, domain: i32, selected: Option<u32>) {
+        self.cp.notify(ev::FavoriteChoice { player: self.cp.me(), domain, selected });
     }
     fn kill(&mut self, unit: u64) {
         crate::units::unit_calls::game::kill_for(self.cp.owner, unit, true, false, false);
