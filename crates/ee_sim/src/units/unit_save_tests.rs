@@ -242,25 +242,18 @@ fn failures_resume_at_the_original_labels() {
 }
 
 #[test]
-fn arena_save_uses_only_the_requested_depth() {
-    struct Owner(std::sync::Mutex<crate::World>);
-    impl crate::world::game_hooks::GameWorld for Owner {
-        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            f(&self.0.try_lock().unwrap());
-        }
-        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            f(&mut self.0.try_lock().unwrap());
-        }
-    }
-    let (rts, unit, complex) = records();
-    let mut world = crate::World::new();
+fn snapshot_uses_the_original_unit_kind_and_records() {
+    let (mut rts, unit, complex) = records();
     let mut u = Box::new(crate::world::Unit::new(true));
-    u.rts = rts;
     u.unit = unit;
-    u.complex = complex.clone();
-    let h = world.units_mut().insert(u, false).1;
-    let owner = Owner(std::sync::Mutex::new(world));
     for depth in 0..=2 {
+        rts.mObjectKind.mValue = depth;
+        u.rts = rts;
+        u.complex = complex.clone();
+        let snapshot = UnitSnapshot::capture(&u);
+        u.rts.mObjectKind.mValue = 0;
+        u.rts.mUnitID = rts.mUnitID.wrapping_add(1);
+        u.complex.mTurretAngles.clear();
         let mut expected = Mock::default();
         if depth == 0 {
             assert_eq!(rts_save(&mut expected, &rts, &NOW), 0);
@@ -271,7 +264,7 @@ fn arena_save_uses_only_the_requested_depth() {
             assert_eq!(complex_save_rest(&mut expected, &complex, &NOW), 0);
         }
         let mut file = Mock::default();
-        assert_eq!(save_unit(&owner, &mut file, h, depth, &NOW), 0);
+        assert_eq!(snapshot.write(&mut file, &NOW), 0);
         assert_eq!(file.tape.log, expected.tape.log);
     }
 }

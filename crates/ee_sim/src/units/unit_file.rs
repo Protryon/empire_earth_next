@@ -8,7 +8,7 @@ use crate::units::cu_records::RecordQuery;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
-use crate::units::eu_more::UnitRecords;
+use crate::units::eu_more::OwnedGame;
 use crate::units::player_save::{SaveCtx, SaveFile};
 use crate::units::rec;
 use crate::units::save_prim::SaveIo;
@@ -19,13 +19,6 @@ use crate::world::game_hooks::GameWorld;
 use crate::world::view::UnitView;
 use ee_base::fs::FsFile;
 use ee_base::math::types::GeTransformation;
-
-struct OwnerRecords<'a>(&'a dyn GameWorld);
-impl UnitRecords for OwnerRecords<'_> {
-    fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.0.update(change)
-    }
-}
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
@@ -41,7 +34,10 @@ struct Context<'a> {
 
 /// `RTSUnit::Load`/`Save` (`kind` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
 pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: SaveFile) -> i32 {
-    let kind = owner.inspect(|world| world.units().get_by_handle(u).expect("unit file").rts.mObjectKind.mValue);
+    let (kind, snapshot) = owner.inspect(|world| {
+        let record = world.units().get_by_handle(u).expect("unit file");
+        (record.rts.mObjectKind.mValue, (!load).then(|| UnitSnapshot::capture(record)))
+    });
     let depth = i32::from(kind);
     let (major, minor, file) = (archive.major, archive.minor, SaveCtx(archive.file));
     let is_complex = depth >= 2;
@@ -53,10 +49,10 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, load: bool, u: u64, archive: 
         live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
         running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
     };
-    let r = if load {
-        load_with(&mut ctx, &mut OwnerRecords(owner), u, depth, &input)
+    let r = if let Some(snapshot) = snapshot {
+        snapshot.write(&mut ctx, &input)
     } else {
-        save_unit(owner, &mut ctx, u, depth, &input)
+        load_with(&mut ctx, &mut OwnedGame { owner }, u, depth, &input)
     };
     if let Some(mut spare) = ctx.spare {
         spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner));
@@ -146,6 +142,19 @@ impl RecordQuery for ResumeAction {
         saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
     }
 }
+#[derive(Clone, Copy)]
+struct TurretAngles;
+
+impl RecordQuery for TurretAngles {
+    type Value = (i32, Option<Vec<f32>>);
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        let unit = rec::unit_in(world, unit);
+        let model = crate::units::host_fwd::UnitModel::linked(world, unit);
+        let n = model.assets.graphics.turret_count(model.handle) as i32;
+        (n, unit.map(|u| u.complex.mTurretAngles.clone()))
+    }
+}
+
 impl RecordQuery for RetainedLink {
     type Value = Option<u64>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
@@ -228,12 +237,7 @@ impl Writer for Context<'_> {
     fn save_turret_angles(&mut self) -> i32 {
         // Count follows the linked model, even when the unit has spare
         // angle slots. Copy the values before the first file primitive.
-        let (n, angles) = self.owner.inspect(|world| {
-            let unit = rec::unit_in(world, self.unit);
-            let model = crate::units::host_fwd::UnitModel::linked(world, unit);
-            let n = model.assets.graphics.turret_count(model.handle) as i32;
-            (n, unit.map(|u| u.complex.mTurretAngles.clone()))
-        });
+        let (n, angles) = self.query(TurretAngles);
         dop_save::turrets(self, n, |i| angles.as_ref().map_or(0.0, |values| values[i]))
     }
     fn save_goal_queues(&mut self) -> i32 {
