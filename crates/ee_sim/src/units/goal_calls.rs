@@ -90,8 +90,8 @@ pub fn patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, gro
         &mut EeUnitsGoalIo::default(),
     )
 }
-pub fn empty_patrol_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> u64 {
-    GoalSeed::Patrol.allocate_for(owner, arg).expect("an empty patrol needs no targets")
+pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> u64 {
+    GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")
 }
 pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool) -> u64 {
     GoalSeed::Explore.allocate_for(owner, arg).expect("exploration needs no targets")

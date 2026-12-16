@@ -200,8 +200,9 @@ impl Patrol {
     }
 }
 
-pub fn group(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> u64 {
-    state_for(owner, goal).group_handle()
+#[cfg(test)]
+fn group(goal: u64) -> u64 {
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).group_handle()
 }
 
 pub fn group_in(world: &crate::World, goal: u64) -> u64 {
@@ -853,7 +854,7 @@ mod tests {
         assert_eq!(w.log.last().unwrap(), "tell 900 [10.0, 0.0, 0.0]");
         // the copy starts at the point before the current one, in the same group
         let copy = body(GoalAction::Clone, goal, 0, 1, &mut io, &mut w) as u64;
-        assert_eq!((group(crate::units::rust_goal::TEST_GOAL_OWNER, copy), target(copy)), (G, 0x101));
+        assert_eq!((group(copy), target(copy)), (G, 0x101));
         // no group: no text past the count
         let empty = 0x7a7e_0007u64;
         create(empty, 0, 0, &mut w);
@@ -870,7 +871,7 @@ mod tests {
         let goal = 0x7a7e_0003u64;
         let mut w = world();
         create_empty(goal, &mut w);
-        assert_eq!(group(crate::units::rust_goal::TEST_GOAL_OWNER, goal), G);
+        assert_eq!(group(goal), G);
         // the start picks the nearest point
         w.tiles.insert(0x900, (19, 0));
         start(goal, 0x900, &mut w);
@@ -886,12 +887,9 @@ mod tests {
         w.log.clear();
         assert_eq!(load(other, &mut w), 0);
         assert_eq!(w.log, ["deref 6000 true"]);
-        assert_eq!(
-            (target(other), group(crate::units::rust_goal::TEST_GOAL_OWNER, other), forward(other)),
-            (0, 0, false)
-        );
+        assert_eq!((target(other), group(other), forward(other)), (0, 0, false));
         assert_eq!(repair(other, &mut w), 0);
-        assert_eq!((target(other), group(crate::units::rust_goal::TEST_GOAL_OWNER, other)), (0x102, G));
+        assert_eq!((target(other), group(other)), (0x102, G));
         // a saved point of -1: none, status 3
         let third = 0x7a7e_0005u64;
         create_empty(third, &mut w);

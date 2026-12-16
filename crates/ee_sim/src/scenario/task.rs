@@ -49,9 +49,12 @@ fn idle_aircraft(u: &EffectUnit) -> bool {
 /// The group's units, each read when the loop reaches it (the group's count read each time, as the originals did).
 fn for_group<H: EffectHost>(h: &mut H, mut each: impl FnMut(&mut H, i64)) {
     let mut u = 0;
-    while u < h.group_count() {
-        let id = h.group_unit(u);
-        each(h, id.map_or(-1, i64::from));
+    loop {
+        let slot = h.group_slot(u);
+        if u >= slot.count {
+            break;
+        }
+        each(h, slot.id.map_or(-1, i64::from));
         u += 1;
     }
 }
@@ -135,10 +138,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
             if ta > TASK_CALAMITY_BASE {
                 h.collect_calamity_nodes(p, super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
             }
-            h.new_task_group(p);
-            for &id in units {
-                h.group_add_tasked(id as u32);
-            }
+            h.task_group(p, units, true);
             let next = object_order(h, ta, p, target, (tx, ty));
             if let Next::Done = next {
                 continue;
@@ -150,7 +150,7 @@ pub fn task_units_to_object<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields
             let (x, y) = tile(h, target);
             let (x, y) = (x as i32 as f32, y as i32 as f32);
             h.group_keep_mobile();
-            let Some(first) = h.group_first() else { continue };
+            let Some(first) = h.group_slot(0).id else { continue };
             match ta {
                 TASK_PATROL => {
                     h.group_patrol_to(p, x, y, false);
@@ -195,7 +195,7 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     }
     let target_player = i64::from(unit(h, target).player);
     let me = h.read(ScenarioRead::PlayerId(p as i32));
-    let first = h.group_first();
+    let first = h.group_slot(0).id;
     if target_player != me
         && h.read(ScenarioRead::Enemy(p as i32, target_player as i32)) != 0
         && first.is_some_and(|id| i64::from(unit(h, i64::from(id)).category) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN)
@@ -272,17 +272,18 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     let target_type = i64::from(destination.unit_type);
     if destination.land_building && destination.damaged {
         h.group_spread(tx as i32, ty as i32);
-        let n = h.group_count();
-        for u in 0..n {
-            let id = h.group_unit(u).unwrap_or(u32::MAX);
-            h.order_repair(id, target as u32);
+        // Repair keeps the initial count even if an order moves members.
+        let first = h.group_slot(0);
+        for u in 0..first.count {
+            let id = if u == 0 { first.id } else { h.group_slot(u).id };
+            h.order_repair(id.unwrap_or(u32::MAX), target as u32);
         }
     } else if destination.drop_site
         || target_type == EE_SCENARIO_K_TYPE_DOCK
         || target_type == EE_SCENARIO_K_TYPE_NAVY_YARD
     {
         h.group_dropoff(target as u32);
-        if h.group_count() != 0 {
+        if h.group_slot(0).count != 0 {
             h.acknowledge_group(p);
         }
         return Next::Done;
@@ -291,7 +292,7 @@ fn object_order<H: EffectHost>(h: &mut H, ta: u32, p: u32, target: i64, (tx, ty)
     } else {
         return Next::Move;
     }
-    if h.group_first().is_some() {
+    if h.group_slot(0).id.is_some() {
         h.acknowledge_group(p);
     }
     Next::Done
@@ -358,15 +359,13 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields) 
             if ta > TASK_CALAMITY_BASE {
                 h.collect_calamity_nodes(p, super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE));
             }
-            h.new_task_group(p);
-            for &id in units {
-                h.group_add(id as u32);
-            }
+            h.task_group(p, units, false);
             h.group_keep_mobile();
-            if h.group_count() == 0 {
+            let first = h.group_slot(0);
+            if first.count == 0 {
                 continue;
             }
-            let first = h.group_first().map_or(-1, i64::from);
+            let first = first.id.map_or(-1, i64::from);
             match ta {
                 TASK_NORMAL | TASK_ATTACK_MOVE => {
                     if idle_aircraft(&unit(h, first)) {

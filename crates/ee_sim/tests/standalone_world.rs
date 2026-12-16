@@ -441,17 +441,20 @@ mod goals {
         use ee_sim::units::{patrol, patrol_group};
         let first = WorldStore::default();
         let second = WorldStore::default();
-        let seed = empty_patrol_in(&first, true);
-        let other = empty_patrol_in(&second, true);
-        let route = patrol::group(&first, seed);
+        let start = |world: &mut ee_sim::World| {
+            let goal = empty_patrol_in(world, true);
+            (goal, patrol::group_in(world, goal))
+        };
+        let (seed, route) = first.update(start);
+        let (other, other_route) = second.update(start);
         assert_ne!(route, 0);
-        assert_eq!(route, patrol::group(&second, other));
+        assert_eq!(route, other_route);
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
         first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
         let order = patrol_in(&first, true, route, current);
         let copy = clone_goal_in(&first, order);
-        assert_eq!(patrol::group(&first, copy), route);
+        assert_eq!(first.inspect(|world| patrol::group_in(world, copy)), route);
         assert_eq!(capture_location_in(&first, order).2, [7.5, 0., 0.]);
         assert_eq!(capture_location_in(&first, copy).2, [3.5, 0., 0.]);
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));

@@ -493,7 +493,11 @@ fn apply_group_mutation<H: GroupHost, M: PlayerMutation>(h: &H, m: M) -> M::Outp
 /// A new group of `kind` for `player` (`new EESavedGroup(player, index)`, `new EESelectedGroup(player)`, `new
 /// EEActiveGroup(player)`): one reference.
 pub fn new<H: GroupHost>(h: &mut H, kind: GroupKind, player: u64, index: i32) -> G {
-    apply_group_mutation(h, NewGroup::Owned { player, kind, index }) as usize as G
+    h.update_world(|world| new_in(world, kind, player, index))
+}
+
+pub(crate) fn new_in(world: &mut World, kind: GroupKind, player: u64, index: i32) -> G {
+    NewGroup::Owned { player, kind, index }.apply_in(world) as usize as G
 }
 
 pub(super) fn new_split_group(world: &mut World, parent: u64) -> u64 {
