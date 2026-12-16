@@ -281,7 +281,10 @@ pub trait GatherHost: BuildHost {
         let mut change = ChangeLink { goal, link, unit, resumed: false };
         loop {
             let Some(last) = change.commit_for(self.world_owner()) else { return };
-            super::cu_fwd_view::finish_release(self.world_owner(), last.unit, last.release);
+            #[cfg(not(test))]
+            last.finish(self.world_owner());
+            #[cfg(test)]
+            self.dereference(last.unit);
             if matches!(link, GatherLink::ReplaceStorage(_)) {
                 return;
             }
