@@ -155,7 +155,9 @@ mod live {
         world_views::ScenarioUnit::PlayerBucket,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
-    use crate::units::{goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction};
+    use crate::units::{
+        goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction, unit_queries::SavedComplex,
+    };
 
     fn location(owner: &dyn crate::world::game_hooks::GameWorld, [x, y]: [f32; 2], forced: bool) -> u64 {
         goal_calls::goal_new_location_in(
@@ -220,17 +222,25 @@ mod live {
         }
         fn assign_load_goal(&mut self, target: u32) {
             self.clear_goals(target, 0);
-            let unit = self.scene.complex_unit(target);
             let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
-            goals::unit_set_goal_in(self.scene.owner(), unit, goals::QueueEntry { index: 0, goal }, false);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(target),
+                goals::QueueEntry { index: 0, goal },
+                false,
+            );
             self.unit_action(target, kActionPrepareToMove as i32);
         }
         fn assign_load_clone(&mut self, unit: u32) {
             self.clear_goals(unit, 0);
             let src = self.ctx.run_state_mut().expect("effect run").mGoal;
             let goal = goal_obj::clone_goal_in(self.scene.owner(), src);
-            let handle = self.scene.complex_unit(unit);
-            goals::unit_set_goal_in(self.scene.owner(), handle, goals::QueueEntry { index: 0, goal }, false);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(unit),
+                goals::QueueEntry { index: 0, goal },
+                false,
+            );
             self.unit_action(unit, kActionPrepareToMove as i32);
         }
         fn delete_load_goal(&mut self) {
@@ -285,12 +295,14 @@ mod live {
                 |queue| self.clear_queue(unit, queue),
                 |queue, p, forced| {
                     let goal = location(owner, p, forced);
-                    let cx = scene.complex_unit(unit);
-                    goals::unit_queue_goal_in(owner, cx, goals::QueueEntry { index: queue as usize, goal });
+                    goals::unit_queue_goal_in(
+                        owner,
+                        SavedComplex(unit),
+                        goals::QueueEntry { index: queue as usize, goal },
+                    );
                 },
                 |queue, delay| {
-                    let cx = scene.complex_unit(unit);
-                    goals::change_timer_in(owner, cx, queue, goals::TimerUpdate::Extend { delay });
+                    goals::change_timer_in(owner, SavedComplex(unit), queue, goals::TimerUpdate::Extend { delay });
                 },
             );
         }
