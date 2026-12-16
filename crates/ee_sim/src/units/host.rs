@@ -467,7 +467,7 @@ pub mod game {
         }
         fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
-            GoalHandle::from_ptr(crate::units::goal_spec::new_goal(spec))
+            goal_from_u64(crate::units::goal_spec::new_goal_in(self.owner, spec))
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             // SAFETY: a goal the host created and nothing consumed: its `mKind`
@@ -705,7 +705,7 @@ pub mod game {
         }
         fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
             // SAFETY: as above
-            crate::units::goal_spec::can_unload(goal.as_ptr() as usize as u64)
+            crate::units::goal_spec::can_unload_goal_in(self.owner, goal.as_ptr() as usize as u64)
         }
         fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
             self.player_event(player, x, y, 0x7c3b)
@@ -872,7 +872,7 @@ pub mod game {
         }
         fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
             // SAFETY: a goal the host created and nothing consumed
-            goal_from_u64(crate::units::goal_spec::clone(goal.as_ptr() as usize as u64))
+            goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal.as_ptr() as usize as u64))
         }
         fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
             // `UnitOf(unit)->GetComplexUnit()`
@@ -1069,7 +1069,7 @@ pub mod game {
         }
         fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle> {
             // SAFETY: a live load goal the unit's queue holds
-            goal_from_u64(crate::units::goal_spec::clone(goal.0 as usize as u64))
+            goal_from_u64(crate::units::goal_spec::clone_in(self.owner, goal.0 as usize as u64))
         }
         fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
             let object = self.by_id(unit);

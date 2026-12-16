@@ -172,25 +172,23 @@ fn order_common(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, refe
 
 pub(super) fn order_attack(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, target: u64, reference: bool) {
     order_common(owner, unit, reference, || {
-        let goal = crate::units::goal_calls::attack(false, unit, target, false);
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        let goal = crate::units::goal_calls::attack_in(owner, false, unit, target, false);
+        crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { goal, index: 0 }, false);
     });
 }
 
 pub(super) fn order_move(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, tile: [i32; 2]) {
     order_common(owner, unit, true, || {
-        let goal = crate::units::goal_calls::ee_units_goal_new_location(
+        let goal = crate::units::goal_calls::goal_new_location_in(
+            owner,
             true,
-            tile[0] as f32,
-            tile[1] as f32,
-            0.0,
-            true,
-            false,
-            0.0,
-            false,
-            0,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [tile[0] as f32, tile[1] as f32, 0.],
+                forced_move: true,
+                ..Default::default()
+            },
         );
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        crate::units::goals::unit_set_goal_in(owner, unit, crate::units::goals::QueueEntry { goal, index: 0 }, false);
     });
 }
 

@@ -55,7 +55,7 @@ impl Cast {
 pub(super) const EMPTY: Cast =
     Cast { source: Held::None, target: Held::None, x: -10000, y: -10000, technology: 100000 };
 
-fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Cast {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Cast {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal).body {
         BodySnapshot::Calamity(state) => state,
@@ -67,7 +67,7 @@ fn state(host: &dyn CalamityHost, goal: u64) -> Cast {
     state_for(host.world_owner(), goal)
 }
 
-fn put_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64, state: Cast) {
+fn put_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, state: Cast) {
     GoalUpdate::Calamity(state).apply_for(owner, goal);
 }
 
@@ -144,7 +144,7 @@ pub fn create(goal: u64, source: u64, target: u64, x: i32, y: i32, technology: i
 /// `EEUGCastCalamity(inArg)`
 #[cfg(test)]
 pub fn create_empty(goal: u64) {
-    put_for(None, goal, EMPTY);
+    put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, EMPTY);
 }
 
 /// The destructor: the source and the target released.
@@ -166,7 +166,7 @@ pub(super) fn release(c: Cast, host: &mut dyn CalamityHost) {
 /// The technology, the tile and the target unit (0: none).
 #[cfg(test)]
 pub fn fields(goal: u64) -> (i32, i32, i32, u64) {
-    let c = state_for(None, goal);
+    let c = state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
     (c.technology, c.x, c.y, c.target.object())
 }
 
@@ -595,6 +595,9 @@ mod tests {
     const TARGET: u64 = 0x2200;
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, o: u64, _g: bool) {
             self.log.push(format!("ref {o:x}"));
         }

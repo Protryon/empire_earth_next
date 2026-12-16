@@ -48,7 +48,7 @@ impl GoalRepair for Repair<'_> {
         goal_calls::location_goal_of_for(self.owner, goal).auto_waypoint
     }
     fn resume_build(&mut self, goal: u64) {
-        self.edit(UnitEdit::CurrentResearch(crate::units::build::technology(goal)));
+        self.edit(UnitEdit::CurrentResearch(crate::units::build::technology(self.owner, goal)));
     }
     fn clear(&mut self, queue: usize) {
         goals::clear_queue_in(self.owner, self.unit, queue);

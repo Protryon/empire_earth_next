@@ -123,7 +123,7 @@ fn state_in(world: &crate::World, goal: u64) -> Option<Arc<Load>> {
     }
 }
 
-fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Option<Arc<Load>> {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Option<Arc<Load>> {
     match GoalOrder::read_for(owner, goal).body {
         crate::units::rust_goal::BodySnapshot::Load(state) => Some(state),
         _ => None,
@@ -136,19 +136,19 @@ fn state(host: &dyn LoadHost, goal: u64) -> Option<Arc<Load>> {
 
 #[cfg(test)]
 fn get(goal: u64) -> Option<Arc<Load>> {
-    state_for(None, goal)
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
 }
 
-pub(crate) fn load_unit_tile(goal: u64) -> [i32; 2] {
-    state_for(None, goal).map_or([0; 2], |load| load.unit_tile())
+pub(crate) fn load_unit_tile(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> [i32; 2] {
+    state_for(owner, goal).map_or([0; 2], |load| load.unit_tile())
 }
 
 pub fn load_unit_tile_in(world: &crate::World, goal: u64) -> [i32; 2] {
     state_in(world, goal).map_or([0; 2], |load| load.unit_tile())
 }
 
-pub(crate) fn is_valid(goal: u64) -> bool {
-    state_for(None, goal).is_some_and(|load| load.valid)
+pub(crate) fn is_valid(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> bool {
+    state_for(owner, goal).is_some_and(|load| load.valid)
 }
 
 pub fn is_valid_in(world: &crate::World, goal: u64) -> bool {
@@ -165,7 +165,7 @@ fn put_for(host: &dyn LoadHost, goal: u64, state: Load) {
 
 #[cfg(test)]
 fn put(goal: u64, state: Load) {
-    GoalUpdate::Manifest(Edit::Replace(state)).apply_for(None, goal);
+    GoalUpdate::Manifest(Edit::Replace(state)).apply_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// What a container's class answers (`mUnitClass`'s fields).
@@ -365,7 +365,7 @@ fn has_unit_for(host: &dyn LoadHost, goal: u64, unit: u64) -> bool {
 }
 #[cfg(test)]
 fn has_unit(goal: u64, unit: u64) -> bool {
-    state_for(None, goal).is_some_and(|l| l.units.contains(&unit))
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).is_some_and(|l| l.units.contains(&unit))
 }
 
 fn set_container(host: &dyn LoadHost, goal: u64, kind: u8, value: Held) {
@@ -1200,6 +1200,9 @@ mod tests {
     const U3: u64 = 0x300;
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, o: u64, _g: bool) {
             *self.refs.entry(o).or_default() += 1;
         }
@@ -1552,8 +1555,8 @@ mod tests {
         assert_eq!(body(GoalAction::MaxPathAttempts, GOAL_LOAD_TRANSPORT, g, 0, 0, &mut io, &mut w), 6);
         assert_eq!(body(GoalAction::LoadFields, GOAL_LOAD_GARRISON, g, 0, 0, &mut io, &mut w), C as i64);
         assert_eq!(io.i[..6], [12, 10, 12, 10, 1, 3]);
-        assert_eq!(load_unit_tile(g), [12, 10]);
-        assert!(is_valid(g));
+        assert_eq!(load_unit_tile(crate::units::rust_goal::TEST_GOAL_OWNER, g), [12, 10]);
+        assert!(is_valid(crate::units::rust_goal::TEST_GOAL_OWNER, g));
         // the copy: everything referenced again, the destination the container tile
         let copy = clone_order(&get(g).unwrap(), true, &mut w);
         let c = get(copy).unwrap();

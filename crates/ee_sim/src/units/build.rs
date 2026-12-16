@@ -118,8 +118,8 @@ impl Build {
 }
 
 #[cfg(not(test))]
-pub(crate) fn technology(goal: u64) -> i32 {
-    state_for(None, goal).technology
+pub(crate) fn technology(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> i32 {
+    state_for(owner, goal).technology
 }
 
 pub fn technology_in(world: &crate::World, goal: u64) -> i32 {
@@ -134,7 +134,7 @@ fn state_in(world: &crate::World, goal: u64) -> Build {
     }
 }
 
-fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Build {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Build {
     use crate::units::rust_goal::BodySnapshot;
     match GoalOrder::read_for(owner, goal).body {
         BodySnapshot::Build(state) => state,
@@ -148,13 +148,13 @@ fn state(host: &dyn BuildHost, goal: u64) -> Build {
 
 #[cfg(test)]
 fn get(goal: u64) -> Build {
-    state_for(None, goal)
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
 }
 
 /// `GetBuildTargetType()` and `GetBuildTargetClass()` (its handle) of a build/repair goal (zeros for another goal)
 #[cfg(not(test))]
-pub(crate) fn target_type_and_class(goal: u64) -> (i32, u64) {
-    let s = state_for(None, goal);
+pub(crate) fn target_type_and_class(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> (i32, u64) {
+    let s = state_for(owner, goal);
     (s.target_type, s.class)
 }
 
@@ -169,7 +169,7 @@ fn put_for(host: &dyn BuildHost, goal: u64, state: Build) {
 
 #[cfg(test)]
 fn put(goal: u64, state: Build) {
-    GoalUpdate::Build(state).apply_for(None, goal);
+    GoalUpdate::Build(state).apply_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// Initial facts for one build tick. Re-read changes after work callbacks.
@@ -1127,6 +1127,9 @@ pub(crate) mod tests {
     }
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, o: u64, _g: bool) {
             *self.refs.entry(o).or_default() += 1;
         }

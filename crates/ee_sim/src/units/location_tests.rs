@@ -22,6 +22,9 @@ struct World {
 }
 
 impl GoalHost for World {
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        crate::units::rust_goal::TEST_GOAL_OWNER
+    }
     fn reference(&mut self, o: u64, g: bool) {
         self.log.push(format!("ref {o:x} {g}"));
     }

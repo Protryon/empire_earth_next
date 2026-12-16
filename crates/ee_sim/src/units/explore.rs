@@ -50,7 +50,7 @@ impl Explore {
     }
 }
 
-fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64) -> Explore {
+fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64) -> Explore {
     match GoalOrder::read_for(owner, goal).body {
         crate::units::rust_goal::BodySnapshot::Explore(search) => search,
         _ => Explore::default(),
@@ -59,16 +59,16 @@ fn state_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64)
 
 #[cfg(test)]
 fn get(goal: u64) -> Explore {
-    state_for(None, goal)
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal)
 }
 
-fn put_for(owner: Option<&dyn crate::world::game_hooks::GameWorld>, goal: u64, state: Explore) {
+fn put_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, state: Explore) {
     GoalUpdate::Explore { state, reset_attempts: false }.apply_for(owner, goal);
 }
 
 #[cfg(test)]
 fn put(goal: u64, state: Explore) {
-    put_for(None, goal, state);
+    put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, state);
 }
 
 pub(super) fn set_tile_in(goals: &mut crate::world::goal::Goals, goal: u64, EePoint { x, y }: EePoint) {
@@ -134,18 +134,18 @@ pub trait ExploreHost: GoalHost {
 /// `EEUGExplore(inArg)`: no tile searched yet.
 #[cfg(test)]
 pub fn create(goal: u64) {
-    put_for(None, goal, Explore::default());
+    put_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, Explore::default());
 }
 
 #[cfg(test)]
 pub fn destroy(goal: u64) {
-    detach_for(None, goal);
+    detach_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal);
 }
 
 /// The tile being explored.
 #[cfg(test)]
 pub fn tile(goal: u64) -> (i32, i32) {
-    state_for(None, goal).tile()
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).tile()
 }
 
 fn point(x: i32, y: i32) -> EePoint {
@@ -344,12 +344,16 @@ impl ExploreRead {
 
 #[cfg(test)]
 pub fn evaluate(goal: u64, event: i64) -> bool {
-    condition(event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE && state_for(None, goal).radius != 0, event)
+    condition(
+        event == TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE
+            && state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).radius != 0,
+        event,
+    )
 }
 
 #[cfg(test)]
 pub fn checksum(goal: u64) -> i64 {
-    state_for(None, goal).checksum()
+    state_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal).checksum()
 }
 
 pub fn dump(goal: u64, host: &mut dyn ExploreHost) {
@@ -521,6 +525,9 @@ mod tests {
     }
 
     impl GoalHost for World {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            crate::units::rust_goal::TEST_GOAL_OWNER
+        }
         fn reference(&mut self, _o: u64, _g: bool) {}
         fn dereference(&mut self, _o: u64, _g: bool) {}
         fn unit_id(&mut self, u: u64) -> u32 {

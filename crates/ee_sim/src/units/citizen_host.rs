@@ -99,11 +99,11 @@ impl CzHost for Game<'_> {
         self.0.inspect(|w| crate::units::gather::is_gathering_in(w, goal))
     }
     fn build_target_is_wall(&mut self, goal: u64) -> bool {
-        let class = crate::units::build::target_type_and_class(goal).1;
+        let class = crate::units::build::target_type_and_class(self.0, goal).1;
         crate::units::host_fwd::class_fields_opt(class).expect("a build target's class").mIsWall
     }
     fn build_target_type(&mut self, goal: u64) -> u32 {
-        crate::units::build::target_type_and_class(goal).0 as u32
+        crate::units::build::target_type_and_class(self.0, goal).0 as u32
     }
     fn farm_drop_sites(&mut self, farm: u64) -> Vec<u64> {
         crate::units::uu_ffi::farm_drop_sites_in(self.0, farm).1

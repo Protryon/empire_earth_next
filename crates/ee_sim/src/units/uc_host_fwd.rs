@@ -16,17 +16,20 @@ pub(super) fn erupt_at(unit: u64, position: [f32; 3]) {
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
-pub(super) fn new_unload(transport: u64, [x, y]: [i32; 2]) -> u64 {
-    crate::units::goal_spec::make(&crate::units::goal_spec::GoalPlan {
-        kind: K::kGoalUnloadTransport as u8,
-        arg: false,
-        op: crate::units::rust_goal::GoalAction::NewUnload,
-        a: transport,
-        b: 0,
-        i: [i64::from(x), i64::from(y), 0, 0],
-        f: [0.0; 4],
-        group_movement: None,
-    })
+pub(super) fn new_unload(owner: &dyn crate::world::game_hooks::GameWorld, transport: u64, [x, y]: [i32; 2]) -> u64 {
+    crate::units::goal_spec::make_in(
+        owner,
+        &crate::units::goal_spec::GoalPlan {
+            kind: K::kGoalUnloadTransport as u8,
+            arg: false,
+            op: crate::units::rust_goal::GoalAction::NewUnload,
+            a: transport,
+            b: 0,
+            i: [i64::from(x), i64::from(y), 0, 0],
+            f: [0.0; 4],
+            group_movement: None,
+        },
+    )
 }
 
 /// Runs `f` on a live `ClassView` (None when `class == 0`).
