@@ -154,7 +154,7 @@ pub fn own_units_swapped(owner: &dyn crate::world::game_hooks::GameWorld, p: u64
 // The overridden calls: a match on the kind
 
 /// Credit installed stock and log income before updating computer-player counters.
-pub(crate) fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
+pub fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount: i32) {
     super::player::with_player_mut_in(world, super::player::PlayerLookup::SlotOf(player), |pl| {
         let stock = &mut pl.saved.mResourceCaps[index as usize];
         *stock = stock.wrapping_add(amount);
@@ -164,10 +164,6 @@ pub(crate) fn add_resource_in(world: &mut crate::World, player: u64, index: i32,
     if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
         cp::record_income(pl, index, amount);
     }
-}
-
-pub fn add_resource(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, index: i32, amount: i32) {
-    owner.update(|world| add_resource_in(world, player, index, amount));
 }
 
 /// Computer players only pay positive amounts. Human and plain players
@@ -396,7 +392,7 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 35);
     store.inspect(|world| world.shared.log.writer().open(Default::default()));
-    add_resource(&store, player, 2, 5);
+    store.update(|world| add_resource_in(world, player, 2, 5));
     assert_eq!(stock(), 40);
     assert_eq!(store.inspect(|world| world.shared.log.writer().take(1).income[2]), 5);
     store.update(|world| {
