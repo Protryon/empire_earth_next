@@ -678,3 +678,48 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
         }
     }
 }
+
+#[test]
+fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_times() {
+    fn run(store: &WorldStore, yaw: f32, start: u32) -> (u32, i32, i32, u32, [u32; 4]) {
+        let shared = store.shared();
+        let tick = shared.clock.begin_tick(&shared.random, start).unwrap();
+        assert!(!tick.game_over);
+        let saved = shared.clock.saved();
+        let (angle, direction) = saved.advance_wind(yaw, &shared.random);
+        shared.clock.finish_tick(start.wrapping_add(13));
+        (
+            tick.clock_ms.to_bits(),
+            saved.mGameTime,
+            saved.mTickRandom,
+            shared.random.seed(),
+            [angle, direction.x, direction.y, direction.z].map(f32::to_bits),
+        )
+    }
+
+    let live = WorldStore::default();
+    let shared = live.shared();
+    shared.clock.set_rate(16, 1.0);
+    shared.clock.update(|s| s.mTicksToProcess = 9);
+    shared.random.set_seed(755);
+    let first = run(&live, 0.0, 5);
+    assert_eq!(first.1, 62);
+    let checkpoint = shared.clock.saved();
+    let seed = shared.random.seed();
+    let replay = WorldStore::default();
+    let mut yaw = f32::from_bits(first.4[0]);
+    let expected = run(&live, yaw, 55);
+    replay.shared().clock.update(|s| *s = checkpoint);
+    replay.shared().random.set_seed(seed);
+    assert_eq!(run(&replay, yaw, u32::MAX - 4), expected);
+    assert_eq!(expected.1, 125);
+    yaw = f32::from_bits(expected.4[0]);
+    for i in 0..7 {
+        let tick = run(&live, yaw, 105 + i * 50);
+        assert_eq!(run(&replay, yaw, 5000 + i * 200), tick);
+        yaw = f32::from_bits(tick.4[0]);
+    }
+    assert_eq!(shared.clock.saved().mNumTicksDone, 9);
+    assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
+    assert_eq!(shared.random.seed(), replay.shared().random.seed());
+}

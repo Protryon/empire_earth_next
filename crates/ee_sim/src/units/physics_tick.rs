@@ -29,7 +29,7 @@ impl SessionClock {
         let mut start = None;
         self.update(|s| {
             if s.mTicksToProcess != 0 {
-                s.mGameClock = s.mTickTime + s.mGameClock;
+                s.mGameClock += s.mTickTime;
                 s.mGameTime = s.mGameClock as i32;
                 start = Some(TickStart { clock_ms: s.mGameClock, game_over: s.mGameOver });
             }
