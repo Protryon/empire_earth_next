@@ -210,9 +210,8 @@ mod live {
             fn inspect<R>(&self, read: impl FnOnce(&crate::World, &Self::Records) -> R) -> R {
                 self.world_owner().inspect(|world| read(world, world))
             }
-            fn try_update_world(&self, f: &mut dyn FnMut(&mut crate::World)) -> bool {
-                self.world_owner().update(f);
-                true
+            fn update_world<R>(&self, f: impl FnOnce(&mut crate::World)->R)->R {
+                self.world_owner().update(f)
             }
             fn append_member(&mut self, group: u64, unit: u64, sort: bool, update_speeds: bool) -> go::AddedMember {
                 let speeds = update_speeds.then(|| GroupSpeeds::new(group));

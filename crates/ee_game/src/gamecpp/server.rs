@@ -465,7 +465,11 @@ impl SessHost for session_objs::Frame {
     }
     fn remove_player(&mut self, index: u32) {
         let _world = super::WorldReadGuard::acquire();
-        super::world::ee_gamecpp_world_remove_disconnected(super::records::g_world() as *mut c_void, index);
+        super::world::ee_gamecpp_world_remove_disconnected(
+            crate::sim_world::cell(),
+            super::records::g_world() as *mut c_void,
+            index,
+        );
     }
     fn execute_selection(&mut self, m: u64) {
         let scope = crate::sim_world::WorldScope::read();

@@ -263,8 +263,8 @@ impl Tribute {
 
     /// Update the lifetime total even when gameplay statistics are suppressed.
     #[cfg(not(test))]
-    pub fn record(self, player: u64, received: bool) {
-        series(player, 0x11 + i32::from(received)).write(SeriesChange::Tribute(self, received));
+    pub fn record(self, owner: &dyn crate::world::game_hooks::GameWorld, player: u64, received: bool) {
+        series(player, 0x11 + i32::from(received)).write(owner, SeriesChange::Tribute(self, received));
     }
 }
 
@@ -303,28 +303,28 @@ pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> Pla
 
 #[cfg(not(test))]
 impl PlayerSeries {
-    pub fn set(self, value: i32) {
-        self.write(SeriesChange::Set(value as u32));
+    pub fn set(self, owner: &dyn crate::world::game_hooks::GameWorld, value: i32) {
+        self.write(owner, SeriesChange::Set(value as u32));
     }
-    pub fn raise(self, amount: i32) {
-        self.write(SeriesChange::Raise(amount as u32));
+    pub fn raise(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
+        self.write(owner, SeriesChange::Raise(amount as u32));
     }
 
     pub(super) fn raise_in(self, world: &mut crate::World, amount: i32) {
         use super::player_native::PlayerMutation;
         Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
     }
-    pub fn lower(self, amount: i32) {
-        self.write(SeriesChange::Lower(amount as u32));
+    pub fn lower(self, owner: &dyn crate::world::game_hooks::GameWorld, amount: i32) {
+        self.write(owner, SeriesChange::Lower(amount as u32));
     }
 
-    fn write(self, change: SeriesChange) {
+    fn write(self, owner: &dyn crate::world::game_hooks::GameWorld, change: SeriesChange) {
         use super::player_native::PlayerMutation;
         use super::player_units::Roster;
         if matches!(self.player, Roster::Player(0) | Roster::OwnerOf(0)) {
             return;
         }
-        Record { series: self, change }.apply();
+        owner.update(|w| Record { series: self, change }.apply_in(w));
     }
 }
 

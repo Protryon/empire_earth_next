@@ -192,7 +192,10 @@ pub(crate) fn aeh_relation(a: i32, b: i32) -> i32 {
         let (p, q) = (player(a), player(b));
         let left = p.map_or(0, |p| p.handle());
         let right = q.map_or(0, |q| q.handle());
-        let relation = ee_sim::world::player_fields::relation(left, right);
+        let relation = screen
+            .owner
+            .expect("area effect needs a live world")
+            .inspect(std::panic::Location::caller(), |w| ee_sim::world::player_fields::relation(w, left, right));
         super::area_effect_host::relation_bits(left == right, relation.allied, relation.enemy)
     })
 }

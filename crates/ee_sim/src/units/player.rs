@@ -175,7 +175,7 @@ pub trait PlayerHost {
     }
     fn lower_stat(&mut self, series: i32, value: i32) {
         #[cfg(not(test))]
-        super::player_stats::series(self.live().player as u64, series).lower(value);
+        super::player_stats::series(self.live().player as u64, series).lower(self.live().owner, value);
         #[cfg(test)]
         panic!("unexpected statistic debit {series} {value}");
     }

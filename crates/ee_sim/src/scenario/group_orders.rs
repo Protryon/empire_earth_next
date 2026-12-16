@@ -125,7 +125,7 @@ impl<G: crate::scenario::entry::ScenarioGame> GroupOrders for crate::scenario::h
             let Some(unit) = rec::unit_in(w, handle) else { return (0, 0) };
             (rec::player_handle_in(w, unit.rts.mPlayer), w.units().handle_of_opt(unit.unit.mComplexUnit))
         });
-        crate::units::player_kind::detach_unit(player, complex);
+        crate::units::player_kind::detach_unit(self.scene.owner(), player, complex);
         self.set_disabled(id, false);
         self.set_commandable(id, true);
         let deletable = self.scene.effect_unit(id).unwrap_or_default().deletable;

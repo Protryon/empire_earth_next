@@ -87,7 +87,11 @@ impl AgHost for AgGame<'_> {
         go::add(&mut GameGroups::for_owner(self.owner), g as go::G, u)
     }
     fn set_formation(&mut self, ng: u64, g: u64) {
-        go::set_formation(ng, crate::formations::units::FormationSource::FromGroup(g))
+        go::set_formation_in(
+            &GameGroups::for_owner(self.owner),
+            ng,
+            crate::formations::units::FormationSource::FromGroup(g),
+        )
     }
     #[allow(clippy::too_many_arguments)] // as the trait's
     fn launch(&mut self, g: u64, ng: u64, goal: u64, queued: bool, action: i32, target: u64, command: u32) {

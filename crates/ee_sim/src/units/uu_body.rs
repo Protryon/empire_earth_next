@@ -1623,7 +1623,7 @@ pub mod game {
         }
 
         fn reset_stats(&mut self, player: u64, series: i32) {
-            crate::units::player_stats::series(player, series).raise(1);
+            crate::units::player_stats::series(player, series).raise(self.owner, 1);
         }
 
         fn lower_death_stat(&mut self, unit: u64) -> Option<i32> {
@@ -1631,7 +1631,7 @@ pub mod game {
             if series == 0 {
                 return None;
             }
-            crate::units::player_stats::series(self.placement(unit).player, series).lower(1);
+            crate::units::player_stats::series(self.placement(unit).player, series).lower(self.owner, 1);
             Some(series)
         }
 

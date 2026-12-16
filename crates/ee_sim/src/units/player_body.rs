@@ -1475,7 +1475,7 @@ pub mod game {
                     self.inspect(|world, _| repatrol_point(world, town, unit))
                 }
                 fn new_patrol_goal(&mut self, point: u64, patrol: u64) -> u64 {
-                    crate::units::goal_calls::patrol(true, patrol, point)
+                    crate::units::goal_calls::patrol_in(self.world_owner(),true, patrol, point)
                 }
                 fn keep_mobile(&mut self, group: u64) {
                     crate::units::ag_host::ee_units_ag_keep_mobile(self.world_owner(),group);

@@ -213,7 +213,7 @@ impl UpdateSteps for LiveUpdate<'_> {
     fn saved_groups_reset(&mut self) {
         self.note(56, 0, 0);
         let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
-        crate::units::player_stats::series(player, 7).raise(1);
+        crate::units::player_stats::series(player, 7).raise(self.owner, 1);
     }
 
     fn opacity_chain(&mut self, opacity: f32) {

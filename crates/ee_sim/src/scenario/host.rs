@@ -448,17 +448,17 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             }
             PlayerChange::AddTribute(direction, resource, amount) => {
                 if let Some(handle) = self.scene.player(player as usize) {
-                    Tribute { resource, amount }.record(handle, direction != 0);
+                    Tribute { resource, amount }.record(self.scene.owner(), handle, direction != 0);
                 }
             }
             PlayerChange::StatisticAdd(index, value) => {
                 if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).raise(value);
+                    series(handle, index).raise(self.scene.owner(), value);
                 }
             }
             PlayerChange::StatisticSet(index, value) => {
                 if let Some(handle) = self.scene.player(player as usize) {
-                    series(handle, index).set(value);
+                    series(handle, index).set(self.scene.owner(), value);
                 }
             }
             PlayerChange::Resource(index, cap) => {

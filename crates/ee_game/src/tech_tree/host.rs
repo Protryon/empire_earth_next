@@ -159,20 +159,20 @@ impl TechGame for Game {
         let player = owner.inspect(|world| ee_sim::tech::tree_objects::tree_owner_in(world, tree) as P);
         if player != 0 {
             ee_sim::units::player_kind::epoch_reached(owner, player as u64, id);
-            ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(1);
+            ee_sim::units::player_stats::series(player as u64, TK_STAT_EPOCHS).raise(owner, 1);
         }
     }
-    fn count_research(&self, tree: TechTreeId) {
+    fn count_research(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId) {
         let player = tree_player(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0x16).raise(1);
+        ee_sim::units::player_stats::series(player as u64, 0x16).raise(owner, 1);
     }
-    fn count_epoch(&self, tree: TechTreeId) {
+    fn count_epoch(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId) {
         let player = load::player_pointer(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0xc).raise(1);
+        ee_sim::units::player_stats::series(player as u64, 0xc).raise(owner, 1);
     }
-    fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32) {
+    fn set_epoch_stat(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, epoch: i32) {
         let player = load::player_pointer(tree.to_raw() as P);
-        ee_sim::units::player_stats::series(player as u64, 0xc).set(epoch);
+        ee_sim::units::player_stats::series(player as u64, 0xc).set(owner, epoch);
     }
     fn unload_unit_media(&self, owner: &dyn ee_sim::world::game_hooks::GameWorld, tree: TechTreeId, class: i32) {
         crate::gamecpp::player_class_media(owner, tree_player(tree.to_raw() as P), class, Request::Unload);

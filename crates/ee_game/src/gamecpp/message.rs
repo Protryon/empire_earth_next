@@ -312,9 +312,13 @@ fn chat_game_line(text: P) {
 // ---- the Execute bodies the C++ kept (kNetMsgBodies' order; ee_sim netmsg's GameMessage)
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
-fn change_formation(m: P) {
-    use ee_sim::units::group_obj::{set_player_formation, FormationOrder};
-    set_player_formation(sender(m) as u64, FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) });
+fn change_formation(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
+    use ee_sim::units::group_obj::{set_player_formation_in, FormationOrder};
+    set_player_formation_in(
+        &ee_sim::units::group_host::GameGroups::for_owner(owner),
+        sender(m) as u64,
+        FormationOrder::Network { kind: get_i32(m, 1) as i32, b5c: get_bool(m, 2) },
+    );
 }
 
 /// A player's civilization (its name and upgrades) validated by the server applied, once only when civilizations
@@ -422,7 +426,8 @@ impl ee_sim::tech::civ_file::UpgradeRequest for CivRequest<'_> {
         Ffi.civf_text_clear();
         Ffi.civf_refuse_format();
         let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
-        let refusal = ee_sim::units::player_objects::CivRefusal::snapshot(self.player as u64, current() as u64);
+        let refusal =
+            ee_sim::units::player_objects::CivRefusal::snapshot(self.owner, self.player as u64, current() as u64);
         let names = [refusal.requester, self.name.to_vec(), refusal.local];
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
         let args: Vec<EeScreensSeltArg> = names.iter().map(|n| EeScreensSeltArg::Text(n)).collect();
@@ -576,7 +581,7 @@ fn migration_slot_info(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P) {
             chat(text.0, 1);
         }
         if !prts(world_player(index)).mObserverMode {
-            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, index as u32);
+            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, index as u32);
             set_game_result(owner, world_player(index), 2);
         }
     }
@@ -795,7 +800,7 @@ pub fn msg_body(
             // Start loading (the legacy harness's seed pin breaks at its entry)
             msg_start_loading(m, shared);
         }
-        GameMessage::ChangeFormation => change_formation(m),
+        GameMessage::ChangeFormation => change_formation(owner, m),
     }
 }
 
@@ -1119,7 +1124,7 @@ pub fn msg_resource(owner: &dyn ee_sim::world::game_hooks::GameWorld, pl: P, how
         }
         ResourceChange::Tribute { received } => {
             ee_sim::units::player_stats::Tribute { resource: r as i32, amount: amount as i32 }
-                .record(pl as u64, received);
+                .record(owner, pl as u64, received);
         }
     }
 }
@@ -1329,8 +1334,8 @@ pub fn msg_player_act(
         PlayerCommand::Report { first, second } => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
             {
-                ee_sim::units::player_stats::series(pl as u64, 0x14).set(first as i32);
-                ee_sim::units::player_stats::series(pl as u64, 0x15).set(second as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x14).set(owner, first as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x15).set(owner, second as i32);
             }
         }
         PlayerCommand::ClearSaved { index } => {
@@ -1353,7 +1358,7 @@ pub fn msg_player_act(
         }
         PlayerCommand::LockCiv => psaved(pl).mCivilizationLocked = true,
         PlayerCommand::Remove => {
-            super::world::ee_gamecpp_world_remove_player(world() as *mut c_void, false, prts(pl).mPlayerID);
+            super::world::ee_gamecpp_world_remove_player(owner, world() as *mut c_void, false, prts(pl).mPlayerID);
             set_game_result(owner, pl, 2);
         }
         PlayerCommand::RemoveImprovement { category, item } => {

@@ -179,8 +179,8 @@ pub fn ee_units_player_take_resource(
 
 /// `DetachUnitFromAI(unit)`: the unit marked detached (a computer player's also sets its AI state).
 #[cfg(not(test))]
-pub fn detach_unit(player: u64, unit: u64) {
-    super::player_native::PlayerEdit::Detach { player, unit }.apply();
+pub fn detach_unit(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+    owner.update(|w| super::player_native::PlayerEdit::Detach { player, unit }.apply_in(w));
 }
 
 pub(super) fn detach_in(world: &mut crate::World, player: u64, unit: u64) {

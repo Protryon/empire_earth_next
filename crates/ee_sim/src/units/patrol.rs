@@ -189,25 +189,11 @@ impl NewPatrol {
     }
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for NewPatrol {
-    type Output = ();
-    fn apply_in(self, world: &mut crate::World) {
-        self.attach(world);
-    }
-}
-
 /// `EEUGPatrol(inArg)`: the route and the goal's first reference are
 /// installed together, just as for direct creation through GoalSeed.
 #[cfg(not(test))]
 pub fn create_empty(goal: u64, host: &mut dyn PatrolHost) {
-    match host.world_owner() {
-        Some(owner) => owner.update(|world| NewPatrol(goal).attach(world)),
-        None => {
-            use super::player_native::PlayerMutation;
-            NewPatrol(goal).apply();
-        }
-    }
+    host.world_owner().update(|world| NewPatrol(goal).attach(world));
 }
 
 #[cfg(test)]

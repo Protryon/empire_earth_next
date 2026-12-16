@@ -661,7 +661,7 @@ pub fn current_player() -> usize {
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
-    ee_sim::units::group_obj::selected_formation_type(current_player() as u64) as i64
+    ee_sim::units::group_obj::selected_formation_type(crate::sim_world::cell(), current_player() as u64) as i64
 }
 
 /// `gWorld.GetUnit(id)`.
@@ -1598,7 +1598,7 @@ pub fn validate_save_game(spec: usize) -> bool {
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec as *mut c_void, leaks);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)

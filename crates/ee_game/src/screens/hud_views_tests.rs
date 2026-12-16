@@ -145,12 +145,13 @@ fn hud_reads_over_the_views() {
     }
     let selection: Vec<usize> = vec![citizen_h as usize, airport_h as usize];
     let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
-    let group = ee_sim::units::group_obj::detached(&units);
-    ee_sim::world::game_hooks::with_world_mut(|w| {
+    let group = ee_sim::world::game_hooks::with_world_mut(|w| {
+        let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
         me.objects.upgrades = vec![stats_handle];
         me.objects.mSelectedGroup = ee_sim::units::player_objects::SelectedGroupHandle::from_raw(group as usize);
         me.objects.mSelectedViewedUnit = ee_sim::units::player_objects::RtsUnitHandle::from_raw(airport_h as usize);
+        group
     });
     {
         use crate::screens::uit_direct::{portrait_build_scale, portrait_unit_alive};
@@ -446,8 +447,8 @@ fn hud_reads_over_the_views() {
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));
     assert!(hot_key_units(false, [0.0; 2], &mut keep).is_empty());
     // SAFETY: the test's group
-    ee_sim::units::group_obj::free_detached(group);
     ee_sim::world::game_hooks::with_world_mut(|w| {
+        ee_sim::units::group_obj::free_detached(w, group);
         w.player_mut(me_id).unwrap().objects.upgrades.clear();
         w.units_mut().remove(cargo_id);
         w.units_mut().remove(container_id);

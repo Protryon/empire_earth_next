@@ -6,8 +6,8 @@ use ee_sim::scenario::store::ScenarioCameraKey;
 use std::ffi::c_void;
 
 impl ee_sim::scenario::effect_bindings::ScenarioServices for super::scenario_host::Game {
-    fn remove_player(won: bool, player: u32) {
-        super::world::ee_gamecpp_world_remove_player(g_world() as *mut c_void, won, player);
+    fn remove_player(owner: &dyn ee_sim::world::game_hooks::GameWorld, won: bool, player: u32) {
+        super::world::ee_gamecpp_world_remove_player(owner, g_world() as *mut c_void, won, player);
     }
     fn set_time_of_day(hour: f32) {
         super::world::ee_gamecpp_world_set_time_of_day(g_world() as *mut c_void, hour);
