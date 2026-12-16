@@ -516,10 +516,6 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
-    fn farm_type(&mut self, _: u64) -> u32 {
-        self.farm.unwrap_or_default()
-    }
-
     fn projectile_class(&mut self, _: u64) -> u64 {
         self.projectile
     }
@@ -907,6 +903,9 @@ impl crate::units::uc_create::EscapeHost for Mock {
 }
 
 impl crate::units::uc_create::FarmHost for Mock {
+    fn farm_type(&mut self, _: u64) -> u32 {
+        self.farm.unwrap_or_default()
+    }
     fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
         self.farm.map(|_| 0)
     }

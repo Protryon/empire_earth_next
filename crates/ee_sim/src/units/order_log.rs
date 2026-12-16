@@ -315,6 +315,7 @@ fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Optio
 // ------------------------------------------------------------------------------------------------ the game's world
 
 struct Game<'t> {
+    owner: &'t dyn crate::world::game_hooks::GameWorld,
     t: &'t WorldRead,
     player: PlayerView<'t>,
     group: Option<GroupView<'t>>,
@@ -346,9 +347,10 @@ impl OrderWorld for Game<'_> {
         Some((c.unit_type() as i64, u.player().map_or(0, |p| u64::from(p.id())), x, y))
     }
     fn makes_unit(&mut self, tech: i64) -> Option<i64> {
-        let node = self.player.tech_tree()?.node(tech)?;
-        let data = node.data()?;
-        data.mMakesUnit.then_some(i64::from(data.mUnitClass))
+        self.owner.inspect(|world| {
+            let data = self.player.tech_tree_in(world)?.node(tech)?.data()?;
+            data.mMakesUnit.then_some(i64::from(data.mUnitClass))
+        })
     }
     fn group_units(&mut self) -> Vec<Option<(i64, u64)>> {
         let Some(g) = self.group else { return Vec::new() };
@@ -369,7 +371,7 @@ impl OrderWorld for Game<'_> {
 /// slot. Resolve its group at the point of logging (after a selection executes).
 pub fn ee_units_order_log(
     log: &crate::world::game_log::GameLog,
-    t: &WorldRead,
+    (owner, t): (&dyn crate::world::game_hooks::GameWorld, &WorldRead),
     player: PlayerView<'_>,
     ty: u8,
     bytes: &[u8],
@@ -380,7 +382,7 @@ pub fn ee_units_order_log(
         return None;
     }
     let group = crate::units::rec::group_view(t, player.active_group_handle());
-    let mut w = Game { t, player, group };
+    let mut w = Game { owner, t, player, group };
     let id = u64::from(player.id());
     if select != 0 {
         let selected = units(&mut w);

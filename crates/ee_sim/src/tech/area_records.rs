@@ -669,8 +669,8 @@ impl AreaRecords {
         let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
             && crate::world::WorldView::from_world(w)
                 .and_then(|world| world.player(player as usize))
-                .and_then(|p| p.tech_tree())
-                .and_then(|tree| w.tech().tree_get(tree.tree_id(), class.map_or(0, |c| c.technology() as i32)))
+                .and_then(|p| p.tech_tree_id())
+                .and_then(|tree| w.tech().tree_get(tree, class.map_or(0, |c| c.technology() as i32)))
                 .and_then(|id| w.tech().node_data(id))
                 .is_some_and(|data| data.fields.mKind == 4);
         let other = u.player_in(w).map_or(0, |p| p.id() as i32);

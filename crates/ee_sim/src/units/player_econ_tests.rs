@@ -64,7 +64,7 @@ impl EconHost for Econ {
     fn commit(&mut self, record: &[i32]) {
         self.records.push(record.to_vec());
     }
-    fn node_id(&mut self, node: u64) -> i32 {
+    fn node_id(&mut self, _owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32 {
         if node == 0 {
             -1
         } else {
@@ -111,7 +111,11 @@ fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        assert!((Economy { p, e: &mut e }).can_afford(1005, (4, 1)));
+        assert!((Economy { p, e: &mut e }).can_afford(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            (4, 1)
+        ));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
         // the hero count asks player_units.rs
         assert_eq!(Economy { p, e: &mut e }.heroes(true, false), 42);

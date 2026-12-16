@@ -70,7 +70,7 @@ pub trait EconHost {
     fn capturing(&mut self) -> bool;
     fn commit(&mut self, record: &[i32]);
     /// the node's id (-1: none or no data)
-    fn node_id(&mut self, node: u64) -> i32;
+    fn node_id(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32;
     /// a unit class's `mUnitType`
     fn class_type(&mut self, class: u64) -> u32;
     /// a unit's `mStats->mMaxHitPoints`, `mUnitClass->GetTechnology()`, `mUnitClass->GetUnitType()`
@@ -103,17 +103,17 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         let ok = self.p.can_produce(owner, (tech, class, count), check, wonder, &mut why);
         s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
     }
-    pub fn can_afford(self, node: u64, order: (i32, i32)) -> bool {
+    pub fn can_afford(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, order: (i32, i32)) -> bool {
         let s = Decision::new(self.e);
-        let id = s.host.node_id(node);
+        let id = s.host.node_id(owner, node);
         let (ty, count) = order;
         let ok = self.p.can_afford(node, ty, count);
         s.finish(Trace::Afford, &[id, ty, count], ok)
     }
-    pub fn pay(self, node: u64, ty: i32, fraction: f32) {
+    pub fn pay(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
         self.p.pay(node, ty, fraction);
-        let id = s.host.node_id(node);
+        let id = s.host.node_id(owner, node);
         s.finish(Trace::Pay, &[id, ty, fraction.to_bits() as i32], 0);
     }
     pub fn pay_improvement(self, class: u64, index: i32) {
@@ -130,7 +130,7 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
     pub fn refund(self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64, ty: i32, fraction: f32) {
         let s = Decision::new(self.e);
         self.p.refund_technology(owner, node, ty, fraction);
-        let id = s.host.node_id(node);
+        let id = s.host.node_id(owner, node);
         s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
     }
     pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut EeUWideStringObj>) -> bool {
@@ -289,8 +289,12 @@ pub mod game {
             }
             r.commit();
         }
-        fn node_id(&mut self, node: u64) -> i32 {
-            crate::units::rec::with_node(node, |n| n.data().map(|_| n.id() as i32)).flatten().unwrap_or(-1)
+        fn node_id(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, node: u64) -> i32 {
+            owner.inspect(|world| {
+                crate::ids::TechNodeId::from_raw(node)
+                    .and_then(|id| world.tech().node_data(id))
+                    .map_or(-1, |data| data.fields.mID)
+            })
         }
         fn class_type(&mut self, class: u64) -> u32 {
             crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32).unwrap_or(0)
@@ -385,10 +389,16 @@ pub mod game {
                     crate::cp::player_game::AffordQuery { node, unit_type, count },
                 );
             }
-            self.base_can_afford(node, unit_type, count)
+            self.base_can_afford(owner, node, unit_type, count)
         }
-        pub fn base_can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            self.economy(|e| e.can_afford(node, (unit_type, count)))
+        pub fn base_can_afford(
+            &self,
+            owner: &dyn crate::world::game_hooks::GameWorld,
+            node: u64,
+            unit_type: i32,
+            count: i32,
+        ) -> bool {
+            self.economy(|e| e.can_afford(owner, node, (unit_type, count)))
         }
     }
 }

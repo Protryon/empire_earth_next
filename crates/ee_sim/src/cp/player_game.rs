@@ -543,7 +543,7 @@ pub fn can_afford_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u6
         return true;
     }
     let Some(refs) = crate::units::player::refs_of(player) else { return false };
-    refs.base_can_afford(query.node, query.unit_type, query.count)
+    refs.base_can_afford(owner, query.node, query.unit_type, query.count)
 }
 
 /// `CanProduce`: an epoch technology always; else EEPlayer's answer, refusing a missing node or one of kind 5.
@@ -773,10 +773,10 @@ pub fn pay_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, paym
         return;
     }
     if !cp.trace_on() {
-        pk::own_pay(player, tech, unit_type, fraction);
+        pk::own_pay(owner, player, tech, unit_type, fraction);
         return;
     }
-    pk::own_pay(player, tech, unit_type, fraction);
+    pk::own_pay(owner, player, tech, unit_type, fraction);
     let (cost, facts) = cp
         .select(super::Owner::Player(player), |world, owner| {
             let after = owner.saved.mResourceCaps;

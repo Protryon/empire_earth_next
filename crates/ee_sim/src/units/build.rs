@@ -187,8 +187,8 @@ pub trait BuildHost: GoalHost {
     /// only its class's, player's, tile's and complex unit's (`RepairPointers`: the unit's other pointers are
     /// still saved ids)
     fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit;
-    /// the player's tech tree node of a technology (`GetTechTree()->Get(tech)`)
-    fn tech_node(&mut self, player: u64, technology: i32) -> u64;
+    /// Read the building and its technology in the indicated player's tree together.
+    fn building_technology(&mut self, unit: u64, player: u64) -> (EeUnitsBuildUnit, u64);
     /// a node's data id, data kind and `GetBuildTime()` (zeros for none)
     fn node_info(&mut self, node: u64) -> (i32, i32, i32);
     /// a player's `mPlayerID`, a class's `mUnitType` (0 for none)
@@ -296,11 +296,11 @@ fn position(target: u64, host: &mut dyn BuildHost) -> [f32; 3] {
 
 /// The building's class, type, technology, node and size taken (the constructor and `RepairPointers`).
 fn take_target(b: &mut Build, target: u64, host: &mut dyn BuildHost) {
-    let u = host.build_unit_basic(target);
+    let (u, node) = host.building_technology(target, b.player);
     b.class = u.unit_class;
     b.target_type = u.unit_type;
     b.technology = u.table_technology;
-    b.node = host.tech_node(b.player, b.technology);
+    b.node = node;
     b.scale = u.tile_size;
 }
 
@@ -1224,12 +1224,9 @@ pub(crate) mod tests {
         fn build_unit_basic(&mut self, u: u64) -> EeUnitsBuildUnit {
             self.build_unit(u)
         }
-        fn tech_node(&mut self, _p: u64, t: i32) -> u64 {
-            if t == TECH_NONE {
-                0
-            } else {
-                NODE
-            }
+        fn building_technology(&mut self, unit: u64, _player: u64) -> (EeUnitsBuildUnit, u64) {
+            let fields = self.build_unit_basic(unit);
+            (fields, if fields.table_technology == TECH_NONE { 0 } else { NODE })
         }
         fn node_info(&mut self, n: u64) -> (i32, i32, i32) {
             if n == NODE {

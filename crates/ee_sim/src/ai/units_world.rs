@@ -90,7 +90,7 @@ impl Drop for Plce<'_> {
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
 fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
     let scope = Plce::open(g.world_owner(), &g.me.player().ai_session().shared.recording, g.me_ptr, method);
-    let epoch = g.me.tech_tree().map_or(0, |tree| tree.current_epoch());
+    let epoch = i64::from(g.me.epoch_for(g.world_owner()).unwrap_or(0));
     let r = class(epoch as i32);
     scope.i(i64::from(r));
     r

@@ -610,8 +610,7 @@ impl Driver {
             for i in 1..count {
                 let p = player(i);
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
-                let epoch =
-                    p.as_ref().and_then(|p| p.tech_tree()).map_or(-1, |t| owner.inspect(|w| t.current_epoch_in(w)));
+                let epoch = i64::from(p.as_ref().and_then(|p| p.epoch_for(owner)).unwrap_or(-1));
                 if epoch >= 0 {
                     if run.epoch_ms.len() < count {
                         run.epoch_ms.resize(count, Vec::new());
@@ -1658,12 +1657,12 @@ fn sample_player(
 ) -> PlayerSample {
     use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
     let saved = &player.player().saved;
-    let tree = player.tech_tree();
+    let tree = player.tech_tree_id();
     let caps: [i32; 7] = saved.mResourceCaps;
     let mut p = PlayerSample {
         index: i as u32,
         human: i as i64 == current,
-        epoch: tree.as_ref().map_or(-1, |t| owner.inspect(|w| t.current_epoch_in(w)) as i32),
+        epoch: player.epoch_for(owner).unwrap_or(-1),
         population: saved.mPopulationCount,
         victory_units: saved.mEndOfGameCount,
         result: saved.mGameResult,

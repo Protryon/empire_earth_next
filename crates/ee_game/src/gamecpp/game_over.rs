@@ -83,7 +83,7 @@ impl GameOverHost for Game<'_> {
             return true;
         };
         let Some(refs) = player::refs_of(p.handle()) else { return false };
-        refs.base_can_afford(citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
+        refs.base_can_afford(self.owner, citizen.to_raw(), ee_sim::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32, 1)
     }
     fn complex_units(&mut self, player: u64) -> Vec<u64> {
         // `GetNextComplexUnit`'s walk: each unit's complex unit, in list order
