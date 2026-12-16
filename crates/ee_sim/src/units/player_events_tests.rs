@@ -299,7 +299,9 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     player_add(owner, p, (40, 40), 3, 0, -1, false).unwrap();
     assert_eq!(tiles(), [(120, 120), (80, 80), (40, 40), (1, 1)]);
     // the list's own operations run with the list out of the World as well
-    clear(owner, p, true).unwrap();
+    let pending = owner.update(|world| PendingClear::take(world.player_by_handle_mut(p).unwrap())).unwrap();
+    assert!(clear(owner, p, true).is_none(), "a second clear cannot reserve the detached list");
+    pending.run(owner, p);
     assert_eq!(tiles(), []);
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
@@ -332,7 +334,7 @@ fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
     player.events = EeUnitsPlayerEventList::new(&mut world);
     let channel = player.events.channel.unwrap();
     let owner = world.register_unplaced_player(player);
-    world.take_outputs();
+    assert!(world.take_outputs().is_some());
     let add = DeferredAdd { tile: (1, 2), from: NONE, kind: 3, player: 0, text: -1, force: true };
     let mut batch = Batch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..Batch::default() };
     for alert in [
