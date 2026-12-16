@@ -203,22 +203,45 @@ fn short_path_settles() {
     assert_eq!(host.calls, calls);
 }
 
+#[test]
+fn reusing_a_node_releases_its_last_held_request_before_retaining_the_next() {
+    let mut m = PathManager::default();
+    let mut host = Fake::default();
+    let a = request::new(host.session(), 1, 1, [0, 0], [1, 1], &[false; 17]);
+    let b = request::new(host.session(), 2, 1, [0, 0], [2, 2], &[false; 17]);
+    let n = m.new_node(&mut host, a);
+    request::dereference(host.session(), a);
+    m.release_node(&mut host, n);
+    assert_eq!(request::references(host.session(), a), Some(1));
+    assert_eq!(m.new_node(&mut host, b), n);
+    assert_eq!(request::references(host.session(), a), None);
+    assert_eq!(request::references(host.session(), b), Some(2));
+    assert_eq!(m.node(n).request, b);
+    m.free_nodes(&mut host);
+    assert_eq!(request::references(host.session(), b), Some(1));
+    request::dereference(host.session(), b);
+}
+
 /// A request's graph search: queued with its request referenced, cancelled by the request, completed at once.
 #[test]
 fn graph_requests() {
     let mut host = Fake::new(3, 1);
     let mut m = PathManager::default();
-    let r = m.request_path(
-        &mut host,
-        2,
-        (0, 0),
-        (9, 9),
-        crate::astar::request::EePathAsgFlags::default(),
-        1,
-        -1,
-        None,
-        false,
-    );
+    let request = |m: &mut PathManager, host: &mut Fake, to| {
+        let call = PathCall::RequestPath {
+            player: 2,
+            from: (0, 0),
+            to,
+            flags: Default::default(),
+            kind: 1,
+            revs: -1,
+            modifier: None,
+            unlimited: false,
+        };
+        let plan = host.session().update(|world| m.prepare_call(world, call));
+        m.run_plan(host, plan).request()
+    };
+    let r = request(&mut m, &mut host, (9, 9));
     assert_ne!(r, 0);
     assert_eq!(request::record(host.session(), r).r.id, 0);
     assert_eq!(m.next_request_id, 1);
@@ -227,17 +250,7 @@ fn graph_requests() {
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
     assert!(m.has_auto_path(0, EE_PATH_NO_UNIT));
     assert!(!m.has_auto_path(unit(3), 3));
-    let r2 = m.request_path(
-        &mut host,
-        2,
-        (0, 0),
-        (8, 8),
-        crate::astar::request::EePathAsgFlags::default(),
-        1,
-        -1,
-        None,
-        false,
-    );
+    let r2 = request(&mut m, &mut host, (8, 8));
     m.complete_auto_path(&mut host, r2);
     assert_eq!(m.auto_paths.len(), 1);
     assert_eq!(host.count(Event::ApplyGraph), 1);
@@ -761,11 +774,11 @@ fn captured_queue_queries_finish_with_their_opening_world_borrow() {
         world.units_mut().insert(u, false).1
     });
     with_manager(owner, |m, host| {
-        let n = m.new_node(host);
+        let n = m.new_node(host, 0);
         m.node_mut(n).unit = 17;
         m.node_mut(n).tile = (9, 4);
         m.paths.push_back(n);
-        let graph = m.new_node(host);
+        let graph = m.new_node(host, 0);
         m.auto_paths.push_back(graph);
     })
     .unwrap();
@@ -807,8 +820,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
     let owner: &dyn GameWorld = cell.as_ref();
     let handle = request::new(owner, 4, 1, [1, 2], [2, 1], &[false; 17]);
     with_manager(owner, |m, host| {
-        let n = m.new_node(host);
-        m.set_request(host, n, handle);
+        let n = m.new_node(host, handle);
         m.auto_paths.push_back(n);
     })
     .unwrap();
@@ -1104,37 +1116,38 @@ impl crate::astar::pm_host::PathUnits for Fake {
     }
 }
 impl crate::astar::path_search::TileMachines for Fake {
-    fn new_tile(&mut self, _: u64) -> u64 {
+    fn new_tile(&mut self, spec: TileSpec) -> u64 {
         self.calls += 1;
-        self.machine(false)
+        let h = self.machine(false);
+        self.machines.get_mut(&h).unwrap().kind = spec.kind;
+        h
     }
     fn delete_tile(&mut self, h: u64) {
         self.calls += 1;
         self.machines.get_mut(&h).unwrap().deleted = true;
     }
-    fn tile_map(&mut self, _: u64) -> u64 {
+    fn reuse_tile(&mut self, h: u64, spec: TileSpec) -> bool {
         self.calls += 1;
-        0x77
+        if spec.map != 0x77 {
+            return false;
+        }
+        self.machines.get_mut(&h).unwrap().kind = spec.kind;
+        true
     }
-    fn set_tile_kind(&mut self, h: u64, kind: i64) {
+    fn run_tile(&mut self, h: u64, complete: bool) -> (bool, i64) {
         self.calls += 1;
-        self.machines.get_mut(&h).unwrap().kind = kind;
+        if complete {
+            self.machines.get_mut(&h).unwrap().rev_limit = -1;
+        }
+        let running = self.run(h, Event::TileRun);
+        (running, self.progress(h).0)
     }
-    fn run_tile(&mut self, h: u64) -> bool {
+    fn grow_tile_limit(&mut self, h: u64) {
         self.calls += 1;
-        self.run(h, Event::TileRun)
-    }
-    fn tile_progress(&mut self, h: u64) -> (i64, bool) {
-        self.calls += 1;
-        self.progress(h)
-    }
-    fn tile_limit(&mut self, h: u64) -> i32 {
-        self.calls += 1;
-        self.machines[&h].rev_limit as i32
-    }
-    fn set_tile_limit(&mut self, h: u64, limit: i32) {
-        self.calls += 1;
-        self.machines.get_mut(&h).unwrap().rev_limit = limit.into();
+        let m = self.machines.get_mut(&h).unwrap();
+        if (m.rev_limit as u32) < STEP_BUDGET as u32 {
+            m.rev_limit += 1;
+        }
     }
     fn reset_tile(&mut self, h: u64) {
         self.calls += 1;
@@ -1145,12 +1158,13 @@ impl crate::astar::path_search::TileMachines for Fake {
         self.note(Event::TileRelease);
         self.reset(h);
     }
-    fn start_tile(&mut self, h: u64, args: TileStart) {
+    fn start_tile(&mut self, h: u64, args: TileStart) -> bool {
         let TileStart { limit, max_revs, .. } = args;
         self.calls += 1;
         let m = self.machines.get_mut(&h).unwrap();
         m.rev_limit = limit.into();
         m.max_revs = max_revs.unwrap_or_else(|| crate::astar::path_splice::path_revs(10, true, true)).into();
+        self.run_tile(h, false).0
     }
     fn save_tile(&mut self, _: u64, _: &mut EePathSavedMachine, _: &mut EePathSavedLists) -> bool {
         self.calls += 1;
