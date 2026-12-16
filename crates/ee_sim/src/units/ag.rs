@@ -289,6 +289,26 @@ pub struct SplitOrder {
     pub command: u32,
 }
 
+/// Member and goal state sampled just before the formation slot is published.
+pub struct FormationPlace {
+    member: EeUnitsAgUnit,
+    fields: Option<LocationFields>,
+    unload: bool,
+    pub(super) slot: Option<u32>,
+}
+
+impl FormationPlace {
+    pub(super) fn read(records: &impl AgRecords, unit: u64, group: &EeUnitsAgGroup, index: u32) -> Self {
+        let member = records.unit(unit);
+        let fields = (group.goal_kind == GOAL_LOCATION).then(|| records.location_fields(group.goal));
+        let unload = group.goal_kind == GOAL_UNLOAD_TRANSPORT
+            && (member.is_transport != 0 || member.paratrooper_bomber != 0)
+            && records.num_cargo(unit) > 0;
+        let slot = (member.formation_slot != index).then_some(index);
+        Self { member, fields, unload, slot }
+    }
+}
+
 /// Commands may run callbacks. Always finish a planning read before issuing one.
 pub trait AgHost {
     type Records: AgRecords;
@@ -309,9 +329,9 @@ pub trait AgHost {
         scan: Option<u32>,
     ) -> Option<FormationStep>;
     /// Create the active subgroup on its first admission attempt.
-    fn join_split(&mut self, groups: (u64, u64), unit: u64) -> u64;
-    /// Copy the source formation, returning the leader and its location in that edit.
-    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]);
+    fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute);
+    /// Copy the source formation and return its leader’s location.
+    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3];
     /// `ng->SetGoal(goal, queued)`, `mAction = action`, into g's player's pending groups, `Plan()`,
     /// `EESendGroupCommand(ng, target, ..., command, 0)`, then a random unit's acknowledgement when it has units
     fn launch(&mut self, source: u64, order: SplitOrder);
@@ -333,8 +353,7 @@ pub trait AgHost {
     fn clear_gathered(&mut self, u: u64);
     /// `mIsSpecialAttack = v`
     fn set_special_attack(&mut self, u: u64, v: bool);
-    /// `mFormationSlot = slot` (when `slot` is some), `mFormationRank = rank`
-    fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32);
+    fn place_member(&mut self, unit: u64, group: &EeUnitsAgGroup, place: (u32, i32)) -> FormationPlace;
     /// `gContinentManager.CanGetTo(u, x, y)`
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool;
     /// `EECanConvert(u, target, flag)`
@@ -365,7 +384,7 @@ pub trait AgHost {
     fn suits(&mut self, goal: u64, u: u64) -> bool;
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32);
     /// `EEUGRust::NewAttackUnit(first, target, true, false)`
-    fn new_attack_unit(&mut self, first: u64, target: u64) -> u64;
+    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64;
 }
 
 /// `U2DRectangle<float>`'s edges.
@@ -505,7 +524,7 @@ fn mobile(s: &EeUnitsAgUnit) -> bool {
 
 /// The split-off group's move to `point` facing from its first unit to the tile (x, y).
 fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], x: f32, y: f32) {
-    let (_, leader) = h.form_split(ng, g);
+    let leader = h.form_split(ng, g);
     let heading = um::um_arctan2(-(x + 0.5 - leader[0]), y + 0.5 - leader[1]);
     let goal = h.new_location(NewLocation {
         point: [point[0], point[1], 0.0],
@@ -522,7 +541,7 @@ fn launch_move<H: AgHost + ?Sized>(h: &mut H, g: u64, ng: u64, point: [f32; 2], 
 /// mobile non-priests split off into a group moving to the target's tile.
 pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x: i32, y: i32) {
     let t = h.read_plan(|r| r.unit(target));
-    let mut ng = 0;
+    let mut groups = SplitGroups::new(g);
     keep_attackers(h, g);
     let mut i = 0;
     while let Some((u, s, attacks)) = h.read_plan(|r| {
@@ -548,10 +567,11 @@ pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x:
         } else {
             h.remove(g, u);
             if s.is_priest == 0 && !slow {
-                ng = h.join_split((g, ng), u);
+                h.join_split(&mut groups, u, SplitRoute::Move);
             }
         }
     }
+    let ng = groups.moving;
     if ng == 0 || !keep_where(h, ng, mobile) {
         return;
     }
@@ -559,57 +579,103 @@ pub fn spread_around_unit<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64, x:
     launch_move(h, g, ng, [fx, fy], fx, fy);
 }
 
-/// The citizens stay; the other living mobile units go to `split(unit)`.
-fn split_off<H: AgHost + ?Sized>(
-    h: &mut H,
-    g: u64,
-    stays: impl Fn(&EeUnitsAgUnit) -> bool,
-    mut split: impl FnMut(&mut H, &EeUnitsAgUnit),
-) {
-    let mut i = 0;
-    while let Some((next, u, s)) = h.read_plan(|r| {
-        next_member(r, g, i, |member| member.commandable == 0 || member.hit_points <= 0 || !stays(member))
-    }) {
-        h.remove(g, u);
-        if s.hit_points > 0 && s.max_velocity > 0.0 {
-            split(h, &s);
+/// A split may produce both a moving group and an attacking group. Resolve
+/// membership after removal, in the same edit that admits the unit.
+pub enum SplitRoute {
+    Move,
+    Animal(u64),
+    Tile { tile: (i32, i32), on_map: bool },
+    Attacker,
+}
+
+pub struct SplitGroups {
+    pub(super) parent: u64,
+    moving: u64,
+    attacking: u64,
+    point: [f32; 2],
+}
+impl SplitGroups {
+    fn new(parent: u64) -> Self {
+        Self { parent, moving: 0, attacking: 0, point: [0.; 2] }
+    }
+    pub(super) fn destination(&mut self, records: &impl AgRecords, unit: u64, route: SplitRoute) -> Option<&mut u64> {
+        match route {
+            SplitRoute::Move => Some(&mut self.moving),
+            SplitRoute::Animal(class) if records.can_attack_class(unit, class) => Some(&mut self.attacking),
+            SplitRoute::Animal(_) => Some(&mut self.moving),
+            SplitRoute::Tile { tile, on_map } => {
+                self.point = spread_point(records, unit, on_map, tile);
+                Some(&mut self.moving)
+            }
+            SplitRoute::Attacker => {
+                let s = records.unit(unit);
+                (s.hit_points > 0 && s.attack > 0.).then_some(&mut self.attacking)
+            }
         }
-        i = next;
     }
 }
 
-fn join<H: AgHost + ?Sized>(h: &mut H, g: u64, group: &mut u64, u: u64) {
-    *group = h.join_split((g, *group), u);
+#[derive(Clone, Copy)]
+enum Spread {
+    Resource(u64),
+    Tile { tile: (i32, i32), unload: bool },
+}
+
+/// The target's family and class are fixed before removals. Its position
+/// is read after the final admission, just before the moving group launches.
+fn split_off<H: AgHost + ?Sized>(h: &mut H, g: u64, spread: Spread) -> SplitGroups {
+    let mut groups = SplitGroups::new(g);
+    let mut animal = None;
+    let mut first = true;
+    let mut i = 0;
+    while let Some((next, u, s)) = h.read_plan(|r| {
+        if first {
+            if let Spread::Resource(target) = spread {
+                let t = r.unit(target);
+                animal = (t.family == FAMILY_ANIMAL).then_some(t.class_obj);
+            }
+            first = false;
+        }
+        let result = next_member(r, g, i, |s| {
+            let stays = match spread {
+                Spread::Tile { unload: true, .. } => s.is_transport != 0 || s.paratrooper_bomber != 0,
+                _ => s.citizen(),
+            };
+            s.commandable == 0 || s.hit_points <= 0 || !stays
+        });
+        if result.is_none() && groups.moving != 0 {
+            if let Spread::Resource(target) = spread {
+                let t = r.unit(target);
+                groups.point = [t.tile_x as f32, t.tile_y as f32];
+            }
+        }
+        result
+    }) {
+        h.remove(g, u);
+        if s.hit_points > 0 && s.max_velocity > 0.0 {
+            let route = match spread {
+                Spread::Resource(_) => animal.map_or(SplitRoute::Move, SplitRoute::Animal),
+                Spread::Tile { tile, .. } => SplitRoute::Tile { tile, on_map: s.tile_x != -10000 },
+            };
+            h.join_split(&mut groups, s.obj, route);
+        }
+        i = next;
+    }
+    groups
 }
 
 /// `SpreadAroundResource`: the citizens stay; the other mobile units split off to attack the resource (an animal
 /// they can attack) or into a group moving next to it.
 pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64) {
-    let t = h.read_plan(|r| r.unit(target));
-    let mut attackers = 0;
-    let mut others = 0;
-    split_off(
-        h,
-        g,
-        |s| s.citizen(),
-        |h, s| {
-            if t.family == FAMILY_ANIMAL && h.read_plan(|r| r.can_attack_class(s.obj, t.class_obj)) {
-                join(h, g, &mut attackers, s.obj);
-            } else {
-                join(h, g, &mut others, s.obj);
-            }
-        },
-    );
+    let SplitGroups { moving: others, attacking: attackers, point: [x, y], .. } =
+        split_off(h, g, Spread::Resource(target));
     if others != 0 {
-        let t = h.read_plan(|r| r.unit(target));
-        let (x, y) = (t.tile_x as f32, t.tile_y as f32);
         launch_move(h, g, others, [x + 0.5, y + 0.5], x, y);
     }
     if attackers == 0 {
         return;
     }
-    let first = h.read_plan(|r| first_unit(r, attackers));
-    let goal = h.new_attack_unit(first, target);
+    let goal = h.new_attack_unit(attackers, target, None);
     h.launch(
         g,
         SplitOrder { group: attackers, goal, action: ACTION_ATTACK_ENEMY_UNIT, target, command: AG_COMMAND_ATTACK },
@@ -617,13 +683,13 @@ pub fn spread_around_resource<H: AgHost + ?Sized>(h: &mut H, g: u64, target: u64
 }
 
 /// Traverse tile occupants in map order while the unit and footprints are stable.
-fn spread_point(records: &impl AgRecords, member: &EeUnitsAgUnit, (x, y): (i32, i32)) -> [f32; 2] {
-    if records.has_tile(x, y) && member.tile_x != -10000 {
+fn spread_point(records: &impl AgRecords, unit: u64, on_map: bool, (x, y): (i32, i32)) -> [f32; 2] {
+    if records.has_tile(x, y) && on_map {
         for on in records.tile_units(x, y) {
-            if records.unit(on).tile_size <= 1 || records.passable_by(on, member.obj) {
+            if records.unit(on).tile_size <= 1 || records.passable_by(on, unit) {
                 continue;
             }
-            let (tx, ty) = records.nearest_footprint(member.obj, on);
+            let (tx, ty) = records.nearest_footprint(unit, on);
             if records.has_tile(tx, ty) {
                 return [tx as f32, ty as f32];
             }
@@ -635,17 +701,7 @@ fn spread_point(records: &impl AgRecords, member: &EeUnitsAgUnit, (x, y): (i32, 
 /// `SpreadAroundTile` (the citizens stay) and `SpreadForUnload` (the transports stay): the other mobile units
 /// split off into a group moving to the tile, or beside a building on it.
 pub fn spread_around_tile<H: AgHost + ?Sized>(h: &mut H, g: u64, x: i32, y: i32, for_unload: bool) {
-    let mut point = [0.0f32, 0.0];
-    let mut ng = 0;
-    split_off(
-        h,
-        g,
-        |s| if for_unload { s.is_transport != 0 || s.paratrooper_bomber != 0 } else { s.citizen() },
-        |h, s| {
-            point = h.read_plan(|records| spread_point(records, s, (x, y)));
-            join(h, g, &mut ng, s.obj);
-        },
-    );
+    let SplitGroups { moving: ng, point, .. } = split_off(h, g, Spread::Tile { tile: (x, y), unload: for_unload });
     if ng == 0 {
         return;
     }
@@ -655,7 +711,7 @@ pub fn spread_around_tile<H: AgHost + ?Sized>(h: &mut H, g: u64, x: i32, y: i32,
 /// `SplitCalamityCasters`: the units able to cast the calamity stay; the other living attackers split off into a
 /// group attacking the target.
 pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u64, node: u64, target: u64) {
-    let mut ng = 0;
+    let mut groups = SplitGroups::new(g);
     let mut i = 0;
     while let Some((next, u)) = h.read_plan(|r| {
         (i..r.group(g).count).find_map(|index| {
@@ -667,18 +723,15 @@ pub fn split_calamity_casters<H: AgHost + ?Sized>(h: &mut H, g: u64, calamity: u
     }) {
         h.reference(u);
         h.remove(g, u);
-        let s = h.read_plan(|r| r.unit(u));
-        if s.hit_points > 0 && s.attack > 0.0 {
-            join(h, g, &mut ng, u);
-        }
+        h.join_split(&mut groups, u, SplitRoute::Attacker);
         h.dereference(u);
         i = next;
     }
+    let ng = groups.attacking;
     if ng == 0 {
         return;
     }
-    let (first, _) = h.form_split(ng, g);
-    let goal = h.new_attack_unit(first, target);
+    let goal = h.new_attack_unit(ng, target, Some(g));
     h.launch(g, SplitOrder { group: ng, goal, action: ACTION_ATTACK_ENEMY_UNIT, target: 0, command: AG_COMMAND_MOVE });
 }
 
@@ -1345,17 +1398,9 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         if u == 0 {
             continue;
         }
-        let (s, fields, unload) = h.read_plan(|r| {
-            let member = r.unit(u);
-            let fields = (kind == GOAL_LOCATION).then(|| r.location_fields(gs.goal));
-            let unload = kind == GOAL_UNLOAD_TRANSPORT
-                && (member.is_transport != 0 || member.paratrooper_bomber != 0)
-                && r.num_cargo(u) > 0;
-            (member, fields, unload)
-        });
         let index = i as u32;
         let rank = (index as f32 / slot_count * 4.0) as i32;
-        h.set_formation_place(u, if s.formation_slot != index { Some(index) } else { None }, rank);
+        let FormationPlace { member: s, fields, unload, .. } = h.place_member(u, gs, (index, rank));
         if s.goal_state == 0 {
             free += 1;
         }

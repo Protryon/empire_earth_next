@@ -2355,18 +2355,9 @@ impl CommandMember {
 
 /// A split always creates an active group, even for an ineligible first
 /// member. Only a prior group release needs to leave the arena.
-pub(super) fn join_split(
-    owner: &dyn crate::world::game_hooks::GameWorld,
-    (parent, split): (u64, u64),
-    unit: u64,
-) -> u64 {
-    let mut h = super::group_host::GameGroups::for_owner(owner);
-    let (group, pending) = h.update_world(|world| {
-        let group = if split == 0 { new_split_group(world, parent) } else { split };
-        (group, Admission::Check { remove_old: false }.apply(world, group, unit))
-    });
-    finish_admission(&mut h, group, unit, pending);
-    group
+pub(super) fn join_split(world: &mut World, (parent, split): (u64, u64), unit: u64) -> (u64, Option<Departure>) {
+    let group = if split == 0 { new_split_group(world, parent) } else { split };
+    (group, Admission::Check { remove_old: false }.apply(world, group, unit))
 }
 
 /// `EEPlayer::GetActiveGroupOf(unit)`: the running group holding the unit (from the last), else the pending one.

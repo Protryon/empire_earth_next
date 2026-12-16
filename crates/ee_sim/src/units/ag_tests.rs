@@ -38,6 +38,7 @@ struct Mock {
     log: Vec<String>,
     plan_reads: std::cell::Cell<usize>,
     disable_on_action: Option<u64>,
+    remove_effect: Option<fn(&mut Mock, u64)>,
     can_attack: bool,
     convert_on_check: Option<u64>,
     can_get_to: bool,
@@ -190,6 +191,9 @@ impl AgHost for Mock {
     fn remove(&mut self, g: u64, u: u64) {
         self.groups.get_mut(&g).unwrap().units.retain(|&x| x != u);
         self.say(format!("remove {g} {u}"));
+        if let Some(effect) = self.remove_effect.take() {
+            effect(self, u);
+        }
     }
     fn finish(&mut self, g: u64) {
         self.say(format!("finish {g}"));
@@ -252,19 +256,21 @@ impl AgHost for Mock {
             moves_together: group.moves_together,
         }))
     }
-    fn join_split(&mut self, (_, mut group): (u64, u64), unit: u64) -> u64 {
+    fn join_split(&mut self, groups: &mut SplitGroups, unit: u64, route: SplitRoute) {
+        let Some(split) = groups.destination(self, unit, route) else { return };
+        let mut group = *split;
         if group == 0 {
             group = self.obj();
             self.groups.insert(group, MockGroup::default());
             self.say(format!("new group {group}"));
         }
         self.groups.get_mut(&group).unwrap().units.push(unit);
-        group
+        *split = group;
     }
-    fn form_split(&mut self, ng: u64, g: u64) -> (u64, [f32; 3]) {
+    fn form_split(&mut self, ng: u64, g: u64) -> [f32; 3] {
         self.say(format!("formation {ng} {g}"));
         let first = first_unit(self, ng);
-        (first, self.unit(first).location)
+        self.unit(first).location
     }
     fn launch(&mut self, g: u64, order: crate::units::ag::SplitOrder) {
         let crate::units::ag::SplitOrder { group: ng, goal, action, target, command } = order;
@@ -304,8 +310,10 @@ impl AgHost for Mock {
     fn set_special_attack(&mut self, u: u64, v: bool) {
         self.say(format!("special {u} {v}"));
     }
-    fn set_formation_place(&mut self, u: u64, slot: Option<u32>, rank: i32) {
-        self.say(format!("place {u} {slot:?} {rank}"));
+    fn place_member(&mut self, u: u64, group: &EeUnitsAgGroup, (index, rank): (u32, i32)) -> FormationPlace {
+        let place = FormationPlace::read(self, u, group, index);
+        self.say(format!("place {u} {:?} {rank}", place.slot));
+        place
     }
     fn can_get_to(&mut self, _u: u64, _x: i32, _y: i32) -> bool {
         self.can_get_to
@@ -384,7 +392,11 @@ impl AgHost for Mock {
     fn set_explore_tile(&mut self, goal: u64, x: i32, y: i32) {
         self.say(format!("explore tile {goal} {x} {y}"));
     }
-    fn new_attack_unit(&mut self, first: u64, target: u64) -> u64 {
+    fn new_attack_unit(&mut self, group: u64, target: u64, formation: Option<u64>) -> u64 {
+        if let Some(source) = formation {
+            self.say(format!("formation {group} {source}"));
+        }
+        let first = first_unit(self, group);
         let g = self.goal(MockGoal { kind: 2, target, ..Default::default() });
         self.say(format!("new attack {g} {first} {target}"));
         g
@@ -667,6 +679,33 @@ fn spread_around_tile_moves_beside_a_building() {
     let g2 = m.group_of(&[citizen, t], 0, ACTION_IDLE);
     spread_around_tile(&mut m, g2, 5, 5, true);
     assert_eq!(m.groups[&g2].units, vec![t]);
+}
+
+#[test]
+fn animal_split_checks_attack_eligibility_and_destination_after_removal() {
+    let mut m = Mock::new();
+    let target = m.soldier(9., 9.);
+    m.set(target, |t| t.family = FAMILY_ANIMAL);
+    let unit = m.soldier(1., 1.);
+    let group = m.group_of(&[unit], 0, ACTION_IDLE);
+    m.remove_effect = Some(|m, _| {
+        m.can_attack = false;
+        m.units.values_mut().find(|u| u.family == FAMILY_ANIMAL).unwrap().tile_x = 7;
+    });
+    spread_around_resource(&mut m, group, target);
+    assert_eq!(m.plan_reads.get(), 2);
+    assert!(m.log.iter().any(|l| l.starts_with("new location") && l.contains("[7.5, 9.5, 0.0]")));
+    assert!(!m.log.iter().any(|l| l.starts_with("new attack")));
+}
+
+#[test]
+fn calamity_split_rechecks_health_before_creating_the_attack_group() {
+    let mut m = Mock::new();
+    let unit = m.soldier(1., 1.);
+    let group = m.group_of(&[unit], 0, ACTION_IDLE);
+    m.remove_effect = Some(|m, u| m.set(u, |s| s.hit_points = 0));
+    split_calamity_casters(&mut m, group, 1, 2, 0);
+    assert_eq!(m.log, [format!("ref {unit}"), format!("remove {group} {unit}"), format!("deref {unit}")]);
 }
 
 #[test]
