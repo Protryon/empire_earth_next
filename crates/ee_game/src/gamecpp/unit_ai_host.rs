@@ -49,9 +49,7 @@ impl ScriptSource for UnitScript {
         ee_sim::units::script::AircraftDeparture {
             distance: 1000.0,
             flight_time_ms: 1_000_000,
-            transfer_to_neutral: |owner, unit| {
-                ee_sim::units::uu_body::game::convert(owner, unit, 0, false, apply_unit_action)
-            },
+            transfer_to_neutral: |owner, unit| ee_sim::units::uu_body::game::convert(owner, unit, 0, false),
         }
     }
 
@@ -98,7 +96,7 @@ pub fn goal_host_op(request: GoalService<'_>) -> i64 {
                 Some(world.player_by_handle(owner)?.rts.mPlayerID as i64)
             })
             .unwrap_or(0);
-            replace_for_owner(crate::sim_world::cell(), Replacement { unit: a, player, class: b }, apply_unit_action);
+            replace_for_owner(crate::sim_world::cell(), Replacement { unit: a, player, class: b });
             0
         }
         GoalService::RefreshGroup => {
@@ -127,29 +125,3 @@ pub(crate) fn goal_dump(goal: usize) -> String {
 /// Unused `CStr` import guard helper for clippy.
 #[allow(dead_code)]
 fn _cstr_marker(_: &CStr) {}
-
-// ---- EEFOFindNewTargetNearOldTarget.cpp hosts
-
-// ---- EEComplexUnit.cpp hosts
-
-/// Execute immediately: conversion must grant the upgrade before copying the unit,
-/// and replanting posts to the local input stream in simulation order.
-pub fn apply_unit_action(action: ee_sim::units::uu_body::UnitAction) {
-    use ee_sim::units::player_objects::with_player_civ_mut;
-    use ee_sim::units::uu_body::UnitAction;
-    match action {
-        UnitAction::Grant { owner, player, upgrade } => {
-            let (_, cost) = crate::civilization::price(owner, player, upgrade);
-            with_player_civ_mut(owner, player, |_, civ| {
-                civ.mMaxPoints = civ.mMaxPoints.wrapping_add(cost);
-                civ.mAvailablePoints = civ.mMaxPoints;
-            });
-            crate::civilization::buy_for_player(owner, player, upgrade);
-        }
-        UnitAction::Replant { unit_id } => replant(unit_id),
-    }
-}
-
-pub(crate) fn replant(unit_id: u32) {
-    crate::sim_world::shared().farms.replant(unit_id);
-}

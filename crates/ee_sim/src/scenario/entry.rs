@@ -956,7 +956,7 @@ pub mod game {
         let s = if scene.capturing() { scene.seed() } else { 0 };
         let id = unit_id(scene, unit);
         {
-            let mut h = crate::scenario::host_native::LiveChange::<G>::new(scene, unit);
+            let mut h = crate::scenario::host_native::LiveChange::new(scene, unit);
             crate::scenario::unit_change::change_unit(&mut h, attribute, percent, minimum, maximum, random, mode);
         }
         if scene.capturing() {

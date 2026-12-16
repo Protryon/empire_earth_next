@@ -310,7 +310,7 @@ pub trait WorldHost: QueryHost {
         #[cfg(not(test))]
         {
             crate::units::uu_body::find_new_target_near_old(
-                &mut crate::units::uu_body::game::Game::for_owner(self.action_session(), ()),
+                &mut crate::units::uu_body::game::Game::for_owner(self.action_session()),
                 unit,
                 target,
             );

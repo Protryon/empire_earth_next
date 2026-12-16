@@ -201,14 +201,7 @@ impl SeaxHost for Seax<'_> {
             #[cfg(not(test))]
             EE_SCREENS_SEAX_BUILD_GATE => {
                 let owner = self.0.expect("queued gate placement");
-                ee_sim::units::ucb_gate::game::build(
-                    owner,
-                    [a.i[0], a.i[1]],
-                    a.i[2],
-                    a.i[3],
-                    a.i[4],
-                    crate::gamecpp::unit_ai_host::apply_unit_action,
-                );
+                ee_sim::units::ucb_gate::game::build(owner, [a.i[0], a.i[1]], a.i[2], a.i[3], a.i[4]);
                 return 0;
             }
             #[cfg(not(test))]

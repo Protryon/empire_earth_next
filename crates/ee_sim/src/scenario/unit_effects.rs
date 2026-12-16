@@ -246,7 +246,6 @@ mod live {
                     self.scene.saved_unit(id as i32, |_, unit| unit),
                     player.into(),
                     false,
-                    G::unit_action,
                 );
             }
         }

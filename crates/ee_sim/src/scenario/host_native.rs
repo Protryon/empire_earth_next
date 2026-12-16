@@ -128,17 +128,16 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
 
 /// The unit handle is resolved anew after each callback. No world borrow
 /// outlives a single read or direct field update.
-pub(super) struct LiveChange<'w, G> {
+pub(super) struct LiveChange<'w> {
     scene: super::world_views::ScenarioContext<'w>,
     unit: u64,
-    game: std::marker::PhantomData<G>,
 }
-impl<'w, G> LiveChange<'w, G> {
+impl<'w> LiveChange<'w> {
     pub(super) fn new(scene: super::world_views::ScenarioContext<'w>, unit: u64) -> Self {
-        Self { scene, unit, game: std::marker::PhantomData }
+        Self { scene, unit }
     }
 }
-impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
+impl ChangeHost for LiveChange<'_> {
     fn state(&self) -> Option<ChangeState> {
         self.scene.owner().inspect(|world| crate::scenario::world_views::change_state(world, self.unit))
     }
@@ -234,13 +233,12 @@ impl<G: crate::scenario::entry::ScenarioGame> ChangeHost for LiveChange<'_, G> {
         self.scene.edit_complex(self.unit, |unit| unit.physical_model.scale = scale)
     }
     fn built(&mut self, built: bool) {
-        crate::units::cu_body::game::set_built_with_input(
+        crate::units::cu_body::game::set_built(
             self.scene.owner(),
             self.scene.owner().inspect(|world| complex_in(world, self.unit)),
             built,
             true,
             true,
-            |unit_id| G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id }),
         );
     }
 }

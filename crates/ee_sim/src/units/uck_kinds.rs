@@ -293,11 +293,7 @@ pub mod game {
     }
 
     /// Snapshot after AI, then drop the world borrow before running class logic.
-    pub fn update_after_ai(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        commands: impl FnMut(crate::units::uu_body::UnitAction),
-    ) {
+    pub fn update_after_ai(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         let Some(update) = owner.inspect(|world| {
             let u = crate::units::rec::unit_in(world, unit)?;
             let class = world.class(u.unit.mUnitClass?)?;
@@ -321,7 +317,7 @@ pub mod game {
             Update::None => return,
         };
         if convert {
-            crate::units::ucp_people::game::convert_due(owner, class, unit, commands);
+            crate::units::ucp_people::game::convert_due(owner, class, unit);
         }
     }
 

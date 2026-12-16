@@ -372,12 +372,11 @@ pub mod game {
         player: i32,
         technology: i32,
         direction: i32,
-        mut commands: impl FnMut(crate::units::uu_body::UnitAction),
     ) {
         let mut host = OwnedGate(owner);
         let Some((GatePlan { player, class }, gate)) =
             build_gate(&mut host, tile, player, technology, direction, |_, request| {
-                crate::units::uu_body::game::replace_for_owner(owner, request, &mut commands)
+                crate::units::uu_body::game::replace_for_owner(owner, request)
             })
         else {
             return;
@@ -394,7 +393,7 @@ pub mod game {
         });
         if space {
             crate::units::uu_body::space_energy_wall(
-                &mut crate::units::uu_body::game::Game::for_owner(owner, ()),
+                &mut crate::units::uu_body::game::Game::for_owner(owner),
                 owner.inspect(|w| rec::UnitKey::ComplexOf(gate).resolve(w).map_or(0, |(_, unit)| unit.as_handle())),
                 true,
             );

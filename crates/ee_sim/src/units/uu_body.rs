@@ -68,12 +68,6 @@ const FOUNDATION_1: i64 = 0x136;
 const FOUNDATION_2: i64 = 0x132;
 const FOUNDATION_3: i64 = 0x133;
 
-/// Operations requiring game-owned lobby rules or local input.
-pub enum UnitAction<'a> {
-    Grant { owner: &'a dyn crate::world::game_hooks::GameWorld, player: u64, upgrade: u32 },
-    Replant { unit_id: u32 },
-}
-
 pub(super) fn influence_rect(
     [bottom, left, right, top]: [i32; 4],
     size: i32,
@@ -1206,14 +1200,13 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
 
     use crate::world::game_hooks::GameWorld;
-    pub(crate) struct Game<'a, C> {
+    pub(crate) struct Game<'a> {
         owner: &'a dyn GameWorld,
-        commands: C,
     }
 
-    impl<'a, C> Game<'a, C> {
-        pub(crate) fn for_owner(owner: &'a dyn GameWorld, commands: C) -> Self {
-            Self { owner, commands }
+    impl<'a> Game<'a> {
+        pub(crate) fn for_owner(owner: &'a dyn GameWorld) -> Self {
+            Self { owner }
         }
         fn inspect_world<R>(&self, read: impl FnOnce(&crate::World) -> R) -> R {
             self.owner.inspect(read)
@@ -1233,7 +1226,7 @@ pub mod game {
         }
     }
 
-    impl<C> UnitRecords for Game<'_, C> {
+    impl UnitRecords for Game<'_> {
         fn records<R>(&mut self, change: impl FnOnce(&mut crate::World) -> R) -> R {
             self.edit_world(change)
         }
@@ -1246,10 +1239,9 @@ pub mod game {
         player: u64,
         unit_type: i32,
         [x, y]: [i32; 2],
-        mut commands: impl FnMut(UnitAction),
     ) -> u64 {
         make_building(
-            &mut Game::for_owner(owner, &mut commands),
+            &mut Game::for_owner(owner),
             player,
             unit_type.into(),
             x.into(),
@@ -1265,16 +1257,14 @@ pub mod game {
         )
     }
 
-    /// A scenario conversion and all of its passenger conversions submit to
-    /// the same command sink. The grant has to finish before the class copy.
+    /// The grant has to finish before the class copy, including for passengers.
     pub fn convert(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         player_index: i64,
         conversion: bool,
-        mut commands: impl FnMut(UnitAction),
     ) -> u64 {
-        convert_unit(&mut Game::for_owner(owner, &mut commands), unit, player_index, conversion)
+        convert_unit(&mut Game::for_owner(owner), unit, player_index, conversion)
     }
 
     fn resource(id: i32) -> Option<Vec<u8>> {
@@ -1289,7 +1279,7 @@ pub mod game {
     }
 
     pub(crate) fn priest_destination(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, out: &mut [f32; 3]) {
-        helicopter_priest_destination(&mut Game::for_owner(owner, ()), unit, out);
+        helicopter_priest_destination(&mut Game::for_owner(owner), unit, out);
     }
 
     impl TileHost for crate::units::eu_more::OwnedGame<'_> {
@@ -1351,7 +1341,7 @@ pub mod game {
         update_unit_tile(&mut crate::units::eu_more::Game::for_owner(owner), matrix, unit)
     }
 
-    impl<C: FnMut(UnitAction)> ConstructionHost for Game<'_, &mut C> {
+    impl ConstructionHost for Game<'_> {
         fn create(&mut self, request: Creation) -> u64 {
             crate::units::uck_dispatch::game::create_unit(
                 self.owner,
@@ -1443,7 +1433,7 @@ pub mod game {
             crate::units::unit_calls::game::copy_from(owner, unit, source, |other, owners| {
                 let conversion = owners.conversion;
                 // Only the command scope is shared with nested conversions.
-                let mut child = Game::for_owner(owner, &mut *self.commands);
+                let mut child = Game::for_owner(owner);
                 move_passengers(&mut child, owners.player, other, |h, mut cargo, player| {
                     if conversion {
                         let id = i64::from(h.player_id(player));
@@ -1455,11 +1445,9 @@ pub mod game {
         }
 
         fn rebuild(&mut self, complex: u64) {
-            use crate::units::cu_body::game::{clear_built, set_built_with_input};
+            use crate::units::cu_body::game::{clear_built, complete_building};
             clear_built(self.owner, complex);
-            set_built_with_input(self.owner, complex, true, false, true, |unit_id| {
-                (self.commands)(UnitAction::Replant { unit_id });
-            });
+            complete_building(self.owner, complex, false, true);
         }
 
         fn finish_conversion(&mut self, unit: u64, new: u64, class: u64) {
@@ -1486,9 +1474,10 @@ pub mod game {
         }
 
         fn replant(&mut self, unit: u64) {
-            let unit_id =
-                self.inspect_world(|w| crate::units::rec::unit_in(w, unit).map(|u| u.rts.mUnitID)).expect("live farm");
-            (self.commands)(UnitAction::Replant { unit_id });
+            self.edit_world(|world| {
+                let unit_id = crate::units::rec::unit_in(world, unit).expect("live farm").rts.mUnitID;
+                world.request_replant(unit_id);
+            });
         }
     }
 
@@ -1522,7 +1511,7 @@ pub mod game {
         );
     }
 
-    impl<C> UbHost for Game<'_, C> {
+    impl UbHost for Game<'_> {
         fn utility_input(&self, unit: u64) -> UtilityInput {
             self.inspect_world(|w| UtilityInput {
                 session: crate::units::uu_note::Session::from_world(w),
@@ -1966,12 +1955,8 @@ pub mod game {
 
     /// Pack or unpack a building. Its child replacements must use the same
     /// command stream as the parent.
-    pub fn replace_for_owner(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        request: Replacement,
-        mut commands: impl FnMut(UnitAction),
-    ) -> u64 {
-        replace(&mut Game::for_owner(owner, &mut commands), request, true)
+    pub fn replace_for_owner(owner: &dyn crate::world::game_hooks::GameWorld, request: Replacement) -> u64 {
+        replace(&mut Game::for_owner(owner), request, true)
     }
 
     fn unload_last(owner: &dyn GameWorld, container: u64, count: u32) -> Option<u64> {
@@ -1982,11 +1967,11 @@ pub mod game {
     }
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64) {
-        move_passengers(&mut Game::for_owner(owner, ()), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
+        move_passengers(&mut Game::for_owner(owner), 0, container, |_, cargo, _| board(owner, unit, cargo, false));
     }
 
     pub fn host(owner: &dyn GameWorld) -> impl UbHost + '_ {
-        Game::for_owner(owner, ())
+        Game::for_owner(owner)
     }
 }
 
