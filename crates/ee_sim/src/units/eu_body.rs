@@ -208,13 +208,24 @@ pub(super) fn set_points_in(
     unit: u64,
     points: i64,
 ) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
-    use crate::units::rec;
-    if i64::from(rec::unit_in(world, unit)?.unit.mHitPoints) != points {
-        crate::units::eu_more::record::UnitEdit::HitPoints(points as i32).apply_in(world, unit);
+    let key = world.units().id_of_handle(unit)?;
+    set_points_key(world, key, points)
+}
+
+fn set_points_key(
+    world: &mut crate::World,
+    key: crate::ids::UnitId,
+    points: i64,
+) -> Option<std::sync::Arc<crate::world::game_hooks::SharedWorld>> {
+    let u = world.units_mut().get_mut(key)?;
+    if i64::from(u.unit.mHitPoints) != points {
+        u.unit.mHitPoints = points as i32;
     }
-    let (u, class) = rec::unit_and_class_in(world, unit)?;
-    if class.is_some_and(|c| c.fields.mIsInactive) && u.unit.mHitPoints <= 0 {
-        let handle = world.units().handle_of_opt(u.unit.mComplexUnit);
+    let unit = u.as_handle();
+    let complex = u.unit.mComplexUnit;
+    let class = u.unit.mUnitClass;
+    if u.unit.mHitPoints <= 0 && class.and_then(|id| world.class(id)).is_some_and(|class| class.fields.mIsInactive) {
+        let handle = world.units().handle_of_opt(complex);
         if handle != 0 {
             crate::app::active_ffi::queue_unit_in(world, handle, true);
         }
@@ -248,7 +259,8 @@ impl DeathStart {
 /// Effect and audio delivery can change the class or retire the unit.
 /// Without them the resource edit and sight origin belong to the health edit.
 pub(super) enum DeathPhase {
-    Play { effect: Option<u64> },
+    Effect(u64),
+    Sound { link: u64, class: u64 },
     Ready { complex: bool, sight: Option<(u32, u32)> },
 }
 
@@ -262,9 +274,23 @@ impl super::step::UnitStep<'_> {
                 .map(|c| c.links.mDeathEffect)
                 .filter(|e| !e.is_null())
                 .map(|e| e.raw() as u64);
-            DeathPhase::Play { effect }
+            match effect {
+                Some(effect) => DeathPhase::Effect(effect),
+                None => self.death_sound(),
+            }
         } else {
             DeathPhase::Ready { complex, sight: self.finish_death() }
+        }
+    }
+
+    /// Resolve the cue after effects have been delivered. Without a sound
+    /// there is no further callback before resource and sight changes.
+    pub(super) fn death_sound(&mut self) -> DeathPhase {
+        let link = super::audio::UnitCue::Death.handle(self.world, self.handle);
+        if link == 0 {
+            DeathPhase::Ready { complex: false, sight: self.finish_death() }
+        } else {
+            DeathPhase::Sound { link, class: super::rec::unit_class_handle_in(self.world, self.handle) }
         }
     }
 
@@ -278,9 +304,41 @@ impl super::step::UnitStep<'_> {
     }
 }
 
+pub(super) struct CameraRelease {
+    pub session: std::sync::Arc<crate::world::game_hooks::SharedWorld>,
+    pub slot: u32,
+    pub id: u32,
+    pub unit: u64,
+    pub release: super::cu_records::Release<()>,
+}
+
+impl super::step::UnitStep<'_> {
+    /// A retained target needs no callback. A last holder must finish
+    /// destruction before clearing this slot or inspecting the next one.
+    pub(super) fn release_camera(self, slots: &mut std::ops::Range<u32>) -> Option<CameraRelease> {
+        use super::ffi::UnitLookup;
+        self.key?;
+        let world = self.world;
+        for slot in slots.by_ref() {
+            let camera = &world.shared.camera;
+            if UnitLookup::Live.resolve_in(world, camera.unit(slot)) as u64 != self.handle {
+                continue;
+            }
+            // The camera can change independently. Drop the holder the
+            // release actually observes, which can differ from the match.
+            let id = camera.unit(slot);
+            let unit = UnitLookup::Live.resolve_in(world, id) as u64;
+            let release = super::step::UnitStep::for_tick(world, unit).release(|_, _| ());
+            match release {
+                None | Some(super::cu_records::Release::Retained(())) => world.shared.camera.finish_release(slot, id),
+                Some(release) => return Some(CameraRelease { session: world.shared.clone(), slot, id, unit, release }),
+            }
+        }
+        None
+    }
+}
+
 pub(super) trait UnitLife {
-    /// Refresh activation and selection even if the value did not change.
-    fn set_points(&mut self, points: i64);
     /// Ignore repeat deaths before running any callbacks.
     fn begin_death(&mut self) -> bool;
     /// Set health to zero, deliver death media and restore sight. Report whether the unit is complex.
@@ -506,7 +564,11 @@ pub mod game {
         update_move(&mut OwnedRecords(owner), &mut OwnedLiveUnit { owner, unit }, unit, origin, to)
     }
     pub fn set_hit_points_in(owner: &dyn GameWorld, unit: u64, points: i64) {
-        OwnedLiveUnit { owner, unit }.set_points(points)
+        let ui =
+            crate::units::step::UnitStep::for_owner(owner, unit, |step| set_points_key(step.world, step.key?, points));
+        if let Some(ui) = ui {
+            crate::units::host_fwd::post_424(&ui);
+        }
     }
     pub(crate) fn kill_in(owner: &dyn GameWorld, unit: u64, killed: bool, keep_research: bool, other: bool) {
         super::kill(&mut OwnedLiveUnit { owner, unit }, killed, keep_research, other)

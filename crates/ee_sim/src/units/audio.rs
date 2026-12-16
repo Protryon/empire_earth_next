@@ -234,28 +234,32 @@ impl Cue {
     }
 }
 
-#[cfg(not(test))]
 #[derive(Clone, Copy)]
 pub(crate) enum UnitCue {
     Death,
+    #[cfg(not(test))]
     Creation,
+}
+
+impl UnitCue {
+    pub(super) fn handle(self, world: &crate::World, unit: u64) -> u64 {
+        let stats = world
+            .units()
+            .get_by_handle(unit)
+            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        stats.map_or(0, |upgrade| match self {
+            Self::Death => upgrade.links.mDeathSound.raw() as u64,
+            #[cfg(not(test))]
+            Self::Creation => upgrade.links.mCreationSound.raw() as u64,
+        })
+    }
 }
 
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for UnitCue {
     type Value = Cue;
     fn resolve(self, world: &crate::World, unit: u64) -> Cue {
-        let stats = world
-            .units()
-            .get_by_handle(unit)
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
-        Cue::new(
-            world,
-            stats.map_or(0, |upgrade| match self {
-                Self::Death => upgrade.links.mDeathSound.raw() as u64,
-                Self::Creation => upgrade.links.mCreationSound.raw() as u64,
-            }),
-        )
+        Cue::new(world, self.handle(world, unit))
     }
 }
 
