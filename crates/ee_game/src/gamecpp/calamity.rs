@@ -472,7 +472,7 @@ fn apply_effect(run: &Run<'_>) {
     let leprosy = klass(kl).mClassEnum as i32 == kind::CAL_K_LEPROSY;
     let at = target_location(c);
     affected_tiles(run, !leprosy);
-    let units = ee_sim::units::uu_ffi::units_in_radius(at.x, at.y, klass(kl).mRadiusTiles as f32);
+    let units = ee_sim::units::uu_ffi::units_in_radius_in(run.owner, [at.x, at.y], klass(kl).mRadiusTiles as f32);
     *host_scratch(host) = units.clone();
     let helper = super::calamity_objects::contagion_helper(cal(c).mIntPlaceHolder1);
     for &u in units.iter().rev() {
@@ -547,7 +547,7 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
     let units = v.clone();
     for &u in &units {
         let cx = complex(u as P);
-        if cx == 0 || ee_sim::units::uu_ffi::ee_units_uu_is_unit_movable(cx as u64) == 0 {
+        if cx == 0 || !ee_sim::units::uu_ffi::is_unit_movable_in(run.owner, cx as u64) {
             continue;
         }
         let mut moved = false;
@@ -600,7 +600,7 @@ fn volcano_clear_area(run: &Run<'_>, uc: P, x: i32, y: i32) {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize;
             if tile == 0
                 || super::map::tile_has_units(tile)
-                || ee_sim::units::uu_ffi::ee_units_uu_can_stand_on(t[0], t[1], cx as u64) == 0
+                || !ee_sim::units::uu_ffi::can_stand_on_in(run.owner, [t[0], t[1]], cx as u64)
             {
                 continue;
             }
@@ -951,10 +951,11 @@ fn cloak_unit(c: P, cx: P) {
 
 /// EECCCloaking::CloakGroup 0xafb38: the player's capitols chained within twice the cloak radius of the caster, each
 /// other one cloaked too (a capitol near several members is listed more than once).
-fn cloak_group(areas: &AreaRecords, host: P, c: P, cx: P, area_effect: P) {
+fn cloak_group(run: &Run<'_>, cx: P, area_effect: P) {
+    let (host, c, areas) = (run.host, run.c, run.areas);
     let v = host_scratch(host);
     let player = player_id(unit_player(cx));
-    ee_sim::units::uu_ffi::player_units_of_type(k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
+    ee_sim::units::uu_ffi::player_units_of_type_in(run.owner, k::CAL_C_UNIT_TYPE_CAPITOL as i32, player as i32, v);
     let candidates = v.clone();
     let range = crate::gamecpp::gameops_direct::ae_radius_f(areas, area_effect) * 2.0;
     let mut group: Vec<P> = vec![cx];
@@ -1172,7 +1173,7 @@ fn class_step(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> 
         out.ok = ucf(unit_class(cx)).mUnitType as u64 == k::CAL_C_UNIT_TYPE_CAPITOL;
     } else if is(kind::CAL_K_CLOAKING, 2) {
         let cx = crate::gamecpp::gameops_direct::un_cast_complex(caster_unit, &[], &[]) as usize;
-        cloak_group(r.areas, r.host, c, cx, ch(r.host).pending);
+        cloak_group(r, cx, ch(r.host).pending);
     } else if is(kind::CAL_K_CLOAKING, 3) {
         eff_unit(caster_unit, effect(kl, 1), None);
     } else if is(kind::CAL_K_CLOAKING, 4) {
@@ -1222,7 +1223,7 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         }
         C::UnitsNear => {
             let at = [call.x, call.y, call.z];
-            ch(host).units = ee_sim::units::uu_ffi::units_near(at, call.w);
+            ch(host).units = ee_sim::units::uu_ffi::units_near_in(r.owner, at, call.w);
             let near = ch(host).units.len() as i32;
             capture(cap::CAL_W_UNITS_NEAR, near as i64, 0, 0.0, 0.0);
             out.value = near;
@@ -1290,8 +1291,8 @@ fn answer(r: &Run<'_>, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
-                        out.x = ee_sim::units::uu_ffi::ee_units_uu_distance_squared(u as u64, storm_unit as u64);
-                        out.y = ee_sim::units::uu_ffi::unit_radius(u as u64, storm_unit as u64);
+                        out.x = ee_sim::units::uu_ffi::distance_squared_in(r.owner, u as u64, storm_unit as u64);
+                        out.y = ee_sim::units::uu_ffi::unit_radius_in(r.owner, u as u64, storm_unit as u64);
                         if player == crate::gamecpp::records::g_player(0) {
                             out.flags |= 32;
                         }
