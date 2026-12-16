@@ -288,7 +288,7 @@ mod sys {
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>) {
         panic!("no world in the tests")
     }
-    pub fn checksum(_: u64, _: u32) -> i64 {
+    pub fn checksum(_: &crate::sim_world::WorldCell, _: u64, _: u32) -> i64 {
         panic!("no world in the tests")
     }
     pub fn ee_units_cu_ai_step(_: &crate::sim_world::WorldCell, _: u64) {
@@ -974,7 +974,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32, frame: PhysicsFrame<'_>) 
     if unit != 0 {
         let unit_flags = flags & !3;
         while unit != 0 {
-            add(&mut sum, sys::checksum(unit as u64, unit_flags) as i32 as i64);
+            add(&mut sum, sys::checksum(frame.owner, unit as u64, unit_flags) as i32 as i64);
             unit = hp(O::UnitNext, unit, &[]);
         }
         // A unit or goal callback may change the player lists or group members.
