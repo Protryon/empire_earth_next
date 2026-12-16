@@ -37,8 +37,6 @@ pub enum ScenarioRead {
     CaptureSeed,
     PlayerId(i32),
     EvaluateObject(i32, i32),
-    UnitSelectedBy(i32, i32),
-    UnitSeenBy(i32, i32),
     AreaContainsUnit(i32, i32),
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),

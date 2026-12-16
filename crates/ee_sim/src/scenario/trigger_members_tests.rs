@@ -180,6 +180,27 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
     }
 
     impl objeval::ObjectHost for ReentrantHost<'_> {
+        fn advance(&mut self, scan: &mut objeval::Scan, resume: objeval::Resume) -> objeval::Boundary {
+            scan.advance(self, resume)
+        }
+        fn shuffle(&mut self, _: &mut [u32]) {
+            self.owner.update(|world| {
+                let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
+                obj.mFields.mMaxCount = 1;
+            });
+        }
+    }
+
+    impl objeval::Members for ReentrantHost<'_> {
+        fn units(&self) -> Vec<u32> {
+            self.units.iter().map(|&id| id as u32).collect()
+        }
+        fn selected(&self, _: i32, _: i32) -> bool {
+            unreachable!()
+        }
+        fn visible(&self, _: i32, _: i32) -> bool {
+            unreachable!()
+        }
         fn selection(&mut self, member: Option<objeval::MemberCheck>) -> objeval::Selection {
             let fields =
                 self.owner.inspect(|world| world.scenario().element(self.object).unwrap().as_object().unwrap().mFields);
@@ -191,14 +212,10 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
             match edit {
                 objeval::ObjectEdit::Clear => self.units.clear(),
                 objeval::ObjectEdit::Rebuild(..) => {
-                    // Change the live limit during evaluation. The finalizer must observe it.
-                    self.owner.update(|world| {
-                        let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
-                        obj.mFields.mMaxCount = 1;
-                    });
                     self.units = vec![101, 202];
                 }
-                objeval::ObjectEdit::FinishRebuild => self.owner.update(|world| {
+                objeval::ObjectEdit::FinishRebuild(items) => self.owner.update(|world| {
+                    self.units = items.into_iter().map(|id| id as i32).collect();
                     let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
                     objeval::finish_rebuild(&mut obj.mFields, &mut self.units);
                 }),

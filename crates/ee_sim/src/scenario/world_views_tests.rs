@@ -497,7 +497,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         }
     });
     assert_eq!(pick(0), 0x2e7);
-    assert_eq!(read(ScenarioRead::UnitSelectedBy(-1, -1)), Some(0));
+    assert!(!fixture_scene(Some(view)).records(|records| records.saved(u32::MAX).selected_by(0)));
     assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     fixture_scene(Some(view)).records(|records| {
         use crate::scenario::placement::PlacementSource;
@@ -523,14 +523,14 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
     let id = owner.update(|world| world.scenario_mut().new_element(Objects));
     assert!(scene.edit(|edit| edit.current().is_none()));
     assert!(scene.edit(|mut edit| edit.player(-1).is_none()));
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[1, 2, 3])));
     owner.update(|world| {
         let object = world.scenario_mut().element_mut(id).unwrap().as_object_mut().unwrap();
         assert_eq!(object.mUnits.items, [1, 2, 3]);
         object.mFields.mIsDynamic = false;
         object.mFields.mMaxCount = 1;
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild, Some(vec![3, 1, 2])));
+    scene.edit(|edit| edit.object(id, ObjectEdit::FinishRebuild(vec![3, 1, 2])));
     let replacement = owner.update(|world| {
         let store = world.scenario_mut();
         let object = store.element(id).unwrap().as_object().unwrap();
@@ -539,7 +539,7 @@ fn object_edits_recheck_limits_and_ignore_created_units_after_retirement() {
         store.remove_element(id);
         store.new_element(Objects)
     });
-    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9]), None));
+    scene.edit(|edit| edit.object(id, ObjectEdit::Created(&[9])));
     owner.inspect(|world| {
         assert!(world.scenario().element(replacement).unwrap().as_object().unwrap().mUnits.items.is_empty())
     });
