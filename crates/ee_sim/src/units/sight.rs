@@ -2,14 +2,16 @@
 //! removed from a tile for its player, its sight sharers (a land building's) and, for a unit of a kind-4 tech node,
 //! every player; the mini map's cells and the terrain mesh's tiles counted for the viewing player. The two C++ bodies
 //! were one statement list with Add and Remove swapped, except that SightOff does not test the tiles it removes from
-//! for NULL (kept: the host's remove takes the tile as it is). Every world call is one host call ([`SightHost`];
-//! `ee_units_sight_host`, EEComplexUnit.cpp).
+//! for NULL (the host's remove takes the tile as it is).
 
 /// A unit as the body reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsSightUnit {
     /// `GetLineOfSight()`
     pub line_of_sight: f32,
+    pub updates_enabled: bool,
+    pub foundation: bool,
+    pub footprint_visible: bool,
     /// `mPlayer`
     pub player: u64,
     /// the player's `mSaveVisMap`
@@ -27,20 +29,12 @@ pub struct EeUnitsSightUnit {
 
 /// The world the body acts on (players and tiles are their addresses).
 pub trait SightHost {
-    /// `gSightUpdatesEnabled`
-    fn updates_enabled(&mut self) -> bool;
-    /// `IsFoundation()`
-    fn is_foundation(&mut self, u: u64) -> bool;
-    /// `AddCenterOffset(x, y)`
-    fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32);
     /// `gWorld.GetCurrentPlayer()`
     fn current_player(&mut self) -> u64;
     /// the player's `mSharedLOS`
     fn shared_los(&mut self, player: u64) -> bool;
-    /// `a->IsAlliedWith(b)`
-    fn allied(&mut self, a: u64, b: u64) -> bool;
-    /// the player's `mSightSharers`
-    fn sharers(&mut self, player: u64) -> Vec<u64>;
+    /// Read after the circle, which may change the sharers.
+    fn building_sight(&mut self, player: u64, wonder: bool) -> (Vec<u64>, Option<f32>);
     /// `EEAddSightCircle` / `EERemoveSightCircle(x, y, radius, player)`
     fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64);
     /// `gWorld.mMap->GetTile(x, y)`
@@ -52,7 +46,7 @@ pub trait SightHost {
     /// `gMiniMap->CountCellOn/Off(x, y)`, then the terrain mesh's `ReferenceTile/DereferenceTile(x, y)`
     fn show(&mut self, on: bool, x: i32, y: i32);
     /// `gWorld.mMap->AddSight/RemoveSight(player, x, y, the wonder sight radius, false)`
-    fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32);
+    fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32);
     /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
     fn num_players(&mut self) -> u32;
     fn player_at(&mut self, i: u32) -> u64;
@@ -87,22 +81,24 @@ fn at<H: SightHost + ?Sized>(
 
 /// `SightOn(x, y)` (`on`) and `SightOff(x, y)`.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the C++ test (NaN: no sight)
-pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, u: u64, x: u32, y: u32, on: bool) {
+pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, x: u32, y: u32, on: bool) {
     let player = s.player;
-    if !(s.line_of_sight > 0.0) || player == 0 || s.save_vis_map == 0 || x == -10000i32 as u32 || !h.updates_enabled() {
+    if !(s.line_of_sight > 0.0) || player == 0 || s.save_vis_map == 0 || x == -10000i32 as u32 || !s.updates_enabled {
         return;
     }
-    let (fx, fy) = h.center_offset(u, x as i32 as f32, y as i32 as f32);
-    if s.land_building != 0 && h.is_foundation(u) {
+    if s.land_building != 0 && s.foundation {
         return;
     }
     let size = s.tile_size;
     if s.hit_points > 0 && s.is_built != 0 {
+        let offset = size.max(1) as f32 * 0.5;
+        let (fx, fy) = (x as i32 as f32 + offset, y as i32 as f32 + offset);
         h.circle(on, fx, fy, s.line_of_sight, player);
         if s.land_building != 0 {
-            for sharer in h.sharers(player) {
+            let (sharers, radius) = h.building_sight(player, s.wonder_bonus == 3);
+            for sharer in sharers {
                 let current = h.current_player();
-                let visible = current == sharer && h.shared_los(current) && h.shared_los(sharer);
+                let visible = current == sharer && h.shared_los(current);
                 let mut apply = |h: &mut H, tile: u64, _: i32, _: i32| h.tile_sight(on, tile, sharer);
                 if size <= 1 {
                     at(h, on, x as i32, y as i32, visible, &mut apply);
@@ -112,13 +108,12 @@ pub fn sight<H: SightHost + ?Sized>(s: EeUnitsSightUnit, h: &mut H, u: u64, x: u
                     }
                 }
             }
-            if s.wonder_bonus == 3 {
-                h.wonder_sight(on, player, fx, fy);
+            if let Some(radius) = radius {
+                h.wonder_sight(on, player, [fx, fy], radius);
             }
         }
     } else {
-        let current = h.current_player();
-        let visible = current == player || (h.allied(current, player) && h.shared_los(current) && h.shared_los(player));
+        let visible = s.footprint_visible;
         let mut apply = |h: &mut H, tile: u64, tx: i32, ty: i32| h.shared_sight(on, player, tile, tx, ty);
         if size <= 1 {
             at(h, on, x as i32, y as i32, visible, &mut apply);
@@ -151,10 +146,8 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         unit: EeUnitsSightUnit,
-        foundation: bool,
         current: u64,
         shared: bool,
-        allied: bool,
         sharers: Vec<u64>,
         players: Vec<u64>,
         missing: Option<(i32, i32)>,
@@ -162,26 +155,14 @@ mod tests {
     }
 
     impl SightHost for Mock {
-        fn updates_enabled(&mut self) -> bool {
-            true
-        }
-        fn is_foundation(&mut self, _u: u64) -> bool {
-            self.foundation
-        }
-        fn center_offset(&mut self, _u: u64, x: f32, y: f32) -> (f32, f32) {
-            (x + 0.5, y + 0.5)
-        }
         fn current_player(&mut self) -> u64 {
             self.current
         }
         fn shared_los(&mut self, _p: u64) -> bool {
             self.shared
         }
-        fn allied(&mut self, _a: u64, _b: u64) -> bool {
-            self.allied
-        }
-        fn sharers(&mut self, _p: u64) -> Vec<u64> {
-            self.sharers.clone()
+        fn building_sight(&mut self, _player: u64, wonder: bool) -> (Vec<u64>, Option<f32>) {
+            (self.sharers.clone(), wonder.then_some(8.))
         }
         fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
             self.log.push(format!("circle {on} {x} {y} {radius} {player}"));
@@ -202,7 +183,8 @@ mod tests {
         fn show(&mut self, on: bool, x: i32, y: i32) {
             self.log.push(format!("show {on} {x} {y}"));
         }
-        fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32) {
+        fn wonder_sight(&mut self, on: bool, player: u64, [x, y]: [f32; 2], radius: f32) {
+            assert_eq!(radius, 8.);
             self.log.push(format!("wonder {on} {player} {x} {y}"));
         }
         fn num_players(&mut self) -> u32 {
@@ -217,6 +199,8 @@ mod tests {
         Mock {
             unit: EeUnitsSightUnit {
                 line_of_sight: 6.0,
+                updates_enabled: true,
+                footprint_visible: true,
                 player: 7,
                 save_vis_map: 1,
                 hit_points: 5,
@@ -233,11 +217,11 @@ mod tests {
     #[test]
     fn a_built_unit_adds_its_circle_only() {
         let mut m = mobile();
-        sight(m.unit, &mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true);
         assert_eq!(m.log, vec!["circle true 3.5 4.5 6 7"]);
         m.log.clear();
         m.unit.line_of_sight = 0.0;
-        sight(m.unit, &mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true);
         assert!(m.log.is_empty());
     }
 
@@ -247,7 +231,7 @@ mod tests {
         m.unit.is_built = 0;
         m.unit.tile_size = 2;
         m.missing = Some((3, 5));
-        sight(m.unit, &mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true);
         assert_eq!(
             m.log,
             vec![
@@ -262,7 +246,8 @@ mod tests {
         // off: the missing tile is not skipped
         m.log.clear();
         m.current = 9;
-        sight(m.unit, &mut m, 1, 3, 4, false);
+        m.unit.footprint_visible = false;
+        sight(m.unit, &mut m, 3, 4, false);
         assert_eq!(
             m.log,
             vec!["shared false 7 305 3 4", "shared false 7 0 3 5", "shared false 7 405 4 4", "shared false 7 406 4 5"]
@@ -276,7 +261,7 @@ mod tests {
         m.unit.wonder_bonus = 3;
         m.sharers = vec![7, 8];
         m.shared = true;
-        sight(m.unit, &mut m, 1, 2, 2, false);
+        sight(m.unit, &mut m, 2, 2, false);
         assert_eq!(
             m.log,
             vec![
@@ -287,10 +272,22 @@ mod tests {
                 "wonder false 7 2.5 2.5"
             ]
         );
-        m.foundation = true;
+        m.unit.foundation = true;
         m.log.clear();
-        sight(m.unit, &mut m, 1, 2, 2, true);
+        sight(m.unit, &mut m, 2, 2, true);
         assert!(m.log.is_empty());
+    }
+
+    #[test]
+    fn the_prepared_tile_size_centers_the_circle_unless_updates_are_disabled() {
+        let mut m = mobile();
+        m.unit.tile_size = 4;
+        m.unit.updates_enabled = false;
+        sight(m.unit, &mut m, 1, 2, true);
+        assert!(m.log.is_empty());
+        m.unit.updates_enabled = true;
+        sight(m.unit, &mut m, 1, 2, true);
+        assert_eq!(m.log, ["circle true 3 4 6 7"]);
     }
 
     #[test]
@@ -298,7 +295,7 @@ mod tests {
         let mut m = mobile();
         m.unit.node_kind = 4;
         m.players = vec![0, 7, 0, 9];
-        sight(m.unit, &mut m, 1, 1, 1, true);
+        sight(m.unit, &mut m, 1, 1, true);
         assert_eq!(
             m.log,
             vec!["circle true 1.5 1.5 6 7", "shared true 7 102 1 1", "show true 1 1", "shared true 9 102 1 1"]
