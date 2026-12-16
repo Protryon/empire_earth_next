@@ -58,7 +58,9 @@ pub(super) fn class_media(owner: &dyn crate::world::game_hooks::GameWorld, sourc
         match asset {
             Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
             Asset::Model(model) => shared.object_media(owner, model.raw(), load),
-            Asset::Button(button) => button.load_media(&shared.data(), load),
+            Asset::Button(button) => {
+                button.load_media(&shared.data(), load);
+            }
         };
     })
 }

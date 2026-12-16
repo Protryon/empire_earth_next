@@ -26,16 +26,10 @@ impl SoundRecord {
 
 type Reply<T> = Arc<std::sync::OnceLock<T>>;
 
-/// The game processes each request after releasing the arena. Load status and
-/// voice IDs are available to the caller when that update returns. Headless
-/// owners can leave the replies empty, as for an unavailable sound manager.
+/// Voice commands run after the World borrow ends. Media lifetime
+/// requests travel separately so an upgrade can identify a failed load.
 #[derive(Debug, PartialEq)]
 pub enum Audio {
-    Media {
-        handle: usize,
-        load: bool,
-        reply: Reply<i32>,
-    },
     OneShot {
         handle: usize,
         params: [f32; 3],
@@ -136,15 +130,12 @@ impl Playback {
 }
 
 impl Sounds {
-    pub fn try_load(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> Option<i32> {
-        self.record(handle)?;
-        let reply = Reply::default();
-        send(owner, Audio::Media { handle, load, reply: reply.clone() });
-        reply.get().copied()
+    pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) {
+        if self.record(handle).is_some() {
+            owner.update(|world| world.sound_media(handle, load, None));
+        }
     }
-    pub fn load_media(&self, owner: &dyn GameWorld, handle: usize, load: bool) -> i32 {
-        self.try_load(owner, handle, load).unwrap_or(if load { 9 } else { 0 })
-    }
+
     pub fn one_shot(&self, owner: &dyn GameWorld, handle: usize, params: [f32; 3]) {
         if self.record(handle).is_some() {
             send(owner, Audio::OneShot { handle, params });
@@ -286,13 +277,13 @@ mod tests {
             let outputs = world.take_outputs().unwrap();
             drop(world);
             for output in outputs {
+                if let crate::world::outputs::Output::SoundMedia { handle, load, .. } = output {
+                    sounds.record(handle).unwrap().set_sample(if load { 8 } else { 0 });
+                    continue;
+                }
                 let crate::world::outputs::Output::Audio(request) = output else { panic!() };
                 let mut refs = self.refs.lock().unwrap();
                 match request {
-                    Audio::Media { handle, load, reply } => {
-                        sounds.record(handle).unwrap().set_sample(if load { 8 } else { 0 });
-                        reply.set(0).unwrap();
-                    }
                     Audio::Play { handle: 7, sample: 8, params, looping: true, reply: Some(reply) } => {
                         assert_eq!(params, [0.25, -0.5, 1.5]);
                         sounds.replace(std::iter::empty());
@@ -325,7 +316,7 @@ mod tests {
         let cue = Cue::new(&first.world.lock().unwrap(), 7);
         let sounds = &cue.catalog;
         let _row = install(sounds);
-        assert_eq!(sounds.load_media(&first, 7, true), 0);
+        sounds.load_media(&first, 7, true);
         let id = sounds.referenced(&first, 7, [0.25, -0.5, 1.5]).unwrap();
         assert_eq!(id.raw(), 25);
         assert_eq!(sounds.handle(0), 0);

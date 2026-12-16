@@ -634,10 +634,14 @@ impl WorldCell {
                 Output::Effect { .. } | Output::FinishFire(_) | Output::DestroyEffect(_) | Output::PlayerAlert(_) => {}
                 Output::Audio(request) => self.voices.deliver(&self.shared().sounds, request),
                 Output::StartCalamity(start) => crate::gamecpp::calamity_objects::start_cast(self, start),
-                Output::GraphicMedia { request, reply } => {
-                    let result =
-                        crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
-                    reply.set(result).expect("one reply per graphic media request");
+                Output::GraphicMedia(request) => {
+                    crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
+                }
+                Output::SoundMedia { handle, load, upgrade } => {
+                    let status = crate::preload_media::sound_media(&self.shared().sounds, handle, load);
+                    if let Some(source) = upgrade.filter(|_| status != 0) {
+                        self.update(Location::caller(), |world| source.failed(world));
+                    }
                 }
                 Output::ScenarioSound(sound) => {
                     crate::preload_media::play_sound(sound.get(), 1.0, 0.0, 1.0);

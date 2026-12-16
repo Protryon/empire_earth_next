@@ -80,37 +80,28 @@ fn simple_images_do_not_consume_a_model_index() {
 }
 
 #[test]
-fn only_a_repaired_and_loaded_model_is_placed() {
+fn only_a_loaded_model_is_placed_and_clamped_to_its_last_frame() {
     let owner = LocalOwner(Mutex::new(WorldAccess::new(crate::World::new())));
     let dop = view(&owner);
-    for (repair, load) in [(false, true), (true, false), (true, true)] {
+    for frames in [None, Some(12), Some(0)] {
         configure(&owner, dop, |d| {
             d.base.mIsComplex = true;
             d.complex.mModel = GraphicObjectHandle::from_raw(33);
             d.complex.mTileY = 5;
             d.complex.mFrame = 24;
         });
-        let placed = restore_model_in(
-            &owner,
-            dop,
-            TakeImage.commit_in(&owner, dop).model.unwrap(),
-            || {
-                assert!(image(&owner, dop).complex.mModel.is_null());
-                repair
-            },
-            |id| {
-                assert!(repair);
-                assert_eq!(id, 33);
-                load.then(|| GraphicObjectHandle::from_raw(40))
-            },
-            |model| {
-                assert_eq!(model.raw(), 40);
-                12
-            },
-        );
-        assert_eq!(placed, (repair && load).then_some((false, 0, 5)));
+        assert_eq!(TakeImage.commit_in(&owner, dop).model, Some(33));
+        assert!(image(&owner, dop).complex.mModel.is_null());
+        let repair = ModelRepair { dop, model: GraphicObjectHandle::from_raw(40) };
+        assert_eq!(repair.handle(), 40);
+        assert_eq!(repair.place(&owner, frames), frames.map(|_| (false, 0, 5)));
         let r = image(&owner, dop).complex;
-        assert_eq!((r.mFrame, r.mModel.raw()), if repair && load { (11, 40) } else { (24, 0) });
+        let expected = match frames {
+            None => (24, 0),
+            Some(0) => (24, 40),
+            _ => (11, 40),
+        };
+        assert_eq!((r.mFrame, r.mModel.raw()), expected);
     }
 }
 #[test]

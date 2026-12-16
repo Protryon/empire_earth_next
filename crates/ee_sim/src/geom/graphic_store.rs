@@ -91,7 +91,7 @@ pub struct GraphicRow {
     pub storage: Box<Mutex<GraphicAllocation>>,
 }
 
-/// Hold the exact row until the game replies, even if the catalog changes
+/// Hold the exact row until delivery, even if the catalog changes
 /// while the simulation is between the lookup and the output dispatch.
 pub struct GraphicRequest {
     pub row: Arc<GraphicRow>,
@@ -111,12 +111,8 @@ impl PartialEq for GraphicRequest {
 }
 
 impl GraphicRow {
-    pub(crate) fn load_media(self: Arc<Self>, owner: &dyn crate::world::game_hooks::GameWorld, load: bool) -> i32 {
-        let reply = Arc::new(std::sync::OnceLock::new());
-        owner.update(|world| world.graphic_request(GraphicRequest { row: self, load }, reply.clone()));
-        // A headless owner cannot report a successful model load. Never wait
-        // for an asynchronous reply or use it to update another request.
-        reply.get().copied().unwrap_or(if load { 9 } else { 0 })
+    pub(crate) fn load_media(self: Arc<Self>, owner: &dyn crate::world::game_hooks::GameWorld, load: bool) {
+        owner.update(|world| world.graphic_request(GraphicRequest { row: self, load }));
     }
 }
 
@@ -325,25 +321,24 @@ mod tests {
     }
 
     #[test]
-    fn headless_requests_remain_ordered_and_do_not_use_late_replies() {
+    fn headless_requests_keep_the_row_alive_in_order() {
         let owner: &dyn GameWorld = &TestOwner::default();
         let graphic = row();
-        assert_eq!(graphic.clone().load_media(owner, true), 9);
-        assert_eq!(graphic.clone().load_media(owner, false), 0);
+        graphic.clone().load_media(owner, true);
+        graphic.clone().load_media(owner, false);
         let batch = owner.update(crate::World::take_outputs).unwrap();
         assert_eq!(batch.len(), 2);
         for (event, loading) in batch.into_iter().zip([true, false]) {
-            let Output::GraphicMedia { request, reply } = event else { panic!() };
+            let Output::GraphicMedia(request) = event else { panic!() };
             assert_eq!(request.load, loading);
             assert!(Arc::ptr_eq(&graphic, &request.row));
-            reply.set(0).unwrap();
         }
-        assert_eq!(graphic.load_media(owner, true), 9);
+        assert_eq!(Arc::strong_count(&graphic), 1);
     }
 
     #[test]
-    fn nested_graphic_loads_keep_their_own_results() {
-        struct Immediate(TestOwner);
+    fn nested_graphic_unload_is_delivered_after_the_borrow() {
+        struct Immediate(TestOwner, std::sync::Mutex<Vec<bool>>);
         impl GameWorld for Immediate {
             fn read(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
                 self.0.read(at, f);
@@ -355,16 +350,16 @@ mod tests {
                     events = world.take_outputs();
                 });
                 for event in events.unwrap_or_default() {
-                    let Output::GraphicMedia { request, reply } = event else { panic!() };
+                    let Output::GraphicMedia(request) = event else { panic!() };
+                    self.1.lock().unwrap().push(request.load);
                     if request.load {
-                        assert_eq!(request.row.load_media(self, false), 0);
-                        reply.set(3).unwrap();
-                    } else {
-                        reply.set(0).unwrap();
+                        request.row.load_media(self, false);
                     }
                 }
             }
         }
-        assert_eq!(row().load_media(&Immediate(TestOwner::default()), true), 3);
+        let owner = Immediate(TestOwner::default(), Default::default());
+        row().load_media(&owner, true);
+        assert_eq!(*owner.1.lock().unwrap(), [true, false]);
     }
 }

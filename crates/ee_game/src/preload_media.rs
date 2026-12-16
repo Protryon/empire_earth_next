@@ -697,6 +697,21 @@ impl<T> VoicePool<T> {
 #[derive(Default)]
 pub(crate) struct Voices(VoicePool<Playing>);
 
+/// Resolve through the issuing session before touching native media.
+/// An unavailable sound has the same failure status as a missing file.
+pub(crate) fn sound_media(catalog: &Sounds, handle: usize, load: bool) -> i32 {
+    let Some(record) = catalog.record(handle) else { return if load { 9 } else { 0 } };
+    let Some(sound) = sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record)) else {
+        return if load { 9 } else { 0 };
+    };
+    if load {
+        sound.load_with(load_sample)
+    } else {
+        sound.unload_with(unload_sample);
+        0
+    }
+}
+
 impl Voices {
     /// Drain before the native sound manager frees its node pool. Replacing
     /// the sound table alone does not retire active voices.
@@ -710,16 +725,6 @@ impl Voices {
             sound_obj(handle).filter(|sound| Arc::ptr_eq(&sound.record, &record))
         };
         match request {
-            Audio::Media { handle, load, reply } => {
-                let Some(sound) = row(handle) else { return };
-                let result = if load {
-                    sound.load_with(load_sample)
-                } else {
-                    sound.unload_with(unload_sample);
-                    0
-                };
-                reply.set(result).expect("single media request");
-            }
             Audio::OneShot { handle, params } => {
                 if let Some(sound) = row(handle) {
                     sound.play_once(params);
