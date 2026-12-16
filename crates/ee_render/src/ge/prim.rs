@@ -7,14 +7,13 @@
 
 use std::ffi::c_void;
 
-use crate::ge::cppobj::CppArray;
 use crate::geval::vertarr::{Dx7StdColorVertex, StdColorVertexArray};
 
-/// A screen line: its vertices, and the `GEVertexArray` shell the DX7 2D path reads them through.
+/// A screen line: its vertices, and the pointer to them the DX7 2D path reads (`cppobj::vertices`).
 pub struct ScreenLine {
     vertices: StdColorVertexArray,
-    /// The vertices as a `GEVertexArray*` (`cppobj::vertices` reads its `data`); no Rust array behind it.
-    shell: CppArray,
+    /// The vertices' address, where the 2D path reads it.
+    data: *mut c_void,
 }
 
 /// The name the DX7 2D path reads a line by.
@@ -30,7 +29,7 @@ impl ScreenLine {
             vertices.set_vertex(white, [point[0], point[1], 0.0], normal, uv, opacities[i], i as u32);
         }
         let data = vertices.as_mut_ptr().cast();
-        Self { vertices, shell: CppArray { data, rust: std::ptr::null_mut() } }
+        Self { vertices, data }
     }
 
     /// The two vertices as the device draws them.
@@ -47,12 +46,12 @@ pub unsafe fn ee_ge_prim_texture(_p: *const EeGePrim, _screen: u32) -> *mut c_vo
     std::ptr::null_mut()
 }
 
-/// `GetVertexArray()`: the line's `GEVertexArray` shell, live while the line is.
+/// `GetVertexArray()`: the address of the line's vertex pointer, live while the line is.
 ///
 /// # Safety
 /// `p` is a live line.
 pub unsafe fn ee_ge_prim_vertices(p: *const EeGePrim) -> *mut c_void {
-    std::ptr::from_ref(&(*p).shell).cast_mut().cast()
+    std::ptr::from_ref(&(*p).data).cast_mut().cast()
 }
 
 #[cfg(test)]

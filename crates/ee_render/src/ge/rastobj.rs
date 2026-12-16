@@ -185,11 +185,13 @@ impl RasterizerHost for GameRasterizerHost {
     }
     fn surface_release(&self, surface: usize) {
         // SAFETY: a surface a screen record holds referenced
-        unsafe { crate::ge::cppobj::release(surface) }
+        let shared = unsafe { crate::ge::cppobj::Shared::from_handle(surface) };
+        shared.expect("a surface").release();
     }
     fn texture_dereference(&self, texture: usize) {
         // SAFETY: the texture a screen record holds referenced
-        unsafe { crate::ge::texobj_tex::EeGeTexture::dereference(crate::ge::cppobj::counted(texture)) }
+        let shell = unsafe { crate::ge::cppobj::TextureShell::from_handle(texture) };
+        shell.expect("a texture").dereference();
     }
 }
 
