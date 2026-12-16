@@ -326,7 +326,7 @@ mod game {
                 .unwrap_or(false)
         }
         fn attack_ground(&mut self, unit: u64, point: [f32; 3]) {
-            crate::units::uc_host_fwd::erupt_at(self.records.owner,unit, point);
+            crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
         }
         fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
             crate::units::pm_host::impact_decal(self.records.owner, unit, ee_base::math::types::Ge3DPoint { x, y, z });
