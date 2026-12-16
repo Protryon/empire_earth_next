@@ -754,7 +754,7 @@ pub mod game {
             created.result == 0
         }
         fn warn(&mut self, unit: u64, target: u64) {
-            crate::units::player_events::UnitAlert::Conversion(unit).post(target);
+            crate::units::player_events::UnitAlert::Conversion(unit).post(None, target);
         }
         fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep> {
             let queries = crate::units::unit_queries::UnitQueries { unit, class };

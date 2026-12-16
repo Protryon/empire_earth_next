@@ -229,7 +229,7 @@ fn the_digest_follows_the_captures_words() {
 }
 
 #[derive(Debug)]
-struct AddingAlerts(u64);
+struct AddingAlerts(u64, std::sync::Weak<crate::world::game_hooks::TestOwner>);
 
 impl PlayerAlerts for AddingAlerts {
     fn tile(&mut self, _: i32, _: i32, _: bool) {}
@@ -240,9 +240,15 @@ impl PlayerAlerts for AddingAlerts {
     fn ping(&mut self, x: i32, y: i32) {
         if (x, y) == (40, 40) {
             let player = self.0;
-            player_add_from(player, (80, 80), NONE, 3, -1).expect("a live player");
+            let session = self.1.upgrade().expect("active test session");
+            let owner: &dyn GameWorld = session.as_ref();
+            player_add_from(Some(owner), player, (80, 80), NONE, 3, -1).expect("a live player");
             assert_eq!(
-                crate::units::player::with_player(player, |pl| pl.events.deferred.as_ref().map(Vec::len)),
+                owner.inspect(|world| crate::units::player::with_player_in(world, player, |pl| pl
+                    .events
+                    .deferred
+                    .as_ref()
+                    .map(Vec::len))),
                 Some(Some(1)),
                 "the nested event is pending while the list is out"
             );
@@ -258,32 +264,38 @@ impl PlayerAlerts for AddingAlerts {
 /// out of the World. Runs through the World lock.
 #[test]
 fn an_event_added_during_the_lists_own_operation_is_kept() {
-    let p = crate::world::game_hooks::with_world_mut(|w| {
+    let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())));
+    let owner: &dyn GameWorld = session.as_ref();
+    let p = owner.update(|w| {
         let mut pl = Box::new(crate::world::player::Player::new());
-        pl.events = EeUnitsPlayerEventList::new(AddingAlerts(pl.as_handle()));
+        pl.events = EeUnitsPlayerEventList::new(AddingAlerts(pl.as_handle(), std::sync::Arc::downgrade(&session)));
         w.register_unplaced_player(pl)
     });
     // Unplaced players have no current viewer. Use a null owner to deliver
     // the outer alert locally. Its nested add still targets the actual player.
-    player_add(p, (1, 1), 3, 0, -1, false).unwrap();
+    player_add(owner, p, (1, 1), 3, 0, -1, false).unwrap();
     let tiles = || {
-        crate::units::player::with_player(p, |pl| {
-            pl.events
-                .events
-                .as_ref()
-                .map(|l| l.events.iter().map(|(_, e)| (e.source_x, e.source_y)).collect::<Vec<_>>())
+        owner.inspect(|world| {
+            crate::units::player::with_player_in(world, p, |pl| {
+                pl.events
+                    .events
+                    .as_ref()
+                    .map(|l| l.events.iter().map(|(_, e)| (e.source_x, e.source_y)).collect::<Vec<_>>())
+            })
+            .flatten()
+            .unwrap_or_default()
         })
-        .flatten()
-        .unwrap_or_default()
     };
     assert_eq!(tiles(), [(1, 1)]);
-    player_add(p, (40, 40), 3, 0, -1, false).unwrap();
+    player_add(owner, p, (40, 40), 3, 0, -1, false).unwrap();
     assert_eq!(tiles(), [(80, 80), (40, 40), (1, 1)]);
     // the list's own operations run with the list out of the World as well
-    clear(p, true).unwrap();
+    clear(owner, p, true).unwrap();
     assert_eq!(tiles(), []);
-    assert!(crate::units::player::with_player(p, |pl| pl.events.deferred.is_none()).unwrap());
-    let mut player = crate::world::game_hooks::with_world_mut(|w| w.take_player_by_addr(p as usize)).unwrap();
+    assert!(owner
+        .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
+        .unwrap());
+    let mut player = owner.update(|w| w.take_player_by_addr(p as usize)).unwrap();
     player.events.shutdown();
     assert!(player.events.events.is_none());
     assert!(player.events.alerts.is_none());
@@ -361,7 +373,7 @@ fn unit_alert_reserves_the_correct_list_and_defers_nested_messages() {
     let mut player = Box::new(Player::new());
     let handle = player.as_handle();
     let slot = crate::ids::PlayerId::new(3).unwrap();
-    player.events = EeUnitsPlayerEventList::new(AddingAlerts(handle));
+    player.events = EeUnitsPlayerEventList::new(AddingAlerts(handle, std::sync::Weak::new()));
     w.set_player(slot, player);
     let mut unit = Box::new(Unit::new(false));
     unit.rts.mPlayer = Some(slot);

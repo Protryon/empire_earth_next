@@ -1161,7 +1161,7 @@ pub mod game {
 
     use crate::units::eu_more::UnitRecords;
 
-    pub(in crate::units) struct Game<'a, C> {
+    pub(crate) struct Game<'a, C> {
         owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
         lifecycle: crate::units::eu_more::Game,
         commands: C,
@@ -1172,7 +1172,7 @@ pub mod game {
             Self { owner: None, commands, lifecycle: crate::units::eu_more::Game }
         }
 
-        pub(in crate::units) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, commands: C) -> Self {
+        pub(crate) fn for_owner(owner: &'a dyn crate::world::game_hooks::GameWorld, commands: C) -> Self {
             Self { owner: Some(owner), commands, lifecycle: crate::units::eu_more::Game }
         }
 

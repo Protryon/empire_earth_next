@@ -1323,7 +1323,7 @@ pub mod game {
                     dm_body::unregister_player(&mut dm_body::game::Game::for_owner(self.world_owner()), player);
                 }
                 fn clear_events(&mut self, player: u64, owned: bool) {
-                    player_events::clear(player, owned);
+                    player_events::clear(self.world_owner(),player, owned);
                 }
                 fn unit_class_count(&mut self) -> usize {
                     self.world_owner().inspect(|w| player_upgrades::SlotAt(0).query_in(w, 0).count)
@@ -1431,7 +1431,7 @@ pub mod game {
                 }
                 fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32 {
                     let _ = version;
-                    player_events::repair(player);
+                    player_events::repair(self.world_owner(),player);
                     0
                 }
                 fn requeue(&mut self, player: u64) {

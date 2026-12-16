@@ -215,7 +215,7 @@ mod live {
     impl<G: ScenarioGame> MediaEffects for EeScenarioHost<'_, G> {
         fn flare(&mut self, player: i32, tile: (i32, i32)) {
             let handle = self.scene.player(player as usize).unwrap_or(0);
-            crate::units::player_events::player_add(handle, tile, 3, handle, -1, true);
+            crate::units::player_events::player_add(self.scene.owner(), handle, tile, 3, handle, -1, true);
         }
 
         fn play_sound(&mut self) {

@@ -299,7 +299,7 @@ pub(crate) mod game {
         fn unload_event(&mut self, unit: u64, [x, y]: [i32; 2]) {
             let player = crate::units::unit_queries::UnitQueries { unit, class: 0 }
                 .inspect_target(|t| rec::player_handle_in(t.world, t.unit().and_then(|u| u.rts.mPlayer)));
-            host_fwd::add_event(player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
+            host_fwd::add_event(None, player, x, y, host_fwd::NO_SOURCE, 2, 0x274e);
         }
     }
 }
