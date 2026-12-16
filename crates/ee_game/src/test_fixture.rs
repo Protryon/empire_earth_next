@@ -506,7 +506,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             }
             let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
-            ee_base::fs::FileHandle::from_raw(p as usize).with(|f| f.as_file_mut().fopen(&mode)) as i64
+            ee_base::fs::FileHandle::from_raw(p).with(|f| f.as_file_mut().fopen(&mode)) as i64
         }
         #[cfg(not(test))]
         O::PostAction => {
@@ -521,7 +521,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 return Some(0);
             }
             let sub = s.unwrap_or(&[]);
-            ee_base::fs::FileHandle::from_raw(p as usize).with(|file| {
+            ee_base::fs::FileHandle::from_raw(p).with(|file| {
                 if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
                     spec.directory.assign(&ee_base::ustring::startup_path(true));
                     spec.directory.append_bytes(sub);
@@ -539,7 +539,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             if p == 0 {
                 0
             } else {
-                ee_base::fs::FileHandle::from_raw(p as usize).open(2) as i64
+                ee_base::fs::FileHandle::from_raw(p).open(2) as i64
             }
         }
         O::MouseSetPosition => {

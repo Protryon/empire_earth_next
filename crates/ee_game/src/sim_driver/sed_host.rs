@@ -1081,7 +1081,7 @@ pub fn spec_text(spec: usize) -> Vec<u8> {
     if spec == 0 {
         return Vec::new();
     }
-    ee_base::fs::FileHandle::from_raw(spec as usize).with(|file| match file.as_file_mut() {
+    ee_base::fs::FileHandle::from_raw(spec).with(|file| match file.as_file_mut() {
         ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
         ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
     })
@@ -1093,13 +1093,13 @@ pub fn spec_puts(spec: usize, text: &[u8]) {
         return;
     }
     let first = text.split(|&b| b == 0).next().unwrap_or_default();
-    ee_base::fs::FileHandle::from_raw(spec as usize).try_with(|f| f.spec_mut().write_stream(first));
+    ee_base::fs::FileHandle::from_raw(spec).try_with(|f| f.spec_mut().write_stream(first));
 }
 
 /// A memory file's position.
 pub fn mem_position(file: usize) -> i32 {
     let mut n: i32 = 0;
-    ee_base::fs::FileHandle::from_raw(file as usize).position(&mut n);
+    ee_base::fs::FileHandle::from_raw(file).position(&mut n);
     n
 }
 

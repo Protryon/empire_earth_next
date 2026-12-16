@@ -328,7 +328,7 @@ pub(crate) fn print(file: P, line: &[u8]) {
         return;
     }
     let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
-    FileHandle::from_raw(file as usize).try_with(|f| f.spec_mut().write_stream(text));
+    FileHandle::from_raw(file).try_with(|f| f.spec_mut().write_stream(text));
 }
 
 /// Sound handles are opaque keys. A playback operation holds a reference while the
@@ -852,7 +852,7 @@ fn read_table<T>(
     each: impl FnMut(u32, &[u8], T),
 ) -> i32 {
     crate::gamecpp::gameops_direct::file_open_read(file, &[], &[]);
-    let result = read_prefixed(&mut FileHandle::from_raw(file as usize), size, begin, lead, each);
+    let result = read_prefixed(&mut FileHandle::from_raw(file), size, begin, lead, each);
     crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
     result
 }
