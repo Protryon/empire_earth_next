@@ -471,6 +471,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::OptionsPlayerAt => gobj::opt_slot(p(a), b as u32) as isize,
         Op::OptionsCopyLobby => {
             crate::gamecpp::options::ee_gamecpp_options_assign(
+                crate::gamecpp::records::user_interface().owner,
                 lobby_options_ptr() as *mut c_void,
                 defaults() as *const c_void,
             );
@@ -681,7 +682,7 @@ impl ee_won_lobby::eeglue::LobbySave for SavedGame {
 
     fn length(&mut self) -> u32 {
         let mut length = 0;
-        ee_base::fs::CppFile(self.spec.0 as *mut _).length(&mut length);
+        unsafe { ee_base::fs::CppFile::from_raw(self.spec.0 as *mut _) }.length(&mut length);
         length
     }
 
@@ -733,7 +734,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SierraSetDirectory => {
-            let mut file = ee_base::fs::CppFile(a as *mut c_void);
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
             let mut file = file.as_file_mut();
             let dir = &mut file.as_spec_mut().directory;
             dir.assign(ee_base::ustring::startup_path(true));
@@ -753,7 +754,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         }
         #[cfg(windows)]
         Op::SierraLaunch => {
-            let file = ee_base::fs::CppFile(a as *mut c_void);
+            let file = unsafe { ee_base::fs::CppFile::from_raw(a as *mut c_void) };
             let s = file.as_file().as_spec();
             let directory = [s.volume.bytes(), s.directory.bytes()].concat();
             shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize

@@ -6,26 +6,34 @@
 
 use std::ffi::c_void;
 
-use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
+use ee_sim::units::player_lists::{player_op_in, ListOp, PlayerList};
 
 use super::{records as rec, P};
 
 /// ee_sim's exports that are absent from its test build
 /// cbindgen:ignore
 #[cfg(test)]
-pub(crate) fn upgrade_hit_points(_: P, _: i64, _: f32, _: P) {
+pub(crate) fn upgrade_hit_points(_: &dyn ee_sim::world::game_hooks::GameWorld, _: P, _: i64, _: f32, _: P) {
     unreachable!("upgrade_hit_points: no game in the tests")
 }
 
-/// `unit->Dereference()`: the count down, or the unit's LastDereference at the last reference.
-pub(crate) fn unit_dereference(unit: P) {
-    super::unit_dereference(unit);
-}
-
 /// Apply a stance between two live player records.
-pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
-    let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
-    ee_sim::units::player_diplomacy::set_stance(&refs, other as u64, stance, flag);
+pub(crate) fn set_stance(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    other: P,
+    stance: u32,
+    flag: bool,
+) {
+    let refs = ee_sim::units::player::refs_of(owner, player as u64).expect("live player");
+    ee_sim::units::player_diplomacy::set_stance(
+        owner,
+        &refs,
+        other as u64,
+        stance,
+        flag,
+        super::minimap::redraw_if_installed,
+    );
 }
 
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
@@ -40,21 +48,26 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
-/// A goal's random continent uses the simulation's random stream and
-/// bypasses the weather system's separate query capture.
-pub(crate) fn goal_random_continent() -> u64 {
-    ee_sim::astar::cm_query::random_continent(continents(), 0)
-}
+/// A nonempty pending block is restored after player creation. Rebuilding a
+/// damaged block re-enters simulation, so keep each world borrow local.
+pub(crate) fn continents_restore(owner: &crate::sim_world::WorldCell, block: &[u8]) {
+    use std::panic::Location;
 
-/// `gContinentManager.mRecord.restore_loaded(block)`.
-pub(crate) fn continents_restore(block: &[u8]) {
-    continents().restore_loaded(block);
+    if let Some(restored) = owner.update(Location::caller(), |world| continents().restore_loaded_in(world, block)) {
+        continents().finish_region_restore(restored);
+        return;
+    }
+    ee_base::error::debug_out_str("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
+    let map = || owner.inspect(Location::caller(), |world| world.map().map_or(0, |map| map.as_handle()));
+    ee_sim::astar::cm_inline::clear_world(owner, map());
+    ee_sim::astar::cm_inline::build_regions_world(owner, map());
+    owner.update(Location::caller(), |world| continents().register_rebuilt_areas(world));
 }
 
 /// `gContinentManager.Clear(map)`.
-pub(crate) fn continents_clear(map: P) {
+pub(crate) fn continents_clear(owner: &crate::sim_world::WorldCell, map: P) {
     // SAFETY: as above; the world's map
-    ee_sim::astar::cm_inline::clear_world(map as u64);
+    ee_sim::astar::cm_inline::clear_world(owner, map as u64);
 }
 
 /// `gWorld.mMap->mTerrainMesh->ReferenceTile(x, y)` (`dereference`: `DereferenceTile`).
@@ -69,7 +82,7 @@ pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
 
 /// Append the texture manager and model cache reports to the same stream.
 pub(crate) fn dump_textures_and_models(file: P) {
-    let mut dump = ee_base::fs::CppFile(file as *mut c_void);
+    let mut dump = unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) };
     let mut output = dump.as_file_mut();
     let file = output.as_spec_mut();
     if let Some(manager) = super::texture_manager::current() {
@@ -80,9 +93,15 @@ pub(crate) fn dump_textures_and_models(file: P) {
 
 /// `EEUpgradeHitPoints(upgrade, unit type, factor, player)`.
 #[cfg(not(test))]
-pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player: P) {
+pub(crate) fn upgrade_hit_points(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    upgrade: P,
+    unit_type: i64,
+    factor: f32,
+    player: P,
+) {
     ee_sim::units::uu_body::upgrade_hit_points(
-        &mut ee_sim::units::uu_body::game::host(),
+        &mut ee_sim::units::uu_body::game::host(owner),
         upgrade as u64,
         unit_type as i32 as i64,
         factor,
@@ -95,36 +114,21 @@ pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
     ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
 }
 
-/// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.
-pub(crate) fn random_long(min: i32, max: i32) -> i32 {
-    #[cfg(not(test))]
-    {
-        let physics = super::globals::get!(gPhysics) as *mut c_void;
-        // SAFETY: the live physics
-        crate::rts::physics::physics_random_range(physics as usize, (min, max))
-    }
-    #[cfg(test)]
-    unreachable!("GetRandom({min}, {max}): no physics in the tests")
-}
-
 /// `gWorld.mPlayers[gPhysics->GetRandom(1, gWorld.mNumPlayers - 1)]`.
-pub(crate) fn random_player() -> P {
+pub(crate) fn random_player(random: &ee_base::random::RandomStream) -> P {
     let count = rec::g_rts().mNumPlayers as i32;
-    rec::g_player(random_long(1, count - 1) as usize)
+    rec::g_player(random.generate_int(1, count - 1) as usize)
 }
 
 /// Select a random slot from the player’s towns.
-pub(crate) fn random_town(player: P) -> P {
-    let len = player_op(player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
-    let index = random_long(0, len - 1) as u32;
-    player_op(player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
-}
-
-/// `ee_cp_area_random_point(area)` as a `U2DPoint<long>`.
-pub(crate) fn area_random_point(area: P) -> [i32; 2] {
-    // SAFETY: a live area
-    let q = ee_sim::cp::town_game::ee_cp_area_random_point(area as *mut c_void);
-    [q.mX, q.mY]
+pub(crate) fn random_town(
+    world: &dyn ee_sim::world::game_hooks::GameWorld,
+    player: P,
+    random: &ee_base::random::RandomStream,
+) -> P {
+    let len = player_op_in(world, player as u64, PlayerList::Towns, ListOp::Len) as u32 as i32;
+    let index = random.generate_int(0, len - 1) as u32;
+    player_op_in(world, player as u64, PlayerList::Towns, ListOp::At(index as usize)) as P
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).
@@ -137,28 +141,18 @@ pub(crate) fn path_manager_call(what: i32) {
         5 => PathCall::RequestPendingPaths,
         _ => return,
     };
-    ee_sim::astar::pm::call(call);
+    ee_sim::astar::pm::call(crate::sim_world::cell(), call);
 }
 
 /// `gContinentManager.BuildRegions(map)`.
-pub(crate) fn continents_build_regions(map: P) {
+pub(crate) fn continents_build_regions(owner: &crate::sim_world::WorldCell, map: P) {
     // SAFETY: the game's continent manager; the world's map
-    ee_sim::astar::cm_inline::build_regions_world(map as u64);
+    ee_sim::astar::cm_inline::build_regions_world(owner, map as u64);
 }
 
 /// `EEAIContinentManager::Shutdown()`.
-pub(crate) fn continents_shutdown() {
-    continents().shutdown();
-}
-
-/// `gWorld.mScenarioManager->Prepare()`.
-pub(crate) fn scenario_prepare() {
-    #[cfg(test)]
-    unreachable!("no game in the tests");
-    #[cfg(not(test))]
-    ee_sim::scenario::entry::prepare_manager::<crate::gamecpp::scenario_host::Game>(
-        ee_sim::ids::ScenarioManagerId::from_raw(rec::g_fields().mScenarioManager as u64).expect("live manager"),
-    );
+pub(crate) fn continents_shutdown(owner: &crate::sim_world::WorldCell) {
+    owner.update(std::panic::Location::caller(), |w| continents().shutdown(w.areas_mut()));
 }
 
 /// `world->SetGameSpeed(speed)`: the speed, then the physics' timing.
@@ -212,12 +206,4 @@ pub(crate) fn server_migration_action() -> P {
 /// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
 pub(crate) fn world_write_lock(_w: P, lock: bool) {
     super::world_write_lock(lock);
-}
-
-/// `gWorld.GetGameVariant()->GetFactor(unit type)` (screens civ_direct2.rs, absent from the test build).
-pub(crate) fn variant_factor(unit_type: i64) -> f32 {
-    #[cfg(not(test))]
-    return crate::screens::civ_direct2::civh_variant_factor(unit_type);
-    #[cfg(test)]
-    unreachable!("the variant factor of {unit_type}: no game in the tests")
 }

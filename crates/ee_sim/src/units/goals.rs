@@ -7,8 +7,8 @@
 //!
 //! The container's save and load (`save`, `load`: its `EEGoalQueueContainer` record) and the per-tick update
 //! (`update_unit`: the timer's expiry, then the goals' refresh) are Rust over a host ([`GoalQueueHost`]): the C++
-//! file's typed reads and writes (ee_base's `CppFile`), the goals' own `Save`/`CreateGoal`+`Load` (goal_obj.rs over
-//! the registered goal host) and the unit's refresh (units round 11: EEGoalQueueContainer.cpp deleted).
+//! file's typed reads and writes (ee_base's `CppFile`), the goals' own `Save`/`CreateGoal`+`Load`
+//! in the simulation and the unit's refresh.
 
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -16,6 +16,7 @@
 use crate::units::dop_records::RecordUpdate;
 use crate::units::goal_obj;
 use crate::units::rust_goal::GoalAction;
+use crate::units::unit_queries::{Target, UnitQueries};
 
 /// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -33,28 +34,64 @@ pub struct GoalTimer {
     pub started: bool,
 }
 
+/// A pending goal associated with one of the unit's queues.
+#[derive(Clone, Copy)]
+pub struct QueueEntry {
+    pub index: usize,
+    pub goal: u64,
+}
+
 /// The goal world the queue calls (goal_obj.rs; a fake in the tests).
 pub trait GoalWorld {
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld;
     /// `inGoal->Clone()`: the copy's handle
     fn clone_goal(&mut self, goal: u64) -> u64;
     /// `inGoal->SetOwner(inUnit)`
     fn set_owner(&mut self, goal: u64, unit: u64);
+    /// Insert before calling the owner, so even a reentrant callback sees the new front.
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
+        if let Some(owner) = (QueueChange::Insert { index, at: 0, goal }).commit_in(self.world_owner(), unit) {
+            self.set_owner(goal, owner);
+        }
+    }
+    /// The first slot and the original end were captured by the tick.
+    fn expire(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, clear: QueueClear) {
+        for i in 0..clear.len {
+            let goal = if i == 0 {
+                clear.first
+            } else {
+                with_queue(owner, unit, clear.index, |q| q.goal(i)).flatten().unwrap_or(0)
+            };
+            if goal != 0 {
+                self.delete(goal);
+            }
+        }
+        owner.update(|world| QueueChange::Empty(clear.index).apply(world, unit));
+    }
     /// `delete inGoal`
     fn delete(&mut self, goal: u64);
 }
 
-/// The game's goals.
-pub struct Goals;
+pub struct ScopedGoals<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
 
-impl GoalWorld for Goals {
+impl GoalWorld for ScopedGoals<'_> {
+    fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        self.0
+    }
     fn clone_goal(&mut self, goal: u64) -> u64 {
-        goal_obj::clone_goal(goal)
+        goal_obj::clone_goal_in(self.0, goal)
     }
     fn set_owner(&mut self, goal: u64, unit: u64) {
-        goal_obj::invoke(goal, GoalAction::SetOwner, (unit, 0));
+        goal_obj::invoke_in(self.0, goal, GoalAction::SetOwner, (unit, 0));
+    }
+    fn insert_front(&mut self, unit: u64, QueueEntry { index, goal }: QueueEntry) {
+        InsertGoal { index, insertion: Insertion::At(0), goal }.run_for_owner(self.0, unit);
+    }
+    fn expire(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, clear: QueueClear) {
+        clear.run_for_owner(owner, unit);
     }
     fn delete(&mut self, goal: u64) {
-        goal_obj::delete_goal(goal);
+        goal_obj::delete_goal_in(self.0, goal);
     }
 }
 
@@ -101,24 +138,9 @@ impl EeUnitsGoalQueue {
         self.goals.get(index).copied()
     }
 
-    /// `GetTimeLeft()` at the game time.
-    pub fn time_left_now(&self) -> u32 {
-        self.time_left(game_time_now())
-    }
-
-    /// `AddTime(inTime)` at the game time.
-    pub fn add_time_now(&mut self, time: i32) {
-        self.add_time(time, game_time_now());
-    }
-
     /// `ResetTimer()`: the timer stopped.
     pub fn reset_timer(&mut self) {
         self.timer = GoalTimer::default();
-    }
-
-    /// `Add` (`index` past the end), `AddFront` (0) or `Insert(index)` of a game goal, owned by the unit.
-    pub fn add_goal(&mut self, index: usize, goal: u64) {
-        self.insert_owned(index, goal, &mut Goals);
     }
 
     /// `GetTimeLeft()` (0x205807): the time left on the running timer, 0 when stopped.
@@ -164,82 +186,241 @@ impl EeUnitsGoalQueue {
     }
 }
 
-/// A unit's goal queues in index order (its `mGoalQueues`' queue pointers; none for another unit).
-pub fn unit_queues(unit: u64) -> Vec<*mut EeUnitsGoalQueue> {
-    crate::units::rec::with_unit(unit, |u| {
-        u.goal_queues().iter().map(|&q| std::ptr::with_exposed_provenance_mut(q)).collect()
-    })
-    .unwrap_or_default()
+/// A unit's current number of queues without copying the queue pointers.
+pub fn queue_count(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> usize {
+    crate::units::rec::with_unit_in(owner, unit, |u| u.goal_queues().len()).unwrap_or_default()
 }
 
-/// Runs `f` on `unit`'s owned goal queue `index` inside a short `with_world_mut` borrow.
-/// Callers must NOT call host callbacks or re-enter `with_world` inside `f`.
-pub fn with_queue<R>(unit: u64, index: usize, f: impl FnOnce(&mut EeUnitsGoalQueue) -> R) -> Option<R> {
-    crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(f)).flatten()
+/// Only borrow the selected queue for the read. All callbacks run after it.
+pub fn with_queue<R>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    index: usize,
+    f: impl FnOnce(&EeUnitsGoalQueue) -> R,
+) -> Option<R> {
+    owner.inspect(|world| with_queue_in(world, unit, index, f))
+}
+
+pub fn with_queue_in<R>(
+    world: &crate::World,
+    unit: u64,
+    index: usize,
+    f: impl FnOnce(&EeUnitsGoalQueue) -> R,
+) -> Option<R> {
+    crate::units::rec::unit_in(world, unit)?.owned_goal_queue(index).map(f)
+}
+
+pub enum TimerUpdate {
+    Restart { delay: i32 },
+    Extend { delay: i32 },
+}
+
+pub fn queue_time_left(world: &crate::World, unit: &crate::world::Unit, index: usize) -> u32 {
+    unit.owned_goal_queue(index).map_or(0, |q| q.time_left(game_time(world)))
+}
+
+/// Queue edits resolve the current owner on every operation. Ownership and
+/// destruction callbacks must run after the queue has been released.
+pub(super) enum QueueChange {
+    Insert { index: usize, at: usize, goal: u64 },
+    Empty(usize),
+    Timer { index: usize, update: TimerUpdate },
+    Restore(usize, EeUnitsGoalQueue),
+}
+
+impl RecordUpdate for QueueChange {
+    type Output = Option<u64>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Option<u64> {
+        let index = match &self {
+            Self::Insert { index, .. } | Self::Empty(index) | Self::Timer { index, .. } | Self::Restore(index, _) => {
+                *index
+            }
+        };
+        let now = if matches!(self, Self::Timer { .. }) { game_time(world) } else { 0 };
+        let queue = crate::units::rec::unit_mut_in(world, unit)?.owned_goal_queue_mut(index)?;
+        match self {
+            Self::Insert { at, goal, .. } => queue.goals.insert(at.min(queue.goals.len()), goal),
+            Self::Empty(_) => {
+                queue.goals.clear();
+                queue.timer = GoalTimer::default();
+            }
+            Self::Timer { update, .. } => match update {
+                TimerUpdate::Restart { delay } => {
+                    queue.reset_timer();
+                    queue.add_time(delay, now);
+                }
+                TimerUpdate::Extend { delay } => queue.add_time(delay, now),
+            },
+            Self::Restore(_, loaded) => *queue = loaded,
+        }
+        Some(queue.unit)
+    }
+}
+
+pub fn change_timer_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    index: usize,
+    update: TimerUpdate,
+) -> bool {
+    owner.update(|world| QueueChange::Timer { index, update }.apply(world, unit)).is_some()
+}
+
+#[cfg(test)]
+pub(super) fn fixture_queue<R>(unit: u64, index: usize, edit: impl FnOnce(&mut EeUnitsGoalQueue) -> R) -> Option<R> {
+    crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(edit)).flatten()
+}
+
+/// A copied queue used to follow its push with a separate SetOwner even
+/// if cloning removed the queue. Preserve that exceptional zero owner.
+#[derive(Clone, Copy)]
+enum Insertion {
+    At(usize),
+    Copied,
+}
+
+struct InsertGoal {
+    index: usize,
+    insertion: Insertion,
+    goal: u64,
+}
+
+impl RecordUpdate for InsertGoal {
+    type Output = Option<(u64, Option<goal_obj::GoalCall>)>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let Self { index, insertion, goal } = self;
+        let at = match insertion {
+            Insertion::At(at) => at,
+            Insertion::Copied => usize::MAX,
+        };
+        let owner = QueueChange::Insert { index, at, goal }.apply(world, unit);
+        let owner = match insertion {
+            Insertion::At(_) => owner?,
+            Insertion::Copied => owner.unwrap_or(0),
+        };
+        Some((owner, goal_obj::GoalCall::bind_owner(world.goals_mut(), goal, owner)))
+    }
+}
+
+impl InsertGoal {
+    fn run_for_owner(self, world_owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> bool {
+        let out = self.commit_in(world_owner, unit);
+        let Some((owner, call)) = out else { return false };
+        if let Some(call) = call {
+            call.invoke_in(world_owner, (owner, 0));
+        }
+        true
+    }
+}
+
+#[cfg(not(test))]
+pub(super) fn append_copy(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+) {
+    InsertGoal { index, insertion: Insertion::Copied, goal }.run_for_owner(owner, unit);
 }
 
 /// Inserts `goal` at `at` (appending past the end) in `unit`'s goal queue `index` and sets its owner.
-#[cfg(not(test))]
-pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
-    let Some(owner) = with_queue(unit, index, |q| {
-        if at < q.goals.len() {
-            q.goals.insert(at, goal);
-        } else {
-            q.goals.push(goal);
-        }
-        q.unit
-    }) else {
-        return;
-    };
-    Goals.set_owner(goal, owner);
+pub fn add_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+    at: usize,
+) {
+    InsertGoal { index, insertion: Insertion::At(at), goal }.run_for_owner(owner, unit);
 }
 
-/// The current game time (`gPhysics->mGameTime`; 0 without a world), read outside `with_queue`.
-pub fn game_time_now() -> u32 {
-    crate::units::rec::current_tick().game_time as u32
+fn game_time(world: &crate::World) -> u32 {
+    world.shared.clock.snapshot().map_or(0, |p| p.mGameTime as u32)
 }
 
-/// Resizes `u`'s owned goal queues to `new_len` (deleting dropped queues' goals or allocating empty queues).
-pub fn resize_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize) {
-    let cur = u.goal_queues().len();
-    if new_len < cur {
-        for _ in new_len..cur {
-            if let Some(mut q) = u.pop_owned_goal_queue() {
-                q.clear_owned(&mut Goals);
+/// Only append empty queues here. Shrinking detaches queues one at a time
+/// in QueueCleanup so destructors can safely reenter the world.
+pub fn grow_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize) {
+    let unit = u.as_handle();
+    for _ in u.goal_queues().len()..new_len {
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, ..Default::default() }));
+    }
+}
+
+/// The number of deletions is fixed when the clear begins. Only the first
+/// goal is safe to retain across the end of this borrow. Each delete can
+/// change the contents of the remaining slots.
+pub struct QueueClear {
+    index: usize,
+    len: usize,
+    first: u64,
+}
+
+impl QueueClear {
+    fn prepare(index: usize, queue: &EeUnitsGoalQueue) -> Self {
+        Self { index, len: queue.goals.len(), first: queue.goals.first().copied().unwrap_or(0) }
+    }
+
+    fn run_for_owner(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        let mut clear = ClearPass { index: self.index, initial: Some(self), next: 0 };
+        clear.run_for_owner(owner, unit);
+    }
+}
+
+/// Process consecutive callback-free deletions in one arena visit. Do
+/// not keep the queue open across a release: the next slot may change.
+struct ClearPass {
+    index: usize,
+    initial: Option<QueueClear>,
+    next: usize,
+}
+
+impl RecordUpdate for &mut ClearPass {
+    type Output = Option<goal_obj::PendingDelete>;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let index = self.index;
+        let current = world.units().get_by_handle(unit)?.owned_goal_queue(index)?;
+        let plan = self.initial.get_or_insert_with(|| QueueClear::prepare(index, current));
+        while self.next < plan.len {
+            let slot = self.next;
+            self.next += 1;
+            let goal = if slot == 0 {
+                plan.first
+            } else {
+                let q = world.units().get_by_handle(unit)?.owned_goal_queue(index)?;
+                let Some(goal) = q.goal(slot) else { break };
+                goal
+            };
+            if goal == 0 {
+                continue;
+            }
+            if let Some(delete) = goal_obj::PendingDelete::prepare(world, goal) {
+                return Some(delete);
             }
         }
-    } else if new_len > cur {
-        let unit = u.as_handle();
-        for _ in cur..new_len {
-            u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, ..Default::default() }));
+        QueueChange::Empty(index).apply(world, unit);
+        None
+    }
+}
+
+impl ClearPass {
+    fn run_for_owner(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        while let Some(delete) = RecordUpdate::commit_in(&mut *self, owner, unit) {
+            delete.finish_for_owner(owner);
         }
     }
 }
 
-fn clear_unit_queue(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(n) = with_queue(unit, index, |q| q.goals.len()) else { return };
-    for i in 0..n {
-        let goal = with_queue(unit, index, |q| q.goals.get(i).copied().unwrap_or(0)).unwrap_or(0);
-        if goal != 0 {
-            w.delete(goal);
-        }
-    }
-    with_queue(unit, index, |q| {
-        q.goals.clear();
-        q.timer = GoalTimer::default();
-    });
-}
-
-/// Clears goal queue `index` on `unit` (`Clear()`).
-#[cfg(not(test))]
-pub(crate) fn clear_queue(unit: u64, index: usize) {
-    clear_unit_queue(unit, index, &mut Goals);
+/// Clear queue `index` without retaining a unit borrow across a goal destructor.
+pub fn clear_queue_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
+    ClearPass { index, initial: None, next: 0 }.run_for_owner(owner, unit);
 }
 
 /// Pops the front or back goal of goal queue `index` on `unit` (`PopFront()`/`PopBack()`).
 #[cfg(not(test))]
-pub(crate) fn pop_delete_queue(unit: u64, index: usize, front: bool) {
-    pop_delete_unit_queue(unit, index, front, &mut Goals, QueueCheck::Done);
+pub(crate) fn pop_delete_queue(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize, front: bool) {
+    if let Some(end) = queue_end(owner, unit, index, front) {
+        delete_queued_goal(unit, index, end, &mut ScopedGoals(owner), QueueCheck::Done);
+    }
 }
 
 enum QueueEnd {
@@ -247,22 +428,20 @@ enum QueueEnd {
     Back(u64),
 }
 
-fn pop_delete_unit_queue(
+fn queue_end(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
     index: usize,
     front: bool,
-    w: &mut dyn GoalWorld,
-    then: QueueCheck,
-) -> Option<Front> {
-    let end = with_queue(unit, index, |q| {
+) -> Option<QueueEnd> {
+    with_queue(owner, unit, index, |q| {
         if front {
             q.goals.first().copied().map(QueueEnd::Front)
         } else {
             q.goals.last().copied().map(QueueEnd::Back)
         }
     })
-    .flatten();
-    delete_queued_goal(unit, index, end?, w, then)
+    .flatten()
 }
 
 /// Destroy the selected goal before removing its slot. The destructor may
@@ -274,17 +453,19 @@ fn delete_queued_goal(
     end: QueueEnd,
     w: &mut dyn GoalWorld,
     then: QueueCheck,
-) -> Option<Front> {
+) -> Option<(&dyn crate::world::game_hooks::GameWorld, Front)> {
     let (QueueEnd::Front(goal) | QueueEnd::Back(goal)) = end;
     if goal != 0 {
         w.delete(goal);
     }
-    QueueVisit { index, remove: Some(end), check: then }.commit(unit).flatten()
+    let owner = w.world_owner();
+    let next = QueueVisit { index, remove: Some(end), check: then }.commit_in(owner, unit);
+    Some((owner, next.flatten()?))
 }
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
-pub fn queue_len(unit: u64, index: usize) -> Option<usize> {
-    with_queue(unit, index, |q| q.goals.len())
+pub fn queue_len(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> Option<usize> {
+    with_queue(owner, unit, index, |q| q.goals.len())
 }
 
 /// The queue codec's and update's host: typed `FSFile` writes and reads (the C++ `Write`/`Read` overloads), the
@@ -302,6 +483,8 @@ pub trait GoalQueueHost {
     fn load_goal(&mut self, kind: u8, goal: &mut u64) -> i32;
     /// the unit's `RefreshGoals()` and `RefreshActiveGoal()`
     fn refresh(&mut self);
+    /// the goal's `mKind` (0 for none/stale)
+    fn goal_kind(&mut self, goal: u64) -> u8;
 }
 
 /// `EEGoalQueueContainer::Save` (0x6059ea): the goal count, each goal's kind (a byte) and its own record, then the
@@ -315,7 +498,7 @@ pub fn save(q: &EeUnitsGoalQueue, host: &mut dyn GoalQueueHost) -> i32 {
         if result != 0 {
             return result;
         }
-        let kind = if *goal != 0 { goal_obj::goal_kind_at(*goal as usize) } else { 0 };
+        let kind = if *goal != 0 { host.goal_kind(*goal) } else { 0 };
         result = host.write_u8(kind);
         if result == 0 {
             result = host.save_goal(*goal);
@@ -378,35 +561,49 @@ pub fn load(q: &mut EeUnitsGoalQueue, host: &mut dyn GoalQueueHost, w: &mut dyn 
     result
 }
 
-/// Scan inactive queues without reacquiring the world at every index. Only
-/// the current index and timer survive a refresh, which can resize the queues.
-fn next_running_queue(unit: &crate::world::Unit, mut index: usize) -> Option<(usize, GoalTimer)> {
-    while let Some(queue) = unit.owned_goal_queue(index) {
-        if queue.timer.started && !queue.goals.is_empty() {
-            return Some((index, queue.timer));
-        }
-        index += 1;
-    }
-    None
+/// One clock sample for the entire pass. Re-resolve the unit and inspect
+/// newly appended queues after each refresh, without retaining arena references.
+#[derive(Default)]
+struct QueueTick {
+    now: Option<u32>,
+    next: usize,
 }
 
-/// The unit's goal queues' per-tick update (the classes' `Update`'s goal-queue part, `EEGoalQueueContainer::Update`
-/// 0x605780 inlined): every started, non-empty queue in index order expires (cleared, its timer stopped) when the
-/// game time reaches its start plus its time (wrapping `unsigned long`s), then the unit's goals are refreshed. The
-/// queues are read again for each index (the refresh may change them).
-pub fn update_unit(unit: u64, now: u32, host: &mut dyn GoalQueueHost, w: &mut dyn GoalWorld) {
-    let mut index = 0usize;
-    while let Some((current, timer)) = crate::units::rec::with_unit(unit, |u| next_running_queue(u, index)).flatten() {
-        index = current + 1;
-        if now >= timer.start.wrapping_add(timer.time) {
-            clear_unit_queue(unit, current, w);
+impl QueueTick {
+    fn scan(&mut self, target: Target<'_>) -> Option<Option<QueueClear>> {
+        let unit = target.unit()?;
+        let now = *self.now.get_or_insert_with(|| game_time(target.world));
+        while let Some(queue) = unit.owned_goal_queue(self.next) {
+            let index = self.next;
+            self.next += 1;
+            if queue.timer.started && !queue.goals.is_empty() {
+                let expired = now >= queue.timer.start.wrapping_add(queue.timer.time);
+                return Some(expired.then(|| QueueClear::prepare(index, queue)));
+            }
+        }
+        None
+    }
+}
+
+/// EEGoalQueueContainer::Update (0x605780): clear expired queues, then
+/// refresh each running nonempty queue, including those which just expired.
+fn update_unit(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    queries: &UnitQueries,
+    host: &mut dyn GoalQueueHost,
+    w: &mut dyn GoalWorld,
+) {
+    let mut tick = QueueTick::default();
+    while let Some(clear) = queries.inspect_target_for(owner, |target| tick.scan(target)) {
+        if let Some(clear) = clear {
+            w.expire(owner, queries.unit, clear);
         }
         host.refresh();
     }
 }
 
 /// The goals' own records in a queue's file (`theGoal->Save(...)`, `CreateGoal(kind)` and its `Load`, `delete
-/// theGoal`): goal_obj.rs's bodies over the registered goal host, or a fake in the tests.
+/// theGoal`): goal bodies in the owning world, or a fake in the tests.
 pub trait GoalRecords {
     /// `EEUnitGoal::CreateGoal(kind)`: an empty goal (0 for an unknown kind)
     fn create(&mut self, kind: u8) -> u64;
@@ -436,22 +633,23 @@ pub fn load_goal_record(records: &mut dyn GoalRecords, kind: u8, goal: &mut u64)
 }
 
 /// The game's goal records over a C++ `FSFile*` and the save's version.
-struct FileRecords {
-    file: *mut std::ffi::c_void,
-    major: u32,
-    minor: u32,
+struct FileRecords<'a> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
 }
 
-impl FileRecords {
+impl FileRecords<'_> {
     fn body(&mut self, op: GoalAction, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
-        goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, context) as i32
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file.as_ptr(), ..Default::default() };
+        let (major, minor) = self.version;
+        goal_obj::call_for_owner(self.owner, op, goal, (major as u64, minor as u64), context) as i32
     }
 }
 
-impl GoalRecords for FileRecords {
+impl GoalRecords for FileRecords<'_> {
     fn create(&mut self, kind: u8) -> u64 {
-        crate::units::goal_calls::ee_units_goal_create(kind)
+        crate::units::goal_calls::goal_create_in(self.owner, kind)
     }
     fn load(&mut self, goal: u64) -> i32 {
         self.body(GoalAction::Load, goal)
@@ -460,19 +658,20 @@ impl GoalRecords for FileRecords {
         self.body(GoalAction::Save, goal)
     }
     fn delete(&mut self, goal: u64) {
-        goal_obj::delete_goal(goal);
+        goal_obj::delete_goal_in(self.owner, goal);
     }
 }
 
 /// The codec's host over a C++ `FSFile*` (its virtual `Read`/`Write` overloads through ee_base's file calls; a
 /// `bool` is its byte) and the goals' records; the update's refresh is the unit's.
-struct FileQueueHost<R: GoalRecords> {
+struct FileQueueHost<'a, R: GoalRecords> {
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     file: ee_base::fs::CppFile,
     records: R,
     unit: u64,
 }
 
-impl<R: GoalRecords> GoalQueueHost for FileQueueHost<R> {
+impl<R: GoalRecords> GoalQueueHost for FileQueueHost<'_, R> {
     fn write_u32(&mut self, value: u32) -> i32 {
         ee_base::fs::FsWrite::write_u32(&mut self.file, value)
     }
@@ -501,31 +700,55 @@ impl<R: GoalRecords> GoalQueueHost for FileQueueHost<R> {
         load_goal_record(&mut self.records, kind, goal)
     }
     fn refresh(&mut self) {
-        refresh_both(self.unit);
+        self.owner.update(|world| refresh_both_in(world, self.unit));
+    }
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        self.owner.inspect(|world| goal_obj::goal_kind_at_in(world, goal as usize))
     }
 }
 
-fn file_host(file: *mut std::ffi::c_void, major: u32, minor: u32, unit: u64) -> FileQueueHost<FileRecords> {
-    FileQueueHost { file: ee_base::fs::CppFile(file), records: FileRecords { file, major, minor }, unit }
+fn file_host<'a>(
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+    unit: u64,
+) -> FileQueueHost<'a, FileRecords<'a>> {
+    FileQueueHost { owner, file: unsafe { file.duplicate() }, records: FileRecords { owner, file, version }, unit }
 }
 
 // ---- the container's entry points (file I/O and tick)
 
 /// `EEGoalQueueContainer::Save(major, minor, file)` (`save` over the C++ file): the status.
-pub fn ee_units_gq_save_file(q: &EeUnitsGoalQueue, file: *mut std::ffi::c_void, major: u32, minor: u32) -> i32 {
-    save(q, &mut file_host(file, major, minor, q.unit)) as i32
+pub fn save_queue_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    q: &EeUnitsGoalQueue,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+) -> i32 {
+    save(q, &mut file_host(owner, file, version, q.unit)) as i32
 }
 
 /// `EEGoalQueueContainer::Load(major, minor, file)` (`load` over the C++ file): the status.
-pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_void, major: u32, minor: u32) -> i32 {
+pub fn load_queue_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    q: &mut EeUnitsGoalQueue,
+    file: ee_base::fs::CppFile,
+    version: (u32, u32),
+) -> i32 {
     let unit = q.unit;
-    load(q, &mut file_host(file, major, minor, unit), &mut Goals) as i32
+    load(q, &mut file_host(owner, file, version, unit), &mut ScopedGoals(owner)) as i32
 }
 
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
-pub fn ee_units_goal_queues_tick(unit: u64) {
-    update_unit(unit, game_time_now(), &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
+#[cfg(not(test))]
+pub(super) fn tick(owner: &dyn crate::world::game_hooks::GameWorld, queries: &UnitQueries) {
+    update_unit(
+        owner,
+        queries,
+        &mut file_host(owner, unsafe { ee_base::fs::CppFile::from_raw(std::ptr::null_mut()) }, (0, 0), queries.unit),
+        &mut ScopedGoals(owner),
+    );
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -559,8 +782,13 @@ struct Front {
 /// Prepare the front and its linked state together, before any callbacks.
 /// Only the first replacement clears the active link. A destructor may
 /// install a different link while the leading waypoints are removed.
-fn prepare_front(unit: u64, index: usize, check: QueueCheck) -> Option<Option<Front>> {
-    QueueVisit { index, remove: None, check }.commit(unit)
+fn prepare_front_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    index: usize,
+    check: QueueCheck,
+) -> Option<Option<Front>> {
+    QueueVisit { index, remove: None, check }.commit_in(owner, unit)
 }
 
 struct QueueVisit {
@@ -606,7 +834,7 @@ impl RecordUpdate for QueueVisit {
         let Some(&goal) = q.goals.first() else { return Some(None) };
         if matches!(check, QueueCheck::Keep) {
             let action = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
-            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), goal_obj::has_host());
+            goal_obj::update_attempts(world.goals_mut(), goal, 0, Some(action), false);
             return Some(None);
         }
         let mut front = candidate(world, goal);
@@ -654,21 +882,21 @@ fn update_links_in(world: &mut crate::World, unit: u64, change: LinkUpdate) -> u
     first
 }
 
-fn update_links(unit: u64, change: LinkUpdate) -> Option<Front> {
-    prepare_front(unit, 0, QueueCheck::Relink(change)).flatten()
+fn update_links_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, change: LinkUpdate) -> Option<Front> {
+    prepare_front_for(owner, unit, 0, QueueCheck::Relink(change)).flatten()
 }
 
-pub(super) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
+pub(crate) fn refresh_both_in(world: &mut crate::World, unit: u64) -> u64 {
     update_links_in(world, unit, LinkUpdate::Both)
 }
 
-pub(crate) fn refresh_both(unit: u64) {
-    update_links(unit, LinkUpdate::Both);
+pub(crate) fn refresh_both_for(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+    update_links_for(owner, unit, LinkUpdate::Both);
 }
 
-/// `GetQueuedGoal(inIndex)`: the queue's first goal (0: no such queue or none).
-pub fn queued_goal(unit: u64, index: usize) -> u64 {
-    with_queue(unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
+/// `GetQueuedGoal(inIndex)` in `owner`.
+pub fn queued_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) -> u64 {
+    with_queue(owner, unit, index, |q| q.goals.first().copied().unwrap_or(0)).unwrap_or(0)
 }
 
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)` (0x1fa2f5): the goal at the queue's front, the front goal kept
@@ -676,90 +904,91 @@ pub fn queued_goal(unit: u64, index: usize) -> u64 {
 /// the current goal and, unless an automatic waypoint, the active one.
 pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn GoalWorld) {
     let check = if keep { QueueCheck::Keep } else { QueueCheck::Replace { first: true } };
-    let Some(front) = prepare_front(unit, index, check) else { return };
+    let Some(front) = prepare_front_for(w.world_owner(), unit, index, check) else { return };
     if let Some(mut front) = front {
         loop {
             let then = if front.automatic { QueueCheck::Replace { first: false } } else { QueueCheck::Done };
-            let Some(next) = delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w, then) else {
+            let Some((_, next)) = delete_queued_goal(unit, index, QueueEnd::Front(front.goal), w, then) else {
                 break;
             };
             front = next;
         }
     }
-    if let Some(owner) = with_queue(unit, index, |q| {
-        q.goals.insert(0, goal);
-        q.unit
-    }) {
-        w.set_owner(goal, owner);
-    }
-    update_links(unit, LinkUpdate::Install { goal, main: index == 0 });
+    w.insert_front(unit, QueueEntry { index, goal });
+    update_links_for(w.world_owner(), unit, LinkUpdate::Install { goal, main: index == 0 });
 }
 
 /// `DropUnsuitedGoals(inIndex)` (0x1fbf66): the queue's front goals that no longer suit the unit deleted, then the
 /// current goal and (when any went) the active one refreshed.
 pub fn drop_unsuited_goals(unit: u64, index: usize, w: &mut dyn GoalWorld) {
-    let Some(mut next) = prepare_front(unit, index, QueueCheck::CheckSuitability) else { return };
+    let owner = w.world_owner();
+    let Some(first) = prepare_front_for(owner, unit, index, QueueCheck::CheckSuitability) else { return };
+    let mut next = first.map(|front| (owner, front));
     let mut popped = false;
-    while let Some(front) = next {
-        if front.suits.invoke((unit, 0)) != 0 {
+    while let Some((owner, front)) = next {
+        if front.suits.invoke_in(owner, (unit, 0)) != 0 {
             break;
         }
         // Suits can re-enter the owner. Delete the actual head after it returns.
-        next = pop_delete_unit_queue(unit, index, true, w, QueueCheck::CheckSuitability);
+        let end = queue_end(owner, unit, index, true);
+        next = end.and_then(|end| delete_queued_goal(unit, index, end, w, QueueCheck::CheckSuitability));
         popped = true;
     }
-    update_links(unit, if popped { LinkUpdate::Both } else { LinkUpdate::Current });
+    update_links_for(w.world_owner(), unit, if popped { LinkUpdate::Both } else { LinkUpdate::Current });
 }
 
-/// `GetQueuedGoal(inIndex)`.
-pub fn ee_units_unit_queued_goal(unit: u64, index: u32) -> u64 {
-    queued_goal(unit, index as usize)
+/// Completes ownership callbacks before the caller refreshes the live links.
+pub fn append_and_set_owner_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+) -> bool {
+    InsertGoal { index, insertion: Insertion::At(usize::MAX), goal }.run_for_owner(owner, unit)
 }
 
-/// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
-/// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
-#[cfg(not(test))]
-pub fn ee_units_unit_queue_goal(unit: u64, goal: u64, index: u32) {
-    let Some(owner) = with_queue(unit, index as usize, |q| {
-        q.goals.push(goal);
-        q.unit
-    }) else {
-        return;
-    };
-    goal_obj::invoke(goal, GoalAction::SetOwner, (owner, 0));
-    refresh_both(unit);
-}
-
-/// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
-pub fn ee_units_unit_set_goal(unit: u64, goal: u64, keep: bool, index: i32) {
-    if index >= 0 {
-        set_goal(unit, goal, keep, index as usize, &mut Goals);
+/// `QueueGoal(goal, index)` in `owner`.
+pub fn unit_queue_goal_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, entry: QueueEntry) {
+    if append_and_set_owner_in(owner, unit, entry) {
+        owner.update(|world| {
+            refresh_both_in(world, unit);
+        });
     }
 }
 
-/// `DropUnsuitedGoals(inIndex)`.
-pub fn ee_units_unit_drop_unsuited_goals(unit: u64, index: u32) {
-    drop_unsuited_goals(unit, index as usize, &mut Goals);
+/// `SetGoal(inGoal, inKeepCurrent, inIndex)` in `owner`.
+pub fn unit_set_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    QueueEntry { index, goal }: QueueEntry,
+    keep: bool,
+) {
+    set_goal(unit, goal, keep, index, &mut ScopedGoals(owner));
+}
+
+/// `DropUnsuitedGoals(inIndex)` in `owner`.
+pub fn unit_drop_unsuited_goals_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, index: usize) {
+    drop_unsuited_goals(unit, index, &mut ScopedGoals(owner));
 }
 
 /// `DropFinishedGoals(inStartAll)` (0x1fcb0e): while the current goal is an automatic waypoint, it is deleted off
 /// the main queue and the next goal starts when it suits the unit (every next one with `start_all`, else the first
 /// that is no automatic waypoint); then the current and active goals refreshed.
 pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
-    if let Some(Front { goal: mut front, automatic: true, .. }) = prepare_front(unit, 0, QueueCheck::Finished).flatten()
+    if let Some(Front { goal: mut front, automatic: true, .. }) =
+        prepare_front_for(w.world_owner(), unit, 0, QueueCheck::Finished).flatten()
     {
-        while let Some(next) =
+        while let Some((owner, next)) =
             delete_queued_goal(unit, 0, QueueEnd::Front(front), w, QueueCheck::Relink(LinkUpdate::Current))
         {
             let auto = next.automatic;
             front = next.goal;
             if start_all || !auto {
-                if next.suits.invoke((unit, 0)) != 0 {
-                    goal_obj::invoke(front, GoalAction::Start, (unit, 0));
+                if next.suits.invoke_in(owner, (unit, 0)) != 0 {
+                    goal_obj::invoke_in(owner, front, GoalAction::Start, (unit, 0));
                 }
                 if auto {
                     // Suits and Start may replace the queue.
-                    let Some(actual) = with_queue(unit, 0, |q| q.goal(0)).flatten() else { break };
+                    let Some(actual) = with_queue(owner, unit, 0, |q| q.goal(0)).flatten() else { break };
                     front = actual;
                 }
             }
@@ -768,12 +997,12 @@ pub fn drop_finished_goals(unit: u64, start_all: bool, w: &mut dyn GoalWorld) {
             }
         }
     }
-    refresh_both(unit);
+    refresh_both_for(w.world_owner(), unit);
 }
 
-/// `DropFinishedGoals(inStartAll)`.
-pub fn ee_units_unit_drop_finished_goals(unit: u64, start_all: bool) {
-    drop_finished_goals(unit, start_all, &mut Goals);
+/// `DropFinishedGoals(inStartAll)` in `owner`.
+pub fn unit_drop_finished_goals_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, start_all: bool) {
+    drop_finished_goals(unit, start_all, &mut ScopedGoals(owner));
 }
 
 #[cfg(test)]
@@ -787,6 +1016,10 @@ mod tests {
     }
 
     impl GoalWorld for Fake {
+        fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+            unreachable!("the detached queue fixture has no live unit")
+        }
+
         fn clone_goal(&mut self, goal: u64) -> u64 {
             self.log.push(format!("clone {goal}"));
             goal + 100
@@ -797,6 +1030,65 @@ mod tests {
         fn delete(&mut self, goal: u64) {
             self.log.push(format!("delete {goal}"));
         }
+    }
+
+    #[test]
+    fn assigning_an_attack_goal_uses_the_queue_owner_without_changing_its_target() {
+        use crate::world::GoalKind;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(queue(77, &[])));
+        let goals = world.goals_mut();
+        goals.enable_fixture_orders();
+        let goal = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();
+        goals.set_kind_state(
+            goal,
+            GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+                target: 99,
+                sidestep: 11,
+                ..Default::default()
+            }),
+        );
+        let insert = |index, insertion| InsertGoal { index, insertion, goal };
+        let (owner, call) = insert(0, Insertion::Copied).apply(&mut world, unit).unwrap();
+        assert_eq!(owner, 77);
+        assert!(call.is_none());
+        let check = |world: &crate::World, owner| {
+            let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!() };
+            assert_eq!((a.attacker, a.target, a.sidestep), (owner, 99, 11));
+        };
+        check(&world, 77);
+        assert!(insert(1, Insertion::At(0)).apply(&mut world, unit).is_none());
+        check(&world, 77);
+        let (owner, _) = insert(1, Insertion::Copied).apply(&mut world, unit).unwrap();
+        assert_eq!(owner, 0);
+        check(&world, 0);
+    }
+
+    #[test]
+    fn queue_changes_retain_owner_and_distinguish_timer_reset_from_extension() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::default());
+        assert_eq!(QueueChange::Restore(0, queue(7, &[8])).apply(&mut world, unit), Some(7));
+        for (at, goal) in [(0, 6), (usize::MAX, 9)] {
+            assert_eq!((QueueChange::Insert { index: 0, at, goal }).apply(&mut world, unit), Some(7));
+        }
+        for (reset, delay, now, remaining) in [(true, 11, 20, 11), (false, 5, 22, 14), (true, 2, 25, 2)] {
+            world.shared.clock.update(|p| p.mGameTime = now as i32);
+            world.shared.clock.publish();
+            let update = if reset { TimerUpdate::Restart { delay } } else { TimerUpdate::Extend { delay } };
+            QueueChange::Timer { index: 0, update }.apply(&mut world, unit);
+            let current = world.units().get(id).unwrap().owned_goal_queue(0).unwrap();
+            assert_eq!(current.time_left(now), remaining);
+            let owner = world.units().get(id).unwrap();
+            assert_eq!(queue_time_left(&world, owner, 0), remaining);
+            assert_eq!(queue_time_left(&world, owner, 1), 0);
+            assert_eq!(current.goals, [6, 8, 9]);
+        }
+        assert_eq!(QueueChange::Empty(1).apply(&mut world, unit), None);
+        assert_eq!(QueueChange::Empty(0).apply(&mut world, unit), Some(7));
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(7, &[])));
     }
 
     fn queue(unit: u64, goals: &[u64]) -> EeUnitsGoalQueue {
@@ -849,9 +1141,10 @@ mod tests {
         assert_eq!(q.time_left(102), 3);
         q.reset_timer();
         // The runtime entry points use the zero clock until physics is installed.
-        q.add_time_now(5);
+        let world = crate::World::new();
+        q.add_time(5, game_time(&world));
         assert_eq!(q.timer, GoalTimer { start: 0, time: 5, started: true });
-        assert_eq!(q.time_left_now(), 5);
+        assert_eq!(q.time_left(game_time(&world)), 5);
         q.reset_timer();
         assert_eq!(q.timer, GoalTimer::default());
         assert!(queue(3, &[]).is_empty());
@@ -859,14 +1152,17 @@ mod tests {
 
     /// A file of words and the goals' records as their kinds.
     #[derive(Default)]
-    struct File {
+    struct File<'a> {
         words: Vec<u32>,
         at: usize,
-        append_on_refresh: Option<u64>,
+        append_on_refresh: Option<(&'a dyn crate::world::game_hooks::GameWorld, u64)>,
         refreshes: usize,
     }
 
-    impl GoalQueueHost for File {
+    impl GoalQueueHost for File<'_> {
+        fn goal_kind(&mut self, goal: u64) -> u8 {
+            goal_obj::goal_base(goal).map_or(0, |base| base.kind)
+        }
         fn write_u32(&mut self, value: u32) -> i32 {
             self.words.push(value);
             0
@@ -906,20 +1202,22 @@ mod tests {
         }
         fn refresh(&mut self) {
             self.refreshes += 1;
-            if let Some(unit) = self.append_on_refresh.take() {
-                crate::units::rec::with_unit_mut(unit, |u| {
+            if let Some((owner, unit)) = self.append_on_refresh.take() {
+                owner.update(|w| {
+                    let u = w.units_mut().get_by_handle_mut(unit).unwrap();
                     let mut q = queue(unit, &[42]);
                     q.add_time(1, 0);
                     u.push_owned_goal_queue(Box::new(q));
-                })
-                .unwrap();
+                });
             }
         }
     }
 
     #[test]
     fn tick_rechecks_later_queues_after_a_refresh_resizes_them() {
-        let unit = crate::world::game_hooks::with_world_mut(|w| {
+        let arena = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn crate::world::game_hooks::GameWorld = &arena;
+        let unit = owner.update(|w| {
             let (_, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let u = w.units_mut().get_by_handle_mut(handle).unwrap();
             u.push_owned_goal_queue(Box::new(queue(handle, &[99])));
@@ -928,19 +1226,106 @@ mod tests {
             u.push_owned_goal_queue(Box::new(q));
             handle
         });
-        let mut file = File { append_on_refresh: Some(unit), ..Default::default() };
+        let mut file = File { append_on_refresh: Some((owner, unit)), ..Default::default() };
         let mut fake = Fake::default();
-        update_unit(unit, 2, &mut file, &mut fake);
+        let clock = owner.inspect(|w| w.shared.clock.clone());
+        let old = clock.saved();
+        let running = clock.snapshot().is_some();
+        clock.update(|p| p.mGameTime = 2);
+        clock.publish();
+        update_unit(owner, &UnitQueries { unit, class: 0 }, &mut file, &mut fake);
+        if !running {
+            clock.retire();
+        }
+        clock.update(|p| *p = old);
         assert_eq!(file.refreshes, 2);
         assert_eq!(fake.log, ["delete 42"]);
-        assert_eq!(queue_len(unit, 2), Some(0));
-        crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+        assert_eq!(queue_len(owner, unit, 2), Some(0));
+        owner.update(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+    }
+
+    #[test]
+    fn a_clear_pass_releases_before_callbacks_then_reads_the_replaced_slot() {
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let goals = world.goals_mut();
+        goals.enable_fixture_orders();
+        let [first, removed, replacement, appended] =
+            std::array::from_fn(|_| goals.alloc(crate::units::location::GOAL_LOCATION, false, 0).to_raw());
+        let combat = goals.alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw();
+        let mut list = queue(unit, &[first, combat, removed]);
+        list.add_time(80, 3);
+        world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(list));
+        let mut clear = ClearPass { index: 0, initial: None, next: 0 };
+        let pending = clear.apply(&mut world, unit);
+        assert!(pending.is_some());
+        assert_eq!(clear.next, 2);
+        assert!(world.goals().get_raw(first).is_none());
+        assert!(world.goals().get_raw(combat).is_some());
+        // Model a destructor replacing slot 2 and appending a fourth goal.
+        let q = world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap();
+        q.goals[2] = replacement;
+        q.goals.push(appended);
+        world.goals_mut().remove_raw(combat);
+        assert!(clear.apply(&mut world, unit).is_none());
+        assert!(world.goals().get_raw(removed).is_some());
+        assert!(world.goals().get_raw(replacement).is_none());
+        assert!(world.goals().get_raw(appended).is_some());
+        assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(unit, &[])));
+    }
+
+    #[test]
+    fn expired_queue_rereads_replaced_goals_but_keeps_its_initial_length() {
+        struct Reentrant<'a> {
+            owner: &'a dyn crate::world::game_hooks::GameWorld,
+            unit: u64,
+            deleted: Vec<u64>,
+        }
+        impl GoalWorld for Reentrant<'_> {
+            fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+                self.owner
+            }
+            fn clone_goal(&mut self, _: u64) -> u64 {
+                unreachable!()
+            }
+            fn set_owner(&mut self, _: u64, _: u64) {
+                unreachable!()
+            }
+            fn delete(&mut self, goal: u64) {
+                self.deleted.push(goal);
+                if goal == 10 {
+                    self.owner.update(|w| {
+                        let q = w.units_mut().get_by_handle_mut(self.unit).unwrap().owned_goal_queue_mut(0).unwrap();
+                        q.goals[1] = 30;
+                        q.goals.push(40);
+                    });
+                }
+            }
+        }
+        let arena = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn crate::world::game_hooks::GameWorld = &arena;
+        let unit = owner.update(|world| {
+            let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+            let mut q = queue(handle, &[10, 20]);
+            q.add_time(0, 0);
+            world.units_mut().get_by_handle_mut(handle).unwrap().push_owned_goal_queue(Box::new(q));
+            handle
+        });
+        let mut host = Reentrant { owner, unit, deleted: Vec::new() };
+        let mut file = File::default();
+        update_unit(owner, &UnitQueries { unit, class: 0 }, &mut file, &mut host);
+        assert_eq!(host.deleted, [10, 30]);
+        assert_eq!(file.refreshes, 1);
+        let removed = owner.update(|w| w.units_mut().remove_by_handle(unit)).unwrap();
+        assert_eq!(removed.unit.owned_goal_queue(0), Some(&queue(unit, &[])));
     }
 
     #[test]
     fn replacement_rechecks_the_queue_after_each_delete() {
         use crate::units::location::{EeUnitsLocationGoal, GOAL_LOCATION};
-        let (unit, auto, old, replacement) = crate::world::game_hooks::with_world_mut(|w| {
+        let arena = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn crate::world::game_hooks::GameWorld = &arena;
+        let (unit, auto, old, replacement) = owner.update(|w| {
             let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let auto = w.goals_mut().alloc(GOAL_LOCATION, false, 0);
             w.goals_mut().get_mut(auto).unwrap().state = crate::world::goal::GoalKind::Location(EeUnitsLocationGoal {
@@ -955,15 +1340,15 @@ mod tests {
             u.complex.mActiveGoal = Some(old);
             (unit, auto.to_raw(), old.to_raw(), replacement.to_raw())
         });
-        // The linked goal is ordinary even though the front is automatic.
-        let mut fake = Fake::default();
-        drop_finished_goals(unit, false, &mut fake);
-        assert!(fake.log.is_empty());
-        struct Reentrant {
+        struct Reentrant<'a> {
+            owner: &'a dyn crate::world::game_hooks::GameWorld,
             unit: u64,
             deleted: Vec<u64>,
         }
-        impl GoalWorld for Reentrant {
+        impl GoalWorld for Reentrant<'_> {
+            fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+                self.owner
+            }
             fn clone_goal(&mut self, _: u64) -> u64 {
                 unreachable!()
             }
@@ -971,21 +1356,25 @@ mod tests {
                 assert_eq!(unit, self.unit);
             }
             fn delete(&mut self, goal: u64) {
-                assert!(crate::units::rec::with_unit(self.unit, |u| u.complex.mActiveGoal.is_none()).unwrap());
+                assert!(crate::units::rec::with_unit_in(self.owner, self.unit, |u| u.complex.mActiveGoal.is_none())
+                    .unwrap());
                 self.deleted.push(goal);
-                with_queue(self.unit, 0, |q| {
+                self.owner.update(|w| {
+                    let q = w.units_mut().get_by_handle_mut(self.unit).unwrap().owned_goal_queue_mut(0).unwrap();
                     assert_eq!(q.goal(0), Some(goal));
                     if self.deleted.len() == 1 {
                         q.goals.insert(1, 0);
                     }
-                })
-                .unwrap();
+                });
             }
         }
-        let mut host = Reentrant { unit, deleted: Vec::new() };
+        let mut host = Reentrant { owner, unit, deleted: Vec::new() };
+        // The linked goal is ordinary even though the front is automatic.
+        drop_finished_goals(unit, false, &mut host);
+        assert!(host.deleted.is_empty());
         set_goal(unit, replacement, false, 0, &mut host);
         assert_eq!(host.deleted, [auto]);
-        crate::world::game_hooks::with_world_mut(|w| {
+        owner.update(|w| {
             let u = w.units_mut().remove_by_handle(unit).unwrap().unit;
             assert_eq!(u.owned_goal_queue(0).unwrap().goals, [replacement, old]);
             assert_eq!(u.complex.mActiveGoal.map(crate::ids::GoalId::to_raw), Some(replacement));
@@ -997,8 +1386,11 @@ mod tests {
 
     #[test]
     fn deletion_can_clear_the_queue_before_the_outer_pop() {
-        struct ClearOnDelete(u64);
-        impl GoalWorld for ClearOnDelete {
+        struct ClearOnDelete<'a>(u64, &'a dyn crate::world::game_hooks::GameWorld);
+        impl GoalWorld for ClearOnDelete<'_> {
+            fn world_owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+                self.1
+            }
             fn clone_goal(&mut self, _: u64) -> u64 {
                 unreachable!()
             }
@@ -1007,10 +1399,14 @@ mod tests {
             }
             fn delete(&mut self, goal: u64) {
                 assert_eq!(goal, crate::ids::GoalId::from_parts(17, 1).to_raw());
-                with_queue(self.0, 0, |q| q.goals.clear()).unwrap();
+                self.1.update(|world| {
+                    world.units_mut().get_by_handle_mut(self.0).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear()
+                });
             }
         }
-        let unit = crate::world::game_hooks::with_world_mut(|w| {
+        let arena = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+        let owner: &dyn crate::world::game_hooks::GameWorld = &arena;
+        let unit = owner.update(|w| {
             let (_, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             let u = w.units_mut().get_by_handle_mut(handle).unwrap();
             let first = crate::ids::GoalId::from_parts(17, 1);
@@ -1018,10 +1414,11 @@ mod tests {
             u.complex.mGoalState = Some(first);
             handle
         });
-        let next =
-            pop_delete_unit_queue(unit, 0, true, &mut ClearOnDelete(unit), QueueCheck::Relink(LinkUpdate::Current));
+        let mut clear = ClearOnDelete(unit, owner);
+        let end = queue_end(owner, unit, 0, true).unwrap();
+        let next = delete_queued_goal(unit, 0, end, &mut clear, QueueCheck::Relink(LinkUpdate::Current));
         assert!(next.is_none());
-        let removed = crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove_by_handle(unit)).unwrap().unit;
+        let removed = owner.update(|w| w.units_mut().remove_by_handle(unit)).unwrap().unit;
         assert!(removed.owned_goal_queue(0).unwrap().goals.is_empty());
         assert_eq!(removed.complex.mGoalState, None);
     }

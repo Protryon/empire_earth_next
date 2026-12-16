@@ -15,32 +15,32 @@ pub(crate) use ee_data::value_codecs::{fields_io, transform_io as t_io};
 
 /// `GE3DPoint::Load(F&)`: x, y, z; `kErrorNotOpen` when the file is not open.
 pub fn ee_ge_3d_point_load(v: &mut Ge3DPoint, file: *mut c_void) -> i32 {
-    ee_data::value_codecs::point_3d_load(v, CppFile(file))
+    ee_data::value_codecs::point_3d_load(v, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GE3DPoint::Save(F&)`: as the load.
 pub fn ee_ge_3d_point_save(value: &Ge3DPoint, file: *mut c_void) -> i32 {
-    ee_data::value_codecs::point_3d_save(value, CppFile(file))
+    ee_data::value_codecs::point_3d_save(value, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GERectangle::Load(F&)`: left, top, right, bottom; `kErrorNotOpen` when the file is not open.
 pub fn ee_ge_rect_load(v: &mut GeRectangle, file: *mut c_void) -> i32 {
-    ee_data::value_codecs::rect_load(v, CppFile(file))
+    ee_data::value_codecs::rect_load(v, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GERectangle::Save(F&)`: as the load.
 pub fn ee_ge_rect_save(value: &GeRectangle, file: *mut c_void) -> i32 {
-    ee_data::value_codecs::rect_save(value, CppFile(file))
+    ee_data::value_codecs::rect_save(value, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GEColor::Load(F&)`: red, green, blue (it does not ask whether the file is open).
 pub fn ee_ge_color_load(value: &mut [f32; 3], file: *mut c_void) -> i32 {
-    ee_data::value_codecs::color_load(value, CppFile(file))
+    ee_data::value_codecs::color_load(value, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GEColor::Save(F&)`: as the load.
 pub fn ee_ge_color_save(value: &[f32; 3], file: *mut c_void) -> i32 {
-    ee_data::value_codecs::color_save(value, CppFile(file))
+    ee_data::value_codecs::color_save(value, unsafe { CppFile::from_raw(file) })
 }
 
 /// `GEViewport::operator=`: every field.

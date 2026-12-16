@@ -352,7 +352,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
-fn load_game(name: &[u8]) {
+fn load_game(owner: &crate::sim_world::WorldCell, name: &[u8]) {
     super::comm_delete(false);
     super::session_objs::clear_communications();
     let name_c = cstr(name);
@@ -370,7 +370,10 @@ fn load_game(name: &[u8]) {
     let file = file_ptr as P;
     if opened == ENTRY_OK {
         super::entry_options_write_lock(true);
-        super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
+        super::options::ee_gamecpp_options_set_defaults(
+            owner,
+            super::records::lobby_options_ptr() as *mut std::ffi::c_void,
+        );
         super::records::lobby_options().mLoadType = 2;
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
@@ -399,7 +402,11 @@ fn load_game(name: &[u8]) {
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
 /// the game should quit (update_saved_games).
-pub fn ee_gamecpp_entry_parse_command_line(line: &[u8]) -> bool {
+pub fn ee_gamecpp_entry_parse_command_line(
+    owner: &crate::sim_world::WorldCell,
+    line: &[u8],
+    session: &ee_sim::world::game_hooks::SharedWorld,
+) -> bool {
     let commands = entry_commands(line);
     let mut result = true;
     for command in &commands {
@@ -409,10 +416,10 @@ pub fn ee_gamecpp_entry_parse_command_line(line: &[u8]) -> bool {
                 host_or_join(ENTRY_JOIN_BY_IP, player, address, Some(*tries))
             }
             EntryCommand::UpdateSavedGames => {
-                super::saved_games::ee_gamecpp_update_saved_games();
+                super::saved_games::ee_gamecpp_update_saved_games(owner, session);
                 result = false;
             }
-            EntryCommand::LoadGame(name) => load_game(name),
+            EntryCommand::LoadGame(name) => load_game(owner, name),
             EntryCommand::Balancer => {}
         }
     }
@@ -491,7 +498,7 @@ fn empty_shutdown(_shutdown: bool) {}
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
 /// so the line goes to the debugger's output (the harness logs it), stderr, and the game log when a game is running.
-fn panic_line(line: &str) {
+fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::GameLog>>) {
     use std::io::Write;
     let mut text = line.as_bytes().to_vec();
     text.push(b'\n');
@@ -500,8 +507,8 @@ fn panic_line(line: &str) {
     let mut stderr = std::io::stderr();
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
-    if crate::game_log::ee_game_log_on() {
-        crate::game_log::log_line_bytes(text.as_bytes());
+    if let Some(log) = log {
+        log.line(text.as_bytes());
     }
 }
 
@@ -541,7 +548,13 @@ pub(crate) fn delete_resource() {
 pub fn run(command_line: &str) -> i32 {
     let command_line = CString::new(command_line).unwrap_or_default();
 
-    let session = crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
+    // Install debugger and stderr output before initialization. The process hook
+    // only borrows this session's log once startup completes, without keeping it alive.
+    let panic_log = std::sync::Arc::new(std::sync::OnceLock::new());
+    let sink = panic_log.clone();
+    let (world, session) =
+        crate::init_game(move |line| panic_line(line, sink.get().and_then(std::sync::Weak::upgrade)));
+    panic_log.set(std::sync::Arc::downgrade(&session.shared.log)).expect("fresh panic sink");
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
     // SAFETY: The instance is the current module handle on Windows or null on POSIX.
@@ -559,7 +572,7 @@ pub fn run(command_line: &str) -> i32 {
             // `sWonLobbyGameInit`, and EETestFixture.cpp's `sEETestFixtureRegistered`.
             ee_render::geval::viewport_ffi::ee_ge_viewport_default(&mut *gobj::gViewport.as_mut_ptr().cast());
             crate::won_glue::init_won_glue();
-            crate::fixture::ffi::ee_fixture_configure();
+            crate::fixture::ffi::ee_fixture_configure(&session.shared.defeat_guard);
         }
         let mut splash = super::start_screen::StartScreen::new(instance as usize);
         let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
@@ -586,6 +599,7 @@ pub fn run(command_line: &str) -> i32 {
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             PlatPathEnterDataRoot();
+            session.ai.configure_modules(crate::cp_engine::lua_modules());
             let empty = ee_base::ustring::OwnedUString::with_capacity(0);
             ee_base::fs::spec::ee_fs_initialize(
                 &empty,
@@ -595,7 +609,7 @@ pub fn run(command_line: &str) -> i32 {
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
-            let loaded = super::preferences::load_g_prefs() as i64;
+            let loaded = super::preferences::load_g_prefs(world, &session.shared.graphic_effects) as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {
                 sim_preferences();
@@ -606,18 +620,19 @@ pub fn run(command_line: &str) -> i32 {
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session);
+            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), world, &session);
             if !sim {
                 splash.stop();
             }
             if initialized {
-                super::startup::ee_gamecpp_startup_menu_screen();
-                super::startup::ee_gamecpp_startup_part2();
+                let shared = session.shared.clone();
+                super::startup::ee_gamecpp_startup_menu_screen(world, &shared.camera);
+                super::startup::ee_gamecpp_startup_part2(world, session.shared);
                 crate::fixture::ffi::ee_fixture_start(); // TEST ONLY: the UI fixture's thread, only when EE_TEST_UI is set
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }
-                if ee_gamecpp_entry_parse_command_line(command_line.as_bytes()) {
+                if ee_gamecpp_entry_parse_command_line(world, command_line.as_bytes(), &shared) {
                     #[cfg(not(test))]
                     {
                         initialized =
@@ -628,11 +643,13 @@ pub fn run(command_line: &str) -> i32 {
                     {
                         initialized = false;
                     }
-                    super::startup::ee_gamecpp_startup_clear_game();
+                    super::startup::ee_gamecpp_startup_clear_game(world);
+                    shared.begin_shutdown();
                     ee_base::util::system::ee_util_shutdown(initialized, false);
                     super::startup::release_data_path();
                 }
             } else {
+                session.shared.begin_shutdown();
                 ee_base::util::system::ee_util_shutdown(initialized, false);
                 super::startup::release_data_path();
             }

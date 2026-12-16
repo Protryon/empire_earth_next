@@ -226,44 +226,24 @@ pub(crate) fn sc_cam_freeze(frozen: bool) {
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
     crate::gamecpp::camera_io::set_mode(mode as i32)
 }
-pub(crate) fn sc_cam_revolve(x: f32, y: f32) {
-    crate::gamecpp::camera_io::revolve(x, y)
-}
-pub(crate) fn sc_cam_rotate(x: f32, y: f32) {
-    crate::gamecpp::camera_io::rotate(x, y)
-}
-pub(crate) fn sc_cam_scroll(x: f32, y: f32) {
-    crate::gamecpp::camera_io::scroll(x, y)
-}
-/// `ResetZoom`: `SetZoom(1.0f)`.
-pub(crate) fn sc_cam_reset_zoom() {
-    crate::gamecpp::camera_io::set_zoom(1.0)
-}
-pub(crate) fn sc_cam_changed() {
-    crate::gamecpp::camera_io::set_changed()
-}
-pub(crate) fn sc_cam_set_zoom(zoom: f32) {
-    crate::gamecpp::camera_io::set_zoom(zoom)
-}
-pub(crate) fn gv_zoom() -> f32 {
-    crate::gamecpp::camera_io::zoom()
-}
-
 // ---- the units
 
 pub(crate) fn unit_has_class(unit: usize) -> bool {
-    records::try_with_unit_class(unit, |_| ()).is_some()
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_class_in(owner, unit, |_| ()).is_some()
 }
 /// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn unit_class_command(unit: usize, index: u32) -> u32 {
     crate::screens::uit_direct::mg_class_command(unit, index) as u32
 }
 pub(crate) fn sc_complex_can_be_hidden(complex: usize) -> bool {
-    records::try_with_unit(complex, |c| c.complex.mCanBeHidden).unwrap_or(false)
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_in(owner, complex, |c| c.complex.mCanBeHidden).unwrap_or(false)
 }
 /// `hidden_flags |= kHiddenFlagMoved` (the complex unit's see-through flag).
 pub(crate) fn sc_complex_mark_moved(complex: usize) {
-    records::try_with_unit(complex, |c| {
+    let owner = crate::sim_world::WorldScope::with_current(|s| s.owner).unwrap_or_else(crate::sim_world::cell);
+    records::try_with_unit_in(owner, complex, |c| {
         c.hidden_flags.fetch_or(ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED, std::sync::atomic::Ordering::Relaxed)
     });
 }
@@ -297,9 +277,10 @@ pub(crate) fn sci_sound_null(m: usize) {
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
 
-/// `(uint64_t)ee_units_uu_lead_unit_id(player)`.
-pub(crate) fn lead_unit_id(player: u64) -> u64 {
-    ee_sim::units::uu_ffi::ee_units_uu_lead_unit_id(player) as u64
+/// Resolve the current player and selected unit against the same published session.
+pub(crate) fn current_lead_unit_id() -> u64 {
+    let world = crate::gamecpp::records::PublishedWorld::capture();
+    world.owner.map_or(u64::MAX, |owner| ee_sim::units::uu_ffi::lead_unit_id_in(owner, world.current() as u64) as u64)
 }
 
 // ---- the scenario intro manager's files, answered on its record (LLE/UI round 12: were EEScreens.cpp's shims)
@@ -313,8 +294,8 @@ pub(crate) fn sci_file_name(m: usize, o: crate::screens::game_cpp::EeScreensShim
 /// `*spec = *static_cast<FSFileSpec*>(file)`.
 fn spec_assign(spec: usize, file: usize) {
     use ee_base::fs::cppfile::CppFile;
-    let mut dst = CppFile(spec as *mut _);
-    let src = CppFile(file as *mut _);
+    let mut dst = unsafe { CppFile::from_raw(spec as *mut _) };
+    let src = unsafe { CppFile::from_raw(file as *mut _) };
     if spec == file {
         // Assignment resets open/search state even for the same spec. Snapshot the name first.
         let copy = ee_base::fs::spec::TempSpec::clone_from(src.as_file().as_spec());

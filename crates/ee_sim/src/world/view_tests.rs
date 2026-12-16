@@ -29,10 +29,10 @@ pub(crate) fn addr<T>(v: &T) -> usize {
     v as *const T as usize
 }
 
-fn read_token() -> WorldRead {
+fn read_token() -> WorldRead<'static> {
     // SAFETY: tests construct live owned fixtures on the current thread
     {
-        WorldRead::begin()
+        WorldRead::unpublished_for(&crate::units::atc::Fixture)
     }
 }
 
@@ -244,6 +244,41 @@ pub(crate) fn fixture_with_category(category: u32) -> Fixture {
 }
 
 #[test]
+fn tokens_resolve_matching_unit_keys_in_their_own_arenas() {
+    let session = |saved| {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = saved;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        (crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)), id, handle)
+    };
+    let (first, id, handle) = session(101);
+    let (second, other_id, other_handle) = session(202);
+    assert_eq!(id, other_id);
+    let a = WorldRead::unpublished_for(&first);
+    let b = WorldRead::unpublished_for(&second);
+    assert_eq!(UnitView::of(&a, id).unwrap().id(), 101);
+    assert_eq!(UnitView::of(&b, id).unwrap().id(), 202);
+    assert!(UnitView::of(&a, other_handle).is_none());
+    assert!(UnitView::of(&b, handle).is_none());
+}
+
+#[test]
+fn reading_handles_and_following_links_does_not_require_a_published_world() {
+    let f = fixture();
+    let published = read_token();
+    assert!(published.view().is_none());
+    let handle = UnitView::of(&published, f.soldier_id).unwrap().handle();
+    drop(published);
+    super::view::RecordRead::scope_for(&crate::units::atc::Fixture, |records| {
+        let soldier = UnitView::of(records, handle).unwrap();
+        assert_eq!(soldier.id(), 0x0100_0002);
+        assert_eq!(soldier.cargo(0).unwrap().id(), 0x0100_0003);
+        assert_eq!(soldier.class().unwrap().category(), 6);
+    });
+}
+
+#[test]
 fn overlapping_reads_can_end_in_either_order() {
     let f = fixture();
     let first = read_token();
@@ -345,12 +380,15 @@ fn player_scan_distinguishes_published_slots_from_the_installed_roster() {
     crate::world::game_hooks::with_world(|arena| {
         let run = |slots: PlayerSlots, first| {
             let mut scan = Scan::default();
-            assert!(slots.scan_in(arena, &world, first, &mut scan));
+            assert!(slots.scan_in(arena, Some(&world), first, &mut scan));
             scan.0
         };
         assert_eq!(run(PlayerSlots::Published, 0), [(0, vec![0x0100_0001, 0x0100_0002])]);
         assert!(run(PlayerSlots::Published, 1).is_empty());
         assert_eq!(run(PlayerSlots::Installed, 1), [(1, vec![0x0100_0001, 0x0100_0002])]);
+        let mut all = Scan::default();
+        assert!(PlayerSlots::AllInstalled.scan_in(arena, None, 1, &mut all));
+        assert_eq!(all.0, [(1, vec![0x0100_0001, 0x0100_0002])]);
     });
 }
 
@@ -548,7 +586,8 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     assert_eq!(world.num_players(), 3);
     assert!(world.teams_locked());
     assert!(world.player(1).unwrap().has_computer_player());
-    crate::world::unit_class::with_class_table(|table| {
+    crate::world::game_hooks::with_world(|arena| {
+        let table = arena.unit_classes();
         assert_eq!(table.len(), 3);
         assert_eq!(table.handle_at(0), Some(classes[0]));
         assert!(table.at(1).is_none());
@@ -558,14 +597,15 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     // no registered table: an empty one
     drop(classes_guard);
     let (_empty_guard, _) = crate::world::unit_class::install_test_classes(Vec::new());
-    crate::world::unit_class::with_class_table(|table| assert!(table.is_empty()));
+    crate::world::game_hooks::with_world(|arena| assert!(arena.unit_classes().is_empty()));
 }
 
 /// The HUD's reads (the UI thread lane): a selected group's units in place, the stats' own class and button.
 #[test]
 fn group_and_stats_links() {
-    let g = crate::units::group_obj::detached(&[0x1000, 0x2000]);
-    let empty = crate::units::group_obj::detached(&[]);
+    let (g, empty) = crate::world::game_hooks::with_world_mut(|w| {
+        (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
+    });
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::from_raw(g as usize);
     let mut world = crate::World::new();
@@ -575,7 +615,7 @@ fn group_and_stats_links() {
     s.links.mButton = crate::world::unit_class_fields::ButtonHandle::from_raw(0x7700);
     let t = read_token();
     let player = player_view(&t, &p);
-    let group = player.selected_group().unwrap();
+    let group = player.selected_group(&t).unwrap();
     assert_eq!(group.handle(), g as u64);
     assert_eq!(group.len(), 2);
     assert!(!group.is_empty());
@@ -592,9 +632,11 @@ fn group_and_stats_links() {
     assert_eq!(ClassView::from_world(&world, owner).unwrap().handle(), class);
     assert_eq!(stats.button_handle(), 0x7700);
     p.head.objects.mSelectedGroup = crate::units::player_objects::SelectedGroupHandle::NONE;
-    assert!(player.selected_group().is_none());
-    crate::units::group_obj::free_detached(g);
-    crate::units::group_obj::free_detached(empty);
+    assert!(player.selected_group(&t).is_none());
+    crate::world::game_hooks::with_world_mut(|w| {
+        crate::units::group_obj::free_detached(w, g);
+        crate::units::group_obj::free_detached(w, empty);
+    });
 }
 
 #[test]
@@ -674,16 +716,101 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
 }
 
 #[test]
+fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
+    use crate::units::{kinds, player_units::UnitQuery};
+    let mut record = FakeWorld::default();
+    let mut owner = crate::World::new();
+    let id = 0x0100_0007;
+    let (part, handle) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
+    let (root, _) = owner.units_mut().insert(Box::new(Unit::new(true)), false);
+    let u = owner.units_mut().get_mut(part).unwrap();
+    u.rts.mUnitID = id;
+    u.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
+    u.unit.mComplexUnit = Some(root);
+    let mut player = Box::new(crate::world::Player::new());
+    player.buckets[7].first = handle as usize;
+    player.buckets[7].count = 1;
+    record.rts.mPlayers[1] = owner.register_unplaced_player(player) as *mut _;
+    record.rts.mNumPlayers = 2;
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+
+    assert_eq!(UnitQuery::WorldId(id).resolve(&owner), Some(handle));
+    assert_eq!(super::unit::UnitKey::PlayerBucket(id).resolve(&owner).unwrap().0, part);
+    assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), None);
+    owner.units_mut().get_mut(part).unwrap().rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+    assert_eq!(UnitQuery::WorldComplex(id).resolve(&owner), Some(handle));
+    assert_eq!(UnitQuery::WorldComplex(id + 128).resolve(&owner), None);
+}
+
+#[test]
 fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
-    let record = FakeWorld::default();
+    let mut record = FakeWorld::default();
+    record.rts.mNumPlayers = 7;
+    record.fields.mCurrentPlayer = 4;
+    record.options.mVariant = 3;
+    record.options.mIsScenarioGame = true;
     let mut owner = crate::World::new();
     let standalone = crate::World::new();
-    owner.published_rts = addr(&record) as u64;
-    assert_eq!(WorldView::from_world(&owner).unwrap().handle(), owner.published_rts);
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let view = WorldView::from_world(&owner).unwrap();
+    assert_eq!(view.handle(), addr(&record) as u64);
+    assert_eq!(view.num_players(), 7);
+    assert_eq!(view.current_player_index(), 4);
+    assert!(view.game_options().get().mIsScenarioGame);
+    assert!(!view.lobby_options().get().mIsScenarioGame);
     assert!(WorldView::from_world(&standalone).is_none());
+    assert_eq!(super::view::game_variant_id(&owner), 3);
+    assert_eq!(super::view::game_variant_id(&standalone), 0);
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), addr(&record) as u64);
     assert!(read_token().view().is_none());
+}
+
+#[test]
+fn shared_data_uses_each_worlds_selected_variant() {
+    use ee_data::tables::{EeDataGameVariantFields, SimulationData};
+    let mut record = FakeWorld::default();
+    record.options.mVariant = 1;
+    let mut game = crate::World::new();
+    game.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let mut standalone = crate::World::new();
+    let mut data = SimulationData::default();
+    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 1.0, ..Default::default() });
+    data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 2.0, ..Default::default() });
+    let data = std::sync::Arc::new(data);
+    game.install_data(data.clone());
+    standalone.install_data(data);
+    assert_eq!(super::view::game_variant(&game).unwrap().mWorkTimeFactor, 2.0);
+    assert_eq!(super::view::game_variant(&standalone).unwrap().mWorkTimeFactor, 1.0);
+}
+
+#[test]
+fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
+    let mut a = FakeWorld::default();
+    a.rts.mNumPlayers = 3;
+    let mut b = FakeWorld::default();
+    b.rts.mNumPlayers = 8;
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    first.published_rts = Some(WorldView::fixture(&a).fixture_records());
+    second.published_rts = Some(WorldView::fixture(&b).fixture_records());
+    let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
+    let player = crate::ai::CpHandle::from(handle);
+    use crate::world::game_hooks::TestOwner;
+    let mut first = TestOwner(std::sync::Mutex::new(first));
+    let mut second = TestOwner(std::sync::Mutex::new(second));
+    let read = |owner: &TestOwner| player.read_world(owner, |t| t.view().unwrap().num_players());
+    assert_eq!(read(&first), 3);
+    assert!(player.read_world(&second, |t| t.view().is_none()));
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    first.0.get_mut().unwrap().stage_player(slot, handle as usize);
+    assert_eq!(read(&first), 3);
+    first.0.get_mut().unwrap().install_player_from_handle(slot, handle);
+    assert_eq!(read(&first), 3);
+    second.0.get_mut().unwrap().set_player(slot, first.0.get_mut().unwrap().take_player(slot).unwrap());
+    assert_eq!(read(&second), 8);
+    assert!(player.read_world(&first, |t| t.view().is_none()));
+    assert!(crate::ai::CpHandle::default().read_world(&first, |t| t.view().is_none()));
 }
 
 #[test]
@@ -733,4 +860,49 @@ fn weather_uses_only_the_manager_installed_on_each_world() {
     assert!(WorldView::fixture(&first).weather_enabled());
     assert!(!WorldView::fixture(&second).weather_enabled());
     assert!(WorldView::fixture(&first).weather_enabled());
+}
+
+#[test]
+fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
+    use crate::astar::cm::EeAStarCmRecord;
+    use crate::units::player_lists::PlayerList;
+    let mut owner = crate::World::new();
+    let mut record = FakeWorld::default();
+    let (_, h1) = owner.areas_mut().alloc_herd(1);
+    let (_, h2) = owner.areas_mut().alloc_herd(1);
+    let (_, t1) = owner.towns_mut().alloc_town(0);
+    let (_, t2) = owner.towns_mut().alloc_town(0);
+    let (_, h3) = owner.areas_mut().alloc_herd(1);
+    let mut first = Box::new(crate::world::Player::new());
+    let lists = first.lists.get_or_insert_with(Default::default);
+    lists[PlayerList::Herds] = vec![h1, 0, h2];
+    lists[PlayerList::Towns] = vec![t1, t2];
+    let mut second = Box::new(crate::world::Player::new());
+    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3];
+    record.rts.mPlayers[2] = owner.register_unplaced_player(second) as *mut _;
+    record.rts.mPlayers[0] = owner.register_unplaced_player(first) as *mut _;
+    record.rts.mNumPlayers = 3;
+    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    let mut manager = EeAStarCmRecord::new();
+    manager.last_serial = 50;
+    assert!(manager.restore_loaded_in(&mut owner, &[0; 8]).is_none());
+    manager.register_rebuilt_areas(&mut owner);
+    assert_eq!(manager.last_serial, 55);
+    assert_eq!([51, 52, 53, 54, 55].map(|id| manager.tables().area(id)), [h2, h1, t2, t1, h3]);
+}
+
+#[test]
+fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
+    let mut record = FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.rts.mPlayerID = 2;
+    player.saved.mResourceCaps[2..7].copy_from_slice(&[0, 0, 0, 0, 5]);
+    let handle = world.register_unplaced_player(player);
+    record.rts.mNumPlayers = 2;
+    record.rts.mPlayers[1] = std::ptr::from_ref(world.player_by_handle(handle).unwrap()).cast_mut().cast();
+    assert_eq!(crate::ai::checksum(&world), 0);
+    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    assert_eq!(crate::ai::checksum(&world), 15);
+    assert_eq!(crate::ai::checksum(&crate::World::new()), 0);
 }

@@ -1,7 +1,4 @@
-//! More of the civilization builder's and the civilization manager's host calls Rust answers itself (player/tech
-//! lane, round 8): the calls of [`Cpp`](crate::screens::game_cpp::Cpp) marked `= civ_direct2::x` in game_cpp.rs,
-//! which were one-statement C++ shims of EECivilizationBuilder.cpp: the game variant's factor, a player's selection areas, a unit's sight, and the
-//! civilization manager's reads of its db file (any C++ file through ee_base's cppfile.rs).
+//! Civilization builder and database file operations.
 
 use core::ffi::c_void;
 use std::ffi::CString;
@@ -14,38 +11,6 @@ use ee_base::ustring::startup_path;
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
 };
-
-fn player_handle(index: i64) -> u64 {
-    crate::gamecpp::records::PublishedWorld::capture().at(index) as u64
-}
-
-/// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
-/// type, else 0.
-pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
-    let v = crate::tech_tree::host::world_variant();
-    ee_sim::app::unit_sets::variant_factor(kind as u32, &v.mSets, &v.mFactors)
-}
-
-/// `unit->SightOnHere()`.
-pub(crate) fn civh_sight_on(unit: usize) {
-    // (units round 19: the unit's call by kind, ee_sim units unit_calls.rs)
-    ee_sim::units::unit_calls::shims::sight_on_here(unit)
-}
-
-/// `unit->SightOffHere()`.
-pub(crate) fn civh_sight_off(unit: usize) {
-    ee_sim::units::unit_calls::shims::sight_off_here(unit)
-}
-
-/// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
-pub(crate) fn civh_show_selection_areas(player: i32) {
-    let Some(group) =
-        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.objects.mSelectedGroup.raw())
-    else {
-        return;
-    };
-    ee_sim::units::group_obj::show_selection_areas(&mut ee_sim::units::group_host::GameGroups, group as *mut _);
-}
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
 
@@ -63,13 +28,13 @@ fn chunk<R>(f: impl FnOnce(&mut Chunk) -> R) -> R {
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn civm_file_open(file: usize) -> i32 {
-    CppFile(file as *mut c_void).open(1)
+    unsafe { CppFile::from_raw(file as *mut c_void) }.open(1)
 }
 
 /// `file->Read(chunk, 0x1000, read)`.
 pub(crate) fn civm_read_chunk(file: usize) -> i32 {
     chunk(|c| {
-        let (status, read) = CppFile(file as *mut c_void).as_file_mut().read_bytes(&mut c.bytes);
+        let (status, read) = unsafe { CppFile::from_raw(file as *mut c_void) }.as_file_mut().read_bytes(&mut c.bytes);
         if let Some(count) = read {
             c.read = count;
         }
@@ -84,7 +49,7 @@ pub(crate) fn civm_chunk_bytes(o: EeScreensShimOut) {
 
 /// `file->Read(byte)`.
 pub(crate) fn civm_read_byte(file: usize) -> i32 {
-    chunk(|c| CppFile(file as *mut c_void).read_u8(&mut c.byte))
+    chunk(|c| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u8(&mut c.byte))
 }
 
 /// The byte `civm_read_byte` read.
@@ -94,7 +59,7 @@ pub(crate) fn civm_byte() -> u8 {
 
 /// `file->Close()`.
 pub(crate) fn civm_file_close(file: usize) {
-    CppFile(file as *mut c_void).close();
+    unsafe { CppFile::from_raw(file as *mut c_void) }.close();
 }
 
 // The civilization save/load spec lives for the process. Keep the mutable
@@ -102,7 +67,7 @@ pub(crate) fn civm_file_close(file: usize) {
 fn with_global_spec<R>(f: impl FnOnce(&mut EeFsSpec) -> R) -> R {
     static SPEC: OnceLock<Mutex<usize>> = OnceLock::new();
     let handle = SPEC.get_or_init(|| Mutex::new(Ffi.spec_new())).lock().unwrap_or_else(|e| e.into_inner());
-    f(CppFile(*handle as *mut c_void).as_file_mut().as_spec_mut())
+    f(unsafe { CppFile::from_raw(*handle as *mut c_void) }.as_file_mut().as_spec_mut())
 }
 
 /// A shim's text as a C string, stopping at the first NUL.
@@ -176,7 +141,7 @@ pub(crate) fn civl_global_file(t: EeScreensShimText) {
 
 /// `*spec = gU565518`.
 pub(crate) fn civl_spec_assign_global(s: usize) {
-    with_global_spec(|spec| CppFile(s as *mut c_void).as_file_mut().as_spec_mut().assign(spec));
+    with_global_spec(|spec| unsafe { CppFile::from_raw(s as *mut c_void) }.as_file_mut().as_spec_mut().assign(spec));
 }
 
 // ---- EELoadCivilization's file (civ_load.rs): a C++ spec of the data path's or the global's copy
@@ -194,12 +159,12 @@ pub(crate) fn civl_spec_new() -> usize {
 }
 
 pub(crate) fn civl_open(s: usize) -> i32 {
-    CppFile(s as *mut c_void).open(1)
+    unsafe { CppFile::from_raw(s as *mut c_void) }.open(1)
 }
 
 /// `spec->GetLength(*out)`.
 pub(crate) fn civl_length(s: usize, out: EeScreensShimULongOut) -> i32 {
-    CppFile(s as *mut c_void).length(out.0)
+    unsafe { CppFile::from_raw(s as *mut c_void) }.length(out.0)
 }
 
 pub(crate) fn civl_buffer_resize(size: u64) {
@@ -210,7 +175,7 @@ pub(crate) fn civl_buffer_resize(size: u64) {
 pub(crate) fn civl_read(s: usize, size: u64) -> i32 {
     let mut b = BYTES.lock().unwrap_or_else(|e| e.into_inner());
     let length = size as u32 as usize;
-    CppFile(s as *mut c_void).as_file_mut().read_bytes(&mut b[..length]).0
+    unsafe { CppFile::from_raw(s as *mut c_void) }.as_file_mut().read_bytes(&mut b[..length]).0
 }
 
 pub(crate) fn civl_buffer(o: EeScreensShimOut) {
@@ -225,7 +190,7 @@ pub(crate) fn civl_message(t: EeScreensShimText) {
 }
 
 pub(crate) fn civl_close(s: usize) {
-    CppFile(s as *mut c_void).close();
+    unsafe { CppFile::from_raw(s as *mut c_void) }.close();
 }
 
 /// `delete spec` (EEScreens.cpp's spec_delete).
@@ -239,10 +204,6 @@ pub(crate) fn civl_delete(s: usize) {
 
 pub(crate) fn cbh_send_server(message: usize) {
     Ffi.send_to_server(message);
-}
-
-pub(crate) fn cbh_message_execute(message: usize) {
-    Ffi.message_execute(message);
 }
 
 pub(crate) fn cbh_message_release(message: usize) {
@@ -260,10 +221,6 @@ pub(crate) fn cbh_post_action(action: usize) {
 
 pub(crate) fn cbh_action_release(action: usize) {
     Ffi.action_dereference(action);
-}
-
-pub(crate) fn civf_execute(message: usize) {
-    Ffi.message_execute(message);
 }
 
 pub(crate) fn civf_release(message: usize) {
@@ -287,16 +244,15 @@ pub(crate) fn cbh_civ_name(civ: usize, o: EeScreensShimOut) {
     shim_out(o, &civ_name(civ));
 }
 
-/// `EEShimOutC(out, (const char*)civ->mName)`.
-pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
-    shim_out(o, &civ_name(civ));
-}
-
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
-    let Some(mut name) =
-        ee_sim::units::player::with_player(player_handle(player as i64), |p| p.names.mCivilizationFile.bytes_vec())
-    else {
+    let published = crate::gamecpp::records::PublishedWorld::capture();
+    let handle = published.at(player as i64) as u64;
+    let Some(mut name) = published.owner.and_then(|owner| {
+        owner.inspect(std::panic::Location::caller(), |w| {
+            ee_sim::units::player::with_player_in(w, handle, |p| p.names.mCivilizationFile.bytes_vec())
+        })
+    }) else {
         return false;
     };
     name.extend_from_slice(b".civ");
@@ -323,20 +279,17 @@ pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
 pub(crate) fn civl_capture(
     name: EeScreensShimText,
     user: bool,
-    result: i64,
+    result: i32,
     out_name: usize,
-    upgrades: EeScreensShimText,
+    upgrades: &[u32],
+    owner: &ee_sim::app::capture::Recording,
 ) {
+    if !owner.active() {
+        return;
+    }
     let civ_name = if out_name == 0 { Vec::new() } else { crate::gamecpp::wstr::bytes(out_name) };
-    crate::screens::civ_capture::load(
-        &mut Ffi,
-        raw_bytes(&name),
-        user,
-        result as i32,
-        &civ_name,
-        &upgrades_of(raw_bytes(&upgrades)),
-        &mut ee_sim::app::capture::commit,
-    )
+    let payload = super::civ_capture::load(&mut Ffi, raw_bytes(&name), user, result, &civ_name, upgrades);
+    owner.commit(u32::from_le_bytes(*b"CVLD"), &payload);
 }
 
 /// A shim text's bytes.
@@ -374,7 +327,8 @@ pub(crate) fn pdcs_upgrades_clear() {
 pub(crate) fn pdcs_load(file: EeScreensShimText) -> u32 {
     let mut list = std::mem::take(&mut *pdcs_upgrades());
     let name = crate::screens::str_direct::pdcs_name_at();
-    let result = load_civilization(&mut Ffi, raw_bytes(&file), false, name, &mut list);
+    let result =
+        load_civilization(&mut Ffi, super::civ_host::Host::default().files(), raw_bytes(&file), false, name, &mut list);
     *pdcs_upgrades() = list;
     result as u32
 }
@@ -395,7 +349,7 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
 
 /// `EELoadCivilization(*ctx->mFile, EEGetCivilizationDirectory(user), ctx->mName, ctx->mUpgrades)`.
 pub(crate) fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 {
-    load_civilization(&mut Ffi, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
+    load_civilization(&mut Ffi, &ctx.files, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
@@ -489,60 +443,6 @@ pub(crate) fn civf_chat() {
     let text = crate::screens::str_direct::scratch_handle(S::kScratchCFText);
     let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text as usize))]);
     crate::screens::es_direct::send_local(m);
-}
-
-pub(crate) fn civf_random() {
-    let _ = crate::gamecpp::app_direct::random_long(0, 1);
-}
-
-pub(crate) fn civh_hit_points(player: i32, kind: i64, factor: f32) {
-    let p = player_handle(player as i64) as usize;
-    if p == 0 {
-        return;
-    }
-    let up = crate::screens::civ_direct::civc_class_upgrade(p, kind);
-    crate::gamecpp::app_direct::upgrade_hit_points(up, kind, factor, p);
-}
-
-pub(crate) fn civh_population_limit(player: i32) -> i64 {
-    let p = player_handle(player as i64) as usize;
-    if p == 0 {
-        return 0;
-    }
-    let refs = ee_sim::units::player::ee_units_player_refs(p as *const c_void);
-    i64::from(refs.population_limit(0))
-}
-
-pub(crate) fn civh_sound(kind: i64) -> usize {
-    crate::preload_media::sound_get(kind as i32 as u32)
-}
-
-pub(crate) fn civh_sound_load(sound: usize) {
-    if sound != 0 {
-        crate::preload_media::sound_load_media(sound);
-    }
-}
-
-pub(crate) fn civh_effect(kind: i64) -> usize {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_get(kind as i32 as u32) as usize
-}
-
-pub(crate) fn civh_effect_load(effect: usize) {
-    if effect != 0 {
-        crate::preload_media::effect_load(effect, false);
-    }
-}
-
-pub(crate) fn civh_add_effect(player: i32, effect: usize) {
-    let p = player_handle(player as i64);
-    if p == 0 || effect == 0 {
-        return;
-    }
-    ee_sim::units::player_lists::player_op(
-        p,
-        ee_sim::units::player_lists::PlayerList::Media,
-        ee_sim::units::player_lists::ListOp::Add(effect as u64),
-    );
 }
 
 pub(crate) fn civm_powers_cost() -> i64 {

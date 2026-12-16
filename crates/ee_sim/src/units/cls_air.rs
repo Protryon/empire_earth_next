@@ -41,6 +41,7 @@ pub trait AirHost {
     fn unit_type(&mut self, unit: u64) -> u32;
     /// a complex unit's `mPhysicalModel.GetLocation()`
     fn location(&mut self, unit: u64) -> GeTransformation;
+    fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture);
     /// the unit's `mStats`' `GetMaxVelocity()`, `GetMaxAngularVelocity()`
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32);
     /// `gWorld.mMap->GetTile(x, y)` (its unsigned bounds test; 0: off the map), the tile's `GetHeight()`,
@@ -49,7 +50,7 @@ pub trait AirHost {
     fn tile_height(&mut self, tile: u64) -> f32;
     fn mesh_z(&mut self, x: i32, y: i32) -> f32;
     /// `EEGetTileLine(x1, y1, x2, y2, &out, 1, 0)`; `EEGetTilesNearPoint(point, distance, out)`
-    fn tile_line(&mut self, from: Tile, to: Tile) -> Vec<Tile>;
+    fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile>;
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile>;
 }
 
@@ -116,9 +117,9 @@ fn walk<H: AirHost + ?Sized>(h: &mut H, tiles: &[Tile], base: f32, mut height: f
 /// The line bodies (helicopters, the helicopter priest and transport, spaceships, the space transport): the
 /// cruise altitude over the corners on the line to the point.
 fn line_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint, base: f32, clamp: Clamp) -> f32 {
-    let at = h.location(unit);
+    let (at, capture) = h.flight_origin(unit);
     let from = [floor(at.m[0][3]), floor(at.m[1][3])];
-    let tiles = h.tile_line(from, [floor(location.x), floor(location.y)]);
+    let tiles = h.tile_line(&capture, from, [floor(location.x), floor(location.y)]);
     let mut height = walk(h, &tiles, base, location.z);
     match clamp {
         Clamp::Ceiling => {
@@ -146,7 +147,7 @@ fn line_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint, b
 /// The landable's and the air animal's body: the point's height above its tile over the corners ahead (the turning
 /// circle's tiles while circling, else the line to the point), at most 12.
 fn ground_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint) -> f32 {
-    let at = h.location(unit);
+    let (at, capture) = h.flight_origin(unit);
     let mut position = Ge3DPoint { x: at.m[0][3], y: at.m[1][3], z: at.m[2][3] };
     let height = location.z;
     let tile = h.map_tile(floor(location.x), floor(location.y));
@@ -162,7 +163,7 @@ fn ground_height<H: AirHost + ?Sized>(h: &mut H, unit: u64, location: Ge3DPoint)
         position.z += offset.z;
         h.tiles_near_point(position, AHEAD + distance)
     } else {
-        h.tile_line([floor(position.x), floor(position.y)], [floor(location.x), floor(location.y)])
+        h.tile_line(&capture, [floor(position.x), floor(position.y)], [floor(location.x), floor(location.y)])
     };
     let mut height = walk(h, &tiles, base, height);
     if height > CEILING {
@@ -391,13 +392,8 @@ fn plain<H: AirHost + ?Sized>(h: &mut H, unit: u64) -> Plain {
 }
 
 /// Read the current flight goal and its target from one generation of the
-/// arena. Patrol and exploration used host queries which yield zero values
-/// before goal registration. A missing attack target means no goal point.
-pub(super) fn flight_target(
-    world: &crate::World,
-    unit: &crate::world::Unit,
-    host_registered: bool,
-) -> Option<[f32; 3]> {
+/// arena. A missing attack target means no goal point.
+pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> Option<[f32; 3]> {
     use crate::unit_ids::EEUnitGoalKind as K;
     use crate::world::{goal::GoalKind, UnitView};
     let goal = world.goals().get(unit.complex.mGoalState?)?;
@@ -426,14 +422,14 @@ pub(super) fn flight_target(
         }
         k if k == K::kGoalPatrol as u8 => {
             let target = match &goal.state {
-                GoalKind::Patrol(p) if host_registered => p.target_handle(),
+                GoalKind::Patrol(p) => p.target_handle(),
                 _ => 0,
             };
             Some(UnitView::from_world_handle(world, target).map(|u| u.location_in(world)).unwrap_or_default())
         }
         k if k == K::kGoalExplore as u8 => {
             let (x, y) = match &goal.state {
-                GoalKind::Explore(e) if host_registered => e.tile(),
+                GoalKind::Explore(e) => e.tile(),
                 _ => (0, 0),
             };
             Some([x as f32 + 0.5, y as f32 + 0.5, 0.])
@@ -626,7 +622,7 @@ mod tests {
         let mut flyer = Unit::new(true);
         let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
         flyer.complex.mGoalState = Some(goal);
-        assert_eq!(flight_target(&world, &flyer, true), None);
+        assert_eq!(flight_target(&world, &flyer), None);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = 2;
         map.reserve_tiles(1);
@@ -643,13 +639,13 @@ mod tests {
                 target: handle,
                 ..Default::default()
             });
-        assert_eq!(flight_target(&world, &flyer, true), Some([1.5, 0.5, 3.5]));
+        assert_eq!(flight_target(&world, &flyer), Some([1.5, 0.5, 3.5]));
         world.units_mut().remove(id);
-        assert_eq!(flight_target(&world, &flyer, true), Some([0.; 3]));
+        assert_eq!(flight_target(&world, &flyer), Some([0.; 3]));
         world.goals_mut().get_mut(goal).unwrap().kind = K::kGoalExplore as u8;
-        assert_eq!(flight_target(&world, &flyer, false), Some([0.5, 0.5, 0.]));
+        assert_eq!(flight_target(&world, &flyer), Some([0.5, 0.5, 0.]));
         world.goals_mut().remove(goal);
-        assert_eq!(flight_target(&world, &flyer, true), None);
+        assert_eq!(flight_target(&world, &flyer), None);
     }
 
     #[test]
@@ -781,6 +777,9 @@ mod tests {
         fn unit_type(&mut self, _unit: u64) -> u32 {
             self.base_class.mUnitType
         }
+        fn flight_origin(&mut self, unit: u64) -> (GeTransformation, crate::units::uu_line::CombatCapture) {
+            (self.location(unit), Default::default())
+        }
         fn location(&mut self, unit: u64) -> GeTransformation {
             if unit == 2 {
                 self.base_at
@@ -800,7 +799,7 @@ mod tests {
         fn mesh_z(&mut self, x: i32, _y: i32) -> f32 {
             x as f32 * 0.5
         }
-        fn tile_line(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
+        fn tile_line(&mut self, _capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
             let n = (to[0] - from[0]).abs();
             (0..=n).map(|i| [from[0] + (to[0] - from[0]).signum() * i, from[1]]).collect()
         }

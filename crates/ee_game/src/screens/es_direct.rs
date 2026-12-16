@@ -65,7 +65,10 @@ pub fn lobby_options_read_unlock() {
 
 /// `ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions)`.
 pub fn options_set_defaults() {
-    crate::gamecpp::options::ee_gamecpp_options_set_defaults(records::lobby_options_ptr() as *mut c_void)
+    crate::gamecpp::options::ee_gamecpp_options_set_defaults(
+        records::user_interface().owner,
+        records::lobby_options_ptr() as *mut c_void,
+    )
 }
 
 pub fn lobby_options_set_defaults() {
@@ -82,31 +85,11 @@ pub fn game_options_ptr() -> usize {
     records::lobby_options_ptr()
 }
 
-/// `gWorld.mGhostUnitsLock->Enter()`.
-pub fn ghosts_lock_enter() {
-    crate::sim_world::shared().ghost_units.enter()
-}
-
-/// `gWorld.mGhostUnitsLock->Leave()`.
-pub fn ghosts_lock_leave() {
-    crate::sim_world::shared().ghost_units.leave()
-}
-
 // ---- plain globals
 
 /// `gLocalPlayerOut = value`.
 pub fn set_local_player_out(value: bool) {
     set!(gLocalPlayerOut, value);
-}
-
-/// `gCameraFollowing = following`.
-pub fn set_camera_following(following: bool) {
-    crate::sim_world::shared().camera.set_following(following);
-}
-
-/// `gFreeCamera`.
-pub fn gv_free_camera() -> bool {
-    crate::sim_world::shared().camera.free()
 }
 
 /// `gCameraMaxZoom`.
@@ -676,14 +659,9 @@ pub fn current_player() -> usize {
     records::world_current_player(records::g_world())
 }
 
-/// `EEFormation::Create(kind)` (ee_sim formations units.rs).
-pub fn formation_new(kind: i32) -> usize {
-    ee_sim::formations::units::formation_new(kind as i32) as usize
-}
-
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
 pub fn mg_formation_type() -> i64 {
-    ee_sim::units::group_obj::selected_formation_type(current_player() as u64) as i64
+    ee_sim::units::group_obj::selected_formation_type(crate::sim_world::cell(), current_player() as u64) as i64
 }
 
 /// `gWorld.GetUnit(id)`.
@@ -816,7 +794,11 @@ pub fn uh_has_scenario() -> bool {
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
 pub fn sc_units_first() -> usize {
-    records::world_units_first()
+    crate::sim_world::installed_cell()
+        .and_then(|owner| {
+            records::read_unit_in(owner, records::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as usize))
+        })
+        .unwrap_or_default()
 }
 
 // ---- the mixer's conductor, the rasterizers, the output devices
@@ -934,12 +916,15 @@ pub fn rc_save_post() {
 // ---- the selection
 
 pub fn sc_hk_update_selection() {
-    ee_sim::units::selection::update_selection(
-        &mut ee_sim::units::group_host::GameGroups,
-        current_player() as u64,
-        0,
-        true,
-    );
+    super::hud_views::dispatch(|screen| {
+        let Some(owner) = screen.owner else { return };
+        ee_sim::units::selection::update_selection(
+            &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
+            current_player() as u64,
+            0,
+            true,
+        );
+    });
 }
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).
@@ -1089,36 +1074,6 @@ pub fn hk_target_x() -> f32 {
 
 pub fn hk_target_y() -> f32 {
     super::scratch::geometry::HOT_KEY_TARGET.get().y
-}
-
-/// The last snapshot's complex units (the original's `std::vector<EEComplexUnit*>` scratch).
-static HK_UNITS: std::sync::Mutex<Vec<Option<ee_sim::ids::UnitId>>> = std::sync::Mutex::new(Vec::new());
-
-fn hk_units<R>(f: impl FnOnce(&mut Vec<Option<ee_sim::ids::UnitId>>) -> R) -> R {
-    f(&mut HK_UNITS.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-pub fn hk_units_clear() {
-    hk_units(|u| u.clear());
-}
-
-pub fn hk_units_push(unit: u64) {
-    let id = crate::gamecpp::records::arena_unit_id(unit);
-    hk_units(|u| u.push(id));
-}
-
-/// Unit `index`'s `mPhysicalModel.GetLocation()` (zeros past the end).
-pub fn hot_key_location(index: u32, location: &mut [f32; 3]) {
-    use crate::gamecpp::records::{read_unit, UnitKey};
-    let id = hk_units(|units| units.get(index as usize).copied().flatten());
-    *location = id
-        .and_then(|id| {
-            read_unit(UnitKey::Id(id), |_, unit| {
-                let m = unit.physical_model.location.m;
-                Some([m[0][3], m[1][3], m[2][3]])
-            })
-        })
-        .unwrap_or_default();
 }
 
 // ---- lobby counters used by the start and boot flows
@@ -1298,18 +1253,24 @@ pub fn gt_player(index: u32) -> usize {
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&ee_sim::units::player_objects::player_name(player as u64));
+    let owner = super::ui_objects::ui().map(|ui| ui.owner);
+    out.0.extend_from_slice(
+        &owner.map(|o| ee_sim::units::player_objects::player_name(o, player as u64)).unwrap_or_default(),
+    );
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
 pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&ee_sim::units::player_objects::civilization_name(player as u64));
+    let owner = super::ui_objects::ui().map(|ui| ui.owner);
+    out.0.extend_from_slice(
+        &owner.map(|o| ee_sim::units::player_objects::civilization_name(o, player as u64)).unwrap_or_default(),
+    );
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32) -> bool {
     let p = crate::gamecpp::records::world_player(crate::gamecpp::records::g_world(), index as usize) as u64;
-    p != 0 && ee_sim::units::player_kind::kind_of(p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+    p != 0 && super::ui_objects::ui().is_some_and(|ui| crate::gamecpp::records::player_is_human(ui.owner, p as usize))
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
@@ -1347,7 +1308,7 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    CppFile(file as *mut _).read_u32(value.0)
+    unsafe { CppFile::from_raw(file as *mut _) }.read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
@@ -1355,7 +1316,7 @@ pub fn cl_read_string(file: usize) -> i32 {
     let mut text = EeUWideStringObj { rec: str_direct::scratch(S::kScratchChatLogString) };
     ee_base::ustring::uwstring_load(
         text.as_record_mut().expect("initialized chat log text"),
-        &mut CppFile(file as *mut _),
+        &mut unsafe { CppFile::from_raw(file as *mut _) },
     )
 }
 
@@ -1366,13 +1327,13 @@ pub fn cl_read_colour(file: usize) -> i32 {
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
 pub fn cl_write_ulong(file: usize, value: u32) -> i32 {
-    CppFile(file as *mut _).as_file_mut().write_value(&value.to_ne_bytes())
+    unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().write_value(&value.to_ne_bytes())
 }
 
 /// `EEShimText(text).Save(file)`.
 pub fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 {
     let mut w = EeUWideString::from_bytes(text.bytes());
-    let result = ee_base::ustring::uwstring_save(&w, &mut CppFile(file as *mut _));
+    let result = ee_base::ustring::uwstring_save(&w, &mut unsafe { CppFile::from_raw(file as *mut _) });
     w.free_buffer();
     result
 }
@@ -1569,7 +1530,7 @@ pub fn last_quick_save(o: EeScreensShimOut) {
 pub fn tt_spec_installed_directory(spec: usize) {
     wstr::narrow::copy_to(
         settings_member(gobj::SET_INSTALLED_DIRECTORY),
-        &mut CppFile(spec as *mut _).as_file_mut().as_spec_mut().directory,
+        &mut unsafe { CppFile::from_raw(spec as *mut _) }.as_file_mut().as_spec_mut().directory,
     );
 }
 
@@ -1637,14 +1598,14 @@ pub fn validate_save_game(spec: usize) -> bool {
 /// `ee_gamecpp_world_dump_media(&gWorld, spec, leaks)`.
 pub fn world_dump_media(spec: usize, leaks: bool) {
     let world = crate::gamecpp::global_objects::gWorld.as_mut_ptr().cast();
-    crate::gamecpp::world::ee_gamecpp_world_dump_media(world, spec as *mut c_void, leaks);
+    crate::gamecpp::world::ee_gamecpp_world_dump_media(crate::sim_world::cell(), world, spec as *mut c_void, leaks);
 }
 
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
 fn name_from_file(target: gobj::LoadName, spec: usize) {
-    let file = CppFile(spec as *mut _);
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
     let Some(name) = file.as_file().as_spec().file.as_record() else { return };
     let mut sub = name.indexed_substring(0, name.length.wrapping_sub(5));
     target.assign(&sub);
@@ -1670,7 +1631,7 @@ pub fn load_scenario_name_from_intro() {
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
 pub fn lobby_options_map_type_from_spec(spec: usize) {
-    let file = CppFile(spec as *mut _);
+    let file = unsafe { CppFile::from_raw(spec as *mut _) };
     set_lobby_text(gobj::OPT_MAP_TYPE, file.file_name_bytes());
 }
 
@@ -1748,7 +1709,7 @@ pub fn cem_password(o: EeScreensShimOut) {
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex() -> bool {
     let unit = slots::DSU_UNIT.get();
-    crate::gamecpp::records::with_unit(unit, |u| u.unit.mComplexUnit.is_some())
+    crate::gamecpp::records::with_unit_in(crate::sim_world::cell(), unit, |u| u.unit.mComplexUnit.is_some())
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.

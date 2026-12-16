@@ -308,7 +308,7 @@ mod game_view_ffi;
 mod golden_record;
 pub mod hot_keys;
 #[cfg(not(test))]
-mod hot_keys_ffi;
+pub(crate) mod hot_keys_ffi;
 pub(crate) mod hotkeyobj;
 pub mod hud;
 pub mod hud_ctl;
@@ -440,8 +440,6 @@ pub(crate) mod civ_host;
 pub mod civ_list_state;
 pub(crate) mod civ_load;
 pub(crate) mod civ_manager_calls;
-#[cfg(not(test))]
-pub(crate) mod civ_manager_ffi;
 pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 #[cfg(not(test))]

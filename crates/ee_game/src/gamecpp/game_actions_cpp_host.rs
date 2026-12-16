@@ -214,9 +214,7 @@ mod sys {
     pub(crate) use crate::screens::civ_whole_ffi::apply_player_civilization;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
-    pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
-    pub(crate) use ee_sim::combat::cg_query::ee_units_cgq_is_seen_by;
-    pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_can_gather;
+    pub(crate) use ee_sim::combat::cg_query::is_seen_by_for;
     pub(crate) use ee_sim::units::player_events::ee_units_events_next;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
 }
@@ -259,6 +257,7 @@ const fn ga_k(op: u32, field: i64) -> u32 {
 /// cbindgen:ignore
 #[allow(unused_variables)]
 pub(crate) fn ga(
+    owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
     r: &mut crate::screens::game_actions::EeScreensGaFields,
     p: usize,
@@ -278,14 +277,19 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
-            crate::gamecpp::msg_direct::with_statistics(cur_pl(), |s, time, flags| s.raise(0x15, 1, time, flags));
+            crate::gamecpp::msg_direct::with_statistics(
+                owner.unwrap_or_else(|| rec::user_interface().owner),
+                cur_pl(),
+                |s, time, flags| s.raise(0x15, 1, time, flags),
+            );
             0
         }
         EE_SCREENS_GA_OP_PICK => {
             #[cfg(not(test))]
             {
+                let Some(owner) = owner else { return 0 };
                 let pt = [f[0], f[1]];
-                crate::gamecpp::picker::pick_default_at(pt, 0, i[0] != 0) as usize as i64
+                crate::gamecpp::picker::pick_default_at(owner, pt, 0, i[0] != 0) as usize as i64
             }
             #[cfg(test)]
             0
@@ -293,18 +297,15 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_CAN_GATHER => {
             #[cfg(not(test))]
             {
+                let Some(owner) = owner else { return 0 };
                 let other = i[0] as usize;
-                let rts = rec::rts(other);
-                i64::from(
-                    sys::ee_units_eu_can_gather(
-                        p as *mut c_void,
-                        other as *mut c_void,
-                        rts.mTileX as i64,
-                        rts.mTileY as i64,
-                        0,
-                        0,
-                    ) != 0,
-                )
+                let tile = rec::with_unit_in(owner, other, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+                i64::from(ee_sim::units::eu_body::game::run_can_gather_in(
+                    owner,
+                    (p as u64, other as u64),
+                    tile,
+                    (false, false),
+                ))
             }
             #[cfg(test)]
             0
@@ -312,15 +313,16 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_CAN_HEAL => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_lf_can_heal(p as u64, i[0] as u64) != 0)
+                i64::from(owner.is_some_and(|owner| sys::ee_units_lf_can_heal(owner, p as u64, i[0] as u64) != 0))
             }
             #[cfg(test)]
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_PROTECTED) => {
-            let handle = if i[1] != 0 { p } else { rec::complex_of(p) };
+            let Some(owner) = owner else { return 0 };
+            let handle = if i[1] != 0 { p } else { rec::complex_of_in(owner, p) };
             i64::from(
-                rec::try_with_unit(handle, |u| {
+                rec::try_with_unit_in(owner, handle, |u| {
                     u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
                 })
                 .unwrap_or(false),
@@ -329,13 +331,14 @@ pub(crate) fn ga(
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_SEEN) => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_cgq_is_seen_by(p as u64, cur_pl() as u64, true))
+                i64::from(owner.is_some_and(|owner| sys::is_seen_by_for(owner, p as u64, cur_pl() as u64, true)))
             }
             #[cfg(test)]
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_IMPROVEMENT_LEVEL) => {
-            rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+            let Some(owner) = owner else { return 0 };
+            rec::read_unit_in(owner, rec::UnitKey::Handle(p), |world, unit| {
                 let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
                 world.upgrade(stats)?.levels().get(i[2] as usize).copied()
             })
@@ -344,10 +347,15 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_P_EVENT => {
             #[cfg(not(test))]
             {
-                let next = ee_sim::units::player::with_player_mut(cur_pl() as u64, |player| {
-                    player.events.events.as_deref_mut().and_then(sys::ee_units_events_next)
-                })
-                .flatten();
+                let player = cur_pl() as u64;
+                let next = owner
+                    .unwrap_or_else(|| rec::user_interface().owner)
+                    .update(std::panic::Location::caller(), |world| {
+                        ee_sim::units::player::with_player_mut_in(world, player, |player| {
+                            player.events.events.as_deref_mut().and_then(sys::ee_units_events_next)
+                        })
+                    })
+                    .flatten();
                 let (x, y) = next.unwrap_or_default();
                 i[1] = i64::from(x);
                 i[2] = i64::from(y);
@@ -377,11 +385,11 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            rec::dop::image(dop).owner as i64
+            owner.map_or(0, |owner| rec::dop::image(owner, dop).owner as i64)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
-            rec::dop::image(dop).object.base.mUnit.raw() as i64
+            owner.map_or(0, |owner| rec::dop::image(owner, dop).object.base.mUnit.raw() as i64)
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());
@@ -390,7 +398,10 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FILL => {
             #[cfg(not(test))]
             {
-                let (_, v) = ee_sim::units::uu_ffi::farm_drop_sites(p as u64);
+                let (_, v) = ee_sim::units::uu_direct::farm_drop_sites(
+                    owner.expect("farm drop sites require the action session"),
+                    p as u64,
+                );
                 GA_FARMERS.with(|s| s.borrow_mut().extend(v));
             }
             0
@@ -408,16 +419,10 @@ pub(crate) fn ga(
             #[cfg(not(test))]
             {
                 let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-                let geff = sys::ee_gfx_geffect_get(i[0] as u32);
                 let mut handle = i[1] as u32;
-                crate::gamecpp::fx_world::ee_gamecpp_fw_unit_to_point(
-                    crate::gamecpp::fx_world::current(),
-                    p as *mut c_void,
-                    &pt,
-                    geff,
-                    &mut handle,
-                    0,
-                );
+                crate::sim_world::WorldScope::with_current(|scope| {
+                    ee_render::gfx::ffi_manager::target_marker(scope.token(), p as u64, pt, i[0] as u32, &mut handle)
+                });
                 i[1] = i64::from(handle);
             }
             0
@@ -486,7 +491,11 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_OPT_COPY => {
             let dst = (rec::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)) as *mut c_void;
             let src = (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_OPTIONS) as *const c_void;
-            crate::gamecpp::options::ee_gamecpp_options_assign(dst, src);
+            crate::gamecpp::options::ee_gamecpp_options_assign(
+                owner.unwrap_or_else(|| rec::user_interface().owner),
+                dst,
+                src,
+            );
             0
         }
         EE_SCREENS_GAH_N_SIERRA_ID => {
@@ -511,10 +520,11 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_N_KEEP_TEXT | EE_SCREENS_GAH_N_KEEP_HUMAN | EE_SCREENS_GAH_N_KEEP_GAME_NAME => {
             use ee_sim::units::player_objects::{human_name, player_name};
             let player = rec::g_player(i[1] as usize) as u64;
+            let Some(owner) = owner else { return 0 };
             match op {
-                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = human_name(player),
-                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = player_name(player),
-                _ => r.data.game_name = player_name(player),
+                EE_SCREENS_GAH_N_KEEP_HUMAN => r.data.name = human_name(owner, player),
+                EE_SCREENS_GAH_N_KEEP_TEXT => r.data.text = player_name(owner, player),
+                _ => r.data.game_name = player_name(owner, player),
             }
             0
         }
@@ -524,8 +534,9 @@ pub(crate) fn ga(
                 let u = p;
                 let (pl, ut) = rec::owner_and_type(u).expect("live unit class");
                 let ut = ut as i32;
-                if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
-                    refs.economy(|e| e.apply(ut, r.mImprovement as i32, i[1] != 0));
+                let owner = owner.expect("editor improvement owner");
+                if let Some(refs) = ee_sim::units::player::refs_of(owner, pl as u64) {
+                    refs.economy(|e| e.apply(owner, ut, r.mImprovement as i32, i[1] != 0));
                 }
             }
             0
@@ -536,12 +547,13 @@ pub(crate) fn ga(
             {
                 let pl_idx = r.data.players[i[1] as usize] as usize;
                 let pl = rec::g_player(pl_idx);
-                sys::apply_player_civilization(pl);
+                sys::apply_player_civilization(owner.expect("editor civilization requires world owner"), pl);
             }
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => {
             crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
+                owner.expect("editor save requires world owner"),
                 &r.data.file_name,
                 ee_time_get() as u32,
                 r.mFlag,
@@ -553,7 +565,7 @@ pub(crate) fn ga(
             if p == 0 {
                 return 0;
             }
-            let mut file = ee_base::fs::CppFile(p as *mut c_void);
+            let mut file = unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) };
             let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() else { return 0 };
             if op == EE_SCREENS_GAH_E_SPEC_QUICK {
                 let name = crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice());
@@ -576,9 +588,9 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_E_SAVE_INTO => {
             #[cfg(not(test))]
             {
-                let mut source = ee_base::fs::CppFile(p as *mut c_void);
+                let mut source = unsafe { ee_base::fs::CppFile::from_raw(p as *mut c_void) };
                 if let ee_base::fs::spec::FsFileMut::Mem(memory) = source.as_file_mut() {
-                    memory.state_mut().save_prefixed(&mut ee_base::fs::CppFile(i[1] as usize as *mut c_void));
+                    memory.state_mut().save_prefixed(&mut unsafe { ee_base::fs::CppFile::from_raw(i[1] as usize as *mut c_void) });
                 }
             }
             0
@@ -875,7 +887,7 @@ mod hud_action_tests {
         let slot = GameAction::new(EE_SCREENS_GA_SCROLL);
         let address = slot.handle();
         let mut f = [0.; 8];
-        let mut query = |op, r: &mut EeScreensGaFields| super::ga(op, r, 0, &mut [0; 8], &mut f);
+        let mut query = |op, r: &mut EeScreensGaFields| super::ga(None, op, r, 0, &mut [0; 8], &mut f);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut slot.fields()) as usize, address);
         let mut standalone = EeScreensGaFields::zeroed(EE_SCREENS_GA_MINI_MAP);
         assert_eq!(query(EE_SCREENS_GA_OP_ACTION, &mut standalone), 0);

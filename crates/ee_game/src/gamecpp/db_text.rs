@@ -44,22 +44,22 @@ const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
 pub(crate) fn file_open_read(file: P) -> i64 {
-    CppFile(file as *mut _).open(DX_READ) as i64
+    unsafe { CppFile::from_raw(file as *mut _) }.open(DX_READ) as i64
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) -> i64 {
-    CppFile(file as *mut _).close() as i64
+    unsafe { CppFile::from_raw(file as *mut _) }.close() as i64
 }
 
 /// `file->GetLength(length)`.
 pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
-    CppFile(file as *mut _).length(length) as i64
+    unsafe { CppFile::from_raw(file as *mut _) }.length(length) as i64
 }
 
 /// Read at most the supplied buffer's length.
 pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = CppFile(file as *mut _).as_file_mut().read_bytes(buf);
+    let (status, got) = unsafe { CppFile::from_raw(file as *mut _) }.as_file_mut().read_bytes(buf);
     if let Some(n) = got {
         *read = n;
     }
@@ -68,8 +68,8 @@ pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
 
 /// `FSDeleteFile(file)` of a file a path found (a memory file too).
 pub(crate) fn file_delete(file: P) {
-    // SAFETY: a live file the caller owns (a path was made before it)
-    ee_base::fs::path_obj::delete_found_file_handle(file);
+    // SAFETY: the game's file handle, owned by the caller and not used again
+    unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(file)) };
 }
 
 /// A whole file's bytes; None when it cannot be read.

@@ -408,8 +408,8 @@ fn is_channel_busy_playing(channel: u32) -> i32 {
         0
     }
 }
-fn load_wave_data(spec: usize, s: usize) -> i32 {
-    let name = w(|w| w.specs[spec - 1].as_ref().unwrap().clone());
+fn load_wave_data(spec: &crate::sound::manager::FileSpec, s: usize) -> i32 {
+    let name = w(|w| w.specs[spec.0 - 1].as_ref().unwrap().clone());
     let n = new_label(s);
     t(format!("loadwave:{}>S{n}", String::from_utf8_lossy(&name)));
     if w(|w| w.load_fail) && name[0] == b'b' {

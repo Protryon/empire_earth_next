@@ -5,7 +5,6 @@
 
 use crate::screens::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
 use crate::screens::chat::EE_SCREENS_TEXT_CH_CHAT;
-use crate::screens::civ_choice::{EE_SCREENS_TEXT_PDCS_CIV_FILE, EE_SCREENS_TEXT_PDCS_CIV_NAME};
 use crate::screens::custom_campaign::{
     EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, EE_SCREENS_TEXT_CAMPAIGN_FILES, EE_SCREENS_TEXT_MESSAGE_NONE_FOUND,
 };
@@ -106,9 +105,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
             c.tt_server_port(Out::of(&mut out));
             out
         }
-        // the civilization choice form's (civ_choice.rs)
-        EE_SCREENS_TEXT_PDCS_CIV_NAME => string(c.tt_pdcs_civ_name_id(arg)),
-        EE_SCREENS_TEXT_PDCS_CIV_FILE => out_text(|o| c.tt_pdcs_civ_file(arg, o)),
         // the custom campaign form's (custom_campaign.rs): the files of data\Campaigns with the campaign extension
         EE_SCREENS_TEXT_CAMPAIGN_FILES => {
             c.tt_cf_files_clear();
@@ -367,12 +363,7 @@ mod tests {
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 1), Some(Some(string(TT_ENGINE_CLASSIC_STRING + 1))));
         f.answer("tt_engine_ai", &[0x20]).text("tt_engine_ai_name", b"Bob");
         assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_LE_ENGINE, 3), Some(Some(b"Bob".to_vec())));
-        for which in [
-            EE_SCREENS_TEXT_PDCS_CIV_NAME,
-            EE_SCREENS_TEXT_PDCS_CIV_FILE,
-            EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY,
-            EE_SCREENS_TEXT_LE_GENERATOR_NAME,
-        ] {
+        for which in [EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME] {
             assert!(text(&mut f, 0, which, 0).is_some());
         }
         assert_eq!(text(&mut f, 0, 0xffff_fff0, 0), None);

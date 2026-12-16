@@ -1,5 +1,6 @@
 //! Lazy impact reads and ordered ground and water captures.
 //! Placement, goals and decals happen after the decision has been recorded.
+use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
 use crate::units::uc_create::*;
 use crate::units::ucs_shots::{on_target_tiles, ShotHost};
@@ -15,9 +16,9 @@ pub(crate) trait ImpactReads: ShotHost {
     fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool;
     fn can_move(&mut self, class: u64, unit: u64) -> bool;
     fn bomb(&mut self, class: u64) -> bool;
-    fn position(&mut self, unit: u64) -> [f32; 3];
-    fn location(&mut self, unit: u64) -> [f32; 3];
-    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool);
+    fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace);
+    fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace);
+    fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace);
     fn shell_hole(&mut self, unit: u64) -> bool;
     fn attack_ground(&mut self, unit: u64, point: [f32; 3]);
     fn decal(&mut self, unit: u64, point: [f32; 3]);
@@ -58,10 +59,14 @@ impl<H: ImpactReads + ?Sized> ImpactHost for Lazy<'_, '_, H> {
 }
 
 /// `EECombatImpact(class, unit, in)`: the test of `input.kind` over the shot's lazy reads, captured as CBGI or CBWI.
-fn test<H: ImpactReads + ?Sized>(s: &mut UnitContext<'_, H>, input: &mut EeCombatImpactIn) -> EeCombatImpactOut {
+fn test<H: ImpactReads + ?Sized>(
+    s: &mut UnitContext<'_, H>,
+    input: &mut EeCombatImpactIn,
+    trace: FormulaTrace,
+) -> EeCombatImpactOut {
     let out = impact(input, &mut Lazy(s));
     let water = input.kind == EE_COMBAT_IMPACT_PROJECTILE_WATER || input.kind == EE_COMBAT_IMPACT_MISSILE_WATER;
-    s.h.capture_formula(crate::combat::captured::UnitCapture::Impact { water, input, output: &out });
+    s.h.capture_formula(trace, crate::combat::captured::UnitCapture::Impact { water, input, output: &out });
     out
 }
 
@@ -83,13 +88,13 @@ pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, 
     let (flight_time, start_z) = s.h.flight(unit);
     let mut input =
         EeCombatImpactIn { kind: EE_COMBAT_IMPACT_PROJECTILE_GROUND, bomb, flight_time, start_z, ..Default::default() };
-    let (position, present) = s.h.projectile_site(unit);
+    let (position, present, trace) = s.h.projectile_site(unit);
     input.position = position;
     input.tile_present = i32::from(present);
     input.has_goal = i32::from(goal != 0);
     input.goal_kind = goal_kind(&mut s, goal);
     input.shell_hole = i32::from(s.h.shell_hole(unit));
-    let out = test(&mut s, &mut input);
+    let out = test(&mut s, &mut input, trace);
     if out.result == 0 {
         return false;
     }
@@ -105,8 +110,12 @@ pub(crate) fn projectile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, 
 }
 
 /// A water test (`kind`) at `position`: an attack on the ground at its point when it says so.
-fn water<H: ImpactReads + ?Sized>(s: &mut UnitContext<'_, H>, mut input: EeCombatImpactIn) -> bool {
-    let out = test(s, &mut input);
+fn water<H: ImpactReads + ?Sized>(
+    s: &mut UnitContext<'_, H>,
+    trace: FormulaTrace,
+    mut input: EeCombatImpactIn,
+) -> bool {
+    let out = test(s, &mut input, trace);
     if out.goal == EE_COMBAT_IMPACT_GOAL_WATER {
         let p = out.goal_point;
         s.h.attack_ground(s.unit, p);
@@ -124,26 +133,26 @@ pub(crate) fn projectile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, u
         flight_time: s.h.flight(unit).0,
         ..Default::default()
     };
-    let position = s.h.position(unit);
+    let (position, trace) = s.h.position(unit);
     input.position = position;
-    water(&mut s, input)
+    water(&mut s, trace, input)
 }
 
 /// `MissileCheckWaterImpact(unit)`: whether the missile hit water (z 0 or below on terrain it cannot cross); if so,
 /// it attacks the ground there.
 pub(crate) fn missile_water<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
-    let position = s.h.location(unit);
-    water(&mut s, EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position, ..Default::default() })
+    let (position, _, trace) = s.h.missile_state(unit);
+    water(&mut s, trace, EeCombatImpactIn { kind: EE_COMBAT_IMPACT_MISSILE_WATER, position, ..Default::default() })
 }
 
 /// `TorpedoCheckGroundImpact(unit)`: at ground at or above sea level, an attack on the ground there; true.
 pub(crate) fn torpedo_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
     let mut input = EeCombatImpactIn { kind: EE_COMBAT_IMPACT_TORPEDO_GROUND, ..Default::default() };
-    let position = s.h.position(unit);
+    let (position, trace) = s.h.position(unit);
     input.position = position;
-    let out = test(&mut s, &mut input);
+    let out = test(&mut s, &mut input, trace);
     if out.goal == EE_COMBAT_IMPACT_GOAL_GROUND {
         let p = out.goal_point;
         s.h.attack_ground(s.unit, p);
@@ -156,10 +165,10 @@ pub(crate) fn torpedo_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
 pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = UnitContext { h, class, unit };
     let goal = s.h.current_goal(unit);
-    let position = s.h.location(unit);
+    let (position, flight_time, trace) = s.h.missile_state(unit);
     let mut input = EeCombatImpactIn {
         kind: EE_COMBAT_IMPACT_MISSILE_GROUND,
-        flight_time: s.h.flight(unit).0,
+        flight_time,
         has_goal: i32::from(goal != 0),
         ..Default::default()
     };
@@ -169,7 +178,7 @@ pub(crate) fn missile_ground<H: ImpactReads + ?Sized>(h: &mut H, class: u64, uni
     input.launcher_missile_base = i32::from(launcher == 67);
     input.shell_hole = i32::from(s.h.shell_hole(unit));
     input.position = position;
-    let out = test(&mut s, &mut input);
+    let out = test(&mut s, &mut input, trace);
     if out.place != 0 {
         s.h.place(s.unit, position);
         let mut t = GeTransformation::IDENTITY;
@@ -226,36 +235,50 @@ mod game {
     use super::*;
     use crate::units::{
         goal_obj, rec, rust_goal,
-        uc_body::{game::Game, UcHost},
+        uc_body::{game::SessionGame, UcHost},
     };
-    impl ImpactReads for Game {
+    impl ImpactReads for SessionGame<'_> {
         fn ground_z(&mut self, p: [f32; 3]) -> f32 {
-            crate::terrain::ground::project(0, p)[2]
+            crate::terrain::ground::project(self.records.owner, 0, p)[2]
         }
         fn tile_height(&mut self, unit: u64) -> f32 {
-            rec::with_read(|t| Some(rec::unit_view(t, unit)?.tile()?.height())).unwrap_or_default()
+            crate::world::RecordRead::scope_for(self.records.owner, |t| Some(rec::unit_view(t, unit)?.tile()?.height()))
+                .unwrap_or_default()
         }
         fn attack_target(&mut self, unit: u64) -> u64 {
-            crate::combat::goal_attack::attack_of(self.current_goal(unit)).target
+            crate::combat::goal_attack::attack_of_for(self.records.owner, self.current_goal(unit)).target
         }
         fn building(&mut self, unit: u64) -> bool {
-            let k = rec::unit_class_handle(unit);
-            crate::units::cls_dispatch::class_is_land_building(k)
-                || crate::units::host_fwd::with_class(k, |cf, _| cf.fields.mIsWall).unwrap_or(false)
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
+                self.records.owner,
+                |target| {
+                    target
+                        .unit()
+                        .and_then(|u| u.unit.mUnitClass)
+                        .and_then(|id| crate::units::rec::ClassRef::Slot(id).resolve(target.world))
+                        .is_some_and(|c| {
+                            crate::units::cls_dispatch::is_land_building(c.fields.mCategory as usize)
+                                || c.fields.mIsWall
+                        })
+                },
+            )
         }
         fn goal_location(&mut self, unit: u64) -> [f32; 3] {
+            let goal = self.current_goal(unit);
             let mut io = rust_goal::EeUnitsGoalIo::default();
-            goal_obj::invoke_io(self.current_goal(unit), rust_goal::GoalAction::Location, (0, 0), &mut io);
+            goal_obj::invoke_io_in(self.records.owner, goal, rust_goal::GoalAction::Location, (0, 0), &mut io);
             [io.f[0], io.f[1], io.f[2]]
         }
         fn same_tile(&mut self, unit: u64, x: f32, y: f32) -> bool {
             let (tx, ty) = (ee_base::random::float_to_long(x), ee_base::random::float_to_long(y));
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty)))
+                .read_for(self.records.owner, |world, handle| {
+                    ImpactSite::published(world, handle).is_some_and(|site| site.same_tile(tx, ty))
+                })
                 .unwrap_or(false)
         }
         fn can_move(&mut self, class: u64, unit: u64) -> bool {
-            rec::with_read(|t| {
+            crate::world::RecordRead::scope_for(self.records.owner, |t| {
                 let me = rec::unit_view(t, unit)?;
                 let terrain = me.tile()?.terrain_type();
                 let stats = me.stats();
@@ -273,28 +296,47 @@ mod game {
         fn bomb(&mut self, class: u64) -> bool {
             rec::with_class(class, |c| c.category() == 11).unwrap_or(false)
         }
-        fn position(&mut self, unit: u64) -> [f32; 3] {
-            crate::units::unit_geom::position_of(unit)
+        fn position(&mut self, unit: u64) -> ([f32; 3], FormulaTrace) {
+            crate::units::unit_geom::geometry_for(self.records.owner, unit, |world, source| {
+                Some((crate::units::unit_geom::position(source), FormulaTrace::for_session(&world.shared)))
+            })
+            .expect("a live unit")
         }
-        fn location(&mut self, unit: u64) -> [f32; 3] {
-            crate::units::host_fwd::unit_location(unit)
+        fn missile_state(&mut self, unit: u64) -> ([f32; 3], i32, FormulaTrace) {
+            (crate::units::unit_queries::UnitQueries { unit, class: 0 }).inspect_target_for(
+                self.records.owner,
+                |source| {
+                    let trace = FormulaTrace::for_session(&source.world.shared);
+                    let Some(u) = source.unit() else { return ([0.; 3], 0, trace) };
+                    let m = &u.physical_model.location.m;
+                    ([m[0][3], m[1][3], m[2][3]], u.complex.mFlightTime, trace)
+                },
+            )
         }
-        fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool) {
+        fn projectile_site(&mut self, unit: u64) -> ([f32; 3], bool, FormulaTrace) {
             crate::units::player_units::UnitQuery::Unit(unit)
-                .read(|world, handle| ImpactSite::published(world, handle).expect("a live unit").projectile())
+                .read_for(self.records.owner, |world, handle| {
+                    let (position, present) = ImpactSite::published(world, handle).expect("a live unit").projectile();
+                    (position, present, FormulaTrace::for_session(&world.shared))
+                })
                 .expect("installed world")
         }
         fn shell_hole(&mut self, unit: u64) -> bool {
-            rec::with_unit_class(unit, |_, c| !c.links.mShellHoleEffect.is_null()).unwrap_or(false)
+            rec::with_unit_class_in(self.records.owner, unit, |_, c| !c.links.mShellHoleEffect.is_null())
+                .unwrap_or(false)
         }
         fn attack_ground(&mut self, unit: u64, point: [f32; 3]) {
-            crate::units::uc_host_fwd::erupt_at(unit, point);
+            crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point);
         }
         fn decal(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-            crate::units::pm_host::impact_decal(unit, ee_base::math::types::Ge3DPoint { x, y, z });
+            crate::units::pm_host::impact_decal(self.records.owner, unit, ee_base::math::types::Ge3DPoint { x, y, z });
         }
         fn place(&mut self, unit: u64, point: [f32; 3]) {
-            crate::units::cu_more::place_on_ground(&mut crate::units::cu_body::game::Game::default(), unit, point);
+            crate::units::cu_more::place_on_ground(
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                point,
+            );
         }
     }
 }

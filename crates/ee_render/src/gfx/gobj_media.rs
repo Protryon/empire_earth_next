@@ -8,7 +8,6 @@
 //! Part lists, model handles, texture IDs and tag storage stay with the allocation.
 
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFramePart, EE_DATA_GRAPHIC_STATES};

@@ -276,9 +276,6 @@ impl UcaRust for Flight {
     fn hit_distance_squared(&mut self, _: u64, _: u64) -> f32 {
         unreachable!()
     }
-    fn add_weight(&mut self, _: u64) {
-        unreachable!()
-    }
     fn transform(&mut self, _: u64) -> GeTransformation {
         GeTransformation::IDENTITY
     }
@@ -477,7 +474,7 @@ fn a_plane_leaving_flies_off_the_map() {
     let instruction = crate::units::script::AircraftDeparture {
         distance: 1000.0,
         flight_time_ms: 1_000_000,
-        transfer_to_neutral: |unit| {
+        transfer_to_neutral: |_, unit| {
             assert_eq!(unit, 2);
             70
         },
@@ -485,7 +482,7 @@ fn a_plane_leaving_flies_off_the_map() {
     let on_map = DeparturePlan::project([3., 4.], instruction, |xy| xy == [600, 800]);
     assert_eq!(on_map.tile, [NO_TILE, NO_TILE]);
     let plan = DeparturePlan::project([3., 4.], instruction, |xy| h.map_tile(xy) != 0);
-    fly_off_map(&mut h, 1, 2, plan);
+    fly_off_map(&crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())), &mut h, 1, 2, plan);
     assert_eq!(
         h.events,
         [

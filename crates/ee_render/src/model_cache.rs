@@ -7,10 +7,11 @@
 //! What the draws need of a node is here too: its meshes (the draws build the renderer's model from them, frame 0 as
 //! its root's draw state's vertex edits show it), its root's draw state and the renderer entries its draws made.
 //!
-//! **Locks.** The table's lock is a leaf: nothing is called while it is held (the world's collision store, the
-//! renderer). Loads are serialized by their own lock, held across the load as the original's critical section was.
+//! **Locks.** Acquire the model table before the draw map when both are needed.
+//! Release both before calling the collision store or GX. Loads have their own lock.
 
 use ee_sim::geom::model_library::{ModelCollision, ModelLibrary, ModelNode, ModelReader, ModelTable as Table};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ee_sim::geom::collision::{CollisionModelId, CollisionStore};
@@ -264,7 +265,7 @@ struct CachedKey {
     key: MeshKey,
 }
 
-/// Renderer-owned node state attached to a shared model slot.
+/// Draw state lives entirely in the renderer, keyed by model generation.
 struct Node {
     mesh: Arc<NodeMesh>,
     render: RenderEntries,
@@ -288,12 +289,7 @@ impl Drop for Node {
     }
 }
 
-fn draw_data(node: &ModelNode) -> &Node {
-    node.draw_data.downcast_ref().expect("renderer model")
-}
-fn draw_data_mut(node: &mut ModelNode) -> &mut Node {
-    node.draw_data.downcast_mut().expect("renderer model")
-}
+type DrawNodes = BTreeMap<ModelHandle, Box<Node>>;
 
 /// `h`'s root and `h`'s sub-model path from it (empty for a root). A parent that does not list its child ends
 /// the walk there.
@@ -314,6 +310,7 @@ pub struct ModelCache {
     /// Serializes the loads (the original's critical section around `LoadModel`).
     loading: Mutex<()>,
     table: ModelLibrary,
+    draws: Mutex<DrawNodes>,
 }
 
 impl Default for ModelCache {
@@ -327,7 +324,23 @@ const DUMP_HEADER: &[u8] = b"\n\n*********Model Manager - Current Loaded Files I
 
 impl ModelCache {
     pub const fn new() -> ModelCache {
-        ModelCache { loading: Mutex::new(()), table: ModelLibrary::new() }
+        ModelCache { loading: Mutex::new(()), table: ModelLibrary::new(), draws: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// Simulation releases retire the identity and collision data immediately.
+    /// Drain before a draw frame, before allocating more device entries, and
+    /// during teardown (including headless runs with no graphics frames).
+    pub fn release_retired(&self) {
+        let handles = self.table.take_retired();
+        if handles.is_empty() {
+            return;
+        }
+        let released: Vec<_> = {
+            let mut draws = self.draws.lock();
+            handles.into_iter().filter_map(|h| draws.remove(&h)).collect()
+        };
+        // Node destructors enter GX. They must run outside both cache locks.
+        drop(released);
     }
 
     /// `LoadModel(name, shared)`: the cached root named `name`, else the model found on `path` (the data path's
@@ -367,6 +380,7 @@ impl ModelCache {
         if model.result != OK {
             return None;
         }
+        self.release_retired();
         let info = ModelInfo::from_cem(model, shared);
         // a loaded root's static renderer entry when the device is up (else its first static draw registers it; the
         // headless simulation, which never draws, never holds one)
@@ -377,11 +391,11 @@ impl ModelCache {
         #[cfg(test)]
         let static_id = None;
         let mut table = self.table.write();
-        let root = insert_nodes(&mut table, &mut built.into_iter(), &info, None, model);
-        if let Some(node) = table.get_mut(root).map(draw_data_mut) {
-            node.render.static_id = static_id;
-            node.loaded = model.counts.is_some();
-        }
+        let mut draws = self.draws.lock();
+        let root = insert_nodes(&mut table, &mut draws, &mut built.into_iter(), &info, None, model);
+        let node = draws.get_mut(&root).expect("a stored root");
+        node.render.static_id = static_id;
+        node.loaded = model.counts.is_some();
         table.by_name.insert(name.to_vec(), root);
         Some(root)
     }
@@ -395,12 +409,15 @@ impl ModelCache {
     /// cache holds one on a root) the root leaves the cache and goes.
     pub fn dereference(&self, h: ModelHandle) {
         self.table.owner().dereference(h);
+        self.release_retired();
     }
 
     /// `RemoveModel(h)`: the root `h` uncached and released when the cache holds its last reference; `NOT_FOUND`
     /// when it is not cached, else the decision's result.
     pub fn remove(&self, h: ModelHandle) -> i32 {
-        match self.table.remove(h) {
+        let result = self.table.remove(h);
+        self.release_retired();
+        match result {
             Some(true) => OK,
             Some(false) => managers::IN_USE,
             None => NOT_FOUND,
@@ -410,7 +427,9 @@ impl ModelCache {
     /// `RemoveAllModels`: every cached root no one else holds released and uncached, in name order; `OK`, or the
     /// last refusal's result.
     pub fn remove_all(&self) -> i32 {
-        if self.table.remove_all() {
+        let removed = self.table.remove_all();
+        self.release_retired();
+        if removed {
             OK
         } else {
             managers::IN_USE
@@ -442,7 +461,8 @@ impl ModelCache {
 
     /// The node's meshes; None for a stale handle.
     pub fn mesh(&self, h: ModelHandle) -> Option<Arc<NodeMesh>> {
-        self.table.read().get(h).map(|n| Arc::clone(&draw_data(n).mesh))
+        self.table.read().get(h)?;
+        self.draws.lock().get(&h).map(|n| Arc::clone(&n.mesh))
     }
 
     /// `GetParentModel()`.
@@ -478,20 +498,23 @@ impl ModelCache {
     /// `f` on the draw state a setter on `h` writes: its root's, with `h`'s sub-model path from it (empty for a
     /// root); None for a stale handle.
     pub fn with_root_draw<R>(&self, h: ModelHandle, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        let mut table = self.table.write();
-        let (root, path) = root_path(&table, h)?;
-        Some(f(&mut draw_data_mut(table.get_mut(root)?).draw, &path))
+        let (root, path) = root_path(&self.table.read(), h)?;
+        Some(f(&mut self.draws.lock().get_mut(&root)?.draw, &path))
     }
 
     /// The root's renderer entries; None for a stale handle.
     pub fn render_entries(&self, h: ModelHandle) -> Option<RenderEntries> {
-        self.table.read().get(h).map(|n| draw_data(n).render)
+        self.table.read().get(h)?;
+        self.draws.lock().get(&h).map(|n| n.render)
     }
 
     /// The root's renderer entries set.
     pub fn set_render_entries(&self, h: ModelHandle, entries: RenderEntries) {
-        if let Some(n) = self.table.write().get_mut(h) {
-            draw_data_mut(n).render = entries;
+        if !self.is_live(h) {
+            return;
+        }
+        if let Some(n) = self.draws.lock().get_mut(&h) {
+            n.render = entries;
         }
     }
 
@@ -499,8 +522,10 @@ impl ModelCache {
     /// node of its hierarchy in the walk's order (the root, then breadth first by slot), each with its mesh key
     /// (cached on the node for the path and vertex edit it was hashed with). None for a stale handle.
     pub fn draw_view(&self, h: ModelHandle, nodes: bool) -> Option<DrawView> {
-        let mut table = self.table.write();
-        let root = draw_data(table.get(h)?);
+        let table = self.table.read();
+        table.get(h)?;
+        let mut draws = self.draws.lock();
+        let root = draws.get(&h)?;
         let (draw, render, loaded) = (root.draw.clone(), root.render, root.loaded);
         let mut view = DrawView { draw, render, loaded, nodes: Vec::new() };
         if !nodes {
@@ -511,12 +536,12 @@ impl ModelCache {
         while at < queue.len() {
             let (node_h, parent, path) = queue[at].clone();
             let edit = view.draw.vertex_edit(&path);
-            let Some(node) = table.get_mut(node_h) else {
+            let Some(node) = table.get(node_h) else {
                 at += 1;
                 continue;
             };
             let info = Arc::clone(&node.info);
-            let draw_node = draw_data_mut(node);
+            let draw_node = draws.get_mut(&node_h)?;
             let cached =
                 draw_node.key.as_ref().filter(|c| c.path == path && c.edit.as_ref() == edit).map(|c| c.key.clone());
             let key = cached.unwrap_or_else(|| {
@@ -626,6 +651,7 @@ fn store_collision(
 /// model's handle. A sub-model holds its parent's reference, a root the cache's.
 fn insert_nodes(
     table: &mut Table,
+    draws: &mut DrawNodes,
     built: &mut impl Iterator<Item = BuiltNode>,
     info: &Arc<ModelInfo>,
     parent: Option<ModelHandle>,
@@ -633,24 +659,22 @@ fn insert_nodes(
 ) -> ModelHandle {
     let BuiltNode { mesh, collision } = built.next().expect("a node per stored model");
     let slots = model.counts.map_or(0, |c| c.sub_model as usize);
-    let h = table.insert(ModelNode {
-        info: Arc::clone(info),
-        parent,
-        subs: vec![None; slots],
-        references: 1,
-        collision,
-        draw_data: Box::new(Node {
+    let h =
+        table.insert(ModelNode { info: Arc::clone(info), parent, subs: vec![None; slots], references: 1, collision });
+    draws.insert(
+        h,
+        Box::new(Node {
             mesh: Arc::new(mesh),
             render: RenderEntries::default(),
             loaded: false,
             draw: ModelDrawState::default(),
             key: None,
         }),
-    });
+    );
     if model.counts.is_some() {
         for (i, sub) in model.sub_models.iter().enumerate().take(slots) {
             let sub_info = info.sub_model(i).cloned().unwrap_or_else(ModelInfo::constructed);
-            let sub_h = insert_nodes(table, built, &sub_info, Some(h), sub);
+            let sub_h = insert_nodes(table, draws, built, &sub_info, Some(h), sub);
             table.get_mut(h).expect("a live node").subs[i] = Some(sub_h);
         }
     }
@@ -681,7 +705,10 @@ impl PlacedModel {
 /// `GEPhysicalModel::SetModel` (and its constructor's and destructor's): the model in `slot` given back
 /// (`Dereference`), `model` kept and referenced (none for none). The new model's collision geometry (NULL for none).
 pub fn set_placed_model(slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
-    cache().table.owner().set_placed_model(slot, model)
+    let cache = cache();
+    let result = cache.table.owner().set_placed_model(slot, model);
+    cache.release_retired();
+    result
 }
 
 /// The game's model cache (was `gModelManager`: the one manager the game made at its start-up). The tests' threads

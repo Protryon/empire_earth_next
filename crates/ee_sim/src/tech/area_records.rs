@@ -14,14 +14,119 @@ use crate::tech::area_effect::{
 };
 use crate::units::rec;
 
-/// The two operations applied to a unit's entire list. Cloak starts
-/// with no strength, damage starts with the unmodified hit.
-pub(crate) enum Modifier {
-    Damage(i32),
-    Cloak,
+/// Bind the variant index to the data installed when the template was selected.
+/// Only building morale effects need a variant row, so other effects can be
+/// constructed before a variant table exists.
+#[cfg_attr(test, derive(Default))]
+pub struct AreaVariant {
+    data: std::sync::Arc<ee_data::tables::SimulationData>,
+    index: usize,
+}
+
+impl AreaVariant {
+    pub fn capture(world: &crate::World, index: usize) -> Self {
+        Self { data: world.data.clone(), index }
+    }
+
+    pub(crate) fn morale_bonus(&self) -> i32 {
+        self.data.game_variant(self.index).expect("active world game variant").mMoraleBonus
+    }
+}
+
+/// A modifier walk pauses for each graphic. On resume the caller resolves
+/// the same unit and borrows its current affecting list, not a saved copy.
+#[derive(Clone, Copy)]
+pub(crate) struct ModifierPass {
+    index: usize,
+    kind: i32,
+    original: i32,
+    pub(crate) value: i32,
+}
+
+pub(crate) struct ModifierGraphic {
+    graphic: AreaGraphicHandle,
+    unit: u64,
+}
+
+impl ModifierGraphic {
+    pub(crate) fn show(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        owner.emit_effect(EffectRequest {
+            graphic_effect: self.graphic.raw() as u64,
+            place: EffectPlace::Unit { unit: self.unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+    }
+}
+
+impl ModifierPass {
+    pub(crate) fn damage(hit: i32) -> Self {
+        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_DAMAGE, original: hit, value: hit }
+    }
+
+    pub(crate) fn cloak() -> Self {
+        Self { index: 0, kind: ae::EE_AREA_EFFECT_MODIFY_CLOAK, original: 0, value: 0 }
+    }
+
+    pub(crate) fn advance(&mut self, world: &crate::World, unit: &crate::world::Unit) -> Option<ModifierGraphic> {
+        let records = &world.shared.areas;
+        for &effect in unit.complex.mAffectingAreaEffects.items.iter().skip(self.index) {
+            self.index += 1;
+            let e = records.fields(effect.raw());
+            let (template, graphic) = records
+                .templates
+                .read(e.mTemplate.expect("live template").raw(), |t| (t.fields, t.links.mGraphicEffect));
+            let mut source = ModifierOwner { world, owner: e.mUnit };
+            if let Some(modified) = ae::modify(&mut source, &e, &template, self.kind, self.original) {
+                self.value = modified;
+                if let Some(graphic) = graphic {
+                    return Some(ModifierGraphic { graphic, unit: unit.as_handle() });
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn has_cloak(&self, world: &crate::World, unit: &crate::world::Unit) -> bool {
+        self.index != 0
+            || unit
+                .complex
+                .mAffectingAreaEffects
+                .items
+                .iter()
+                .any(|&effect| world.shared.areas.affecting_template(effect).0 == ae::EE_AREA_EFFECT_CLOAKING)
+    }
+}
+
+struct ModifierOwner<'a> {
+    world: &'a crate::World,
+    owner: Option<AreaOwnerHandle>,
+}
+impl ae::AreaEffectHost for ModifierOwner<'_> {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        let mut reply = ae::EeAreaEffectReply::default();
+        let Some(unit) = self.owner.and_then(|owner| rec::unit_in(self.world, owner.raw() as u64)) else {
+            return reply;
+        };
+        match call.op {
+            ae::EeAreaEffectOp::OwnerHitPoints => reply.value = unit.unit.mHitPoints,
+            ae::EeAreaEffectOp::OwnerLeadership => {
+                reply.x =
+                    unit.unit.mStats.and_then(|s| self.world.upgrade(s.raw_u64())).map_or(0., |s| s.fields.mLeadership)
+            }
+            ae::EeAreaEffectOp::OwnerGarrisonBonus => {
+                reply.x =
+                    unit.unit.mUnitClass.and_then(|id| self.world.class(id)).map_or(0., |c| c.fields.mGarrisonBonus);
+            }
+            _ => unreachable!("unexpected modifier or strength owner query"),
+        }
+        reply
+    }
 }
 
 pub struct AreaRecords {
+    pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(crate) graphic_effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
+    pub(crate) sounds: std::sync::Arc<crate::units::audio::Sounds>,
     pub effects: Store<AreaEffectHead>,
     pub templates: Store<AreaEffectTemplateHead>,
     pub manager: Mutex<EeAreaEffectManagerFields>,
@@ -30,6 +135,9 @@ pub struct AreaRecords {
 impl Default for AreaRecords {
     fn default() -> Self {
         Self {
+            graphics: Default::default(),
+            graphic_effects: Default::default(),
+            sounds: Default::default(),
             effects: Store::new(|e| &mut e.count.mReferenceCount),
             templates: Store::new(|t| &mut t.count.mReferenceCount),
             manager: Default::default(),
@@ -105,9 +213,55 @@ pub enum Search {
     Immunity(i32),
 }
 
-fn relation(player: i32, other: i32) -> i32 {
-    crate::scenario::world_views::read_world(|world| relation_in(world, player, other))
+/// Owned search inputs in manager order. Test continents against the caller's
+/// map only after releasing the effect records, preserving CNTQ order.
+#[derive(Default)]
+pub struct AreaSearch(Vec<Candidate>);
+
+struct Candidate {
+    handle: AreaEffectHandle,
+    template: EeAreaEffectTemplateFields,
+    location: ee_base::math::types::Ge2DPoint,
+    scale: f32,
 }
+
+impl Candidate {
+    fn contains(&self, world: &crate::World, at: ee_base::math::types::Ge2DPoint) -> bool {
+        ae::is_within(&mut Regions(world), &self.template, at, self.location, self.scale, false)
+    }
+}
+
+impl AreaSearch {
+    pub fn find_in(&self, world: &crate::World, at: ee_base::math::types::Ge2DPoint) -> Option<AreaEffectHandle> {
+        self.0.iter().find(|candidate| candidate.contains(world, at)).map(|candidate| candidate.handle)
+    }
+}
+
+pub(crate) struct SpawnCloak {
+    at: ee_base::math::types::Ge2DPoint,
+    checks: Vec<(Candidate, Option<CoverageCheck>)>,
+}
+
+impl SpawnCloak {
+    pub(crate) fn covered_in(self, world: &crate::World) -> bool {
+        // Stop at the first area in range even if its owner cannot cloak this unit.
+        self.checks
+            .into_iter()
+            .find(|(area, _)| area.contains(world, self.at))
+            .and_then(|(_, check)| check)
+            .is_some_and(|check| check.covers_in(world))
+    }
+}
+
+struct Relations<'a>(&'a crate::World);
+
+impl ae::AreaEffectHost for Relations<'_> {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        debug_assert_eq!(call.op, ae::EeAreaEffectOp::Relation);
+        ae::EeAreaEffectReply { value: relation_in(self.0, call.a, call.b), ..Default::default() }
+    }
+}
+
 fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     let view = crate::world::WorldView::from_world(world);
     let at = |i: i32| view.as_ref().and_then(|v| v.player(i as usize));
@@ -125,9 +279,26 @@ fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     bits
 }
 
-/// Only immutable owner queries used by area effect calculations. All effect and
-/// template fields have been copied before entering the unit arena.
-struct Owner(Option<crate::ids::AreaOwnerHandle>);
+/// The containing path region is a property of this map. Read it at the
+/// exact point where the area test requests it, after geometric rejection.
+struct Regions<'a>(&'a crate::World);
+
+impl ae::AreaEffectHost for Regions<'_> {
+    fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
+        debug_assert_eq!(call.op, ae::EeAreaEffectOp::Continent);
+        let manager =
+            crate::astar::world_view::RegisteredManager::in_world(self.0).record().expect("live continent manager");
+        let tile = crate::astar::continent_grid::EePoint { x: call.a, y: call.b };
+        let region = manager.region_id_in(self.0, tile, crate::astar::cm_unit::PATH_NON_SPACE);
+        ae::EeAreaEffectReply { value: i32::from(region), ..Default::default() }
+    }
+}
+
+/// Immutable owner queries after copying the effect and template fields.
+struct Owner<'a> {
+    world: &'a dyn crate::world::game_hooks::GameWorld,
+    unit: Option<crate::ids::AreaOwnerHandle>,
+}
 
 fn owner_scale(world: &crate::World, source: Option<AreaOwnerHandle>) -> Option<f32> {
     source.map(|owner| {
@@ -138,41 +309,33 @@ fn owner_scale(world: &crate::World, source: Option<AreaOwnerHandle>) -> Option<
     })
 }
 
-impl ae::AreaEffectHost for Owner {
+impl ae::AreaEffectHost for Owner<'_> {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         use ae::EeAreaEffectOp::*;
         let mut r = ae::EeAreaEffectReply::default();
-        match call.op {
-            Relation => {
-                r.value = relation(call.a, call.b);
-                return r;
-            }
-            Continent => {
-                const NON_SPACE: i32 = 4;
-                r.value = i32::from(crate::astar::world_view::registered().region_id(call.a, call.b, NON_SPACE));
-                return r;
-            }
-            _ => {}
+        if call.op == Continent {
+            return self.world.inspect(|world| Regions(world).call(call));
         }
-        let Some(owner) = self.0 else { return r };
+        let Some(owner) = self.unit else { return r };
         let handle = owner.raw() as u64;
-        match call.op {
-            OwnerScale => {
-                r.ok = true;
-                r.x = rec::with_unit_stats(handle, |s| s.mAreaEffectScale).unwrap_or(0.0);
+        r.ok = matches!(call.op, OwnerScale);
+        rec::with_unit_and_class_in(self.world, handle, |world, unit, class| {
+            let stats = || world.upgrade(unit.unit.mStats?.raw_u64());
+            match call.op {
+                OwnerScale => r.x = stats().map_or(0., |s| s.fields.mAreaEffectScale),
+                OwnerHitPoints => r.value = unit.unit.mHitPoints,
+                OwnerLeadership => r.x = stats().map_or(0., |s| s.fields.mLeadership),
+                OwnerGarrisonBonus => r.x = class.map_or(0., |c| c.fields.mGarrisonBonus),
+                _ => unreachable!("not an area owner query"),
             }
-            OwnerHitPoints => r.value = rec::with_unit(handle, |u| u.unit.mHitPoints).unwrap_or(0),
-            OwnerLeadership => r.x = rec::with_unit_stats(handle, |s| s.mLeadership).unwrap_or(0.0),
-            OwnerGarrisonBonus => r.x = rec::with_unit_class(handle, |_, c| c.fields.mGarrisonBonus).unwrap_or(0.0),
-            _ => unreachable!("not an area owner query"),
-        }
+        });
         r
     }
 }
 
-/// The global pass needs only the unit arena. A local continent query can
-/// record a CNTQ event, so its caller must first release the World borrow.
-pub(crate) struct CoverageCheck {
+/// Snapshot of effect and target properties. Local effects can additionally
+/// query the supplied world's region grid and emit CNTQ records.
+pub struct CoverageCheck {
     target: Coverage,
     effect: EeAreaEffectFields,
     template: EeAreaEffectTemplateFields,
@@ -181,12 +344,19 @@ pub(crate) struct CoverageCheck {
     point: ee_base::math::types::Ge2DPoint,
 }
 impl CoverageCheck {
-    pub(crate) fn covers(mut self) -> bool {
-        ae::covers(&mut self.target, &self.effect, &self.template, self.player, self.other, self.point)
+    pub fn covers_in(self, world: &crate::World) -> bool {
+        ae::covers(
+            &mut CoverageView { target: &self.target, world },
+            &self.effect,
+            &self.template,
+            self.player,
+            self.other,
+            self.point,
+        )
     }
-    pub(crate) fn covers_global(self) -> bool {
+    pub(crate) fn covers_global(self, world: &crate::World) -> bool {
         assert!(self.template.mRadius <= 0.);
-        self.covers()
+        self.covers_in(world)
     }
 }
 
@@ -201,29 +371,34 @@ struct Coverage {
     tech_kind4: bool,
 }
 
-impl ae::AreaEffectHost for Coverage {
+struct CoverageView<'a> {
+    world: &'a crate::World,
+    target: &'a Coverage,
+}
+
+impl ae::AreaEffectHost for CoverageView<'_> {
     fn call(&mut self, call: &ae::EeAreaEffectCall) -> ae::EeAreaEffectReply {
         use ae::EeAreaEffectOp::*;
         let mut r = ae::EeAreaEffectReply::default();
         match call.op {
-            TargetInSet => r.ok = self.in_set,
-            TargetBuilt => r.ok = self.built,
-            TargetRepairable => r.ok = self.repairable,
+            TargetInSet => r.ok = self.target.in_set,
+            TargetBuilt => r.ok = self.target.built,
+            TargetRepairable => r.ok = self.target.repairable,
             TargetPosition => {
-                r.x = self.position[0];
-                r.y = self.position[1];
+                r.x = self.target.position[0];
+                r.y = self.target.position[1];
             }
             TargetCarrierPlanet => {
-                r.ok = self.planet.is_some();
-                r.value = self.planet.unwrap_or_default();
+                r.ok = self.target.planet.is_some();
+                r.value = self.target.planet.unwrap_or_default();
             }
-            TargetTechKind4 => r.ok = self.tech_kind4,
-            Relation => r.value = self.relation,
+            TargetTechKind4 => r.ok = self.target.tech_kind4,
+            Relation => r.value = self.target.relation,
             OwnerScale => {
-                r.ok = self.scale.is_some();
-                r.x = self.scale.unwrap_or_default();
+                r.ok = self.target.scale.is_some();
+                r.x = self.target.scale.unwrap_or_default();
             }
-            Continent => return Owner(None).call(call),
+            Continent => return Regions(self.world).call(call),
             _ => unreachable!("not a coverage query"),
         }
         r
@@ -240,13 +415,22 @@ enum AreaMedia {
 
 #[cfg(not(test))]
 impl AreaMedia {
-    fn apply(self) {
+    fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, records: &AreaRecords) {
         match self {
-            Self::Effect(effect, load) => crate::world::effects::load_media(effect.raw(), load),
-            Self::Object(object, load) => {
-                crate::units::upgrade_media::object_media(object.raw(), load);
+            Self::Effect(effect, load) => {
+                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false)
             }
-            Self::ReleaseEffect(effect) => crate::world::effects::release_media(effect.raw()),
+            Self::Object(object, load) => {
+                crate::units::upgrade_media::load_object(
+                    owner,
+                    &records.graphics,
+                    &records.graphic_effects,
+                    &records.sounds,
+                    object.raw(),
+                    load,
+                );
+            }
+            Self::ReleaseEffect(effect) => records.graphic_effects.release(effect.raw()),
         }
     }
 }
@@ -261,33 +445,58 @@ fn media(links: ae::EeAreaEffectTemplateLinks, load: bool, mut emit: impl FnMut(
 }
 
 impl AreaRecords {
-    /// Snapshot the active list without holding the manager lock across unit
-    /// reads or continent queries. Preserve the first match in manager order.
-    pub fn find(
+    /// Populate both effect links before the game resolves the optional sound.
+    /// Only positive database indices replace an existing slot.
+    pub fn init_template_effects(&self, id: AreaTemplateHandle, data: &ae::EeAreaEffectData) {
+        self.templates.update(id.raw(), |t| ae::template_init(&mut t.fields, data));
+        for (secondary, index) in [(false, data.mGraphicEffect), (true, data.mGraphicEffect18)] {
+            if index <= 0 {
+                continue;
+            }
+            let effect = AreaGraphicHandle::from_raw(self.graphic_effects.get(index as u32));
+            self.templates.update(id.raw(), |t| {
+                if secondary {
+                    t.links.mGraphicEffect18 = effect;
+                } else {
+                    t.links.mGraphicEffect = effect;
+                }
+            });
+            if let Some(effect) = effect {
+                self.graphic_effects.retain(effect.raw());
+            }
+        }
+    }
+
+    /// Capture the links against the effect table that owns this template,
+    /// without keeping either lock while the caller writes output.
+    pub fn capture_template(&self, id: AreaTemplateHandle) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
+        let (fields, links) = self.templates.read(id.raw(), |t| (t.fields, t.links));
+        let indices = [links.mGraphicEffect, links.mGraphicEffect18]
+            .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e.raw()) as i32));
+        (fields, indices, crate::ids::AreaMediaHandle::opt_raw(links.mMedia))
+    }
+
+    /// Resolve the manager, excluded unit, protected owners and diplomacy
+    /// against the same arena. Only interval tests need a later map query.
+    pub fn search_in(
         &self,
+        world: &crate::World,
         search: Search,
-        at: ee_base::math::types::Ge2DPoint,
         player: u32,
         exclude: Option<AreaOwnerHandle>,
-    ) -> Option<AreaEffectHandle> {
+    ) -> AreaSearch {
         let effects = self.manager.lock().unwrap().mEffects.items.clone();
         let excluded = exclude
-            .and_then(|owner| rec::with_unit(owner.raw() as u64, |u| u.complex.mAreaEffects.items.clone()))
-            .unwrap_or_default();
-        effects.into_iter().find(|effect| {
-            let e = self.fields(effect.raw());
-            if excluded.contains(effect)
-                || e.mUnit.is_some_and(|owner| {
-                    rec::with_unit(owner.raw() as u64, |u| {
-                        u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
-                    })
-                    .unwrap_or(false)
-                })
-            {
-                return false;
+            .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
+            .map_or(&[][..], |u| u.complex.mAreaEffects.items.as_slice());
+        let mut matches = Vec::new();
+        for effect in effects {
+            if excluded.contains(&effect) {
+                continue;
             }
+            let e = self.fields(effect.raw());
             let t = self.template(&e);
-            let mut host = Owner(e.mUnit);
+            let mut host = Relations(world);
             let affects = match search {
                 Search::Effect(id) => t.mKind == id && ae::affects_player(&mut host, &t, e.mPlayer, player as i32),
                 Search::Immunity(id) => {
@@ -296,43 +505,57 @@ impl AreaRecords {
                         && ae::affects_player_reversed(&mut host, &t, e.mPlayer, player as i32)
                 }
             };
-            if !affects {
-                return false;
+            if !affects
+                || e.mUnit
+                    .and_then(|owner| rec::unit_in(world, owner.raw() as u64))
+                    .is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c))
+            {
+                continue;
             }
-            let scale = ae::scale(&mut host);
-            ae::is_within(&mut host, &t, at, e.mLocation, scale, false)
-        })
+            matches.push(Candidate {
+                handle: effect,
+                template: t,
+                location: e.mLocation,
+                scale: owner_scale(world, e.mUnit).unwrap_or(1.),
+            });
+            if t.mRadius <= 0. {
+                break;
+            }
+        }
+        AreaSearch(matches)
+    }
+
+    pub(crate) fn spawn_cloak_in(
+        &self,
+        world: &crate::World,
+        unit: u64,
+        player: u32,
+        at: ee_base::math::types::Ge2DPoint,
+    ) -> SpawnCloak {
+        let areas = self.search_in(world, Search::Effect(ae::EE_AREA_EFFECT_CLOAKING), player, None);
+        let checks = areas
+            .0
+            .into_iter()
+            .map(|area| {
+                let check = self.coverage_in(world, area.handle.raw(), unit, None);
+                (area, check)
+            })
+            .collect();
+        SpawnCloak { at, checks }
     }
 
     #[cfg(not(test))]
-    pub fn recount(&self, effect: AreaEffectHandle) {
+    pub fn recount_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
         let mut e = self.fields(effect.raw());
         let t = self.template(&e);
         let (at, player) = (e.mLocation, e.mPlayer);
-        ae::recount(&mut Owner(e.mUnit), &mut e, &t, at, |area| {
-            use crate::units::{player::PlayerQuery, player_units::Roster};
-            struct MoraleBuilding<'a> {
-                unit: u64,
-                area: &'a ae::BuildingSearch,
-            }
-            impl PlayerQuery for MoraleBuilding<'_> {
-                type Output = Option<i32>;
-                fn read(self, world: &crate::World, owner: u64) -> Self::Output {
-                    let u = crate::world::UnitView::from_world_handle(world, self.unit)?;
-                    let class = u.class()?;
-                    (u.player().map_or(0, |p| p.handle()) == owner
-                        && u.hit_points() as i32 > 0
-                        && u.is_built()
-                        && self.area.includes(u.tile_xy(), class.tile_size()))
-                    .then(|| class.unit_type() as i32)
-                }
-            }
-            crate::units::uu_ffi::collect_units(
+        ae::recount(&mut Owner { world: owner, unit: e.mUnit }, &mut e, &t, at, |area| {
+            use crate::units::uu_ffi::{collect_matching_in, RegionFilter};
+            let data = owner.inspect(|world| world.data.clone());
+            collect_matching_in(
+                owner,
                 area.rect,
-                |unit| {
-                    let kind = MoraleBuilding { unit, area: &area }.query(Roster::Slot(player as usize));
-                    kind.is_some_and(|ty| crate::tech::civ::rules().combat.morale_buildings.contains(&ty))
-                },
+                RegionFilter::Morale { slot: player as usize, area: &area, types: &data.rules.combat.morale_buildings },
                 &mut Vec::new(),
             )
         });
@@ -344,8 +567,8 @@ impl AreaRecords {
     }
 
     #[cfg(not(test))]
-    pub fn template_media(&self, index: u32, load: bool) {
-        self.visit_template(index, load, AreaMedia::apply);
+    pub fn template_media(&self, owner: &dyn crate::world::game_hooks::GameWorld, index: u32, load: bool) {
+        self.visit_template(index, load, |asset| asset.apply(owner, self));
     }
 
     fn visit_template(&self, index: u32, load: bool, emit: impl FnMut(AreaMedia)) {
@@ -378,19 +601,22 @@ impl AreaRecords {
     /// The media load precedes installing the owner. Reference the live unit
     /// before resolving its player, matching CreateAreaEffect.
     #[cfg(not(test))]
-    pub fn create(&self, index: u32, owner: Option<AreaOwnerHandle>) -> Option<AreaEffectHandle> {
-        let effect = self.construct(
-            index,
-            || {
-                let variant = crate::world::view::world_options(false).mVariant;
-                ee_data::tables::game_variant(variant as usize).expect("active world game variant").mMoraleBonus
-            },
-            AreaMedia::apply,
-        )?;
+    pub fn create(
+        &self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        index: u32,
+        owner: Option<AreaOwnerHandle>,
+        variant: AreaVariant,
+    ) -> Option<AreaEffectHandle> {
+        let effect = self.construct(index, || variant.morale_bonus(), |asset| asset.apply(session, self))?;
         if let Some(u) = owner {
             self.effects.update(effect.raw(), |r| r.fields.mUnit = Some(u));
-            crate::units::cu_fwd_view::unit_reference(u.raw() as u64);
-            let id = crate::units::unit_geom::with_unit(u.raw() as u64, |v| v.player().map_or(0, |p| p.id() as i32))
+            crate::units::cu_fwd_view::unit_reference_in(session, u.raw() as u64);
+            let id = session
+                .inspect(|w| {
+                    crate::world::UnitView::from_world_handle(w, u.raw() as u64)
+                        .and_then(|v| v.player_in(w).map(|p| p.id() as i32))
+                })
                 .unwrap_or(0);
             self.effects.update(effect.raw(), |r| r.fields.mPlayer = id);
         }
@@ -399,14 +625,14 @@ impl AreaRecords {
 
     #[cfg(not(test))]
     pub fn release_template(&self, t: AreaTemplateHandle) {
-        self.drop_template(t, AreaMedia::apply);
+        self.drop_template(t, |graphic| self.graphic_effects.release(graphic.raw()));
     }
 
-    fn drop_template(&self, t: AreaTemplateHandle, mut emit: impl FnMut(AreaMedia)) {
+    fn drop_template(&self, t: AreaTemplateHandle, mut release: impl FnMut(AreaGraphicHandle)) {
         self.templates.release(t.raw(), || {
             let links = self.templates.read(t.raw(), |r| r.links);
             for graphic in [links.mGraphicEffect, links.mGraphicEffect18].into_iter().flatten() {
-                emit(AreaMedia::ReleaseEffect(graphic));
+                release(graphic);
             }
         });
     }
@@ -422,7 +648,7 @@ impl AreaRecords {
         self.effects.release(effect.raw(), || {
             let t = self.fields(effect.raw()).mTemplate.expect("live area template");
             let links = self.templates.read(t.raw(), |r| r.links);
-            self.drop_template(t, &mut emit);
+            self.drop_template(t, |graphic| emit(AreaMedia::ReleaseEffect(graphic)));
             if let Some(unit) = self.fields(effect.raw()).mUnit {
                 release_owner(unit);
             }
@@ -431,8 +657,12 @@ impl AreaRecords {
     }
 
     #[cfg(not(test))]
-    pub fn release(&self, effect: AreaEffectHandle) {
-        self.destroy(effect, |u| crate::units::cu_fwd_view::unit_dereference(u.raw() as u64), AreaMedia::apply);
+    pub fn release(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) {
+        self.destroy(
+            effect,
+            |u| crate::units::cu_fwd_view::release_unit_ref_in(owner, u.raw() as u64),
+            |asset| asset.apply(owner, self),
+        );
     }
 
     pub fn fields(&self, effect: usize) -> EeAreaEffectFields {
@@ -441,19 +671,10 @@ impl AreaRecords {
     fn template(&self, e: &EeAreaEffectFields) -> EeAreaEffectTemplateFields {
         self.templates.read(e.mTemplate.expect("live effect template").raw(), |t| t.fields)
     }
-    /// Coverage with the source player and point provided by the caller.
-    pub fn covers(&self, effect: usize, player: i32, unit: u64, point: ee_base::math::types::Ge2DPoint) -> bool {
-        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, Some((player, point))))
-            .is_some_and(CoverageCheck::covers)
-    }
-
-    /// During unit production, the area center comes from the owner's live position.
-    pub fn covers_from_owner(&self, effect: usize, unit: u64) -> bool {
-        crate::scenario::world_views::read_world(|w| self.coverage_in(w, effect, unit, None))
-            .is_some_and(CoverageCheck::covers)
-    }
-
-    pub(crate) fn coverage_in(
+    /// Copy coverage inputs while the caller has the arena. A missing source
+    /// uses the effect owner's live position during production. Run the
+    /// returned check only after releasing the borrow (continent queries).
+    pub fn coverage_in(
         &self,
         w: &crate::World,
         effect: usize,
@@ -488,8 +709,8 @@ impl AreaRecords {
         let tech_kind4 = e.mKind == ae::EE_AREA_EFFECT_CLOAKING
             && crate::world::WorldView::from_world(w)
                 .and_then(|world| world.player(player as usize))
-                .and_then(|p| p.tech_tree())
-                .and_then(|tree| w.tech().tree_get(tree.tree_id(), class.map_or(0, |c| c.technology() as i32)))
+                .and_then(|p| p.tech_tree_id())
+                .and_then(|tree| w.tech().tree_get(tree, class.map_or(0, |c| c.technology() as i32)))
                 .and_then(|id| w.tech().node_data(id))
                 .is_some_and(|data| data.fields.mKind == 4);
         let other = u.player_in(w).map_or(0, |p| p.id() as i32);
@@ -522,9 +743,9 @@ impl AreaRecords {
         let t = self.manager.lock().unwrap().mTemplates[index as usize].expect("live area template");
         self.templates.read(t.raw(), |t| t.fields.mRadius)
     }
-    pub fn radius(&self, effect: usize) -> f32 {
+    pub fn radius_for(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: usize) -> f32 {
         let e = self.fields(effect);
-        ae::radius(&mut Owner(e.mUnit), &self.template(&e))
+        ae::radius(&mut Owner { world: owner, unit: e.mUnit }, &self.template(&e))
     }
     /// Same defaults as OwnerScale. A missing owner uses the template radius,
     /// but an owner without stats has scale zero.
@@ -534,20 +755,20 @@ impl AreaRecords {
         self.template(&fields).mRadius * scale
     }
 
-    fn strength(&self, effect: AreaEffectHandle) -> u32 {
+    fn strength_in(&self, world: &crate::World, effect: AreaEffectHandle) -> u32 {
         let e = self.fields(effect.raw());
-        ae::strength(&mut Owner(e.mUnit), &e, &self.template(&e)) as u32
+        ae::strength(&mut ModifierOwner { world, owner: e.mUnit }, &e, &self.template(&e)) as u32
     }
 
     /// Resolve groups using the template kind and strength using the instance
     /// kind. Ties keep the first occurrence. A stronger replacement goes last.
-    fn winners(&self, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
+    fn winners_in(&self, world: &crate::World, items: &[AreaEffectHandle]) -> ae::EeAreaEffectList {
         let mut kept = Vec::new();
         let mut kinds = Vec::new();
         for &effect in items {
             let kind = self.template(&self.fields(effect.raw())).mKind;
             if let Some(i) = kinds.iter().position(|&k| ae::same_group(kind, k)) {
-                if self.strength(effect) <= self.strength(kept[i]) {
+                if self.strength_in(world, effect) <= self.strength_in(world, kept[i]) {
                     continue;
                 }
                 kept.remove(i);
@@ -559,56 +780,17 @@ impl AreaRecords {
         ae::EeAreaEffectList { items: kept }
     }
 
-    /// Selection reads only fields. Snapshot once so owner queries can freely
-    /// borrow the unit arena. The original list still owns all its references.
-    pub fn strongest(&self, unit: u64) -> ae::EeAreaEffectList {
-        let list = rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.clone()).expect("live unit");
-        self.winners(&list.items)
+    /// Compare the list and its owners in one read. No media callback runs during selection.
+    pub fn strongest_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> ae::EeAreaEffectList {
+        owner.inspect(|world| {
+            let unit = rec::unit_in(world, unit).expect("live unit");
+            self.winners_in(world, &unit.complex.mAffectingAreaEffects.items)
+        })
     }
 
-    /// Retain the entire replacement before releasing any original reference.
-    /// The caller installs the result after the final destructor returns.
-    #[cfg(not(test))]
-    pub(crate) fn replace_affecting(&self, unit: u64) -> ae::EeAreaEffectList {
-        let kept = self.strongest(unit);
-        for effect in &kept.items {
-            self.effects.retain(effect.raw());
-        }
-        release_list(unit, UnitEffectList::Affecting);
-        kept
-    }
-
-    /// Every modifier sees the original value. A graphic can re-enter the
-    /// simulation, so re-resolve the next entry after each application.
-    pub(crate) fn apply_modifiers(&self, unit: u64, request: Modifier) -> i32 {
-        let (kind, value) = match request {
-            Modifier::Damage(hit) => (ae::EE_AREA_EFFECT_MODIFY_DAMAGE, hit),
-            Modifier::Cloak => (ae::EE_AREA_EFFECT_MODIFY_CLOAK, 0),
-        };
-        use crate::world::effects::{effects, EffectPlace, EffectRequest};
-        let mut out = value;
-        let mut index = 0;
-        while let Some(effect) =
-            rec::with_unit(unit, |u| u.complex.mAffectingAreaEffects.items.get(index).copied()).expect("live unit")
-        {
-            let e = self.fields(effect.raw());
-            if let Some(modified) = ae::modify(&mut Owner(e.mUnit), &e, &self.template(&e), kind, value) {
-                out = modified;
-                if let Some(graphic) = self.templates.read(e.mTemplate.unwrap().raw(), |t| t.links.mGraphicEffect) {
-                    effects().create(&EffectRequest {
-                        graphic_effect: graphic.raw() as u64,
-                        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-                    });
-                }
-            }
-            index += 1;
-        }
-        out
-    }
-
-    pub fn level(&self, effect: usize) -> i32 {
+    pub fn level_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: usize) -> i32 {
         let e = self.fields(effect);
-        ae::level(&mut Owner(e.mUnit), &e, &self.template(&e))
+        ae::level(&mut Owner { world: owner, unit: e.mUnit }, &e, &self.template(&e))
     }
     pub fn max_level(&self, effect: usize) -> i32 {
         self.fields(effect).mTemplate.map_or(0, |t| self.templates.read(t.raw(), |t| t.fields.mMaxLevel))
@@ -616,42 +798,67 @@ impl AreaRecords {
     pub fn mark_dirty(&self, effect: usize) {
         self.effects.update(effect, |e| ae::mark_dirty(&mut e.fields));
     }
-    pub fn mark_generated_dirty(&self, unit: u64) {
-        rec::with_unit(unit, |u| {
-            for effect in u.complex.mAreaEffects.items() {
-                self.mark_dirty(effect.raw());
-            }
-        })
-        .expect("live effect owner");
-    }
-    fn report_fields(&self, effect: AreaEffectHandle) -> (EeAreaEffectFields, Option<u32>) {
+    fn report_fields_in(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        effect: AreaEffectHandle,
+    ) -> (EeAreaEffectFields, Option<u32>) {
         let e = self.fields(effect.raw());
-        let id = e.mUnit.map(|o| rec::with_unit(o.raw() as u64, |u| u.rts.mUnitID).unwrap_or(0));
+        let id = e.mUnit.map(|o| rec::with_unit_in(owner, o.raw() as u64, |u| u.rts.mUnitID).unwrap_or(0));
         (e, id)
     }
-    pub fn checksum(&self, effect: AreaEffectHandle) -> i32 {
-        let (e, id) = self.report_fields(effect);
+    pub(crate) fn checksum_in(world: &crate::World, effect: AreaEffectHandle) -> i32 {
+        let fields = world.shared.areas.fields(effect.raw());
+        let owner = fields.mUnit.and_then(|unit| rec::unit_in(world, unit.raw() as u64));
+        ae::checksum(&fields, fields.mLocation, owner.map_or(0, |u| u.rts.mUnitID as i32))
+    }
+    pub fn checksum_for(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> i32 {
+        let (e, id) = self.report_fields_in(owner, effect);
         ae::checksum(&e, e.mLocation, id.unwrap_or(0) as i32)
     }
-    pub fn dump(&self, effect: AreaEffectHandle) -> String {
-        let (e, id) = self.report_fields(effect);
+    pub fn dump_in(&self, owner: &dyn crate::world::game_hooks::GameWorld, effect: AreaEffectHandle) -> String {
+        let (e, id) = self.report_fields_in(owner, effect);
         dump_text(&e, id)
     }
 }
 
-/// Keep the complete list visible during callbacks. Release in list order.
-/// The caller re-resolves the unit after the last destructor and clears its list.
-#[cfg(not(test))]
-pub(crate) fn release_list(unit: u64, kind: UnitEffectList) {
-    let items = rec::with_unit(unit, |u| kind.get(&u.complex).items.clone()).expect("live effect owner");
-    release_effects(items);
+/// The handles are meaningful only in their original area table. Copy them
+/// in list order so media callbacks can re-enter the unit arena.
+#[derive(Default)]
+pub struct AreaLinks {
+    pub records: std::sync::Arc<AreaRecords>,
+    pub items: Vec<AreaEffectHandle>,
 }
 
-#[cfg(not(test))]
-pub(crate) fn release_effects(items: Vec<AreaEffectHandle>) {
-    let records = crate::world::game_hooks::area_records();
-    for effect in items {
-        records.release(effect);
+impl AreaLinks {
+    pub(crate) fn capture(world: &crate::World, unit: u64, kind: UnitEffectList) -> Option<Self> {
+        let u = rec::unit_in(world, unit)?;
+        Some(Self { records: world.shared.areas.clone(), items: kind.get(&u.complex).items.clone() })
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn strongest(&self, world: &crate::World) -> ae::EeAreaEffectList {
+        self.records.winners_in(world, &self.items)
+    }
+
+    /// Keep every winner alive before the first release. Callers install
+    /// the replacement only once the final destructor returns.
+    #[cfg(not(test))]
+    pub(crate) fn replace_affecting(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        kept: &ae::EeAreaEffectList,
+    ) {
+        for effect in &kept.items {
+            self.records.effects.retain(effect.raw());
+        }
+        self.release(owner);
+    }
+    #[cfg(not(test))]
+    pub(crate) fn release(self, owner: &dyn crate::world::game_hooks::GameWorld) {
+        for effect in self.items {
+            self.records.release(owner, effect);
+        }
     }
 }
 
@@ -692,11 +899,50 @@ mod tests {
     use super::*;
     use crate::tech::area_effect::{EeAreaEffectCount, EeAreaEffectTemplateLinks};
 
+    use crate::world::game_hooks::{GameWorld, WorldAccess};
+    use std::panic::Location;
+    use std::sync::Mutex;
+
+    struct TestOwner(Mutex<WorldAccess>);
+    impl GameWorld for TestOwner {
+        fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.lock().unwrap().read(caller, f);
+        }
+        fn write(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            self.0.lock().unwrap().write(caller, f);
+        }
+    }
+
+    #[test]
+    fn area_lookup_records_only_the_first_in_range_effect_in_its_world() {
+        use crate::app::capture::{record_bytes, tests::recorded_on};
+        use crate::astar::cm_capture::CNTQ;
+        use ee_base::math::types::Ge2DPoint;
+
+        let mut world = crate::World::new();
+        crate::astar::world_view::install_manager(&mut world, |record| Box::leak(Box::new(record)));
+        let handle = AreaEffectHandle::from_raw(1).unwrap();
+        let candidate = |x| Candidate {
+            handle,
+            template: EeAreaEffectTemplateFields { mShape: 1, mRadius: 2., mUnitSet: 0, ..Default::default() },
+            location: Ge2DPoint { x, y: 6. },
+            scale: 1.,
+        };
+        let search = AreaSearch(vec![candidate(30.), candidate(4.), candidate(5.)]);
+        let bytes = recorded_on("area region", world.shared.recording.clone(), |_| {
+            assert_eq!(search.find_in(&world, Ge2DPoint { x: 5., y: 6. }), Some(handle));
+        });
+        // The first candidate is outside the square. The second queries the
+        // effect position and finds region zero on this empty map, ending the search.
+        let payload: Vec<_> = [17u32, 4, 6, 4, 0].into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(bytes, record_bytes(CNTQ, &payload));
+    }
+
     #[test]
     fn coverage_checks_the_unit_set_build_state_and_template_radius() {
-        use crate::app::unit_sets::{replace_records, DbUnitSet};
-        use crate::world::game_hooks::with_world_mut;
+        use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
         use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
         let records = AreaRecords::default();
         let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
@@ -712,35 +958,36 @@ mod tests {
         }));
         records.manager.lock().unwrap().mTemplates.push(template);
         let effect = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit) = {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             u.complex.mIsBuilt = false;
             u.physical_model.location.m[0][3] = 5.;
             u.physical_model.location.m[1][3] = 6.;
-            w.units_mut().insert(u, false)
-        });
-        let covers = |x| records.covers(effect.raw(), 0, unit, Ge2DPoint { x, y: 6. });
-        replace_records(&[]);
-        assert!(!covers(5.));
+            world.units_mut().insert(u, false)
+        };
+        let covers = |w: &crate::World, x| {
+            records
+                .coverage_in(w, effect.raw(), unit, Some((0, Ge2DPoint { x, y: 6. })))
+                .is_some_and(|check| check.covers_in(w))
+        };
+        ReplaceSets(&[]).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
         let mut rows = vec![DbUnitSet::default(); 5];
         rows[4].mID = 4;
-        replace_records(&rows);
-        assert!(!covers(5.));
-        with_world_mut(|w| w.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true);
-        assert!(covers(7.));
-        assert!(!covers(7.1));
-        replace_records(&[]);
-        assert!(!covers(5.));
-        with_world_mut(|w| {
-            w.units_mut().remove(id);
-        });
+        ReplaceSets(&rows).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
+        world.units_mut().get_mut(id).unwrap().complex.mIsBuilt = true;
+        assert!(covers(&world, 7.));
+        assert!(!covers(&world, 7.1));
+        ReplaceSets(&[]).apply_in(&mut world);
+        assert!(!covers(&world, 5.));
     }
 
     #[test]
     fn lookup_respects_immunity_direction_exclusions_and_protected_owners() {
-        use crate::world::game_hooks::with_world_mut;
         use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
         let records = AreaRecords::default();
         let immunity = ae::EE_AREA_EFFECT_CONVERSION_IMMUNITY;
         let t = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
@@ -752,28 +999,54 @@ mod tests {
         let a = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         let b = records.construct(0, || 0, |_| panic!("no template media")).unwrap();
         records.manager.lock().unwrap().mEffects.items = vec![a, b];
-        let (id, unit) = with_world_mut(|w| {
+        let (id, unit) = {
             let mut owner = Box::new(crate::world::Unit::new(true));
             owner.complex.mAreaEffects.items.push(a);
-            w.units_mut().insert(owner, false)
-        });
+            world.units_mut().insert(owner, false)
+        };
         let owner = AreaOwnerHandle::from_raw(unit as usize);
         records.effects.update(a.raw(), |r| r.fields.mUnit = owner);
         let at = Ge2DPoint { x: 3., y: 4. };
         let player = records.fields(a.raw()).mPlayer as u32;
         let other = player.wrapping_add(1);
-        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(a));
-        assert_eq!(records.find(Search::Immunity(immunity), at, player, None), None);
-        assert_eq!(records.find(Search::Immunity(immunity), at, other, owner), Some(b));
-        with_world_mut(|w| {
-            let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
+        let find = |w: &crate::World, search, at, player, exclude| {
+            records.search_in(w, search, player, exclude).find_in(w, at)
+        };
+        assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(a));
+        assert_eq!(find(&world, Search::Immunity(immunity), at, player, None), None);
+        assert_eq!(find(&world, Search::Immunity(immunity), at, other, owner), Some(b));
+        {
+            let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
             cx.mIsDisabled = true;
             cx.mDisabledReason = 0x1a;
-        });
-        assert_eq!(records.find(Search::Effect(immunity), at, player, None), Some(b));
-        with_world_mut(|w| {
-            w.units_mut().remove(id);
-        });
+        }
+        assert_eq!(find(&world, Search::Effect(immunity), at, player, None), Some(b));
+    }
+
+    #[test]
+    fn spawn_cloak_preserves_first_match_even_without_a_valid_owner() {
+        use ee_base::math::types::Ge2DPoint;
+        let mut world = crate::World::new();
+        let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let records = &world.shared.areas;
+        let template = AreaTemplateHandle::from_raw(records.templates.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields: EeAreaEffectTemplateFields { mKind: ae::EE_AREA_EFFECT_CLOAKING, mMode: 4, ..Default::default() },
+            links: Default::default(),
+        }));
+        records.manager.lock().unwrap().mTemplates.push(template);
+        let create = || records.construct(0, || 0, |_| panic!("no template media")).unwrap();
+        let first = create();
+        let second = create();
+        records.manager.lock().unwrap().mEffects.items = vec![first, second];
+        let point = Ge2DPoint { x: 1., y: 2. };
+        let check = records.spawn_cloak_in(&world, unit, 0, point);
+        assert_eq!(check.checks.len(), 1);
+        assert_eq!(check.checks[0].0.handle, first);
+        assert!(!check.covered_in(&world));
+        records.effects.update(first.raw(), |r| r.fields.mUnit = AreaOwnerHandle::from_raw(unit as usize));
+        world.units_mut().remove(id);
+        assert!(!world.shared.areas.spawn_cloak_in(&world, unit, 0, point).covered_in(&world));
     }
 
     #[test]
@@ -803,6 +1076,9 @@ mod tests {
         let sound = AreaMediaHandle::from_raw(8).unwrap();
         let links = EeAreaEffectTemplateLinks { mGraphicEffect: None, mGraphicEffect18: Some(g), mMedia: Some(sound) };
         records.templates.update(template.raw(), |r| r.links = links);
+        let (_, indices, media) = records.capture_template(template);
+        // The empty table uses count (0) for an unknown non-null handle.
+        assert_eq!((indices, media), ([-1, 0], 8));
         let events = RefCell::new(Vec::new());
         let record = |op| events.borrow_mut().push(Some(op));
         // The output may mutate the template without changing this traversal.
@@ -838,12 +1114,12 @@ mod tests {
     #[test]
     fn generated_effects_use_owner_id_and_mark_only_building_morale_dirty() {
         use crate::units::uc_body::UnitEdit;
-        use crate::world::game_hooks::{area_records, with_world_mut};
-        let records = area_records();
-        let (id, unit) = with_world_mut(|w| {
+        let session: &dyn GameWorld = &TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+        let (id, unit, records) = session.update(|w| {
             let mut u = Box::new(crate::world::Unit::new(true));
             u.rts.mUnitID = 0x123;
-            w.units_mut().insert(u, false)
+            let (id, unit) = w.units_mut().insert(u, false);
+            (id, unit, w.shared.areas.clone())
         });
         let make = |kind| {
             let effect = records.effects.insert(AreaEffectHead {
@@ -856,20 +1132,32 @@ mod tests {
                 },
             });
             let handle = AreaEffectHandle::from_raw(effect).unwrap();
-            with_world_mut(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
+            session.update(|w| UnitEdit::AddGeneratedEffect(handle).apply_in(w, unit)).unwrap();
             handle
         };
         let morale = make(ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
         let healing = make(ae::EE_AREA_EFFECT_HEALING);
-        records.mark_generated_dirty(unit);
+        session.update(|world| {
+            use crate::units::player::PlayerQuery;
+            let mut owner = Box::new(crate::world::Player::new());
+            owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
+            world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+            let player = world.register_unplaced_player(owner);
+            crate::units::uu_body::GeneratedEffects.read(world, player);
+            world.take_player_by_addr(player as usize).unwrap();
+        });
+        let links = session.inspect(|w| AreaLinks::capture(w, unit, UnitEffectList::Generated)).unwrap();
+        assert_eq!(links.items, [morale, healing]);
+        assert!(std::sync::Arc::ptr_eq(&links.records, &records));
         assert!(records.fields(morale.raw()).mDirty);
         assert!(!records.fields(healing.raw()).mDirty);
-        assert_eq!(records.checksum(morale), 0x123 + 5);
-        assert!(records.dump(healing).contains("#00000123"));
+        assert_eq!(records.checksum_for(session, morale), 0x123 + 5);
+        assert_eq!(session.inspect(|w| AreaRecords::checksum_in(w, morale)), 0x123 + 5);
+        assert!(records.dump_in(session, healing).contains("#00000123"));
         for effect in [morale, healing] {
             records.effects.release(effect.raw(), || {});
         }
-        with_world_mut(|w| {
+        session.update(|w| {
             UnitEdit::ClearReleasedEffects(UnitEffectList::Generated).apply_in(w, unit).unwrap();
             assert!(w.units().get(id).unwrap().complex.mAreaEffects.items.is_empty());
             w.units_mut().remove(id);
@@ -878,7 +1166,8 @@ mod tests {
 
     #[test]
     fn strongest_groups_preserve_ties_apply_unsigned_order_and_append_winners() {
-        let records = AreaRecords::default();
+        let world = crate::World::new();
+        let records = &world.shared.areas;
         let make = |kind, level| {
             let t = records.templates.insert(AreaEffectTemplateHead {
                 count: EeAreaEffectCount { mReferenceCount: 1 },
@@ -901,20 +1190,40 @@ mod tests {
         let other = make(ae::EE_AREA_EFFECT_HEALING, 9);
         for (level, replace) in [(2, false), (3, false), (5, true), (-1, true)] {
             let next = make(ae::EE_AREA_EFFECT_MORALE, level);
-            let got = records.winners(&[first, other, next]);
+            let got = records.winners_in(&world, &[first, other, next]);
             assert_eq!(got.items, if replace { [other, next] } else { [first, other] });
         }
-        let (_, unit) = crate::world::game_hooks::with_world_mut(|w| {
-            let mut u = Box::new(crate::world::Unit::new(true));
-            u.complex.mAffectingAreaEffects.items = vec![first, other, make(ae::EE_AREA_EFFECT_MORALE, 5)];
-            w.units_mut().insert(u, false)
-        });
-        assert_eq!(records.apply_modifiers(unit, Modifier::Damage(100)), 50);
-        assert_eq!(records.apply_modifiers(unit, Modifier::Cloak), 0);
-        crate::world::game_hooks::with_world_mut(|w| {
-            let id = w.units().id_of_handle(unit).unwrap();
-            w.units_mut().remove(id);
-        });
+        let mut unit = crate::world::Unit::new(true);
+        unit.complex.mAffectingAreaEffects.items = vec![first, other, make(ae::EE_AREA_EFFECT_MORALE, 5)];
+        let mut damage = ModifierPass::damage(100);
+        assert!(damage.advance(&world, &unit).is_none());
+        assert_eq!(damage.value, 50);
+        let mut cloak = ModifierPass::cloak();
+        assert!(!cloak.has_cloak(&world, &unit));
+        assert!(cloak.advance(&world, &unit).is_none());
+        assert_eq!(cloak.value, 0);
+
+        // Pause to emit the graphic, then see the updated list.
+        // The replacement modifies the original 100.
+        let template = records.fields(first.raw()).mTemplate.unwrap();
+        records.templates.update(template.raw(), |t| t.links.mGraphicEffect = AreaGraphicHandle::from_raw(7));
+        let mut pass = ModifierPass::damage(100);
+        let graphic = pass.advance(&world, &unit).unwrap();
+        assert_eq!(pass.value, 70);
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use crate::world::outputs::Output;
+        let replacement = make(ae::EE_AREA_EFFECT_MORALE, 2);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        graphic.show(owner);
+        let request = EffectRequest {
+            graphic_effect: 7,
+            place: EffectPlace::Unit { unit: unit.as_handle(), keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::Effect { request, reserved: None }]);
+        unit.complex.mAffectingAreaEffects.items[2] = replacement;
+        assert!(owner.inspect(|world| pass.advance(world, &unit)).is_none());
+        assert_eq!(pass.value, 80);
     }
 
     #[test]
@@ -925,6 +1234,24 @@ mod tests {
         let areas = a.areas();
         a.update(|world| assert!(std::sync::Arc::ptr_eq(&world.shared.areas, &a.areas())));
         assert!(!std::sync::Arc::ptr_eq(&areas, &b.areas()));
+        let owned = std::sync::Arc::downgrade(&a.shared());
+        let catalog = std::sync::Arc::downgrade(&a.shared().graphic_effects);
+        let env = a.shared().environment.clone();
+        a.update(|world| {
+            assert!(std::sync::Arc::ptr_eq(&areas.graphics, &world.shared.graphics));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, &world.shared.graphic_effects));
+            assert!(std::sync::Arc::ptr_eq(&areas.sounds, &world.shared.sounds));
+            assert!(std::sync::Arc::ptr_eq(&areas.graphic_effects, world.shared.environment.graphic_effects()));
+        });
+        drop(a);
+        assert!(owned.upgrade().is_none());
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphics, &b.areas().graphics));
+        assert!(!std::sync::Arc::ptr_eq(&areas.graphic_effects, b.shared().environment.graphic_effects()));
+        assert!(std::sync::Arc::ptr_eq(&areas, &env.areas));
+        drop(areas);
+        assert!(catalog.upgrade().is_some());
+        drop(env);
+        assert!(catalog.upgrade().is_none());
     }
 
     #[test]
@@ -957,5 +1284,80 @@ mod tests {
         });
         assert!(!effects.objects.lock().unwrap().contains_key(&effect));
         assert!(!templates.objects.lock().unwrap().contains_key(&template));
+    }
+
+    #[test]
+    fn two_world_owners_isolate_area_owner_queries_without_global_hooks() {
+        let first = TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+        let second = TestOwner(Mutex::new(WorldAccess::new(crate::World::new())));
+        let populate = |owner: &TestOwner, (unit_id, hp): (u32, i32), bonus: f32| {
+            let areas = owner.0.lock().unwrap().areas();
+            let t = areas.templates.insert(AreaEffectTemplateHead {
+                count: EeAreaEffectCount { mReferenceCount: 1 },
+                fields: EeAreaEffectTemplateFields {
+                    mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
+                    mRadius: 10.0,
+                    mLevel: 1,
+                    ..Default::default()
+                },
+                links: Default::default(),
+            });
+            let (unit_handle, effect_a, effect_b) = (owner as &dyn GameWorld).update(|w| {
+                let cid = crate::ids::ClassId::new(1);
+                let mut cls = crate::world::UnitClass::new();
+                cls.fields.mGarrisonBonus = bonus;
+                w.unit_classes_mut().insert(cid, cls);
+
+                let mut u = Box::new(crate::world::Unit::new(true));
+                u.rts.mUnitID = unit_id;
+                u.unit.mHitPoints = hp;
+                u.unit.mUnitClass = Some(cid);
+                let (uid, handle) = w.units_mut().insert(u, false);
+                let owner_handle = AreaOwnerHandle::from_raw(handle as usize);
+
+                let mk = |level| {
+                    AreaEffectHandle::from_raw(areas.effects.insert(AreaEffectHead {
+                        count: EeAreaEffectCount { mReferenceCount: 1 },
+                        fields: EeAreaEffectFields {
+                            mTemplate: AreaTemplateHandle::from_raw(t),
+                            mKind: ae::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
+                            mUnit: owner_handle,
+                            mPlayer: 2,
+                            mMax: level,
+                            mCount: level,
+                            ..Default::default()
+                        },
+                    }))
+                    .unwrap()
+                };
+                let weak = mk(2);
+                let strong = mk(6);
+                w.units_mut().get_mut(uid).unwrap().complex.mAffectingAreaEffects.items = vec![weak, strong];
+                (handle, weak, strong)
+            });
+            (areas, unit_handle, effect_a, effect_b)
+        };
+
+        let (areas_a, unit_a, weak_a, strong_a) = populate(&first, (0x111, 50), 1.5);
+        let (areas_b, unit_b, weak_b, strong_b) = populate(&second, (0x222, 90), 3.0);
+
+        assert_eq!(areas_a.strongest_in(&first, unit_a).items, [strong_a]);
+        assert_eq!(areas_b.strongest_in(&second, unit_b).items, [strong_b]);
+        assert_eq!(areas_a.level_in(&first, weak_a.raw()), 2);
+        assert_eq!(areas_b.level_in(&second, strong_b.raw()), 6);
+        // Owner present without an upgrade stats entry resolves OwnerScale to 0.0 in its own world.
+        assert_eq!(areas_a.radius_for(&first, strong_a.raw()), 0.0);
+        assert_eq!(areas_b.radius_for(&second, strong_b.raw()), 0.0);
+        assert_eq!(areas_a.checksum_for(&first, weak_a), 0x111 + 2);
+        assert_eq!(areas_b.checksum_for(&second, weak_b), 0x222 + 2);
+        assert!(areas_a.dump_in(&first, strong_a).contains("#00000111"));
+        assert!(areas_b.dump_in(&second, strong_b).contains("#00000222"));
+
+        // The same class ID has distinct garrison bonuses in these two worlds.
+        for (owner, areas, effect, expected) in [(&first, areas_a, weak_a, 15), (&second, areas_b, weak_b, 30)] {
+            areas.effects.update(effect.raw(), |e| e.fields.mKind = ae::EE_AREA_EFFECT_ECONOMY_FROM_UNITS);
+            let strength = (owner as &dyn GameWorld).inspect(|w| areas.strength_in(w, effect));
+            assert_eq!(strength, expected);
+        }
     }
 }

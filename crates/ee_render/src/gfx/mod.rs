@@ -60,7 +60,6 @@ pub mod effect_shot;
 pub mod effect_smoke;
 pub mod effect_sprite;
 pub mod effect_state;
-pub mod effect_store;
 pub mod effect_storm;
 pub mod effect_sweep;
 pub mod effect_tracer;
@@ -79,7 +78,8 @@ pub mod ffi_manager;
 pub mod ffi_mesh;
 pub mod ffi_scene;
 pub mod fill;
-pub mod geffect_table;
+#[cfg(test)]
+pub(crate) mod geffect_table;
 pub mod goal_markers;
 pub mod gobj_media;
 #[cfg(test)]

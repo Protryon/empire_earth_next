@@ -48,9 +48,6 @@ pub const EE_SCREENS_SEET_OP_TRIGGER_NAME: u32 = 66;
 /// -> the calamity class count / whether the class i2 exists (its id into i2, its name into i3).
 pub const EE_SCREENS_SEET_OP_CALAMITY_COUNT: u32 = 67;
 pub const EE_SCREENS_SEET_OP_CALAMITY: u32 = 68;
-/// -> the graphic effect count / whether the effect i2 exists and is listed for scenarios (id into i2, name i3).
-pub const EE_SCREENS_SEET_OP_GRAPHIC_COUNT: u32 = 69;
-pub const EE_SCREENS_SEET_OP_GRAPHIC: u32 = 70;
 /// -> the computer player behaviours' count / the behaviour i2's value i3 (`EE_SCREENS_SEET_B_*`).
 pub const EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: u32 = 71;
 pub const EE_SCREENS_SEET_OP_BEHAVIOR: u32 = 72;
@@ -550,15 +547,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     /// The graphic effects listed for scenarios: (id, name string).
     pub(crate) fn graphic_effects(&mut self) -> Vec<(u32, u32)> {
-        let n = self.op(EE_SCREENS_SEET_OP_GRAPHIC_COUNT, 0, 0, 0, 0).max(0) as u32;
-        let mut out = Vec::new();
-        for k in 0..n {
-            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_GRAPHIC, 0, [0, 0, k as i32, 0], [0.0; 4]);
-            if r != 0 {
-                out.push((i[2] as u32, i[3] as u32));
-            }
-        }
-        out
+        self.h.scenario_graphics()
     }
     pub(crate) fn behavior(&mut self, k: u32, what: i32) -> i32 {
         self.op(EE_SCREENS_SEET_OP_BEHAVIOR, 0, 0, k as i32, what)

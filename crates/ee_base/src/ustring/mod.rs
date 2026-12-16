@@ -17,7 +17,7 @@
 
 #[cfg(test)]
 mod golden;
-/// Serialises the golden replays (they set the process-wide legacy flag and default capacities).
+/// Serialises the golden replays (they set the process-wide default capacities).
 #[cfg(test)]
 static GOLDEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub mod fileio;

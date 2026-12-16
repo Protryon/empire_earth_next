@@ -132,11 +132,11 @@ pub fn surf_text_unlock(surface: usize) {
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift, false))
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift.get(), false))
 }
 /// `GetHeight()` (logical).
 pub fn surf_height(surface: usize) -> u32 {
-    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift, true))
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift.get(), true))
 }
 /// `GetPixelWidth()`.
 pub fn surf_pixel_width(surface: usize) -> u32 {

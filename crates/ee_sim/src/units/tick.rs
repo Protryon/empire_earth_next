@@ -113,6 +113,7 @@ fn step_target(world: &World, index: usize) -> (u32, usize) {
 
 /// Run the player and unit callbacks without retaining a borrow across either.
 pub(super) fn run_ordered_units<T>(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     players: impl IntoIterator<Item = T>,
     mut update_player: impl FnMut(T),
     step: &mut dyn FnMut(u32, usize),
@@ -123,11 +124,12 @@ pub(super) fn run_ordered_units<T>(
     // Freeze the count with the first target after the player callbacks.
     // Later steps re-resolve the current contents of each original slot.
     let mut remaining = None;
-    while let Some((index, (id, address))) = crate::world::game_hooks::with_world(|world| {
-        let count = remaining.unwrap_or_else(|| world.update_order.len());
-        let index = count.checked_sub(1)?;
-        Some((index, step_target(world, index)))
-    }) {
+    loop {
+        let target = owner.inspect(|world| {
+            let count = remaining.unwrap_or_else(|| world.update_order.len());
+            count.checked_sub(1).map(|index| (index, step_target(world, index)))
+        });
+        let Some((index, (id, address))) = target else { break };
         step(id, address);
         if index == 0 {
             break;
@@ -142,48 +144,50 @@ mod tests {
 
     #[test]
     fn scheduled_units_resolve_after_player_updates_and_each_step() {
-        use crate::units::ffi::{ee_units_register, ee_units_unregister};
-        use crate::world::game_hooks::with_world_mut;
-        let mut objects = [0u8; 3];
-        let [a, b, replacement] = objects.each_mut().map(|p| std::ptr::from_mut(p).cast());
+        struct Owner(std::sync::Mutex<World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&World)) {
+                f(&self.0.try_lock().unwrap());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut World)) {
+                f(&mut self.0.try_lock().unwrap());
+            }
+        }
+        let owner = Owner(std::sync::Mutex::new(World::new()));
+        let (a, b, replacement) = (1usize, 2usize, 3usize);
         let first = 0xf1000001;
         let second = 0xf1000002;
-        ee_units_register(first, a);
-        ee_units_register(second, b);
-        with_world_mut(|world| {
+        {
+            let mut world = owner.0.lock().unwrap();
+            world.unit_ids.register(first, a);
+            world.unit_ids.register(second, b);
             world.update_order.reset(&[first]);
-            begin_unit_tick(world, 1);
-        });
+            begin_unit_tick(&mut world, 1);
+        }
         let mut seen = Vec::new();
         let next_player = std::cell::Cell::new(10);
         let mut players_seen = Vec::new();
         run_ordered_units(
+            &owner,
             (0..2).map(|_| next_player.get()),
             |player| {
                 players_seen.push(player);
                 next_player.set(11);
-                with_world_mut(|world| world.update_order.reset(&[first, second]));
+                owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
             },
             &mut |id, address| {
                 seen.push((id, address));
                 if id == second {
-                    ee_units_register(first, replacement);
+                    owner.0.try_lock().unwrap().unit_ids.register(first, replacement);
                 }
             },
         );
-        with_world_mut(|world| {
-            assert_eq!(world.collision_period, 1);
-            begin_unit_tick(world, 1);
-            assert_eq!(world.collision_period, 2);
-            world.collision_period = 1;
-            world.update_order.clear();
-        });
+        let mut world = owner.0.into_inner().unwrap();
+        assert_eq!(world.collision_period, 1);
+        begin_unit_tick(&mut world, 1);
+        assert_eq!(world.collision_period, 2);
         assert_eq!(players_seen, [10, 11]);
-        assert_eq!(seen, [(second, b as usize), (first, replacement as usize)]);
-        for (id, address) in [(first, a), (first, replacement), (second, b)] {
-            ee_units_unregister(id, address);
-            ee_units_unregister(id, address);
-        }
+        assert_eq!(seen, [(second, b), (first, replacement)]);
     }
 
     #[derive(Default)]

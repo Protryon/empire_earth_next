@@ -9,30 +9,29 @@ use crate::wide_text::WideText;
 use ee_base::fs::{FsFile, FsWrite};
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub fn has_power(player: usize, id: i32) -> bool {
-    if player == 0 {
-        return false;
-    }
-    let Some(purchased) = crate::units::player_objects::with_player_civ(player as u64, |_, civ| {
-        civ.mPurchasedUpgrades.as_slice().to_vec()
-    }) else {
-        return false;
-    };
-    crate::tech::civ::ee_tech_civ_has_power(&purchased, id)
+pub fn has_power(owner: &dyn crate::world::game_hooks::GameWorld, player: usize, id: i32) -> bool {
+    power_in(owner, player as u64, id)
+}
+
+pub(super) fn power_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    player: impl Into<super::player::PlayerLookup>,
+    id: i32,
+) -> bool {
+    owner.inspect(|world| {
+        super::player::with_player_in(world, player, |pl| {
+            crate::tech::civ::has_power(&world.data.rules, pl.civilization.mPurchasedUpgrades.as_slice(), id)
+        })
+        .unwrap_or(false)
+    })
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
 /// type, else 0.
 pub fn variant_factor(world: &crate::World, unit_type: u32) -> f32 {
     let view = crate::world::WorldView::from_world(world).expect("active game world");
-    let v =
-        ee_data::tables::game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
-    for i in 0..10 {
-        if v.mSets[i] > 0 && crate::app::unit_sets::contains_in(world, v.mSets[i] as usize, unit_type) {
-            return v.mFactors[i];
-        }
-    }
-    0.0
+    let v = world.data.game_variant(view.game_options().get().mVariant as usize).expect("active world game variant");
+    crate::app::unit_sets::variant_factor(world.unit_classes(), unit_type, &v.mSets, &v.mFactors)
 }
 
 /// A civilization's upgrade list: its elements and count.
@@ -209,7 +208,7 @@ mod tests {
         civ.mPurchasedUpgrades.push(0x10017);
         civ.mPurchasedUpgrades.push(0x30001);
         civ.mName.assign_bytes(b"Rome");
-        let mut file = CppFile(std::ptr::from_mut(&mut data).cast());
+        let mut file = unsafe { CppFile::from_raw(std::ptr::from_mut(&mut data).cast()) };
         assert_eq!(civ.save(&mut file), 0);
         assert_eq!(data.state_mut().set_position(0, 0), 0);
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };

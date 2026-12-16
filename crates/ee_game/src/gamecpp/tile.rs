@@ -13,9 +13,11 @@ use std::ffi::c_void;
 
 use ee_base::fs::{CppFile, FsFile};
 
-use ee_sim::units::dm_body::{self, DmHost};
+#[cfg(not(test))]
+use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
 use ee_sim::units::obj_fields::DoppelgangerView;
+use ee_sim::world::game_hooks::GameWorld;
 
 use super::{fwrite_bytes, P};
 use crate::rts::tile as rts_tile;
@@ -42,12 +44,12 @@ fn images(tile: P) -> Vec<ee_sim::ids::DoppelgangerId> {
 }
 
 /// Capture each building image's unit ID in tile order before doing any I/O.
-fn image_unit_ids(tile: P) -> Vec<u32> {
+fn image_unit_ids(owner: &dyn GameWorld, tile: P) -> Vec<u32> {
     let images = images(tile);
     if images.is_empty() {
         return Vec::new();
     }
-    dm_body::game::Game::default().read(|world| {
+    owner.inspect(|world| {
         images
             .into_iter()
             .map(|id| {
@@ -59,9 +61,9 @@ fn image_unit_ids(tile: P) -> Vec<u32> {
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-pub fn tile_checksum(t: P, players: u32) -> i32 {
+pub fn tile_checksum(owner: &dyn GameWorld, t: P, players: u32) -> i32 {
     let mut sum: i32 = 0;
-    for id in image_unit_ids(t) {
+    for id in image_unit_ids(owner, t) {
         sum = sum.wrapping_add(id as i32);
     }
     base(|c| rts_tile::checksum(c, t as usize, players)).wrapping_add(sum)
@@ -71,11 +73,17 @@ pub fn tile_checksum(t: P, players: u32) -> i32 {
 pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
     base(|c| rts_tile::load(c, t as usize, file, players));
     let mut count: u32 = 0;
-    let result = CppFile(file as *mut c_void).read_u32(&mut count) as i32;
+    let result = unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(&mut count) as i32;
     if result == 0 {
         for _ in 0..count {
             #[cfg(not(test))]
-            dm_body::load(&mut dm_body::game::Game::default(), file as u64, major as i64, minor as i64, t as u64);
+            dm_body::load(
+                &mut dm_body::game::Game::for_owner(crate::sim_world::cell()),
+                file as u64,
+                major as i64,
+                minor as i64,
+                t as u64,
+            );
             #[cfg(test)]
             let _ = (major, minor);
         }
@@ -84,8 +92,8 @@ pub fn tile_load(t: P, major: u32, minor: u32, file: P, players: u32) -> i32 {
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-pub fn tile_dump(t: P, file: P, players: u32) {
-    for (i, id) in image_unit_ids(t).into_iter().enumerate() {
+pub fn tile_dump(owner: &dyn GameWorld, t: P, file: P, players: u32) {
+    for (i, id) in image_unit_ids(owner, t).into_iter().enumerate() {
         let s = format!("Doppelganger {} has unit id of {}\n", i as u32, id);
         fwrite_bytes(file, s.as_bytes());
     }
@@ -93,23 +101,23 @@ pub fn tile_dump(t: P, file: P, players: u32) {
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-pub fn tile_save(t: P, file: P, players: u32) -> i32 {
+pub(super) fn tile_save(owner: &crate::sim_world::WorldCell, t: P, file: P, players: u32) -> i32 {
     let mut result = base(|c| rts_tile::save(c, t as usize, file, players));
     if result == 0 {
-        let mut kept = images(t);
-        if !kept.is_empty() {
-            dm_body::game::Game::default().read(|world| {
-                kept.retain(|&id| DoppelgangerView::new(world, id).is_some_and(|image| image.saved_on(t as u64)));
-            });
-        }
-        result = CppFile(file as *mut c_void).write_i32(kept.len() as u32 as i32) as i32;
-        if result == 0 {
-            let mut j = 0;
-            while j < kept.len() && result == 0 {
-                result =
-                    dop_calls::save(kept[j].to_raw(), CppFile(core::ptr::with_exposed_provenance_mut(file))) as i32;
-                j += 1;
+        let ids = images(t);
+        let kept = if ids.is_empty() {
+            Vec::new()
+        } else {
+            owner.inspect(std::panic::Location::caller(), |world| {
+                ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
+            })
+        };
+        result = unsafe { CppFile::from_raw(file as *mut c_void) }.write_i32(kept.len() as u32 as i32) as i32;
+        for image in kept {
+            if result != 0 {
+                break;
             }
+            result = image.write_in(owner, unsafe { CppFile::from_raw(core::ptr::with_exposed_provenance_mut(file)) }) as i32;
         }
     }
     result

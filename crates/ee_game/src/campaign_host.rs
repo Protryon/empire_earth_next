@@ -76,8 +76,8 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             fs_direct::spec_delete(p);
             0
         }
-        O::SpecRemove => CppFile(p as *mut _).delete() as i64,
-        O::ArchiveNew => file_archive::create(Some(CppFile(p as *mut _).as_file().as_spec())) as i64,
+        O::SpecRemove => unsafe { CppFile::from_raw(p as *mut _) }.delete() as i64,
+        O::ArchiveNew => file_archive::create(Some(unsafe { CppFile::from_raw(p as *mut _) }.as_file().as_spec())) as i64,
         O::ArchiveOpen => fs_direct::cem_archive_open(p),
         O::ArchiveClose => {
             fs_direct::cem_archive_close(p);
@@ -89,12 +89,14 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
         }
         O::AvailablePoints => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            ee_sim::units::player_objects::with_player_civ(pl as u64, |_, civ| civ.mAvailablePoints as i64)
-                .unwrap_or_default()
+            ee_sim::units::player_objects::with_player_civ(crate::sim_world::cell(), pl as u64, |_, civ| {
+                civ.mAvailablePoints as i64
+            })
+            .unwrap_or_default()
         }
         O::AddPoints(points) => {
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32);
+            crate::civilization::ee_gamecpp_civ_add_points(crate::sim_world::cell(), pl as u64, points as i32);
             0
         }
         O::CivBuilderEdit => {
@@ -105,10 +107,10 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             let bytes = value.to_bytes();
             crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true) as i64
         }
-        O::ApplyCivilization(value) => {
+        O::ApplyCivilization(owner, value) => {
             let text = value.to_bytes();
             let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-            crate::screens::civ_whole_ffi::apply_civilization_file(text, pl) as i64
+            crate::screens::civ_whole_ffi::apply_civilization_file(owner, text, pl) as i64
         }
         O::DataPathFindFile(name, out) => {
             *out = 0;
@@ -157,19 +159,19 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             0
         }
         O::SpecSetDirectory(value) => {
-            CppFile(p as *mut _).as_file_mut().as_spec_mut().directory.assign_bytes(value.to_bytes());
+            unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().as_spec_mut().directory.assign_bytes(value.to_bytes());
             0
         }
         O::SpecSetFile(value) => {
-            CppFile(p as *mut _).as_file_mut().as_spec_mut().file.assign_bytes(value.to_bytes());
+            unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().as_spec_mut().file.assign_bytes(value.to_bytes());
             0
         }
-        O::SpecCreate => CppFile(p as *mut _).create() as i64,
-        O::SpecOpenWrite => CppFile(p as *mut _).open(2) as i64,
-        O::SpecClose => CppFile(p as *mut _).close() as i64,
-        O::SpecCopy(value) => CppFile(p as *mut _).as_file_mut().copy(value, false, false) as i64,
+        O::SpecCreate => unsafe { CppFile::from_raw(p as *mut _) }.create() as i64,
+        O::SpecOpenWrite => unsafe { CppFile::from_raw(p as *mut _) }.open(2) as i64,
+        O::SpecClose => unsafe { CppFile::from_raw(p as *mut _) }.close() as i64,
+        O::SpecCopy(value) => unsafe { CppFile::from_raw(p as *mut _) }.as_file_mut().copy(value, false, false) as i64,
         O::SpecPathText => {
-            let file = CppFile(p as *mut _);
+            let file = unsafe { CppFile::from_raw(p as *mut _) };
             let s = file.as_file().as_spec();
             let mut full = s.volume.bytes().to_vec();
             full.extend_from_slice(s.directory.bytes());

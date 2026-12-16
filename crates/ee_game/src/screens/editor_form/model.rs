@@ -43,6 +43,7 @@ pub(crate) struct EditorModel {
     pub player_identities: [crate::screens::editor_players::PlayerIdentity; 17],
     pub player_civs: [crate::screens::editor_players::civs::Civilization; 17],
     pub player_engines: [crate::screens::editor_players::engine::EngineChoice; 17],
+    pub epoch_titles: std::sync::Arc<[u32]>,
     pub player_epochs: [crate::screens::editor_players::epochs::EpochRange; 17],
     pub player_resources: [crate::screens::editor_players::RowResources; 17],
     pub player_checks: [crate::screens::editor_players::RowChecks; 17],

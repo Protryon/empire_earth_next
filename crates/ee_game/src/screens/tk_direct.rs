@@ -20,31 +20,39 @@ pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
-fn pick_at(x: f32, y: f32, flags: u32) -> usize {
-    crate::gamecpp::picker::pick_default_at([x, y], flags as i32, true)
+fn pick_at(owner: &crate::sim_world::WorldCell, x: f32, y: f32, flags: u32) -> usize {
+    crate::gamecpp::picker::pick_default_at(owner, [x, y], flags as i32, true)
 }
 /// The same at `gMouse->mPosition`.
-pub(crate) fn pick_at_mouse(flags: u32) -> usize {
+pub(crate) fn pick_at_mouse(owner: &crate::sim_world::WorldCell, flags: u32) -> usize {
     let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
-    pick_at(p.x, p.y, flags)
+    pick_at(owner, p.x, p.y, flags)
 }
-pub(crate) fn su_pick() -> usize {
-    pick_at_mouse(0)
+pub(crate) fn su_pick(owner: &crate::sim_world::WorldCell) -> usize {
+    pick_at_mouse(owner, 0)
 }
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
 pub(crate) fn mf_pick(rec: &mut FormCallHead) -> usize {
-    let u = pick_at_mouse(0);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u as u64);
+    let Some(owner) = rec.owner.or(rec.scope.owner) else {
+        rec.o.mPicked = None;
+        return 0;
+    };
+    let u = pick_at_mouse(owner, 0);
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(owner, u as u64);
     u
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool {
-    let u = pick_at(x, y, 0);
-    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u as u64);
+    let Some(owner) = rec.owner.or(rec.scope.owner) else {
+        rec.o.mPicked = None;
+        return false;
+    };
+    let u = pick_at(owner, x, y, 0);
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(owner, u as u64);
     u != 0
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
 pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
-    let u = pick_at_mouse(flags);
+    let u = ctx.owner.map_or(0, |owner| pick_at_mouse(owner, flags));
     ctx.target = u as *mut c_void;
 }
 
@@ -81,7 +89,9 @@ fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     let file = map_file(name)?;
-    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(file.0)?;
+    // SAFETY: the file handle `file` owns, alive until it drops
+    let spec = unsafe { &*std::ptr::with_exposed_provenance::<ee_base::fs::spec::EeFsSpec>(file.0) };
+    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(spec)?;
     crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 
@@ -213,22 +223,17 @@ pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
     let text = rec
         .o
         .mMessage
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
+        .and_then(|id| {
+            ee_sim::scenario::store::with_message(rec.owner.or(rec.scope.owner)?, id, |msg| msg.mText.bytes_vec())
+        })
         .unwrap_or_default();
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, &text);
 }
 
-pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
-    if let Some(t) = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
-    {
-        crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t);
-    }
-}
-/// `ee_scenario_message_free(dialog)` (the message the UI thread was posted).
+/// `ee_scenario_message_free` (the message the UI thread was posted).
 pub(crate) fn uim_delete_dialog(dialog: usize) {
     // SAFETY: the posted message, not used again
-    ee_sim::scenario::elements::ee_scenario_message_free(dialog);
+    ee_sim::scenario::elements::ee_scenario_message_free(crate::sim_world::cell(), dialog);
 }
 
 // ---- the call records' held texts: a system chat line, the length, the suffix

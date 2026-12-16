@@ -31,14 +31,36 @@ fn assets(links: &EeUnitsUnitClassLinks, load: bool, mut visit: impl FnMut(Asset
     }
 }
 
+/// Read the owner and the links as a single snapshot before starting any
+/// I/O. Unloading resolves the current class in the saved table slot.
+pub(super) enum ClassSource {
+    Handle(u64),
+    Slot(usize),
+}
+
+impl super::player::PlayerQuery for ClassSource {
+    type Output = Option<(std::sync::Arc<crate::world::game_hooks::SharedWorld>, EeUnitsUnitClassLinks)>;
+    fn read(self, world: &crate::World, _: u64) -> Self::Output {
+        let classes = world.unit_classes();
+        let class = match self {
+            Self::Handle(class) => classes.by_handle(class)?,
+            Self::Slot(index) => classes.get(crate::ids::ClassId::new(u16::try_from(index).ok()?))?,
+        };
+        Some((world.shared.clone(), class.links))
+    }
+}
+
 #[cfg(not(test))]
-pub(crate) fn class_media(class: u64, load: bool) {
-    let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return };
+pub(super) fn class_media(owner: &dyn crate::world::game_hooks::GameWorld, source: ClassSource, load: bool) {
+    use super::player::PlayerQuery;
+    let Some((shared, links)) = owner.inspect(|w| source.read(w, 0)) else { return };
     assets(&links, load, |asset, load| {
         match asset {
-            Asset::Sound(sound) => crate::units::audio::load_media(sound.raw(), load),
-            Asset::Model(model) => crate::units::upgrade_media::object_media(model.raw(), load),
-            Asset::Button(button) => button.load_media(load),
+            Asset::Sound(sound) => shared.sounds.load_media(owner, sound.raw(), load),
+            Asset::Model(model) => shared.object_media(owner, model.raw(), load),
+            Asset::Button(button) => {
+                button.load_media(&shared.data(), load);
+            }
         };
     })
 }
@@ -118,7 +140,7 @@ impl super::player::PlayerQuery for ClassAssets {
 pub(super) enum ClassMedia {
     Priest { class: u64 },
     Base(BaseMedia),
-    Buttons { tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
+    Buttons { human: bool, tree: Option<crate::ids::TechTreeId>, research: Vec<i32>, commands: [u32; 9] },
 }
 
 impl ClassMedia {
@@ -139,57 +161,81 @@ impl ClassMedia {
         }
         let tree = world.player_id_of_addr(player as usize).and_then(|id| world.player(id)?.objects.mTechnologies);
         let research = if tree.is_some() { class.research_technologies().to_vec() } else { Vec::new() };
-        Some(Self::Buttons { tree, research, commands: class.fields.mCommands })
+        let human = super::player_kind::kind_of(world, player) == super::player_kind::EeUnitsPlayerKindTag::Human;
+        Some(Self::Buttons { human, tree, research, commands: class.fields.mCommands })
     }
 
     #[cfg(not(test))]
-    pub(super) fn apply(self, player: u64, load: bool) {
-        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
-        let (tree, research, commands) = match self {
+    pub(super) fn apply(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        player: u64,
+        load: bool,
+    ) {
+        let (human, tree, research, commands) = match self {
             Self::Priest { class } => {
                 use super::player::PlayerQuery;
-                let shared = crate::world::game_hooks::shared();
                 let fx = shared
                     .graphic_effects
                     .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-                shared.graphic_effects.load(&shared.graphics, fx, load, false);
-                if let Some(Self::Base(base)) = (ClassAssets::AfterPriest { class }).query(player) {
-                    base_media(base, player, load);
+                shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
+                if let Some(Self::Base(base)) = owner.inspect(|w| ClassAssets::AfterPriest { class }.read(w, player)) {
+                    base_media(owner, shared, base, player, load);
                 }
                 return;
             }
-            Self::Base(base) => return base_media(base, player, load),
-            Self::Buttons { tree, research, commands } => (tree, research, commands),
+            Self::Base(base) => return base_media(owner, shared, base, player, load),
+            Self::Buttons { human, tree, research, commands } => (human, tree, research, commands),
         };
+        #[cfg(not(test))]
+        struct ResearchButton {
+            tree: Option<crate::ids::TechTreeId>,
+            technology: i32,
+        }
+        #[cfg(not(test))]
+        impl super::player::PlayerQuery for ResearchButton {
+            type Output = Option<(ButtonHandle, Option<u32>)>;
+            fn read(self, world: &crate::World, _: u64) -> Self::Output {
+                let store = world.tech();
+                let node = store.tree_get(self.tree?, self.technology)?;
+                let button = store.fields(node).mButton;
+                let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
+                Some((button, calamity))
+            }
+        }
+        let data = shared.data();
         research_assets(
             &research,
             commands,
             |technology| {
-                crate::tech::store::with(|store, _| {
-                    let node = store.tree_get(tree?, technology)?;
-                    let button = store.fields(node).mButton;
-                    let calamity = store.node_data(node).filter(|d| d.fields.mKind == 5).map(|d| d.fields.mCalamity);
-                    Some((button, calamity))
-                })
+                use super::player::PlayerQuery;
+                owner.inspect(|w| ResearchButton { tree, technology }.read(w, player))
             },
-            || kind_of(player) == EeUnitsPlayerKindTag::Human,
+            || human,
             |asset| match asset {
                 ResearchAsset::Button(button) => {
-                    button.load_media(load);
+                    button.load_media(&data, load);
                 }
                 ResearchAsset::Calamity(id) => {
-                    calamity_media(player, id, load);
+                    calamity_media(owner, shared, player, id, load);
                 }
             },
             |command| {
-                ButtonHandle::from_index(command).load_media(load);
+                ButtonHandle::from_index(&data, command).load_media(&data, load);
             },
         )
     }
 }
 
 #[cfg(not(test))]
-fn calamity_media(player: u64, id: u32, load: bool) {
+fn calamity_media(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    shared: &crate::world::game_hooks::SharedWorld,
+    player: u64,
+    id: u32,
+    load: bool,
+) {
     use crate::tech::calamity_class::{ClassAsset, ClassKey};
     use crate::units::host_fwd::player_class_media;
     use crate::units::upgrade_media::{
@@ -197,21 +243,23 @@ fn calamity_media(player: u64, id: u32, load: bool) {
         EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
     };
 
-    if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(id)) {
+    if let Some(class) = shared.environment.calamities.class(ClassKey::Index(id)) {
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    crate::world::effects::load_media(effect as usize, load);
+                    shared.graphic_effects.load(owner, &shared.graphics, effect as usize, load, false);
                 }
                 ClassAsset::Sound(sound) => {
-                    crate::units::upgrade_media::object_media(sound as usize, load);
+                    shared.object_media(owner, sound as usize, load);
                 }
                 ClassAsset::Unit(index) => player_class_media(
+                    owner,
                     player,
                     index,
                     if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
                 ),
                 ClassAsset::Buttons(index) => player_class_media(
+                    owner,
                     player,
                     index,
                     if load { EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS },
@@ -261,30 +309,36 @@ fn dependencies(
 }
 
 #[cfg(not(test))]
-fn base_media(base: BaseMedia, player: u64, load: bool) {
+fn base_media(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    shared: &crate::world::game_hooks::SharedWorld,
+    base: BaseMedia,
+    player: u64,
+    load: bool,
+) {
     use crate::units::uc_create::ClassProfile;
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
-    let shared = crate::world::game_hooks::shared();
     let graphic = |id| {
         let fx = shared.graphic_effects.get(id);
-        shared.graphic_effects.load(&shared.graphics, fx, load, false);
+        shared.graphic_effects.load(owner, &shared.graphics, fx, load, false);
     };
     dependencies(
         base.unit_type,
         load,
         |index| {
             let slot = super::rec::ClassRef::Slot(base.related[index]?);
-            ClassProfile::read(slot).map(|k| k.unit_type as i32)
+            ClassProfile::read_for(owner, slot).map(|k| k.unit_type as i32)
         },
         base.effects,
         |dep, load| match dep {
             Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
+                owner,
                 player,
                 kind,
                 if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
             ),
             Dependency::Graphic(id) => graphic(id),
-            Dependency::Effect(effect) => crate::world::effects::load_media(effect, load),
+            Dependency::Effect(effect) => shared.graphic_effects.load(owner, &shared.graphics, effect, load, false),
         },
     );
 }

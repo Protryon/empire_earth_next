@@ -16,7 +16,11 @@ test-world = []
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 libc = "0.2"
+parking_lot = "0.12"
 # the AI manifest's tree (ai/json.rs; its reader, serde_json, is the caller's: ee_sim may not depend on serde_json, see
 # there)
 serde = "1.0.229"
 mlua-sys = { version = "0.13", default-features = false, features = ["lua55", "vendored"] }
+
+[dev-dependencies]
+ee_base = { path = "../ee_base", features = ["test-rng"] }

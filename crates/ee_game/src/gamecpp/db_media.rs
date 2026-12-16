@@ -323,7 +323,11 @@ pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32, Box<[i32]>
 }
 
 pub(super) fn terrain_texture_set_id(t: P) -> i32 {
-    terrain_obj(t).members.mTextureSetID
+    if t == 0 {
+        0
+    } else {
+        terrain_obj(t).members.mTextureSetID
+    }
 }
 
 pub(super) fn terrain_set_texture_set_id(t: P, id: i32) {
@@ -460,7 +464,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
             if let Some(name) = m.mTextureName.as_record_mut() {
-                ee_base::ustring::ustring_load(name, &mut ee_base::fs::CppFile(file as *mut c_void));
+                ee_base::ustring::ustring_load(name, &mut unsafe { ee_base::fs::CppFile::from_raw(file as *mut c_void) });
             }
         },
         &mut |i, record| {
@@ -539,6 +543,9 @@ fn attach(t: P, set: &mut TerrainTextureSet) {
 /// and attaches them to the map's terrain's texture set (`render`'s); the last detaches and releases them.
 pub fn ee_gamecpp_db_terrain_mesh(terrain: *mut c_void, render: &mut TerrainRender, load: bool) {
     let t = terrain as P;
+    if t == 0 {
+        return;
+    }
     let lock = media_lock();
     let usage = &terrain_obj(t).usage;
     let id = TextureSetId(terrain_obj(t).members.mTextureSetID as u32);

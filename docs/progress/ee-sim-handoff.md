@@ -1,0 +1,584 @@
+# Taking over the ee_sim World migration
+
+Round 76, 2026-12-16. Code checkpoint `63af4e8a6d`. Fetch `origin/rust`
+and measure again if the tip has moved. The main merge belongs to the coordinator.
+
+## What the owner wants
+
+Keep working autonomously toward **zero implicit access to mutable state in
+production ee_sim**. The primary progress measure is the number of static
+World access sites. Report runtime frequency and unsafe counts separately
+when useful. The owner has asked for six parallel workers where useful, up
+to ten. Use separate worktrees from one baseline, assign disjoint files,
+integrate centrally, test the combined tree and push verified checkpoints to
+`origin/rust`. Leave unrelated local files alone. Never force-push.
+
+Given the same initial state, content, seeds and ordered inputs, independent
+worlds should produce the same gameplay state and ordered events each tick.
+The game owns the session. A standalone runner should also be able to drive
+the simulation without registering a game. Move code across the crate
+boundary when necessary. Keep gameplay decisions in the simulation. Supply
+external answers as ordered inputs and consume presentation events outside
+it. The owner plans immutable render snapshots of a subset of World later.
+Keep reads short and defer that redesign.
+
+Read [CLAUDE.md](../../CLAUDE.md) for repository conventions and
+[PORTING.md](../PORTING.md#the-checks) for the current Cargo builds and
+checks. Older build examples refer to the former C++ build. See
+[the input audit](sim-inputs.md) for replay constraints and
+[the original threading plan](world-threading-plan.md) for background.
+
+## Establish the baseline
+
+Run from the repository root. Save the starting revision before making edits.
+
+```sh
+git fetch origin rust
+base=$(git rev-parse origin/rust)
+git status -sb
+git worktree list
+python3 -I tools/port/unsafe_census.py --world-sites ee_sim
+python3 -I tools/port/unsafe_census.py --world-sites ee_game
+python3 -I tools/port/sim_globals.py --list
+rg 'UnitLookup::(Live|Held)\.resolve\(' crates/{ee_sim,ee_game}/src | grep -v assert
+```
+
+Use the round 67 or newer scanner for both revisions. The earlier scanner
+reported 13 direct and wrapped sites at round 60. It missed 361 production
+references to the registry adapter and 205 calls to free functions that
+bridge to it. Round 65 also excludes standalone `#[test]` functions. This
+corrects the round 64 baseline from 239 to 234. Five test references were
+removed from the count before measuring round 65.
+
+| ee_sim revision | Direct | Wrapped | RegisteredWorld | Bridge calls | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before round 57 (`9ed54c9cc`) | 35 | 3 | 0 | 262 | 300 |
+| 57 (`3af16b73a`) | 32 | 3 | 0 | 182 | 217 |
+| 58 (`77477c92c`) | 27 | 2 | 6 | 185 | 220 |
+| 59 (`2a5696491`) | 19 | 2 | 218 | 185 | 424 |
+| 60 (`0e1f1a126`) | 11 | 2 | 361 | 205 | 579 |
+| 61 (`761f71f6c`) | 11 | 2 | 210 | 203 | 426 |
+| 62 (`f56686418d`) | 11 | 2 | 137 | 198 | 348 |
+| 63 (`4736aafccf`) | 11 | 2 | 87 | 198 | 298 |
+| 64 (`975fa3030f`) | 11 | 2 | 66 | 155 | 234 |
+| 65 (`c8cb19bb1b`) | 11 | 2 | 47 | 17 | 77 |
+| 66 (`f24e9a4090`) | 6 | 2 | 27 | 8 | 43 |
+| 67 (`bbd870f692`) | 0 | 0 | 0 | 0 | 0 |
+| 68 (`10b515125b`) | 0 | 0 | 0 | 0 | 0 |
+| 69 (`12ba07f1e7`) | 0 | 0 | 0 | 0 | 0 |
+| 70 (`09e69662b7`) | 0 | 0 | 0 | 0 | 0 |
+| 71 (`e66cfef0d4`) | 0 | 0 | 0 | 0 | 0 |
+| 72 (`1b09c89aa2`) | 0 | 0 | 0 | 0 | 0 |
+| 73 (`02690965ae`) | 0 | 0 | 0 | 0 | 0 |
+| 74 (`8784316ab3`) | 0 | 0 | 0 | 0 | 0 |
+| 75 (`e54369481e`) | 0 | 0 | 0 | 0 | 0 |
+| 76 (`63af4e8a6d`) | 0 | 0 | 0 | 0 | 0 |
+
+The same scanner produced every row. World token counts were zero throughout.
+The round 67 scanner recognizes simple test-only constants and modules behind
+`cfg(any(test, feature = "test-world"))`. That excludes the mock goal owner and
+two fixture calls. The round 66 baseline is still 43. CI now rejects any
+production World access site or mutable or service static in `ee_sim` via
+[test_sim_globals.py](../../tools/port/test_sim_globals.py).
+
+## What changed
+
+The production `GameHooks` registry, free World lookup functions and
+`RegisteredWorld` fallback are gone. The game publishes records once per
+`WorldCell` and supplies the session to the simulation. Start with
+[sim_world.rs](../../crates/ee_game/src/sim_world.rs) and
+[game_hooks.rs](../../crates/ee_sim/src/world/game_hooks.rs).
+The two remaining measured `ee_game` sites are game-side cell reads and
+writes. The shared-session census there reports 16 direct and 36 wrapped
+sites. These numbers omit many other `sim_world::cell()` callers.
+
+Live [read tokens](../../crates/ee_sim/src/world/view.rs) carry the owner
+that resolves their unit and group links. Publication metadata alone cannot
+resolve those links. Probes before installation still return no object.
+AI reads must work for a staged player before it has a roster slot, and must
+reject the same handle in another world. Render effects keep their original
+unit owner through replacement and release. Keep the isolation tests for
+these cases, including `ai_reads_follow_the_staged_and_installed_player_across_owners`
+and `repair_replacement_and_teardown_use_the_effects_original_units`.
+
+The source inventory reports 15 immutable production statics and zero
+mutable statics, ambiguous statics, global services or thread-local slots
+in `ee_sim`. There is one thread-local test arena. Run standalone tests
+without the `test-world` feature as well as the workspace gate to ensure
+production compiles without the fixture.
+
+## Round 68 gameplay inputs
+
+The shared database count fell from **78 to zero**. Run
+`python3 -I tools/port/sim_globals.py --ratchet 21838f8298` to reproduce it.
+The previous list covered 58 calls. The expanded guard also counts 15 calls
+for animals, buttons and media, three aliased healing lookups and two combat
+rule conversions that used the process-wide world table.
+
+| Source of inputs | Round 67 | Round 68 |
+| --- | ---: | ---: |
+| World entries, including the three healing calls | 25 | 0 |
+| Variants, upgrades, unit behaviors and colors | 22 | 0 |
+| Animals, buttons and media | 15 | 0 |
+| Rules and conversions | 6 | 0 |
+| Computer player behavior | 4 | 0 |
+| Object staging | 4 | 0 |
+| Targeting and hit factors | 2 | 0 |
+
+The [game loader](../../crates/ee_game/src/gamecpp/startup.rs) captures
+[SimulationData](../../crates/ee_data/src/simulation_data.rs) after loading
+buttons so the tech tree can resolve links. It publishes the complete data
+after upgrades, computer player behavior and variants, before loading premade
+civilizations. Class rows belong to the loader. The old shared staging table
+was removed. Database teardown installs defaults.
+
+Use `World::install_data` between loading phases. It invalidates cached reload
+limits and publishes the same immutable rows to the session for callbacks
+that can run during an existing World borrow. Map reset retains the inputs.
+A reader holding an older snapshot can finish with its original rules.
+Use `data.rule_float(...)` for rule numbers referencing world constants.
+Keep the tests for replacement, staged AI players, pricing, media and behavior
+IDs when changing ownership or startup order.
+
+The human-defeat override and its hit count also belong to the session.
+Legacy text decoding now follows each save and its chunks. Name and description
+precede the version field and use automatic detection. Tests cover interleaved
+files, versions 0.254 and 0.255, and a truncated header.
+
+## Round 69 commands and outputs
+
+AI orders now run in the issuing simulation. The following counts refer to
+direct invocations in production `ee_sim` at `a8349b2459`. They exclude
+definitions, forwarding inside the adapters, and game-side calls.
+
+| Former interface | Round 68 | Round 69 |
+| --- | ---: | ---: |
+| `CommandExecutor` for ordinary orders and diplomacy | 3 | 0 |
+| `FarmOrders` from granary completion | 1 | 0 |
+| `UnitAction` for grants and replants | 3 | 0 |
+| `MarkerSender` for group commands | 2 | 0 |
+
+The [local command path](../../crates/ee_sim/src/ai/units_cases.rs) shares
+numeric field conversion, order decoding and selection rules with the network
+path. Keep the original slot resolution and selection cleanup. Some commands
+name a player explicitly. The first published player holding the borrowed
+slot wins for other orders. AI diplomacy marks the installed minimap dirty
+and the game redraws it at the end of the turn.
+
+[World outputs](../../crates/ee_sim/src/world/outputs.rs) carry replant
+requests, swap events, group markers and local UI feedback. A standalone
+owner should drain `World::take_outputs()` after each write and process the
+batch in order outside the borrow. Waiting until the end of the tick can
+lose the marker's group or let an effect outlive its target.
+The game captures the farm transport generation before unlocking. A local
+replant request goes through normal network input ordering. Applying an
+accepted replant command is a separate simulation operation.
+
+Civilization grants and purchases now share the
+[simulation upgrade path](../../crates/ee_sim/src/tech/civ_session.rs).
+CVAP records describe the applied effects. CVMG still reads premade files on
+the game side at the first ordinary purchase or replay. The game attaches
+capture at startup. If a standalone runner applies a conversion grant
+before an ordinary purchase, CVMG may appear later than before.
+
+## Round 70 goal execution
+
+The goal arena no longer stores a game function pointer. Three production
+call sites for `GoalService` at `65e6a5b0c4` handled five operations.
+All three are gone. The [goal implementation](../../crates/ee_sim/src/units/goal_obj.rs)
+creates, clones, runs and retires orders with the caller's World. Only unit
+tests with incomplete fixtures can disable execution. The standalone tests
+exercise production behavior, including independent worlds using equal IDs,
+patrol route ownership and cleanup of mixed queues.
+
+Unit replacement resolves the original player in the initiating World
+before mutating the unit. Text and class names append to a local diagnostic
+buffer. Group refresh and wonder announcements use the same output queue as
+commands. The announcement carries the player's name bytes and building
+string ID so the game can localize it after releasing the World, even if
+the original records have gone away.
+
+## Round 71 session ownership
+
+Use [WorldStore](../../crates/ee_sim/src/world/game_hooks.rs) for an independent
+simulation. The standalone tests now use this production owner. It serializes
+arena borrows across threads, rejects nested access on one thread and
+recovers after an unwind. The game wraps it in a frame gate and dispatches
+outputs. The `GameWorld` trait is still the read/write interface.
+
+The old effect adapter had 18 direct creation calls and three destruction
+calls. All now use [ordered outputs](../../crates/ee_sim/src/world/effects.rs).
+The game consumes each request on the issuing cell after unlocking and before
+returning from the write. Only requests that use the result allocate a reply.
+Heal, cloak, priest effects and energy walls retain different combinations of
+status and handle. An unanswered request returns status 10 and no handle.
+A nested request has its own reply. Never replay an old event against a
+different arena or after raw graphic or unit handles might have expired.
+
+Effects now retain the manager's original unit owner. The game removed all
+40 calls to `effect_owner()` and the renderer removed its global marker group.
+The renderer owns mesh draw resources. Releasing a model invalidates its
+collision and geometry IDs and queues the retired generations for the renderer
+to clean up. Model metadata and reference counts are still shared. Contended
+upgrade loads now wait for a completion or removal signal without polling a
+host sleep function or retaining a World borrow.
+
+[Physics flushing](../../crates/ee_sim/src/app/active.rs) runs inside the
+simulation for game ticks, AI, network and editor commands. It handles sparse
+standalone rosters. During a unit swap, the game updates camera and contagion
+references before the simulation updates scenario objects, then retargets
+the renderer before releasing the holders. Stale generations cannot resolve.
+
+A standalone owner with no effect replies can exercise logic in isolation.
+Full parity still depends on immediate game processing. Some effects consume
+physics randomness, retain units or update farm collision state. The game
+still owns the contagion manager. Track those dependencies alongside the
+remaining network and scenario service implementations.
+
+## Round 72 effect randomness
+
+Each session owns two independent sequences in
+[EffectRandom](../../crates/ee_sim/src/world/effects.rs). Both begin at one.
+They replace the renderer's process-wide effect stream, volcano jitter and
+test serialization lock. A live effect uses the issuing session's scope.
+Queued rendering cannot advance either stream. Physics keeps its own RNG.
+
+These sequences still survive match resets within a session. The effect
+capture records the stream seed in EFST. Save files do not serialize it.
+Interleaving sessions with identical IDs exercises isolation independently
+of the single-session capture comparisons.
+
+## Round 73 game callbacks and first-tick restoration
+
+The simulation emits typed commands for technology media, epoch titles,
+scenario sounds, player alerts, calamity starts and AI requests. The game
+handles them after releasing the World borrow. Research bookkeeping and
+AI notifications run in the simulation. Calamity starts validate the class
+generation. Alert channels distinguish different occupants of a player slot.
+
+The [game inbox](../../crates/ee_game/src/ai_host.rs) owns live AI requests.
+Acceptance still comes back synchronously. Completed responses enter the
+simulation before AI scripts run. A reply that arrives during a turn waits
+for another turn. Replay needs identical replies at identical ticks. Tests
+cover cancellation, stale responses and distinct sessions. The live network
+endpoint was not exercised.
+
+[First-tick restoration](../../crates/ee_sim/src/world/load_queue.rs) stores
+typed world, area, terrain and dump records for the game. Clock, technology
+restrictions, computer players and ghost cleanup use simulation-owned work.
+A saved graph search retains the referenced group and its key. Production
+callers cannot put a game closure in either queue. Internal simulation
+fixups still run in restore and resolve order. Log and capture destinations
+are concrete file or stream handles in production.
+
+Terrain colour generation uses the shared fractal implementation directly.
+The comparison covered 98,304 samples across six seeds with identical bits.
+The game owns terrain render resources for each session. Two legacy effect
+queries still use the game's published map.
+
+The production globals scan reports zero mutable state at static scope.
+The explicit `GameWorld` interface still permits game code on reads and
+writes. Immediate effect results, contagion, graphics and audio resources
+remain dependencies. A standalone host that discards outputs cannot assume
+gameplay equivalence. Check physics randomness, unit retention and farm
+collision when moving effect work into the simulation.
+
+## Round 74 effects, media, contagions and save 0.285
+
+[Effect creation and storage](../../crates/ee_sim/src/world/effect_store.rs)
+now define admission, handle allocation, step order and queued destruction.
+The simulation owns fallback media selection and tracer damage. A release
+checks the retained unit generation before decrementing its holder count.
+Marching-line endpoints still use legacy handles. Staged managers each
+own a separate store and the renderer still times individual effect steps.
+
+[Farm geometry](../../crates/ee_sim/src/geom/farm.rs) builds ground and crop
+collision, updates sway and retires collision IDs independently of the GPU.
+The session owns the sway circle. The effect still supplies terrain, timing
+and lifetime. The live World owns the contagion manager and transfers
+flags and references at unit replacement. The game still supplies the
+infection and cure operations, area effects, capture and file I/O.
+
+The game owns voices, samples and graphic resource I/O. The simulation
+keeps sound metadata and IDs, emits requests and still reads synchronous
+results. Detached graphics are released on a game cleanup pass once their
+readers finish. Check retirement on reload and shutdown.
+
+The oracle save at 1,900 seconds lost the scale of dead animal 723. Citizen
+33554842 used its transformed model to find a gathering destination. Restoring
+the original scale of 1.228499293 in the debugger fixed all remaining 914
+ticks. Save 0.285 appends one f32 to each complex ghost. Simple ghosts
+and earlier versions keep their old layouts. The old format cannot
+reconstruct a missing scale. See the [round-trip and truncation tests](../../crates/ee_sim/src/units/world_save_tests.rs).
+
+## Round 75 store access and contagion decisions
+
+[GameWorld](../../crates/ee_sim/src/world/game_hooks.rs) selects a concrete
+WorldStore. Production reads and edits execute inside the simulation.
+The game can check frame access and select the store. It no longer receives
+a closure to execute. The old read and write methods exist only in fixtures.
+Connected edits publish team presence and take pending outputs in the same
+borrow. After that borrow ends, the game binds the network destination under
+the store lock. Consuming the batch releases the lock before dispatch.
+The game still implements access and output delivery. Neither method is
+a guarantee of deterministic inputs or a complete standalone session.
+
+[Contagion sessions](../../crates/ee_sim/src/tech/contagion_store.rs) resolve
+area queries, immunity, flags, relations, distance and unit holders from the
+issuing arena. The [six contagion kinds](../../crates/ee_sim/src/tech/contagion_functor.rs)
+use copied class and cast data for infection, cure and damage. The simulation
+also decides eligibility and advances the timers. The game owns the backing
+records, file operations and checksum and dump support. CONT events now
+follow the same output path as effect requests. The game still collects them
+inside its capture scope. Graphic media loading now consumes a depth-first
+iterator, including repeated siblings and excluding active cycles.
+
+The [standalone tests](../../crates/ee_sim/tests/standalone_world.rs) compare
+tick and RNG state and ordered events with a connected store, including
+replacing the standalone store and restoring its tick and seed midstream.
+This covers selected inputs. A full match still needs equivalent host
+responses for media, effect handles and AI plus identical scheduling of
+effect steps. Compare a complete headless match and a standalone run with
+the same ordered answers before changing those dependencies.
+
+## Round 76 immediate replies and physics time
+
+The six immediate reply reads in the [input audit](sim-inputs.md) are gone.
+AI availability is a session input. Submission queues an owned request.
+The game reports an answer or cancellation at a later AI turn. The optional
+Age of AI integration is still disabled by default. Live requests can
+change decisions if enabled. A deterministic replay needs the same request
+IDs, replies and delivery turns. Never record API keys in a replay.
+
+World owns voice IDs, sample identity and reference counts. The game owns
+native playback. Sound and graphic media updates are one-way. Two results
+are still significant. The host supplies a model frame count or failure
+during doppelganger restoration. A failed initial sound load invalidates
+only the matching pending upgrade slot. Effect admission now reserves
+retained handles before presentation. An installed renderer consumes the
+session sequence too, so replay still needs matching presentation creation
+order. A staged manager keeps its private counter until activation.
+
+The game and standalone drivers share [clock and weather calculations](../../crates/ee_sim/src/units/physics_tick.rs).
+The physics worker supplies start and end times. Clock, seed and wind
+tests compare interleaved sessions with different diagnostic timestamps.
+Physics tracing uses weak references to published time and unit data.
+Production random streams cannot install a closure to intercept draws.
+
+Remaining dependencies include the store selector, output sink, game
+scheduling, resource availability and shared content loading. The engine
+still needs a full standalone driver that matches a connected game.
+
+## Remaining inputs to audit
+
+Source counts alone cannot establish replay determinism. The World scan follows
+one level of short free-function wrappers. The database guard recognizes known
+accessors and common imports. Macros, arbitrary aliases and new wrappers in
+dependencies still need review. The host still loads content through shared
+`ee_data` tables. Serialize that loading work. Opaque record addresses and weak
+button references remain for legacy links and presentation. Review callbacks
+and resource lifetimes before allowing simultaneous independent database loads.
+A render snapshot remains separate work.
+
+Prefer a borrowed World or the fields needed by a leaf. Where a callback can
+re-enter, use the supplied owner for a short read, release the borrow, make
+the callback, then re-resolve any affected IDs before writing. Never acquire
+the World again inside an active borrow. Keep the nested-access guard.
+Do not stash the owner in World, a static mutex, TLS, a registry or a hidden
+callback. Delete obsolete wrappers once their last callers migrate.
+
+Add a regression with two independent worlds using the same IDs. Exercise
+reload, retirement or re-entry when applicable. Compare ordered events and
+future ticks for interleaved worlds, including after save/load.
+
+## Verify the combined tree
+
+The following Linux examples assume an existing data tree. On the handoff
+host the main working directory has `build/data-root`. In a fresh worktree
+point `EE_GATES_TREE` at that existing absolute path. Check free space before
+starting captures. Use unique run names and remove only your own capture
+directories after inspecting results. Transport alone can take about 18 GB.
+
+```sh
+export EE_GATES_TREE="$PWD/build/data-root"
+export CARGO_TARGET_DIR="$PWD/build/rust"
+export PYTHON=python3 SDL_AUDIODRIVER=dummy
+python3 -I tools/port/unsafe_census.py --ratchet "$base"
+python3 -I tools/port/sim_globals.py
+python3 -I tools/port/test_sim_globals.py
+cargo test -p ee_sim --test standalone_world
+xvfb-run -a python3 -I tools/rust_build.py gate
+python3 -I tools/build_game.py -j 5
+python3 -I tools/build_game.py --test-profile -j 4
+EE_GATES_EXE="$PWD/build/game-test/ee-aoc" bash tools/gates.sh
+python3 -I tools/scenario_check.py --name r60sc --data "$EE_GATES_TREE" --jobs 2
+python3 -I tools/sim_editor.py --data "$EE_GATES_TREE" --exe "$PWD/build/game/ee-sim"
+python3 -I tools/sim_oracle.py saveload r60sl --seeds 2 --at 2100 --jobs 1 --clean --data "$EE_GATES_TREE"
+```
+
+Run each capture before checking it. A successful simulation exit can still
+produce different digests. These commands cover the previous tech-cost regression.
+
+```sh
+python3 -I tools/sim_capture.py run r60units --profile units --seeds 2-7 --jobs 2 --data "$EE_GATES_TREE" --exe "$PWD/build/game/ee-sim"
+python3 -I tools/sim_capture.py check r60units --profile units --seeds 2-7
+```
+
+For nested World panics use `RUST_BACKTRACE=1` and one job. The historical
+units crash occurred around game second 300. The Meat Grinder failed at
+startup and Carrier Strike also reproduced the scenario bug. Preserve the
+first failing log and compare with the starting revision. Do not change
+goldens without the owner's approval.
+
+**Round 76 evidence.** The Rust gate passed with 8,666 tests and eight
+ignored. All 19 standalone World tests and four contagion integration
+tests passed. The carried fire test now verifies identical handle allocation
+and cleanup with and without a renderer. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks,
+23 guard tests and WON coverage passed. The UI tour, two-AI game and LAN
+game passed. The editor matched 9,358 lines and all 28 scenarios passed.
+
+The 13 capture runs from round 74 matched all 1,684 reference digests.
+Another 1,094 had no reference. All 16 saves matched to the end as did
+all 686 remaining ticks from the 2,100-second reload. No references or
+expectations changed. Native Windows execution, stack frame depth for the
+new trace backend, resource packaging and live model requests remain
+untested.
+
+**Round 75 evidence.** The final Rust gate passed with 8,656 tests and
+eight ignored. All 18 standalone World tests and four contagion integration
+tests passed. A carried unit kept the same health and deletion flags with
+or without a synchronous fire handle. Only the connected session needed
+to finish that handle. Both Linux builds, Linux and Windows x64 MSVC
+cross-target Clippy, the globals and unsafe checks, 21 guard tests and WON
+coverage passed. The UI tour, two-AI game and LAN game passed. The editor
+matched 9,358 lines and all 28 scenarios passed.
+
+The same 13 capture runs as round 74 matched all 1,684 reference digests,
+including all six CONT streams. Another 1,094 had no reference. All 16 saves
+matched to the end with the stricter expectations, as did all 686 remaining
+ticks from the 2,100-second reload. No references or expectations changed
+in this round. Native Windows execution and resource packaging remain untested.
+
+**Round 74 evidence.** The Rust gate passed with 8,648 tests and eight
+ignored. All 16 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+All 28 scenario checks passed. In a temporary editor hash probe, substituting
+the previous version word for hashing alone matched all 9,358 prior lines.
+Updated the 154 affected chunk hashes and reran the unmodified 0.285 editor
+successfully. No gameplay capture references changed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. All 16 matrix
+saves matched to the end at 1,000 and 1,900 seconds for oracle, calamity,
+late, space, next and plains-medium-3ai on seed 2 plus oracle and
+plains-medium-3ai on seed 3. Tightened the two former exceptions to END.
+Native Windows execution and resource packaging remain untested.
+
+**Round 73 evidence.** The Rust gate passed with 8,641 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
+
+**Round 72 evidence.** The Rust gate passed with 8,634 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
+
+**Round 71 evidence.** The Rust gate passed with 8,627 tests and eight
+ignored. All 15 standalone tests passed. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks, 19
+guard tests and WON coverage passed. The tour, AI and LAN games passed.
+The editor matched 9,358 lines and all 28 scenario checks passed.
+
+Units, scenario, effects and calamity covered seeds 2–7, transport 2–3,
+and groups, oracle, late, missile, app and placement seed 2. All 1,684
+reference digests matched across 13 runs. Another 1,094 had no reference.
+Reloading at 2,100 seconds matched all 686 remaining ticks. Eleven of 12
+matrix cases matched to the end. The oracle save at 1,900 seconds diverged
+in units after 74 ticks as expected. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
+
+**Round 70 evidence.** The Rust gate passed with 8,622 tests and eight
+ignored. All 12 standalone tests passed. Both Linux builds, Linux and
+Windows x64 cross-target Clippy, the globals and unsafe checks, 19 guard
+tests and WON coverage passed. The live tour, AI and LAN games passed.
+All 28 scenario checks passed and the editor matched 9,358 lines.
+
+The same 13 capture runs as round 69 matched 1,157 reference digests.
+Another 1,030 had no reference. The 2,100-second save matched 686 ticks.
+The matrix again matched 11 of 12 to the end, with the same oracle units
+divergence at 1,966,125 ms. No references or expectations changed.
+Native Windows execution and resource packaging remain untested.
+
+**Round 69 evidence.** Both Linux builds, the Rust gate (8,617 passed,
+eight ignored), nine standalone tests, Windows x64 MSVC cross-target Clippy,
+the unsafe and globals checks, 19 guard tests and WON host coverage passed.
+Native Windows execution and resource packaging remain untested. All 28
+scenarios passed. The editor matched 9,358 lines and the live tour, AI game
+and LAN game passed.
+
+The capture checks matched 1,157 reference digests across 13 runs. Another
+1,030 had no reference. Units and scenario covered seeds 2–7, transport
+covered 2–3, and groups, oracle, effects, calamity, missile, app, placement
+and late covered seed 2. The 2,100-second save matched all 686 remaining
+ticks. The six-setting matrix met expectations with 11 of 12 matching to
+the end. Oracle at 1,900 seconds still diverged in the units checksum 74
+ticks after loading. No references or expectations changed.
+
+**Round 68 evidence.** Both Linux builds passed. The Rust gate reported
+8,608 passes, eight ignored and zero failures. Nine standalone tests passed
+without the test fixture. Windows x64 MSVC cross-target Clippy passed.
+Native Windows execution and resource packaging remain untested.
+The unsafe and globals ratchets, 19 simulation guard tests and WON host
+coverage passed. All 28 scenario checks passed, including corrupt-file
+handling. The editor matched 9,358 lines. The live tour, AI game and LAN
+game passed.
+
+At seed 2 the 2,100-second save matched for all 686 remaining ticks. The
+six-setting matrix passed the checked-in expectations. Eleven of 12 saves
+matched to the end. Oracle at 1,900 seconds still diverges after 74 ticks
+at game time 1,966,125 ms in the units checksum. Both late and next saves
+matched to the end. Preserve the original expectations.
+
+The host lacked retail `data.ssa`. For a local round trip, import `data/db`
+with `eedata.py import` and pass the resulting folder to `check` and
+`cppgate` with `--db`. All 39 tables round-tripped. The content dumps
+matched, with 146 edited-table cases and 104 rules cases passing. This
+does not verify the original retail bytes.
+
+Units and scenario seeds 2–7 matched all available references, including
+the six TCST digests. Groups, oracle, effects, calamity, missile, app and
+placement passed on seed 2. Late passed on seeds 2, 4 and 6. Space passed
+on seeds 3, 4, 6 and 7. Transport passed on seeds 2 and 3. Across these
+captures, 1,735 digests matched and 1,119 had no reference. No reference
+files changed.
+
+**Before main.** This was a focused checkpoint. Follow the full matrix in
+[The checks](../PORTING.md#the-checks) on the new tip, including the remaining
+capture seeds, both save/load runs, retail data checks and
+UI tours. Report exact coverage and any missing checks to the coordinator.
+Fetch again before publishing, confirm `origin/rust` is an ancestor of the
+tested commit, push that commit to `refs/heads/rust` and verify the remote
+SHA. If the remote advanced, integrate the new changes and retest.

@@ -156,11 +156,7 @@ impl Host for Objects {
     }
     fn sample_load(&mut self, file: &mut FileSpec) -> Sample {
         let s = objects::sample_new();
-        #[cfg(not(test))]
-        let spec = file.as_mut_ptr() as usize;
-        #[cfg(test)]
-        let spec = file.0;
-        objects::ee_sound_sample_load_wave_data(s, spec);
+        objects::ee_sound_sample_load_wave_data(s, file);
         Sample(s)
     }
     fn sample_duplicate(&mut self, s: Sample) -> Option<Sample> {

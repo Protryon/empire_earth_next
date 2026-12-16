@@ -24,7 +24,6 @@ enum Call {
     GroupRemove,
     TownPatrol,
     TownSetPatrol,
-    TownRefresh,
     GameTime,
     Cloaked,
     SetCloaked,
@@ -48,7 +47,6 @@ enum Call {
     TechResetRange,
     TechApplySaved,
     UnloadClassMedia,
-    AtcUpdate,
     KillKilled,
 }
 use Call::*;
@@ -110,53 +108,7 @@ impl World {
     }
 }
 
-impl RestHost for World {
-    fn register_area(&mut self, area: u64) {
-        self.registered.push(area);
-    }
-    fn on_town_hull(&self, _: u64, point: (i32, i32)) -> bool {
-        self.hull.contains(&point)
-    }
-
-    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
-        out.add(b"RTSPlayer", 1);
-    }
-    fn tech_checksum(&mut self, _: u64) -> u32 {
-        2
-    }
-    fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).write_i32(0x4321), 0);
-    }
-    fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
-        let mut marker = 0;
-        assert_eq!(ee_base::fs::CppFile(std::ptr::from_mut(file).cast()).read_i32(&mut marker), 0);
-        assert_eq!(marker, 0x4321);
-        self.observe(TechLoad, 0, 0, 0);
-        self.tech_load_result
-    }
-    fn continent_id(&mut self, x: i32, y: i32) -> u16 {
-        self.observe(ContinentId, 0, x as i64, y as i64);
-        self.continent
-    }
-    fn nearest_town(&mut self, player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
-        closest_in_order((x, y), &self.towns(player), |town| {
-            if let Some(expected) = continent {
-                self.observe(TownContinent, town, 0, 0);
-                if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
-                    return None;
-                }
-            }
-            self.calls.push((TownClosest, town, x as i64, y as i64));
-            Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
-        })
-    }
-    fn goal_queues(&mut self, unit: u64) -> u32 {
-        self.observe(GoalQueues, unit, 0, 0);
-        self.goal_queues
-    }
-    fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
-        self.observe(ClearGoalQueue, unit, queue as i64, 0);
-    }
+impl UnitLoader for World {
     fn next_unit(&mut self, _: u64, previous: u64) -> u64 {
         self.observe(NextUnit, previous, 0, 0);
         let i = if previous == 0 { 0 } else { self.units.iter().position(|u| *u == previous).unwrap() + 1 };
@@ -165,96 +117,43 @@ impl RestHost for World {
     fn finish_load(&mut self, unit: u64, (major, minor): (i32, i32)) {
         self.observe(FinishLoad, unit, major as i64, minor as i64);
     }
-    fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
-        for i in start..self.stats.len() {
-            self.observe(ClassCount, 0, 0, 0);
-            self.observe(ClassStats, 0, i as i64, 0);
-            let stats = self.stats[i];
-            if stats != 0 {
-                self.observe(StatsMediaCount, stats, 0, 0);
-                if self.media.iter().any(|v| v.0 == stats && v.1 != 0) {
-                    return Some(LoadedClass { index: i, stats, class: stats });
-                }
-            }
-        }
-        self.observe(ClassCount, 0, 0, 0);
-        None
+}
+
+impl ReloadHost for World {
+    fn save_tree(&mut self, _: u64, file: &mut MemoryFile) {
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.write_i32(0x4321), 0);
     }
-    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
-        self.observe(ClassStats, 0, class as i64, 0);
-        let stats = *self.stats.get(class as u32 as usize)?;
-        if stats == 0 {
-            return None;
-        }
-        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
-        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
-            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
+    fn load_tree(&mut self, _: u64, file: &mut MemoryFile) -> i32 {
+        let mut marker = 0;
+        assert_eq!(unsafe { ee_base::fs::CppFile::from_raw(std::ptr::from_mut(file).cast()) }.read_i32(&mut marker), 0);
+        assert_eq!(marker, 0x4321);
+        self.observe(TechLoad, 0, 0, 0);
+        self.tech_load_result
     }
-    fn load_media(&mut self, player: u64, media: LoadedClass) {
-        self.observe(StatsLoadMedia, media.class, 0, 0);
-        self.observe(StatsType, media.stats, 0, 0);
-        let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
-        self.list_add(player, PlayerList::SoundClasses, kind);
+    fn remove_shared_bonus(&mut self) {
+        self.observe(ShareRemove, 0, 0, 0);
     }
-    fn unload_media(&mut self, index: usize) {
-        self.observe(ClassUnloadMedia, 0, index as i64, 0);
+    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
+        self.observe(TechResetRange, 0, start as i64, end as i64);
     }
-    fn finish_goal(&mut self, _: u64, unit: u64) -> GoalFinish {
-        self.observe(Detached, unit, 0, 0);
-        if self.detached {
-            self.observe(SetDetached, unit, 0, 0);
-        }
-        self.observe(Goals0Size, unit, 0, 0);
-        if self.goals > 1 {
-            return GoalFinish::Done;
-        }
-        self.observe(BuildQueueSize, unit, 0, 0);
-        self.observe(ActiveGroup, unit, 0, 0);
-        if self.active_group == 0 {
-            GoalFinish::Done
-        } else {
-            GoalFinish::Leave(self.active_group)
-        }
+    fn apply_saved_tech(&mut self, _: u64, research: bool) {
+        self.observe(TechApplySaved, 0, research as i64, 0);
     }
-    fn group_remove(&mut self, group: u64, unit: u64) {
-        self.observe(GroupRemove, group, unit as i64, 0);
+    fn unload_player_class(&mut self, _: u64, class: i32) {
+        self.observe(UnloadClassMedia, 0, class as i64, 0);
     }
-    fn unpatrolled_town(&mut self, player: u64, index: usize) -> Option<u64> {
-        let town = self.list_at(player, PlayerList::Towns, index);
-        if town == 0 {
-            return None;
-        }
-        self.observe(TownPatrol, town, 0, 0);
-        (!self.town_patrols.iter().any(|&(t, g)| t == town && g != 0)).then_some(town)
+    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
+        ((2, 9), vec![31, 32])
     }
-    fn owns_town_patrol(&mut self, player: u64, group: u64) -> bool {
-        self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
-            self.observe(TownPatrol, town, 0, 0);
-            self.town_patrols.contains(&(town, group))
-        })
+    fn reset_tech_tree(&mut self, _: u64) {
+        self.refs.push(('t', 0));
     }
-    fn set_town_patrol(&mut self, town: u64, group: u64) {
-        self.observe(TownSetPatrol, town, group as i64, 0);
+    fn refresh_upgrades(&mut self, _: u64) {
+        self.refs.push(('u', 0));
     }
-    fn refresh_town(&mut self, town: u64) {
-        self.observe(TownRefresh, town, 0, 0);
-    }
-    fn change_wonders(&mut self, player: u64, change: WonderChange) {
-        for wonder in self.list_all(player, PlayerList::Wonders) {
-            let time = match change {
-                WonderChange::Restart => {
-                    self.observe(GameTime, 0, 0, 0);
-                    self.game_time
-                }
-                WonderChange::Delay(amount) => self.wonder_start(wonder).wrapping_add(amount as u32),
-            };
-            self.observe(SetCloaked, wonder, time as i64, 0);
-        }
-    }
-    fn wonder_start(&mut self, wonder: u64) -> u32 {
-        self.observe(Cloaked, wonder, 0, 0);
-        self.wonder_start
-    }
+}
+
+impl UnitRemoval for World {
     fn remove_from_tile(&mut self, unit: u64) {
         self.observe(RemoveFromTile, unit, 0, 0);
     }
@@ -265,21 +164,15 @@ impl RestHost for World {
         let (x, y) = self.tile(unit);
         self.observe(InfluenceRemove, unit, x as i64, y as i64);
     }
-    fn is_local(&mut self, _: u64) -> bool {
-        self.observe(IsLocal, 0, 0, 0);
-        self.local
+    fn on_tile(&mut self, _: u64) -> bool {
+        self.on_tile
     }
-    fn is_human(&mut self, _: u64) -> bool {
-        self.observe(IsHuman, 0, 0, 0);
-        false
+    fn influence(&mut self, _: u64) -> i32 {
+        1
     }
-    fn no_human_defeat(&mut self) -> bool {
-        self.observe(NoHumanDefeat, 0, 0, 0);
-        self.prevent_defeat
-    }
-    fn note_prevented_defeat(&mut self) {
-        self.observe(NoDefeatHit, 0, 0, 0);
-    }
+}
+
+impl FootprintHost for World {
     fn has_waypoints(&mut self, unit: u64) -> bool {
         self.observe(Waypoints, unit, 0, 0);
         self.waypoint_unit == Some(unit)
@@ -309,23 +202,58 @@ impl RestHost for World {
     fn action_changed(&mut self, unit: u64) {
         self.observe(ActionChanged, unit, 0, 0);
     }
-    fn remove_shared_bonus(&mut self) {
-        self.observe(ShareRemove, 0, 0, 0);
+    fn footprint(&mut self, building: u64) -> Option<Footprint> {
+        let (x, y) = self.tile(building);
+        self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
+        Some(Footprint { x, y, size: 2, recording: Default::default() })
     }
-    fn reset_epoch_range(&mut self, _: u64, (start, end): (i32, i32)) {
-        self.observe(TechResetRange, 0, start as i64, end as i64);
+    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+        (u != 0 && u != building && u != 0x66).then_some(u)
     }
-    fn apply_saved_tech(&mut self, _: u64, research: bool) {
-        self.observe(TechApplySaved, 0, research as i64, 0);
+    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
+        self.moves.push((unit, point));
     }
-    fn unload_player_class(&mut self, _: u64, class: i32) {
-        self.observe(UnloadClassMedia, 0, class as i64, 0);
+    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
+        x + y
     }
-    fn update_air_control(&mut self, _: u64, index: usize) {
-        self.observe(AtcUpdate, 0, index as i64, 0);
+    fn location_z(&mut self, _: u64) -> f32 {
+        1.0
     }
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
-        self.observe(KillKilled, unit, killed as i64, 0);
+    fn units_in_rectangle(&mut self, _: &crate::app::capture::Recording, bounds: [f32; 4], units: &mut Vec<u64>) {
+        self.refs.push(('r', bounds[2] as u64));
+        units.extend_from_slice(&self.rect_units);
+    }
+    fn block_ring(&mut self, _: &Footprint, tiles: &mut Vec<[i32; 2]>) {
+        self.refs.push(('b', 0));
+        tiles.clone_from(&self.ring);
+    }
+}
+
+impl ListHost for World {
+    fn register_area(&mut self, area: u64) {
+        self.registered.push(area);
+    }
+    fn unload_media(&mut self, index: usize) {
+        self.observe(ClassUnloadMedia, 0, index as i64, 0);
+    }
+    fn can_adopt_patrol(&mut self, player: u64, candidate: PatrolCandidate) -> bool {
+        let group = candidate.group;
+        let owned = self.towns(player).into_iter().filter(|&town| town != 0).any(|town| {
+            self.observe(TownPatrol, town, 0, 0);
+            self.town_patrols.contains(&(town, group))
+        });
+        !owned
+            && self.points.clone().into_iter().any(|u| {
+                let tile = self.tile(u);
+                self.hull.contains(&tile)
+            })
+    }
+    fn set_town_patrol(&mut self, town: u64, group: u64) {
+        self.observe(TownSetPatrol, town, group as i64, 0);
+    }
+    fn wonder_start(&mut self, wonder: u64) -> u32 {
+        self.observe(Cloaked, wonder, 0, 0);
+        self.wonder_start
     }
     fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
@@ -338,85 +266,159 @@ impl RestHost for World {
         };
         apply_vec(l, list, op)
     }
-    fn media_warning(&mut self, _: u64, text: Vec<u8>) {
-        self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
-    }
-    fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
-        let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
-        f(s);
-    }
-    fn is_complex(&mut self, _: u64) -> bool {
-        self.complex
-    }
-    fn on_tile(&mut self, _: u64) -> bool {
-        self.on_tile
-    }
-    fn tile(&mut self, _: u64) -> (i32, i32) {
-        (3, 4)
-    }
-    fn influence(&mut self, _: u64) -> i32 {
-        1
-    }
     fn pg_reference(&mut self, g: u64) {
         self.refs.push(('+', g));
     }
     fn pg_dereference(&mut self, g: u64) {
         self.refs.push(('-', g));
     }
-    fn pg_is_town_patrol(&mut self, g: u64) -> bool {
-        g != 0
+    fn unit_player(&mut self, u: u64) -> u64 {
+        u & 0xff
     }
-    fn pg_points(&mut self, _: u64) -> Vec<u64> {
-        self.points.clone()
+}
+impl MediaCheck for World {
+    fn missing_media(&mut self, p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+        self.observe(ClassStats, 0, class as i64, 0);
+        let stats = *self.stats.get(class as u32 as usize)?;
+        if stats == 0 {
+            return None;
+        }
+        self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
+        (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0))
+            .then(|| media_warning(b"Archer", buttons, self.player_id(p)))
     }
-    fn footprint(&mut self, building: u64) -> Option<(i32, i32, i32)> {
-        let (x, y) = self.tile(building);
-        self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
-        Some((x, y, 2))
+    fn media_warning(&mut self, _: u64, text: Vec<u8>) {
+        self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
     }
-    fn complex_of(&mut self, u: u64) -> u64 {
-        u
+}
+impl TownSearch for World {
+    fn continent_id(&mut self, x: i32, y: i32) -> u16 {
+        self.observe(ContinentId, 0, x as i64, y as i64);
+        self.continent
     }
-    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-        self.moves.push((unit, point));
+    fn nearest_town(&mut self, player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
+        closest_in_order((x, y), &self.towns(player), |town| {
+            if let Some(expected) = continent {
+                self.observe(TownContinent, town, 0, 0);
+                if self.town_continents.iter().find(|v| v.0 == town).map_or(0, |v| v.1) != expected {
+                    return None;
+                }
+            }
+            self.calls.push((TownClosest, town, x as i64, y as i64));
+            Some(self.closest.iter().find(|(id, _)| *id == town).unwrap().1)
+        })
     }
-    fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
-        x + y
+}
+
+impl RemovedUnitOrders for World {
+    fn goal_queues(&mut self, unit: u64) -> u32 {
+        self.observe(GoalQueues, unit, 0, 0);
+        self.goal_queues
     }
-    fn location_z(&mut self, _: u64) -> f32 {
-        1.0
+    fn clear_goal_queue(&mut self, unit: u64, queue: u32) {
+        self.observe(ClearGoalQueue, unit, queue as i64, 0);
     }
-    fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
-        self.refs.push(('r', bounds[2] as u64));
-        units.extend_from_slice(&self.rect_units);
+    fn is_complex(&mut self, _: u64) -> bool {
+        self.complex
     }
-    fn block_ring(&mut self, _: i32, _: i32, _: i32, tiles: &mut Vec<[i32; 2]>) {
-        self.refs.push(('b', 0));
-        tiles.clone_from(&self.ring);
+}
+
+impl RestHost for World {
+    fn rts_checksum(&mut self, _: u64, out: &mut EeErrorChecksum) {
+        out.add(b"RTSPlayer", 1);
     }
-    fn movable(&mut self, u: u64) -> bool {
-        u != 0x66
+    fn tech_checksum(&mut self, _: u64) -> u32 {
+        2
     }
-    fn tree_media(&mut self, _: u64) -> ((i32, i32), Vec<i32>) {
-        ((2, 9), vec![31, 32])
+    fn loaded_media(&mut self, _: u64, start: usize) -> Option<LoadedClass> {
+        for i in start..self.stats.len() {
+            self.observe(ClassCount, 0, 0, 0);
+            self.observe(ClassStats, 0, i as i64, 0);
+            let stats = self.stats[i];
+            if stats != 0 {
+                self.observe(StatsMediaCount, stats, 0, 0);
+                if self.media.iter().any(|v| v.0 == stats && v.1 != 0) {
+                    return Some(LoadedClass { index: i, stats, class: stats });
+                }
+            }
+        }
+        self.observe(ClassCount, 0, 0, 0);
+        None
     }
-    fn reset_tech_tree(&mut self, _: u64) {
-        self.refs.push(('t', 0));
+    fn load_media(&mut self, player: u64, media: LoadedClass) {
+        self.observe(StatsLoadMedia, media.class, 0, 0);
+        self.observe(StatsType, media.stats, 0, 0);
+        let kind = self.media.iter().find(|v| v.0 == media.stats).map_or(0, |v| v.2);
+        self.list_add(player, PlayerList::SoundClasses, kind);
     }
-    fn refresh_upgrades(&mut self, _: u64) {
-        self.refs.push(('u', 0));
+    fn finish_goal(&mut self, _: u64, unit: u64) -> GoalFinish {
+        self.observe(Detached, unit, 0, 0);
+        if self.detached {
+            self.observe(SetDetached, unit, 0, 0);
+        }
+        self.observe(Goals0Size, unit, 0, 0);
+        if self.goals > 1 {
+            return GoalFinish::Done;
+        }
+        self.observe(BuildQueueSize, unit, 0, 0);
+        self.observe(ActiveGroup, unit, 0, 0);
+        if self.active_group == 0 {
+            GoalFinish::Done
+        } else {
+            GoalFinish::Leave(self.active_group)
+        }
+    }
+    fn group_remove(&mut self, group: u64, unit: u64) {
+        self.observe(GroupRemove, group, unit as i64, 0);
+    }
+    fn change_wonders(&mut self, player: u64, change: WonderChange) {
+        for wonder in self.list_all(player, PlayerList::Wonders) {
+            let time = match change {
+                WonderChange::Restart => {
+                    self.observe(GameTime, 0, 0, 0);
+                    self.game_time
+                }
+                WonderChange::Delay(amount) => self.wonder_start(wonder).wrapping_add(amount as u32),
+            };
+            self.observe(SetCloaked, wonder, time as i64, 0);
+        }
+    }
+    fn is_local(&mut self, _: u64) -> bool {
+        self.observe(IsLocal, 0, 0, 0);
+        self.local
+    }
+    fn is_human(&mut self, _: u64) -> bool {
+        self.observe(IsHuman, 0, 0, 0);
+        false
+    }
+    fn prevent_defeat(&mut self, local: bool) -> bool {
+        self.observe(NoHumanDefeat, 0, 0, 0);
+        if self.prevent_defeat && local {
+            self.observe(NoDefeatHit, 0, 0, 0);
+            return true;
+        }
+        false
+    }
+    fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
+        self.observe(KillKilled, unit, killed as i64, 0);
+    }
+    fn with_saved_mut(&mut self, _: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved)) {
+        let s = self.saved.get_or_insert_with(|| Box::new(EeUnitsPlayerSaved::default()));
+        f(s);
+    }
+    fn tile(&mut self, _: u64) -> (i32, i32) {
+        (3, 4)
     }
     fn player_id(&mut self, _: u64) -> u32 {
         3
     }
-    fn unit_player(&mut self, u: u64) -> u64 {
-        u & 0xff
-    }
-    fn chat_result(&mut self, title: &[u8], line: &[u8]) {
+    type Chat = u64;
+    fn chat_result(&mut self, player: u64, title: &[u8], line: &[u8]) {
+        assert_eq!(player, 1);
         self.results.push((title.to_vec(), line.to_vec()));
     }
-    fn names(&mut self, _: u64) -> (Vec<u8>, Vec<u8>) {
-        (b"Ann".to_vec(), b"Rome".to_vec())
+    fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>, Self::Chat) {
+        (b"Ann".to_vec(), b"Rome".to_vec(), p)
     }
 }
 
@@ -551,6 +553,25 @@ fn removing_a_unit_leaves_its_region_only_on_a_tile() {
     let mut w = World { on_tile: true, ..Default::default() };
     removing_unit(&mut w, 9);
     assert_eq!(w.calls.last(), Some(&(InfluenceRemove, 9, 3, 4)));
+}
+
+#[test]
+fn prevention_and_batch_resets_are_session_local() {
+    let a = crate::world::game_hooks::SharedWorld::default();
+    let b = crate::world::game_hooks::SharedWorld::default();
+    a.defeat_guard.configure(true);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert!(!b.defeat_guard.prevent_local_defeat());
+    assert_eq!(b.defeat_guard.hits(), 0);
+    b.defeat_guard.configure(true);
+    assert!(b.defeat_guard.prevent_local_defeat());
+    a.defeat_guard.reset_hits();
+    assert_eq!(a.defeat_guard.hits(), 0);
+    assert_eq!(b.defeat_guard.hits(), 1);
+    a.defeat_guard.configure(false);
+    assert!(!a.defeat_guard.prevent_local_defeat());
+    assert!(b.defeat_guard.prevent_local_defeat());
+    assert_eq!(b.defeat_guard.hits(), 2);
 }
 
 #[test]

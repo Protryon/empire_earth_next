@@ -117,29 +117,6 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
     h.changed(true);
 }
 
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    use crate::units::ghost_body::game::Game;
-    use std::os::raw::c_void;
-
-    /// `EEGhostUnit::Create(location, type, player, rotation, is_move)` (the location unused, as the original).
-    ///
-    /// # Safety
-    /// `player` is a live player, on the thread that owns the ghosts.
-    pub fn ee_units_ghost_create(kind: i64, player: *mut c_void, rotation: f32, is_move: u8) {
-        create(&mut Game::default(), kind, player as usize as u64, rotation, is_move != 0);
-    }
-
-    /// `EEGhostUnit::CreateGate(rotation, class, player)`.
-    ///
-    /// # Safety
-    /// `class` and `player` are live, on the thread that owns the ghosts.
-    pub fn ee_units_ghost_create_gate(rotation: f32, class: *mut c_void, player: *mut c_void) {
-        create_gate(&mut Game::default(), rotation, class as usize as u64, player as usize as u64);
-    }
-}
-
 #[cfg(test)]
 #[path = "ghost_make_tests.rs"]
 mod tests;

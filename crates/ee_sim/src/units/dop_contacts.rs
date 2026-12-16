@@ -28,27 +28,43 @@ impl UnitStep<'_> {
 
 #[cfg(not(test))]
 /// Queue the two-pass restore before the first saved unit's own state.
-pub(crate) fn register_live_state(unit: u64, mut state: crate::units::dop_load::EeUnitsLiveState) {
-    let (id, first) = UnitStep::live(unit, |step| step.stage_contacts(state.contacts.take()));
+pub(crate) fn register_live_state(
+    owner: &dyn game_hooks::GameWorld,
+    unit: u64,
+    mut state: crate::units::dop_load::EeUnitsLiveState,
+) {
+    // Capture the loading world's queue with the unit. Schedule both phases after releasing the world.
+    let (fixups, (id, first)) = owner.update(|world| {
+        let fixups = world.shared.fixups.clone();
+        let staged = UnitStep::for_tick(world, unit).stage_contacts(state.contacts.take());
+        (fixups, staged)
+    });
     if first {
-        game_hooks::WorldFixup::Then(Box::new(|world| {
+        fixups.queue(game_hooks::WorldFixup::Then(Box::new(|world| {
             // Detach before clearing peers: releases may re-enter the world.
             let saved = std::mem::take(&mut world.dop_contacts_loaded);
-            Some(Box::new(move || {
+            Some(Box::new(move |owner| {
                 use crate::units::cu_body::game::Game;
                 restore_loaded_contacts(
                     saved,
-                    game_hooks::world_unit,
-                    game_hooks::world_complex,
-                    crate::units::cu_world::clear_loaded_contacts,
-                    |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::default(), unit, peer),
+                    |id| {
+                        owner
+                            .inspect(|w| crate::units::player_units::UnitQuery::WorldId(id).resolve(w))
+                            .unwrap_or_default()
+                    },
+                    |id| {
+                        owner
+                            .inspect(|w| crate::units::player_units::UnitQuery::WorldComplex(id).resolve(w))
+                            .unwrap_or_default()
+                    },
+                    |unit, id| crate::units::cu_world::clear_loaded_contacts(owner, unit, id),
+                    |unit, peer| crate::units::cu_cargo::add_contact(&mut Game::for_owner(owner), unit, peer),
                 );
                 None
             }))
-        }))
-        .queue();
+        })));
     }
-    crate::units::dop_load::queue(unit, id, state);
+    fixups.queue(super::dop_load::restore_state(unit, id, state));
 }
 
 #[test]

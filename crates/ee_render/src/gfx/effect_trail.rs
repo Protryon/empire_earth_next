@@ -10,7 +10,7 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_state::{identity, load_point, random, save_point, EeGfxEffectRecord, EffectFile, OK};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
@@ -96,7 +96,7 @@ pub fn trail<H: Effect2DHost>(
                 set_position(r, p, h);
                 r.bounding_radius = g.size;
             }
-            let rotation = random() * 6.283_185_5;
+            let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut r.sprite;
             s.age = 0.0;
             s.rotation = rotation;

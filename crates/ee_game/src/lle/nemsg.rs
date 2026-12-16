@@ -184,18 +184,28 @@ pub fn label(m: usize) -> *const c_char {
 
 /// `Execute()`: an engine record has no body; a game record runs its type's
 /// ([`crate::gamecpp::mrecord::execute`], unframed).
-pub fn execute(m: usize) {
+pub fn execute(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    m: usize,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     if kind(m) == EE_NETMSG_KIND_ENGINE {
         return;
     }
-    crate::gamecpp::mrecord::execute(m, 0)
+    crate::gamecpp::mrecord::execute(owner, m, 0, shared)
 }
 
 /// Select the factory from the type byte within the received packet.
-pub(super) fn convert_memory(data: &[u8]) -> usize {
+pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
     match data.get(1) {
-        Some(0x20..=0x3c) => super::netrecord::build(data),
-        Some(0x41..=0xfd) => crate::gamecpp::msg_objs::ee_gamecpp_msg_build(data),
+        Some(0x20..=0x3c) => super::netrecord::build(data, recording),
+        Some(0x41..=0xfd) => {
+            let message = crate::gamecpp::msg_objs::ee_gamecpp_msg_build(data);
+            if let Some(recording) = recording {
+                crate::gamecpp::msg_capture::record_import(recording, message, data, false);
+            }
+            message
+        }
         _ => 0,
     }
 }
@@ -216,30 +226,32 @@ fn xfer_export_size() -> u32 {
 }
 
 /// The caller owns returned bytes and keeps the handle alive through the callback.
-pub(crate) static MESSAGE_IO: MessageIo = MessageIo {
-    export: export_msg_bytes,
-    import: convert_memory,
-    make_fixed,
-    wait_id: s2aw_id,
-    player_input: super::netrecord::player_input,
-    import_transfer,
-    transfer_data,
-    set_transfer_data: copy_xfer_block,
-    create_transfer_file: crate::gamecpp::server::create_transfer_file,
-    file_name: |file| {
-        let spec = CppFile(file as *mut c_void);
-        let name = spec.file_name_bytes();
-        let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-        name[..end].to_vec()
-    },
-    file_write: |file, data| CppFile(file as *mut c_void).write_bytes(data),
-    file_read: |file, buf| CppFile(file as *mut c_void).read_bytes(buf),
-    file_read_u32: |file, value| CppFile(file as *mut c_void).read_u32(value),
-};
+pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recording>) -> MessageIo {
+    MessageIo {
+        export: export_msg_bytes,
+        import: Box::new(move |data| convert_memory(data, Some(&recording))),
+        make_fixed,
+        wait_id: s2aw_id,
+        player_input: super::netrecord::player_input,
+        import_transfer,
+        transfer_data,
+        set_transfer_data: copy_xfer_block,
+        create_transfer_file: crate::gamecpp::server::create_transfer_file,
+        file_name: |file| {
+            let spec = unsafe { CppFile::from_raw(file as *mut c_void) };
+            let name = spec.file_name_bytes();
+            let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            name[..end].to_vec()
+        },
+        file_write: |file, data| unsafe { CppFile::from_raw(file as *mut c_void) }.write_bytes(data),
+        file_read: |file, buf| unsafe { CppFile::from_raw(file as *mut c_void) }.read_bytes(buf),
+        file_read_u32: |file, value| unsafe { CppFile::from_raw(file as *mut c_void) }.read_u32(value),
+    }
+}
 
 fn import_transfer(data: &[u8]) -> usize {
     if data.get(1) == Some(&(NEMessageID::kNetMessageXferMessage as u8)) {
-        super::netrecord::build(data)
+        super::netrecord::build(data, None)
     } else {
         0
     }
@@ -265,11 +277,11 @@ pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
         O::MsgGet => value(a, b as u32) as isize,
         O::MsgAddInput => add_input(a, b) as isize,
         O::FsClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FsDelete => {
-            CppFile(a as *mut c_void).delete();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.delete();
             0
         }
         // (ProcessLocalUserInput: the Rust client's own, ee_net client.rs local_user_input; FsFree and the game's
@@ -342,15 +354,15 @@ pub(crate) fn manager_host(server: usize, op: EeNetMmOp, a: usize, b: usize) -> 
             set_originating_slot(response, NESlot::kSlotServer as u8);
             response as isize
         }
-        O::FileIsOpen => CppFile(a as *mut c_void).is_open() as isize,
-        O::FileOpen => (CppFile(a as *mut c_void).open(1) == 0) as isize,
+        O::FileIsOpen => unsafe { CppFile::from_raw(a as *mut c_void) }.is_open() as isize,
+        O::FileOpen => (unsafe { CppFile::from_raw(a as *mut c_void) }.open(1) == 0) as isize,
         O::FileClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
         O::FileLength => {
             let mut length: u32 = 0;
-            CppFile(a as *mut c_void).length(&mut length);
+            unsafe { CppFile::from_raw(a as *mut c_void) }.length(&mut length);
             length as u32 as isize
         }
         _ => 0,
@@ -399,14 +411,14 @@ pub(crate) fn queue_host(_ctx: usize, op: EeNetQOp, a: usize, b: usize, _c: usiz
             0
         }
         O::MsgExportSize => export_size(a) as isize,
-        O::FileCreate => CppFile(a as *mut c_void).create() as isize,
-        O::FileDelete => CppFile(a as *mut c_void).delete() as isize,
-        O::FileOpen => CppFile(a as *mut c_void).open(b as u32) as isize,
+        O::FileCreate => unsafe { CppFile::from_raw(a as *mut c_void) }.create() as isize,
+        O::FileDelete => unsafe { CppFile::from_raw(a as *mut c_void) }.delete() as isize,
+        O::FileOpen => unsafe { CppFile::from_raw(a as *mut c_void) }.open(b as u32) as isize,
         O::FileClose => {
-            CppFile(a as *mut c_void).close();
+            unsafe { CppFile::from_raw(a as *mut c_void) }.close();
             0
         }
-        O::FileWriteU32 => CppFile(a as *mut c_void).write_u32(b as u32) as isize,
+        O::FileWriteU32 => unsafe { CppFile::from_raw(a as *mut c_void) }.write_u32(b as u32) as isize,
         _ => 0,
     }
 }
@@ -418,7 +430,22 @@ mod tests {
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QFfiHost {
-        QFfiHost { ctx: 0, f: queue_host, io: &MESSAGE_IO, native: true }
+        QFfiHost { ctx: 0, f: queue_host, io: message_io(Default::default()), native: true }
+    }
+
+    #[test]
+    fn import_queue_keeps_only_its_session_recording_until_drop() {
+        use std::sync::Arc;
+        let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
+        let recording = Arc::downgrade(&session.recording);
+        let retired = Arc::downgrade(&session);
+        let io = message_io(session.recording.clone());
+        drop(session);
+        assert!(retired.upgrade().is_none());
+        assert!(recording.upgrade().is_some());
+        assert_eq!((io.import)(&[]), 0);
+        drop(io);
+        assert!(recording.upgrade().is_none());
     }
 
     #[test]

@@ -12,20 +12,20 @@ use crate::screens::editor_groups::*;
 use crate::screens::editor_instructions_ffi;
 use crate::screens::editor_map::*;
 use crate::screens::editor_map_ffi::*;
+use crate::screens::editor_players_ffi;
 use crate::screens::editor_terrain::*;
 use crate::screens::editor_terrain_ffi::*;
 use crate::screens::editor_tscreen_ffi::*;
 use crate::screens::editor_unit::UnitTab;
 use crate::screens::editor_unit_ffi::*;
-use crate::screens::{editor_players::Players, editor_players_ffi};
 
 enum TabObj {
     Map(Arc<MapTab>),
-    Instructions(super::editor_form::SharedEditorModel),
+    Instructions((super::editor_form::SharedEditorModel, &'static crate::sim_world::WorldCell)),
     Elevation(Arc<ElevationTab>),
     Terrain(Arc<TerrainTab>),
     Units(Arc<UnitTab>),
-    Players(Arc<Players>),
+    Players(Arc<editor_players_ffi::Tab>),
     Triggers(Arc<TriggerPages>),
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn unit_tab(g: usize) -> Option<Arc<UnitTab>> {
 }
 
 /// Return a shared tab without retaining the registry lock across a callback.
-pub(crate) fn players_tab(g: usize) -> Option<Arc<Players>> {
+pub(crate) fn players_tab(g: usize) -> Option<Arc<editor_players_ffi::Tab>> {
     let group = get_group(g)?;
     match group.obj.get()? {
         TabObj::Players(t) => Some(t.clone()),
@@ -121,7 +121,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
     // Dropping the previous group's trigger pages can call back into the registry.
     let previous = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].replace(group.clone());
     if let Some(TabObj::Units(t)) = previous.as_ref().and_then(|old| old.obj.get()) {
-        crate::sim_world::shared().editor.hover.unregister(&t.under_mouse);
+        t.session.editor.hover.unregister(&t.under_mouse);
     }
     drop(previous);
 
@@ -139,7 +139,7 @@ pub(crate) fn create(tab: u32, form: *mut c_void, parts: *mut c_void, index: &mu
     let _ = group.obj.set(obj);
     if let Some(TabObj::Units(t)) = group.obj.get() {
         // The constructor can reenter and replace or remove this group.
-        let shared = crate::sim_world::shared();
+        let shared = &t.session;
         let groups = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
         if groups[idx].as_ref().is_some_and(|current| Arc::ptr_eq(current, &group)) {
             shared.editor.hover.register(&t.under_mouse);
@@ -157,7 +157,7 @@ pub(crate) fn remove(g: usize) {
         Some(TabObj::Elevation(t)) => t.canvas.cancel(),
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
-            crate::sim_world::shared().editor.hover.unregister(&t.under_mouse);
+            t.session.editor.hover.unregister(&t.under_mouse);
             ee_screens_seun_free(t)
         }
         _ => {}
@@ -227,7 +227,9 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
             tab.call(what, 0, x, y);
         }
         TabObj::Players(tab) => {
-            let h = &mut editor_players_ffi::Host;
+            let mut host = tab.host;
+            let h = &mut host;
+            let tab = &tab.players;
             match slot {
                 EE_SCREENS_SEFM_GROUP_LEAVE => tab.leave(h),
                 EE_SCREENS_SEFM_GROUP_LOAD => tab.load(h),
@@ -235,6 +237,6 @@ pub(crate) fn dispatch(g: usize, slot: i32, x: f32, y: f32) {
                 _ => tab.store(h),
             }
         }
-        TabObj::Instructions(model) => editor_instructions_ffi::call(model, slot),
+        TabObj::Instructions((model, owner)) => editor_instructions_ffi::call(owner, model, slot),
     }
 }

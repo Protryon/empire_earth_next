@@ -93,7 +93,6 @@ ee_base::cpp_shims! {
     fn timer(physics: usize) -> *mut c_void = rust::timer;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
     fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
-    fn random(physics: usize) -> f32 = crate::rts::physics::random;
     fn messages_size(physics: usize) -> usize = rust::messages_size;
     fn messages_front(physics: usize) -> usize = rust::messages_front;
     fn messages_pop_front(physics: usize) = rust::messages_pop_front;
@@ -134,11 +133,11 @@ pub(crate) mod rust {
     }
     /// `mRandom.GetSeed()`
     pub fn random_seed(physics: usize) -> u32 {
-        random_ref(physics).seed
+        crate::gamecpp::records::physics_obj(physics).shared.random.seed()
     }
     /// `mRandom.SetSeed(seed)`
     pub fn set_random_seed(physics: usize, seed: u32) {
-        random_ref(physics).seed = seed;
+        crate::gamecpp::records::physics_obj(physics).shared.random.set_seed(seed);
     }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
@@ -208,7 +207,7 @@ pub(crate) mod rust {
         crate::gamecpp::net::global().current_ct() as u32
     }
     fn file(file: usize) -> CppFile {
-        CppFile(file as *mut c_void)
+        unsafe { CppFile::from_raw(file as *mut c_void) }
     }
     pub fn read_ulong(f: usize, out: ShimOut<u32>) -> i32 {
         file(f).read_u32(crate::gamecpp::records::at_head_mut(out.0 as usize, 0))
@@ -261,7 +260,7 @@ pub trait PhysicsPlat {
     fn sleep(&mut self, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
-    fn sim_after_tick(&mut self);
+    fn sim_after_tick(&mut self, physics: usize);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -290,18 +289,9 @@ fn with_queue<R>(physics: usize, f: impl FnOnce(&mut std::collections::VecDeque<
     r
 }
 
-/// The physics' `mRandom` (a `URandom`: ee_base's `EeURandom`).
-pub fn random_of(physics: usize) -> *mut ee_base::random::EeURandom {
-    (physics + core::mem::offset_of!(crate::physics::EePhysicsObject, random)) as *mut ee_base::random::EeURandom
-}
-
-fn random_ref<'a>(physics: usize) -> &'a mut ee_base::random::EeURandom {
-    &mut crate::gamecpp::records::physics_obj(physics).random
-}
-
 /// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
 pub fn random(physics: usize) -> f32 {
-    random_ref(physics).generate()
+    crate::gamecpp::records::physics_obj(physics).shared.random.generate()
 }
 
 pub fn server_queue_push(physics: usize, message: usize) {
@@ -398,19 +388,6 @@ pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: us
         c.message_dereference(m);
     }
     pf(c, physics).mServerMessageQueueLock = None;
-}
-
-/// `RTSPhysics::GetRandom(long, long)`: an integer from `min` to `max` inclusive from one draw (`UMFloatToLong`, a
-/// result past `max` clamped).
-pub fn random_range<C: PhysicsCpp>(c: &mut C, physics: usize, min: i32, max: i32) -> i32 {
-    let limit = max.wrapping_add(1);
-    let value = c.random(physics) * limit.wrapping_sub(min) as f32 + min as f32;
-    let result = ee_base::math::um::lrintf(value);
-    if result == limit {
-        max
-    } else {
-        result
-    }
 }
 
 /// `RTSPhysics::Load`: the seed, the counters and flags (the saved running flag read and dropped), then the timer
@@ -609,7 +586,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize
                 }
                 let more = c.ticks_to_process(ee) > 0 && running(c) && !stop(c);
                 if !more {
-                    p.sim_after_tick();
+                    p.sim_after_tick(ee);
                 }
                 drop(scope);
                 if !more {
@@ -788,9 +765,11 @@ impl PhysicsPlat for Plat {
     fn sim_run(&mut self) -> bool {
         ee_base::plat_core::sim::gPlatSimRun.get() != 0
     }
-    fn sim_after_tick(&mut self) {
-        if let Some(f) = ee_base::plat_core::sim::gPlatSimAfterTick.get() {
-            f();
+    fn sim_after_tick(&mut self, physics: usize) {
+        if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {
+            let physics = crate::gamecpp::records::physics_obj(physics);
+            let (owner, shared) = (physics.owner, physics.shared.clone());
+            crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, &shared);
         }
     }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
@@ -828,12 +807,6 @@ pub fn physics_destruct(physics: usize) {
 #[cfg(not(test))]
 pub fn ee_rts_physics_main(physics: *mut c_void) -> u32 {
     main_loop(&mut Ffi, &mut Plat, physics as usize)
-}
-
-/// `RTSPhysics::GetRandom(long, long)`.
-#[cfg(not(test))]
-pub fn physics_random_range(physics: usize, range: (i32, i32)) -> i32 {
-    random_range(&mut Ffi, physics, range.0, range.1)
 }
 
 /// `RTSPhysics::Load`.
@@ -956,7 +929,7 @@ mod tests {
         fn sim_run(&mut self) -> bool {
             true
         }
-        fn sim_after_tick(&mut self) {
+        fn sim_after_tick(&mut self, _: usize) {
             self.note("sim_after_tick".into());
         }
         fn verify(&mut self, ok: bool, line: u32, _e: &'static [u8]) {
@@ -1070,9 +1043,10 @@ mod tests {
 
     #[test]
     fn random_range_draws_once() {
-        let mut z = ShimFake::default();
-        assert_eq!(random_range(&mut z, 1, 3, 9), 3, "a draw of 0 is the minimum");
-        assert_eq!(z.calls(), "random(1)");
+        let stream = ee_base::random::RandomStream::default();
+        let mut expected = ee_base::random::EeURandom::default();
+        assert_eq!(stream.generate_int(3, 9), 3, "the initial draw rounds to the minimum");
+        assert_eq!(stream.seed(), expected.next_in_series());
     }
 
     #[test]
@@ -1138,7 +1112,6 @@ mod tests {
             timer(physics: usize) -> *mut c_void;
             random_seed(physics: usize) -> u32;
             set_random_seed(physics: usize, seed: u32);
-            random(physics: usize) -> f32;
             messages_size(physics: usize) -> usize;
             messages_front(physics: usize) -> usize;
             messages_pop_front(physics: usize);

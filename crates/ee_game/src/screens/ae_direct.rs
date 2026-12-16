@@ -8,11 +8,11 @@
 //! operations (`gamecpp::h`), the units through ee_sim's views.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
 use std::sync::Mutex;
 
 use super::area_effect_lists::EffectList;
-use crate::gamecpp::records::{read_unit, UnitKey};
+use crate::gamecpp::records::{read_unit_in, UnitKey};
+use crate::sim_world::WorldCell;
 use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectData, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
@@ -21,190 +21,188 @@ use ee_sim::tech::area_effect::{
 use ee_sim::world::heads::AreaEffectTemplateHead;
 
 use crate::screens::area_effect_obj;
-use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
-use ee_sim::world::game_hooks::area_records;
+use crate::screens::game_cpp::{AreaFfi, EeScreensShimULongOut};
+use ee_sim::tech::area_records::AreaRecords;
 
 // ---- the objects
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
-pub(crate) fn effect_dereference(effect: usize) {
-    area_records().release(AreaEffectHandle::from_raw(effect).expect("live effect"));
+fn effect_dereference(owner: Option<&WorldCell>, records: &AreaRecords, effect: AreaEffectHandle) {
+    records.release(owner.expect("area effect release requires world owner"), effect);
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
-pub(crate) fn aes_template_new() -> usize {
-    let t = area_records().templates.insert(AreaEffectTemplateHead {
+pub(crate) fn aes_template_new(records: &AreaRecords) -> usize {
+    let t = records.templates.insert(AreaEffectTemplateHead {
         count: EeAreaEffectCount { mReferenceCount: 1 },
         fields: EeAreaEffectTemplateFields::default(),
         links: EeAreaEffectTemplateLinks::default(),
     });
-    area_effect_obj::template_construct(&mut Ffi, t);
+    area_effect_obj::template_construct(&mut AreaFfi { owner: None, records }, t);
     t
 }
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
-pub(crate) fn ae_template_dereference(t: usize) {
-    area_records().release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
+pub(crate) fn ae_template_dereference(records: &AreaRecords, t: usize) {
+    records.release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
 }
 
-pub(crate) fn aet_set_effect(t: usize, effect: usize) {
-    area_records().templates.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
+pub(crate) fn aet_set_effect(records: &AreaRecords, t: usize, effect: usize) {
+    records.templates.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
 }
 
-pub(crate) fn aet_set_effect18(t: usize, effect: usize) {
-    area_records()
-        .templates
-        .update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
+pub(crate) fn aet_set_effect18(records: &AreaRecords, t: usize, effect: usize) {
+    records.templates.update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
 }
 
-pub(crate) fn aet_set_media(t: usize, media: usize) {
-    area_records().templates.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
-}
-
-pub(crate) fn ael_t_effect(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect))
-}
-
-pub(crate) fn ael_t_effect18(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect18))
-}
-
-pub(crate) fn ael_t_media(t: usize) -> usize {
-    area_records().templates.read(t, |template| AreaMediaHandle::opt_raw(template.links.mMedia))
+pub(crate) fn aet_set_media(records: &AreaRecords, t: usize, media: usize) {
+    records.templates.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
 
 /// No unit or scratch-list borrow crosses an effect callback.
-fn read_list<R>(EffectList(unit, kind): EffectList, read: impl FnOnce(&EeAreaEffectList) -> R) -> R {
-    crate::gamecpp::records::with_unit(unit, |u| read(kind.get(&u.complex)))
+fn read_list<R>(
+    owner: Option<&WorldCell>,
+    EffectList(unit, kind): EffectList,
+    read: impl FnOnce(&EeAreaEffectList) -> R,
+) -> R {
+    let owner = owner.expect("area effect unit read requires world owner");
+    crate::gamecpp::records::with_unit_in(owner, unit, |u| read(kind.get(&u.complex)))
 }
 
-fn edit_list<R>(EffectList(unit, kind): EffectList, edit: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
-    crate::gamecpp::records::with_unit_mut(unit, |u| edit(kind.get_mut(&mut u.complex)))
+fn edit_list<R>(
+    owner: Option<&WorldCell>,
+    EffectList(unit, kind): EffectList,
+    edit: impl FnOnce(&mut EeAreaEffectList) -> R,
+) -> R {
+    let owner = owner.expect("area effect unit edit requires world owner");
+    crate::gamecpp::records::with_unit_mut_in(owner, unit, |u| edit(kind.get_mut(&mut u.complex)))
 }
 
-pub(crate) fn ael_count(list: EffectList) -> usize {
-    read_list(list, EeAreaEffectList::len)
+pub(crate) fn ael_count(owner: Option<&WorldCell>, list: EffectList) -> usize {
+    read_list(owner, list, EeAreaEffectList::len)
 }
 
-pub(crate) fn ael_at(list: EffectList, index: usize) -> usize {
-    read_list(list, |list| list.items[index].raw())
+pub(crate) fn ael_at(owner: Option<&WorldCell>, list: EffectList, index: usize) -> usize {
+    read_list(owner, list, |list| list.items[index].raw())
 }
 
-pub(crate) fn ael_add(list: EffectList, effect: AreaEffectHandle) {
-    area_records().effects.retain(effect.raw());
-    edit_list(list, |list| list.items.push(effect));
+pub(crate) fn ael_add(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: AreaEffectHandle) {
+    records.effects.retain(effect.raw());
+    edit_list(owner, list, |list| list.items.push(effect));
 }
 
-pub(crate) fn ael_remove(list: EffectList, effect: usize) {
-    let Some(at) = read_list(list, |list| list.items.iter().position(|e| e.raw() == effect)) else { return };
-    effect_dereference(effect);
-    edit_list(list, |list| list.items.remove(at));
+pub(crate) fn ael_remove(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList, effect: usize) {
+    let Some(at) = read_list(owner, list, |list| list.items.iter().position(|e| e.raw() == effect)) else { return };
+    effect_dereference(owner, records, AreaEffectHandle::from_raw(effect).expect("live effect"));
+    edit_list(owner, list, |list| list.items.remove(at));
 }
 
-pub(crate) fn clear(list: EffectList) {
-    let items = read_list(list, |list| list.items.clone());
+pub(crate) fn clear(owner: Option<&WorldCell>, records: &AreaRecords, list: EffectList) {
+    let items = read_list(owner, list, |list| list.items.clone());
     for e in items {
-        effect_dereference(e.raw());
+        effect_dereference(owner, records, e);
     }
-    edit_list(list, EeAreaEffectList::clear);
+    edit_list(owner, list, EeAreaEffectList::clear);
 }
 
-pub(crate) fn ael_replace(list: EffectList, kept: EeAreaEffectList) {
+pub(crate) fn ael_keep_strongest(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
+    let list = EffectList(unit, UnitEffectList::Affecting);
+    let kept = records.strongest_in(owner.expect("area effect pass requires world owner"), unit as u64);
     for effect in &kept.items {
-        area_records().effects.retain(effect.raw());
+        records.effects.retain(effect.raw());
     }
-    clear(list);
-    edit_list(list, |list| *list = kept);
+    clear(owner, records, list);
+    edit_list(owner, list, |list| *list = kept);
 }
 
-pub(crate) fn aes_own_count(unit: usize) -> usize {
-    ael_count(EffectList(unit, UnitEffectList::Generated))
+pub(crate) fn aes_own_count(owner: Option<&WorldCell>, unit: usize) -> usize {
+    ael_count(owner, EffectList(unit, UnitEffectList::Generated))
 }
 
-pub(crate) fn aes_own_at(unit: usize, index: usize) -> usize {
-    ael_at(EffectList(unit, UnitEffectList::Generated), index)
+pub(crate) fn aes_own_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
+    ael_at(owner, EffectList(unit, UnitEffectList::Generated), index)
 }
 
-pub(crate) fn aes_affecting_count(unit: usize) -> usize {
-    ael_count(EffectList(unit, UnitEffectList::Affecting))
+pub(crate) fn aes_affecting_count(owner: Option<&WorldCell>, unit: usize) -> usize {
+    ael_count(owner, EffectList(unit, UnitEffectList::Affecting))
 }
 
-pub(crate) fn aes_affecting_at(unit: usize, index: usize) -> usize {
-    ael_at(EffectList(unit, UnitEffectList::Affecting), index)
+pub(crate) fn aes_affecting_at(owner: Option<&WorldCell>, unit: usize, index: usize) -> usize {
+    ael_at(owner, EffectList(unit, UnitEffectList::Affecting), index)
 }
 
-pub(crate) fn aes_affecting_clear(unit: usize) {
-    clear(EffectList(unit, UnitEffectList::Affecting));
+pub(crate) fn aes_affecting_clear(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize) {
+    clear(owner, records, EffectList(unit, UnitEffectList::Affecting));
 }
 
-pub(crate) fn aem_affecting_add(unit: usize, effect: usize) {
+pub(crate) fn aem_affecting_add(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize, effect: usize) {
     let effect = AreaEffectHandle::from_raw(effect).expect("live area effect");
-    ael_add(EffectList(unit, UnitEffectList::Affecting), effect);
+    ael_add(owner, records, EffectList(unit, UnitEffectList::Affecting), effect);
 }
 
 /// Stable identity used by the remaining template and media passes.
-pub(crate) fn aem_manager() -> usize {
-    std::sync::Arc::as_ptr(&area_records()) as usize
+pub(crate) fn aem_manager(records: &AreaRecords) -> usize {
+    std::ptr::from_ref(records) as usize
 }
 
-fn with_manager<R>(m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
-    let records = area_records();
-    assert_eq!(m, std::sync::Arc::as_ptr(&records) as usize);
+fn with_manager<R>(records: &AreaRecords, m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
+    assert_eq!(m, std::ptr::from_ref(records) as usize);
     let mut manager = records.manager.lock().unwrap();
     f(&mut manager)
 }
 
-pub(crate) fn aem_effects_count(m: usize) -> usize {
-    with_manager(m, |manager| manager.mEffects.len())
+pub(crate) fn aem_effects_count(records: &AreaRecords, m: usize) -> usize {
+    with_manager(records, m, |manager| manager.mEffects.len())
 }
 
-pub(crate) fn aem_effects_at(m: usize, index: usize) -> usize {
-    with_manager(m, |manager| manager.mEffects.items[index].raw())
+pub(crate) fn aem_effects_at(records: &AreaRecords, m: usize, index: usize) -> usize {
+    with_manager(records, m, |manager| manager.mEffects.items[index].raw())
 }
 
-pub(crate) fn aem_effects_release(m: usize) {
-    for effect in with_manager(m, |manager| manager.mEffects.items.clone()) {
-        effect_dereference(effect.raw());
+pub(crate) fn aem_effects_release(owner: Option<&WorldCell>, records: &AreaRecords, m: usize) {
+    for effect in with_manager(records, m, |manager| manager.mEffects.items.clone()) {
+        effect_dereference(owner, records, effect);
     }
-    aem_effects_erase(m);
+    aem_effects_erase(records, m);
 }
 
 /// `mEffects.mItems.clear()` (after the release: already empty).
-pub(crate) fn aem_effects_erase(m: usize) {
-    with_manager(m, |manager| manager.mEffects.clear());
+pub(crate) fn aem_effects_erase(records: &AreaRecords, m: usize) {
+    with_manager(records, m, |manager| manager.mEffects.clear());
 }
 
-pub(crate) fn aem_effects_add(m: usize, effect: usize) {
-    area_records().effects.retain(effect);
-    with_manager(m, |manager| {
+pub(crate) fn aem_effects_add(records: &AreaRecords, m: usize, effect: usize) {
+    records.effects.retain(effect);
+    with_manager(records, m, |manager| {
         manager.mEffects.items.push(AreaEffectHandle::from_raw(effect).expect("live area effect"))
     });
 }
 
-pub(crate) fn aem_templates_count(m: usize) -> usize {
-    with_manager(m, |manager| manager.mTemplates.len())
+pub(crate) fn aem_templates_count(records: &AreaRecords, m: usize) -> usize {
+    with_manager(records, m, |manager| manager.mTemplates.len())
 }
 
-pub(crate) fn aem_template_at(m: usize, index: usize) -> usize {
-    with_manager(m, |manager| AreaTemplateHandle::opt_raw(manager.mTemplates[index]))
+pub(crate) fn aem_template_at(records: &AreaRecords, m: usize, index: usize) -> usize {
+    with_manager(records, m, |manager| AreaTemplateHandle::opt_raw(manager.mTemplates[index]))
 }
 
 /// `mTemplates.clear()` (each was dereferenced first).
-pub(crate) fn aem_templates_clear(m: usize) {
-    with_manager(m, |manager| manager.mTemplates.clear());
+pub(crate) fn aem_templates_clear(records: &AreaRecords, m: usize) {
+    with_manager(records, m, |manager| manager.mTemplates.clear());
 }
 
-pub(crate) fn aes_templates_push(m: usize, t: usize) {
-    with_manager(m, |manager| manager.mTemplates.push(AreaTemplateHandle::from_raw(t)));
+pub(crate) fn aes_templates_push(records: &AreaRecords, m: usize, t: usize) {
+    with_manager(records, m, |manager| manager.mTemplates.push(AreaTemplateHandle::from_raw(t)));
 }
 
 // ---- the units through ee_sim's views
 
 /// `t->IsRepairable()`: alive, below its maximum hit points, built.
-pub(crate) fn aeh_repairable(t: usize) -> bool {
-    read_unit(UnitKey::Handle(t), |world, unit| {
+pub(crate) fn aeh_repairable(owner: Option<&WorldCell>, t: usize) -> bool {
+    let owner = owner.expect("area effect repair check requires world owner");
+    read_unit_in(owner, UnitKey::Handle(t), |world, unit| {
         let hp = unit.unit.mHitPoints as i32;
         let stats = world.upgrade(unit.unit.mStats?.raw_u64())?;
         Some(hp > 0 && hp < stats.fields.mMaxHitPoints as i32 && unit.complex.mIsBuilt)
@@ -212,8 +210,12 @@ pub(crate) fn aeh_repairable(t: usize) -> bool {
     .unwrap_or(false)
 }
 
-pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
-    crate::gamecpp::gameops_direct::cx_set_hit_points(t, &[v as i64], &[]);
+pub(crate) fn aeh_set_hit_points(owner: Option<&WorldCell>, t: usize, v: i32) {
+    ee_sim::units::eu_body::game::set_hit_points_in(
+        owner.expect("area effect hit points require world owner"),
+        t as u64,
+        i64::from(v),
+    );
 }
 
 pub(crate) fn aes_world_unit(id: u64) -> usize {
@@ -231,21 +233,24 @@ fn pass_step(
     (id, complex as usize)
 }
 
-pub(crate) fn aem_for_each(pass: u32, arg: usize, elapsed: f32) {
+pub(crate) fn aem_for_each(owner: Option<&WorldCell>, records: &AreaRecords, pass: u32, arg: usize, elapsed: f32) {
+    let world_owner = owner.expect("area effect pass requires world owner");
     let players = super::civ_direct::aec_num_players();
     for i in 1..players {
         let player = super::civ_direct::aec_player(i);
-        let Some(first) = ee_sim::units::player::with_player(player as u64, |p| p.objects.mFirstUnit.raw()) else {
+        let Some(first) = world_owner.inspect(std::panic::Location::caller(), |world| {
+            ee_sim::units::player::with_player_in(world, player as u64, |p| p.objects.mFirstUnit.raw())
+        }) else {
             continue;
         };
-        let mut step = read_unit(UnitKey::Handle(first), |world, unit| {
+        let mut step = read_unit_in(world_owner, UnitKey::Handle(first), |world, unit| {
             Some(pass_step(world, world.units().id_of_handle(unit.as_handle())?, unit))
         });
         while let Some((id, complex)) = step {
             if complex != 0 {
-                area_effect_obj::pass(&mut Ffi, pass, arg, elapsed, complex);
+                area_effect_obj::pass(&mut AreaFfi { owner, records }, pass, arg, elapsed, complex);
             }
-            step = read_unit(UnitKey::Id(id), |world, unit| {
+            step = read_unit_in(world_owner, UnitKey::Id(id), |world, unit| {
                 let next = unit.rts.mNext?;
                 Some(pass_step(world, next, world.units().get(next)?))
             });
@@ -253,29 +258,28 @@ pub(crate) fn aem_for_each(pass: u32, arg: usize, elapsed: f32) {
     }
 }
 
-pub(crate) fn aem_apply_area_effects(unit: usize) {
-    // SAFETY: a live complex unit, on the simulation thread
-    ee_sim::units::cu_world::apply_area_effects(&mut ee_sim::units::cu_body::game::Game::default(), unit as u64);
+pub(crate) fn aem_apply_area_effects(owner: Option<&WorldCell>, unit: usize) {
+    ee_sim::units::cu_world::apply_area_effects(owner.expect("applying generated area effects"), unit as u64);
 }
 
-pub(crate) fn aem_remove_affecting(unit: usize) {
-    // SAFETY: as above
+pub(crate) fn aem_remove_affecting(owner: Option<&WorldCell>, unit: usize) {
     ee_sim::units::cu_world::remove_affecting_area_effects(
-        &mut ee_sim::units::cu_body::game::Game::default(),
+        &mut ee_sim::units::cu_body::game::Game::for_owner(owner.expect("removing affecting area effects")),
         unit as u64,
     );
 }
 
 /// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.
-pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
-    let at = read_unit(UnitKey::Handle(unit), |_, u| {
+pub(crate) fn aem_update_area_effects(owner: Option<&WorldCell>, records: &AreaRecords, unit: usize, elapsed: f32) {
+    let world_owner = owner.expect("area effect update requires world owner");
+    let at = read_unit_in(world_owner, UnitKey::Handle(unit), |_, u| {
         let m = u.physical_model.location.m;
         Some([m[0][3], m[1][3]])
     })
     .unwrap_or_default();
     let value = (elapsed as u32) as f32;
     crate::screens::area_effect_lists::move_and_update(
-        &mut Ffi,
+        &mut AreaFfi { owner, records },
         EffectList(unit, UnitEffectList::Generated),
         at[0],
         at[1],
@@ -283,41 +287,13 @@ pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     );
 }
 
-// ---- the continent query tile
-
-struct Scratch {
-    tile: [i32; 2],
-}
-
-static SCRATCH: Mutex<Scratch> = Mutex::new(Scratch { tile: [0; 2] });
-
-fn scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
-    f(&mut SCRATCH.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-pub(crate) fn aeh_tile_x(v: i32) {
-    scratch(|s| s.tile[0] = v);
-}
-
-pub(crate) fn aeh_tile_y(v: i32) {
-    scratch(|s| s.tile[1] = v);
-}
-
-/// `gContinentManager.GetContinent(tile, kAIPathNonSpace)` of the host's tile.
-pub(crate) fn aeh_continent() -> i32 {
-    let tile = scratch(|s| s.tile);
-    crate::gamecpp::gameops_direct::continent_of_tile(0, &[tile[0] as i64, tile[1] as i64], &[]) as i32
+pub(crate) fn aeh_continent(owner: Option<&WorldCell>, x: i32, y: i32) -> i32 {
+    owner.map_or(0, |session| {
+        session.inspect(std::panic::Location::caller(), |w| ee_sim::astar::cm_inline::non_space_region(w, x, y))
+    })
 }
 
 // ---- the graphic effects and media
-
-pub(crate) fn ae_graphic_effect_get(id: i32) -> usize {
-    crate::gamecpp::gameops_direct::gfx_effect_get(0, &[id as i64], &[]) as usize
-}
-
-pub(crate) fn ae_graphic_effect_reference(effect: usize) {
-    crate::sim_world::shared().graphic_effects.retain(effect);
-}
 
 /// `EEMedia::Get(id)` (NULL past the table).
 pub(crate) fn ae_media_get(id: i32) -> usize {
@@ -343,7 +319,7 @@ pub(crate) fn aes_file_close(file: usize) {
 
 pub(crate) fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 {
     use ee_base::fs::FsFile;
-    ee_base::fs::cppfile::CppFile(file as *mut _).read_u32(count.0)
+    unsafe { ee_base::fs::cppfile::CppFile::from_raw(file as *mut _) }.read_u32(count.0)
 }
 
 /// The record zeroed.
@@ -364,9 +340,9 @@ pub(crate) fn aes_data_id() -> i64 {
 }
 
 /// `Init(record)` of the template.
-pub(crate) fn aes_template_init(t: usize) -> bool {
+pub(crate) fn aes_template_init(records: &AreaRecords, t: usize) -> bool {
     let d = data(|d| *d);
-    area_effect_obj::template_init(&mut Ffi, t, &d)
+    area_effect_obj::template_init(&mut AreaFfi { owner: None, records }, t, &d)
 }
 
 fn debug_out(text: &str) {
@@ -389,10 +365,6 @@ pub(crate) fn aes_debug_lost(count: u64) {
 }
 
 // ---- the capture's (TEST ONLY)
-
-pub(crate) fn aec_effect_index(effect: usize) -> i32 {
-    ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(effect as *const c_void) as i32
-}
 
 pub(crate) fn aec_media_count() -> u64 {
     crate::preload_media::media_count()

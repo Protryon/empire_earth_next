@@ -206,7 +206,7 @@ pub mod ffi {
     /// Price at the world table rate, adjusted by the player trade balance.
     pub fn player_trade_price_in(w: &crate::World, player: usize, resource: i32, buy: bool) -> i32 {
         use ee_data::world_constants::EEWorldConstant as W;
-        let entry = |row: W| ee_data::tables::ee_data_world_entry(row as u32);
+        let entry = |row: W| w.data.entry(row as u32);
         let rate = match resource {
             2 => entry(W::kWorldTradeRateFoodWood).mFloatValue,
             3 => entry(W::kWorldTradeRateFoodWood).mFloatValue2,

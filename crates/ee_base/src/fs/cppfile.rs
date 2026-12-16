@@ -7,7 +7,7 @@ use std::ffi::{c_void, CStr};
 use std::ptr::NonNull;
 
 use crate::fs::ffi::mem_copy_disk;
-use crate::fs::file::{FsFile, FsWrite};
+use crate::fs::file::{FsFile, FsWrite, TextDecoding};
 use crate::fs::spec::{EeFsSpec, EeFsString, FsFileMut, FsFileRef};
 use crate::fs::status;
 
@@ -211,6 +211,19 @@ impl CppFile {
     /// The file a spec is.
     pub fn new(file: &mut EeFsSpec) -> CppFileRef<'_> {
         CppFileRef { file: CppFile(Target::File(NonNull::from(file))), _borrow: std::marker::PhantomData }
+    }
+
+    /// A second `CppFile` on the same file, for a callee that takes one by value.
+    ///
+    /// # Safety
+    /// The two are never used at the same time: no call on one runs while a call on the other is in progress, and
+    /// neither is used after the file is gone.
+    pub unsafe fn duplicate(&self) -> CppFile {
+        match &self.0 {
+            Target::File(p) => CppFile(Target::File(*p)),
+            #[cfg(test)]
+            Target::Test(p) => CppFile(Target::Test(*p)),
+        }
     }
 
     /// The handle this was made from.
@@ -448,6 +461,17 @@ impl std::ops::DerefMut for CppFileRef<'_> {
 }
 
 impl FsFile for CppFile {
+    fn text_decoding(&self) -> TextDecoding {
+        #[cfg(test)]
+        if tests::with_mem(&self.0, |_| ()).is_some() {
+            return TextDecoding::Auto;
+        }
+        match self.as_file() {
+            FsFileRef::Mem(file) => file.state().text_decoding(),
+            FsFileRef::Spec(_) => TextDecoding::Auto,
+        }
+    }
+
     fn read_u32(&mut self, value: &mut u32) -> i32 {
         #[cfg(test)]
         if let Some(res) = tests::with_mem(&self.0, |m| m.read_u32(value)) {

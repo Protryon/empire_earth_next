@@ -123,8 +123,8 @@ enum Observed {
 }
 
 impl RecordUpdate for ObserveUnit {
-    type Output = Observed;
-    fn apply(self, world: &mut crate::World, dop: u64) -> Observed {
+    type Output = (std::sync::Arc<crate::world::game_hooks::SharedWorld>, Observed);
+    fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
         RecordEdit::PackAmount(unit).apply(world, dop);
         let source = rec::unit_in(world, unit);
@@ -141,19 +141,22 @@ impl RecordUpdate for ObserveUnit {
         };
         if complex != 0 {
             let appearance = Appearance::Complex(complex);
-            return Observed::Complex(Observation { unit, model, appearance }.apply(world, dop));
+            return (
+                world.shared.clone(),
+                Observed::Complex(Observation { unit, model, appearance }.apply(world, dop)),
+            );
         }
         let (scale, half) = class.map(|c| (c.fields.mScale, c.fields.mTileSize as f32 * 0.5)).unwrap_or_default();
         let tile = source.map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default();
-        Observed::Simple { model, tile, scale, half }
+        (world.shared.clone(), Observed::Simple { model, tile, scale, half })
     }
 }
 
-#[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
     use crate::units::dop_records::ModelView;
-    use crate::units::{dm_body::game::Game, dm_dop};
+    use crate::units::{dm_body::game::Game, dm_body::ImageSource, dm_dop};
+    use crate::world::game_hooks::GameWorld;
     use ee_base::fs::{CppFile, FsFile, FsWrite};
 
     impl DopFile for CppFile {
@@ -184,48 +187,75 @@ pub(crate) mod game {
         }
     }
 
-    pub(crate) fn load(dop: u64, mut file: CppFile, major: i64, minor: i64) -> i64 {
-        let (result, linked) = dm_dop::load(&mut Game::default(), dop, file.0 as usize as u64);
+    pub(crate) fn load_in(owner: &dyn GameWorld, dop: u64, mut file: CppFile, (major, minor): (i64, i64)) -> i64 {
+        let (result, linked) = dm_dop::load(&mut Game::for_owner(owner), dop, file.as_ptr() as usize as u64);
         if result != 0 {
             return result;
         }
         let Some(mut fields) = linked.complex else { return 0 };
-        ee_data::value_codecs::transform_load(&mut fields.mTransformation, file);
+        ee_data::value_codecs::transform_load(&mut fields.mTransformation, unsafe { file.duplicate() });
         let status = read_tail(&mut file, &mut fields, major, minor);
-        RecordEdit::Model(ModelView::Decoded(fields)).commit(dop);
+        RecordEdit::Model(ModelView::Decoded(fields)).commit_in(owner, dop);
         i64::from(status)
     }
-    pub fn save(dop: u64, mut file: CppFile) -> i64 {
-        let fields = match dm_dop::save(&mut Game::default(), dop, file.0 as usize as u64) {
-            Err(status) => return status,
-            Ok(None) => return 0,
-            Ok(Some(fields)) => fields,
-        };
-        ee_data::value_codecs::transform_save(&fields.mTransformation, file);
-        let media = rec::with_graphic_fields(fields.mModel.raw() as u64, |g| g.mMediaIndex).unwrap_or(0);
-        i64::from(write_tail(&mut file, &fields, media))
-    }
 
-    pub fn initialize_copy(dop: u64, other: u64, player: u64) {
-        if dm_dop::initialize_copy(&mut Game::default(), dop, other, player) {
-            RecordEdit::Model(ModelView::Copy(other)).commit(dop);
+    /// The save owns the image fields and graphics library until the tail is written.
+    #[cfg(not(test))]
+    pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
+
+    #[cfg(not(test))]
+    impl ImageSave {
+        pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
+            use dm_dop::SaveView;
+            let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
+            image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
+        }
+        pub fn write_in(self, owner: &dyn GameWorld, mut file: CppFile) -> i64 {
+            let (fields, graphics) = match dm_dop::save(self.0, &mut Game::for_owner(owner), file.as_ptr() as usize as u64) {
+                Err(status) => return status,
+                Ok(None) => return 0,
+                Ok(Some(fields)) => fields,
+            };
+            ee_data::value_codecs::transform_save(&fields.mTransformation, unsafe { file.duplicate() });
+            let media = graphics.fields(fields.mModel.raw() as u64).map_or(0, |g| g.mMediaIndex);
+            i64::from(write_tail(&mut file, &fields, media))
         }
     }
 
-    pub(crate) fn initialize(dop: u64, unit: u64, player: u64, view_tile: u64, complex: u64) {
-        if !dm_dop::initialize(&mut Game::default(), dop, unit, player, view_tile) {
+    #[cfg(not(test))]
+    pub fn initialize_copy_in(owner: &dyn GameWorld, dop: u64, (other, player): (u64, u64)) {
+        if dm_dop::initialize_copy(&mut Game::for_owner(owner), dop, other, player) {
+            RecordEdit::Model(ModelView::Copy(other)).commit_in(owner, dop);
+        }
+    }
+
+    pub(crate) fn initialize_in(
+        owner: &dyn GameWorld,
+        dop: u64,
+        ImageSource { unit, player }: ImageSource,
+        (view_tile, complex): (u64, u64),
+    ) {
+        if !dm_dop::initialize(&mut Game::for_owner(owner), dop, unit, player, view_tile) {
             return;
         }
-        let graphic = match (ObserveUnit { unit, complex }).commit(dop) {
+        let (assets, observation) = (ObserveUnit { unit, complex }).commit_in(owner, dop);
+        let graphic = match observation {
             Observed::Complex(model) => model,
             Observed::Simple { model, tile, scale, half } => {
-                let position = tile_center(tile, half, crate::terrain::ground::mesh_z);
+                let position = tile_center(tile, half, |x, y| {
+                    owner
+                        .inspect(|w| crate::units::rec::MapSource::terrain(0).select(w).map(|m| m.terrain.mesh_z(x, y)))
+                        .expect("terrain map")
+                });
                 let appearance = Appearance::Simple { scale, position };
-                Observation { unit, model, appearance }.commit(dop)
+                Observation { unit, model, appearance }.commit_in(owner, dop)
             }
         };
         if let Some(graphic) = graphic {
-            crate::units::upgrade_media::object_media(graphic.raw(), true);
+            #[cfg(not(test))]
+            assets.object_media(owner, graphic.raw(), true);
+            #[cfg(test)]
+            let _ = (assets, graphic);
         }
     }
 }

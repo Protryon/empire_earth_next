@@ -348,7 +348,7 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
     HerdHandle;
-    /// Non-zero handle to a sound-manager node (`SoundInstance`).
+    /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
 }
 

@@ -8,6 +8,7 @@ use crate::world::{UnitClass, UnitClassUpgrade};
 /// A live improvement record. Only records carrying a save stream can perform I/O.
 pub struct Record<'a, File> {
     pub upgrade: &'a mut UnitClassUpgrade,
+    pub data: &'a ee_data::tables::SimulationData,
     pub file: File,
     /// Both classes share the upgrade's world borrow. Level changes must not
     /// re-enter the world when resolving a projectile class.
@@ -29,7 +30,7 @@ impl<File> LevelHost for Record<'_, File> {
     }
     fn change_level(&mut self, index: u32, delta: i64) {
         let (cls, proj) = self.classes;
-        change_level_with_classes(self.upgrade, cls, proj, index as i32, delta as i32);
+        change_level_with_classes(self.data, self.upgrade, cls, proj, index as i32, delta as i32);
     }
 }
 #[cfg(not(test))]
@@ -47,14 +48,15 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
         crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+        self.upgrade.name_mut().load(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
     }
     fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+        self.upgrade.name().save(&mut unsafe { ee_base::fs::CppFile::from_raw(self.file.as_ptr()) })
     }
 }
 
 pub fn change_level_with_classes(
+    data: &ee_data::tables::SimulationData,
     upg: &mut UnitClassUpgrade,
     cls: Option<&UnitClass>,
     proj: Option<&UnitClass>,
@@ -62,7 +64,7 @@ pub fn change_level_with_classes(
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
-    let imps = ee_data::tables::upgrade_by_addr(cls.links.mImprovements.raw());
+    let imps = data.upgrade_by_addr(cls.links.mImprovements.raw());
     crate::units::improve::ee_units_improve_change_level_records(
         &cls.fields,
         imps.as_ref(),

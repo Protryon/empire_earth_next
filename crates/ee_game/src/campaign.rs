@@ -31,7 +31,7 @@ pub enum EeCampaignCpp<'a> {
     CivBuilderEdit,
     CivBuilderSave(&'a CStr),
     /// Apply a named civilization to the current player.
-    ApplyCivilization(&'a CStr),
+    ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
     /// Find a file on the global data path, returning its owned file handle.
     DataPathFindFile(&'a CStr, &'a mut usize),
     DataPathExists(&'a CStr),
@@ -314,7 +314,14 @@ impl EeCampaignProgress {
 
     /// `RestoreCivilization`: before a scenario of a player's campaign, the progress loaded and the current player
     /// given the civilization saved after the previous scenario and the civ points then available.
-    pub fn restore_civilization(&mut self, user: &[u8], campaign: &[u8], scenario: &[u8], checksum: u32) -> i32 {
+    pub fn restore_civilization(
+        &mut self,
+        owner: &crate::sim_world::WorldCell,
+        user: &[u8],
+        campaign: &[u8],
+        scenario: &[u8],
+        checksum: u32,
+    ) -> i32 {
         let mut path = FsPath::default();
         if built_in_campaign(campaign) != 0 {
             return ERROR_OK;
@@ -358,7 +365,7 @@ impl EeCampaignProgress {
                                 result = ee_base::fs::ffi::mem_copy_disk(&mut memory, &destination, false);
                                 if result == ERROR_OK {
                                     extracted = true;
-                                    result = h(O::ApplyCivilization(&c_string(&key)), 0) as i32;
+                                    result = h(O::ApplyCivilization(owner, &c_string(&key)), 0) as i32;
                                     if result == ERROR_OK && available > 0 {
                                         h(O::AddPoints(available), 0);
                                     }
@@ -438,7 +445,7 @@ impl EeCampaignProgress {
             }
             if complete {
                 result =
-                    create_archive(archive, ee_base::fs::CppFile(spec as *mut c_void).as_file().as_spec(), &temporary);
+                    create_archive(archive, unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }.as_file().as_spec(), &temporary);
             }
             for name in &temporary {
                 let name_c = c_string(name);
@@ -1046,7 +1053,7 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
                 break;
             }
             result =
-                write_scenario_line(&mut ee_base::fs::CppFile(spec as *mut c_void), &cat(&[&scenario, &extension]));
+                write_scenario_line(&mut unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) }, &cat(&[&scenario, &extension]));
         }
         if result != ERROR_OK {
             h(O::ResourceString(IDS_THERE_WAS_ERROR_WRITING_CAMPAIGN), error);
@@ -1074,7 +1081,7 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 h(O::SpecSetDirectory(&path), directory);
                 if create_archive(
                     archive,
-                    ee_base::fs::CppFile(directory as *mut c_void).as_file().as_spec(),
+                    unsafe { ee_base::fs::CppFile::from_raw(directory as *mut c_void) }.as_file().as_spec(),
                     copied.iter().chain(std::iter::once(&list_file)),
                 ) == ERROR_OK
                 {
@@ -1124,7 +1131,7 @@ pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
     let Some(spec) = find_data(&cat(&[b"Campaigns\\", &name])) else {
         return 0;
     };
-    let mut directory = ee_base::fs::CppFile(spec as *mut c_void);
+    let mut directory = unsafe { ee_base::fs::CppFile::from_raw(spec as *mut c_void) };
     directory.as_file_mut().as_spec_mut().file.assign_bytes(b"");
     let pattern = OwnedUString::from_bytes(list_name(&name));
     let checksum = crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr());
@@ -1281,7 +1288,8 @@ mod tests {
         assert_eq!(found, 0);
         assert_eq!(path_find_file(&search, c"start.civ", &mut found), ERROR_OK);
         assert_ne!(found, 0);
-        ee_base::fs::path_obj::delete_found_file_handle(found);
+        // SAFETY: the game's file handle, owned by the caller and not used again
+        unsafe { ee_base::fs::path_obj::delete_found_file(std::ptr::with_exposed_provenance_mut(found)) };
 
         let mut target = TempSpec::clone_from(&directory.0);
         target.0.file.assign_bytes(b"progress.ssa");
