@@ -1766,7 +1766,7 @@ pub(super) fn player_count(world: &crate::World) -> u32 {
 /// `EEAIFOFavoriteUnitScreener`: resolve the player's class and builder
 /// technologies in slot order. Only the subsequent obsolescence walks and
 /// the recorded count of existing builders need to re-enter the game.
-pub(super) fn favorite_candidates_in(cp: &Cp<'_>, domain_kind: i32, epoch: i32) -> Vec<(i32, i32)> {
+pub(super) fn favorite_candidates_in(cp: &Cp<'_>, domain_kind: i32) -> Vec<(i32, i32)> {
     struct Candidate {
         kind: i32,
         unit_type: i32,
@@ -1781,6 +1781,7 @@ pub(super) fn favorite_candidates_in(cp: &Cp<'_>, domain_kind: i32, epoch: i32) 
             let mut candidates = Vec::new();
             let Some(tree) = player.objects.mTechnologies else { return candidates };
             let tech = w.tech();
+            let epoch = tech.tree(tree).map_or(0, |t| t.mCurrentEpoch);
             let epoch = if (0..tech.epoch_count()).contains(&epoch) { epoch } else { 0 };
             for (_, class) in w.classes() {
                 let f = &class.fields;
