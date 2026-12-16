@@ -759,8 +759,10 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn is_space_map(&mut self, unit: u64) -> bool {
         self.record(Trace::IsSpaceMap, unit, 0, 0, 0, &mut [0.0; 4]) != 0
     }
-    fn add_event(&mut self, unit: u64, event: i32) {
-        self.record(Trace::AddEvent, unit, 0, event.into(), 0, &mut [0.0; 4]);
+    fn report_unload_failure(&mut self, unit: u64, transport: bool) {
+        if let Some(event) = self.read_record(unit, crate::units::cu_cargo::UnloadFailure { transport }) {
+            self.record(Trace::AddEvent, unit, 0, event.into(), 0, &mut [0.0; 4]);
+        }
     }
     fn goal_queue_clear(&mut self, unit: u64, index: usize) {
         self.record(Trace::GoalQueueClear, unit, 0, index as i64, 0, &mut [0.0; 4]);

@@ -300,12 +300,6 @@ impl UcHost for Priest {
         self.base.capture_formula(trace, r);
     }
 }
-impl ConversionTick for Priest {
-    fn warn(&mut self, _: u64, target: u64) {
-        self.events.push(Warn(target))
-    }
-}
-
 impl ConversionHost for Priest {
     fn power(&self, _: u64) -> i32 {
         5
@@ -330,7 +324,10 @@ impl ConversionHost for Priest {
         *handle = effect + 1;
         true
     }
-    fn conversion_step(&mut self, _: u64, _: u64, _: u64) -> Option<ConversionStep> {
+    fn conversion_step(&mut self, _: u64, _: u64, target: u64, warn: bool) -> Option<ConversionStep> {
+        if warn {
+            self.events.push(Warn(target));
+        }
         if self.cinematic() || !self.late {
             return None;
         }

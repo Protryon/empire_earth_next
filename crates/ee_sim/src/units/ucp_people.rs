@@ -201,7 +201,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `BasicPriestUpdateConversion(unit)`: a conversion worked with enough faith (stopped at an ally or own unit; the
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
-fn update_conversion<H: ConversionTick + ?Sized>(
+fn update_conversion<H: ConversionHost + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -229,9 +229,8 @@ fn update_conversion<H: ConversionTick + ?Sized>(
             h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
         }
         show_conversion(h, class, unit);
-        h.warn(unit, target);
     }
-    let Some(step) = h.conversion_step(unit, class, target) else { return };
+    let Some(step) = h.conversion_step(unit, class, target, state.indicator == u32::MAX) else { return };
     let o = step.trace.conversion(&step.input);
     let time = o.timer;
     if o.due != 0 {
@@ -371,10 +370,6 @@ impl ConversionStep {
     }
 }
 
-trait ConversionTick: ConversionHost {
-    fn warn(&mut self, unit: u64, target: u64);
-}
-
 enum TowerEffect {
     Swirl,
     Smoke,
@@ -397,7 +392,7 @@ trait ConversionHost: UcHost {
     fn clear_goals(&mut self, unit: u64);
     fn conversion_effects(&self, unit: u64) -> ConversionEffects;
     fn create_effect(&mut self, effects: &GraphicEffects, unit: u64, effect: u32, handle: &mut u32) -> bool;
-    fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep>;
+    fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep>;
     fn available(&self, target: u64) -> bool;
     fn owner(&self, unit: u64) -> u64;
     fn conversion_area(&self, priest: u64, converted: u64) -> (u64, Vec<u64>);
@@ -731,12 +726,6 @@ pub mod game {
         }
     }
 
-    impl ConversionTick for crate::units::uc_body::game::SessionGame<'_> {
-        fn warn(&mut self, unit: u64, target: u64) {
-            crate::units::player_events::UnitAlert::Conversion(unit).post(self.records.owner, target);
-        }
-    }
-
     impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
         fn power(&self, unit: u64) -> i32 {
             crate::units::unit_queries::UnitQueries { unit, class: 0 }
@@ -770,9 +759,30 @@ pub mod game {
             }
             created.result == 0
         }
-        fn conversion_step(&mut self, unit: u64, class: u64, target: u64) -> Option<ConversionStep> {
+        fn conversion_step(&mut self, unit: u64, class: u64, target: u64, warn: bool) -> Option<ConversionStep> {
+            use crate::units::player_events::{EventBatch, UnitAlert};
+            use std::ops::ControlFlow::{Break, Continue};
             let queries = crate::units::unit_queries::UnitQueries { unit, class };
-            queries.inspect_target_for(self.records.owner, |source| ConversionStep::prepare(source, target))
+            if !warn {
+                return queries
+                    .inspect_target_for(self.records.owner, |source| ConversionStep::prepare(source, target));
+            }
+            // The final warning callback may change the timer or the priest.
+            let mut events = None;
+            loop {
+                let result = self.records.records(|world| {
+                    let batch =
+                        events.get_or_insert_with(|| EventBatch::unit(world, target, UnitAlert::Conversion(unit)));
+                    if let Some(boundary) = batch.advance(world) {
+                        return Continue(boundary);
+                    }
+                    Break(ConversionStep::prepare(queries.resolve(world), target))
+                });
+                match result {
+                    Continue(boundary) => boundary.deliver(self.records.owner),
+                    Break(step) => return step,
+                }
+            }
         }
         fn available(&self, target: u64) -> bool {
             // The random draw can call the trace hook. Read the target again afterwards.

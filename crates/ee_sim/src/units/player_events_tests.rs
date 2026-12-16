@@ -227,6 +227,17 @@ fn the_digest_follows_the_captures_words() {
     assert_eq!(empty, x);
 }
 
+fn drive(owner: &dyn GameWorld, mut batch: EventBatch) -> Option<()> {
+    while let Some(boundary) = owner.update(|world| batch.advance(world)) {
+        boundary.deliver(owner);
+    }
+    batch.accepted
+}
+
+fn addition(owner: u64, add: DeferredAdd) -> EventBatch {
+    EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() }
+}
+
 /// Emulate the game boundary. The ping can trigger another alert only after
 /// the world lock is released, while the original list is still checked out.
 #[derive(Default)]
@@ -254,7 +265,11 @@ impl GameWorld for AddingOwner {
                 let slot = crate::ids::PlayerId::new(1).unwrap();
                 let player = owner.inspect(|w| w.player_handle(slot));
                 for tile in [(80, 80), (120, 120)] {
-                    player_add_from(owner, player, tile, NONE, 3, -1).expect("a live player");
+                    drive(
+                        owner,
+                        addition(player, DeferredAdd { tile, from: NONE, kind: 3, player, text: -1, force: false }),
+                    )
+                    .expect("a live player");
                 }
                 assert_eq!(
                     owner.inspect(|w| w.player(slot).unwrap().events.deferred.as_ref().map(Vec::len)),
@@ -282,7 +297,8 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
     });
     // Unpublished worlds have no current viewer. Use a null owner to deliver
     // the outer alert locally. Its nested add still targets the actual player.
-    player_add(owner, p, (1, 1), 3, 0, -1, false).unwrap();
+    let local = |tile| addition(p, DeferredAdd { tile, from: NONE, kind: 3, player: 0, text: -1, force: false });
+    drive(owner, local((1, 1))).unwrap();
     let tiles = || {
         owner.inspect(|world| {
             crate::units::player::with_player_in(world, p, |pl| {
@@ -296,12 +312,12 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
         })
     };
     assert_eq!(tiles(), [(1, 1)]);
-    player_add(owner, p, (40, 40), 3, 0, -1, false).unwrap();
+    drive(owner, local((40, 40))).unwrap();
     assert_eq!(tiles(), [(120, 120), (80, 80), (40, 40), (1, 1)]);
     // the list's own operations run with the list out of the World as well
-    let pending = owner.update(|world| PendingClear::take(world.player_by_handle_mut(p).unwrap())).unwrap();
-    assert!(clear(owner, p, true).is_none(), "a second clear cannot reserve the detached list");
-    pending.run(owner, p);
+    let pending = owner.update(|world| EventBatch::reset(world.player_by_handle_mut(p).unwrap())).unwrap();
+    assert!(drive(owner, EventBatch::clear(p, true)).is_none(), "a second clear cannot reserve the detached list");
+    drive(owner, pending).unwrap();
     assert_eq!(tiles(), []);
     assert!(owner
         .inspect(|world| crate::units::player::with_player_in(world, p, |pl| pl.events.deferred.is_none()))
@@ -503,6 +519,8 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let store = WorldStore::new(world);
 
+    let attack =
+        || addition(ally, DeferredAdd { tile: (1, 1), from: (4, 3), kind: 1, player: ally, text: -1, force: false });
     let counts = || {
         store.inspect(|world| {
             (
@@ -511,7 +529,7 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
             )
         })
     };
-    player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
+    drive(&store, attack()).unwrap();
     assert_eq!(counts(), (2, 0));
     let tick = |elapsed| {
         let mut batch = EventBatch::tick(ally, elapsed);
@@ -523,11 +541,11 @@ fn shared_alert_sight_immediately_updates_only_the_published_terrain() {
     assert_eq!(counts(), (2, 0));
     tick(2.0);
     assert_eq!(counts(), (1, 0));
-    clear(&store, ally, true).unwrap();
+    drive(&store, EventBatch::clear(ally, true)).unwrap();
     assert_eq!(counts(), (1, 0));
 
     store.update(|world| world.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mSharedLOS = false);
-    player_add_from(&store, ally, (1, 1), (4, 3), 1, -1).unwrap();
+    drive(&store, attack()).unwrap();
     assert_eq!(counts(), (1, 0));
     assert!(store.update(crate::World::take_outputs).is_none());
 }
@@ -572,12 +590,33 @@ fn deferred_build_messages_follow_the_site_but_stay_with_the_builder() {
     site.rts.mTileX = 8;
     site.rts.mTileY = 11;
     let (_, handle) = world.units_mut().insert(site, false);
-    let session = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
-    post_build(&session, owner, handle, false);
-    post_build(&session, owner, 0, true);
-    let world = session.0.try_lock().unwrap();
+    for (target, repair) in [(handle, false), (0, true)] {
+        let mut batch = EventBatch::site(&world, owner, target, repair);
+        assert!(batch.advance(&mut world).is_none());
+    }
     let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
     assert_eq!(messages.len(), 2);
     assert_eq!((messages[0].player, messages[0].tile, messages[0].text), (owner, (8, 11), 0x273a));
     assert_eq!((messages[1].tile, messages[1].text), ((0, 0), 0x7c42));
+}
+
+#[test]
+fn a_scenario_flare_and_a_unit_message_stay_in_their_original_order_during_reentry() {
+    let mut world = crate::World::new();
+    let slot = crate::ids::PlayerId::new(2).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.events.deferred = Some(Vec::new());
+    let handle = player.as_handle();
+    world.set_player(slot, player);
+    let mut u = Box::new(crate::world::Unit::new(false));
+    u.rts.mPlayer = Some(slot);
+    u.rts.mTileX = 8;
+    u.rts.mTileY = 9;
+    let (_, unit) = world.units_mut().insert(u, false);
+    assert!(EventBatch::scenario_flare(handle, (5, 7)).advance(&mut world).is_none());
+    assert!(EventBatch::unit(&mut world, unit, UnitAlert::Text(11)).advance(&mut world).is_none());
+    let messages = world.player(slot).unwrap().events.deferred.as_ref().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!((messages[0].kind, messages[0].tile, messages[0].force), (3, (5, 7), true));
+    assert_eq!((messages[1].kind, messages[1].tile, messages[1].text), (2, (8, 9), 11));
 }

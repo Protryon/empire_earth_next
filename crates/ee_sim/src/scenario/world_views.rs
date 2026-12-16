@@ -98,6 +98,20 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         change.advance(self.world)
     }
 
+    #[cfg(not(test))]
+    pub(super) fn flare(
+        self,
+        slot: usize,
+        tile: (i32, i32),
+        events: &mut Option<crate::units::player_events::EventBatch>,
+    ) -> Option<crate::units::player_events::EventBoundary> {
+        let batch = events.get_or_insert_with(|| {
+            let handle = self.view.and_then(|view| view.player(slot)).map_or(0, |p| p.handle());
+            crate::units::player_events::EventBatch::scenario_flare(handle, tile)
+        });
+        batch.advance(self.world)
+    }
+
     pub(super) fn event(self) -> super::event::EventMutation<'a, crate::World> {
         super::event::EventMutation::new(self.world)
     }

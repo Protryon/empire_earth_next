@@ -353,7 +353,7 @@ pub trait UnitActions {
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     #[cfg(test)]
     fn is_space_map(&mut self, unit: u64) -> bool;
-    fn add_event(&mut self, unit: u64, event: i32);
+    fn report_unload_failure(&mut self, unit: u64, transport: bool);
     fn goal_queue_clear(&mut self, unit: u64, index: usize);
     fn queue_pop_front_goal(&mut self, unit: u64, index: usize);
     fn gather_goal(&mut self, unit: u64) -> u64;

@@ -1052,8 +1052,12 @@ pub mod game {
             crate::units::goals::set_order_goal(self.owner, unit, goal.0 as usize as u64);
         }
         fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-            use crate::units::host_fwd::{add_event, NO_SOURCE};
-            add_event(self.owner, player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
+            use crate::units::{player::PlayerEdit, player_events::EventBatch};
+            let player = player.0 as u64;
+            let mut batch = EventBatch::message(player, (x as i32, y as i32), code);
+            while let Some(boundary) = PlayerEdit::run(self.owner, player, |edit| batch.advance(edit.world)) {
+                boundary.deliver(self.owner);
+            }
         }
         fn group_add_unit(&mut self, group: HostRef, unit: u32) {
             go::CommandMember::Live(unit).join(self.owner, grp(group))
