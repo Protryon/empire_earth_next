@@ -72,9 +72,6 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
 }
 impl Production for Mock {
-    fn can_stand_on(&mut self, [x, y]: [i32; 2], _unit: u64) -> bool {
-        self.standable.contains(&(x, y))
-    }
     fn dock_ship_placement(
         &mut self,
         _point: [f32; 3],
@@ -133,12 +130,6 @@ impl Production for Mock {
     fn add_created(&mut self, goal: u64, created: u64) {
         self.garrison.push((goal, created))
     }
-    fn collision_sphere(&mut self, _: u64) -> f32 {
-        0.25
-    }
-    fn is_citizen(&mut self, _: u64) -> bool {
-        true
-    }
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64> {
         let target = self.attack_unit_target(attack);
         self.gather.push((created, target, attack));
@@ -190,9 +181,10 @@ impl Production for Mock {
     fn create_carrier_aircraft(&mut self, created: u64) {
         assert!(!self.paratrooper_bomber(created))
     }
-    fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)> {
+    fn order_placement(&mut self, producer: u64, created: u64, to: [i32; 2]) -> Option<FindPlacement> {
         self.lines.push((created, to));
-        vec![(1, 0), (3, 0), (4, 0)]
+        let at = order_tile(vec![(1, 0), (3, 0), (4, 0)], |[x, y]| self.standable.contains(&(x, y)))?;
+        Some(FindPlacement::for_order(created, self.physical_position(producer), 0.25, at))
     }
     fn set_goal_location(&mut self, goal: u64, at: [f32; 3]) {
         self.moved.push((goal, at));
@@ -522,4 +514,16 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
     assert_eq!(Orientation::read(&world, class, location), Orientation::Goal { first: location, face: false });
     let site = ProductionSite::read(&world, UnitQueries { unit: target, class }, 0);
     assert_eq!((site.tile[1], site.size), (7, 4));
+}
+
+#[test]
+fn inherited_order_checks_only_the_tiles_through_the_nearest_valid_destination() {
+    let mut visited = Vec::new();
+    let at = order_tile(vec![(3, 0), (4, 1), (5, 2)], |tile| {
+        visited.push(tile);
+        tile[0] <= 4
+    });
+    assert_eq!(at, Some([4, 1]));
+    assert_eq!(visited, [[5, 2], [4, 1]]);
+    assert_eq!(order_tile(vec![(3, 0)], |_| false), None);
 }
