@@ -1,6 +1,6 @@
 # Taking over the ee_sim World migration
 
-Round 75, 2026-12-16. Code checkpoint `e54369481e`. Fetch `origin/rust`
+Round 76, 2026-12-16. Code checkpoint `63af4e8a6d`. Fetch `origin/rust`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 ## What the owner wants
@@ -72,6 +72,7 @@ removed from the count before measuring round 65.
 | 73 (`02690965ae`) | 0 | 0 | 0 | 0 | 0 |
 | 74 (`8784316ab3`) | 0 | 0 | 0 | 0 | 0 |
 | 75 (`e54369481e`) | 0 | 0 | 0 | 0 | 0 |
+| 76 (`63af4e8a6d`) | 0 | 0 | 0 | 0 | 0 |
 
 The same scanner produced every row. World token counts were zero throughout.
 The round 67 scanner recognizes simple test-only constants and modules behind
@@ -340,6 +341,34 @@ responses for media, effect handles and AI plus identical scheduling of
 effect steps. Compare a complete headless match and a standalone run with
 the same ordered answers before changing those dependencies.
 
+## Round 76 immediate replies and physics time
+
+The six immediate reply reads in the [input audit](sim-inputs.md) are gone.
+AI availability is a session input. Submission queues an owned request.
+The game reports an answer or cancellation at a later AI turn. The optional
+Age of AI integration is still disabled by default. Live requests can
+change decisions if enabled. A deterministic replay needs the same request
+IDs, replies and delivery turns. Never record API keys in a replay.
+
+World owns voice IDs, sample identity and reference counts. The game owns
+native playback. Sound and graphic media updates are one-way. Two results
+are still significant. The host supplies a model frame count or failure
+during doppelganger restoration. A failed initial sound load invalidates
+only the matching pending upgrade slot. Effect admission now reserves
+retained handles before presentation. An installed renderer consumes the
+session sequence too, so replay still needs matching presentation creation
+order. A staged manager keeps its private counter until activation.
+
+The game and standalone drivers share [clock and weather calculations](../../crates/ee_sim/src/units/physics_tick.rs).
+The physics worker supplies start and end times. Clock, seed and wind
+tests compare interleaved sessions with different diagnostic timestamps.
+Physics tracing uses weak references to published time and unit data.
+Production random streams cannot install a closure to intercept draws.
+
+Remaining dependencies include the store selector, output sink, game
+scheduling, resource availability and shared content loading. The engine
+still needs a full standalone driver that matches a connected game.
+
 ## Remaining inputs to audit
 
 Source counts alone cannot establish replay determinism. The World scan follows
@@ -400,6 +429,21 @@ units crash occurred around game second 300. The Meat Grinder failed at
 startup and Carrier Strike also reproduced the scenario bug. Preserve the
 first failing log and compare with the starting revision. Do not change
 goldens without the owner's approval.
+
+**Round 76 evidence.** The Rust gate passed with 8,666 tests and eight
+ignored. All 19 standalone World tests and four contagion integration
+tests passed. The carried fire test now verifies identical handle allocation
+and cleanup with and without a renderer. Both Linux builds, Linux and
+Windows x64 MSVC cross-target Clippy, the globals and unsafe checks,
+23 guard tests and WON coverage passed. The UI tour, two-AI game and LAN
+game passed. The editor matched 9,358 lines and all 28 scenarios passed.
+
+The 13 capture runs from round 74 matched all 1,684 reference digests.
+Another 1,094 had no reference. All 16 saves matched to the end as did
+all 686 remaining ticks from the 2,100-second reload. No references or
+expectations changed. Native Windows execution, stack frame depth for the
+new trace backend, resource packaging and live model requests remain
+untested.
 
 **Round 75 evidence.** The final Rust gate passed with 8,656 tests and
 eight ignored. All 18 standalone World tests and four contagion integration

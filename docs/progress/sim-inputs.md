@@ -2,7 +2,7 @@
 
 For the latest baseline, World access counts and verification commands, start with the [ee_sim handoff](ee-sim-handoff.md).
 
-This audit tracks production `ee_sim` inputs through round 75. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
+This audit tracks production `ee_sim` inputs through round 76. Recheck with `python3 -I tools/port/sim_globals.py --list`. Replay checks are separate.
 
 ## Intended boundary
 
@@ -21,29 +21,32 @@ Keep a decision in the simulation when it affects a future gameplay tick. Move d
 
 Keep renderer reads short while separating gameplay decisions from presentation. Measure lock wait times and identify the fields each render pass needs before choosing the snapshot layout. The proposed next step is to publish an immutable subset at a completed tick, keyed by stable IDs. Keep interpolation and frame pacing in the renderer. A skipped or delayed frame must leave the next simulation tick unchanged. Compare state and events with rendering disabled and with frames consumed at different rates. This snapshot path is planned work.
 
-## Immediate answers in round 75
+## Immediate answers in round 76
 
-Six production sites read a reply immediately after a World edit. These
-are source locations, independent of invocation counts. A plain WorldStore
-queues requests. Consuming its queue later cannot change a return value the
-simulation already used. A connected store delivers outputs after releasing
-the World borrow, so a synchronous answer can affect that same operation.
+All six immediate reply reads identified in round 75 have been removed.
+This count covers explicit reply slots in the output path. It does not
+count the effects of a game callback that reenters the simulation.
 
-| Request | Read site in ee_sim | No immediate answer |
-| --- | --- | --- |
-| AI submission | [llm.rs](../../crates/ee_sim/src/ai/llm.rs) | Clear the matching in-flight request and return zero |
-| Create a retained effect | [create_effect](../../crates/ee_sim/src/world/effects.rs) | Return EFFECT_NOT_MADE and no handle |
-| Graphic media | [GraphicRow::load_media](../../crates/ee_sim/src/geom/graphic_store.rs) | Return 9 for load or 0 for unload |
-| Sound media | [Sounds::try_load](../../crates/ee_sim/src/units/audio.rs) | Return None, with 9 or 0 in load_media |
-| Referenced sound | [Sounds::referenced](../../crates/ee_sim/src/units/audio.rs) | Return no voice |
-| Voice state | [property](../../crates/ee_sim/src/units/audio.rs) | Return no property value |
+| Former reply | Current contract |
+| --- | --- |
+| [AI submission](../../crates/ee_sim/src/ai/llm.rs) | Session availability gates submission. The host supplies an answer or cancellation on an AI turn. |
+| [Retained effect](../../crates/ee_sim/src/world/effects.rs) | Admission and handle reservation precede presentation. |
+| [Graphic media](../../crates/ee_sim/src/geom/graphic_store.rs) | Queue media changes. For a saved model, the host supplies the frame count or failure explicitly. |
+| [Sound media](../../crates/ee_sim/src/units/upgrade_media.rs) | Queue media changes. Apply a load failure to its originating upgrade slot only. |
+| [Referenced sound](../../crates/ee_sim/src/units/audio.rs) | The simulation assigns a logical voice ID and tracks holders. |
+| [Voice state](../../crates/ee_sim/src/units/audio.rs) | Read sample identity and looping intent from the session. The game tracks actual playback. |
 
-For a replay, distinguish an unanswered request from a returned failure.
-Record creation and cancellation order and remap session-local handles.
-Match AI submissions by request ID and keep credentials out of traces.
-The eventual AI reply is a separate input. This inventory excludes other
-ways the game can affect execution, including effect step scheduling, content
-loading, frame access and the backing records used by contagion sessions.
+The [Age of AI settings](../../data/ai/ageofai/settings.lua) disable the
+language model by default. Its Lua code supports dialogue and optional
+gameplay decisions. A live HTTP response and its arrival time are external
+inputs. Keep this option off for independent lockstep peers unless the
+same replies and delivery ticks are distributed to all participants.
+Match submissions by request ID and keep credentials out of traces.
+
+Record activation and cancellation order and remap session-local handles.
+Presentation still consumes effect IDs, and the game still schedules steps.
+Trace both when comparing a standalone run. Asset loading, frame access and
+the backing records used by contagion sessions are further inputs to audit.
 
 ## Changes in round 53
 
