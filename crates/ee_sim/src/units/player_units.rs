@@ -504,7 +504,7 @@ pub(crate) fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, p
     let next = |previous| owner.inspect(|w| next_unit_in(w, player, previous).unwrap_or_default());
     let mut unit = next(0);
     while unit != 0 {
-        crate::units::unit_calls::shims::repair_pointers(owner, unit as usize, version.0, version.1);
+        crate::units::unit_calls::game::repair_pointers(owner, unit, version.0, version.1);
         unit = next(unit);
     }
 }

@@ -304,9 +304,17 @@ pub(super) fn area_tile_in(
 }
 
 #[cfg(not(test))]
-pub(super) fn area_tile(unit: u64, land: bool, range: i64, complex: bool) -> (i64, i64) {
-    crate::astar::world_view::with_manager(|world, manager| {
-        let cm = manager.record().expect("the continent manager's record is registered");
+pub(super) fn area_tile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    land: bool,
+    range: i64,
+    complex: bool,
+) -> (i64, i64) {
+    owner.inspect(|world| {
+        let cm = crate::astar::world_view::RegisteredManager::in_world(world)
+            .record()
+            .expect("the continent manager's record is registered");
         area_tile_in(world, cm, unit, land, range, complex)
     })
 }
@@ -435,8 +443,8 @@ pub mod game {
         u8::from(run_can_gather((unit as usize as u64, other as usize as u64), (x, y), (visible != 0, ignore != 0)))
     }
 
-    pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {
-        super::area_tile(unit, land, range, false)
+    pub(crate) fn area_tile(owner: &dyn GameWorld, unit: u64, land: bool, range: i64) -> (i64, i64) {
+        super::area_tile(owner, unit, land, range, false)
     }
 
     pub(crate) fn nearest_tile_in(world: &crate::World, (unit, other): (u64, u64)) -> (f32, i64, i64) {

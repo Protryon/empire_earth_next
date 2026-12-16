@@ -63,11 +63,8 @@ pub mod game {
         }
     }
 
-    pub fn invalidate(unit: u64) {
-        invalidate_for(None, unit)
-    }
-    pub fn invalidate_for(source: Option<&dyn GameWorld>, unit: u64) {
-        let (owner, complex) = dispatch(source, unit);
+    pub(crate) fn invalidate(owner: &dyn GameWorld, unit: u64) {
+        let (owner, complex) = dispatch(Some(owner), unit);
         if complex {
             cu_body::invalidate(&mut Complex::for_owner(owner), unit)
         } else {
@@ -121,7 +118,7 @@ pub mod game {
         if complex {
             cu_world::find_area_tile(&mut Complex::for_owner(owner), unit, land, range)
         } else {
-            crate::units::eu_body::game::area_tile(unit, land, range)
+            crate::units::eu_body::game::area_tile(owner, unit, land, range)
         }
     }
     pub fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
@@ -148,21 +145,5 @@ pub mod game {
             dop_more::game::finish_load_in(owner, unit, (major as u32, minor as u32));
         }
         crate::units::step::UnitStep::for_owner(owner, unit, |step| step.finish_load());
-    }
-}
-
-/// The calls ee_game's RTS bodies make on a unit (rts units.rs and world.rs `cpp_shims!`: were C++ shims), by
-/// address.
-pub mod shims {
-    use super::*;
-
-    /// `unit->Invalidate()`
-    pub fn invalidate(unit: usize) {
-        game::invalidate(unit as u64)
-    }
-
-    /// `unit->RepairPointers(first, second)`
-    pub fn repair_pointers(owner: &dyn crate::world::game_hooks::GameWorld, unit: usize, first: u32, second: u32) {
-        game::repair_pointers(owner, unit as u64, first, second)
     }
 }
