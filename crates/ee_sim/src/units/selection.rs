@@ -11,21 +11,18 @@ use crate::units::group_obj::{self as go, GroupHost, GroupRecords, G};
 /// The C++ the selection's bodies call beyond the groups'.
 pub trait SelectionHost: GroupHost {
     /// the unit's class's `IsSelectable(unit)`
-    fn selectable(&mut self, unit: u64) -> bool;
+    fn selection_candidate(&self, unit: u64) -> Option<go::GroupUnit>;
     /// `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player id)`
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool;
     /// Selection cues only advance during local selection. Acknowledgements are independent.
     fn play_sound(&mut self, player: u64, unit: u64, cue: Sound);
-    /// the world table's acknowledgement delay
-    fn acknowledgement_delay(&mut self) -> u32;
     /// the player's `mViewedUnit` and its store (no reference counted)
     fn viewed_unit(&mut self, player: u64) -> u64;
     fn set_viewed_unit(&mut self, player: u64, unit: u64);
     /// the player's `mSeesAll`
     fn sees_all(&mut self, player: u64) -> bool;
-    /// the player's `mLastAcknowledgedGroup`, `mLastAcknowledgementTime` and their store
-    fn acknowledged(&mut self, player: u64) -> (i32, i32);
-    fn set_acknowledged(&mut self, player: u64, group: i32, time: i32);
+    /// Test and store the acknowledgement in the same player edit.
+    fn try_acknowledge(&mut self, player: u64) -> bool;
     /// `EESelectPick(player, ids)` and its USPK record (TEST ONLY)
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32>;
 }
@@ -45,8 +42,7 @@ fn active<H: SelectionHost>(h: &mut H, player: u64) -> G {
 }
 
 fn first_selected<H: SelectionHost>(h: &mut H, player: u64) -> u64 {
-    let g = active(h, player);
-    h.inspect(|w, _| go::first_unit(w, g))
+    h.inspect(|w, records| go::first_unit(w, records.selection_pair(player).active as G))
 }
 
 /// `UpdateSelection(unit, flag)`: a unit with the flag empties the selection first; the unit becomes the viewed one
@@ -109,10 +105,12 @@ pub fn select_unit<H: SelectionHost>(h: &mut H, player: u64, id: i64, flag: bool
         let g = active(h, player);
         go::clear(h, g);
     }
-    if unit == 0 || !h.selectable(unit) {
+    if unit == 0 {
         return;
     }
-    let u = h.unit(unit);
+    let Some(u) = h.selection_candidate(unit) else {
+        return;
+    };
     if u.unit_type == TYPE_PATH_POINT {
         try_select_unit(h, player, unit, flag);
     } else if u.unit_type != TYPE_VOLCANO {
@@ -231,20 +229,15 @@ pub fn remove_unit_from_selected<H: SelectionHost>(h: &mut H, player: u64, id: i
 
 /// `PlayAcknowledgement(unit)`: the unit's acknowledgement, at most once per delay for the same selection.
 pub fn play_acknowledgement<H: SelectionHost>(h: &mut H, player: u64, unit: u64) {
-    let (last_group, last_time) = h.acknowledged(player);
-    let g = active(h, player);
-    let (change, now) = h.inspect(|w, _| (go::change_time_of(w, g as u64), w.shared.clock.presentation_ms()));
-    let mut group = last_group;
-    if last_group == change {
-        let delay = h.acknowledgement_delay();
-        if now.wrapping_sub(last_time as u32) <= delay {
-            return;
-        }
-    } else {
-        group = change;
+    if h.try_acknowledge(player) {
+        h.play_sound(player, unit, Sound::Acknowledgement);
     }
-    h.set_acknowledged(player, group, now as i32);
-    h.play_sound(player, unit, Sound::Acknowledgement);
+}
+
+/// A changed selection always plays. The same selection must pass the
+/// delay even if the presentation clock has wrapped around.
+pub(super) fn acknowledgement_due(last: (i32, i32), change: i32, now: u32, delay: u32) -> bool {
+    last.0 != change || now.wrapping_sub(last.1 as u32) > delay
 }
 
 /// Preserve the initial class count but re-read the player slots after every
@@ -319,7 +312,7 @@ pub fn refresh_upgrades<H: UpgradesHost>(h: &mut H, player: u64) {
         if old_hit_points == hit_points && old_flight == flight && old_kind == kind {
             continue;
         }
-        for unit in h.player_units(player) {
+        for unit in h.inspect(|_, records| records.player_units(player)) {
             let Some((u, built)) = h.inspect(|_, records| {
                 let u = records.snapshot(unit);
                 if u.unit_type != unit_type {
