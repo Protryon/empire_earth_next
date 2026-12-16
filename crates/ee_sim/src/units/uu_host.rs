@@ -386,14 +386,13 @@ impl UuWorld for Session<'_> {
     ) -> Option<Tile> {
         // FindPath(unit, the map, from, to, (left, top, right, bottom), kind 0xb, the limit, the walls' modifier)
         let SearchWindow { map, bounds } = search;
-        let modifier = walls.then(|| crate::astar::modifier_obj::new_walls(self.0));
+        let modifier = walls.then(crate::astar::modifier_obj::TilePlan::walls);
         let window = crate::astar::pm_entry::EePathWindow {
             top: bounds[1],
             left: bounds[0],
             bottom: bounds[3],
             right: bounds[2],
         };
-        // SAFETY: a live unit, the live map, the modifier made here
         let path = {
             crate::astar::pm_entry::find_path(
                 self.0,
@@ -404,10 +403,9 @@ impl UuWorld for Session<'_> {
                 window,
                 0xb,
                 limit as i32,
-                crate::astar::modifier_obj::handle_of(modifier.as_ref()),
+                modifier,
             )
         };
-        drop(modifier);
         path.first().map(|p| [p.x, p.y])
     }
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {

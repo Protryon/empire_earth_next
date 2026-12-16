@@ -295,7 +295,7 @@ pub(crate) fn open_call<'a>(
                 }
                 rec.i32(kind as i32);
                 rec.i32(revs as i32);
-                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(unlimited));
             }
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } => {
@@ -306,7 +306,7 @@ pub(crate) fn open_call<'a>(
                 rec.u32(u32::from(unlimited));
                 rec.i32(revs as i32);
                 rec.u32(u32::from(graph));
-                rec.u32(u32::from(modifier != 0));
+                rec.u32(u32::from(modifier.is_some()));
                 rec.u32(u32::from(arg8));
                 write_unit(rec, world, id);
             }

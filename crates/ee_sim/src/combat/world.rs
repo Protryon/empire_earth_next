@@ -854,7 +854,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
                 path.window,
                 0xb,
                 path.limit,
-                modifier,
+                Some(modifier),
                 false,
             )
             .0

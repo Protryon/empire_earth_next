@@ -7,7 +7,7 @@
 use crate::astar::cm::EeAStarCmTable;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
-use crate::astar::graph_search::{GraphEnd, GraphSearch, GraphStart, GraphWorld, SubSector};
+use crate::astar::graph_search::{GraphEnd, GraphWorld, SubSector};
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
@@ -302,12 +302,11 @@ impl GraphWorld for PathServices<'_> {
     fn reference(&mut self, unit: u64, add: bool) {
         reference(self.owner, unit, add)
     }
-    fn bind_target(&mut self, search: &mut GraphSearch, args: GraphStart) -> [GraphEnd; 2] {
-        crate::units::step::UnitStep::for_owner(self.owner, args.target.unit, |step| {
-            search.set_modifier(step.world, args.modifier);
-            let ends = graph_ends(step.world, args.tiles);
+    fn bind_target(&mut self, unit: u64, tiles: [(i32, i32); 2]) -> [GraphEnd; 2] {
+        crate::units::step::UnitStep::for_owner(self.owner, unit, |step| {
+            let ends = graph_ends(step.world, tiles);
             #[cfg(not(test))]
-            if args.target.unit != 0 {
+            if unit != 0 {
                 let mut step = step;
                 step.retain();
             }
