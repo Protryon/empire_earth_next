@@ -151,9 +151,6 @@ impl HerdHost for World {
     fn game_time(&mut self) -> i32 {
         1000
     }
-    fn continent_of(&mut self, _: u64) -> u16 {
-        1
-    }
     fn grazing_start(&mut self, unit: u64, _: u32) -> Option<(u64, EeHerdPoint, u16)> {
         let u = self.units[&unit];
         let area = if self.graze_checks.is_some() { 77 } else { 0 };
@@ -162,7 +159,8 @@ impl HerdHost for World {
     fn continent(&mut self, _: u16) -> Option<(i64, EeHerdRect)> {
         None
     }
-    fn area_create(&mut self, tiles: &[EeHerdPoint]) -> EeHerdRect {
+    fn area_create(&mut self, territory: HerdTerritory<'_>) -> EeHerdRect {
+        let HerdTerritory::Tiles(tiles) = territory else { panic!("save repair uses live roster") };
         self.hull = tiles.iter().map(|t| (t.mX as i64, t.mY as i64)).collect();
         self.tiles = tiles.len() as i64;
         self.hull_bounds()
@@ -253,12 +251,6 @@ impl HerdHost for World {
     fn goal_move(&mut self, u: u64, at: Ge3DPoint, _: MoveGoal) -> bool {
         self.goals.push(Goal::Move(u, at.x));
         true
-    }
-    fn player(&mut self, _: u32) -> u64 {
-        0
-    }
-    fn restored_handle(&mut self, _: u32) -> u32 {
-        NO_UNIT
     }
     fn animal_fields(&mut self, animal: u64) -> EeDataAnimalFields {
         if animal == ANIMAL + 1 {

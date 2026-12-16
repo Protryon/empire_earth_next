@@ -122,5 +122,16 @@ pub fn transfer(owner: &dyn GameWorld, snapshot: HerdArchive, major: u32, minor:
 
 /// `RepairPointers` in `owner`.
 pub fn repair_pointers_in(owner: &dyn GameWorld, herd: u64, (major, minor): (u32, u32)) -> i32 {
-    with_herd_in(owner, herd, |h| h.repair_pointers(major, minor))
+    AreaEdit::<EeHerdFields>::run_phase(
+        owner,
+        |_| AreaEdit::Update(herd),
+        |world, handle, fields, runtime| {
+            super::herd_world::restore_roster(world, handle, fields);
+            std::ops::ControlFlow::Continue((runtime, crate::astar::objects::HerdInputs::read(world)))
+        },
+        |fields, (runtime, inputs)| {
+            let mut game = Game::for_herd(owner, herd, runtime, inputs);
+            Herd::new(&mut game, fields).finish_repair(major, minor)
+        },
+    )
 }
