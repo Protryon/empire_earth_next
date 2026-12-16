@@ -357,7 +357,9 @@ impl Shot<'_> {
         })
     }
     pub(super) fn opacity(&self, opacity: f32) {
-        crate::units::player_rest::game::CloakChange::Opacity(opacity).apply_for(self.owner, self.unit);
+        UnitStep::for_owner(self.owner, self.unit, |step| {
+            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(step.world.units_mut(), step.handle)
+        });
     }
     pub(super) fn water_plane(&self) {
         let mut m = self.source().inspect_target_for(self.owner, |source| {

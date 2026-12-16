@@ -851,7 +851,17 @@ pub enum CloakChange {
     Cloaked(bool),
 }
 impl CloakChange {
-    pub(super) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
+    /// Editor actions address a source unit, possibly a building part.
+    pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
+        let units = world.units_mut();
+        let Some(complex) =
+            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.handle_of(id))
+        else {
+            return;
+        };
+        self.apply_in(units, complex);
+    }
+    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
         match self {
             Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
@@ -1294,13 +1304,6 @@ pub mod game {
             let velocity: f32 = u.stats().map_or(0.0, |s| s.upgrade().fields.mMaxVelocity);
             dead_unit_statistic(c.category(), c.family(), c.unit_type(), velocity)
         })
-    }
-
-    pub use super::CloakChange;
-    impl CloakChange {
-        pub fn apply_for(self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
-            owner.update(|world| self.apply_in(world.units_mut(), unit));
-        }
     }
 }
 
