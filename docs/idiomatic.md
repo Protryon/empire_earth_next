@@ -95,14 +95,20 @@ pub(crate) fn at_head_mut<'a, T>(object: P, offset: usize) -> &'a mut T {
 ```
 
 The caller chooses the type and lifetime. A live address alone cannot guarantee alignment,
-the correct type, continued validity or exclusive access. Even the higher-level
-[`settings<'a>()`](../crates/ee_game/src/gamecpp/records.rs#L780) returns a mutable reference
-without borrowing an owner. Two safe calls can request overlapping mutable references.
+the correct type, continued validity or exclusive access.
+
+Settings are done: `records::settings<'a>()` and `global_objects::with_pref` are gone. The
+owner, [global_objects](../crates/ee_game/src/gamecpp/global_objects.rs), gives
+`with_settings(|s| ..)` (shared, nests), `with_settings_mut(|s| ..)` (exclusive) and
+`settings_snapshot()`. A lock separates threads, and a per-thread mark panics on any access
+nested inside a writer, so two mutable borrows cannot overlap. Both `unsafe` dereferences
+sit there with SAFETY notes. `settings_addr()` is only the address of the string and
+option slots.
 
 The scan flagged 113 candidates in `gamecpp` out of 137 workspace-wide, down from 115 of
 139 in the first review. These are review targets. No runtime failure was established.
 
-Start with settings and player records. Borrow the actual owner, return shared references for
+Player records are next. Borrow the actual owner, return shared references for
 reads and tie mutable results to `&mut self` or a guard. Where a raw boundary is unavoidable,
 isolate it and document how the caller proves validity and exclusivity. Verify that safe callers
 cannot hold two mutable borrows of the same record or retain one after the owner is dropped.
