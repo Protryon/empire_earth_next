@@ -403,7 +403,7 @@ pub(crate) mod game {
         fn inherit_build_target(&mut self, created: u64, goal: u64) {
             let target = goal_obj::invoke_in(self.records.owner, goal, GoalAction::BuildFields, (0, 0));
             crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 created,
                 target as u64,
             );
@@ -492,7 +492,7 @@ pub(crate) mod game {
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {
             crate::units::cu_cargo::load_cargo(
-                &mut crate::units::cu_body::game::Game::default(),
+                &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
                 unit,
                 created,
                 true,

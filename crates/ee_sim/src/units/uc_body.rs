@@ -707,7 +707,7 @@ pub trait UcHost {
     fn advance_orbitals(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uc_rest::update_orbitals(&mut crate::units::uc_body::game::Game::default(), unit)
+            crate::units::uc_rest::update_orbitals(self, unit)
         }
         #[cfg(test)]
         panic!("unexpected advance_orbitals for {unit}")
