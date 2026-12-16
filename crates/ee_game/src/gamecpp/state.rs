@@ -660,7 +660,7 @@ fn create_new(owner: &crate::sim_world::WorldCell, st: P, opt: P, l: &Locals) {
             slot_fields(opt_slot(mine, i as u32)).mEngine = engines[i] as u32;
         }
     }
-    if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32 {
+    if opts(opt).mEpochStart == ee_sim::tech::tech_ids::epoch_count_in(owner) {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
         let mut random = ee_base::random::EeURandom {
