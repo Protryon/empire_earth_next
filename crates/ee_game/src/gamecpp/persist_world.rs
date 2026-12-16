@@ -515,7 +515,9 @@ impl WorldHost for PwCtx<'_> {
         ee_base::error::debug_out(text.as_bytes());
     }
     fn unit_id(&self, unit: u64) -> u32 {
-        unit_id(unit as P)
+        self.owner().inspect(std::panic::Location::caller(), |world| {
+            world.units().get_by_handle(unit).expect("saved unit").rts.mUnitID
+        })
     }
     fn chain(&self) -> Vec<u64> {
         self.owner()
@@ -579,21 +581,22 @@ impl WorldHost for PwCtx<'_> {
     }
     // The stepped list holds a second reference. Pending changes hold just one.
     fn drop_step(&mut self, list: StepList, unit: u64) {
-        let cx = unit as P;
-        super::unit_dereference(cx);
-        if list == StepList::Update {
-            super::unit_dereference(cx);
-            let id = unit_id(cx);
-            self.owner().update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, false));
+        let owner = self.owner();
+        // A final release can destroy the unit. Keep the ID, never a borrowed record, across callbacks.
+        let stepped_id = (list == StepList::Update).then(|| self.unit_id(unit));
+        super::unit_dereference(owner, unit as P);
+        if let Some(id) = stepped_id {
+            super::unit_dereference(owner, unit as P);
+            owner.update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, false));
         }
     }
     fn add_step(&mut self, list: StepList, unit: u64) {
-        let cx = unit as P;
-        super::unit_reference(cx);
+        let owner = self.owner();
+        super::unit_reference(owner, unit as P);
         if list == StepList::Update {
-            super::unit_reference(cx);
-            let id = unit_id(cx);
-            self.owner().update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, true));
+            super::unit_reference(owner, unit as P);
+            let id = self.unit_id(unit);
+            owner.update(std::panic::Location::caller(), |world| active_ffi::set_active_in(world, id, true));
         }
     }
     fn timers(&self) -> SavedTimers {
