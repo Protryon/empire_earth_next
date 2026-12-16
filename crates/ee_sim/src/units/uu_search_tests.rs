@@ -15,6 +15,7 @@ enum Event {
 }
 #[derive(Default)]
 struct Mock {
+    reads: usize,
     log: Vec<Event>,
     stats: EeCombatSearchIn,
     candidate: Candidate,
@@ -28,7 +29,38 @@ struct Mock {
     records: Vec<Record>,
 }
 
+impl SearchData for Mock {
+    fn complex(&mut self, unit: u64) -> u64 {
+        self.log.push(Event::Complex(unit));
+        self.complex.get(&unit).copied().unwrap_or_default()
+    }
+    fn id(&mut self, unit: u64) -> i32 {
+        self.log.push(Event::Id);
+        unit as i32 * 10
+    }
+    fn class(&mut self, unit: u64) -> u64 {
+        self.log.push(Event::Class(unit));
+        unit
+    }
+    fn priest(&mut self, _class: u64) -> bool {
+        false
+    }
+    fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
+        false
+    }
+    fn has_ignored(&mut self, _unit: u64) -> bool {
+        self.log.push(Event::CheckIgnored);
+        self.has_ignored
+    }
+}
+
 impl SrHost for Mock {
+    type Data<'w> = Self;
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R) -> R {
+        self.reads += 1;
+        f(self)
+    }
+
     fn stats(&mut self, _unit: u64) -> EeCombatSearchIn {
         self.stats
     }
@@ -48,36 +80,14 @@ impl SrHost for Mock {
     fn dummy_head(&mut self, _unit: u64) -> bool {
         false
     }
-    fn complex(&mut self, unit: u64) -> u64 {
-        self.log.push(Event::Complex(unit));
-        self.complex.get(&unit).copied().unwrap_or_default()
-    }
-    fn id(&mut self, unit: u64) -> i32 {
-        self.log.push(Event::Id);
-        unit as i32 * 10
-    }
-    fn class(&mut self, unit: u64) -> u64 {
-        self.log.push(Event::Class(unit));
-        unit
-    }
     fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
     }
     fn visible_target(&mut self, _unit: u64, t: u64, mode: TargetMode) -> bool {
         mode != TargetMode::List || self.complex(t) != 0
     }
-    fn priest(&mut self, _class: u64) -> bool {
-        false
-    }
     fn can_convert(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
-    }
-    fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
-        false
-    }
-    fn has_ignored(&mut self, _unit: u64) -> bool {
-        self.log.push(Event::CheckIgnored);
-        self.has_ignored
     }
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool) -> bool {
         self.log.push(Event::Ignored(unit, t, check_location));
@@ -204,6 +214,17 @@ fn list_tests_guard_a_missing_complex_unit() {
 }
 
 #[test]
+fn list_class_resolution_and_attack_share_the_same_read_even_for_missing_links() {
+    let mut m = Mock::default();
+    m.complex.insert(5, 55);
+    let mut s = search(&mut m, Kind::AlongList, UNIT);
+    assert!(!s.can_attack_class(5));
+    assert!(!s.can_attack_class(6));
+    assert_eq!(m.reads, 2);
+    assert_eq!(m.log, [Event::Complex(5), Event::Class(55), Event::Complex(6), Event::Class(0)]);
+}
+
+#[test]
 fn list_tech_kind_and_pursues() {
     let mut m = Mock { kind_six: Some((5, 5)), gather: Some((55, UNIT)), ..Default::default() };
     m.complex.insert(5, 55);
@@ -299,6 +320,7 @@ fn pursuer_returns_its_complex_unit() {
         8
     });
     assert_eq!(p, 88);
+    assert_eq!(m.reads, 2); // trace, then result and both capture IDs
     let w = words(&m.records[0]);
     assert_eq!(w, vec![1000, 3, 0, 1, 880, 4, 880]);
 }
@@ -315,6 +337,7 @@ fn find_new_target_retargets_the_choice() {
         (vec![1, 2], Some(1))
     });
     assert!(found);
+    assert_eq!(m.reads, 1); // all CBFT IDs after retargeting
     assert!(m.log.contains(&Event::Screen(UNIT, 40, 5)));
     assert!(m.log.contains(&Event::Retarget(UNIT, 41, 2)));
     let w = words(&m.records[0]);
