@@ -48,7 +48,7 @@ fn test_surface(h: H) -> &'static mut TestSurface {
 fn delete_surface(h: H) {
     let s = unsafe { Box::from_raw(h as *mut TestSurface) };
     let (mut gx, _) = Recorder::pair();
-    unsafe { EeDx7Surface::destroy(s.object, &mut gx) };
+    unsafe { (*Box::from_raw(s.object)).delete(&mut gx) };
     event(format!("delete {}", h as usize % 100_000));
 }
 
@@ -82,7 +82,7 @@ unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
             }
             0
         }
-        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { EeDx7Surface::allocated_size(test_surface(obj).object) as isize },
+        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { (*test_surface(obj).object).size_in_bytes() as isize },
         EeDx7ObjOp::SurfaceMetrics => {
             let s = test_surface(obj);
             let d = unsafe { (*s.object).desc };
@@ -157,18 +157,18 @@ fn a_new_surface_is_unlocked_white_and_alone() {
 fn attach_references_and_detach_releases() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(10, 1), new_surface(11, 1));
-    assert_eq!(unsafe { EeDx7Surface::attach(obj(a), &mut gx, &mut h, b) }, K_OK);
+    assert_eq!(unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) }, K_OK);
     assert_eq!(test_surface(b).refs, 2);
     assert_eq!(unsafe { &(*obj(a)).attached }, &vec![b]);
     // the size: 2 bytes x 8 x 4, plus the attached one's
-    assert_eq!(unsafe { EeDx7Surface::allocated_size(obj(a)) }, 128);
+    assert_eq!(unsafe { (*obj(a)).size_in_bytes() }, 128);
     gx.queue("delete_attached", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { EeDx7Surface::detach(obj(a), &mut gx, &mut h, 0) }, K_NATIVE);
+    assert_eq!(unsafe { (*obj(a)).detach_surface(&mut gx, &mut h, 0) }, K_NATIVE);
     assert_eq!(test_surface(b).refs, 2);
-    assert_eq!(unsafe { EeDx7Surface::detach(obj(a), &mut gx, &mut h, 0) }, K_OK);
+    assert_eq!(unsafe { (*obj(a)).detach_surface(&mut gx, &mut h, 0) }, K_OK);
     assert_eq!(test_surface(b).refs, 1);
     gx.queue("add_attached", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { EeDx7Surface::attach(obj(a), &mut gx, &mut h, b) }, K_NATIVE);
+    assert_eq!(unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) }, K_NATIVE);
     assert_eq!(test_surface(b).refs, 1);
     assert_eq!(
         gx.log.borrow().clone(),
@@ -191,7 +191,7 @@ fn attach_references_and_detach_releases() {
 fn destroy_dereferences_the_attached_and_keeps_back_buffers() {
     let (mut gx, mut h) = Recorder::pair();
     let (a, b) = (new_surface(20, 2), new_surface(21, 7));
-    unsafe { EeDx7Surface::attach(obj(a), &mut gx, &mut h, b) };
+    unsafe { (*obj(a)).attach_surface(&mut gx, &mut h, &*obj(b)) };
     unsafe { host(EeDx7ObjOp::SurfaceDereference, b, 0, 0) }; // the driver's own reference
     events();
     let (mut gx2, _) = Recorder::pair();
@@ -199,7 +199,7 @@ fn destroy_dereferences_the_attached_and_keeps_back_buffers() {
     // the back buffer's GX surface is never released; the primary's is
     unsafe { (*ta).text_locked = true };
     let held = unsafe { Box::from_raw(a as *mut TestSurface) };
-    unsafe { EeDx7Surface::destroy(held.object, &mut gx2) };
+    unsafe { (*Box::from_raw(held.object)).delete(&mut gx2) };
     assert_eq!(events(), [format!("delete {}", b as usize % 100_000)]);
     assert_eq!(gx2.log.borrow().clone(), ["surface_release 20"]);
     let _ = tb;
@@ -263,9 +263,9 @@ fn clear_and_copy_scale_the_logical_rectangles() {
     test_surface(b).logical = (4, 2, 0); // an explicit 4 x 2 logical size over 8 x 4 pixels
     let r = ee_base::math::types::GeRectangle { bottom: 3.0, left: 1.0, right: 2.0, top: 0.5 };
     unsafe {
-        EeDx7Surface::clear(obj(a), &mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);
-        EeDx7Surface::clear(obj(a), &mut gx, &mut h, None, [0.0, 0.0, 1.0], 1.0);
-        EeDx7Surface::copy_to(obj(a), &mut gx, &mut h, b, r, r, true);
+        (*obj(a)).fill(&mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);
+        (*obj(a)).fill(&mut gx, &mut h, None, [0.0, 0.0, 1.0], 1.0);
+        (*obj(a)).blit_to(&mut gx, &mut h, &*obj(b), r, r, true);
         (&mut *obj(a)).set_transparency_color(&mut gx, [0.0, 1.0, 0.0]);
     }
     assert_eq!(unsafe { (*obj(a)).transparency }, [0.0, 1.0, 0.0]);

@@ -2469,3 +2469,72 @@ Base `46e4caab89`.
 - Remaining: `scrobj_replay.rs`'s object calls (above); the D3D device calls `begin_scene` / `set_render_target`
   still make through the untyped `device_*` (r4-gx round 4 types them); `ScreenState`'s `direct3d` / `device` /
   `screen` addresses; the maps' handles behind `terrain_mut`.
+
+### R4, lane r4-gx round 4: typed display and device calls, typed DX7 surface methods (2026-12-16, branch `r4-gx`)
+
+Base `f56adbbcaf` (round 3 merged), then `origin/idiomatic-render` `0b06b44c33` (r4-gfx round 2) merged in.
+
+- **The `Gx` trait's DirectDraw and device calls are typed.** `dx7/api.rs` adds:
+  - `GxDisplay`, for a `GXDirectDraw` or its Direct3D interface;
+  - `GxDevice`;
+  - `DisplayModeRequest`.
+
+  The ids are the same numbers as the old handles, made by one `gx_id!` macro that `GxSurface`'s shape follows.
+  The typed methods return `Result<_, GxError>`: `create_display`, `release_display`, `direct3d`, `display_caps`,
+  `available_video_memory`, `device_identifier`, `devices`, `create_device`, `release_device`, `begin_scene`,
+  `end_scene`, `set_render_target`, `set_viewport`, `clear_device`, `display_modes`, `display_mode`,
+  `set_display_mode`, `set_cooperative_level`, `test_cooperative_level`, `restore_all_surfaces`, `device_caps`,
+  `texture_formats`.
+  - Eight untyped calls had callers only in `screen.rs` and left the trait, as the surface calls did in round 3:
+    `dd_enum_display_modes`, `dd_get_display_mode`, `dd_set_display_mode`, `dd_set_cooperative_level`,
+    `dd_test_cooperative_level`, `dd_restore_all_surfaces`, `device_get_caps`, `device_enum_texture_formats`.
+    The two recorders keep those bodies as inherent methods behind the typed ones, so the traces are unchanged.
+  - The others keep typed defaults over the untyped calls, which `raster.rs` and `rastobj.rs` still make. `RawGx`
+    implements the typed methods by id and keeps the untyped ones as one-line adapters.
+- **`screen.rs` takes the display as a `GxDisplay` throughout.**
+  - `capture` and `release` follow the cooperative-level calls' `Result`s. Each branch keeps its effects on the
+    full-screen flag and the capture count.
+  - `create_surface` takes a `GxDisplay`.
+  - `EeDx7Screen::display()` gives the typed id of the `dd` field, which stays a handle while `rastobj.rs` reads it.
+- **Typed `EeDx7Surface` methods.**
+  - New methods: `fill` and `blit_to` (`&self`), `filter_to` (`&mut self`, target `Option<&mut Self>`),
+    `size_in_bytes` (`&self`), `attach_surface(&mut self, other: &Self)`, `detach_surface(&mut self, index)` and
+    `delete(self)`.
+  - A surface's metrics are its own pixel size plus its owner's logical members. `Objects::surface_logical` reads
+    only the `GESurface` record, so no method reads a surface it holds mutably through a second pointer.
+  - The pointer functions (`clear`, `copy_to`, `copy_with_filter`, `allocated_size`, `attach`, `detach`, `destroy`)
+    are now wrappers for `scrobj_replay.rs`, and its golden replay still matches bit for bit.
+  - Every other caller moved: `ge/texobj_tex.rs`, ee_game's `rts/ge_direct.rs` (whose `surf_copy` is now safe) and
+    `gamecpp/mod.rs`, `scrobj_tests.rs`, and `ee_dx7sf_destroy`.
+- **Counts** (`origin/idiomatic-render` -> tip):
+  - `ee_render`: unsafe 435 -> 435 (blocks 268 -> 268); untyped fns 117 -> 115; raw-pointer fns 207 -> 206; pointer
+    casts 99 -> 97; pointer-type lines 576 -> 573; `fn ee_` 98 -> 98.
+  - `ee_game`: unsafe blocks 51 -> 50.
+
+  The new methods' audited blocks were offset by two redundant inner blocks in `unsafe fn`s and one merged block.
+  The ratchet passes.
+- **Left for r4-dx7** (callers only in `raster.rs`, `rastobj.rs` and `scrobj_replay.rs`):
+  - The untyped `dd_create`, `dd_release`, `dd_query_interface`, `dd_get_caps`, `dd_get_available_vid_mem`,
+    `dd_get_device_identifier`, `dd_enum_devices`, `dd_create_device`, `device_release`, `device_begin_scene`,
+    `device_end_scene`, `device_set_render_target`, `device_set_viewport` and `device_clear`. After they move to the
+    typed calls, these leave the trait, the two recorders and `RawGx`.
+  - `EeDx7Surface::{clear, copy_to, copy_with_filter, allocated_size, attach, detach, destroy}`, used only by
+    `scrobj_replay.rs` (and `attach` by `rastobj.rs`).
+  - `ScreenState`'s `direct3d`/`device` and `EeDx7Screen::dd` as handles.
+- **Checks** on tip `fdc042db29`:
+  - both builds;
+  - `rust_build.py gate` PASS (`build/r4-gate.log`);
+  - 243 tests in `dx7`, `gx`, `ge` and `renderer::present` pass, with the golden replays unchanged;
+  - oracle seed 2 identical, 7879 lines (`build/r4-oracle.log`);
+  - render_compare `core` against `20261216-040956-base-14dd6eec2c` (`build/render_compare/r4gx-r4-vs-base`): all
+    six sessions pass, and every shot is 0% except the known 0.0202% HUD strip, apart from `stone-volcano` at 1.43%.
+    That is the rising volcano's known run-to-run difference: the same exe's rerun of `stone` matched exactly
+    (`build/render_compare/r4gx-r4-vol`).
+  - `gates.sh` GATES PASS on the tip's test exe (`build/r4-gates.log`):
+    - tour PASS;
+    - ai-game PT 10407, units [5, 30, 29], alive [2, 3], classic_lua x 2;
+    - lan-game PT 2852/2855.
+  - The adapter is WARP throughout.
+- **Remaining:** `Objects` stays the one boundary to the C++ objects. Each method takes a `GESurface`, screen,
+  window or name handle that only its caller can vouch for, and they are now called only from inside the typed
+  methods and `ScreenRef`.
