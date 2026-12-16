@@ -763,13 +763,6 @@ pub mod game {
             measurements.commit();
             members
         }
-        fn tiles(&mut self) -> Vec<EeHerdPoint> {
-            let mut points = Vec::new();
-            HerdArea(self.ctx.herd).read_for(self.owner, |_, area| {
-                area.tiles.set.points(ee_base::sparse::set::PointList::All(1), &mut points);
-            });
-            points.into_iter().map(|p| EeHerdPoint { mX: p.x, mY: p.y }).collect()
-        }
         fn units_in_rect(&mut self, rect: EeHerdRect, continent: u16, huntable: bool, moving: bool) -> Vec<u64> {
             Self::units_in_rect(self, rect, continent, huntable, moving)
         }
@@ -909,9 +902,6 @@ pub mod game {
         }
         fn player(&mut self, index: u32) -> u64 {
             Owner::Slot(index).read_for(self.owner, |_, p| p.as_handle()).unwrap_or(0)
-        }
-        fn player_id(&mut self, player: u64) -> u32 {
-            Owner::Player(player).read_for(self.owner, |_, p| p.raw_id()).unwrap_or(0)
         }
         fn restored_handle(&mut self, id: u32) -> u32 {
             RestoredMember(id).read_for(self.owner, |_, handle| handle).unwrap_or(NO_UNIT)
