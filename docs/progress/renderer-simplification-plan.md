@@ -2046,3 +2046,52 @@ Remaining in this scope:
   typed ids stop at `dx7/gx.rs`.
 - Still unsafe: `draw2d.rs`, and the `Objects` methods (C++ objects).
 - Present/swap and the surfaces are still GX's, under `renderer::system`. The `CAPTURE` global remains.
+
+### R4 steps 1-2 leftovers: geval, openformats, gestate, records (lane r4-geval, 2026-12-16)
+
+R4 step 1 was already done before this lane: `find_model_in_path` preloads a glTF model straight into the
+renderer's mesh table, and `GeModels` is gone. This lane made the remaining modules plain Rust.
+
+- `geval/vertarr.rs`: the `EeGeVertexArray` record, its field-code dispatcher and the `ee_ge_va_*` exports are
+  gone. They are replaced by `enum VertexKind { Standard, Color }` and `enum VertexArray`, which has typed
+  getters, setters and `copy_from`. GE's `cppobj`/`bmpobj` hold a `Box<VertexArray>`. `#[repr(C)]` stays only on
+  the two GPU vertex layouts.
+- `geval/values.rs`, `io.rs` and `viewport_ffi.rs` are deleted. The callers in ee_game call `GeViewport`'s own
+  methods. The point and colour codecs are now in `ee_data::value_codecs`, and their tests went with them.
+- `openformats/ffi.rs` is deleted; the texture-info records moved to `ge/texobj_tex.rs`. `find_model` and
+  `find_texture` return `Result<_, FindError>` (`NotFound`, or `Invalid { file, problem }`). The host is a trait,
+  `OpenFormatHost`, with one method: `read(name) -> Option<Vec<u8>>`.
+- `openformats/surface_file.rs` keeps only what the game reaches: loading a PNG into a surface, saving a BMP or
+  JPEG screenshot, and reading a PNG's size. It reads and writes through a `SurfFile` trait, not the C stream.
+  The JPEG readers, JPG2, the CRT extern and the thread-local stream are gone. A locked surface is lent as one
+  slice together with its pitch. The pitch must be read while the surface is locked; reading it earlier blacked
+  out the terrain in the first render_compare run.
+- `gestate.rs`: the eleven GE enums that nothing read are deleted. The eight still in use keep their names
+  because other lanes and the cpp_consts tests read them. `records.rs` was empty and is deleted.
+
+Census against `origin/idiomatic-render`:
+- ee_render: unsafe blocks 291 -> 275, `unsafe fn` 323 -> 319, C-named fns 236 -> 208, C types 699 -> 663,
+  raw-pointer fns 408 -> 392, extern-C blocks 3 -> 2, test unsafe 276 -> 256;
+- ee_game: C types 1164 -> 1158.
+
+In the five modules themselves:
+- `unsafe` blocks 37 -> 1;
+- `unsafe fn` 4 -> 0;
+- `fn ee_` 28 -> 0;
+- `thread_local` 1 -> 0.
+
+Checks:
+- both builds link;
+- `rust_build.py gate` passes;
+- the ratchet passes;
+- `RETAIL_GLTF_DIFF: PASS`;
+- oracle seed 2 is identical;
+- render_compare `core` shows 0% against 14dd6eec2c, except for two shot groups whose differences repeat
+  between two runs of the same exe:
+  - the lower panel's 1-px row 814, which differs between two baseline runs;
+  - `map-home-later` and `map-overview`, which differ between two runs of the new build.
+
+What remains:
+- the `k`-named GE enums in use;
+- `CemModel.result` (ee_sim);
+- `VertexArray::as_mut_ptr` for GE's C++-shaped array.
