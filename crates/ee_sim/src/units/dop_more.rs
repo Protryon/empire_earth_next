@@ -129,7 +129,7 @@ pub(crate) mod game {
     ) {
         let edit = RecordEdit::FinishFractions { legacy: major == 0 && minor <= 200 };
         if let Some(media) = edit.commit_in(owner, unit) {
-            host_fwd::player_class_media(media.player, media.kind as i32, upgrade_media::Request::Unload);
+            host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload);
             // Unloading media can re-enter. Resolve the new owner and class together.
             host_fwd::unit_media(owner, unit, true, true);
         }

@@ -109,7 +109,7 @@ impl<C: crate::scenario::effect_bindings::EffectBindings> EventEffects for EeSce
             world.upgrade(handle.raw_u64()).map(|_| handle)
         });
         if let Some(handle) = active {
-            crate::units::upgrade_media::game::set_slot(handle, slot, value.get() as u64);
+            crate::units::upgrade_media::game::set_slot(self.scene.owner(), handle, slot, value.get() as u64);
         }
     }
     fn group_starts_with(&mut self, player: u64, index: usize, class: u64) -> bool {

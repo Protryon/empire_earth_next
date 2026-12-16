@@ -126,12 +126,12 @@ impl PlayerQuery for HitPointFactor {
 }
 
 impl EeTechCivStats {
-    pub fn hit_point_factor(player: Roster, unit: i64) -> Option<f32> {
-        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
+    pub fn hit_point_factor(world: &crate::World, player: Roster, unit: i64) -> Option<f32> {
+        HitPointFactor(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
     }
 
-    pub fn for_player(player: Roster, unit: i64) -> Option<Self> {
-        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query(player)
+    pub fn for_player(world: &crate::World, player: Roster, unit: i64) -> Option<Self> {
+        ClassStats(crate::ids::ClassId::new(u16::try_from(unit).ok()?)).query_in(world, player)
     }
 }
 
@@ -187,8 +187,8 @@ impl PlayerMutation for WriteStat {
 impl UpgradeChange {
     /// Re-resolve the published player and slot after any intervening sight
     /// or media work. GetUpgrade takes a signed 32-bit index.
-    pub fn write(self, player: Roster, unit: i64) {
-        WriteStat { player, index: unit as i32 as usize, change: self }.apply();
+    pub fn write(self, world: &mut crate::World, player: Roster, unit: i64) {
+        WriteStat { player, index: unit as i32 as usize, change: self }.apply_in(world);
     }
 }
 

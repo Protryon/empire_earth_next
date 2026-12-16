@@ -183,7 +183,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
         crate::astar::cm_unit::update_wall_unit(owner, unit, remove);
     }
     fn recompute(&mut self) {
-        super::uu_body::recompute_area_effects(self.player as u64);
+        super::uu_body::recompute_area_effects(self.owner, self.player as u64);
     }
     fn remove_tree(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         owner.update(|world| super::player_native::PlayerEdit::DepleteTree { unit }.apply_in(world));

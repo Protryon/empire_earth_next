@@ -72,9 +72,9 @@ impl crate::units::player::PlayerQuery for TechnologyClass {
     }
 }
 
-pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
+pub(super) fn technology_class(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: i32) -> u64 {
     use crate::units::player::PlayerQuery;
-    TechnologyClass(tech).query(player).unwrap_or(0)
+    owner.inspect(|w| TechnologyClass(tech).read(w, player)).unwrap_or(0)
 }
 
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)

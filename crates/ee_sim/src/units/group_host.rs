@@ -486,7 +486,7 @@ mod live {
                 })
             }
             fn play_sound(&mut self, player: u64, unit: u64, cue: crate::units::selection::Sound) {
-                crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(player);
+                crate::units::upgrade_media::GroupCue::Command { unit, cue }.play(self.world_owner(),player);
             }
             fn acknowledgement_delay(&mut self) -> u32 {
                 // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
@@ -537,7 +537,7 @@ mod live {
                 player: u64,
                 cursor: &mut crate::units::selection::UpgradeCursor,
             ) -> Option<(crate::units::selection::UpgradeValues, crate::units::selection::UpgradeValues)> {
-                crate::units::uc_rest::refresh_upgrade(&mut crate::units::uc_body::game::Game::default(), player, cursor)
+                let owner=self.world_owner(); crate::units::uc_rest::refresh_upgrade(owner, player, cursor, |handle,slot,value|crate::units::upgrade_media::game::set_slot(owner,handle,slot,value))
             }
             fn set_hit_points(&mut self, unit: u64, value: i32) {
                 crate::units::eu_body::game::set_hit_points_in(self.world_owner(), unit, i64::from(value));

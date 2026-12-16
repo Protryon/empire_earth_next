@@ -57,7 +57,7 @@ pub(crate) fn construct(
         Media::Immediate => {
             world.update(|w| player_rest::media_check(w, player, class.kind as i32, false));
             if let Some(upgrade) = Placement::get(world, g).and_then(|p| p.upgrade) {
-                upgrade_media::game::player_media(upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+                upgrade_media::game::player_media(world, upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
             }
         }
         Media::Queued => owner.preload.post_media(
@@ -71,13 +71,17 @@ pub(crate) fn construct(
 }
 
 #[cfg(not(test))]
-pub(crate) fn destroy(p: super::ghost_body::Placement, owner: &crate::world::game_hooks::SharedWorld) {
+pub(crate) fn destroy(
+    world: &dyn crate::world::game_hooks::GameWorld,
+    p: super::ghost_body::Placement,
+    owner: &crate::world::game_hooks::SharedWorld,
+) {
     use super::upgrade_media;
     let shutdown = owner.shutting_down();
     match Media::unload(p.free_camera, p.no_media, shutdown) {
         Media::Immediate => {
             if let Some(upgrade) = p.upgrade {
-                upgrade_media::game::player_media(upgrade, p.player, upgrade_media::Request::Unload);
+                upgrade_media::game::player_media(world, upgrade, p.player, upgrade_media::Request::Unload);
             }
         }
         Media::Queued => {

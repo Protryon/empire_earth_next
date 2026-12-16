@@ -189,6 +189,7 @@ pub fn unload_media_in(owner: &dyn crate::world::game_hooks::GameWorld, node: Te
     if let Some(classes) = loaded {
         for class in classes {
             crate::units::host_fwd::player_class_media(
+                owner,
                 player as u64,
                 class,
                 crate::units::upgrade_media::Request::Unload,

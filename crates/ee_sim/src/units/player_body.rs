@@ -1332,7 +1332,7 @@ pub mod game {
                     self.world_owner().update(|w| CreateUpgrade { player, index }.apply_in(w));
                 }
                 fn destroy_upgrade(&mut self, player: u64, index: usize) {
-                    upgrade_media::game::destroy_player_upgrade(player, index);
+                    upgrade_media::game::destroy_player_upgrade(self.world_owner(),player, index);
                 }
                 fn upgrades_clear(&mut self, player: u64) {
                     player_upgrades::clear(self.world_owner(),player);

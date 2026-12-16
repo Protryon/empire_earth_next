@@ -154,11 +154,6 @@ pub(crate) fn civh_first_unit(player: i32) -> usize {
     })
 }
 
-/// Recompute the player's area effects after changing its civilization.
-pub(crate) fn civh_recompute_area_effects(player: i32) {
-    ee_sim::units::uu_body::recompute_area_effects(player_handle(player as i64) as u64);
-}
-
 /// Record the sound among this player's loaded media.
 pub(crate) fn civh_add_sound(player: i32, sound: usize) {
     dispatch(|screen| {

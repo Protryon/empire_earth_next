@@ -934,6 +934,7 @@ impl Lists for LiveLists<'_> {
         use crate::world::unit_arrays::VecMember;
         // Media loading can re-enter the world, so acquire the manager only after it returns.
         crate::units::host_fwd::player_class_media(
+            self.owner,
             player.map_or(0, |p| p.handle()),
             media.mUnitClass,
             crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
