@@ -861,8 +861,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_has_tile_node(&mut self, unit: u32) -> bool {
         self.game.unit_has_tile_node(unit)
     }
-    fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-        self.game.unit_shares_rally_point(unit, unit_type)
+    fn rally_member_category(&mut self, unit: u32, building_type: i64) -> Option<i64> {
+        self.game.rally_member_category(unit, building_type)
     }
     fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
         self.game.unit_num_goal_queues(unit)
