@@ -159,18 +159,14 @@ pub(crate) fn cu_point_at(x: f32, y: f32) -> bool {
 pub(crate) fn cu_bounds_reset() {
     state(|s| s.bounds = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 })
 }
-/// `ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, bounds)`.
+/// The selected units' bounds for the current player.
 pub(crate) fn cu_group_bounds() {
-    let group = crate::gamecpp::message::selected_group(
-        crate::gamecpp::records::user_interface().owner,
-        crate::screens::es_direct::current_player() as _,
-    ) as usize;
+    let player = crate::screens::es_direct::current_player();
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
-    // SAFETY: the current player's live selected group
-    ee_sim::units::group_host::ee_units_group_bounds(
-        crate::gamecpp::records::user_interface().owner,
-        group as *mut _,
+    ee_sim::units::group_obj::selected_bounds(
+        &ee_sim::units::group_host::GameGroups::for_owner(crate::gamecpp::records::user_interface().owner),
+        player as u64,
         &mut out,
     );
     state(|s| s.bounds = GeRectangle { bottom: out[0], left: out[1], right: out[2], top: out[3] })

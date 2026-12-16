@@ -586,15 +586,6 @@ mod live {
 
         // ---- the entry points (the C++ names' members; `g` the group)
 
-        /// `GetBounds(out)`: `out` the rectangle's bottom, left, right, top.
-        pub fn ee_units_group_bounds(
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            g: *mut EeUnitsGroup,
-            out: &mut [f32; 4],
-        ) {
-            go::bounds(&mut GameGroups::for_owner(owner), g, out)
-        }
-
         /// `GetFlags()`'s 17 flags.
         pub fn ee_units_group_flags(owner: &dyn crate::world::game_hooks::GameWorld, g: *mut EeUnitsGroup) -> [u8; 17] {
             go::flags(&mut GameGroups::for_owner(owner), g)
@@ -797,6 +788,16 @@ mod tests {
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a as usize as u64)), 0x4);
         assert_eq!(owner_b.inspect(|w| group_obj::kind_flags_of(w, sel_b as usize as u64)), 0x8);
+
+        let holders = || owner_a.inspect(|world| world.units().holders(id1_a).unwrap());
+        let before = holders();
+        let copy = group_obj::new(&mut host_a, GroupKind::Selected, player_a, 0);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::copy_selection(&mut host_a, copy, sel_a);
+        assert_eq!(holders(), before + 1);
+        group_obj::dereference(&mut host_a, copy);
+        assert_eq!(holders(), before);
 
         group_obj::add(&mut host_a, act_a, u1_a);
         group_obj::add(&mut host_a, act_a, u2_a);

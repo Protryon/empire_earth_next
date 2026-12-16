@@ -179,9 +179,7 @@ pub fn units_swapped<H: PlayerBodyHost>(h: &mut H, p: u64, swaps: &[(u64, u64)])
             if same_player {
                 go::add(h, group, new);
             }
-            let groups = h.player_selection(p);
-            let (selected, active) = (groups.selected as G, groups.active as G);
-            go::copy_selection(h, selected, active);
+            go::copy_player_selection(h, p);
         }
         for i in 0..20 {
             let Some(g) = h.inspect(|world, records| {
@@ -691,9 +689,7 @@ impl PlayerRepair {
         h.register_herds(p);
         result = h.events_repair(p, version);
         h.requeue(p);
-        let groups = h.player_selection(p);
-        let (selected, active) = (groups.selected as G, groups.active as G);
-        go::copy_selection(h, selected, active);
+        go::copy_player_selection(h, p);
         self.phase = LinkPhase::Technologies;
         h.repair_links(&mut self);
         result
