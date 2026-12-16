@@ -39,10 +39,9 @@ pub trait PlayerBodyHost: SelectionHost {
     fn unit_class_count(&mut self) -> usize;
     fn destroy_upgrade(&mut self, player: u64, index: usize);
     fn upgrades_clear(&mut self, player: u64);
-    fn tech_copy(&mut self, player: u64);
     fn tech_delete(&mut self, player: u64);
     fn tech_null(&mut self, player: u64);
-    fn reset_controls(&mut self, player: u64);
+    fn reset_controls_and_events(&mut self, player: u64) -> Self::MediaOwner;
     fn atc_delete(&mut self, player: u64, index: usize);
     fn atc_repair(&mut self, player: u64, index: usize) -> i32;
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
@@ -84,11 +83,9 @@ pub trait PlayerBodyHost: SelectionHost {
     fn button_media(&mut self, assets: &Self::MediaOwner, button: u64, load: bool);
     fn refresh_visibility(&mut self, player: u64);
     fn record_damage(&mut self, player: u64, damage: (usize, i32));
-    fn bind_tree_and_reset_economy(&mut self, player: u64);
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]);
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]);
     fn reset_record_and_tree(&mut self, player: u64);
-    fn reset_trade_and_buildings(&mut self, player: u64) -> Self::MediaOwner;
     /// the player's lists (player_lists.rs): one operation; length, entry, cleared (released)
     fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64;
     fn list_len(&mut self, player: u64, list: PlayerList) -> usize {
@@ -375,9 +372,7 @@ pub(super) fn reset_after_groups<H: PlayerBodyHost>(h: &mut H, p: u64) {
     go::clear_selections(h, p);
     drop_viewed(h, p);
     h.reset_record_and_tree(p);
-    h.reset_controls(p);
-    h.clear_events(p, true);
-    let assets = h.reset_trade_and_buildings(p);
+    let assets = h.reset_controls_and_events(p);
     load_player_effects(h, p, &assets);
 }
 
@@ -838,12 +833,6 @@ fn record_damage(world: &mut crate::World, player: u64, from: usize, amount: i32
     }
 }
 
-/// `ResetTechTree()`: the game's tree copied in and bound to the player, the population bonus and tribute fee reset.
-pub fn reset_tech_tree<H: PlayerBodyHost>(h: &mut H, p: u64) {
-    h.tech_copy(p);
-    h.bind_tree_and_reset_economy(p);
-}
-
 /// `GetNextComplexUnit(unit)`: the next unit after `unit` (the first for 0) with a complex unit, its complex unit (0
 /// at the end, or for a player whose last unit is none).
 fn next_complex_unit(world: &crate::World, player: u64, mut previous: u64) -> u64 {
@@ -1068,20 +1057,6 @@ pub mod game {
         tree
     }
 
-    impl PlayerMutation for FinishReset {
-        type Output = ();
-        fn apply_in(self, world: &mut crate::World) {
-            self.finish(world);
-        }
-    }
-
-    impl PlayerMutation for RetirePlayer {
-        type Output = Option<Box<crate::world::Player>>;
-        fn apply_in(self, w: &mut crate::World) -> Self::Output {
-            self.detach(w)
-        }
-    }
-
     /// Register before group creation. The original named constructor
     /// binds the technology tree to the player only after Reset.
     pub fn construct(
@@ -1097,8 +1072,7 @@ pub mod game {
         });
         let h = &mut GameGroups::for_owner(owner);
         reset_after_groups(h, p);
-        owner
-            .update(|w| FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.apply_in(w));
+        owner.update(|w| FinishReset { handle: p, target: ResetTarget::Controller(kind), bind_tree: named }.finish(w));
         if kind == NewKind::Computer {
             crate::cp::player_game::construct_in(owner, p);
         }
@@ -1110,10 +1084,25 @@ pub mod game {
     /// and shutting down game-side alerts cannot reenter a borrowed World.
     pub fn destroy(owner: &dyn crate::world::game_hooks::GameWorld, p: u64) -> Option<Box<crate::world::Player>> {
         release_resources(&mut GameGroups::for_owner(owner), p);
-        let mut pl = owner.update(|w| RetirePlayer(p).apply_in(w))?;
+        let mut pl = owner.update(|w| RetirePlayer(p).detach(w))?;
         pl.lists = None;
         pl.group_lists = None;
         Some(pl)
+    }
+
+    /// Database copying can call back into the editor. Resolve the current player
+    /// again before binding the copied tree and resetting the economy.
+    pub(in crate::units) fn reset_editor_tree(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
+        let id = owner.update(|world| {
+            native::PlayerEdit::ShareBonus { remove: true }.apply_in(world);
+            world.player_by_handle(player)?.objects.mTechnologies
+        });
+        if let Some(id) = id {
+            to::copy_database_in(owner, id);
+        }
+        owner.update(|world| {
+            FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: true }.finish(world)
+        });
     }
 
     // Return only stable IDs to tree operations, which may call back into the player.
@@ -1232,18 +1221,6 @@ pub mod game {
         owner.update(|w| native::PlayerEdit::LocalSelection(local).apply_in(w));
     }
 
-    struct ResetTrade(u64);
-
-    impl PlayerMutation for ResetTrade {
-        type Output = std::sync::Arc<crate::world::game_hooks::SharedWorld>;
-        fn apply_in(self, world: &mut crate::World) -> Self::Output {
-            if let Some(p) = world.player_by_handle_mut(self.0) {
-                crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
-            }
-            world.shared.clone()
-        }
-    }
-
     macro_rules! impl_player_body_host {
         ($($ty:tt)+) => {
             impl PlayerBodyHost for $($ty)+ {
@@ -1285,11 +1262,6 @@ pub mod game {
                 fn upgrades_clear(&mut self, player: u64) {
                     player_upgrades::clear(self.world_owner(),player);
                 }
-                fn tech_copy(&mut self, player: u64) {
-                    if let Some(id) = tech_tree_in(self.world_owner(), player) {
-                        to::copy_database_in(self.world_owner(), id);
-                    }
-                }
                 fn tech_delete(&mut self, player: u64) {
                     if let Some(id) = tech_tree_in(self.world_owner(), player) {
                         to::delete_tree_in(self.world_owner(), id);
@@ -1302,10 +1274,26 @@ pub mod game {
                         });
                     });
                 }
-                fn reset_controls(&mut self, player: u64) {
-                    self.world_owner().update(|w| {
-                        native::PlayerEdit::ResetControls { player }.apply_in(w);
+                fn reset_controls_and_events(&mut self, player: u64) -> Self::MediaOwner {
+                    let owner = self.world_owner();
+                    let pending = owner.update(|world| {
+                        crate::units::atc::initialize_player(world, player);
+                        let starting = world.data.entry(WORLD_STARTING_CITIZENS).mLongValue;
+                        let limit = world.data.entry(WORLD_GATHERERS_MAX).mLongValue;
+                        let pl = world.player_by_handle_mut(player)?;
+                        player::reset_fields(&mut pl.fields, starting, limit);
+                        pl.objects.mHealedUnitSet = crate::units::player_objects::UnitSetHandle::NONE;
+                        player_events::PendingClear::take(pl)
                     });
+                    if let Some(clear) = pending {
+                        clear.run(owner, player);
+                    }
+                    owner.update(|world| {
+                        if let Some(p) = world.player_by_handle_mut(player) {
+                            crate::units::player_tick::reset_trade_and_buildings(&mut p.saved);
+                        }
+                        world.shared.clone()
+                    })
                 }
                 fn atc_delete(&mut self, player: u64, index: usize) {
                     crate::units::atc::delete(self.world_owner(), player, index);
@@ -1493,11 +1481,6 @@ pub mod game {
                 fn record_damage(&mut self, player: u64, (attacker, amount): (usize, i32)) {
                     self.world_owner().update(|world| record_damage(world, player, attacker, amount));
                 }
-                fn bind_tree_and_reset_economy(&mut self, player: u64) {
-                    self.world_owner().update(|w| {
-                        FinishReset { handle: player, target: ResetTarget::Economy, bind_tree: true }.apply_in(w);
-                    });
-                }
                 fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
                     crate::units::cu_world::replace_units(
                         &mut crate::units::cu_body::game::Game::for_owner(self.world_owner()),
@@ -1521,16 +1504,13 @@ pub mod game {
                     // call back into the player and must run after this edit.
                     let owner = self.world_owner();
                     let tree = owner.update(|world| {
-                        native::PlayerEdit::ResetRecord { player }.apply_in(world);
+                        crate::units::players::reset_record(world,player);
                         for index in 0..world.unit_classes().len() {
                             CreateUpgrade { player, index }.apply_in(world);
                         }
                         CreateTechTree(player).apply_in(world)
                     });
                     to::copy_database_in(owner, tree);
-                }
-                fn reset_trade_and_buildings(&mut self, player: u64) -> Self::MediaOwner {
-                    self.world_owner().update(|w| ResetTrade(player).apply_in(w))
                 }
                 fn list_op(&mut self, player: u64, list: PlayerList, op: ListOp) -> u64 {
                     crate::units::player_lists::player_op_in(self.world_owner(), player, list, op)
