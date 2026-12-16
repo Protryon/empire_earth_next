@@ -697,7 +697,7 @@ mod game {
     /// moving.
     pub fn group_path_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, path: &[[f32; 3]]) {
         use crate::units::goals::{self, QueueEntry};
-        let finish = || goals::refresh_both_for(Some(owner), unit);
+        let finish = || goals::refresh_both_for(owner, unit);
         let route = owner.update(|world| {
             let map = crate::astar::world_view::RegisteredManager::in_world(world).record();
             GroupPath { map, path }.apply(world, unit)

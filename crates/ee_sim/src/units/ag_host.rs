@@ -579,5 +579,5 @@ pub fn can_attack_class_in(
 pub(crate) fn queue_goal(owner: &dyn GameWorld, unit: u64, goal: u64, item: i32) {
     use crate::units::goals;
     goals::add_goal_in(owner, unit, goals::QueueEntry { index: item as usize, goal }, usize::MAX);
-    goals::refresh_both_for(Some(owner), unit);
+    goals::refresh_both_for(owner, unit);
 }

@@ -146,9 +146,12 @@ fn destroy_complex(
     };
     // Goal destruction can dereference other units. Keep this unit registered
     // until every queue has finished, without retaining the arena borrow.
+    #[cfg(not(test))]
     for mut queue in queues {
-        queue.clear_owned(&mut crate::units::goals::Goals);
+        queue.clear_owned(&mut crate::units::goals::ScopedGoals(lifecycle.owner));
     }
+    #[cfg(test)]
+    assert!(queues.into_iter().all(|q| q.is_empty()), "live goal destruction requires a world owner");
     lifecycle.retire_unit(id);
 }
 

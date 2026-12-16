@@ -1031,7 +1031,7 @@ pub mod game {
         fn unit_refresh_goals(&mut self, unit: u32) {
             // RefreshGoals, then RefreshActiveGoal (goals.rs)
             let object = self.by_id(unit);
-            crate::units::goals::refresh_both_for(Some(self.owner), object);
+            crate::units::goals::refresh_both_for(self.owner, object);
         }
         fn unit_clear_build_targets(&mut self, unit: u32) {
             crate::units::cu_world::clear_build_targets(

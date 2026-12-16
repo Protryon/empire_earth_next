@@ -556,7 +556,7 @@ pub mod game {
             crate::units::uck_kinds::game::action_for_owner(self.owner, self.current_class(), self.unit);
         }
         fn drop_finished_goals(&mut self) {
-            crate::units::goals::ee_units_unit_drop_finished_goals(self.unit, false);
+            crate::units::goals::unit_drop_finished_goals_in(self.owner, self.unit, false);
         }
         fn update_camouflage(&mut self, action: u64) {
             crate::units::cu_misc::update_camouflage(

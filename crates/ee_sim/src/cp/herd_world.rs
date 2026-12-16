@@ -431,13 +431,7 @@ pub mod game {
                 .unwrap_or(false);
             if ok {
                 let owner = self.tick.owner();
-                crate::units::goals::set_goal(
-                    handle,
-                    goal,
-                    keep,
-                    0,
-                    &mut crate::units::goals::ScopedGoals(Some(owner)),
-                );
+                crate::units::goals::set_goal(handle, goal, keep, 0, &mut crate::units::goals::ScopedGoals(owner));
                 crate::units::cu_body::start_action(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
                     handle,
@@ -745,20 +739,20 @@ pub mod game {
             self.runtime.transition
         }
         fn goal_attack(&mut self, u: u64, target: u64) -> bool {
-            let goal = crate::units::goal_calls::attack(true, u, target, false);
+            let goal = crate::units::goal_calls::attack_in(self.tick.owner(), true, u, target, false);
             self.give_goal(u, goal, false, ACTION_INITIAL_ATTACK_STATE)
         }
         fn goal_move(&mut self, u: u64, at: Ge3DPoint, move_goal: MoveGoal) -> bool {
-            let goal = crate::units::goal_calls::ee_units_goal_new_location(
+            let goal = crate::units::goal_calls::goal_new_location_in(
+                self.tick.owner(),
                 true,
-                at.x,
-                at.y,
-                at.z,
-                move_goal.forced,
-                move_goal.face,
-                move_goal.heading,
-                false,
-                0,
+                crate::units::location::EeUnitsLocationGoal {
+                    location: [at.x, at.y, at.z],
+                    forced_move: move_goal.forced,
+                    should_face: move_goal.face,
+                    yaw: move_goal.heading,
+                    ..Default::default()
+                },
             );
             self.give_goal(u, goal, move_goal.keep, ACTION_PREPARE_TO_MOVE)
         }

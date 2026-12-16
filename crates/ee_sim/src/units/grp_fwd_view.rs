@@ -158,7 +158,12 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
     fn set_goal(&mut self, id: u32, goal: u64) {
         let unit = self.resolve_unit(id);
         if unit != 0 {
-            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+            crate::units::goals::unit_set_goal_in(
+                self.0,
+                unit,
+                crate::units::goals::QueueEntry { index: 0, goal },
+                false,
+            );
         }
     }
     fn is_epoch(&mut self, tech: i64) -> bool {

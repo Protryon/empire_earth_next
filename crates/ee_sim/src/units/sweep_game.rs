@@ -61,7 +61,7 @@ impl UnitOrders for UnitSweepHost<'_> {
                 },
             ),
         };
-        crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
+        crate::units::goals::unit_set_goal_in(self.0, unit, crate::units::goals::QueueEntry { index: 0, goal }, false);
     }
 }
 
