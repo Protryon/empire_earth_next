@@ -184,3 +184,23 @@ destruction still require work between borrows. The queue conversion
 removes stored executable work from this production path. It does not
 prove a standalone driver can discard the external work and obtain the
 same simulation.
+
+## Who drives the unit exercise
+
+The EE-SIM units profile creates producers and issues orders to exercise
+the engine. The [driver](../../crates/ee_game/src/sim_driver/unit_sweep.rs)
+owns the scan cadence, placement requests, order delivery and reporting.
+The [simulation](../../crates/ee_sim/src/units/unit_sweep.rs) decides which
+classes qualify, what a producer can build and which target to use. Those
+decisions can be tested with ordinary borrowed records.
+
+Placement may replace a unit. The driver resolves the unit after placement,
+finishes it only when it was placed, then reads the saved ID after completion.
+A regression test changes that ID during completion. Returning the earlier
+ID would make the driver issue the next order against the wrong record.
+
+When counting progress, distinguish moving this boundary from combining
+reads. Round 97 moved six direct reads for this exercise into the driver.
+They still acquire the World. The same review applies to UI queries and
+game-owned outputs. Check the game diff alongside the simulation census
+and keep gameplay decisions on the simulation side.
