@@ -11,9 +11,7 @@ use std::ffi::c_void;
 use ee_base::math::types::GeRectangle;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
-use ee_render::ge::rastobj::{
-    ee_ge_rast_get, ee_ge_rast_set, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
-};
+use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer};
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
@@ -114,10 +112,6 @@ impl Rast {
     fn set_screen_state(self, state: EeGeRastState, value: isize) {
         self.with_base(|base| base.screen_mut(self.screen).set_state(state, value));
     }
-    fn get_val(self, val: EeGeRastVal) -> isize {
-        // SAFETY: `gRasterizer`'s GE object (as `with_base`)
-        self.with_base(|base| unsafe { ee_ge_rast_get(base, val) })
-    }
     #[cfg(not(test))]
     pub(crate) fn frames_per_second(self) -> f32 {
         self.read_screen(|state| state.frames_per_second)
@@ -172,15 +166,15 @@ impl Rast {
     }
     /// `GetIsActivated`.
     pub(crate) fn is_activated(self) -> bool {
-        self.get_val(EeGeRastVal::IsActivated) != 0
+        self.with_base(|base| base.is_activated())
     }
     /// `GetScreenCount`.
     pub(crate) fn screen_count(self) -> u32 {
-        self.get_val(EeGeRastVal::ScreenCount) as u32
+        self.with_base(|base| base.screen_count())
     }
     /// `GetName()`: the rasterizer's name (its C++ `UString`'s bytes).
     pub(crate) fn name(self) -> Vec<u8> {
-        ustring_bytes(self.get_val(EeGeRastVal::Name) as *const c_void)
+        ustring_bytes(self.with_base(|base| base.name()) as *const c_void)
     }
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
     #[cfg(not(test))]
@@ -210,8 +204,7 @@ impl Rast {
     }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
-        // SAFETY: as `get_val`
-        self.with_base(|base| unsafe { ee_ge_rast_set(base, EeGeRastVal::ScreenId, id as isize) });
+        self.with_base(|base| base.set_screen_id(id));
     }
     /// `ClearZBuffer(z, rectangle)`.
     pub(crate) fn clear_z(self, z: f32, rectangle: &GeRectangle) {

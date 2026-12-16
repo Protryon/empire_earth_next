@@ -481,6 +481,26 @@ impl EeGeRasterizer {
         &mut self.screens[screen as usize]
     }
 
+    /// `GetIsActivated()`.
+    pub fn is_activated(&self) -> bool {
+        self.is_activated
+    }
+
+    /// `GetScreenCount()`.
+    pub fn screen_count(&self) -> u32 {
+        self.screens.len() as u32
+    }
+
+    /// `GetName()`: the name's C++ `UString` (its address).
+    pub fn name(&self) -> usize {
+        self.name
+    }
+
+    /// `SetScreenID(id)`.
+    pub fn set_screen_id(&mut self, id: u32) {
+        self.screen_id = id;
+    }
+
     pub(crate) fn add_screen(&mut self, screen: *mut c_void) {
         self.screens.push(Box::new(EeGeRastScreen::new(screen)));
     }
