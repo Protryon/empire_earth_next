@@ -146,8 +146,8 @@ pub trait ObjectHost: Host {
     fn edit_object(&mut self, edit: ObjectEdit<'_>);
 }
 
-fn players<H: ObjectHost>(h: &mut H, kind: u32) -> Vec<i32> {
-    choose_player_recorded(h, kind as i32, false, true).1
+fn players<H: ObjectHost>(h: &mut H, player_selector: u32) -> Vec<i32> {
+    choose_player_recorded(h, player_selector as i32, false, true).1
 }
 
 /// `EESMObject::Evaluate(include_dead)`: whether a unit passes.
