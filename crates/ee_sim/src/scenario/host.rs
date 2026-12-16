@@ -1,7 +1,6 @@
 //! Reads may evaluate a condition or object, or advance the random stream.
 //! Keep each query in the same order as its caller's decision.
 
-use crate::scenario::objeval::ObjectEdit;
 use crate::scenario::placement::TileQuery;
 use crate::scenario::player::PlayerChange;
 /// The inputs to a single scenario query. No query holds a world borrow.
@@ -126,9 +125,6 @@ pub trait Host {
     fn time_of_day(&mut self) -> f32 {
         panic!("unexpected time_of_day query")
     }
-    fn rebuild_player_units(&mut self, _players: &[i32], _filter: &super::object::EeScenarioObjectFilter) {
-        panic!("unexpected player unit evaluation")
-    }
     fn map_size(&mut self) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
@@ -154,7 +150,6 @@ pub trait Host {
     fn players(&mut self, _kind: i32, _single: bool, _result: i32, _players: Option<&[i32]>, _seed: u32) {}
     /// A read of two arguments.
     fn change_player(&mut self, _player: i32, _change: PlayerChange) {}
-    fn edit_object(&mut self, _edit: ObjectEdit) {}
     fn create_unit(&mut self, _player: i32, _unit_type: i32, _create: bool, _index: u32) {}
     /// A tile list the world makes (`TileQuery`), in its order.
     fn tiles(&mut self, _op: TileQuery) -> Vec<(i32, i32)> {
@@ -286,16 +281,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
             .inspect(|world| super::object::eligible_classes(&mut super::world_views::Catalog(world), family))
     }
 
-    fn rebuild_player_units(&mut self, players: &[i32], filter: &super::object::EeScenarioObjectFilter) {
-        let object = super::entry::opt_elem_id(self.ctx.host().object).expect("live scenario object");
-        self.scene.owner().update(|world| {
-            let ids = super::world_views::matching_player_units(world, self.scene.view, players, filter);
-            let target =
-                world.scenario_mut().element_mut(object).and_then(|o| o.as_object_mut()).expect("live scenario object");
-            target.mUnits.items = ids;
-        });
-    }
-
     fn map_size(&mut self) -> (i32, i32) {
         self.scene.view.and_then(|view| view.map()).map(crate::scenario::world_views::map_size).unwrap_or_default()
     }
@@ -362,9 +347,6 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
         crate::scenario::placement_effects::create_unit(self, player, unit_type, (!create).then_some(index));
-    }
-    fn edit_object(&mut self, edit: ObjectEdit) {
-        crate::scenario::entry::object_write(self.scene, self.ctx.host_mut().object, edit);
     }
     fn change_player(&mut self, player: i32, change: PlayerChange) {
         use crate::units::player_stats::{series, Tribute};

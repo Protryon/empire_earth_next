@@ -272,37 +272,48 @@ pub mod game {
             G::letterbox_in()
         }
     }
-    pub(crate) fn object_write(scene: v::ScenarioContext<'_>, o: *mut c_void, edit: objeval::ObjectEdit) {
-        use objeval::ObjectEdit;
-        let id = elem_id(o);
-        // RNG observers can reenter gameplay. Shuffle a detached copy, then
-        // apply the result through the same edit as other list changes.
-        let shuffled = matches!(edit, ObjectEdit::Shuffle).then(|| {
-            let mut items = scene.owner().inspect(|world| {
-                world.scenario().element(id).and_then(|e| e.as_object()).expect("live object").mUnits.items.clone()
+    impl<G: ScenarioGame> objeval::ObjectHost for EeScenarioHost<'_, G> {
+        fn fields(&mut self) -> crate::scenario::fields::EeScenarioObjectFields {
+            let id = elem_id(self.ctx.host().object);
+            self.scene.current_lists(|lists| lists.object_by_id(id).map(|o| o.mFields).unwrap_or_default())
+        }
+
+        fn edit_object(&mut self, edit: objeval::ObjectEdit<'_>) {
+            use objeval::ObjectEdit;
+            let id = elem_id(self.ctx.host().object);
+            let scene = self.scene;
+            // No unit slice survives a random draw, which can trigger nested gameplay.
+            let shuffled = matches!(edit, ObjectEdit::FinishRebuild).then(|| {
+                let mut items =
+                    scene.current_lists(|lists| lists.object_by_id(id).expect("live object").mUnits.items.clone());
+                crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
+                items
             });
-            crate::units::uu_direct::ai_random_shuffle(&mut items, |low, high| scene.draw(low, high));
-            items
-        });
-        scene.owner().update(|world| {
-            // Snapshot before editing in case an object is its own parent.
-            let parent = if let ObjectEdit::CopyParent(index) = edit {
-                store::current_lists_in(world, |lists| {
-                    lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
-                })
-            } else {
-                Vec::new()
-            };
-            let obj = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()).expect("live object");
-            let units = &mut obj.mUnits;
-            match edit {
-                ObjectEdit::CopyParent(_) => units.assign(&parent),
-                ObjectEdit::Shuffle => units.assign(shuffled.as_deref().expect("shuffled object list")),
-                ObjectEdit::Clear => units.clear(),
-                ObjectEdit::Erase(index) => units.remove(index),
-                ObjectEdit::Truncate(len) => units.with(|v| v.truncate(len)),
-            }
-        });
+            scene.owner().update(|world| {
+                // Resolve all sources before mutating the destination. The
+                // parent may refer to the same object.
+                let source = match edit {
+                    ObjectEdit::CopyParent(index) => store::current_lists_in(world, |lists| {
+                        lists.object(index).map_or_else(Vec::new, |obj| obj.mUnits.items.clone())
+                    }),
+                    ObjectEdit::Rebuild(players, filter) => {
+                        v::matching_player_units(world, scene.view, players, filter)
+                    }
+                    _ => Vec::new(),
+                };
+                let obj = world.scenario_mut().element_mut(id).and_then(|e| e.as_object_mut()).expect("live object");
+                match edit {
+                    ObjectEdit::CopyParent(_) | ObjectEdit::Rebuild(..) => obj.mUnits.items = source,
+                    ObjectEdit::FinishRebuild => {
+                        let mut items = shuffled.expect("shuffled object list");
+                        objeval::finish_rebuild(&mut obj.mFields, &mut items);
+                        obj.mUnits.items = items;
+                    }
+                    ObjectEdit::Clear => obj.mUnits.clear(),
+                    ObjectEdit::Erase(index) => obj.mUnits.remove(index),
+                }
+            });
+        }
     }
 
     /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
@@ -408,12 +419,7 @@ pub mod game {
         let run = || {
             let mut ctx = EeScenarioHostContext { object: o, ..Default::default() };
 
-            let mut t = crate::scenario::objeval::ObjectTable {
-                owner: scene.owner(),
-                host: host::<G>(&mut ctx, scene),
-                object: elem_id(o),
-            };
-            crate::scenario::objeval::evaluate(&mut t, include_dead)
+            objeval::evaluate(&mut host::<G>(&mut ctx, scene), include_dead)
         };
         if !scene.capturing() {
             return run();
