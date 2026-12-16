@@ -70,6 +70,7 @@ impl Driver {
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 1;
         pl.lists = Some(Box::default());
+        pl.group_lists = Some(Default::default());
         let player = pl.as_handle();
         world.set_player(slot, pl);
         let tree = world.tech_mut().new_tree();
