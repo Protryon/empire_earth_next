@@ -40,13 +40,17 @@ pub fn kind_of(world: &crate::World, p: u64) -> EeUnitsPlayerKindTag {
 /// hold either record across notifications to the player or computer.
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-struct UnitRecipient;
+struct UnitRecipient {
+    pinned: Option<u64>,
+}
 #[cfg(not(test))]
 impl crate::units::cu_records::RecordQuery for UnitRecipient {
     type Value = (u64, EeUnitsPlayerKindTag);
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let player = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-        let handle = super::rec::player_handle_in(world, player);
+        let handle = self.pinned.unwrap_or_else(|| {
+            let player = super::rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
+            super::rec::player_handle_in(world, player)
+        });
         (handle, kind_of(world, handle))
     }
 }
@@ -247,15 +251,16 @@ pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit
 #[cfg(not(test))]
 pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, swapped: bool) {
     use crate::units::cu_records::RecordQuery;
-    notify_taken(owner, UnitRecipient.live_in(owner, unit), unit, swapped);
+    notify_taken(owner, UnitRecipient { pinned: None }.live_in(owner, unit), unit, swapped);
 }
 
 /// Scenario depletion attributes the removal to the player observed at
 /// depletion, even if a callback has since transferred the resource.
 #[cfg(not(test))]
 pub(crate) fn resource_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
-    let kind = owner.inspect(|world| kind_of(world, player));
-    notify_taken(owner, (player, kind), unit, false);
+    use crate::units::cu_records::RecordQuery;
+    let recipient = UnitRecipient { pinned: Some(player) }.live_in(owner, unit);
+    notify_taken(owner, recipient, unit, false);
 }
 
 #[cfg(not(test))]
@@ -286,7 +291,7 @@ pub fn unit_completed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, u
 #[cfg(not(test))]
 pub fn damage_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, (attacker, amount): (i32, i32)) {
     use crate::units::cu_records::RecordQuery;
-    let (p, kind) = UnitRecipient.live_in(owner, unit);
+    let (p, kind) = UnitRecipient { pinned: None }.live_in(owner, unit);
     if kind == EeUnitsPlayerKindTag::Computer {
         cp::damage_taken_in(owner, p, (attacker, amount), unit);
     } else {
@@ -366,14 +371,7 @@ pub fn pay(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, tech: u
 /// Computer players maintain resource centres instead of refreshing town patrols.
 #[cfg(not(test))]
 pub fn refresh_town_groups_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) {
-    let refresh = owner.inspect(|world| {
-        crate::units::player::with_player_in(world, player, |pl| pl.kind.mKind != EeUnitsPlayerKindTag::Computer)
-            .unwrap_or(false)
-    });
-    if refresh {
-        let mut groups = crate::units::group_host::GameGroups::for_owner(owner);
-        crate::units::player_rest::refresh_town_groups(&mut groups, player);
-    }
+    super::player_rest::TownRefresh::Normal.run(owner, player);
 }
 
 /// `UnitGoalDone(unit)`.

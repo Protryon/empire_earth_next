@@ -831,3 +831,23 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }
+
+#[test]
+fn repair_refresh_rechecks_live_slots_within_the_original_length() {
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    owner.lists = Some(Box::default());
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner.as_handle()).1);
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
+    let player = world.register_unplaced_player(owner);
+    assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);
+    let repair = TownRefresh::Repair { adopt: false };
+    let mut remaining = None;
+    assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[1]));
+    let lists = world.player_by_handle_mut(player).unwrap().lists.as_deref_mut().unwrap();
+    lists[PlayerList::Towns][0] = towns[2];
+    lists[PlayerList::Towns].push(towns[0]);
+    assert_eq!(repair.next(&mut world, player, &mut remaining), Some(towns[2]));
+    assert_eq!(repair.next(&mut world, player, &mut remaining), None);
+}
