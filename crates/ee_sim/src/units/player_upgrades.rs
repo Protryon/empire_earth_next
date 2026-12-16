@@ -1,11 +1,6 @@
 //! Player-owned upgrades and class queries. The world owns the backing
 //! classes and upgrades, including staged players during a reload.
 
-/// The number of slots (the vector's `size()`).
-pub fn slots(owner: &dyn crate::world::game_hooks::GameWorld, player: u64) -> usize {
-    owner.inspect(|w| crate::units::player::with_player_in(w, player, |p| p.objects.upgrades.len())).unwrap_or(0)
-}
-
 /// `mUnitClassUpgrades[i]`, or zero for a missing slot.
 pub fn at(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, i: usize) -> u64 {
     owner

@@ -310,8 +310,8 @@ pub(crate) fn game_cheats() -> *const EeAppCheats {
 struct SweepHost<'a>(&'a Recording, &'a dyn ee_sim::world::game_hooks::GameWorld);
 
 impl CheatSweepHost for SweepHost<'_> {
-    fn epoch(&self, tree: ee_sim::ids::TechTreeId) -> i32 {
-        self.1.inspect(|world| world.tech().tree_fields(tree).mCurrentEpoch)
+    fn append_players(&self, roster: ee_sim::world::WorldView<'_>, out: &mut ee_sim::app::capture_record::Payload) {
+        self.1.inspect(|world| crate::app::cheat_capture::append_players(world, roster, out));
     }
 
     fn recording_active(&self) -> bool {
@@ -341,22 +341,6 @@ impl CheatSweepHost for SweepHost<'_> {
 
     fn set_enabled(&mut self, on: bool) -> bool {
         std::mem::replace(&mut super::records::g_fields().mCheatsEnabled, on)
-    }
-
-    fn levels(&mut self, player: u64, index: u32) -> Option<Option<[i32; 16]>> {
-        let pl = player as P;
-        if index as i64 >= ee_sim::units::player_upgrades::slots(self.1, pl as u64) as i64 {
-            return None;
-        }
-        let upgrade = ee_sim::units::player_upgrades::at(self.1, pl as u64, index as usize) as P;
-        if upgrade == 0 {
-            return Some(None);
-        }
-        let mut out = [0i32; 16];
-        for (j, slot) in out.iter_mut().enumerate() {
-            *slot = upgrade_level(upgrade, j);
-        }
-        Some(Some(out))
     }
 
     fn camera(&mut self) -> [f32; 3] {
