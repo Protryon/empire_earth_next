@@ -163,8 +163,13 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn take_off_carrier(&mut self, class: u64, unit: u64) {
         ucn_noted::ee_units_ucn_take_off_from_carrier(self.records.owner, class, unit);
     }
-    fn nearest_airport(&mut self, control: Option<AtcId>, unit: u64) -> u64 {
-        control.map_or(0, |id| atc::host_find_nearest_airport(self.records.owner, id, p(unit)) as u64)
+    fn nearest_airport(&mut self, unit: u64) -> u64 {
+        rec::with_unit_and_class_in(self.records.owner, unit, |world, aircraft, class| {
+            Airfield::read(world, aircraft, class)
+                .control
+                .map_or(0, |id| atc::nearest_airport(world, id, p(unit)) as u64)
+        })
+        .unwrap_or(0)
     }
     fn approach_runway(&mut self, class: u64, unit: u64, dir: (i32, i32)) {
         ucn_noted::ee_units_ucn_approach_runway(self.records.owner, class, unit, dir.0, dir.1);

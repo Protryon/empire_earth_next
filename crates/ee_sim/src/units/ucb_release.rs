@@ -82,14 +82,10 @@ pub trait BuildingActions: UcbRust + TickHost {
 }
 
 pub trait UcbRust {
-    fn passenger_at(&self, unit: u64, index: usize) -> (u64, Passenger);
+    fn select_passenger(&mut self, unit: u64, naval: bool) -> Option<Departure>;
     fn passenger(&self, cargo: u64) -> Passenger;
-    fn computer_player(&self, unit: u64) -> bool;
-    fn shift_mode(&self, unit: u64, queue: usize) -> bool;
     fn clear_orders(&mut self, cargo: u64, refresh: bool);
-    fn queue_length(&self, unit: u64, queue: usize) -> usize;
-    fn queued(&self, unit: u64, queue: usize, index: usize) -> u64;
-    fn rally(&mut self, goal: u64) -> Rally;
+    fn queued_order(&self, unit: u64, slot: (usize, usize)) -> Option<RallyOrder>;
     fn alive(&self, target: u64) -> bool;
     fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
     fn exit(&self, unit: u64) -> Exit;
@@ -132,74 +128,164 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
     }
 }
 
-/// `BuildingSelectUnitToRelease(unit)`: the first fully healed garrisoned unit that should leave picked as the
-/// exiting unit; whether one was.
+fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
+    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+    let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
+    let player = u.rts.mPlayer.and_then(|id| w.player(id));
+    Passenger {
+        id: u.rts.mUnitID as i32,
+        healed: u.unit.mHitPoints as i64 == hp,
+        human: player.is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+        detached: u.complex.mIsDetachedFromAI,
+        goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
+        family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
+        category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+        paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
+        unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
+    }
+}
+
+/// Goal identity, type and position belong to the same version of a queue.
+/// A zero entry is distinct from running past the end of the queue.
+#[derive(Clone, Copy)]
+pub struct RallyOrder {
+    goal: u64,
+    rally: Rally,
+    last: bool,
+}
+
+impl RallyOrder {
+    fn read(world: &crate::World, unit: u64, (queue, index): (usize, usize)) -> Option<Self> {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        let entries = super::rec::unit_in(world, unit)?.owned_goal_queue(queue)?;
+        let goal = entries.goal(index)?;
+        let k = super::goal_obj::goal_kind_at_in(world, goal as usize);
+        let rally = if k == K::kGoalAttackUnit as u8 {
+            Rally::Attack
+        } else if k == K::kGoalExplore as u8 {
+            Rally::Explore
+        } else if k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8 {
+            Rally::Location
+        } else {
+            Rally::Other
+        };
+        Some(Self { goal, rally, last: index + 1 == entries.len() })
+    }
+
+    fn first(world: &crate::World, unit: u64) -> Option<Rally> {
+        Self::read(world, unit, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally)
+    }
+}
+
+pub struct Departure {
+    cargo: u64,
+    id: Option<i32>,
+    refresh: bool,
+    rally: Option<Rally>,
+}
+
+/// Borrow the full garrison for the selection. Only order cleanup and
+/// starting exploration can re-enter the simulation.
+trait Garrison {
+    fn count(&self, unit: u64) -> usize;
+    fn occupant(&self, unit: u64, index: usize) -> Option<(u64, Passenger)>;
+    fn computer(&self, unit: u64) -> bool;
+    fn rally_ready(&mut self, unit: u64, queue: usize) -> bool;
+    fn first_rally(&self, unit: u64) -> Option<Rally>;
+
+    fn choose(&mut self, unit: u64, naval: bool) -> Option<Departure> {
+        for index in 0..self.count(unit) {
+            let Some((cargo, p)) = self.occupant(unit, index) else { continue };
+            if !p.healed {
+                continue;
+            }
+            if naval {
+                let ready = p.human
+                    && [cargo, unit].into_iter().any(|h| self.first_rally(h).is_some_and(|r| r != Rally::Other));
+                if ready || (self.computer(unit) && p.goal != 0) {
+                    return Some(Departure { cargo, id: Some(p.id), refresh: false, rally: None });
+                }
+                continue;
+            }
+            let leave = p.human && self.rally_ready(unit, family_queue(p.family, p.paratrooper));
+            let id = (leave || p.goal != 0).then_some(p.id);
+            let refresh = p.goal != 0 && p.human && !p.detached;
+            let rally = if refresh { None } else { self.first_rally(cargo) };
+            if id.is_some() || rally.is_some() {
+                return Some(Departure { cargo, id, refresh, rally });
+            }
+        }
+        None
+    }
+}
+
+impl Garrison for &crate::World {
+    fn count(&self, unit: u64) -> usize {
+        super::rec::unit_in(self, unit).map_or(0, |u| u.complex.mCargo.len())
+    }
+    fn occupant(&self, unit: u64, index: usize) -> Option<(u64, Passenger)> {
+        let id = super::rec::unit_in(self, unit)?.complex.mCargo.get(index).copied().flatten()?;
+        let u = self.units().get(id)?;
+        Some((u.as_handle(), passenger_state(self, u, u.unit.mUnitClass.and_then(|id| self.class(id)))))
+    }
+    fn computer(&self, unit: u64) -> bool {
+        crate::world::UnitView::from_world_handle(self, unit)
+            .and_then(|u| u.player_in(self))
+            .is_some_and(|p| p.computer_player_handle() != 0)
+    }
+    fn rally_ready(&mut self, unit: u64, queue: usize) -> bool {
+        super::goals::with_queue_in(self, unit, queue, |q| {
+            let shift = crate::world::UnitView::from_world_handle(self, q.unit)
+                .and_then(|u| u.player_in(self))
+                .is_some_and(|p| p.player().fields.mShiftMode);
+            !shift && q.goal(0).unwrap_or_default() != 0
+        })
+        .unwrap_or(false)
+    }
+    fn first_rally(&self, unit: u64) -> Option<Rally> {
+        RallyOrder::first(self, unit)
+    }
+}
+
+fn select<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, naval: bool) -> bool {
+    let Some(Departure { cargo, id, refresh, mut rally }) = h.select_passenger(unit, naval) else { return false };
+    if let Some(id) = id {
+        h.edit_unit(unit, UnitEdit::ExitingUnit(id));
+    }
+    if refresh {
+        h.clear_orders(cargo, true);
+        rally = h.queued_order(cargo, (1, 0)).filter(|order| order.goal != 0).map(|order| order.rally);
+    }
+    if let Some(rally) = rally {
+        h.clear_orders(cargo, false);
+        let id = h.passenger(cargo).id;
+        h.edit_unit(unit, UnitEdit::ExitingUnit(id));
+        if rally == Rally::Explore {
+            h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
+            h.unit_action_changed(cargo);
+        }
+    }
+    true
+}
+
 pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let count = h.passenger_count(unit);
-    for i in 0..count {
-        let (cargo, p) = h.passenger_at(unit, i as usize);
-        if !p.healed {
-            continue;
-        }
-        let queue = family_queue(p.family, p.paratrooper);
-        let leave = p.human && !h.shift_mode(unit, queue) && h.first_queued_goal(unit, queue) != 0;
-        let selected = leave || p.goal != 0;
-        if selected {
-            h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
-            if p.goal != 0 && p.human && !p.detached {
-                h.clear_orders(cargo, true);
-            }
-        }
-        let goal = h.queued(cargo, 1, 0);
-        if goal != 0 {
-            let explore = h.rally(goal) == Rally::Explore;
-            h.clear_orders(cargo, false);
-            let id = h.passenger(cargo).id;
-            h.edit_unit(unit, UnitEdit::ExitingUnit(id));
-            if explore {
-                h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
-                h.unit_action_changed(cargo);
-            }
-            return true;
-        }
-        if selected {
-            return true;
-        }
-    }
-    false
+    select(h, unit, false)
 }
 
-fn rally_goal(h: &mut (impl UcbRust + ?Sized), unit: u64) -> bool {
-    let goal = h.queued(unit, 1, 0);
-    goal != 0 && h.rally(goal) != Rally::Other
-}
-
-/// The first healed ship with a rally order or a computer-controlled goal can leave.
 pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let count = h.passenger_count(unit);
-    for i in 0..count {
-        let (cargo, p) = h.passenger_at(unit, i as usize);
-        if !p.healed {
-            continue;
-        }
-        let ready = p.human && (rally_goal(h, cargo) || rally_goal(h, unit));
-        if ready || (h.computer_player(unit) && p.goal != 0) {
-            h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
-            return true;
-        }
-    }
-    false
+    select(h, unit, true)
 }
 
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
 fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
     h: &mut H,
-    goal: u64,
+    order: RallyOrder,
     cargo: u64,
     position: &mut [f32; 3],
 ) -> u64 {
-    if goal != 0 && h.rally(goal) == Rally::Attack {
+    let goal = order.goal;
+    if goal != 0 && order.rally == Rally::Attack {
         let attack = goal;
         if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {
             let target = h.attack_unit_target(attack);
@@ -278,13 +364,14 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
     let category = exit.category;
     let carrier = (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
     let mut goal = 0u64;
-    if h.queue_length(cargo, 1) != 0 {
+    let mut own_order = h.queued_order(cargo, (1, 0));
+    if own_order.is_some() {
         let mut i = 0usize;
-        while i < h.queue_length(cargo, 1) {
-            let queued = h.queued(cargo, 1, i);
+        while let Some(queued) = own_order {
             let copy = copy_goal(h, queued, cargo, &mut position);
             h.queue_goal(cargo, copy);
             i += 1;
+            own_order = h.queued_order(cargo, (1, i));
         }
     } else {
         let p = h.passenger(cargo);
@@ -311,14 +398,12 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(h: &mut H, class
         if !p.detached && (p.human || p.goal == 0) {
             h.clear_goal_queue(cargo);
             let mut i = 0usize;
-            while i < h.queue_length(unit, queue) {
-                let rally = h.queued(unit, queue, i);
+            while let Some(rally) = h.queued_order(unit, (queue, i)) {
                 if queue == 4 {
-                    if rally != 0 {
+                    if rally.goal != 0 {
                         let mut target = [0.0f32; 3];
-                        let last = i + 1 == h.queue_length(unit, 4);
-                        h.read_goal_location(rally, &mut target);
-                        goal = drop_goal(h, cargo, target, last);
+                        h.read_goal_location(rally.goal, &mut target);
+                        goal = drop_goal(h, cargo, target, rally.last);
                     }
                 } else {
                     goal = copy_goal(h, rally, cargo, &mut position);
@@ -637,29 +722,12 @@ pub fn wall_piece_part(index: i64) -> (i64, bool) {
 pub(crate) mod game {
     use super::*;
 
+    use crate::units::goals;
     use crate::units::uc_body::game::Game;
     use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
-    use crate::units::{goals, player_kind::EeUnitsPlayerKindTag};
     fn tile(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> [i32; 2] {
         rec::with_unit_in(owner, unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
-        let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-        let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
-        let player = u.rts.mPlayer.and_then(|id| w.player(id));
-        Passenger {
-            id: u.rts.mUnitID as i32,
-            healed: u.unit.mHitPoints as i64 == hp,
-            human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
-            detached: u.complex.mIsDetachedFromAI,
-            goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
-            family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
-            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-            paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
-            unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-        }
-    }
-
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn try_mine(&mut self, mine: u64, other: u64) -> bool {
             let owner = self.records.owner;
@@ -714,29 +782,11 @@ pub(crate) mod game {
     }
 
     impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
-        fn passenger_at(&self, carrier: u64, index: usize) -> (u64, Passenger) {
-            rec::with_unit_and_class_in(self.records.owner, rec::UnitKey::Cargo { carrier, index }, |w, u, class| {
-                (u.as_handle(), passenger_state(w, u, class))
-            })
-            .unwrap_or_default()
+        fn select_passenger(&mut self, unit: u64, naval: bool) -> Option<Departure> {
+            self.records.owner.inspect(|mut world| world.choose(unit, naval))
         }
         fn passenger(&self, cargo: u64) -> Passenger {
             rec::with_unit_and_class_in(self.records.owner, cargo, passenger_state).unwrap_or_default()
-        }
-        fn computer_player(&self, unit: u64) -> bool {
-            self.records.owner.inspect(|w| {
-                crate::world::UnitView::from_world_handle(w, unit)
-                    .and_then(|u| u.player_in(w))
-                    .is_some_and(|p| p.computer_player_handle() != 0)
-            })
-        }
-        fn shift_mode(&self, unit: u64, queue: usize) -> bool {
-            self.records.owner.inspect(|w| {
-                goals::with_queue_in(w, unit, queue, |q| q.unit)
-                    .and_then(|h| crate::world::UnitView::from_world_handle(w, h))
-                    .and_then(|u| u.player_in(w))
-                    .is_some_and(|p| p.player().fields.mShiftMode)
-            })
         }
         fn clear_orders(&mut self, cargo: u64, refresh: bool) {
             goals::clear_queue_in(self.records.owner, cargo, 0);
@@ -744,25 +794,8 @@ pub(crate) mod game {
                 goals::refresh_both_for(self.records.owner, cargo);
             }
         }
-        fn queue_length(&self, unit: u64, queue: usize) -> usize {
-            goals::queue_len(self.records.owner, unit, queue).unwrap_or_default()
-        }
-        fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
-            goals::with_queue(self.records.owner, unit, queue, |q| q.goal(index).unwrap_or_default())
-                .unwrap_or_default()
-        }
-        fn rally(&mut self, goal: u64) -> Rally {
-            use crate::unit_ids::EEUnitGoalKind as K;
-            let k = self.records.owner.inspect(|w| crate::units::goal_obj::goal_kind_at_in(w, goal as usize));
-            if k == K::kGoalAttackUnit as u8 {
-                Rally::Attack
-            } else if k == K::kGoalExplore as u8 {
-                Rally::Explore
-            } else if k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8 {
-                Rally::Location
-            } else {
-                Rally::Other
-            }
+        fn queued_order(&self, unit: u64, slot: (usize, usize)) -> Option<RallyOrder> {
+            self.records.owner.inspect(|world| RallyOrder::read(world, unit, slot))
         }
         fn alive(&self, target: u64) -> bool {
             rec::with_unit_in(self.records.owner, target, |u| u.unit.mHitPoints > 0).unwrap_or_default()

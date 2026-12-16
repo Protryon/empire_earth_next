@@ -4,8 +4,6 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, AirHost, ConditionHost, FlightHost};
@@ -484,13 +482,11 @@ impl ConditionHost for ClsGame<'_> {
     }
     fn request_queued(&mut self, unit: u64) -> bool {
         // the unit in its air traffic control's landing or take-off queue
-        let Some(control) = air_control(self.owner, unit) else {
-            return false;
-        };
-        let plane = unit as usize as *mut c_void;
-        use crate::units::atc::{host_queue_position, AirportQueue};
-        host_queue_position(self.owner, control, plane, AirportQueue::Landing) >= 0
-            || host_queue_position(self.owner, control, plane, AirportQueue::Takeoff) >= 0
+        rec::with_unit_and_class_in(self.owner, unit, |world, plane, class| {
+            air_control_in(world, plane, class)
+                .is_some_and(|control| super::atc::request_queued(world, control, super::host_fwd::p(unit)))
+        })
+        .unwrap_or(false)
     }
 }
 

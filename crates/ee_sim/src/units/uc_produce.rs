@@ -87,6 +87,15 @@ pub enum Boarding {
 }
 
 impl Boarding {
+    fn fits(self, weight: i32, free: impl FnOnce(Option<crate::ids::AtcId>) -> i32) -> bool {
+        match self {
+            Self::Airport(TrafficLoad { control, used, capacity }) => {
+                used.wrapping_add(weight) <= capacity && free(control) >= weight
+            }
+            Self::Local { capacity, room } => weight.wrapping_sub(room).wrapping_add(capacity) <= capacity,
+        }
+    }
+
     fn read(world: &crate::World, unit: u64, made: u64) -> Option<Self> {
         let product = world.unit_classes().by_handle(made)?;
         let producer = crate::units::rec::unit_and_class_in(world, unit);
@@ -145,8 +154,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn gather_instead(&mut self, created: u64, attack: u64) -> Option<u64>;
     fn goal_action(&mut self, goal: u64) -> u32;
     fn production_population(&mut self, unit: u64) -> i32;
-    fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding>;
-    fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32;
+    fn can_board(&mut self, unit: u64, made: u64, product: &super::uc_create::ClassProfile) -> Option<bool>;
     fn load_aircraft(&mut self, unit: u64, created: u64);
     fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
@@ -174,14 +182,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     if needed > limit {
         return false;
     }
-    if let Some(boarding) = h.boarding(unit, made) {
-        let weight = product.weight;
-        let can_load = match boarding {
-            Boarding::Airport(TrafficLoad { control, used, capacity }) => {
-                used.wrapping_add(weight) <= capacity && h.free_weight(unit, control) >= weight
-            }
-            Boarding::Local { capacity, room } => weight.wrapping_sub(room).wrapping_add(capacity) <= capacity,
-        };
+    if let Some(can_load) = h.can_board(unit, made, &product) {
         if can_load {
             placement[0][3] = -10000.0;
             placement[1][3] = -10000.0;
@@ -491,16 +492,12 @@ pub(crate) mod game {
                 });
             crate::cp::player_world::total_population(self.records.owner, player, true, false) as i32
         }
-        fn boarding(&mut self, unit: u64, made: u64) -> Option<Boarding> {
-            self.records.owner.inspect(|world| Boarding::read(world, unit, made))
-        }
-        fn free_weight(&mut self, unit: u64, control: Option<crate::ids::AtcId>) -> i32 {
-            control.map_or(0, |id| {
-                atc::host_free_cargo_weight(
-                    self.records.owner,
-                    id,
-                    std::ptr::with_exposed_provenance_mut(unit as usize),
-                )
+        fn can_board(&mut self, unit: u64, made: u64, product: &crate::units::uc_create::ClassProfile) -> Option<bool> {
+            self.records.owner.inspect(|world| {
+                let boarding = Boarding::read(world, unit, made)?;
+                Some(boarding.fits(product.weight, |control| {
+                    control.map_or(0, |id| atc::airport_room(world, id, crate::units::host_fwd::p(unit)))
+                }))
             })
         }
         fn load_aircraft(&mut self, unit: u64, created: u64) {

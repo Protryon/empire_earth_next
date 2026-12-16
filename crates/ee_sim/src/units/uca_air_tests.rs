@@ -181,7 +181,8 @@ impl UcaRust for Flight {
     fn take_off_carrier(&mut self, _: u64, _: u64) {
         unreachable!()
     }
-    fn nearest_airport(&mut self, _: Option<AtcId>, _: u64) -> u64 {
+    fn nearest_airport(&mut self, unit: u64) -> u64 {
+        self.airfield(unit);
         self.nearest
     }
     fn home(&mut self, _: u64) -> u64 {
