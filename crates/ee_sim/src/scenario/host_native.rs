@@ -7,7 +7,7 @@ use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_views::unit_id_in;
 use crate::units::goal_calls as gc;
-use crate::units::player_kind::unit_taken;
+use crate::units::player_kind::resource_taken;
 
 fn complex_in(w: &crate::World, h: u64) -> u64 {
     unit_id_in(w, h).and_then(|id| w.units().get(id)).map_or(0, |u| w.units().handle_of_opt(u.unit.mComplexUnit))
@@ -125,7 +125,7 @@ impl ChangeHost for LiveChange<'_> {
         crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false);
     }
     fn resource_taken(&mut self, owner: u64) {
-        unit_taken(self.scene.owner(), owner, self.unit, false);
+        resource_taken(self.scene.owner(), owner, self.unit);
     }
     fn kill_resource(&mut self) {
         crate::units::player_units::kill_unit(

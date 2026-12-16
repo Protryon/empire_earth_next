@@ -247,7 +247,24 @@ pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit
 #[cfg(not(test))]
 pub fn unit_taken(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, swapped: bool) {
     use crate::units::cu_records::RecordQuery;
-    let (p, kind) = UnitRecipient.live_in(owner, unit);
+    notify_taken(owner, UnitRecipient.live_in(owner, unit), unit, swapped);
+}
+
+/// Scenario depletion attributes the removal to the player observed at
+/// depletion, even if a callback has since transferred the resource.
+#[cfg(not(test))]
+pub(crate) fn resource_taken(owner: &dyn crate::world::game_hooks::GameWorld, player: u64, unit: u64) {
+    let kind = owner.inspect(|world| kind_of(world, player));
+    notify_taken(owner, (player, kind), unit, false);
+}
+
+#[cfg(not(test))]
+fn notify_taken(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (p, kind): (u64, EeUnitsPlayerKindTag),
+    unit: u64,
+    swapped: bool,
+) {
     if kind == EeUnitsPlayerKindTag::Computer {
         cp::unit_taken_in(owner, p, unit, swapped);
     } else {
