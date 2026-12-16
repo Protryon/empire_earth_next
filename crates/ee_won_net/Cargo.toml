@@ -14,7 +14,6 @@ c_locale = []
 [dependencies]
 ee_base = { path = "../ee_base" }
 tokio = { workspace = true }
-reqwest = { workspace = true }
 httpdate = "1"
 parking_lot = "0.12.3"
 socket2 = "0.6.5"

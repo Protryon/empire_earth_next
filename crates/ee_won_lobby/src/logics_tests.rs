@@ -1,29 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
 
-#[test]
-fn only_current_optional_init_warnings_can_be_ignored() {
-    use crate::lanview::InitWarning;
-    let init = LogicRef::new(EeWonLogicKind::Init, std::ptr::null_mut(), None);
-    for error in [0, 2, 8, 0x10, 0x20, 5 | 8] {
-        init.errors.set(error);
-        assert_eq!(init.init_warning(), None);
-        assert!(!init.ignore_warning(InitWarning::NoConnection));
-        assert_eq!(init.errors.get(), error);
-    }
-    init.errors.set(5);
-    assert_eq!(init.init_warning(), Some(InitWarning::Both));
-    init.errors.set(1);
-    assert!(!init.ignore_warning(InitWarning::MissingAccountServer));
-    assert!(init.ignore_warning(InitWarning::NoConnection));
-    assert_eq!(init.ignored.get(), 1);
-    assert_eq!(init.init_warning(), None);
-    init.errors.set(4);
-    assert!(init.ignore_warning(InitWarning::MissingAccountServer));
-    assert_eq!(init.ignored.get(), 5);
-    assert!(!init.ignore_warning(InitWarning::MissingAccountServer));
-}
-
 // ---- the ping op's reply rules, without a host (the elapsed time answers 0)
 
 fn ping_op(id: u16, flags: u8) -> *mut EeWonPingOp {
@@ -137,9 +114,6 @@ fn record(h: isize) -> *mut EeWonPingOp {
     R.with(|r| *r.borrow().records.get(&h).unwrap()) as *mut EeWonPingOp
 }
 
-const DOCS: [&[u8]; 5] =
-    [b"link=http://ee/\nimage=http://ee/a.png\n\0", b"image\n\0", b"link x\nIMAGE  y\r\n\0", b"z\0", b"\0"];
-
 fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
     let o = obj as isize;
     let n = op as u32;
@@ -160,10 +134,6 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
             expect(&format!("op {n} {o} '{}'", hex(&bytes_at(a, b))));
             0
         }
-        Op::SetPromotionLink | Op::FetchPromotionImage => {
-            expect(&format!("op {n} {o} '{}'", String::from_utf8_lossy(&bytes_at(a, b))));
-            0
-        }
         Op::RecvMsg => {
             let ans = expect(&format!("op {n} {o} {a} = msg "));
             let k: u32 = ans.split(' ').nth(1).unwrap().parse().unwrap();
@@ -180,13 +150,6 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
                 }
             })
         }
-        Op::LoginName => {
-            let len = R.with(|r| r.borrow().name.len());
-            expect(&format!("op {n} {o} {a} = {len}"));
-            // SAFETY: the object's out value
-            unsafe { *(b as *mut usize) = len };
-            R.with(|r| r.borrow().name.as_ptr() as isize)
-        }
         Op::ReadSummary | Op::ReadDetails => {
             // SAFETY: the object's reader
             let reader = unsafe { &mut *(b as *mut EeWonReadBuffer) };
@@ -198,28 +161,6 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
             reader.pos = v.next().unwrap().parse().unwrap();
             result
         }
-        Op::TOUTimes => {
-            let ans = expect(&format!("op {n} {o} = "));
-            let mut v = ans.split(' ').map(|x| x.parse::<i32>().unwrap());
-            // SAFETY: the object's out values
-            unsafe {
-                *(a as *mut i32) = v.next().unwrap();
-                *(b as *mut i32) = v.next().unwrap();
-            }
-            0
-        }
-        Op::DocBytes => {
-            let ans = expect(&format!("op {n} {o} {a} {b} = doc "));
-            let k: usize = ans[4..].parse().unwrap();
-            if k == 5 {
-                // SAFETY: the object's out value
-                unsafe { *(c as *mut usize) = usize::MAX };
-                return 0;
-            }
-            // SAFETY: the object's out value
-            unsafe { *(c as *mut usize) = DOCS[k].len() };
-            DOCS[k].as_ptr() as isize
-        }
         Op::OpRecord => {
             expect(&format!("op {n} {o} {a}"));
             record(a) as isize
@@ -227,9 +168,6 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
         _ => {
             let ans: isize = expect(&format!("op {n} {o} {a} {b} {c} {d} = ")).parse().unwrap();
             match op {
-                Op::LoginStripAt => R.with(|r| {
-                    r.borrow_mut().name.remove(0);
-                }),
                 Op::NewPingOp => {
                     add_ref(ans, 1);
                     let p = ee_won_pingop_new(ans as *mut c_void, Some(host), b as u16, c as u8);
@@ -240,7 +178,6 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
                         r.ping_ops.push(ans);
                     });
                 }
-                Op::QueryAccount | Op::CreateAccount | Op::GetCert => add_ref(ans, 1),
                 Op::RunTracked | Op::KillTracked => {
                     let depth = R.with(|r| r.borrow().depth);
                     let next = peek();
@@ -277,43 +214,12 @@ fn replay_command(lg: &LogicRef, call: u32, a: isize, b: isize, c: isize) -> isi
             }
             return 0;
         }
-        21 => {
-            if let Some(command) = Command::recorded(b) {
-                lg.account_command(a, command);
-            } else {
-                assert_eq!(b, 5);
-            }
-            return 0;
-        }
-        45 => {
-            match a {
-                100025 => lg.ignored.set(lg.ignored.get() | lg.errors.get()),
-                100045 => {}
-                7 => return 0,
-                _ => panic!("unknown archived init event {a}"),
-            }
-            lg.start(true);
-            return 0;
-        }
         1 => C::PingInit,
         3 => C::PingRecv,
         4 => C::PingDone,
         5 => C::PingNumToDo,
         6 => C::PingGame,
         7 => C::PingKill,
-        20 => C::AcctControl,
-        40 => C::InitInit,
-        41 => C::InitStart,
-        42 => C::InitKillHook,
-        43 => C::InitKillFirewall,
-        44 => C::InitControl,
-        46 => C::InitDns,
-        47 => C::InitDocument,
-        48 => C::InitPromotionImage,
-        49 => C::InitDirectory,
-        50 => C::InitVersion,
-        51 => C::InitAccept,
-        52 => C::InitFirewall,
         _ => panic!("unknown archived logic call {call}"),
     };
     lg.call(command, a, b, c)
@@ -322,18 +228,7 @@ fn replay_command(lg: &LogicRef, call: u32, a: isize, b: isize, c: isize) -> isi
 fn replay(lines: &[String]) {
     R.with(|r| *r.borrow_mut() = Replay { lines: lines.to_vec(), ..Replay::default() });
     let ping = LogicRef::new(EeWonLogicKind::Ping, 0x7100 as *mut c_void, Some(host));
-    let acct = LogicRef::new(EeWonLogicKind::Account, 0x7200 as *mut c_void, Some(host));
-    let init = LogicRef::new(EeWonLogicKind::Init, 0x7300 as *mut c_void, Some(host));
     R.with(|r| r.borrow_mut().ping = Some(ping.clone()));
-    let logic = |call: u32| -> &LogicRef {
-        if call < 20 {
-            &ping
-        } else if call < 40 {
-            &acct
-        } else {
-            &init
-        }
-    };
     loop {
         let line = peek();
         if line.starts_with("fields ") {
@@ -379,7 +274,7 @@ fn replay(lines: &[String]) {
         let result: i64 = match what {
             0 => {
                 let a = if call == EeWonLogicCall::PingDone as u32 { pick(a) } else { a };
-                replay_command(logic(call), call, a, b, c) as i64
+                replay_command(&ping, call, a, b, c) as i64
             }
             1 => {
                 let h = pick(a);
@@ -406,14 +301,7 @@ fn replay(lines: &[String]) {
         expect(&format!("ret {result}"));
     }
     let f = |p: &LogicRef, call: EeWonLogicCall, a: isize| p.call(call, a, 0, 0);
-    expect(&format!(
-        "fields {} {} {} {}",
-        f(&ping, EeWonLogicCall::PingNextId, 0),
-        f(&ping, EeWonLogicCall::PingPending, 0),
-        f(&acct, EeWonLogicCall::AcctNeedTOU, 0),
-        f(&acct, EeWonLogicCall::AcctLastNameLength, 0)
-    ));
-    expect(&format!("fields {} {}", f(&init, EeWonLogicCall::InitField, 0), f(&init, EeWonLogicCall::InitField, 1)));
+    expect(&format!("fields {} {}", f(&ping, EeWonLogicCall::PingNextId, 0), f(&ping, EeWonLogicCall::PingPending, 0)));
     let ops = R.with(|r| r.borrow().ping_ops.clone());
     for h in ops {
         let p = record(h);
@@ -424,8 +312,6 @@ fn replay(lines: &[String]) {
     }
     expect("free");
     ping.free();
-    acct.free();
-    init.free();
     let refs: Vec<(isize, i32)> =
         R.with(|r| r.borrow().refs.iter().filter(|x| *x.1 != 0).map(|(&k, &v)| (k, v)).collect());
     for (h, count) in refs {
@@ -454,14 +340,7 @@ fn the_golden_logics_replays() {
 }
 
 #[test]
-fn the_ops_after_the_removed_ones_keep_their_numbers() {
-    // the out-of-date question (200), the credits' and terms' dialogs (202..205) and the status wait (209) are asked
-    // and begun in the game now; the ops around them keep the numbers the hosts and goldens know
-    assert_eq!(EeWonLogicOp::MessageBoxRes as u32, 201);
-    assert_eq!(EeWonLogicOp::ShowCreateAccount as u32, 206);
-    assert_eq!(EeWonLogicOp::ShowLostUsername as u32, 208);
-    assert_eq!(EeWonLogicOp::OpSetNum as u32, 210);
-    assert_eq!(EeWonLogicOp::AuthSetPasswordOf as u32, 229);
-    assert_eq!(EeWonLogicOp::InitStatusText as u32, 259);
-    assert_eq!(EeWonLogicOp::RequestNew as u32, 292);
+fn the_ops_keep_their_numbers() {
+    // AccountLogic's and InitLogic's ops are gone; the ones left keep the numbers the golden knows
+    assert_eq!((EeWonLogicOp::UdpManager as u32, EeWonLogicOp::RecvMsg as u32), (20, 24));
 }

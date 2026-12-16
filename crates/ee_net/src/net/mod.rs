@@ -38,6 +38,8 @@ pub mod qhost;
 /// cbindgen:ignore
 pub mod recplay;
 /// cbindgen:ignore
+pub mod relay_host;
+/// cbindgen:ignore
 pub mod rlock;
 /// cbindgen:ignore
 pub mod server;

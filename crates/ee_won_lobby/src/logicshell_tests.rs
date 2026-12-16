@@ -1,5 +1,5 @@
 //! The shell's routes against the six classes' methods as they were (WONLobbyAccountLogic.h, WONLobbyDialogLogic.h,
-//! WONLobbyRoutingLogic.h, WONLobbyStaging.h, WONLobbyLan.h and their units at 71c097464). The C++ golden is
+//! WONLobbyStaging.h, WONLobbyLan.h and their units at 71c097464). The C++ golden is
 //! won_shell36_test (the classes as they were, their calls logged).
 
 use super::*;
@@ -7,7 +7,7 @@ use EeWonLogicShellDone as D;
 use EeWonLogicShellKind as K;
 use EeWonLogicShellV as V;
 
-const KINDS: [K; 6] = [K::Account, K::Dialog, K::Init, K::Routing, K::Staging, K::Lan];
+const KINDS: [K; 3] = [K::Dialog, K::Staging, K::Lan];
 const VIRTUALS: [V; 17] = [
     V::KillHook,
     V::InitComponent,
@@ -27,18 +27,7 @@ const VIRTUALS: [V; 17] = [
     V::Resume,
     V::Logout,
 ];
-const DONES: [D; 19] = [
-    D::InitDns,
-    D::InitDocument,
-    D::InitPromotionImage,
-    D::InitDirectory,
-    D::InitVersion,
-    D::InitAccept,
-    D::InitFirewall,
-    D::RouteUserStatus,
-    D::RouteGroups,
-    D::RouteClosed,
-    D::RouteNotify,
+const DONES: [D; 8] = [
     D::LanSocketClosed,
     D::LanNetworkTimer,
     D::LanRecvMsg,
@@ -54,49 +43,12 @@ fn r(kind: K, v: V) -> Route {
 }
 
 #[test]
-fn the_account_and_init_logics_virtuals() {
-    for v in VIRTUALS {
-        assert_eq!(r(K::Account, v), Route::Answer(0));
-        let init = if v == V::KillHook { Route::Logic(Lc::InitKillHook, 0, 0) } else { Route::Answer(0) };
-        assert_eq!(r(K::Init, v), init);
-    }
-}
-
-#[test]
 fn the_dialog_logics_virtuals() {
     assert_eq!(r(K::Dialog, V::KillHook), Route::Dlg(Dc::KillHook, 0));
     assert_eq!(r(K::Dialog, V::InitComponent), Route::Dlg(Dc::Init, 11));
     assert_eq!(r(K::Dialog, V::Reset), Route::Dlg(Dc::Reset, 0));
     for v in &VIRTUALS[3..] {
         assert_eq!(r(K::Dialog, *v), Route::Answer(0), "{v:?}");
-    }
-}
-
-#[test]
-fn the_routing_logics_virtuals() {
-    let want = [
-        (V::KillHook, Route::Answer(0)),
-        (V::InitComponent, Route::Answer(0)),
-        (V::Reset, Route::Routing(Rc::Reset, 0, 0)),
-        (V::HostGame, Route::Routing(Rc::HostGame, 11, 0)),
-        (V::JoinGame, Route::Routing(Rc::JoinGame, 11, 0)),
-        (V::GetMyClient, Route::Routing(Rc::MyClient, 0, 0)),
-        (V::SendToCaptain, Route::Routing(Rc::SendToCaptain, 11, 0)),
-        (V::BroadcastToGame, Route::Routing(Rc::BroadcastToGame, 11, 0)),
-        // SendToClient(client, data): the shell's message arguments are the buffer, then the client
-        (V::SendToClient, Route::Routing(Rc::SendToClient, 22, 11)),
-        (V::AdvertiseGame, Route::Routing(Rc::Advertise, 11, 0)),
-        (V::RemoveGameAdvertisement, Route::Routing(Rc::RemoveAdvertisement, 0, 0)),
-        (V::KickClient, Route::Routing(Rc::KickClient, 11, 22)),
-        (V::SetGameInProgress, Route::Routing(Rc::SetGameInProgress, 11, 0)),
-        (V::LeaveGame, Route::Routing(Rc::LeaveGame, 0, 0)),
-        (V::Suspend, Route::Routing(Rc::Suspend, 0, 0)),
-        (V::Resume, Route::Routing(Rc::Resume, 0, 0)),
-        (V::Logout, Route::Routing(Rc::Logout, 0, 0)),
-    ];
-    assert_eq!(want.len(), VIRTUALS.len());
-    for (v, w) in want {
-        assert_eq!(r(K::Routing, v), w, "{v:?}");
     }
 }
 
@@ -150,18 +102,6 @@ fn only_lan_resume_asks_for_the_leave() {
 #[test]
 fn the_completions() {
     let want = [
-        (K::Init, D::InitDns, Route::Logic(Lc::InitDns, 9, 0), true),
-        (K::Init, D::InitDocument, Route::Logic(Lc::InitDocument, 9, 0), true),
-        (K::Init, D::InitPromotionImage, Route::Logic(Lc::InitPromotionImage, 9, 0), true),
-        (K::Init, D::InitDirectory, Route::Logic(Lc::InitDirectory, 9, 0), true),
-        (K::Init, D::InitVersion, Route::Logic(Lc::InitVersion, 9, 0), true),
-        (K::Init, D::InitAccept, Route::Logic(Lc::InitAccept, 9, 0), true),
-        (K::Init, D::InitFirewall, Route::Logic(Lc::InitFirewall, 9, 0), true),
-        (K::Routing, D::RouteUserStatus, Route::Routing(Rc::UserStatusDone, 9, 0), true),
-        (K::Routing, D::RouteGroups, Route::Routing(Rc::GroupsDone, 9, 0), true),
-        (K::Routing, D::RouteClosed, Route::Routing(Rc::ConnectionClosed, 9, 0), true),
-        // RoutingOpCompletion: its code, then the op; no test of the logic or the tracker
-        (K::Routing, D::RouteNotify, Route::Routing(Rc::Notify, 5, 9), false),
         (K::Lan, D::LanSocketClosed, Route::Lan(Nc::SocketClosed, 9, 0, 0, 0), true),
         (K::Lan, D::LanNetworkTimer, Route::Lan(Nc::NetworkTimer, 9, 0, 0, 0), true),
         (K::Lan, D::LanRecvMsg, Route::Lan(Nc::RecvMsg, 9, 0, 0, 0), true),
@@ -184,10 +124,8 @@ fn the_completions() {
 }
 
 #[test]
-fn routing_and_lan_init_do_not_need_dialogs_or_a_window() {
-    for kind in [K::Routing, K::Lan] {
-        assert_eq!(route(kind, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
-    }
+fn lan_init_does_not_need_dialogs_or_a_window() {
+    assert_eq!(route(K::Lan, V::InitComponent, 0, 0, 0, 0), Route::Answer(0));
 }
 
 extern "C" fn untrack_never(_logic: *mut c_void, _op: *mut c_void) -> bool {
@@ -201,7 +139,7 @@ fn a_completion_of_another_kind_does_nothing() {
         ee_won_logicshell_done(
             K::Staging,
             None,
-            D::InitDns,
+            D::LanRecvMsg,
             0,
             std::ptr::null_mut(),
             false,
@@ -216,6 +154,11 @@ fn a_completion_of_another_kind_does_nothing() {
 fn the_routes_as_numbers() {
     assert_eq!(route(K::Lan, V::SendToClient, 1, 2, 3, 4), Route::Lan(Nc::SendToClient, 1, 2, 3, 4));
     assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
-    assert_eq!(done_route(K::Routing, D::RouteNotify, 21, 7), Some((Route::Routing(Rc::Notify, 21, 7), false)));
-    assert_eq!(done_route(K::Account, D::RouteNotify, 21, 7), None);
+}
+
+#[test]
+fn the_kinds_and_completions_keep_their_numbers() {
+    // AccountLogic's and InitLogic's numbers (1, 3; completions 1..7) stay free
+    assert_eq!((K::Dialog as u32, K::Staging as u32, K::Lan as u32, K::Ping as u32), (2, 4, 5, 6));
+    assert_eq!((D::LanSocketClosed as u32, D::DlgStatusOp as u32, D::PingDone as u32), (8, 15, 17));
 }

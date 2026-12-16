@@ -145,21 +145,6 @@ pub unsafe fn ee_won_netmade_udp_sendrecvop(
     r.cast()
 }
 
-/// `new RoutingOp(conn, type)`: a routing op of the type on the connection (null: none; a reference held).
-///
-/// # Safety
-/// `conn` is null or a live routing connection.
-pub unsafe extern "C" fn ee_won_netmade_route_op(conn: *mut c_void, ty: i32) -> *mut c_void {
-    let r = make_op(EeWonRcKind::NetRouteOp);
-    crate::cppcore::ref_add(conn);
-    // SAFETY: the new op
-    unsafe {
-        (*r).extra = conn;
-        (*r).parts[1] = crate::routecpp::ee_won_routeop_new_for(ty, conn, r.cast()).cast();
-    }
-    r.cast()
-}
-
 /// A server op on the Rust op base (`RustServerOp`), its tracker made.
 fn make_host(op: *mut EeWonHostOp) -> *mut NetRc {
     let r = make_op(EeWonRcKind::NetHostOp);
@@ -257,23 +242,6 @@ pub unsafe fn ee_won_netmade_lan_socket(hooks: *const EeWonLanSocketHooks) -> *m
     r.cast()
 }
 
-/// `new RoutingConnection`: an unauthenticated server connection with a 300-second keep-alive, 2-byte length
-/// fields, every derived-server message unsolicited.
-///
-/// # Safety
-/// The core table is bound.
-pub unsafe fn ee_won_netmade_route_conn() -> *mut c_void {
-    let r = make_queue(EeWonRcKind::NetRouteConn, 0);
-    // SAFETY: the new socket and its lock
-    unsafe {
-        let lock = crate::sockobj::ee_won_asyncsocket_mutex((*r).parts[0].cast());
-        (*r).parts[2] = crate::servconn::ee_won_servconn_new(r.cast(), core(), null(), lock).cast();
-        (*r).parts[3] = crate::routecpp::ee_won_routeconn_new_core(r.cast(), core(), lock).cast();
-        crate::sockobj::ee_won_asyncsocket_set_length_field_size((*r).parts[0].cast(), 2);
-    }
-    r.cast()
-}
-
 /// `new UDPManager`: unbound.
 ///
 /// # Safety
@@ -299,7 +267,6 @@ fn kind_of(s: *mut c_void) -> Option<(EeWonRcKind, &'static NetRc)> {
         EeWonRcKind::NetQueueSocket,
         EeWonRcKind::NetBlockingSocket,
         EeWonRcKind::NetLanSocket,
-        EeWonRcKind::NetRouteConn,
     ]
     .into_iter()
     .find(|k| k.raw() == r.kind)?;
@@ -350,7 +317,7 @@ pub const fn is_made(kind: u32) -> bool {
 pub unsafe fn free_rc(p: *mut c_void) {
     // SAFETY: the contract: made by Box
     let r = unsafe { Box::from_raw(p as *mut NetRc) };
-    let [a, b, c, d] = r.parts;
+    let [a, b, c, _] = r.parts;
     let k = r.kind;
     let is = |x: EeWonRcKind| k == x.raw();
     // SAFETY: each the object its maker made for the kind, freed once
@@ -359,27 +326,21 @@ pub unsafe fn free_rc(p: *mut c_void) {
             return crate::udpmgr::ee_won_udpmanager_free(a.cast());
         }
         if k <= EeWonRcKind::NetHostOp as u32 {
-            // an op: its class's object, a routing op's connection, a server op's tracker, then the op base
+            // an op: its class's object, a server op's tracker, then the op base
             if is(EeWonRcKind::NetSocketOp) {
                 crate::sockop::ee_won_socketop_free(b.cast());
             } else if is(EeWonRcKind::NetUdpRecvOp) {
                 crate::udpops::ee_won_udprecvop_free(b.cast());
             } else if is(EeWonRcKind::NetUdpSendRecvOp) {
                 crate::udpops::ee_won_udpsendrecvop_free(b.cast());
-            } else if is(EeWonRcKind::NetRouteOp) {
-                crate::routeop::ee_won_routeop_free(b.cast());
-                crate::cppcore::ref_release(r.extra);
             } else if is(EeWonRcKind::NetHostOp) {
                 crate::hostop::ee_won_hostop_free(b.cast());
                 crate::opobj::ee_won_op_tracker_free(r.tracker);
             }
             return crate::opobj::ee_won_asyncop_free(a.cast());
         }
-        // a socket: a connection's routing and server objects or a LAN socket's, the queue, then the socket base
-        if is(EeWonRcKind::NetRouteConn) {
-            crate::routeconn::ee_won_routeconn_free(d.cast());
-            crate::servconn::ee_won_servconn_free(c.cast());
-        } else if is(EeWonRcKind::NetLanSocket) {
+        // a socket: a LAN socket's object, the queue, then the socket base
+        if is(EeWonRcKind::NetLanSocket) {
             crate::objreg::leave(c);
             crate::qsock::ee_won_lansocket_free(c.cast());
         }

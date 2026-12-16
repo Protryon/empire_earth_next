@@ -46,8 +46,6 @@ pub enum EeWonDlgLogicCall {
     Reset,
     /// `StatusOpComplete(a)`.
     StatusOpComplete,
-    /// 0 cancelled, 2 visible, 3 mode, 4 held operation.
-    Field = 13,
 }
 
 /// The host: `(logic, op, a, b, c, d) -> result`; `logic` is the C++ DialogLogic.
@@ -228,15 +226,6 @@ impl EeWonDlgLogic {
             C::KillHook => self.kill_hook(),
             C::Reset => {}
             C::StatusOpComplete => self.status_op_complete(a),
-            C::Field => {
-                return match a {
-                    0 => self.status_cancelled.load(Ordering::Relaxed) as isize,
-                    2 => self.status_visible.load(Ordering::Relaxed) as isize,
-                    3 => self.status_mode.load(Ordering::Relaxed) as isize,
-                    4 => self.status_op.load(Ordering::Relaxed),
-                    _ => 0,
-                }
-            }
         }
         0
     }

@@ -62,9 +62,6 @@ static CORE_STUB: EeWonCoreHooks = EeWonCoreHooks {
     transform: None,
     socket_duplicate: None,
     socket_hook: None,
-    new_route_op: None,
-    route_virtual: None,
-    new_http_conn: None,
 };
 
 static OP_HOOKS: EeWonAsyncOpHooks = EeWonAsyncOpHooks {
@@ -100,9 +97,7 @@ fn op_calls_on_the_rust_object() {
         assert_eq!(NATIVE_QUEUE.op_timeout(WonObj::of(cpp)), 250);
         assert_eq!(NATIVE_UDP_OP.op_timeout(WonObj::of(cpp)), 250);
         assert!(!n_op_killed(cpp));
-        assert_eq!(n_op_completion(cpp), null_mut());
         n_op_set_completion(cpp, 0x2000usize as *mut c_void);
-        assert_eq!(n_op_completion(cpp), 0x2000usize as *mut c_void);
         assert_eq!(take(), vec!["+8192"]);
         n_op_set_completion(cpp, null_mut());
         assert_eq!(take(), vec!["-8192"]);
@@ -112,7 +107,6 @@ fn op_calls_on_the_rust_object() {
         let none = 0x3000usize as *mut c_void;
         assert_eq!(n_op_status(none), WS_NONE as i32);
         assert!(!n_op_killed(none));
-        assert_eq!(n_op_completion(none), null_mut());
         n_op_kill(none);
         n_op_run_async(none, -1);
         assert!(!NATIVE_QUEUE.socket_valid(WonObj::of(none)));

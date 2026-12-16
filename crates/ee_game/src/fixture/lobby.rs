@@ -51,37 +51,6 @@ pub fn lobby_command(command: &str) -> (String, i64, i64) {
 #[cfg(feature = "test_profile")]
 fn run_command(op: &str, a: i64) -> (&'static str, Option<i64>) {
     match op {
-        "woninternet" => match a {
-            0 => {
-                lanview::internet_show_login_page(0);
-                ("lobby-clicked", None)
-            }
-            1 => {
-                if lanview::internet_simulate_init_complete() {
-                    ("lobby-clicked", None)
-                } else {
-                    ("lobby-rejected", None)
-                }
-            }
-            2 => {
-                lanview::internet_show_login_page(1);
-                ("lobby-clicked", None)
-            }
-            3 | 4 | 6 => ("lobby-clicked", Some(a)),
-            5 => {
-                lanview::internet_show_internet_screen();
-                ("lobby-clicked", None)
-            }
-            7 => {
-                lanview::end_dialog(false);
-                ("lobby-clicked", None)
-            }
-            8 => {
-                lanview::internet_show_login_screen();
-                ("lobby-clicked", None)
-            }
-            _ => ("lobby-rejected", None),
-        },
         // the launch's connect dialog held as listed (1) or let go on (0) (eeglue hold_connect_status)
         "wonhold" if a == 0 || a == 1 => {
             ee_won_lobby::eeglue::hold_connect_status(a == 1);
@@ -120,21 +89,11 @@ fn won_dialog_kind_name(kind: Option<lanview::LobbyDialogKind>) -> &'static str 
     }
 }
 
-fn won_subview_name(
-    on_internet: bool,
-    on_lan: bool,
-    on_create_account: bool,
-    init_failed: bool,
-    on_login: bool,
-) -> &'static str {
+fn won_subview_name(on_internet: bool, on_lan: bool, on_login: bool) -> &'static str {
     if on_internet {
         "internet_lobby"
     } else if on_lan {
         "lan"
-    } else if on_create_account {
-        "create_account"
-    } else if init_failed {
-        "init_failed"
     } else if on_login {
         "login"
     } else {
@@ -170,9 +129,6 @@ pub fn pump() {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).snapshot = text;
     #[cfg(feature = "test_profile")]
     match deferred_modal {
-        Some(3) => lanview::internet_show_tou(),
-        Some(4) => lanview::internet_show_credits(),
-        Some(6) => lanview::internet_show_add_friend(),
         Some(n) if (DEFERRED_GAME_TYPE..=DEFERRED_GAME_TYPE + 2).contains(&n) => {
             use lanview::StagingGameType as T;
             let choice = [T::RandomMap, T::SavedGame, T::Scenario][(n - DEFERRED_GAME_TYPE) as usize];
@@ -231,13 +187,7 @@ fn model_snapshot() -> String {
             lines.len()
         ));
     }
-    let subview = won_subview_name(
-        lanview::on_internet_screen(),
-        lanview::on_lan_screen(),
-        lanview::internet_on_create_account(),
-        lanview::internet_init_failed(),
-        lanview::on_login_screen(),
-    );
+    let subview = won_subview_name(lanview::on_internet_screen(), lanview::on_lan_screen(), lanview::on_login_screen());
     let dialog = won_dialog_kind_name(lanview::active_dialog_kind());
     text.push_str(&format!("wonstate subview {subview} dialog {dialog}\n"));
     // the Direct Connect list's games (the same in both runs): "wondirect <n> <name>|..."
@@ -312,7 +262,7 @@ mod tests {
 
     #[test]
     fn commands_parse_as_sscanf_does() {
-        assert_eq!(lobby_command("woninternet 1 0"), ("woninternet".into(), 1, 0));
+        assert_eq!(lobby_command("wonhold 1 0"), ("wonhold".into(), 1, 0));
         assert_eq!(lobby_command("wongametype -5 7x"), ("wongametype".into(), -5, 7));
         assert_eq!(lobby_command("wonhold"), ("wonhold".into(), 0, 0));
         assert_eq!(lobby_command("wongametype x 3"), ("wongametype".into(), 0, 0));
@@ -335,8 +285,9 @@ mod tests {
     #[test]
     fn fixture_commands_validate_dialog_requests_before_the_next_pump() {
         assert_eq!(run_command("wongametype", 1), ("lobby-selected", Some(DEFERRED_GAME_TYPE + 1)));
-        assert_eq!(run_command("woninternet", 3), ("lobby-clicked", Some(3)));
-        for (op, a) in [("wonhold", 2), ("wongametype", 3), ("woninternet", 9), ("unknown", 1)] {
+        // the Internet screens are the lobby service's: no woninternet command
+        assert_eq!(run_command("woninternet", 3), ("lobby-rejected", None));
+        for (op, a) in [("wonhold", 2), ("wongametype", 3), ("unknown", 1)] {
             assert_eq!(run_command(op, a), ("lobby-rejected", None));
         }
     }
@@ -344,12 +295,10 @@ mod tests {
     #[test]
     fn won_state_names_cover_subviews_and_dialogs() {
         use lanview::LobbyDialogKind as K;
-        assert_eq!(won_subview_name(true, false, false, false, false), "internet_lobby");
-        assert_eq!(won_subview_name(false, true, false, false, false), "lan");
-        assert_eq!(won_subview_name(false, false, true, false, true), "create_account");
-        assert_eq!(won_subview_name(false, false, false, true, true), "init_failed");
-        assert_eq!(won_subview_name(false, false, false, false, true), "login");
-        assert_eq!(won_subview_name(false, false, false, false, false), "none");
+        assert_eq!(won_subview_name(true, false, false), "internet_lobby");
+        assert_eq!(won_subview_name(false, true, false), "lan");
+        assert_eq!(won_subview_name(false, false, true), "login");
+        assert_eq!(won_subview_name(false, false, false), "none");
         assert_eq!(won_dialog_kind_name(None), "none");
         assert_eq!(won_dialog_kind_name(Some(K::TermsOfUse)), "tou");
         assert_eq!(won_dialog_kind_name(Some(K::StartupError)), "startup_error");

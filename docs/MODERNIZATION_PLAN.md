@@ -168,7 +168,8 @@ engine/cache, and `ee_sim` network I/O are all removed.)
   and `socket_posix.rs` (728 lines, the `WSAEventSelect` emulation and its poll thread). **`PlatSocket*` is
   removed.**
 - WON's hand-written async layer (`AsyncOp`, `ee_won_net/src/sockobj.rs`, `socket.rs`, `hostop.rs`'s socket
-  calls) becomes tokio tasks. The WON *logic* (routing, lobby, auth, GameSpy, crypto) stays.
+  calls) becomes tokio tasks. The WON *logic* stays for LAN play; its Internet half (routing, auth, GameSpy)
+  is being removed (docs/progress/won-internet-removal.md).
 - `ee_net_tcp` (the game's lockstep transport) on the same runtime, delivering inputs to the sim through an
   ordered channel.
 - **HTTP → `reqwest` with rustls (`ring` backend, which builds with clang; avoid `aws-lc-rs`).** Replaces about
@@ -183,7 +184,6 @@ engine/cache, and `ee_sim` network I/O are all removed.)
 - Tests: no gate reaches the Internet lobby. Add tests against a local server (a std `TcpListener` or `tiny_http`
   as a dev-dependency): redirects, chunked bodies, range resume, 304 with ETag, proxy.
 - Proof: the LAN gate (`tools/harness/lan_game.py`: broadcast discovery, join, 60 s of play) and `sim_bench`.
-  GameSpy's UDP has no gate: give it a loopback test.
 
 ### D. Lua: `mlua-sys` → `mlua`
 

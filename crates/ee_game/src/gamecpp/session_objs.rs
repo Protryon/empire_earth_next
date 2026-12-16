@@ -343,6 +343,8 @@ fn client_drop(c: P) {
 
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) {
+    // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
+    ee_net::net::tokio_host::begin_session();
     let comms = CommsId::new(ct);
     let owner = crate::sim_world::cell();
     let (id, recording) =
@@ -389,6 +391,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
 /// # Safety
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new() {
+    ee_net::net::tokio_host::begin_session();
     let comms = CommsId::new(0);
     let owner = crate::sim_world::cell();
     let (id, recording) = create_session(owner, comms, Role::Client(client_record()));

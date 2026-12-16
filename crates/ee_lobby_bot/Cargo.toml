@@ -1,0 +1,26 @@
+# ee_lobby_bot: a headless lobby player (docs/progress/lobby-protocol-plan.md, "Gates"): signs in, chats, hosts or
+# joins a game, readies, launches and exchanges bytes over the relay, scripted by flags. The Internet game gate's
+# second player and a smoke test of a deployed server. No game crate.
+[package]
+name = "ee_lobby_bot"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "ee-lobby-bot"
+path = "src/main.rs"
+
+[dependencies]
+ee_lobby_api = { path = "../ee_lobby_api" }
+ee_lobby_client = { path = "../ee_lobby_client" }
+tokio = { workspace = true }
+
+[dev-dependencies]
+# the tests' in-process server and its database
+axum = "0.8.9"
+ee_lobby_server = { path = "../ee_lobby_server" }
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres"] }

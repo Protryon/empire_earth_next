@@ -53,6 +53,26 @@ mod won;
 pub use won::lobby_covered;
 #[cfg(not(test))]
 pub use won::{drive_lobby, PumpedEvent};
+
+/// The fixture's `lobbynet` line (the Internet lobby service's state).
+#[cfg(not(test))]
+pub fn lobbynet_line() -> String {
+    won::protocol_live::lobbynet_line()
+}
+
+/// The game's client connected to an Internet game's host, or not (the launch waits for it).
+#[cfg(not(test))]
+pub fn internet_connect_status(connected: bool) {
+    won::internet_launch::connect_status(connected);
+}
+
+/// The Internet lobby service behind its screens (once, at the network start-up).
+pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
+    #[cfg(not(test))]
+    won::protocol_live::start_service(handle);
+    #[cfg(test)]
+    let _ = handle;
+}
 pub mod won_dialogs;
 pub mod won_internet;
 pub mod won_staging;

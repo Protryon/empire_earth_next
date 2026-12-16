@@ -62,12 +62,14 @@ fn account_limits_match() {
     let doc = document();
     let name = property(&doc, "CreateAccount", "name");
     assert_eq!(lengths(name), length_range(limits::ACCOUNT_NAME_MIN, limits::ACCOUNT_NAME_MAX));
-    for (schema, field) in [("CreateAccount", "password"), ("UpdateAccount", "newPassword")] {
+    for (schema, field) in
+        [("CreateAccount", "password"), ("UpdateAccount", "newPassword"), ("ResetPassword", "newPassword")]
+    {
         let password = property(&doc, schema, field);
         assert_eq!(lengths(password), length_range(limits::PASSWORD_MIN, limits::PASSWORD_MAX), "{schema}.{field}");
         assert_eq!(password["writeOnly"], true);
     }
-    for schema in ["CreateAccount", "UpdateAccount"] {
+    for schema in ["CreateAccount", "UpdateAccount", "RequestPasswordReset"] {
         assert_eq!(number(property(&doc, schema, "email"), "maxLength"), limits::EMAIL_MAX as u64);
     }
 }

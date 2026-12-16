@@ -1,0 +1,368 @@
+"""TEST ONLY: the Internet game gate (docs/progress/lobby-protocol-plan.md, "Gates"): a lobby service on loopback,
+two players through it, a game launched and played through the relay.
+
+  python -I tools/harness/internet_game.py [--slot K] [--out DIR] [--no-build] [--relay-bytes N] [--timeout S]
+  python -I tools/harness/internet_game.py --with-game [--exe EXE] [--data TREE] [--play-seconds 60]
+
+Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS internet-game` or
+`RESULT FAIL internet-game <stage>`:
+
+  server      tools/lobby_server.py: a fresh database in the lobby_test_db.sh container, ee-lobby-server on
+              127.0.0.1:37080 + 16 (K + 1), /healthz answering
+  bots        two ee-lobby-bot processes (crates/ee_lobby_bot): bot A and bot B sign up, meet in a room and chat,
+              A hosts, B finds and joins the game, both ready, A launches, both receive their launch; then
+  relay       both open the relay: A sends --relay-bytes to B on the game and the transfer streams, B echoes them,
+              A checks every byte
+  With --with-game (off by default: it needs the Internet screens on the new lobby client and the relay adapter,
+  lanes K and H, and the fixture commands listed in tools/harness/README.md "The Internet game gate"):
+  game-signin two game instances (lan_game.py's ends, config.yaml lobby.server = the local service,
+              lobby.allow_insecure_loopback = true) sign in through the Internet login screen
+  game-chat   both in the room; a line typed in one is seen by the other
+  game-host   the host creates a game; game-join: the joiner finds it in the game list and joins
+  game-launch both ready, the host starts; game-play: --play-seconds of play, physics advancing on both ends
+
+Evidence: --out (default build/internet_game/<time>[-s<K>]): lobby-server.log, files/, bot-a.log, bot-b.log,
+host/ and joiner/ (with --with-game), summary.json. Exit 0 on PASS.
+"""
+import argparse
+import json
+import pathlib
+import subprocess
+import sys
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+import lobby_server
+import slot as harness_slot
+
+ROOM = 'Gate Room'
+BOT_A, BOT_B = 'GateBotA', 'GateBotB'
+GAME_PLAYERS = ('GateHost', 'GateJoiner')   # the game instances' accounts (--with-game)
+# the steps each bot must report ok, by stage
+BOT_STAGES = (
+    ('signup', dict(a=('info', 'signup'), b=('info', 'signup'))),
+    ('chat', dict(a=('room', 'members', 'say', 'chat'), b=('room', 'members', 'say', 'chat'))),
+    ('host-join', dict(a=('host', 'players'), b=('join',))),
+    ('ready', dict(a=('ready',), b=('ready',))),
+    ('launch', dict(a=('launch', 'launched'), b=('launched',))),
+    ('relay', dict(a=('relay', 'done'), b=('relay', 'done'))),
+)
+
+
+class Stages:
+    """The stage lines and the summary's record of them."""
+
+    def __init__(self, summary):
+        self.summary = summary
+        summary['stages'] = []
+
+    def record(self, name, ok, detail=''):
+        line = f'STAGE {name} {"PASS" if ok else "FAIL"}' + (f' {detail}' if detail else '')
+        print(line, flush=True)
+        self.summary['stages'].append(dict(name=name, result='PASS' if ok else 'FAIL', detail=detail))
+        if not ok:
+            raise StageFailed(name, detail)
+
+
+class StageFailed(Exception):
+    def __init__(self, stage, detail):
+        super().__init__(f'{stage}: {detail}')
+        self.stage = stage
+
+
+class Bot:
+    """One ee-lobby-bot process; its lines go to <out>/bot-<label>.log and are parsed as they come."""
+
+    def __init__(self, exe, label, args, out):
+        self.label = label
+        self.cmd = [str(exe)] + args
+        self.log = open(out / f'bot-{label}.log', 'w', encoding='utf-8')
+        self.log.write(' '.join(self.cmd) + '\n')
+        self.steps = {}       # step -> 'ok ...' / 'fail ...'
+        self.order = []
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace')
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            line = line.rstrip('\n')
+            self.log.write(line + '\n')
+            self.log.flush()
+            print(f'[bot {self.label}] {line}', flush=True)
+            part = line.split(' ', 3)
+            if len(part) >= 3 and part[0] == 'BOT':
+                self.steps[part[1]] = ' '.join(part[2:])
+                self.order.append(part[1])
+
+    def wait(self, timeout):
+        try:
+            self.proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        self.reader.join(5)
+        self.log.close()
+        return self.proc.returncode
+
+    def failure(self):
+        """(step, why) of the step that failed, or None."""
+        for step in self.order:
+            if self.steps[step].startswith('fail'):
+                return step, self.steps[step][5:]
+        return None
+
+
+def bot_args(a, server_url, name, role):
+    common = ['--server', server_url, '--insecure-loopback', '--name', name, '--sign-up',
+              '--timeout', str(int(a.step_timeout)), '--room', ROOM, '--room-members', '2', '--expect-chat', '1',
+              '--say', f'hello from {name}', '--ready', '--relay', '--relay-bytes', str(a.relay_bytes)]
+    game = f'gate{"" if a.slot is None else a.slot}'
+    if role == 'host':
+        return common + ['--create-room', '--host', game, '--launch']
+    return common + ['--join', game]
+
+
+def run_bots(a, server, out, stages, summary):
+    bots = dict(a=Bot(a.bot_exe, 'a', bot_args(a, server.url, BOT_A, 'host'), out))
+    time.sleep(0.5)   # A creates the room; B finds it (and would wait for it anyway)
+    bots['b'] = Bot(a.bot_exe, 'b', bot_args(a, server.url, BOT_B, 'join'), out)
+    codes = {label: bot.wait(a.timeout) for label, bot in bots.items()}
+    summary['bots'] = {label: dict(code=codes[label], steps=bot.steps) for label, bot in bots.items()}
+    for stage, wanted in BOT_STAGES:
+        missing = []
+        for label, steps in wanted.items():
+            for step in steps:
+                result = bots[label].steps.get(step, '')
+                if not result.startswith('ok'):
+                    missing.append(f'{label}.{step}' + (f' ({result})' if result else ''))
+        if missing:
+            failed = [f'{label}: {f[0]} {f[1]}' for label, bot in bots.items() if (f := bot.failure())]
+            stages.record(stage, False, '; '.join(failed or missing))
+        detail = {'relay': bots['a'].steps.get('relay', '')[3:], 'launch': bots['b'].steps.get('launched', '')[3:]}
+        stages.record(stage, True, detail.get(stage, ''))
+    for label, code in codes.items():
+        if code != 0:
+            stages.record('bots', False, f'bot {label} exited {code}')
+
+
+# ---- the game stages (--with-game): need the Internet screens on the new lobby and the fixture lines below ----
+
+def parse_lobbynet(text):
+    """The fixture's `lobbynet` line (to be added with the screens, README "The Internet game gate"):
+    lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n> launched <0/1>"""
+    for line in text.splitlines():
+        p = line.split()
+        if p[:1] == ['lobbynet'] and len(p) >= 15:
+            try:
+                return {p[i]: int(p[i + 1]) for i in range(1, 15, 2)}
+            except ValueError:
+                return None
+    return None
+
+
+def run_game(a, server, out, stages, summary):
+    import fixture_driver
+    import fixture_game
+    import lan_game
+
+    # the accounts the game instances sign in to (the account screens are tested by hand; the gate signs in)
+    for name in GAME_PLAYERS:
+        bot = Bot(a.bot_exe, name.lower(), ['--server', server.url, '--insecure-loopback', '--name', name,
+                                             '--sign-up'], out)
+        if bot.wait(60) != 0:
+            stages.record('game-signin', False, f'creating the account {name}: {bot.failure()}')
+    a.config += [f'lobby.server={server.url}', 'lobby.allow_insecure_loopback=true']
+    ends = []
+
+    def wait_net(g, pred, what, timeout=60):
+        end = time.monotonic() + timeout
+        while True:
+            g.check_alive()
+            st = parse_lobbynet(g.raw())
+            if st is not None and pred(st):
+                return st
+            if time.monotonic() > end:
+                raise RuntimeError(f'[{g.label}] timeout waiting for {what}: lobbynet {st}')
+            time.sleep(0.25)
+
+    stage = 'game-signin'
+    try:
+        summary['config'] = fixture_game.stage(a, fixture_game.data_tree(a))
+        host = lan_game.End(a, out, 'host')
+        ends.append(host)
+        time.sleep(3)   # the game log's name is the start second
+        joiner = lan_game.End(a, out, 'joiner')
+        ends.append(joiner)
+        for g, name in zip(ends, GAME_PLAYERS):
+            lan_game.open_lobby(g)
+            # the lobby opens on its Internet page (the login) unless it was left on the LAN's
+            end = time.monotonic() + 90
+            while not {'won_login_username', 'won_tab_internet'} & lan_game.iced_keys(g.raw()):
+                g.check_alive()
+                if time.monotonic() > end:
+                    raise RuntimeError(f'[{g.label}] timeout waiting for the lobby\'s login or its Internet tab')
+                time.sleep(0.25)
+            if 'won_login_username' not in lan_game.iced_keys(g.raw()):
+                g.iclick('won_tab_internet', 'the Internet lobby', 90)
+            g.itype('won_login_username', name, 'the account')
+            g.itype('won_login_password', f'{name}-bot-password', 'the password')
+            g.iclick('won_login_submit', 'Log In')
+            wait_net(g, lambda s: s['signedin'] == 1, 'signed in', 60)
+        stages.record(stage, True)
+
+        stage = 'game-chat'
+        for g in ends:
+            wait_net(g, lambda s: s['room'] == 1, 'in a room', 60)
+        before = wait_net(joiner, lambda s: True, 'the chat count')['chat']
+        host.itype('won_chat_input', 'hello through the lobby', 'a chat line')
+        host.iclick('won_chat_send', 'Send')
+        wait_net(joiner, lambda s: s['chat'] > before, 'the host\'s line at the joiner', 30)
+        stages.record(stage, True)
+
+        stage = 'game-host'
+        host.iclick('won_game_host', 'Host')
+        host.itype('won_create_name', a.game_name, 'the game name')
+        host.iclick('won_create_ok', 'Create')
+        wait_net(host, lambda s: s['staging'] >= 1, 'the host in staging', 60)
+        stages.record(stage, True)
+
+        stage = 'game-join'
+        joiner.iclick('won_tab_game', 'the game list')
+        joiner.iclick('won_game_refresh', 'Refresh')
+        wait_net(joiner, lambda s: s['games'] >= 1, 'the game listed', 60)
+        joiner.iclick('won_game_0', 'the game row')
+        joiner.iclick('won_game_join', 'Join')
+        wait_net(host, lambda s: s['staging'] >= 2, 'both in staging', 60)
+        stages.record(stage, True)
+
+        stage = 'game-launch'
+        # the host has Start Game, no Ready: the joiner's ready is what the launch waits for
+        joiner.iclick('ws_ready', 'Ready')
+        wait_net(host, lambda s: s['ready'] >= 1, 'the joiner ready', 30)
+        host.iclick('ws_launch', 'Start Game')
+        for g in ends:
+            wait_net(g, lambda s: s['launched'] == 1, 'the launch', 60)
+        tel = {g.label: fixture_driver.wait_running(g, timeout=240) for g in ends}
+        summary['start'] = tel
+        if tel['host']['world_players'] != tel['joiner']['world_players']:
+            raise RuntimeError(f'the ends see different player counts: {tel}')
+        stages.record(stage, True)
+
+        stage = 'game-play'
+        start, samples = time.monotonic(), []
+        while time.monotonic() - start < a.play_seconds:
+            time.sleep(5)
+            row = dict(wall_s=round(time.monotonic() - start, 1))
+            for g in ends:
+                g.check_alive()
+                st = g.state()
+                fixture_driver.dismiss(g, st)
+                t = st['telemetry']
+                row[g.label] = dict(pt=t.get('ticks'), ct=t.get('ct'), over=t.get('over'), multiplayer=t.get('multiplayer'))
+                if t.get('over'):
+                    raise RuntimeError(f'[{g.label}] the game ended at PT {t.get("ticks")}')
+            samples.append(row)
+        (out / 'samples.json').write_text(json.dumps(samples, indent=1) + '\n')
+        final = {g.label: g.state()['telemetry'] for g in ends}
+        summary['final'] = final
+        for g in ends:
+            if final[g.label].get('ticks', 0) <= tel[g.label]['ticks']:
+                raise RuntimeError(f'[{g.label}] no physics tick during the play')
+            if not final[g.label].get('multiplayer'):
+                raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+        stages.record(stage, True, ' '.join(f'{k} PT {v.get("ticks")}' for k, v in final.items()))
+    except StageFailed:
+        raise
+    except Exception as error:   # noqa: BLE001 (the stage's failure, whatever raised it)
+        stages.record(stage, False, str(error))
+    finally:
+        for g in ends:
+            g.stop()
+        try:
+            fixture_driver.copy_game_logs(fixture_game.STAGE, out)
+        except OSError as error:
+            summary['game_log_error'] = str(error)
+        summary['log'] = sum((g.log_lines for g in ends), [])
+
+
+def exercise(a):
+    out = pathlib.Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    summary = dict(exercise='internet-game', started=time.strftime('%Y-%m-%d %H:%M:%S'), result='FAIL',
+                   with_game=a.with_game, slot=a.slot)
+    stages = Stages(summary)
+    server = None
+    try:
+        if not a.no_build:
+            lobby_server.build()
+        server = lobby_server.LobbyServer(out, slot=a.slot, port=a.port, server_exe=a.server_exe)
+        try:
+            server.start()
+        except Exception as error:   # noqa: BLE001
+            stages.record('server', False, str(error))
+        summary['server'] = server.url
+        stages.record('server', True, server.url)
+        run_bots(a, server, out, stages, summary)
+        if a.with_game:
+            run_game(a, server, out, stages, summary)
+        summary['result'] = 'PASS'
+    except StageFailed as failed:
+        summary['failed'] = failed.stage
+    finally:
+        if server is not None:
+            server.stop()
+        (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    return summary
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__.split('\n', 2)[2])
+    ap.add_argument('--slot', type=int, help='the harness slot (default EE_HARNESS_SLOT; tools/harness/slot.py)')
+    ap.add_argument('--out', help='the evidence directory (default build/internet_game/<time>[-s<K>])')
+    ap.add_argument('--port', type=int, help='the lobby service\'s port (default 37080 + 16 (K + 1))')
+    ap.add_argument('--no-build', action='store_true', help='use the built ee-lobby-server and ee-lobby-bot')
+    ap.add_argument('--server-exe', type=pathlib.Path, help='ee-lobby-server (default: the cargo target\'s)')
+    ap.add_argument('--bot-exe', type=pathlib.Path, help='ee-lobby-bot (default: the cargo target\'s)')
+    ap.add_argument('--relay-bytes', type=int, default=256 * 1024, help='bytes per relay stream (default 256 KiB)')
+    ap.add_argument('--step-timeout', type=float, default=30, help='seconds a bot waits in any one step')
+    ap.add_argument('--timeout', type=float, default=300, help='seconds the bots may take in all')
+    ap.add_argument('--with-game', action='store_true', help='also the game stages (two game instances)')
+    ap.add_argument('--exe', type=pathlib.Path, help='the game (with --with-game; default: fixture_game\'s)')
+    ap.add_argument('--data', help='the unified open data tree to stage (with --with-game)')
+    ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
+    ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play (with --with-game)')
+    a = ap.parse_args()
+    a.slot = harness_slot.current(a.slot)
+    if a.out is None:
+        a.out = str(ROOT / 'build' / 'internet_game' / (time.strftime('%Y%m%d-%H%M%S') + harness_slot.suffix(a.slot)))
+    a.bot_exe = a.bot_exe or lobby_server.binary('ee-lobby-bot')
+    a.game_name = f'inettest{"" if a.slot is None else a.slot}'
+    if a.with_game:
+        import fixture_game
+        a.exe = (a.exe or fixture_game.default_exe()).resolve()
+        if not a.exe.exists():
+            ap.error(f'{a.exe} does not exist')
+        a.time_factor = a.seed = a.pt_rate = None
+        a.extra_env = {}
+        a.no_render = False
+        a.render_key_ms = 1000
+        a.out_kind = 'internet_game'
+        fixture_game.use_slot(a)
+    summary = exercise(a)
+    print(f'EVIDENCE {pathlib.Path(a.out).resolve()}', flush=True)
+    line = f'RESULT {summary["result"]} internet-game'
+    if summary['result'] != 'PASS':
+        line += f' {summary.get("failed", "?")}'
+    print(line, flush=True)
+    return 0 if summary['result'] == 'PASS' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

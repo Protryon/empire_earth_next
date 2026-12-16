@@ -8,6 +8,8 @@
 
 /// Asynchronous HTTP/HTTPS transport for the AI language model (`docs/progress/c2-tokio-plan.md` C2.6).
 pub mod llm;
+/// The Internet lobby service for the UI (docs/progress/lobby-protocol-plan.md P2).
+pub mod lobby;
 /// The Network Engine's named constants (message ids, slots, connection results) for its C++ headers.
 pub mod msgid;
 /// The crate ee_net before the restructure.

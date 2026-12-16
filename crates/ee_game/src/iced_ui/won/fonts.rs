@@ -155,10 +155,15 @@ impl LobbyFonts {
 
     /// The fonts of the installed translation (the language of the game's resource strings, else the system's).
     pub fn installed() -> LobbyFonts {
-        let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
-        let lang = if strings != 0 { strings } else { ee_base::util::system::os_language() as u32 };
-        LobbyFonts::for_language(language_of(lang))
+        LobbyFonts::for_language(installed_language())
     }
+}
+
+/// The installed translation's folder name (the language of the game's resource strings, else the system's).
+pub fn installed_language() -> &'static str {
+    let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
+    let lang = if strings != 0 { strings } else { ee_base::util::system::os_language() as u32 };
+    language_of(lang)
 }
 
 /// A Win32 LANGID's lobby translation folder.
