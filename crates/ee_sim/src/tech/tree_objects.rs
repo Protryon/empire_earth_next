@@ -41,18 +41,6 @@ pub fn with_node_data_in<R>(
     store::with_in(owner, |s, _| s.node_data(n).map(f))
 }
 
-/// Reads a node's data, if it has some.
-#[cfg(not(test))]
-pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
-    with_node_data_in(&crate::astar::world_view::RegisteredWorld, n, f)
-}
-
-/// Reads a node's data, if it has some.
-#[cfg(test)]
-pub fn with_node_data<R>(n: TechNodeId, f: impl FnOnce(&TechNodeData) -> R) -> Option<R> {
-    store::with(|s, _| s.node_data(n).map(f))
-}
-
 impl store::TechStore {
     pub fn delete_data(&mut self, node: TechNodeId) {
         if let Some(data) = self.fields_mut(node).mData.take() {
@@ -290,7 +278,7 @@ mod tests {
         fn trigger(&self, _: TechTreeId, _: i32, _: i32, _: Option<crate::ids::UnitId>) {
             unreachable!()
         }
-        fn on_researched(&self, _: Option<&dyn crate::world::game_hooks::GameWorld>, _: TechTreeId, _: i32) {
+        fn on_researched(&self, _: &dyn crate::world::game_hooks::GameWorld, _: TechTreeId, _: i32) {
             unreachable!()
         }
         fn count_research(&self, _: TechTreeId) {
@@ -316,7 +304,7 @@ mod tests {
         }
         fn media(
             &self,
-            _: Option<&dyn crate::world::game_hooks::GameWorld>,
+            _: &dyn crate::world::game_hooks::GameWorld,
             _: &crate::tech::area_records::AreaRecords,
             _: usize,
             _: crate::tech::node_media::Media,

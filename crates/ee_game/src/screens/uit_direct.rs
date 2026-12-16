@@ -134,9 +134,9 @@ use crate::tech_tree::objects as tt;
 use ee_sim::world::ClassView;
 
 macro_rules! node_data {
-    ($node:expr, $default:expr, $f:ident) => {
+    ($owner:expr, $node:expr, $default:expr, $f:ident) => {
         tt::node_of_handle($node)
-            .and_then(|id| ee_sim::tech::tree_objects::with_node_data(id, |data| data.fields.$f))
+            .and_then(|id| ee_sim::tech::tree_objects::with_node_data_in($owner, id, |data| data.fields.$f))
             .unwrap_or($default)
     };
 }
@@ -240,28 +240,29 @@ pub(crate) fn unit_stats_button(unit: usize) -> usize {
     .unwrap_or(0)
 }
 
-pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
-    node_data!(node, false, mMakesUnit)
+pub(crate) fn pt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> bool {
+    node_data!(owner, node, false, mMakesUnit)
 }
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
 pub(crate) fn mf_node_calamity(rec: &FormCallHead) -> i64 {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    node_data!(node, 0, mCalamity) as i64
+    let owner = rec.tech_owner();
+    node_data!(owner, node, 0, mCalamity) as i64
 }
-pub(crate) fn sbt_node_kind(node: usize) -> i64 {
-    node_data!(node, 0, mKind) as i64
+pub(crate) fn sbt_node_kind(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mKind) as i64
 }
-pub(crate) fn sbt_node_class(node: usize) -> i64 {
-    node_data!(node, 0, mUnitClass) as i64
+pub(crate) fn sbt_node_class(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mUnitClass) as i64
 }
-pub(crate) fn sbt_node_makes_unit(node: usize) -> i64 {
-    node_data!(node, false, mMakesUnit) as i64
+pub(crate) fn sbt_node_makes_unit(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, false, mMakesUnit) as i64
 }
-pub(crate) fn sbt_node_calamity(node: usize) -> i64 {
-    node_data!(node, 0, mCalamity) as i64
+pub(crate) fn sbt_node_calamity(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mCalamity) as i64
 }
-pub(crate) fn sbt_node_name_id(node: usize) -> i64 {
-    node_data!(node, 0, mNameID) as i64
+pub(crate) fn sbt_node_name_id(owner: &crate::sim_world::WorldCell, node: usize) -> i64 {
+    node_data!(owner, node, 0, mNameID) as i64
 }
 pub(crate) fn mg_node_object(node: usize) -> usize {
     tt::node_of_handle(node).map_or(0, |id| tt::nf(id).mButton.raw())
@@ -539,7 +540,8 @@ pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
 pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let class = node_data!(node, -1, mUnitClass) as i64;
+    let owner = rec.tech_owner();
+    let class = node_data!(owner, node, -1, mUnitClass) as i64;
     rec.class_at(class, |_| ()).is_some()
 }
 
@@ -606,7 +608,8 @@ pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
-    let class = rec.class_at(node_data!(node, -1, mUnitClass) as i64, |c| c.as_handle() as usize).unwrap_or(0);
+    let owner = rec.tech_owner();
+    let class = rec.class_at(node_data!(owner, node, -1, mUnitClass) as i64, |c| c.as_handle() as usize).unwrap_or(0);
     form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]

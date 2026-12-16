@@ -112,11 +112,6 @@ pub(super) fn flare_tile(world: &crate::World, handle: u64) -> Option<(i32, i32)
     Some((x as i32, y as i32))
 }
 
-/// `EEEpochCount()`.
-fn epoch_count() -> i64 {
-    crate::tech::tech_ids::ee_tech_epoch_count() as i64
-}
-
 /// `(mDomains & flag) != 0`.
 fn domains(k: ClassView, flag: u8) -> bool {
     k.unit_class().fields.mDomains & flag != 0
@@ -418,8 +413,15 @@ pub(super) fn read_from(
                 slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64),
             );
         }
-        ScenarioRead::EpochCount => return Some(epoch_count()),
-        ScenarioRead::Epoch(a) => return Some(slot(a).and_then(|p| p.tech_tree()).map_or(0, |k| k.current_epoch())),
+        ScenarioRead::EpochCount => return Some(scene.owner().inspect(|world| i64::from(world.tech().epoch_count()))),
+        ScenarioRead::Epoch(a) => {
+            let tree = slot(a).and_then(|p| p.player().objects.mTechnologies);
+            return Some(
+                tree.map_or(0, |id| {
+                    scene.owner().inspect(|world| i64::from(world.tech().tree_fields(id).mCurrentEpoch))
+                }),
+            );
+        }
         ScenarioRead::TownCount(a) => return Some(slot(a).map_or(0, |p| p.towns_len() as i64)),
         ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
         ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),

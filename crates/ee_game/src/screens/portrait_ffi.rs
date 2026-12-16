@@ -1,14 +1,19 @@
 //! The iced HUD borrows a unit for one portrait refresh or input event.
 use crate::screens::portrait::{self, PortraitHost};
 
-#[derive(Default)]
 struct HudPortrait<'a> {
-    owner: Option<&'a crate::sim_world::WorldCell>,
+    owner: &'a crate::sim_world::WorldCell,
     unit: usize,
     state: i64,
     top: bool,
     widths: [f32; 2],
     help: String,
+}
+
+impl<'a> HudPortrait<'a> {
+    fn new(owner: &'a crate::sim_world::WorldCell, unit: usize, top: bool) -> Self {
+        Self { owner, unit, top, state: 0, widths: [0.; 2], help: String::new() }
+    }
 }
 
 impl PortraitHost for HudPortrait<'_> {
@@ -47,7 +52,7 @@ impl PortraitHost for HudPortrait<'_> {
                 str_direct::pt_name_clear();
                 if op == EE_SCREENS_PT_OP_HELP_RESEARCH {
                     str_direct::pt_format_research();
-                    if uit_direct::pt_node_makes_unit(a as usize) {
+                    if uit_direct::pt_node_makes_unit(self.owner, a as usize) {
                         ui14a_direct::pt_name_unit_class(a as usize);
                     } else {
                         ui14a_direct::pt_name_node(a as usize);
@@ -79,7 +84,10 @@ impl PortraitHost for HudPortrait<'_> {
     }
 }
 
-pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPortrait {
+pub(crate) fn hud_portrait(
+    owner: Option<&crate::sim_world::WorldCell>,
+    unit: usize,
+) -> crate::iced_ui::hud_model::SelectedPortrait {
     use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
     use crate::screens::{hud_views, uit_direct};
     if unit == 0 {
@@ -87,7 +95,7 @@ pub(crate) fn hud_portrait(unit: usize) -> crate::iced_ui::hud_model::SelectedPo
     }
     let button = uit_direct::unit_stats_button(unit);
     let icon_id = (button != 0).then(|| uit_direct::mg_object_id(button) as i32);
-    let mut host = HudPortrait { unit, ..Default::default() };
+    let mut host = HudPortrait::new(owner.expect("live unit portrait"), unit, false);
     portrait::update(&mut host);
     let progress = PortraitProgress {
         training: (host.state & (1 << 32) != 0).then_some(host.widths[0].clamp(0.0, 1.0)),
@@ -114,7 +122,7 @@ pub(crate) fn cancel_hud(owner: &crate::sim_world::WorldCell, id: u32, top: bool
     if unit == 0 {
         return;
     }
-    let mut host = HudPortrait { owner: Some(owner), unit, top, ..Default::default() };
+    let mut host = HudPortrait::new(owner, unit, top);
     portrait::update(&mut host);
     portrait::mouse_down(&mut host);
 }

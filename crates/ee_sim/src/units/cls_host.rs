@@ -683,7 +683,7 @@ impl CondHost for ClsGame<'_> {
         // Dispatch only after releasing the world. A callback can replace the
         // current goal or attacker, but the fallback flags belong to this goal.
         if let (Some(info), Some(call)) = (snapshot.goal, snapshot.evaluation) {
-            if call.invoke((unit, u64::from(event))) != 0 {
+            if call.invoke_in(self.owner, (unit, u64::from(event))) != 0 {
                 return cond::GoalAnswer::Matched(info.obj);
             }
             return cond::GoalAnswer::Fallback(flags.then_some(info));

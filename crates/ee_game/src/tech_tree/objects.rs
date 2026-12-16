@@ -233,11 +233,6 @@ pub(crate) fn set_allowed(node: TechNodeId, value: bool) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn node_build_time(node: TechNodeId) -> i64 {
-    read_tech(|world| to::build_time(world, node)) as i64
-}
-
-#[cfg(not(test))]
 pub(crate) fn tree_depends(tree: TechTreeId, pair: (i32, i32)) -> bool {
     read_tech(|world| {
         let s = world.tech();

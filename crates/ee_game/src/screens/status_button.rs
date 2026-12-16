@@ -621,13 +621,19 @@ mod live {
                 (EE_SCREENS_SB_OP_SET_AVAILABLE, _) => self.face.disabled = a == 0,
                 (EE_SCREENS_SB_OP_COUNT, _) => return i64::from(self.face.queue_count),
                 (EE_SCREENS_SB_OP_NODE_CALAMITY, Research(r)) => {
-                    return uit_direct::sbt_node_calamity(game::research_node(r.technology))
+                    return uit_direct::sbt_node_calamity(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                    )
                 }
                 (EE_SCREENS_SB_OP_NODE_PRESENT, Research(r)) => {
-                    return i64::from(game::research_node(r.technology) != 0)
+                    return i64::from(game::research_node(self.call, r.technology) != 0)
                 }
                 (EE_SCREENS_SB_OP_NODE_NAME_ID, Research(r)) => {
-                    return uit_direct::sbt_node_name_id(game::research_node(r.technology))
+                    return uit_direct::sbt_node_name_id(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                    )
                 }
                 (EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, Research(r)) => {
                     return i64::from(game::can_produce_quiet(self.call, r))
@@ -641,7 +647,7 @@ mod live {
                     return tk_direct::sbt_text_length(self.call);
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_NODE_HOT_KEY => {
-                    let key = uit_globals::sbt_node_hot_key(game::research_node(r.technology));
+                    let key = uit_globals::sbt_node_hot_key(game::research_node(self.call, r.technology));
                     if key == 0 {
                         return -1;
                     }
@@ -681,19 +687,32 @@ mod live {
                     );
                 }
                 (EE_SCREENS_SB_OP_NODE_KIND, Research(r)) => {
-                    return uit_direct::sbt_node_kind(game::research_node(r.technology))
+                    return uit_direct::sbt_node_kind(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                    )
                 }
                 (EE_SCREENS_SB_OP_NODE_CLASS, Research(r)) => {
-                    return uit_direct::sbt_node_class(game::research_node(r.technology))
+                    return uit_direct::sbt_node_class(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                    )
                 }
                 (EE_SCREENS_SB_OP_NODE_MAKES_UNIT, Research(r)) => {
-                    return uit_direct::sbt_node_makes_unit(game::research_node(r.technology))
+                    return uit_direct::sbt_node_makes_unit(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                    )
                 }
                 (EE_SCREENS_SB_OP_NODE_CONTAINS, Research(r)) => {
-                    return i64::from(game::sbt_node_contains(game::research_node(r.technology), a))
+                    return i64::from(game::sbt_node_contains(
+                        self.call.tech_owner(),
+                        game::research_node(self.call, r.technology),
+                        a,
+                    ))
                 }
                 (EE_SCREENS_SB_OP_CALAMITY_COST, Research(r)) => {
-                    let calamity = ui15a_direct::sbt_node_calamity_class(game::research_node(r.technology));
+                    let calamity = ui15a_direct::sbt_node_calamity_class(game::research_node(self.call, r.technology));
                     return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity) };
                 }
                 (EE_SCREENS_SB_OP_CAN_PRODUCE, Research(r)) => {

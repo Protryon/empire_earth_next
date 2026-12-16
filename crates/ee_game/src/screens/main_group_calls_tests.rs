@@ -7,6 +7,11 @@ const GROUP: usize = 0x80;
 
 #[derive(Default)]
 struct Panel(Vec<(u32, i64, i64, i64)>);
+impl CommandPanel for Panel {
+    fn node_kind(&self, node: usize) -> i64 {
+        panic!("unexpected research node {node}");
+    }
+}
 impl GroupHost for Panel {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         self.0.push((op, a, b, c));

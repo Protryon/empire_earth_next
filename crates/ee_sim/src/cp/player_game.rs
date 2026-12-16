@@ -827,8 +827,12 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
                 if complex == 0 || (unit_type != 0x20 && unit_type != 0x1e0) {
                     continue;
                 }
-                if crate::units::goal_obj::invoke(g, crate::units::rust_goal::GoalAction::LoadHasUnit, (complex, 0))
-                    == 0
+                if crate::units::goal_obj::invoke_in(
+                    cp.owner,
+                    g,
+                    crate::units::rust_goal::GoalAction::LoadHasUnit,
+                    (complex, 0),
+                ) == 0
                 {
                     continue;
                 }
@@ -838,14 +842,16 @@ fn transport_idle(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>) {
             }
             if changed {
                 if cargo() > 0
-                    && crate::units::goal_obj::invoke(
+                    && crate::units::goal_obj::invoke_in(
+                        cp.owner,
                         g,
                         crate::units::rust_goal::GoalAction::Evaluate,
                         (unit, ops::TRIGGER_AT_RENDEZVOUS as u32 as u64),
                     ) != 0
                 {
                     let mut data = crate::units::rust_goal::EeUnitsGoalIo::default();
-                    crate::units::goal_obj::invoke_io(
+                    crate::units::goal_obj::invoke_io_in(
+                        cp.owner,
                         g,
                         crate::units::rust_goal::GoalAction::LoadFields,
                         (0, 0),
@@ -1065,14 +1071,6 @@ pub fn epoch_reached_in(owner: &dyn crate::world::game_hooks::GameWorld, player:
     s.close_in(owner);
 }
 
-/// `EpochReached`: the reached epoch's SOL count starts over, a real epoch entered, then the player's.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_epoch_reached(player: u64, epoch: i32) {
-    epoch_reached_in(&crate::astar::world_view::RegisteredWorld, player, epoch);
-}
-
 struct MediaEpoch(i32);
 impl crate::units::player::PlayerQuery for MediaEpoch {
     type Output = Option<(EpochWalk, usize)>;
@@ -1095,14 +1093,6 @@ pub fn epoch_media_in(owner: &dyn crate::world::game_hooks::GameWorld, player: u
     if let Some((walk, tree_owner)) = resolved {
         walk.tree.walk_in(owner).epoch_media(walk.node, 7, loaded, tree_owner);
     }
-}
-
-/// `EpochMediaLoaded` (`loaded`) and `EpochMediaUnloaded`: a real epoch's kind-7 media, then the player's.
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
-    epoch_media_in(&crate::astar::world_view::RegisteredWorld, player, epoch, loaded);
 }
 
 struct CivilizationChoice {

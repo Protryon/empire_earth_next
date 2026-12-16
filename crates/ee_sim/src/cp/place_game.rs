@@ -765,7 +765,7 @@ impl PlayerHost for Game<'_> {
         self.ctx().edit_fields_in(self.owner, |r| r.lists_mut().history.push((unit_type as u32, epoch as i32)));
     }
     fn is_epoch(&mut self, id: i32) -> bool {
-        super::player_world::is_epoch(id)
+        self.owner.inspect(|world| world.tech().is_epoch_id(id))
     }
     fn unit_is_building(&mut self, unit: u64) -> bool {
         super::player_world::building(

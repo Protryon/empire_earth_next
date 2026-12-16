@@ -92,6 +92,10 @@ impl Mock {
 }
 
 impl BuildingHost for Mock {
+    fn complete_research(&mut self, unit: u64) -> Option<u64> {
+        self.researched.push(unit);
+        self.makes
+    }
     fn finish_production(&mut self, class: u64, unit: u64, made: u64) -> bool {
         self.produced.push((class, unit, made));
         false
@@ -191,10 +195,6 @@ impl UcHost for Mock {
     fn building_disabled(&mut self, unit: u64) -> bool {
         assert_eq!(unit, 1);
         self.disabled
-    }
-    fn complete_research(&mut self, unit: u64) -> Option<u64> {
-        self.researched.push(unit);
-        self.makes
     }
     fn continue_production(&mut self, unit: u64) {
         self.continued.push(unit);

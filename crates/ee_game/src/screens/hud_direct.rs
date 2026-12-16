@@ -83,6 +83,12 @@ impl<'a> FormCallHead<'a> {
     pub(super) fn new(scope: &'a crate::sim_world::WorldScope) -> Self {
         Self { owner: None, session: None, o: Default::default(), text: Default::default(), scope }
     }
+    /// Status buttons can query the current player before opening a placement form.
+    #[cfg(not(test))]
+    pub(super) fn tech_owner(&self) -> &'static crate::sim_world::WorldCell {
+        self.owner.or(self.scope.owner).expect("live HUD technology query")
+    }
+
     /// Copy the requested facts from the catalog retained by this form's owner.
     pub(super) fn class_at<R>(&self, index: i64, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
         let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);

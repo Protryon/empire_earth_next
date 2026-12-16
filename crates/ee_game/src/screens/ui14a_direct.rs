@@ -803,17 +803,22 @@ fn current_tree() -> usize {
 pub(crate) fn mg_node_available(node: usize) -> bool {
     tt::is_available(tt::live(node))
 }
-pub(crate) fn research_node(technology: i32) -> usize {
-    tt::handle_of(tt::get(current_tree(), technology))
+fn current_node(rec: &FormCallHead, technology: i32) -> Option<ee_sim::ids::TechNodeId> {
+    rec.tech_owner().inspect(std::panic::Location::caller(), |world| {
+        let player = ee_sim::world::WorldView::from_world(world)?.current_player_in(world)?;
+        world.tech().tree_get(player.player().objects.mTechnologies?, technology)
+    })
+}
+pub(crate) fn research_node(rec: &FormCallHead, technology: i32) -> usize {
+    tt::handle_of(current_node(rec, technology))
 }
 pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64) {
-    let node = tt::get(current_tree(), technology as i32);
-    rec.o.mNode = node
+    rec.o.mNode = current_node(rec, technology as i32);
 }
 /// `node->Contains(unit)`.
-pub(crate) fn sbt_node_contains(node: usize, unit: i64) -> bool {
-    let contains = ee_sim::tech::tree_objects::with_node_data(tt::live(node), |d| d.contains_class(unit as i32));
-    contains.expect("a loaded tech node's data")
+pub(crate) fn sbt_node_contains(owner: &crate::sim_world::WorldCell, node: usize, unit: i64) -> bool {
+    ee_sim::tech::tree_objects::with_node_data_in(owner, tt::live(node), |d| d.contains_class(unit as i32))
+        .expect("a loaded tech node's data")
 }
 /// The current tree's node of a technology (the buttons and the shell ask for the tree's own).
 fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
@@ -861,11 +866,18 @@ pub(crate) fn pt_name_unit_class(node: usize) {
     load_string(r::uc(class).mNameStringID as i64, &mut pt_name())
 }
 pub(crate) fn mf_text_epoch_title(rec: &mut FormCallHead) {
-    let id = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(tt::current_epoch(current_tree()) as i32);
+    let id = rec
+        .tech_owner()
+        .inspect(std::panic::Location::caller(), |world| {
+            let player = ee_sim::world::WorldView::from_world(world)?.current_player_in(world)?;
+            let epoch = world.tech().tree_fields(player.player().objects.mTechnologies?).mCurrentEpoch;
+            Some(world.tech().epoch_title_id(epoch))
+        })
+        .expect("a live tech tree");
     rec.text.with_wide(|text| load_string(id as i32 as i64, text))
 }
 pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: super::status_button::Research) {
-    let node = tt::live(research_node(r.technology));
+    let node = tt::live(research_node(rec, r.technology));
     rec.text.with_wide(|text| {
         crate::tech_tree::host::ee_gamecpp_tech_cost_string(
             node,

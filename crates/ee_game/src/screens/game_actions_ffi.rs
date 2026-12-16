@@ -22,7 +22,7 @@ use super::hud_views::{dispatch, ScreenWorld};
 
 impl ScreenWorld<'_> {
     fn action_owner(&self) -> &crate::sim_world::WorldCell {
-        self.owner.expect("camera operation without a session owner")
+        self.owner.expect("game action without a session owner")
     }
 
     fn action_session(&self) -> &SharedWorld {
@@ -82,7 +82,7 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
     }
     let world = screen.live?;
     let token = screen.token;
-    if let Some(value) = tech(&world, key, i) {
+    if let Some(value) = tech(screen, key, i) {
         return Some(value);
     }
     let unit = || ee_sim::world::UnitView::of(token, p as u64);
@@ -425,22 +425,26 @@ fn record_case(screen: &ScreenWorld<'_>, key: u32, p: usize, i: &mut [i64; 8], f
 
 /// The current player's technologies (the tree is Rust's: tech_tree objects.rs): `gUnitClassTable[the node i1's
 /// mData->mUnitClass]`, the node i1's `Contains(i2)`. None for the other keys.
-fn tech(world: &ee_sim::world::WorldView<'_>, key: u32, i: &[i64; 8]) -> Option<i64> {
+fn tech(screen: &ScreenWorld<'_>, key: u32, i: &[i64; 8]) -> Option<i64> {
     use crate::screens::game_actions::{EE_SCREENS_GA_K_NODE_CONTAINS, EE_SCREENS_GA_OP_TECH};
     use crate::screens::game_actions_host::EE_SCREENS_GAH_K_CLASS;
-    use crate::tech_tree::objects::{class_at, get, player_tree};
     if key != EE_SCREENS_GAH_K_CLASS && key != (EE_SCREENS_GA_OP_TECH << 8 | EE_SCREENS_GA_K_NODE_CONTAINS as u32) {
         return None;
     }
-    let player = world.current_player()?.handle() as usize;
-    let node = get(player_tree(player), i[1] as i32).expect("the tree's tech node");
-    let (class, contains) =
-        ee_sim::tech::tree_objects::with_node_data(node, |d| (d.fields.mUnitClass, d.contains_class(i[2] as i32)))
-            .expect("a loaded tech node's data");
-    if key == EE_SCREENS_GAH_K_CLASS {
-        return Some(class_at(class as i64) as i64);
-    }
-    Some(i64::from(contains))
+    let player = screen.live?.current_player()?;
+    let tree = player.player().objects.mTechnologies.expect("a live tech tree");
+    Some(screen.action_owner().inspect(std::panic::Location::caller(), |world| {
+        let node = world.tech().tree_get(tree, i[1] as i32).expect("the tree's tech node");
+        let data = world.tech().node_data(node).expect("a loaded tech node's data");
+        if key == EE_SCREENS_GAH_K_CLASS {
+            return usize::try_from(data.fields.mUnitClass)
+                .ok()
+                .and_then(ee_sim::units::rec::ClassRef::at)
+                .and_then(|key| key.resolve(world))
+                .map_or(0, |class| class.as_handle() as i64);
+        }
+        i64::from(data.contains_class(i[2] as i32))
+    }))
 }
 
 impl GaHost for ScreenWorld<'_> {

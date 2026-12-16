@@ -18,7 +18,7 @@ impl SeplHost for DetailHost<'_> {
         let classes = self.owner.inspect(std::panic::Location::caller(), |world| {
             ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot(world.unit_classes())
         });
-        super::editor_sorted::technologies(kept, self.condition, &classes)
+        super::editor_sorted::technologies(self.owner, kept, self.condition, &classes)
     }
 
     fn scenario_graphics(&mut self) -> Vec<(u32, u32)> {

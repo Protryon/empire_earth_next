@@ -196,7 +196,7 @@ pub enum EpochChange {
 pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn trigger(&self, tree: TechTreeId, event: i32, id: i32, unit: Option<crate::ids::UnitId>);
     fn update_interface(&self, tree: TechTreeId, changed: bool);
-    fn on_researched(&self, owner: Option<&dyn crate::world::game_hooks::GameWorld>, tree: TechTreeId, id: i32);
+    fn on_researched(&self, owner: &dyn crate::world::game_hooks::GameWorld, tree: TechTreeId, id: i32);
     fn count_research(&self, tree: TechTreeId);
     fn count_epoch(&self, tree: TechTreeId);
     fn set_epoch_stat(&self, tree: TechTreeId, epoch: i32);
@@ -206,7 +206,7 @@ pub trait TechGame: Send + Sync + std::fmt::Debug {
     fn verify_failed(&self, line: i32);
     fn media(
         &self,
-        owner: Option<&dyn crate::world::game_hooks::GameWorld>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         areas: &crate::tech::area_records::AreaRecords,
         player: usize,
         kind: Media,
@@ -1615,7 +1615,7 @@ impl LatestEffect {
 }
 
 pub struct TreeWalk<'a> {
-    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     game: &'a dyn TechGame,
     t: Tree,
@@ -1629,7 +1629,7 @@ impl<'a> TreeWalk<'a> {
         id: TechTreeId,
     ) -> Self {
         let recording = owner.inspect(|world| world.shared.recording.clone());
-        Self::bind(Some(owner), game, id, recording)
+        Self::bind(owner, game, id, recording)
     }
     pub fn of_node_in_owner(
         game: &'a dyn TechGame,
@@ -1638,10 +1638,10 @@ impl<'a> TreeWalk<'a> {
     ) -> Option<Self> {
         let (tree, recording) =
             owner.inspect(|world| Some((world.tech().fields(node).mTree?, world.shared.recording.clone())))?;
-        Some(Self::bind(Some(owner), game, tree, recording))
+        Some(Self::bind(owner, game, tree, recording))
     }
     fn bind(
-        owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+        owner: &'a dyn crate::world::game_hooks::GameWorld,
         game: &'a dyn TechGame,
         id: TechTreeId,
         recording: std::sync::Arc<crate::app::capture::Recording>,
@@ -1649,44 +1649,6 @@ impl<'a> TreeWalk<'a> {
         Self { owner, game, recording, t: Tree(id), walks: Default::default(), epoch_steps: Vec::new() }
     }
 }
-#[cfg(not(test))]
-fn read_store_for<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    f: impl FnOnce(&store::TechStore, &crate::World) -> R,
-) -> R {
-    store::with_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), f)
-}
-
-#[cfg(test)]
-fn read_store_for<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    f: impl FnOnce(&store::TechStore, &crate::World) -> R,
-) -> R {
-    match owner {
-        Some(owner) => store::with_in(owner, f),
-        None => store::with(f),
-    }
-}
-
-#[cfg(not(test))]
-fn write_store_for<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    f: impl FnOnce(&mut store::TechStore) -> R,
-) -> R {
-    store::with_mut_in(owner.unwrap_or(&crate::astar::world_view::RegisteredWorld), f)
-}
-
-#[cfg(test)]
-fn write_store_for<R>(
-    owner: Option<&dyn crate::world::game_hooks::GameWorld>,
-    f: impl FnOnce(&mut store::TechStore) -> R,
-) -> R {
-    match owner {
-        Some(owner) => store::with_mut_in(owner, f),
-        None => store::with_mut(f),
-    }
-}
-
 impl TreeRecords for TreeWalk<'_> {
     fn tree(&self) -> Tree {
         self.t
@@ -1695,10 +1657,10 @@ impl TreeRecords for TreeWalk<'_> {
         self.game.verify_failed(line)
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        read_store_for(self.owner, f)
+        store::with_in(self.owner, f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        write_store_for(self.owner, f)
+        store::with_mut_in(self.owner, f)
     }
 }
 impl TechHost for TreeWalk<'_> {
@@ -1805,7 +1767,7 @@ impl TechHost for TreeWalk<'_> {
 }
 /// Save streams need the tree's own records and a file, never gameplay callbacks.
 struct Archive<'a> {
-    owner: Option<&'a dyn crate::world::game_hooks::GameWorld>,
+    owner: &'a dyn crate::world::game_hooks::GameWorld,
     tree: Tree,
     file: crate::units::player_save::SaveCtx,
 }
@@ -1817,10 +1779,10 @@ impl TreeRecords for Archive<'_> {
         ee_base::error::verify(r"C:\EEX\Empire Earth\Player\EEPlayer.cpp", line as u32, "false");
     }
     fn read_store<R>(&self, f: impl FnOnce(&store::TechStore, &crate::World) -> R) -> R {
-        read_store_for(self.owner, f)
+        store::with_in(self.owner, f)
     }
     fn write_store<R>(&mut self, f: impl FnOnce(&mut store::TechStore) -> R) -> R {
-        write_store_for(self.owner, f)
+        store::with_mut_in(self.owner, f)
     }
 }
 impl TechFile for Archive<'_> {
@@ -1845,17 +1807,7 @@ pub(crate) fn load_player_tree_in(
     (major, minor): (u32, u32),
 ) -> i32 {
     let tree = Tree(id);
-    tree_load(&mut Archive { owner: Some(owner), tree, file }, tree, major, minor)
-}
-
-#[cfg(test)]
-pub(crate) fn load_player_tree(
-    id: TechTreeId,
-    file: crate::units::player_save::SaveCtx,
-    (major, minor): (u32, u32),
-) -> i32 {
-    let tree = Tree(id);
-    tree_load(&mut Archive { owner: None, tree, file }, tree, major, minor)
+    tree_load(&mut Archive { owner, tree, file }, tree, major, minor)
 }
 
 pub(crate) fn save_player_tree_in(
@@ -1864,13 +1816,7 @@ pub(crate) fn save_player_tree_in(
     file: crate::units::player_save::SaveCtx,
 ) -> i32 {
     let tree = Tree(id);
-    tree_save(&mut Archive { owner: Some(owner), tree, file }, tree)
-}
-
-#[cfg(test)]
-pub(crate) fn save_player_tree(id: TechTreeId, file: crate::units::player_save::SaveCtx) -> i32 {
-    let tree = Tree(id);
-    tree_save(&mut Archive { owner: None, tree, file }, tree)
+    tree_save(&mut Archive { owner, tree, file }, tree)
 }
 
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).
@@ -1900,13 +1846,8 @@ impl BoundTree {
         Self::resolve(world, world.tech().fields(node).mTree?)
     }
 
-    pub(crate) fn walk(&self) -> TreeWalk<'_> {
-        TreeWalk::bind(None, self.game.as_ref(), self.id, self.recording.clone())
-    }
-
-    #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn walk_in<'a>(&'a self, owner: &'a dyn crate::world::game_hooks::GameWorld) -> TreeWalk<'a> {
-        TreeWalk::bind(Some(owner), self.game.as_ref(), self.id, self.recording.clone())
+        TreeWalk::bind(owner, self.game.as_ref(), self.id, self.recording.clone())
     }
 }
 

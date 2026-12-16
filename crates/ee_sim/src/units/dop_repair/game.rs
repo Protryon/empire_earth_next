@@ -152,12 +152,13 @@ impl Repair<'_> {
         if research != TECH_NONE {
             host_fwd::UnitMedia::LoadTechnology(research).post(self.unit);
         }
-        let tech =
-            rec::with_unit_and_class_in(self.owner, self.unit, |_, _, class| class.map(|c| c.fields.mTechnology))
-                .flatten()
-                .unwrap_or_default();
-        let node = host_fwd::tech_node_ptr(self.player(), i64::from(tech));
-        let kind = rec::with_node_data(node, |d| d.fields.mKind);
+        let kind = rec::with_unit_and_class_in(self.owner, self.unit, |world, unit, class| {
+            let tech = class.map_or(0, |c| c.fields.mTechnology);
+            let tree = world.player(unit.rts.mPlayer?)?.objects.mTechnologies?;
+            let node = world.tech().tree_get(tree, tech)?;
+            Some(world.tech().node_data(node)?.fields.mKind)
+        })
+        .flatten();
         let (hp, built) = self.read(|u| (u.unit.mHitPoints, u.complex.mIsBuilt));
         if let Some(loading) = wonder_timer(self.version, kind, hp, built) {
             let refs = crate::units::player::refs_of(self.player()).expect("a player host");
@@ -167,7 +168,8 @@ impl Repair<'_> {
     fn held_and_holder(&self, stranded: bool) {
         links::Held.commit_in(self.owner, self.unit);
         if stranded {
-            player_lists::player_op(
+            player_lists::player_op_in(
+                self.owner,
                 self.player(),
                 player_lists::PlayerList::Stranded,
                 player_lists::ListOp::Add(self.unit),
