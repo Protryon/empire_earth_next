@@ -101,6 +101,15 @@ impl Selection for NearestPrey<'_> {
     }
 }
 
+/// Resolve the member's live herd in the same borrow as the herd fields
+/// and generation. A missing unit follows the original null herd path.
+pub(super) fn member_edit(
+    world: &crate::World,
+    unit: u64,
+) -> crate::astar::objects::AreaEdit<super::herd::EeHerdFields> {
+    crate::astar::objects::AreaEdit::Update(super::read_unit_in(world, unit, |_, u| u.herd_handle()).unwrap_or(0))
+}
+
 /// Capture tile occupants in traversal order. The caller runs IsPassableBy after
 /// this borrow ends, before considering whether the corresponding owner blocks us.
 fn stand_nodes(
@@ -969,6 +978,40 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_member_edit_targets_the_herd_selected_before_the_callback() {
+        use crate::astar::objects::AreaEdit;
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let (unit, first, second) = owner.update(|world| {
+            let first = world.areas_mut().alloc_herd(9).1;
+            let second = world.areas_mut().alloc_herd(9).1;
+            let mut animal = Box::new(crate::world::Unit::new(true));
+            animal.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            animal.complex.mHerd = crate::ids::HerdHandle::from_u64(first);
+            (world.units_mut().insert(animal, false).1, first, second)
+        });
+        AreaEdit::run_phase(
+            owner,
+            |w| member_edit(w, unit),
+            |_, herd, _, _| std::ops::ControlFlow::Continue(herd),
+            |fields, herd| {
+                assert_eq!(herd, first);
+                owner.update(|world| {
+                    world.units_mut().get_by_handle_mut(unit).unwrap().complex.mHerd =
+                        crate::ids::HerdHandle::from_u64(second)
+                });
+                fields.mState = 7;
+            },
+        );
+        owner.inspect(|world| {
+            assert_eq!(world.areas().herd_fields(first).unwrap().mState, 7);
+            assert_ne!(world.areas().herd_fields(second).unwrap().mState, 7);
+            assert!(matches!(member_edit(world,unit),AreaEdit::Update(h) if h==second));
+            assert!(matches!(member_edit(world, 0), AreaEdit::Update(0)));
+        });
+    }
 
     #[test]
     fn leaving_checks_the_live_queue_and_floors_negative_coordinates() {

@@ -302,6 +302,14 @@ impl TownTable {
         self.towns.get(id).map(Box::as_ref)
     }
 
+    /// A point callback can retire a town and reuse its handle. Only the
+    /// original generation receives the new group, keeping nested field edits.
+    pub(crate) fn assign_patrol(&mut self, id: AreaId, group: crate::ids::PatrolGroupId) {
+        if let Some(town) = self.towns.get_mut(id) {
+            town.town.mPatrolGroup = Some(group);
+        }
+    }
+
     pub fn get_mut(&mut self, handle: u64) -> Option<&mut EeCpTownObj> {
         let id = *self.town_by_handle.get(&handle)?;
         self.towns.get_mut(id).map(Box::as_mut)
@@ -1113,14 +1121,16 @@ impl<F: PlayerArea> AreaEdit<F> {
 
     /// Project companion fields in the same generation as the destination, using
     /// the supplied simulation owner across callbacks and nested deletions.
+    #[cfg(test)]
     pub(crate) fn run_with_in<T, R>(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         inputs: impl FnOnce(&crate::World) -> T,
         body: impl FnOnce(u64, &mut F, AreaRuntime, T) -> R,
     ) -> R {
-        self.run_phase(
+        Self::run_phase(
             owner,
+            |_| self,
             |world, handle, _, runtime| std::ops::ControlFlow::Continue((handle, runtime, inputs(world))),
             |fields, (handle, runtime, companion)| body(handle, fields, runtime, companion),
         )
@@ -1129,17 +1139,18 @@ impl<F: PlayerArea> AreaEdit<F> {
     /// Complete pure area work under one borrow. If a route or herd needs
     /// game callbacks, release the borrow first and publish the changes last.
     pub(crate) fn run_phase<T, R>(
-        self,
         owner: &dyn crate::world::game_hooks::GameWorld,
+        select: impl FnOnce(&crate::World) -> Self,
         prepare: impl FnOnce(&mut crate::World, u64, &mut F, AreaRuntime) -> std::ops::ControlFlow<R, T>,
         resume: impl FnOnce(&mut F, T) -> R,
     ) -> R {
         use std::ops::ControlFlow::{Break, Continue};
         let session = super::cm_passes::RegionOwner(owner);
-        let deleting = matches!(self, Self::Delete(_));
-        let timed = matches!(self, Self::TimedUpdate(_));
         let pending = session.update(|world| {
-            let handle = match self {
+            let edit = select(world);
+            let deleting = matches!(edit, Self::Delete(_));
+            let timed = matches!(edit, Self::TimedUpdate(_));
+            let handle = match edit {
                 Self::Create(init) => F::allocate(world, init),
                 Self::Update(h) | Self::TimedUpdate(h) | Self::Delete(h) => h,
             };
