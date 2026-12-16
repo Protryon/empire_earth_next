@@ -391,12 +391,13 @@ impl RestHost for World {
         self.observe(IsHuman, 0, 0, 0);
         false
     }
-    fn no_human_defeat(&mut self) -> bool {
+    fn prevent_defeat(&mut self, local: bool) -> bool {
         self.observe(NoHumanDefeat, 0, 0, 0);
-        self.prevent_defeat
-    }
-    fn note_prevented_defeat(&mut self) {
-        self.observe(NoDefeatHit, 0, 0, 0);
+        if self.prevent_defeat && local {
+            self.observe(NoDefeatHit, 0, 0, 0);
+            return true;
+        }
+        false
     }
     fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
         self.observe(KillKilled, unit, killed as i64, 0);
@@ -552,6 +553,25 @@ fn removing_a_unit_leaves_its_region_only_on_a_tile() {
     let mut w = World { on_tile: true, ..Default::default() };
     removing_unit(&mut w, 9);
     assert_eq!(w.calls.last(), Some(&(InfluenceRemove, 9, 3, 4)));
+}
+
+#[test]
+fn prevention_and_batch_resets_are_session_local() {
+    let a = crate::world::game_hooks::SharedWorld::default();
+    let b = crate::world::game_hooks::SharedWorld::default();
+    a.defeat_guard.configure(true);
+    assert!(a.defeat_guard.prevent_local_defeat());
+    assert!(!b.defeat_guard.prevent_local_defeat());
+    assert_eq!(b.defeat_guard.hits(), 0);
+    b.defeat_guard.configure(true);
+    assert!(b.defeat_guard.prevent_local_defeat());
+    a.defeat_guard.reset_hits();
+    assert_eq!(a.defeat_guard.hits(), 0);
+    assert_eq!(b.defeat_guard.hits(), 1);
+    a.defeat_guard.configure(false);
+    assert!(!a.defeat_guard.prevent_local_defeat());
+    assert!(b.defeat_guard.prevent_local_defeat());
+    assert_eq!(b.defeat_guard.hits(), 2);
 }
 
 #[test]

@@ -109,6 +109,7 @@ impl TextFile {
 struct Out {
     /// The same recording spans a whole batch. Do not keep its session alive.
     recording: Weak<ee_sim::app::capture::Recording>,
+    defeat_guard: Weak<ee_sim::units::player_rest::DefeatGuard>,
     trace: Option<TextFile>,
     log: Option<TextFile>,
     checksum: Option<TextFile>,
@@ -216,6 +217,7 @@ pub fn install(
     let open = TextFile::create;
     let mut out = Out {
         recording: Weak::new(),
+        defeat_guard: Weak::new(),
         trace: None,
         log: None,
         checksum: None,
@@ -385,7 +387,7 @@ impl Driver {
             let t = lock(&self.times);
             (t.start.elapsed().as_secs_f64(), t.game.map(|g| g.elapsed().as_secs_f64()), t.phases.clone())
         };
-        let hits = self.game.no_human_defeat_hits(-1);
+        let hits = lock(&self.out).defeat_guard.upgrade().map_or(0, |guard| guard.hits());
         let text = {
             let run = lock(&self.run);
             report::report(&ReportInput {
@@ -1155,7 +1157,6 @@ impl Driver {
         *lock(&self.run) = new_run();
         lock(&self.out).load_failure.clear();
         lock(&self.chosen).clear();
-        self.game.no_human_defeat_hits(0);
         self.observe_ticks.store(false, std::sync::atomic::Ordering::Release);
         lock(&self.times).game = None;
     }
@@ -1165,6 +1166,10 @@ impl Driver {
         *lock(&self.game_index) = index;
         *self.opt() = game.clone();
         self.reset_run();
+        if let Some(guard) = lock(&self.out).defeat_guard.upgrade() {
+            guard.reset_hits();
+            guard.configure(game.no_human_defeat);
+        }
         self.game.set_switches(&self.switches());
         if after_game {
             // (the first game's wall time and phases count from the process's start)
@@ -1244,7 +1249,6 @@ impl Driver {
         EeSimDriverSwitches {
             seed_set: i32::from(o.load_save.is_empty()),
             seed: o.seed as u32,
-            no_human_defeat: i32::from(o.no_human_defeat),
             port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
             scenario_dialogs: !o.scenario.is_empty() || !o.campaign.is_empty(),
         }
@@ -1522,7 +1526,12 @@ impl Driver {
     /// the registered recording before any startup activity can emit a record.
     #[cfg(not(test))]
     pub(crate) fn prepare_recording(&self, shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-        lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
+        shared.defeat_guard.configure(self.opt().no_human_defeat);
+        {
+            let mut out = lock(&self.out);
+            out.defeat_guard = std::sync::Arc::downgrade(&shared.defeat_guard);
+            out.recording = std::sync::Arc::downgrade(&shared.recording);
+        }
         if let Some((ms, path)) = &self.process.rng_trace {
             super::stdio::rng_trace(shared, *ms, path);
         }

@@ -5,7 +5,7 @@
 //!
 //! Only harness sessions (the tour, gates.sh's games) run the fixture.
 
-use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimPortOffset, gPlatSimSeed, gPlatSimSeedSet};
+use ee_base::plat_core::sim::{gPlatSimPortOffset, gPlatSimSeed, gPlatSimSeedSet};
 
 use super::host::{Call, EeFixtureCall, EeFixtureOp as Op, EeFixtureSink};
 use crate::gamecpp as gc;
@@ -41,8 +41,6 @@ pub(super) fn run(call: &mut EeFixtureCall, command: &str, ids: &[i32], sink: &m
             if i[0] == 0 {
                 gPlatSimSeed.set(i[1] as u32);
                 gPlatSimSeedSet.set(1);
-            } else if i[0] == 1 {
-                gPlatSimNoHumanDefeat.set(i[1] as i32);
             } else {
                 gPlatSimPortOffset.set(i[1] as i32);
             }

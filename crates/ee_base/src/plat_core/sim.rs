@@ -50,9 +50,7 @@ pub static gPlatSimMode: CVar = CVar::new(0);
 pub static gPlatSimRun: CVar = CVar::new(0);
 pub static gPlatSimSeedSet: CVar = CVar::new(0);
 pub static gPlatSimSeed: CVarU32 = CVarU32::new(0);
-pub static gPlatSimNoHumanDefeat: CVar = CVar::new(0);
 pub static gPlatSimPortOffset: CVar = CVar::new(0);
-pub static gPlatSimNoHumanDefeatHits: CVar = CVar::new(0);
 
 /// The display EE-SIM's game sees (logical size and pixels): the one the simulation goldens were made with (the
 /// harness machine's desktop until 2026-11-27, 1728x1084 at 96 DPI: a windowed game of 1382x866 in a 1382x867
@@ -90,7 +88,6 @@ mod tests {
         assert_eq!(gPlatSimMode.get(), 0);
         assert_eq!(gPlatSimRun.get(), 0);
         assert_eq!(gPlatSimSeed.get(), 0);
-        assert_eq!(gPlatSimNoHumanDefeatHits.get(), 0);
         assert_eq!(size_of::<CVar>(), size_of::<i32>());
         assert_eq!(align_of::<CVar>(), align_of::<c_int>());
         assert_eq!(size_of::<CVarU32>(), size_of::<u32>());

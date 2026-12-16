@@ -648,9 +648,7 @@ pub fn ee_gamecpp_world_remove_player(
 ) {
     let w = w as P;
     // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
-    use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimNoHumanDefeatHits};
-    if gPlatSimNoHumanDefeat.get() != 0 && !won && id as i32 == current(w) {
-        gPlatSimNoHumanDefeatHits.set(gPlatSimNoHumanDefeatHits.get().wrapping_add(1));
+    if !won && id as i32 == current(w) && owner.inspect(|arena| arena.shared.defeat_guard.prevent_local_defeat()) {
         return;
     }
     let pl = player(w, id);
