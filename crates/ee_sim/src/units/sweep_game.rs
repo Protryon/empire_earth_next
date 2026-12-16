@@ -83,7 +83,7 @@ impl GroupCapture for UnitSweepHost<'_> {
         goals::set_group_movement_for(self.0, goal, together);
     }
     fn goal_sample(&mut self, goal: u64) -> (u8, u32, [f32; 3]) {
-        crate::units::goal_obj::capture_location(goal)
+        crate::units::goal_obj::capture_location_in(self.0, goal)
     }
 }
 impl ActiveGroups for UnitSweepHost<'_> {
