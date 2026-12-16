@@ -6,8 +6,7 @@
 //! player's state a cheat changes: its five resources, instant build and seeing all, its epoch, an FNV-1a of its units'
 //! ids, hit points, resource amounts and (a complex unit's) flight time, power and commandable flag, one of its
 //! upgrades' improvement levels, and the camera's location. Last, a code applied with the cheats off (it does
-//! nothing). The world is read through the views; the cheats' parse and dispatch, the switch, the upgrades' levels
-//! and the camera are the C++'s ([`EeAppCheatSweepHost`]).
+//! nothing). Each CHEF player section uses a single borrowed world after all command callbacks return.
 #![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_sim::world::{PlayerView, WorldView};
@@ -24,7 +23,7 @@ pub struct CheatCall {
 
 /// The host calls of the cheat sweep.
 pub trait CheatSweepHost {
-    fn epoch(&self, tree: ee_sim::ids::TechTreeId) -> i32;
+    fn append_players(&self, roster: WorldView<'_>, out: &mut Payload);
     /// Use the same session for parsed lines, nested chat and post-command player snapshots.
     fn recording_active(&self) -> bool;
     fn record(&mut self, tag: u32, bytes: &[u8]);
@@ -34,9 +33,6 @@ pub trait CheatSweepHost {
     fn apply(&mut self, cheat: CheatCall);
     /// `gWorld.mCheatsEnabled = on`; returns the value before.
     fn set_enabled(&mut self, on: bool) -> bool;
-    /// Upgrade `index` of player `player` (an `EEPlayer*`): `Some(Some(levels))` if present,
-    /// `Some(None)` if empty slot, `None` past the last.
-    fn levels(&mut self, player: u64, index: u32) -> Option<Option<[i32; 16]>>;
     /// The camera's location at its fraction (x, y, z).
     fn camera(&mut self) -> [f32; 3];
 }
@@ -102,24 +98,24 @@ const CHEAT_LINES: [Line; 42] = [
 const RESOURCES: std::ops::RangeInclusive<usize> = 2..=6;
 
 /// A player's part of CHEF.
-fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>) {
+fn player_state(world: &ee_sim::World, r: &mut Payload, p: &PlayerView<'_>) {
     let caps: [i32; 7] = p.player().saved.mResourceCaps;
     for i in RESOURCES {
         r.i32(caps[i]);
     }
     let instant: bool = p.player().fields.mInstantBuild;
     r.u32(u32::from(instant) | u32::from(p.sees_all()) << 1);
-    r.i32(p.player().objects.mTechnologies.map_or(-1, |tree| h.epoch(tree)));
+    r.i32(p.player().objects.mTechnologies.map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch));
     let mut units = Fnv::default();
     let mut count = 0u32;
-    crate::gamecpp::records::visit_player_units(p, |_, u| {
+    for u in p.units_in(world) {
         count += 1;
         units.i32(u.id() as i32);
         let hit_points: i32 = u.hit_points() as i32;
         units.bytes(&hit_points.to_le_bytes());
         let amount: i32 = u.resource_amount() as i32;
         units.i32(amount);
-        if let Some(x) = u.complex_unit() {
+        if let Some(x) = u.complex_unit_in(world) {
             let cf = x.complex_fields();
             let flight: i32 = cf.mFlightTime;
             let power: i32 = cf.mPower;
@@ -128,17 +124,27 @@ fn player_state(h: &mut impl CheatSweepHost, r: &mut Payload, p: &PlayerView<'_>
             units.bytes(&power.to_le_bytes());
             units.i32(i32::from(commandable));
         }
-    });
+    }
     r.u32(count).hash64(units.0);
     let mut levels = Fnv::default();
-    let mut index = 0;
-    while let Some(slot) = h.levels(p.handle(), index) {
-        if let Some(values) = slot {
-            values.iter().for_each(|v| levels.i32(*v));
+    for &upgrade in &p.player().objects.upgrades {
+        if let Some(entry) = world.upgrade(upgrade) {
+            for &v in entry.levels() {
+                levels.i32(v);
+            }
         }
-        index += 1;
     }
     r.hash64(levels.0);
+}
+
+/// Use the published slots in their original order, resolving unit links and
+/// upgrades against the same session as the command that just completed.
+pub(crate) fn append_players(world: &ee_sim::World, roster: WorldView<'_>, out: &mut Payload) {
+    for i in 0..roster.num_players() as usize {
+        if let Some(player) = roster.player(i) {
+            player_state(world, out, &player);
+        }
+    }
 }
 
 /// CHEF: after line `text`, every player's state and the camera.
@@ -147,11 +153,7 @@ fn effect(h: &mut impl CheatSweepHost, world: Option<WorldView<'_>>, text: &str)
     r.0.extend_from_slice(text.as_bytes());
     r.u32(0);
     if let Some(w) = world {
-        for i in 0..w.num_players() as usize {
-            if let Some(p) = w.player(i) {
-                player_state(h, &mut r, &p);
-            }
-        }
+        h.append_players(w, &mut r);
     }
     let camera = h.camera();
     r.f32(camera[0]).f32(camera[1]).f32(camera[2]);
@@ -199,7 +201,7 @@ mod tests {
         records: Vec<(u32, usize, Vec<u8>)>,
     }
     impl CheatSweepHost for Trace {
-        fn epoch(&self, _: ee_sim::ids::TechTreeId) -> i32 {
+        fn append_players(&self, _: WorldView<'_>, _: &mut Payload) {
             unreachable!("no players in the command trace")
         }
         fn recording_active(&self) -> bool {
@@ -217,12 +219,32 @@ mod tests {
         fn set_enabled(&mut self, enabled: bool) -> bool {
             std::mem::replace(&mut self.enabled, enabled)
         }
-        fn levels(&mut self, _: u64, _: u32) -> Option<Option<[i32; 16]>> {
-            None
-        }
         fn camera(&mut self) -> [f32; 3] {
             [0.0; 3]
         }
+    }
+
+    #[test]
+    fn player_trace_skips_empty_upgrade_slots_and_preserves_level_order() {
+        let mut world = ee_sim::World::new();
+        let mut player = ee_sim::world::Player::new();
+        let tree = world.tech_mut().new_tree();
+        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
+        player.objects.mTechnologies = Some(tree);
+        let mut expected = Fnv::default();
+        for level in [7, 2] {
+            let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
+            upgrade.levels = [level; 16];
+            player.objects.upgrades.extend([0, world.register_upgrade(upgrade)]);
+            for _ in 0..16 {
+                expected.i32(level);
+            }
+        }
+        let mut payload = Payload::default();
+        player_state(&world, &mut payload, &PlayerView::from_player(&player));
+        let mut end = Payload::default();
+        end.i32(4).u32(0).hash64(Fnv::default().0).hash64(expected.0);
+        assert_eq!(&payload.0[24..], end.0);
     }
 
     #[test]
