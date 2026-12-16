@@ -151,6 +151,34 @@ pub trait RasterizerHost: Sync {
     fn texture_dereference(&self, texture: usize);
 }
 
+/// A `GERasterizer*`: the rasterizer's Rust object and its DX7 plug-in. The start-up makes the one the game uses
+/// (`startup::tnl_rasterizer`); repr(C) because the game's glue (gamecpp rast.rs `GeRasterizerCxx`) reads the same
+/// two fields from `gRasterizer`.
+#[repr(C)]
+#[derive(Debug)]
+pub struct RasterizerRecord {
+    /// `mRust`.
+    pub rust: *mut EeGeRasterizer,
+    /// `mDX7`.
+    pub dx7: *mut RecordDx7,
+}
+
+/// The record's plug-in (the DX7 plug-in is not in the unit tests' build).
+#[cfg(not(test))]
+pub type RecordDx7 = crate::dx7::rastobj::EeDx7Rasterizer;
+#[cfg(test)]
+pub type RecordDx7 = c_void;
+
+impl RasterizerRecord {
+    /// The record at a rasterizer's owner handle.
+    ///
+    /// # Safety
+    /// `owner` is a live record (the records live for the program).
+    pub unsafe fn from_owner(owner: usize) -> &'static Self {
+        &*(owner as *const Self)
+    }
+}
+
 /// The game's objects: the name a `UString`, the lock ee_base's, the plug-in DX7's, the resources `cppobj` shells.
 #[cfg(not(test))]
 pub struct GameRasterizerHost;
@@ -173,14 +201,13 @@ impl RasterizerHost for GameRasterizerHost {
         unsafe { ee_base::ts::ee_ts_section_free(lock as *mut ee_base::ts::EeTsSection) }
     }
     fn activate(&self, owner: usize) -> isize {
-        // SAFETY: `owner` is a `GERasterizer` record: the Rust rasterizer, then the DX7 one (lle/GERasterizer.h)
-        unsafe {
-            let dx7 = *((owner as *const *mut crate::dx7::rastobj::EeDx7Rasterizer).add(1));
-            if dx7.is_null() {
-                0
-            } else {
-                crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize
-            }
+        // SAFETY: `owner` is the rasterizer's record
+        let dx7 = unsafe { RasterizerRecord::from_owner(owner) }.dx7;
+        if dx7.is_null() {
+            0
+        } else {
+            // SAFETY: the record's live plug-in
+            unsafe { crate::dx7::rastobj::EeDx7Rasterizer::activate_rasterizer(dx7) as isize }
         }
     }
     fn surface_release(&self, surface: usize) {
