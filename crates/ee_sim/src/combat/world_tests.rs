@@ -711,8 +711,8 @@ fn combat_uses_the_supplied_map_and_keeps_each_scan_order() {
     let mut stored = Stored::with_world(&mut fallback, &world);
     assert_eq!(stored.map_size(), 4);
     assert_eq!(crate::combat::reads::impact_region(&world, handle), Some(vec![12, 13]));
-    assert_eq!(stored.tile_units(3, 1), [13, 12]);
-    assert!(stored.tile_units(-1, 1).is_empty());
+    assert_eq!(crate::combat::damage::tile_occupants(&world, 3, 1), [13, 12]);
+    assert!(crate::combat::damage::tile_occupants(&world, -1, 1).is_empty());
     // Disabled capture must not attempt to resolve fixture handles as live victims.
     stored.capture_area(handle, 0, &[12, 13], [3, 1], 1., false);
 }

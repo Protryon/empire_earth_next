@@ -835,7 +835,9 @@ mod tests {
         assert!(!active(&world));
         recording.flush().unwrap();
         let bytes = sink.0.lock().unwrap();
-        let words: Vec<_> = bytes.chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect();
+        let (words, remainder) = bytes.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        let words: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
         let tag = u32::from_le_bytes(*b"PLCE");
         assert_eq!(words, [tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 42, tag, 16, plce::UNIT_ADDED, u32::MAX, 1, 39]);
     }

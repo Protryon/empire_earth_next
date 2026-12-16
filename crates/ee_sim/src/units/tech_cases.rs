@@ -94,8 +94,8 @@ impl Research {
     }
 }
 
-pub(crate) fn due_research(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) -> Option<(i64, bool)> {
-    let r = UnitQuery::Unit(unit).read_for(owner, Research::read)??;
+pub(super) fn due_research(world: &crate::World, unit: u64) -> Option<(i64, bool)> {
+    let r = Research::read(world, unit)?;
     r.node?;
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
 }
@@ -368,7 +368,6 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
 pub trait ResearchHost {
     #[cfg(test)]
     fn research_node(&mut self, unit: u64, technology: i64) -> u64;
-    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64;
     #[cfg(test)]
     fn current_node(&mut self, unit: u64) -> u64;
     #[cfg(test)]
@@ -384,16 +383,6 @@ pub trait ResearchHost {
 
 #[cfg(not(test))]
 impl ResearchHost for crate::units::cu_body::game::Game<'_> {
-    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
-        UnitQuery::Unit(unit)
-            .read_for(self.world_owner(), |world, handle| {
-                let class = world.class(rec::unit_in(world, handle)?.unit.mUnitClass?)?;
-                crate::tech::nodes::PlayerTechnology(class.fields.mTechnology as i32).read(world, player)
-            })
-            .flatten()
-            .map_or(0, TechNodeId::to_raw)
-    }
-
     fn upgrade_area_template(&mut self, unit: u64, player: u64, index: usize) -> Option<super::cu_body::AreaTemplate> {
         crate::units::rec::with_unit_and_class_in(self.world_owner(), unit, |world, _, class| {
             let ty = class?.fields.mUnitType as i32 as usize;
@@ -410,9 +399,7 @@ impl<H: crate::units::cu_body::CuHost + ?Sized> ResearchHost for H {
     fn research_node(&mut self, unit: u64, technology: i64) -> u64 {
         self.record(Trace::ResearchNode, unit, 0, technology, 0, &mut [0.0; 4]) as u64
     }
-    fn class_tech_node(&mut self, unit: u64, player: u64) -> u64 {
-        self.record(Trace::ClassTechNode, unit, player, 0, 0, &mut [0.0; 4]) as u64
-    }
+
     fn current_node(&mut self, unit: u64) -> u64 {
         self.record(Trace::CurrentNode, unit, 0, 0, 0, &mut [0.0; 4]) as u64
     }
