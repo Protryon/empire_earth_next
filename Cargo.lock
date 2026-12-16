@@ -1336,6 +1336,8 @@ dependencies = [
  "ee_lobby_server",
  "ee_net_tcp",
  "reqwest",
+ "serde",
+ "serde_json",
  "sqlx",
  "tokio",
  "url",

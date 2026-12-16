@@ -124,12 +124,13 @@ Internet play through one central service, reached only over HTTPS:
 - Each player opens `wss://<server>/v1/games/{gameId}/relay` with its ticket. The server is a **tunnel, not a game
   host**: it carries the existing `ee_net` lockstep byte streams unchanged between the host's lockstep server and each
   client, so the lockstep protocol, its ordering and its determinism do not change.
-- Frames: binary WebSocket messages, `[u8 channel][u16 peer][payload]`; channel 0 game (33334's stream), 1 transfer
-  (33335's stream), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
+- Frames: binary WebSocket messages, `[u8 channel][u16 peer][payload]`; channel 0 game (the lockstep's UDP datagrams
+  on 33334, one per frame: the relay keeps frame boundaries and order), 1 transfer (33335's TCP stream; the adapter
+  adds its own one-byte open/data/close tag to each frame), 2 control (peer joined/left, keep-alive). The host's relay connection carries every peer's
   streams multiplexed by `peer`; a client's carries only its own.
-- On the client, the relay is a new implementation of `ee_net_tcp`'s `Host` trait (the seam C2.2 created): the plug-in
-  and the lockstep code above it see sockets as before. The host's lockstep server accepts relay peers as if they were
-  TCP connections.
+- On the client, the relay is a new implementation of `ee_net_tcp`'s `Host` trait (the seam C2.2 created),
+  `ee_net::net::relay_host::RelayHost`: the plug-in and the lockstep code above it see sockets as before (virtual
+  addresses 10.88.x.y per peer). The host's lockstep server accepts relay peers as if they were LAN peers.
 - Latency: one extra hop through the server. The tick interval and the lag tuning (`tune.rs`) already absorb
   Internet latency; measure in the gate below. A direct peer path (host reachable) can be added later as an option;
   it is not part of "everything over HTTPS".
