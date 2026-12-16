@@ -1541,9 +1541,7 @@ pub trait UnitActionHost: UcHost {
         #[cfg(not(test))]
         {
             use super::cu_records::RecordQuery;
-            super::uck_dispatch::SoundClass(Some(class))
-                .live_in(self.action_owner(), unit)
-                .parameters(self.action_owner(), sound)
+            super::uck_dispatch::SoundClass(Some(class), sound).live_in(self.action_owner(), unit)
         }
         #[cfg(test)]
         panic!("unexpected sound parameters for {class} {unit} {sound}");

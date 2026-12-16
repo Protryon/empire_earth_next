@@ -296,9 +296,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         0
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4]) {
-        let params = super::uck_dispatch::SoundClass(None)
-            .live_in(self.world_owner(), unit)
-            .parameters(self.world_owner(), sound);
+        let params = super::uck_dispatch::SoundClass(None, sound).live_in(self.world_owner(), unit);
         parameters[..3].copy_from_slice(&params);
     }
     fn reference_other(&mut self, _unit: u64, other: u64) {
@@ -469,17 +467,6 @@ fn departing_dot(world: &crate::World, record: &crate::world::Unit) -> Option<cr
     crate::app::minimap::live::UnitDot::read(world, record)
 }
 
-impl OwnedLiveUnit<'_> {
-    fn death_sound(&mut self, link: u64, class: u64) {
-        use crate::units::audio::{self, Playback};
-        let unit = self.unit;
-        let params =
-            super::uck_dispatch::SoundClass(Some(class)).live_in(self.owner, unit).parameters(self.owner, link);
-        // Parameter lookup can invoke class behavior, so read the sound again.
-        audio::UnitCue::Death.live_in(self.owner, unit).play(self.owner, Playback::Spatial(params));
-    }
-}
-
 impl UnitLife for OwnedLiveUnit<'_> {
     fn begin_death(&mut self) -> bool {
         use crate::units::dm_body;
@@ -529,9 +516,13 @@ impl UnitLife for OwnedLiveUnit<'_> {
         let unit = self.unit;
         // Prepare sight in whichever phase actually completes the death.
         // A queued effect or sound must run before that phase reads the unit.
-        let ready = |world: &crate::World, phase: DeathPhase| match phase {
+        let ready = |world: &mut crate::World, phase: DeathPhase| match phase {
             DeathPhase::Effect(effect) => DeathPhase::Effect(effect),
-            DeathPhase::Sound { link, class } => DeathPhase::Sound { link, class },
+            DeathPhase::Sound { link, class } => {
+                let params = super::uck_dispatch::SoundClass(Some(class), link).resolve(world, unit);
+                super::audio::Cue::new(world, link).queue(world, super::audio::Playback::Spatial(params));
+                DeathPhase::Sound { link, class }
+            }
             DeathPhase::Ready { complex, sight } => {
                 DeathPhase::Ready { complex, sight: sight.map(|(x, y)| (PreparedSight::read(world, unit), [x, y])) }
             }
@@ -551,8 +542,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         ready(step.world, phase)
                     })
                 }
-                DeathPhase::Sound { link, class } => {
-                    self.death_sound(link, class);
+                DeathPhase::Sound { .. } => {
                     phase = UnitStep::for_owner(self.owner, unit, |mut step| {
                         let sight = step.finish_death();
                         ready(step.world, DeathPhase::Ready { complex: false, sight })
