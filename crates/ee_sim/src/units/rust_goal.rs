@@ -1766,11 +1766,13 @@ impl BuildHost for OpHost<'_> {
     fn surrounding_tiles(&mut self, target: u64) -> Vec<(i32, i32)> {
         #[cfg(not(test))]
         {
-            let class = super::cu_fwd_view::class_for(self.owner, target);
-            super::uu_host::surrounding_tiles_of(self.owner, class, target, 1)
-                .into_iter()
-                .map(|[x, y]| (x, y))
-                .collect()
+            let mut tiles = Vec::new();
+            super::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(self.owner, |world, unit| {
+                let class =
+                    unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
+                super::ucn_noted::surrounding_tiles_in(world, (class, target), &mut tiles, 1, false);
+            });
+            tiles.into_iter().map(|[x, y]| (x, y)).collect()
         }
         #[cfg(test)]
         {

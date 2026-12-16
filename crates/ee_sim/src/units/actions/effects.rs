@@ -156,11 +156,7 @@ impl ActionReads<'_> {
     pub(super) fn fly_off_map(&mut self) {
         self.note(ActionNote::FlyOffMap, 0, 0);
         #[cfg(not(test))]
-        {
-            let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::uca_air::game::depart(self.owner, class, unit);
-        }
+        uca_air::game::depart(self.host);
     }
     pub(super) fn circle_side(&mut self) {
         self.note(ActionNote::CircleSide, 0, 0);

@@ -444,9 +444,6 @@ impl PmHost for Game<'_> {
         })
         .unwrap_or(false)
     }
-    fn has_arrived(&mut self, obj: u64, distance: f32) -> bool {
-        crate::units::ucn_noted::ee_units_ucn_has_arrived(self.owner, obj, distance)
-    }
     fn is_swimming(&mut self, obj: u64) -> bool {
         crate::units::unit_queries::ActionQueries { owner: self.owner, unit: obj, class: 0 }.swimming()
     }
@@ -458,7 +455,11 @@ impl PmHost for Game<'_> {
         );
     }
     fn height_at(&mut self, obj: u64, p: Ge3DPoint) -> f32 {
-        crate::units::ucn_noted::ee_units_ucn_height_at_in(self.owner, class_of(self.owner, obj), obj, p.x, p.y, p.z)
+        super::unit_queries::UnitQueries { unit: obj, class: 0 }.inspect_link_for(self.owner, |world, unit| {
+            let class =
+                unit.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, crate::world::UnitClass::as_handle);
+            super::ucn_noted::height_at_in(world, class, obj, [p.x, p.y, p.z])
+        })
     }
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool) {
         crate::units::cu_body::set_animation(
@@ -675,8 +676,9 @@ impl PmHost for Game<'_> {
     fn impact_decal(&mut self, obj: u64, p: Ge3DPoint) {
         impact_decal(self.owner, obj, p)
     }
-    fn record_arrival(&mut self, obj: u64, arrived: bool, ripple: Option<Ge3DPoint>) {
+    fn record_arrival(&mut self, obj: u64, distance: f32, ripple: Option<Ge3DPoint>) {
         let placement = super::step::UnitStep::for_owner(self.owner, obj, |step| {
+            let arrived = super::ucn_noted::has_arrived_in(step.world, obj, distance);
             if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                 unit.complex.mHasArrived = arrived;
             }
