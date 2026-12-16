@@ -737,21 +737,6 @@ pub mod game {
             execute_effect::<G>(self.scene, effect, false);
         }
     }
-    /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
-    pub fn transfer_text<F: crate::scenario::text_file::FormatError>(
-        owner: &dyn crate::world::game_hooks::GameWorld,
-        view: Option<crate::world::WorldView<'_>>,
-        manager: Option<crate::ids::ScenarioManagerId>,
-        file: &mut ee_base::fs::spec::EeFsSpec,
-        export: bool,
-        kind: u32,
-        validate: bool,
-    ) -> i32 {
-        let scene = v::ScenarioContext { view, owner: Some(owner), ..Default::default() };
-        let manager = manager.or_else(|| scene.manager()).expect("live text manager");
-        crate::scenario::text_file::transfer::<F>(scene, manager, file, export, kind, validate)
-    }
-
     // -------------------------------------------------------------------------------------------- the area
     fn deliver_area(scene: v::ScenarioContext<'_>, record: Option<Record>) {
         if let (Some(sink), Some(record)) = (scene.recording, record) {
