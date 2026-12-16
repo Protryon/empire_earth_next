@@ -702,9 +702,10 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::uu_body::game::take_over_load(crate::units::cu_body::CuHost::world_owner(self), unit, other);
     }
     fn create_remains_unit(&mut self, unit: u64) {
+        let owner = crate::units::cu_body::CuHost::world_owner(self);
         crate::units::uc_create::create_remains_unit(
-            &mut crate::units::uc_body::game::Game::default(),
-            crate::units::rec::unit_class_handle(unit),
+            &mut crate::units::uc_body::game::Game::for_owner(owner),
+            owner.inspect(|world| crate::units::rec::unit_class_handle_in(world, unit)),
             unit,
         );
     }

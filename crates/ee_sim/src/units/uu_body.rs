@@ -487,7 +487,28 @@ pub trait TargetSearchHost {
     fn search_list(&mut self, unit: u64, tile: [i32; 2]) -> u64;
 }
 
+/// The recorder and source identity captured together before a utility
+/// can mutate its inputs. The stream is entered after releasing the read.
+pub struct UtilityInput {
+    session: crate::units::uu_note::Session<'static>,
+    id: i64,
+}
+impl UtilityInput {
+    fn begin(self, kind: u32) -> (Note<'static>, i64) {
+        (Note::for_session(kind, Some(self.session)), self.id)
+    }
+}
+
+/// Values captured together from a newly converted or replaced unit.
+pub struct UtilityResult {
+    id: i64,
+    kind: i64,
+    hp: i32,
+}
+
 pub trait UbHost {
+    fn utility_input(&self, unit: u64) -> UtilityInput;
+    fn utility_result(&self, unit: u64) -> UtilityResult;
     fn health(&self, unit: u64) -> Health;
     fn set_hit_points(&mut self, unit: u64, value: i32);
     fn deselect(&mut self, unit: u64);
@@ -573,8 +594,8 @@ fn upgrade_text(
 /// `EEConvertUnit(unit, player, conversion)`: the unit converted to the player (the adaptation's grant, the class
 /// the new owner may have, the new unit's state and the statistics); the new complex unit.
 pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_index: i64, conversion: bool) -> u64 {
-    let note = Note::begin(86);
-    note.u(unit).i(player_index).b(conversion);
+    let (note, source_id) = h.utility_input(unit).begin(86);
+    note.i(source_id).i(player_index).b(conversion);
     let (player, mut purchases, mut class) = h.conversion_source(unit, player_index);
     let mut old = 0u64;
     let class_type = class.kind;
@@ -680,7 +701,10 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player_i
         }
     }
     damage_effect(h, unit, new, old, fraction);
-    note.u(new).c(if new != 0 { h.unit_class(new).handle } else { 0 });
+    if note.on() {
+        let result = h.utility_result(new);
+        note.i(result.id).i(result.kind);
+    }
     new
 }
 
@@ -786,8 +810,10 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(h: &mut H, unit: u64, player: 
 
 fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
     let Replacement { unit, player, class } = request;
-    let note = Note::begin(85);
-    note.u(unit).i(player).c(class);
+    let (note, source_id) = h.utility_input(unit).begin(85);
+    if note.on() {
+        note.i(source_id).i(player).i(if class == 0 { -2 } else { h.class(class).kind });
+    }
     let new_unit = make_unit_copy(h, unit, player, class);
     let new = h.placement(new_unit).complex;
     let fraction = h.health(unit).fraction();
@@ -820,7 +846,10 @@ fn replace<H: ConstructionHost + ?Sized>(h: &mut H, request: Replacement, replac
     {
         space_energy_wall(h, new, true);
     }
-    note.u(new).i(i64::from(h.health(new).current));
+    if note.on() {
+        let result = h.utility_result(new);
+        note.i(result.id).i(i64::from(result.hp));
+    }
     new
 }
 
@@ -937,8 +966,8 @@ pub fn find_new_target_near_old<H: UbHost + ?Sized>(h: &mut H, unit: u64, target
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
 pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
-    let note = Note::begin(64);
-    note.u(unit);
+    let (note, source_id) = h.utility_input(unit).begin(64);
+    note.i(source_id);
     if note.on() {
         note.p(*out);
     }
@@ -955,7 +984,7 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
 }
 
 trait TileHost {
-    fn tile_note(&self) -> Note<'static>;
+    fn utility_input(&self, unit: u64) -> UtilityInput;
     fn tile_exists(&mut self, tile: [i32; 2]) -> bool;
     fn move_to(&mut self, unit: u64, tile: [i32; 2]);
     fn waypoint_height(&self, unit: u64) -> Option<f32>;
@@ -967,11 +996,11 @@ trait TileHost {
 /// Move to the requested transform or snap an off-map position to its closest tile.
 /// The returned coordinates include the correction.
 fn update_unit_tile<H: TileHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
-    let note = h.tile_note();
+    let (note, source_id) = h.utility_input(unit).begin(81);
     if note.on() {
         note.m(matrix);
     }
-    note.u(unit);
+    note.i(source_id);
     let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
     let mut tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
     if h.tile_exists(tile) {
@@ -1300,8 +1329,11 @@ pub mod game {
     }
 
     impl TileHost for crate::units::eu_more::OwnedGame<'_> {
-        fn tile_note(&self) -> Note<'static> {
-            Note::for_session(81, Some(self.owner.inspect(crate::units::uu_note::Session::from_world)))
+        fn utility_input(&self, unit: u64) -> UtilityInput {
+            self.owner.inspect(|w| UtilityInput {
+                session: crate::units::uu_note::Session::from_world(w),
+                id: crate::units::uu_note::unit_id_in(w, unit),
+            })
         }
         fn tile_exists(&mut self, [x, y]: [i32; 2]) -> bool {
             self.owner.inspect(|w| {
@@ -1442,11 +1474,7 @@ pub mod game {
             }
         }
         fn grant(&mut self, player: u64, upgrade: u32) {
-            (self.commands)(UnitAction::Grant {
-                owner: self.owner.expect("adaptation requires a conversion owner"),
-                player,
-                upgrade,
-            });
+            (self.commands)(UnitAction::Grant { owner: self.owner, player, upgrade });
         }
 
         fn copy_from(&mut self, unit: u64, source: u64) {
@@ -1534,6 +1562,24 @@ pub mod game {
     }
 
     impl<O: UtilityOwner, C> UbHost for Game<O, C> {
+        fn utility_input(&self, unit: u64) -> UtilityInput {
+            self.inspect_world(|w| UtilityInput {
+                session: crate::units::uu_note::Session::from_world(w),
+                id: crate::units::uu_note::unit_id_in(w, unit),
+            })
+        }
+        fn utility_result(&self, unit: u64) -> UtilityResult {
+            self.inspect_world(|w| {
+                let record = crate::units::rec::unit_in(w, unit);
+                UtilityResult {
+                    id: record.map_or(-2, |u| i64::from(u.rts.mUnitID)),
+                    kind: record
+                        .and_then(|u| w.class(u.unit.mUnitClass?))
+                        .map_or(-2, |c| i64::from(c.fields.mUnitType)),
+                    hp: record.map_or(0, |u| u.unit.mHitPoints),
+                }
+            })
+        }
         fn health(&self, unit: u64) -> Health {
             self.inspect_world(|w| Health::read(w, unit))
         }

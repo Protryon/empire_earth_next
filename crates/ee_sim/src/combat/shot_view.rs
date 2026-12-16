@@ -289,7 +289,11 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit);
     }
     pub(super) fn create_remains(&self) {
-        crate::units::uc_create::create_remains_unit(&mut uc_body::game::Game::default(), self.class, self.unit);
+        crate::units::uc_create::create_remains_unit(
+            &mut uc_body::game::Game::for_owner(self.owner),
+            self.class,
+            self.unit,
+        );
     }
     pub(super) fn retarget(&self, goal: u64, target: u64) {
         crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0));
@@ -332,7 +336,7 @@ impl Shot<'_> {
         crate::units::uck_kinds::game::update_effects(self.owner, self.class, self.unit);
     }
     pub(super) fn refresh_sound(&self) {
-        uc_body::refresh_sound(&mut uc_body::game::Game::default(), self.class, self.unit);
+        uc_body::refresh_sound(&mut uc_body::game::Game::for_owner(self.owner), self.class, self.unit);
     }
     pub(super) fn update_rotting(&self) {
         self.owner.update(|world| crate::units::ucp_people::game::rotting_time(world, self.unit));

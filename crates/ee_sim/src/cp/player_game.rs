@@ -927,7 +927,7 @@ fn send_to_nearest_base(cp: &Cp<'_>, unit: u64, uid: Option<crate::ids::UnitId>)
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
         let note = crate::units::uu_note::Note::for_session(40, Some(session));
-        note.i(base.into()).i(slot.into()).us(&[]);
+        note.i(base.into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
     if sorted.is_empty() {

@@ -245,7 +245,7 @@ pub fn units_on_in(
         (uu::units_on_in(reader, tiles, units), reader.0.shared.random.clone(), Session::from_world(reader.0))
     });
     let n = Note::for_session(42, Some(session));
-    n.t(tiles).appended(units, before, count);
+    n.t(tiles).appended_in(owner, units, before, count);
     random
 }
 
@@ -260,21 +260,19 @@ pub fn units_on_tile_in(owner: &dyn GameWorld, [x, y]: Tile) -> (i32, Vec<u64>) 
         (uu::units_on_in(reader, &[[x, y]], &mut units), Session::from_world(reader.0))
     });
     let n = Note::for_session(41, Some(recording));
-    n.i(x.into()).i(y.into()).i(count.into()).us(&units);
+    n.i(x.into()).i(y.into()).i(count.into()).us_in(owner, &units);
     (count, units)
 }
 
 /// `EEGetUnitsInRectangle` (38) into a Rust list (appended).
 pub fn units_in_rectangle(
+    owner: &dyn GameWorld,
     recording: &crate::app::capture::Recording,
-    left: f32,
-    top: f32,
-    right: f32,
-    bottom: f32,
+    [left, top, right, bottom]: [f32; 4],
     units: &mut Vec<u64>,
 ) -> i32 {
     let n = Note::for_session(38, Some(Session::borrowed(recording)));
-    n.f(left).f(top).f(right).f(bottom).us(units);
+    n.f(left).f(top).f(right).f(bottom).us_in(owner, units);
     let floor = ee_base::math::um::floor;
     let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
     let mut tiles = Vec::new();
@@ -283,8 +281,8 @@ pub fn units_in_rectangle(
             tiles.push([x, y]);
         }
     }
-    let count = uu::units_on_tiles(&mut Game, &tiles, units);
-    n.i(count.into()).us(units);
+    let count = uu::units_on_tiles(&mut Scoped(owner), &tiles, units);
+    n.i(count.into()).us_in(owner, units);
     count
 }
 
@@ -300,7 +298,7 @@ pub(crate) fn units_of_type_on_tiles_in(
         (uu::units_of_type_on_tiles_in(reader, tiles, None, unit_type, units), Session::from_world(reader.0))
     });
     let n = Note::for_session(43, Some(recording));
-    n.t(tiles).i(unit_type.into()).appended(units, before, count);
+    n.t(tiles).i(unit_type.into()).appended_in(owner, units, before, count);
     count
 }
 
@@ -310,7 +308,7 @@ pub fn tile_unit_of_type_in(owner: &dyn GameWorld, [x, y]: Tile, unit_type: u32)
         (uu::tile_unit_of_type_in(reader, [x, y], unit_type, None), Session::from_world(reader.0))
     });
     let n = Note::for_session(39, Some(recording));
-    n.i(x.into()).i(y.into()).i(unit_type.into()).u(r);
+    n.i(x.into()).i(y.into()).i(unit_type.into()).u_in(owner, r);
     r
 }
 
@@ -422,9 +420,9 @@ pub fn farm_drop_sites_in(owner: &dyn GameWorld, unit: u64) -> (bool, Vec<u64>) 
     let n = Note::for_session(16, Some(recording));
     n.i(recorded_id(&record));
     let mut units = Vec::new();
-    n.us(&units);
+    n.us_in(owner, &units);
     let found = uu::farm_drop_sites(&mut Scoped(owner), record, &mut units);
-    n.b(found).us(&units);
+    n.b(found).us_in(owner, &units);
     (found, units)
 }
 
@@ -441,7 +439,7 @@ pub fn find_free_farm_in(owner: &dyn GameWorld, unit: u64, free_only: bool, ring
     n.i(i64::from(free_only)).i((*ring).into());
     let farm = uu::find_free_farm(&mut Scoped(owner), record, free_only, ring);
     let complex = with_unit_in(owner, farm, |w, f| f.complex_unit_handle_in(w));
-    n.u(complex).i((*ring).into());
+    n.u_in(owner, complex).i((*ring).into());
     complex
 }
 
@@ -470,7 +468,7 @@ pub fn tile_unit_standing_in(
     });
     let unit = uu::UuView(record);
     let n = Note::for_session(11, Some(recording));
-    n.i(recorded_id(&unit)).pl(player).i(unit_type.into()).i(u8::from(ignore_owner).into());
+    n.i(recorded_id(&unit)).pl_in(owner, player).i(unit_type.into()).i(u8::from(ignore_owner).into());
     let r = uu::standing_of(&mut Scoped(owner), unit, overlap, player, ignore_owner);
     // (the C++ returned it as a char)
     n.i(i64::from(r as i8));
@@ -506,7 +504,7 @@ pub(crate) fn tile_units_standing_in(
 ) -> (bool, Vec<u64>) {
     let (occupancy, session) = super::uu_cases::read_records_in(owner, |reader| standing_tile(reader.0, tile));
     let n = Note::for_session(if standing == 2 { 2 } else { 3 }, Some(session));
-    n.pl(player).i(unit_type.into()).b(ignore_owner);
+    n.pl_in(owner, player).i(unit_type.into()).b(ignore_owner);
     let mut units = Vec::new();
     let any = uu::collect_standing(
         &mut Scoped(owner),
@@ -517,7 +515,7 @@ pub(crate) fn tile_units_standing_in(
         standing,
         &mut units,
     );
-    n.b(any).us(&units);
+    n.b(any).us_in(owner, &units);
     (any, units)
 }
 
@@ -544,7 +542,7 @@ pub(crate) fn tile_units_standing(
 pub fn is_tile_unblocked_in(owner: &dyn GameWorld, (player, tile): (u64, u64), unit_class: i32) -> bool {
     let (occupancy, session) = super::uu_cases::read_records_in(owner, |reader| standing_tile(reader.0, tile));
     let n = Note::for_session(50, Some(session));
-    n.pl(player).i(unit_class.into());
+    n.pl_in(owner, player).i(unit_class.into());
     let r = uu::is_tile_unblocked(&mut Scoped(owner), player, unit_class, occupancy);
     n.b(r);
     r
@@ -555,7 +553,7 @@ pub fn can_stand_on_in(owner: &dyn GameWorld, [x, y]: Tile, unit: u64) -> bool {
     let ((record, tile), recording) = super::uu_cases::read_records_in(owner, |reader| {
         (uu::standing_input(reader, [x, y], unit, None), Session::from_world(reader.0))
     });
-    stand_check(recording, [x, y], unit, record, tile)
+    stand_check(owner, recording, [x, y], unit, record, tile)
 }
 
 /// `EECanStandOn` (8).
@@ -572,10 +570,17 @@ fn recorded_id(record: &uu::UuView) -> i64 {
 }
 
 /// Only the actor and tile are sampled up front. Terrain checks may re-enter the game.
-pub(super) fn stand_check(recording: Session<'static>, [x, y]: Tile, unit: u64, record: uu::UuView, tile: u64) -> bool {
+pub(super) fn stand_check(
+    owner: &dyn GameWorld,
+    recording: Session<'static>,
+    [x, y]: Tile,
+    unit: u64,
+    record: uu::UuView,
+    tile: u64,
+) -> bool {
     let n = Note::for_session(8, Some(recording));
     n.i(x.into()).i(y.into()).i(recorded_id(&record));
-    let r = uu::stand_on_tile(&mut Game, [x, y], unit, record, tile);
+    let r = uu::stand_on_tile(&mut Scoped(owner), [x, y], unit, record, tile);
     n.b(r);
     r
 }
@@ -702,7 +707,7 @@ pub(crate) fn pick_tile_near(
 }
 
 /// Safe `EEFindPlacement` (10) over Rust values.
-pub(crate) fn find_placement_of_in(
+pub fn find_placement_of_in(
     owner: &dyn GameWorld,
     p: &crate::units::uc_produce::FindPlacement,
     m: &mut [[f32; 4]; 4],
@@ -712,49 +717,17 @@ pub(crate) fn find_placement_of_in(
     });
     let n = Note::for_session(10, Some(session));
     let class_id = if p.class == 0 { -2 } else { i64::from(search.class.unit_type()) };
-    n.p(p.point).u(p.unit).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
-    n.i(i64::from(p.flags[0])).i(i64::from(p.flags[1])).i(i64::from(p.flags[2])).i(i64::from(p.flags[3])).u(p.target);
+    n.p(p.point).u_in(owner, p.unit).i(class_id).i(p.x.into()).i(p.y.into()).i(p.size.into()).i(p.rings.into());
+    n.i(i64::from(p.flags[0]))
+        .i(i64::from(p.flags[1]))
+        .i(i64::from(p.flags[2]))
+        .i(i64::from(p.flags[3]))
+        .u_in(owner, p.target);
     let mut t = GeTransformation { m: *m };
     let found = uu::find_placement(&mut Scoped(owner), search, &mut t);
     *m = t.m;
     n.b(found).m(&t.m);
     found
-}
-
-/// Safe `EEFindPlacement` (10) over Rust values.
-pub(crate) fn find_placement_of(p: &crate::units::uc_produce::FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
-    find_placement_of_in(&crate::astar::world_view::RegisteredWorld, p, m)
-}
-
-/// `EEFindPlacement` (10): `m` (a `GETransformation`'s matrix) is turned and moved to the place found.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_uu_find_placement(
-    point: [f32; 3],
-    unit: u64,
-    unit_class: u64,
-    x: u32,
-    y: u32,
-    size: i32,
-    rings: i32,
-    corners: u8,
-    include_center: u8,
-    face_point: u8,
-    linked: u8,
-    m: &mut [[f32; 4]; 4],
-    target: u64,
-) -> u8 {
-    let p = crate::units::uc_produce::FindPlacement {
-        point,
-        unit,
-        class: unit_class,
-        x,
-        y,
-        size,
-        rings,
-        flags: [corners != 0, include_center != 0, face_point != 0, linked != 0],
-        target,
-    };
-    u8::from(find_placement_of(&p, m))
 }
 
 /// `EEGetNearestFootprintTile`: the squared distance and the tile.

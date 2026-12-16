@@ -357,9 +357,7 @@ pub trait WorldHost: QueryHost {
     fn footprint(&mut self, unit: u64) -> Vec<[i32; 2]> {
         #[cfg(not(test))]
         {
-            let mut tiles = Vec::new();
-            crate::units::uu_ffi::footprint_tiles(unit, &mut tiles);
-            tiles
+            crate::units::uu_direct::footprint_tiles(self.world_owner(), unit)
         }
         #[cfg(test)]
         {

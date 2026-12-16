@@ -78,7 +78,7 @@ impl UnitChanges for World {
     fn register_wonder(&mut self, unit: u64) {
         self.log.push(format!("register_wonder {unit}"));
     }
-    fn clear_footprint(&mut self, unit: u64) {
+    fn clear_footprint(&mut self, _: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
         self.log.push(format!("clear_footprint {unit}"));
     }
     fn wonder(&mut self, unit: u64, add: bool) {

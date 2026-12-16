@@ -24,7 +24,7 @@ const GOAL_LOAD_GARRISON: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLoadGarriso
 /// `k447AFC` (the location's rings per outer sphere)
 const RINGS_PER_SPHERE: f32 = 10.0;
 
-/// `ee_units_uu_find_placement`'s arguments.
+/// Input to `find_placement_of_in`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FindPlacement {
     pub point: [f32; 3],
@@ -321,7 +321,6 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
-    use crate::units::uc_body::game::Game;
 
     use crate::units::{atc, rec};
     use crate::units::{goal_obj, rust_goal::GoalAction};
@@ -519,11 +518,6 @@ pub(crate) mod game {
                 true,
                 true,
             )
-        }
-    }
-    impl UcRust for Game {
-        fn find_placement(&mut self, p: &FindPlacement, m: &mut [[f32; 4]; 4]) -> bool {
-            crate::units::uu_ffi::find_placement_of(p, m)
         }
     }
     impl UcRust for crate::units::uc_body::game::SessionGame<'_> {

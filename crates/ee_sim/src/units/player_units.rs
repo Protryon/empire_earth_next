@@ -108,7 +108,7 @@ pub trait UnitChanges {
     fn remove_tree(&mut self, unit: u64);
     fn camouflage(&mut self, on: bool);
     fn register_wonder(&mut self, unit: u64);
-    fn clear_footprint(&mut self, unit: u64);
+    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64);
     fn wonder(&mut self, unit: u64, add: bool);
     fn heal_set(&mut self, index: Option<u32>);
     fn rescale(&mut self, unit: u64, old: i32, target: Capacity);
@@ -201,8 +201,8 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
             super::player::with_ref(&owner, |p| p.add_wonder(unit, false));
         }
     }
-    fn clear_footprint(&mut self, unit: u64) {
-        super::player_rest::clear_footprint(&mut super::player_rest::game::Game, unit);
+    fn clear_footprint(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64) {
+        super::player_rest::clear_footprint(&mut super::player_rest::game::ClearFootprint(owner), unit);
     }
     fn wonder(&mut self, unit: u64, add: bool) {
         use super::player_lists::{player_op, ListOp, PlayerList};
@@ -1141,7 +1141,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         self.exploration_pulse(c, unit_type);
-        self.h.changes().clear_footprint(c);
+        self.h.changes().clear_footprint(owner, c);
         if self.unit(c).unit_type == TYPE_HOUSE {
             self.h.changes().recompute();
         }

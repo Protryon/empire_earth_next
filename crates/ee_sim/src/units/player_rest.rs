@@ -45,6 +45,33 @@ pub struct PatrolCandidate {
     pub group: u64,
 }
 
+pub trait FootprintHost {
+    fn has_waypoints(&mut self, unit: u64) -> bool;
+    fn advance_waypoint(&mut self, unit: u64) -> bool;
+    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]>;
+    /// No result for an occupied or impassable tile. A valid mesh supplies the height.
+    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
+    fn drop_path(&mut self, unit: u64);
+    fn start_idle(&mut self, unit: u64);
+    fn action_changed(&mut self, unit: u64);
+    /// The building tile and extent, unless its class needs no footprint clearance.
+    fn footprint(&mut self, building: u64) -> Option<Footprint>;
+    /// Resolve the complex unit and check its movement class together. Exclude the building itself.
+    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
+    fn location_z(&mut self, u: u64) -> f32;
+    fn mesh_height(&mut self, x: f32, y: f32) -> f32;
+    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]);
+    /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
+    /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
+    fn units_in_rectangle(
+        &mut self,
+        recording: &crate::app::capture::Recording,
+        bounds: [f32; 4],
+        units: &mut Vec<u64>,
+    );
+    fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
+}
+
 /// Player lists and their linked town, route and unit records.
 pub trait ListHost {
     fn register_area(&mut self, area: u64);
@@ -110,14 +137,6 @@ pub trait RestHost {
     fn no_human_defeat(&mut self) -> bool;
     fn note_prevented_defeat(&mut self);
 
-    fn has_waypoints(&mut self, unit: u64) -> bool;
-    fn advance_waypoint(&mut self, unit: u64) -> bool;
-    fn path_start(&mut self, unit: u64) -> Option<[f32; 3]>;
-    /// No result for an occupied or impassable tile. A valid mesh supplies the height.
-    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
-    fn drop_path(&mut self, unit: u64);
-    fn start_idle(&mut self, unit: u64);
-    fn action_changed(&mut self, unit: u64);
     fn kill_herd_unit(&mut self, unit: u64, killed: bool);
     /// runs `f` on the player's saved record (`EeUnitsPlayerSaved`)
     fn with_saved_mut(&mut self, p: u64, f: &mut dyn FnMut(&mut EeUnitsPlayerSaved));
@@ -125,22 +144,6 @@ pub trait RestHost {
     /// `mInfluence`
     fn is_complex(&mut self, u: u64) -> bool;
     fn tile(&mut self, u: u64) -> (i32, i32);
-    /// The building tile and extent, unless its class needs no footprint clearance.
-    fn footprint(&mut self, building: u64) -> Option<Footprint>;
-    /// Resolve the complex unit and check its movement class together. Exclude the building itself.
-    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
-    fn location_z(&mut self, u: u64) -> f32;
-    fn mesh_height(&mut self, x: f32, y: f32) -> f32;
-    fn move_unit_to(&mut self, unit: u64, point: [f32; 3]);
-    /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
-    /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
-    fn units_in_rectangle(
-        &mut self,
-        recording: &crate::app::capture::Recording,
-        bounds: [f32; 4],
-        units: &mut Vec<u64>,
-    );
-    fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>);
     /// the player's `mPlayerID`; the C string at `text`
     fn player_id(&mut self, p: u64) -> u32;
     type Chat;
@@ -507,7 +510,7 @@ const SET_NO_FOOTPRINT: i64 = 0x4c;
 /// `ClearFootprint(building)`: each movable unit standing in the building's tiles (not the building) goes to the first
 /// waypoint of its path outside them, else to every free tile of the ring around the building it can stand on, the
 /// nearest to the building's top right first (the last one taken wins), its path dropped and idle there.
-pub fn clear_footprint<H: RestHost + ?Sized>(h: &mut H, building: u64) {
+pub fn clear_footprint<H: FootprintHost + ?Sized>(h: &mut H, building: u64) {
     let Some(footprint) = h.footprint(building) else { return };
     let Footprint { x, y, size, .. } = footprint;
     let right = (size - 1).wrapping_add(x);
@@ -1068,6 +1071,119 @@ pub mod game {
         }
     }
 
+    pub(in crate::units) struct ClearFootprint<'a>(pub(in crate::units) &'a dyn crate::world::game_hooks::GameWorld);
+    impl FootprintHost for ClearFootprint<'_> {
+        fn has_waypoints(&mut self, unit: u64) -> bool {
+            rec::with_unit_in(self.0, unit, |u| u.waypoints.as_deref().is_some_and(|w| !w.is_empty())).unwrap_or(false)
+        }
+        fn advance_waypoint(&mut self, unit: u64) -> bool {
+            crate::units::waypoints::advance_waypoint_in(self.0, unit)
+        }
+        fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
+            rec::with_unit_in(self.0, unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
+        }
+        fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
+            // The original occupancy check used the published map. The movement
+            // check additionally requires that map to be the active one.
+            let (valid, record, tile, recording) = self.0.inspect(|w| {
+                super::super::player_units::UnitQuery::Unit(unit).read_in(w, |world, unit| {
+                    let map = crate::world::WorldView::from_world(world)?.map()?;
+                    let tile = map.tile(x.into(), y.into())?;
+                    if !tile.as_tile().is_units_empty() {
+                        return None;
+                    }
+                    let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
+                    let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
+                    let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
+                    Some((
+                        valid,
+                        record,
+                        if active { tile.handle() } else { 0 },
+                        crate::units::uu_note::Session::from_world(world),
+                    ))
+                })
+            })??;
+            // Terrain movement and capture can both re-enter the simulation.
+            crate::units::uu_ffi::stand_check(self.0, recording, [x, y], unit, record, tile).then_some(valid)
+        }
+        fn drop_path(&mut self, unit: u64) {
+            crate::units::step::UnitStep::for_owner(self.0, unit, |mut step| step.drop_path());
+        }
+        fn start_idle(&mut self, unit: u64) {
+            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::for_owner(self.0), unit, 5000);
+        }
+        fn action_changed(&mut self, unit: u64) {
+            crate::units::uck_kinds::game::action_changed_in(
+                self.0,
+                self.0.inspect(|w| rec::unit_class_handle_in(w, unit)),
+                unit,
+            );
+        }
+        fn footprint(&mut self, building: u64) -> Option<Footprint> {
+            rec::with_unit_and_class_in(self.0, building, |world, unit, class| {
+                let class = class?;
+                let kind = class.fields.mUnitType;
+                if kind == TYPE_ROBOTIC_FARM as u32
+                    || crate::app::unit_sets::contains_in(world, SET_NO_FOOTPRINT as usize, kind)
+                {
+                    return None;
+                }
+                Some(Footprint {
+                    x: unit.rts.mTileX,
+                    y: unit.rts.mTileY,
+                    size: class.fields.mTileSize,
+                    recording: world.shared.recording.clone(),
+                })
+            })?
+        }
+        fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+            rec::with_unit_and_class_in(self.0, rec::UnitKey::ComplexOf(u), |_, unit, class| {
+                let handle = unit.as_handle();
+                if handle == building {
+                    return None;
+                }
+                let fields = &class.expect("a unit has a class").fields;
+                crate::units::uu_reads::is_unit_movable(
+                    unit.unit.mHitPoints.into(),
+                    fields.mCategory.into(),
+                    fields.mMaxVelocity,
+                )
+                .then_some(handle)
+            })?
+        }
+        fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
+            // Keep the original orientation. Release the read before tile updates.
+            let mut matrix = rec::with_unit_in(self.0, unit, |u| u.physical_model.location.m).unwrap_or([[0.; 4]; 4]);
+            for (row, value) in matrix.iter_mut().zip(point) {
+                row[3] = value;
+            }
+            crate::units::u12a_small::set_transformation(
+                &mut crate::units::cu_body::game::Game::for_owner(self.0),
+                unit,
+                &matrix,
+                true,
+            );
+        }
+        fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
+            self.0.inspect(|w| rec::MapSource::Published.select(w).expect("terrain map").terrain.mesh_z(x, y))
+        }
+        fn location_z(&mut self, u: u64) -> f32 {
+            crate::units::rec::with_unit_in(self.0, u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)
+        }
+        fn units_in_rectangle(
+            &mut self,
+            recording: &crate::app::capture::Recording,
+            b: [f32; 4],
+            units: &mut Vec<u64>,
+        ) {
+            crate::units::uu_ffi::units_in_rectangle(self.0, recording, b, units);
+        }
+        fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
+            let Footprint { x, y, size, .. } = *footprint;
+            crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
+        }
+    }
+
     pub struct Lists<'a>(pub &'a dyn crate::world::game_hooks::GameWorld);
     impl ListHost for Lists<'_> {
         fn register_area(&mut self, area: u64) {
@@ -1186,47 +1302,6 @@ pub mod game {
             let hits = &ee_base::plat_core::sim::gPlatSimNoHumanDefeatHits;
             hits.set(hits.get().wrapping_add(1));
         }
-        fn has_waypoints(&mut self, unit: u64) -> bool {
-            rec::with_unit(unit, |u| u.waypoints.as_deref().is_some_and(|w| !w.is_empty())).unwrap_or(false)
-        }
-        fn advance_waypoint(&mut self, unit: u64) -> bool {
-            crate::units::waypoints::advance_waypoint(unit)
-        }
-        fn path_start(&mut self, unit: u64) -> Option<[f32; 3]> {
-            rec::with_unit(unit, |u| u.waypoints.as_deref()?.path_start().map(|(point, _)| point))?
-        }
-        fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
-            // The original occupancy check used the published map. The movement
-            // check additionally requires that map to be the active one.
-            let (valid, record, tile, recording) =
-                super::super::player_units::UnitQuery::Unit(unit).read(|world, unit| {
-                    let map = crate::world::WorldView::from_world(world)?.map()?;
-                    let tile = map.tile(x.into(), y.into())?;
-                    if !tile.as_tile().is_units_empty() {
-                        return None;
-                    }
-                    let valid = map.as_map().terrain.is_valid_tile(x as u32, y as u32);
-                    let active = world.map().is_some_and(|m| m.as_handle() == map.handle());
-                    let record = crate::units::uu::UuView(crate::units::uu::unit_record(world, unit));
-                    Some((
-                        valid,
-                        record,
-                        if active { tile.handle() } else { 0 },
-                        crate::units::uu_note::Session::from_world(world),
-                    ))
-                })??;
-            // Terrain movement and capture can both re-enter the simulation.
-            crate::units::uu_ffi::stand_check(recording, [x, y], unit, record, tile).then_some(valid)
-        }
-        fn drop_path(&mut self, unit: u64) {
-            crate::units::waypoints::ee_units_waypoints_drop(unit);
-        }
-        fn start_idle(&mut self, unit: u64) {
-            crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
-        }
-        fn action_changed(&mut self, unit: u64) {
-            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
-        }
         fn kill_herd_unit(&mut self, unit: u64, killed: bool) {
             use crate::units::unit_calls as vc;
             vc::game::kill(unit, killed, false, false);
@@ -1240,64 +1315,6 @@ pub mod game {
         }
         fn tile(&mut self, u: u64) -> (i32, i32) {
             crate::units::rec::with_unit(u, |v| (v.rts.mTileX as i32, v.rts.mTileY as i32)).unwrap_or((0, 0))
-        }
-        fn footprint(&mut self, building: u64) -> Option<Footprint> {
-            rec::with_unit_and_class(building, |world, unit, class| {
-                let class = class?;
-                let kind = class.fields.mUnitType;
-                if kind == TYPE_ROBOTIC_FARM as u32
-                    || crate::app::unit_sets::contains_in(world, SET_NO_FOOTPRINT as usize, kind)
-                {
-                    return None;
-                }
-                Some(Footprint {
-                    x: unit.rts.mTileX,
-                    y: unit.rts.mTileY,
-                    size: class.fields.mTileSize,
-                    recording: world.shared.recording.clone(),
-                })
-            })?
-        }
-        fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
-            rec::with_unit_and_class(rec::UnitKey::ComplexOf(u), |_, unit, class| {
-                let handle = unit.as_handle();
-                if handle == building {
-                    return None;
-                }
-                let fields = &class.expect("a unit has a class").fields;
-                crate::units::uu_reads::is_unit_movable(
-                    unit.unit.mHitPoints.into(),
-                    fields.mCategory.into(),
-                    fields.mMaxVelocity,
-                )
-                .then_some(handle)
-            })?
-        }
-        fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-            // Keep the original orientation. Release the read before tile updates.
-            let mut matrix = crate::units::host_fwd::unit_transform(unit);
-            for (row, value) in matrix.iter_mut().zip(point) {
-                row[3] = value;
-            }
-            crate::units::u12a_small::game::set_transformation_of(unit, &matrix, true);
-        }
-        fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
-        }
-        fn location_z(&mut self, u: u64) -> f32 {
-            crate::units::rec::with_unit(u, |v| v.physical_model.location.m[2][3]).unwrap_or(0.0)
-        }
-        fn units_in_rectangle(
-            &mut self,
-            recording: &crate::app::capture::Recording,
-            b: [f32; 4],
-            units: &mut Vec<u64>,
-        ) {
-            crate::units::uu_ffi::units_in_rectangle(recording, b[0], b[1], b[2], b[3], units);
-        }
-        fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
-            let Footprint { x, y, size, .. } = *footprint;
-            crate::units::uu_ffi::block_ring(Some(&footprint.recording), 0, x, y, size, size, tiles, false, true);
         }
         fn player_id(&mut self, p: u64) -> u32 {
             crate::units::host_fwd::player_id_of(p)
