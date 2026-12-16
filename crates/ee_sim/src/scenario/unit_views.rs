@@ -132,19 +132,6 @@ pub(super) fn read_attribute(world: &crate::World, unit: u64, attribute: u32, pe
         .map_or(0, |parts| parts.attribute(attribute, percent))
 }
 
-/// Resolve class queries without a second host read.
-pub(super) fn read(scene: super::world_views::ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    // Unrelated requests (including recursive host reads) must not borrow the class table.
-    use ScenarioRead::*;
-    match op {
-        ClassCount | ClassExists(_) | ClassSelectable(_) | ClassCategory(_) | ClassEpoch(_) | ClassFamily(_)
-        | ClassAiKind(_) | ClassType(_) | ClassTileSize(_) | CategoryInSet(..) | UnitSetCount | UnitSetHas(..) => {
-            scene.records(|records| records.catalog().query(op))
-        }
-        _ => None,
-    }
-}
-
 /// Class filters only inspect the class table and unit sets. These reads can
 /// run on the same borrowed world as the player's unit list.
 pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> {
@@ -194,7 +181,7 @@ mod tests {
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
         use ScenarioRead::*;
-        let query = |op| read(owner.scene(), op);
+        let query = |op| owner.inspect(|world| class_read(world, op));
         assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
         assert_eq!(query(ClassSelectable(0)), Some(0));

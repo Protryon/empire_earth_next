@@ -780,9 +780,98 @@ impl Catalog<'_> {
     }
 }
 
-/// Published fields can be read without acquiring the unit and scenario arenas.
-pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<i64> {
-    let Some(w) = scene.view else {
+/// Published fields and recursive queries never acquire the record arenas here.
+/// The rest of a scalar query runs to completion on a single borrowed generation.
+pub(super) fn read_from(
+    scene: ScenarioContext<'_>,
+    op: ScenarioRead,
+    context: Option<crate::ids::ScenarioElementId>,
+) -> Option<i64> {
+    use ScenarioRead::*;
+    match op {
+        ClassTileSize(_) if scene.view.is_none() => Some(0),
+        ObjectExists(_)
+        | ObjectSelectOnMap(_)
+        | ObjectSelectedByCheck(_)
+        | ObjectFirstUnitType(_)
+        | UnitClassType(_)
+        | UnitPlayer(_)
+        | UnitCommand(_)
+            if scene.view.is_none() =>
+        {
+            None
+        }
+        ClassCount
+        | ClassExists(_)
+        | ClassSelectable(_)
+        | ClassCategory(_)
+        | ClassEpoch(_)
+        | ClassFamily(_)
+        | ClassAiKind(_)
+        | ClassType(_)
+        | ClassTileSize(_)
+        | CategoryInSet(..)
+        | UnitSetCount
+        | UnitSetHas(..)
+        | ObjectExists(_)
+        | ObjectSelectOnMap(_)
+        | ObjectSelectedByCheck(_)
+        | ObjectFirstUnitType(_)
+        | UnitClassType(_)
+        | UnitPlayer(_)
+        | UnitCommand(_)
+        | UnitSelectedBy(..)
+        | MapTileDry(..)
+        | ContextUnitCount
+        | ContextUnitAt(_)
+        | ObjectUnitCount(_)
+        | ObjectUnitAt(..)
+        | UnitAttribute(..) => scene.records(|records| records.scalar(op, context)),
+        _ => published_field(scene.view, op),
+    }
+}
+
+impl ScenarioRecords<'_> {
+    fn scalar(&self, op: ScenarioRead, context: Option<crate::ids::ScenarioElementId>) -> Option<i64> {
+        use ScenarioRead::*;
+        Some(match op {
+            ContextUnitCount | ContextUnitAt(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {
+                let lists = self.current_lists();
+                let object = match op {
+                    ObjectUnitCount(index) | ObjectUnitAt(index, _) => lists.object(index as usize),
+                    _ => lists.object_by_id(context.expect("live scenario element id")),
+                }
+                .expect("live object");
+                let units = &object.mUnits.items;
+                match op {
+                    ObjectUnitAt(_, index) | ContextUnitAt(index) => i64::from(units[index as usize]),
+                    _ => units.len() as i64,
+                }
+            }
+            UnitSelectedBy(slot, unit) => {
+                let player = self.view.and_then(|w| w.player(slot as usize)).map_or(0, |p| p.handle());
+                i64::from(self.saved(unit as u32).selected_by(player))
+            }
+            MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
+                self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
+            )),
+            UnitAttribute(unit, attribute, percent) => {
+                i64::from(self.saved(unit as u32).attribute(attribute as u32, percent != 0))
+            }
+            ObjectExists(_)
+            | ObjectSelectOnMap(_)
+            | ObjectSelectedByCheck(_)
+            | ObjectFirstUnitType(_)
+            | UnitClassType(_)
+            | UnitPlayer(_)
+            | UnitCommand(_) => read_records(self, self.view?, op),
+            _ => return self.catalog().query(op),
+        })
+    }
+}
+
+fn published_field(view: Option<WorldView<'_>>, op: ScenarioRead) -> Option<i64> {
+    let Some(w) = view else {
         // These queries historically returned zero when no game world was registered.
         return match op {
             ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
@@ -816,20 +905,13 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead) -> Option<
         ScenarioRead::MapTileExists(a, b) => {
             fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
         }
-        ScenarioRead::ObjectExists(_)
-        | ScenarioRead::ObjectSelectOnMap(_)
-        | ScenarioRead::ObjectSelectedByCheck(_)
-        | ScenarioRead::ObjectFirstUnitType(_)
-        | ScenarioRead::UnitClassType(_)
-        | ScenarioRead::UnitPlayer(_)
-        | ScenarioRead::UnitCommand(_) => Some(scene.records(|records| read_records(records, w, op))),
         _ => None,
     }
 }
 
 /// Resolve object metadata and the first unit's player bucket from the same
 /// generation. A missing parent unit returns -1, a missing class returns 0.
-fn read_records(records: ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
+fn read_records(records: &ScenarioRecords<'_>, w: WorldView<'_>, op: ScenarioRead) -> i64 {
     let world = records.world;
     let id = match op {
         ScenarioRead::ObjectExists(a)

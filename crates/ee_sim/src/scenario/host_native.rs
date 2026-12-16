@@ -54,8 +54,15 @@ pub(crate) fn read<G: crate::scenario::entry::ScenarioGame>(
         ScenarioRead::EvaluateObject(a, b) => {
             i64::from(evaluate_indexed::<G>(scene, a as u32, b != 0).expect("live scenario element id"))
         }
-        ScenarioRead::UnitAttribute(a, b, c) => {
-            scene.records(|records| i64::from(records.saved(a as u32).attribute(b as u32, c != 0)))
+        ScenarioRead::CaptureSeed => {
+            if scene.capturing() {
+                scene.seed() as i64
+            } else {
+                -1
+            }
+        }
+        ScenarioRead::AreaContainsUnit(index, unit) => {
+            super::object_reads::area_result(super::entry::area_contains_unit(scene, index as u32, unit))
         }
         ScenarioRead::AreaContainsTile(a, b, c) => area_contains_tile(scene, a as u32, (b, c)) as i64,
         ScenarioRead::BlockTakes(a, b, c, d) => {

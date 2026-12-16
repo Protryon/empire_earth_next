@@ -232,13 +232,6 @@ pub struct EeScenarioHost<'a, G> {
 }
 
 #[cfg(not(test))]
-impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
-    fn call_read(&mut self, op: ScenarioRead) -> i64 {
-        crate::scenario::entry::read::<G>(self.scene, &mut self.ctx, op)
-    }
-}
-
-#[cfg(not(test))]
 impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     fn scenario_time_ms(&mut self) -> f32 {
         self.scene.records(|records| records.current_lists().manager().map_or(0., |m| m.fields.mTime))
@@ -298,23 +291,18 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
     }
 
     fn read(&mut self, op: ScenarioRead) -> i64 {
-        use crate::scenario::{object_reads, read_compose, unit_views, world_views};
-        if matches!(op, ScenarioRead::ClassTileSize(_)) && self.scene.view.is_none() {
-            return 0;
-        }
-        if let Some(value) = unit_views::read(self.scene, op) {
+        let ctx = self.ctx.host();
+        let object = match op {
+            ScenarioRead::ContextUnitCount | ScenarioRead::ContextUnitAt(_) => super::entry::opt_elem_id(ctx.object),
+            _ => None,
+        };
+        if let Some(value) = super::world_views::read_from(self.scene, op, object) {
             return value;
         }
-        if let Some(value) = world_views::read_from(self.scene, op) {
+        if let Some(value) = super::read_compose::compose::<G>(self.scene, op, ctx.difficulty) {
             return value;
         }
-        if let Some(value) = read_compose::compose::<G>(self.scene, op, self.ctx.host().difficulty) {
-            return value;
-        }
-        if let Some(value) = object_reads::compose(self.scene, op) {
-            return value;
-        }
-        self.call_read(op)
+        super::host_native::read::<G>(self.scene, ctx, op)
     }
     #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
