@@ -352,7 +352,9 @@ fn identical_group_handles_use_their_hosts_reference_counts_and_formations() {
     assert_eq!(a, b);
 
     reference_in(&first, a);
-    set_formation_in(&first, a as u64, crate::formations::units::FormationSource::New(6));
+    first.update_world(|world| {
+        crate::formations::units::replace_group_in(world, a as u64, crate::formations::units::FormationSource::New(6))
+    });
     assert_eq!(first.inspect(|w, _| (references(w, a), marker_assets(w, a as u64).0)), (2, 6));
     assert_eq!(second.inspect(|w, _| (references(w, b), marker_assets(w, b as u64).0)), (1, 0));
 
@@ -785,7 +787,13 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
     let source = new(&mut w, GroupKind::Saved, PLAYER, 0);
     let copied = new(&mut w, GroupKind::Saved, PLAYER, 1);
     let active = new(&mut w, GroupKind::Active, PLAYER, 0);
-    set_formation_in(&w, source as u64, crate::formations::units::FormationSource::New(6));
+    w.update_world(|world| {
+        crate::formations::units::replace_group_in(
+            world,
+            source as u64,
+            crate::formations::units::FormationSource::New(6),
+        )
+    });
     copy_units(&mut w, copied, source);
     fill(&mut w, active, copied, 1, 1);
     dereference(&mut w, source);
