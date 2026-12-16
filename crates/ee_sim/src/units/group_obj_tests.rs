@@ -1047,7 +1047,20 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn clear_events(&mut self, _player: u64, owned: bool) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
-    fn reset_controls_and_events(&mut self, player: u64) {
+    fn reset_player_state(&mut self, player: u64) {
+        self.log.push("record".to_string());
+        self.log.push("body stats_clear 0x0 0 0".to_owned());
+        self.log.push("body stats_name 0x0 0 0".to_owned());
+        self.log.push("body store_table 0x0 0 0".to_owned());
+        self.log.push("body class_count 0x0 0 0".to_owned());
+        let size = self.answer("class_count") as usize;
+        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
+        self.log.push("body class_count 0x0 0 0".to_owned());
+        for index in 0..self.answer("class_count") as usize {
+            self.log.push(format!("body upgrade_new 0x0 {} 0", index));
+        }
+        self.log.push("body tech_new 0x0 0 0".to_owned());
+        self.log.push("body tech_copy 0x0 0 0".to_owned());
         for index in 0..crate::units::player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC {
             self.log.push("body atc_new 0x0 0 0".to_owned());
             let control = self.answer("atc_new") as u64;
@@ -1290,21 +1303,6 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
-    }
-    fn reset_record_and_tree(&mut self, _player: u64) {
-        self.log.push("record".to_string());
-        self.log.push("body stats_clear 0x0 0 0".to_owned());
-        self.log.push("body stats_name 0x0 0 0".to_owned());
-        self.log.push("body store_table 0x0 0 0".to_owned());
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        let size = self.answer("class_count") as usize;
-        self.log.push(format!("body upgrades_resize 0x0 {} 0", size));
-        self.log.push("body class_count 0x0 0 0".to_owned());
-        for index in 0..self.answer("class_count") as usize {
-            self.log.push(format!("body upgrade_new 0x0 {} 0", index));
-        }
-        self.log.push("body tech_new 0x0 0 0".to_owned());
-        self.log.push("body tech_copy 0x0 0 0".to_owned());
     }
     fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp) -> u64 {
         match op {
