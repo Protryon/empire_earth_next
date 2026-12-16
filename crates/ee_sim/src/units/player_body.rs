@@ -70,11 +70,9 @@ pub trait PlayerBodyHost: SelectionHost {
     fn swap_player_lists(&mut self, player: u64, old: u64, new: u64);
     fn unregister_doppelgangers(&mut self, player: u64);
     fn clear_events(&mut self, player: u64, owned: bool);
-    fn repair_links(&mut self, repair: &mut PlayerRepair);
     fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64;
     fn media_unload(&mut self, assets: &Self::MediaOwner, media: u64);
     fn rts_repair(&mut self, player: u64, version: (u32, u32));
-    fn restore_placements(&mut self, player: u64);
     fn herd_repair(&mut self, herd: u64, version: (u32, u32));
     fn register_herds(&mut self, player: u64);
     fn events_repair(&mut self, player: u64, version: (u32, u32)) -> i32;
@@ -633,6 +631,7 @@ impl Routes {
 /// All methods operate on an already borrowed roster. Only the actions
 /// returned by advance_links are allowed to call back into the simulation.
 pub(super) trait RepairRecords: GroupRecords {
+    fn restore_placements(&mut self, player: u64);
     fn patrols(&mut self, player: u64, routes: &mut Routes) -> Option<(u64, u64)>;
     fn repair_traffic(&mut self, player: u64) -> TrafficRepair;
     fn saved_towns(&mut self, player: u64, apply: bool) -> (bool, Option<String>);
@@ -644,6 +643,9 @@ pub(super) trait RepairRecords: GroupRecords {
 }
 
 impl RepairRecords for crate::World {
+    fn restore_placements(&mut self, player: u64) {
+        restore_placements(self, player);
+    }
     fn patrols(&mut self, player: u64, routes: &mut Routes) -> Option<(u64, u64)> {
         routes.next(self, player)
     }
@@ -675,12 +677,15 @@ enum LinkPhase {
     Routes(Routes),
     Buildings(u64),
     Blink,
+    Placements,
     Technologies,
     Patrols(Option<usize>),
     Done,
 }
 
-pub(super) enum RepairCallback {
+pub enum RepairCallback {
+    Blink,
+    Groups,
     Relink { unit: u64, group: u64 },
     AddBuilding(u64),
     Diagnostic(String),
@@ -702,13 +707,16 @@ pub struct PlayerRepair {
 /// Rebuild the base player, patrols, air traffic and towns after applying civilization effects.
 pub fn begin_repair<H: PlayerBodyHost>(h: &mut H, p: u64, version: (u32, u32)) -> PlayerRepair {
     h.rts_repair(p, version);
-    let mut repair =
-        PlayerRepair { player: p, version, air_traffic: OK, blink: false, phase: LinkPhase::Routes(Routes::default()) };
-    h.repair_links(&mut repair);
-    repair
+    PlayerRepair { player: p, version, air_traffic: OK, blink: false, phase: LinkPhase::Routes(Routes::default()) }
 }
 
 impl PlayerRepair {
+    /// Resume after the last game callback. A silent HUD check can
+    /// restore sites and wonders immediately in the same roster borrow.
+    pub fn advance(&mut self, world: &mut crate::World) -> RepairCallback {
+        self.advance_links(world)
+    }
+
     pub(super) fn advance_links(&mut self, records: &mut impl RepairRecords) -> RepairCallback {
         let p = self.player;
         let (major, minor) = self.version;
@@ -747,7 +755,15 @@ impl PlayerRepair {
                 }
                 LinkPhase::Blink => {
                     self.blink = records.has_civ_points(p);
-                    self.phase = LinkPhase::Done;
+                    self.phase = LinkPhase::Placements;
+                    if self.blink {
+                        return RepairCallback::Blink;
+                    }
+                }
+                LinkPhase::Placements => {
+                    records.restore_placements(p);
+                    self.phase = LinkPhase::Technologies;
+                    return RepairCallback::Groups;
                 }
                 LinkPhase::Technologies => {
                     records.restore_town_techs(p);
@@ -769,18 +785,13 @@ impl PlayerRepair {
         }
     }
 
-    pub fn needs_blink(&self) -> bool {
-        self.blink
-    }
-
     /// The blink result replaces the last air traffic result when present.
     /// That status gates active selection repair. The event result is returned.
-    pub fn finish<H: PlayerBodyHost>(mut self, h: &mut H, blink_result: Option<i32>) -> i32 {
+    pub fn repair_groups<H: PlayerBodyHost>(&self, h: &mut H, blink_result: Option<i32>) -> i32 {
         debug_assert_eq!(self.blink, blink_result.is_some());
         let p = self.player;
         let version = self.version;
         let mut result = blink_result.unwrap_or(self.air_traffic);
-        h.restore_placements(p);
         if result == OK {
             let g = h.player_selection(p).active as G;
             go::repair_pointers(h, g);
@@ -797,8 +808,6 @@ impl PlayerRepair {
         result = h.events_repair(p, version);
         h.requeue(p);
         go::copy_player_selection(h, p);
-        self.phase = LinkPhase::Technologies;
-        h.repair_links(&mut self);
         result
     }
 }
@@ -1771,30 +1780,6 @@ pub mod game {
                 fn clear_events(&mut self, player: u64, owned: bool) {
                     player_events::clear(self.world_owner(),player, owned);
                 }
-                fn repair_links(&mut self, repair: &mut PlayerRepair) {
-                    use crate::units::player_areas::Areas;
-                    let owner = self.world_owner();
-                    let player = repair.player;
-                    loop {
-                        match owner.update(|world| repair.advance_links(world)) {
-                            RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
-                                &mut crate::units::cu_body::game::Game::for_owner(owner),
-                                unit,
-                                group,
-                            ),
-                            RepairCallback::AddBuilding(unit) => {
-                                if player != 0 {
-                                    native::OwnedPlayerAreas { owner, player }.add_unit_to_town(unit);
-                                }
-                            }
-                            RepairCallback::Refresh(town) => native::refresh_town_in(owner, town),
-                            RepairCallback::Diagnostic(text) => {
-                                ee_base::error::debug_out(text.as_bytes());
-                            }
-                            RepairCallback::Done => return,
-                        }
-                    }
-                }
                 fn graphic_effect(&mut self, assets: &Self::MediaOwner, id: i64) -> u64 {
                     assets.graphic_effects.get(id as u32) as u64
                 }
@@ -1803,9 +1788,6 @@ pub mod game {
                 }
                 fn rts_repair(&mut self, player: u64, version: (u32, u32)) {
                     player_units::repair_pointers(self.world_owner(),player, version);
-                }
-                fn restore_placements(&mut self, player: u64) {
-                    self.update_world(|world| restore_placements(world, player));
                 }
                 fn herd_repair(&mut self, herd: u64, version: (u32, u32)) {
                     crate::cp::herd_game::repair_pointers_in(self.world_owner(), herd, version);
@@ -2581,14 +2563,13 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
         blink: false,
         phase: LinkPhase::Routes(Routes::default()),
     };
-    assert!(matches!(repair.advance_links(&mut world), RepairCallback::Done));
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Blink));
     assert_eq!(repair.air_traffic, OK);
-    assert!(repair.needs_blink());
     let lists = world.player_by_handle(handle).unwrap().lists.as_ref().unwrap();
     assert!(lists[PlayerList::LoadedIds].is_empty());
     assert_eq!(lists[PlayerList::WonderIds], [9]);
     assert_eq!(lists[PlayerList::SiteIds], [8]);
-    restore_placements(&mut world, handle);
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Groups));
     let player = world.player_by_handle(handle).unwrap();
     assert_eq!(player.saved.mPopulationCount, 0);
     assert_eq!(player.fields.mNumHeroes, 5);
@@ -2596,8 +2577,7 @@ fn pointer_repair_consumes_id_lists_only_at_their_own_phase() {
     for list in [PlayerList::WonderIds, PlayerList::SiteIds, PlayerList::Wonders, PlayerList::Sites] {
         assert!(lists[list].is_empty());
     }
-    repair.phase = LinkPhase::Technologies;
-    assert!(matches!(repair.advance_links(&mut world), RepairCallback::Done));
+    assert!(matches!(repair.advance(&mut world), RepairCallback::Done));
     assert_eq!(world.player_by_handle(handle).unwrap().fields.mNumHeroes, 0);
 }
 
