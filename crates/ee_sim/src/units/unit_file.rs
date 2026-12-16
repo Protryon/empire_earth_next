@@ -1,5 +1,6 @@
 //! The unit stream binds independent save and load sequences to the arena.
-//! Release the arena before every file transfer or goal callback.
+//! Primitive GameFile I/O has no simulation callbacks. Goal archives and path
+//! manager calls run outside the record borrow, as do all load callbacks.
 
 #![cfg(not(test))]
 
@@ -45,7 +46,7 @@ pub(super) fn transfer_unit(owner: &dyn GameWorld, u: u64, archive: SaveFile, sn
         running_state: u8::from(crate::save_versions::EESaveHasRunningState(major, minor)),
     };
     let r = if let Some(snapshot) = snapshot {
-        snapshot.write(&mut ctx, &input)
+        ctx.write_snapshot(snapshot, &input)
     } else {
         let (status, pending) = load_with(&mut ctx, &mut OwnedGame { owner }, u, &input);
         if let Some(loaded) = pending {
@@ -65,53 +66,25 @@ impl SaveIo for Context<'_> {
     }
 }
 
-// Primitive writes and host calls can separate two queries. Resolve each
-// linked generation against the same owner as the source unit for that query.
-impl RecordQuery for Collection {
-    type Value = Option<views::Section>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::section(world, &UnitView::from_world_handle(world, unit)?, self)
-    }
+/// A single section of the stream. Recreate this view after every goal or
+/// path-manager callback, even if the original handle no longer resolves.
+struct SaveRecords<'w> {
+    world: &'w crate::World,
+    record: Option<&'w crate::world::Unit>,
+    view: Option<UnitView<'w>>,
+    file: SaveCtx,
 }
-impl RecordQuery for SavedId {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::saved_id(world, &UnitView::from_world_handle(world, unit)?, self)
-    }
-}
-impl RecordQuery for Maximum {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::maximum(world, &UnitView::from_world_handle(world, unit)?, self)
+
+impl SaveIo for SaveRecords<'_> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.file.transfer(field)
     }
 }
 
-#[derive(Clone, Copy)]
-struct SavedScale;
-impl RecordQuery for SavedScale {
-    type Value = Option<f32>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| u.model_scale_in(world))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CountCitizens;
-impl RecordQuery for CountCitizens {
-    type Value = Option<dop_save::CitizenCount>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = world.units().get_by_handle(unit)?;
-        Some(dop_save::citizen_count(world, &u.complex.mCitizenBuildQueue))
-    }
-}
-#[derive(Clone, Copy)]
-struct CitizenAt(usize);
-impl RecordQuery for CitizenAt {
-    type Value = Option<u32>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = world.units().get_by_handle(unit)?;
-        dop_save::citizen_id(world, u.complex.mCitizenBuildQueue[self.0])
+impl SaveRecords<'_> {
+    fn collection(&mut self, collection: Collection) -> i32 {
+        let section = self.view.as_ref().and_then(|u| views::section(self.world, u, collection));
+        section.map_or(0, |s| s.write(self))
     }
 }
 
@@ -125,19 +98,6 @@ impl RecordQuery for ResumeAction {
         saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
     }
 }
-#[derive(Clone, Copy)]
-struct TurretAngles;
-
-impl RecordQuery for TurretAngles {
-    type Value = (i32, Option<Vec<f32>>);
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let unit = rec::unit_in(world, unit);
-        let model = crate::units::host_fwd::UnitModel::linked(world, unit);
-        let n = model.assets.graphics.turret_count(model.handle) as i32;
-        (n, unit.map(|u| u.complex.mTurretAngles.clone()))
-    }
-}
-
 impl RecordQuery for RetainedLink {
     type Value = Option<u64>;
     fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
@@ -146,8 +106,45 @@ impl RecordQuery for RetainedLink {
 }
 
 impl Context<'_> {
-    fn collection(&mut self, collection: Collection) -> i32 {
-        collection.live_in(self.owner, self.unit).map_or(0, |s| s.write(self))
+    fn write_snapshot(&mut self, snapshot: &UnitSnapshot, input: &EeUnitsUnitSaveIn) -> i32 {
+        let mut phase = SavePhase::Begin(snapshot);
+        loop {
+            let action = self.owner.inspect(|world| {
+                let mut writer = SaveRecords {
+                    world,
+                    record: rec::unit_in(world, self.unit),
+                    view: UnitView::from_world_handle(world, self.unit),
+                    file: self.file,
+                };
+                phase.advance(&mut writer, input)
+            });
+            phase = match action {
+                SaveAction::Goals(cx, count) => SavePhase::AfterGoals(cx, self.save_goal_queues(count)),
+                SaveAction::Path(cx) => SavePhase::AfterPath(cx, self.save_path()),
+                SaveAction::Done(status) => return status,
+            };
+        }
+    }
+    fn save_goal_queues(&mut self, count: usize) -> i32 {
+        let unit = self.unit;
+        dop_save::queues(self, count, |ctx, i| {
+            let q = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.owned_goal_queue(i).cloned())
+                .flatten()
+                .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
+            crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
+        })
+    }
+    fn save_path(&mut self) -> i32 {
+        let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
+            crate::astar::pm::PathReply::Goal(goal) => goal,
+            _ => None,
+        };
+        let r = self.write_bool(goal.is_none());
+        if r != 0 {
+            return r;
+        }
+        let (x, y) = goal.unwrap_or_default();
+        ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
     fn release_link(&mut self, link: RetainedLink) {
         if let Some(handle) = link.live_in(self.owner, self.unit) {
@@ -160,15 +157,15 @@ impl Context<'_> {
     }
 }
 
-impl Writer for Context<'_> {
+impl Writer for SaveRecords<'_> {
     fn id(&mut self, key: SavedId) -> i64 {
-        key.live_in(self.owner, self.unit).unwrap_or_default()
+        self.view.as_ref().and_then(|u| views::saved_id(self.world, u, key)).unwrap_or_default()
     }
     fn maximum(&mut self, key: Maximum) -> i64 {
-        key.live_in(self.owner, self.unit).unwrap_or_default()
+        self.view.as_ref().and_then(|u| views::maximum(self.world, u, key)).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        SavedScale.live_in(self.owner, self.unit).unwrap_or_default()
+        self.view.as_ref().filter(|u| u.is_complex()).map_or(0., |u| u.model_scale_in(self.world))
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -190,57 +187,37 @@ impl Writer for Context<'_> {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let counts = CountCitizens.live_in(self.owner, self.unit).unwrap_or_default();
-        dop_save::citizens(self, counts, |ctx, slot| CitizenAt(slot).live_in(ctx.owner, ctx.unit))
+        let queue = self.record.map_or(&[][..], |u| u.complex.mCitizenBuildQueue.as_slice());
+        let counts = dop_save::citizen_count(self.world, queue);
+        dop_save::citizens(self, counts, |ctx, slot| dop_save::citizen_id(ctx.world, queue[slot]))
     }
     fn save_waypoints(&mut self) -> i32 {
-        let n = rec::with_unit_in(self.owner, self.unit, |u| u.waypoints.as_deref().map_or(0, |v| v.len()))
-            .unwrap_or_default();
-        dop_save::waypoints(self, n, |ctx, i| {
-            let p = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.waypoints.as_deref().map(|v| v[i]))
-                .flatten()
-                .unwrap_or_default();
+        let waypoints = self.record.and_then(|u| u.waypoints.as_deref());
+        dop_save::waypoints(self, waypoints.map_or(0, |v| v.len()), |ctx, i| {
+            let p = waypoints.expect("bounded waypoint")[i];
             let [x, y, z] = p.location;
             let pt = ee_base::math::types::Ge3DPoint { x, y, z };
             (ee_data::value_codecs::point_3d_save(&pt, &mut ctx.file.file()), p)
         })
     }
     fn save_turret_angles(&mut self) -> i32 {
-        // Count follows the linked model, even when the unit has spare
-        // angle slots. Copy the values before the first file primitive.
-        let (n, angles) = TurretAngles.live_in(self.owner, self.unit);
-        dop_save::turrets(self, n, |i| angles.as_ref().map_or(0.0, |values| values[i]))
+        // The linked graphic can have fewer parts than the allocated angles.
+        let model = crate::units::host_fwd::UnitModel::linked(self.world, self.record);
+        let count = model.assets.graphics.turret_count(model.handle) as i32;
+        let record = self.record;
+        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.mTurretAngles[i]))
     }
-    fn save_goal_queues(&mut self) -> i32 {
-        let unit = self.unit;
-        let count = rec::with_unit_in(self.owner, self.unit, |u| u.goal_queues().len()).unwrap_or_default();
-        dop_save::queues(self, count, |ctx, i| {
-            let q = rec::with_unit_in(ctx.owner, ctx.unit, |u| u.owned_goal_queue(i).cloned())
-                .flatten()
-                .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-            crate::units::goals::save_queue_in(ctx.owner, &q, ctx.file.file(), (ctx.major, ctx.minor))
-        })
+    fn queue_count(&self) -> usize {
+        self.record.map_or(0, |u| u.goal_queues().len())
     }
     fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
         dop_save::ignored(self, targets.len(), |i| targets[i])
-    }
-    fn save_path(&mut self) -> i32 {
-        let goal = match crate::astar::pm::call(self.owner, crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
-            crate::astar::pm::PathReply::Goal(goal) => goal,
-            _ => None,
-        };
-        let r = self.write_bool(goal.is_none());
-        if r != 0 {
-            return r;
-        }
-        let (x, y) = goal.unwrap_or_default();
-        ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true)
     }
     fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32 {
         ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file())
     }
     fn save_location(&mut self) -> i32 {
-        let loc = rec::with_unit_in(self.owner, self.unit, |u| u.physical_model.location).unwrap_or_default();
+        let loc = self.record.map(|u| u.physical_model.location).unwrap_or_default();
         ee_data::value_codecs::transform_save(&loc, &mut self.file.file())
     }
     fn save_angular_velocity(&mut self, v: GeOrientation) -> i32 {
