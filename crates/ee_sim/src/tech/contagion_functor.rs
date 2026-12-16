@@ -528,6 +528,14 @@ mod live {
             }
         }
 
+        /// Apply one standalone tick. The manager already holds the World
+        /// when selecting a victim and calls the two phases directly.
+        pub fn apply(self, owner: &dyn GameWorld, unit: u64, cast: Cast) {
+            if let Some(tick) = owner.update(|world| self.apply_in(world, unit)) {
+                self.finish_tick(owner, cast, tick);
+            }
+        }
+
         pub(in crate::tech) fn finish_tick(self, owner: &dyn GameWorld, cast: Cast, tick: Tick) {
             let kind = self.fields.mKind;
             let Tick { victim, after } = tick;
